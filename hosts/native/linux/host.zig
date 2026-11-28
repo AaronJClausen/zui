@@ -6,6 +6,7 @@ pub const xkb = @import("xkb.zig");
 pub const keys = @import("keys.zig");
 pub const dbus = @import("dbus.zig");
 pub const desktop_bus = @import("desktop_bus.zig");
+pub const locale = @import("locale.zig");
 pub const data_device = @import("data_device.zig");
 pub const text_input = @import("text_input.zig");
 pub const ibus = @import("ibus.zig");
@@ -291,6 +292,8 @@ test {
     _ = keys;
     _ = dbus;
     _ = desktop_bus;
+    _ = locale;
+    _ = @import("session.zig");
     _ = data_device;
     _ = text_input;
     _ = ibus;

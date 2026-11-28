@@ -488,7 +488,7 @@ pub const X11Host = struct {
         errdefer xkb.xkb_context_unref(self.xkb_context);
         self.compose = .fromLocale(self.xkb_context);
         errdefer self.compose.deinit();
-        try self.session.open(io, service_fake);
+        try self.session.open(io, service_fake, .ofProcess());
         errdefer self.session.close();
 
         self.atoms = .intern(connection);

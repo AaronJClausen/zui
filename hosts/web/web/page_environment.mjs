@@ -8,7 +8,8 @@
 // A setting is `sink.setting(name, value)`, `name` a field of
 // `zui_web.PageEnvironment` and `value` the text it parses: a boolean as
 // "true" or "false", an enum by its tag name, a locale as its BCP 47 tag,
-// a color as `#rrggbb` or "none".
+// a color as `#rrggbb` or "none", a text scale as a decimal. The battery
+// answers later, so power is "plugged" until it does.
 
 function fromMedia(name, queries, valueOf) {
   const lists = queries.map((query) => matchMedia(query));
@@ -67,13 +68,80 @@ function readAccent() {
     .join("")}`;
 }
 
+// `font-size: medium` is the browser's default size whatever the root's is.
+function hiddenProbe(width) {
+  const probe = document.createElement("span");
+  probe.style.cssText = `position: fixed; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; font-size: medium; width: ${width}`;
+  document.documentElement.append(probe);
+  return probe;
+}
+
+// The root's font size over the browser's default. The probes' widths
+// follow each, so either changing resizes one.
+function textScale() {
+  return {
+    name: "text_scale",
+    read() {
+      const browserDefault = hiddenProbe("1em");
+      const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / parseFloat(getComputedStyle(browserDefault).fontSize);
+      browserDefault.remove();
+      return String(scale);
+    },
+    watch(changed) {
+      const probes = [hiddenProbe("1rem"), hiddenProbe("1em")];
+      const resizes = new ResizeObserver(changed);
+      for (const probe of probes) resizes.observe(probe);
+      const restyles = new MutationObserver(changed);
+      restyles.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+      return () => {
+        resizes.disconnect();
+        restyles.disconnect();
+        for (const probe of probes) probe.remove();
+      };
+    },
+  };
+}
+
+// "battery" while the battery discharges; browsers tell of no power saver.
+function batteryPower() {
+  let charging = true;
+  return {
+    name: "power",
+    read: () => (charging ? "plugged" : "battery"),
+    watch(changed) {
+      if (!navigator.getBattery) return () => {};
+      let unwatch = () => {};
+      let stopped = false;
+      navigator
+        .getBattery()
+        .then((battery) => {
+          if (stopped) return;
+          const chargingChanged = () => {
+            charging = battery.charging;
+            changed();
+          };
+          battery.addEventListener("chargingchange", chargingChanged);
+          unwatch = () => battery.removeEventListener("chargingchange", chargingChanged);
+          chargingChanged();
+        })
+        .catch(() => {});
+      return () => {
+        stopped = true;
+        unwatch();
+      };
+    },
+  };
+}
+
 const pageSettings = [
   fromMedia("theme", ["(prefers-color-scheme: dark)"], (dark) => (dark ? "dark" : "light")),
   fromMedia("contrast", ["(prefers-contrast: more)", "(forced-colors: active)"], (more, forced) => (more || forced ? "high" : "normal")),
   fromMedia("reduced_motion", ["(prefers-reduced-motion: reduce)"], String),
   fromMedia("reduced_transparency", ["(prefers-reduced-transparency: reduce)"], String),
+  textScale(),
   fromEvents("locale", () => navigator.language, globalThis, ["languagechange"]),
   readingDirection(),
+  batteryPower(),
   fromEvents("window_focused", () => String(document.hasFocus()), globalThis, ["focus", "blur"]),
   // No event tells of the accent alone, so it is read again when the color
   // scheme or forced colors change.

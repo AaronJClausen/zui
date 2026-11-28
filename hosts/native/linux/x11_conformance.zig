@@ -188,7 +188,7 @@ test "on X11 the first poll reports focus and the environment, and a viewport in
     try testing.expectEqual(@as(f32, 2), polled.builder.params.scale);
     try testing.expectEqual([2]f32{ 320 / 1.25, 240 / 1.25 }, polled.builder.params.viewport);
     try testing.expectEqual(false, polled.find(.environment).?.window_focused);
-    try testing.expectEqual(@as(usize, 10), countOf(&polled, .environment));
+    try testing.expectEqual(@as(usize, 13), countOf(&polled, .environment));
     try testing.expectEqual(zui.Surface{ .x11 = .{ .display = window.host().display, .window = mainOf(window.host()).x_window } }, window.host().zuiSurface(.main));
 }
 
@@ -1840,7 +1840,7 @@ test "on X11 a second window opens with an X window of its own, its close button
     polled.init();
     try testing.expect(polled.pollWindow(window_host, second));
     try testing.expectEqual([2]f32{ 320, 240 }, polled.builder.params.viewport);
-    try testing.expectEqual(@as(usize, 10), countOf(&polled, .environment));
+    try testing.expectEqual(@as(usize, 13), countOf(&polled, .environment));
 
     var event = std.mem.zeroes(x11.GenericEvent);
     const message: *x11.ClientMessageEvent = @ptrCast(&event);
