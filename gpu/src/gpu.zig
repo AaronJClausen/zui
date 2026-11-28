@@ -1,0 +1,450 @@
+const std = @import("std");
+const zui = @import("zui");
+const contract = @import("contract.zig");
+
+const Allocator = std.mem.Allocator;
+const Api = contract.Api;
+const Texture = contract.Texture;
+const Buffer = contract.Buffer;
+const Pipeline = contract.Pipeline;
+const Swapchain = contract.Swapchain;
+const PixelRegion = contract.PixelRegion;
+
+/// An image the application made from pixels, as a context's
+/// `Config.ImageHandle`: its texture and size, the same whichever backend
+/// started.
+pub const Image = struct {
+    texture: Texture,
+    size: [2]u32,
+};
+
+/// sRGB-encoded with straight alpha, 4 bytes a pixel, in rows from the
+/// top, packed.
+pub const ImagePixels = struct {
+    size: [2]u32,
+    rgba: []const u8,
+};
+
+/// What a material's shader reads from its uniforms.
+pub const MaterialParameters = [8]f32;
+
+/// A material, as a context's `Config.MaterialHandle`: one of the
+/// `MaterialDescription`s `Gpu.start` was given, by its index, and its
+/// parameters.
+///
+/// ```zig
+/// const aurora: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+/// ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = aurora } });
+/// ```
+pub const Material = struct {
+    description: u16,
+    parameters: MaterialParameters = @splat(0),
+};
+
+/// A material's shader in each language. It draws one rectangle primitive
+/// in place of its fallback, with the same coverage, clip and blending as
+/// any rectangle, so it computes only a color.
+pub const MaterialDescription = struct {
+    name: []const u8,
+    shaders: contract.Shaders,
+};
+
+/// Where a material's pipeline draws.
+pub const MaterialTarget = struct {
+    format: contract.TextureFormat = .rgba8_unorm,
+    /// A primitive's 64 bytes, or 72 with `zui.ExtendedColor`.
+    instance_stride: u32 = 64,
+};
+
+pub const Options = struct {
+    start: contract.StartOptions = .{},
+    /// The drawing stage's, all of which a backend must make to start.
+    pipelines: []const contract.PipelineDescription = &.{},
+    /// The application's, each drawn as its fallback where not made.
+    materials: []const MaterialDescription = &.{},
+    material_target: MaterialTarget = .{},
+};
+
+/// Why a backend did not start: it failed to, or refused one of the
+/// drawing stage's pipelines.
+pub const AttemptError = contract.StartError || contract.PipelineError;
+
+pub const Outcome = union(enum) {
+    not_tried,
+    started,
+    failed: AttemptError,
+};
+
+pub const Attempt = struct {
+    api: Api,
+    outcome: Outcome = .not_tried,
+};
+
+pub const StartReport = struct {
+    /// Each backend in the order named, with what became of it.
+    attempts: []const Attempt,
+    /// Its index in `attempts`.
+    started: ?usize,
+    /// Materials whose pipelines this device did not make.
+    materials_unavailable: u16,
+
+    pub fn startedApi(report: StartReport) ?Api {
+        return if (report.started) |index| report.attempts[index].api else null;
+    }
+};
+
+pub const StartFailure = error{
+    /// `report()` says why each backend failed.
+    NoBackendStarted,
+    /// More pipelines than `Capacities.pipelines`.
+    CapacityExceeded,
+    OutOfMemory,
+};
+
+/// What `Gpu` hands out handles for, and what one execute holds.
+pub const Capacity = enum { textures, buffers, pipelines, swapchains, fences, passes, draws };
+
+/// What `Gpu` refused since it started, by capacity, each with the most
+/// it was asked to hold; and the materials drawn as their fallbacks.
+pub const Diagnostics = struct {
+    refused: std.EnumArray(Capacity, u32) = .initFill(0),
+    peak: std.EnumArray(Capacity, u32) = .initFill(0),
+    lowered_materials: u32 = 0,
+
+    pub fn check(diagnostics: *const Diagnostics) error{CapacityExceeded}!void {
+        for (diagnostics.refused.values) |refused| {
+            if (refused != 0) return error.CapacityExceeded;
+        }
+    }
+
+    fn need(diagnostics: *Diagnostics, capacity: Capacity, wanted: u32, limit: u32) error{CapacityExceeded}!void {
+        diagnostics.peak.set(capacity, @max(diagnostics.peak.get(capacity), wanted));
+        if (wanted <= limit) return;
+        diagnostics.refused.set(capacity, diagnostics.refused.get(capacity) + 1);
+        return error.CapacityExceeded;
+    }
+};
+
+const HandleSet = struct {
+    in_use: std.DynamicBitSetUnmanaged = .{},
+    count: u32 = 0,
+
+    fn reserve(set: *HandleSet, gpa: Allocator, capacity: u32) Allocator.Error!void {
+        set.* = .{ .in_use = try .initEmpty(gpa, capacity) };
+    }
+
+    fn release(set: *HandleSet, gpa: Allocator) void {
+        set.in_use.deinit(gpa);
+        set.* = .{};
+    }
+
+    fn take(set: *HandleSet, diagnostics: *Diagnostics, capacity: Capacity) error{CapacityExceeded}!u32 {
+        try diagnostics.need(capacity, set.count + 1, @intCast(set.in_use.bit_length));
+        var free = set.in_use.iterator(.{ .kind = .unset });
+        const index = free.next().?;
+        set.in_use.set(index);
+        set.count += 1;
+        return @intCast(index);
+    }
+
+    fn give(set: *HandleSet, index: u32) void {
+        std.debug.assert(set.in_use.isSet(index));
+        set.in_use.unset(index);
+        set.count -= 1;
+    }
+};
+
+/// A set of backends named at comptime, in order; only these compile, and
+/// `start` keeps the first that starts at run time.
+///
+/// ```zig
+/// var gpu: zui_gpu.Gpu(.{ zui_gpu.Vulkan, zui_gpu.OpenGl }) = .{};
+/// try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &materials });
+/// defer gpu.stop();
+/// log.info("drawing through {t}", .{gpu.report().startedApi().?});
+/// ```
+pub fn Gpu(comptime backends: anytype) type {
+    const Backends = backendTypes(backends);
+    return struct {
+        const Self = @This();
+        pub const backend_count = Backends.len;
+        const Active = ActiveBackend(Backends);
+
+        active: Active = .none,
+        attempts: [backend_count]Attempt = initialAttempts(Backends),
+        gpa: ?Allocator = null,
+        capacities: contract.Capacities = .{},
+        textures: HandleSet = .{},
+        buffers: HandleSet = .{},
+        swapchains: HandleSet = .{},
+        drawing_pipeline_count: u16 = 0,
+        /// Each material's pipeline, or null where this device did not make
+        /// it.
+        material_pipelines: []?Pipeline = &.{},
+        device_lost: bool = false,
+        diagnostics: Diagnostics = .{},
+
+        /// Tries each backend in turn, making the drawing stage's pipelines
+        /// and then the materials', and keeps the first that starts. Every
+        /// allocation `Gpu` and its backend make is here.
+        pub fn start(self: *Self, gpa: Allocator, options: Options) StartFailure!void {
+            std.debug.assert(self.active == .none);
+            self.* = .{ .diagnostics = self.diagnostics };
+            const pipeline_count = options.pipelines.len + options.materials.len;
+            const capacities = options.start.capacities;
+            try self.diagnostics.need(.pipelines, @intCast(pipeline_count), capacities.pipelines);
+            try self.reserve(gpa, options);
+            errdefer self.release();
+            inline for (0..backend_count) |index| {
+                const field = comptime backendField(index);
+                self.active = @unionInit(Active, field, .{});
+                if (self.startBackend(&@field(self.active, field), gpa, options)) |_| {
+                    self.attempts[index].outcome = .started;
+                    return;
+                } else |err| {
+                    self.attempts[index].outcome = .{ .failed = err };
+                    self.active = .none;
+                }
+            }
+            return error.NoBackendStarted;
+        }
+
+        fn reserve(self: *Self, gpa: Allocator, options: Options) Allocator.Error!void {
+            const capacities = options.start.capacities;
+            self.gpa = gpa;
+            self.capacities = capacities;
+            self.drawing_pipeline_count = @intCast(options.pipelines.len);
+            try self.textures.reserve(gpa, capacities.textures);
+            try self.buffers.reserve(gpa, capacities.buffers);
+            try self.swapchains.reserve(gpa, capacities.swapchains);
+            self.material_pipelines = try gpa.alloc(?Pipeline, options.materials.len);
+            @memset(self.material_pipelines, null);
+        }
+
+        fn release(self: *Self) void {
+            const gpa = self.gpa orelse return;
+            self.textures.release(gpa);
+            self.buffers.release(gpa);
+            self.swapchains.release(gpa);
+            gpa.free(self.material_pipelines);
+            self.material_pipelines = &.{};
+            self.gpa = null;
+        }
+
+        fn startBackend(self: *Self, backend: anytype, gpa: Allocator, options: Options) AttemptError!void {
+            try backend.zuiStart(gpa, &options.start);
+            errdefer backend.zuiStop();
+            for (options.pipelines, 0..) |*description, index| try backend.zuiCreatePipeline(@enumFromInt(index), description);
+            for (options.materials, self.material_pipelines, 0..) |material, *made, index| {
+                const pipeline: Pipeline = @enumFromInt(options.pipelines.len + index);
+                const description: contract.PipelineDescription = .{
+                    .name = material.name,
+                    .shaders = material.shaders,
+                    .target_format = options.material_target.format,
+                    .instance_stride = options.material_target.instance_stride,
+                };
+                backend.zuiCreatePipeline(pipeline, &description) catch |err| switch (err) {
+                    error.DeviceLost => return error.DeviceLost,
+                    else => continue,
+                };
+                made.* = pipeline;
+            }
+        }
+
+        /// Stops the backend that started, freeing everything `start`
+        /// reserved; `start` may be called again.
+        pub fn stop(self: *Self) void {
+            switch (self.active) {
+                .none => {},
+                inline else => |*backend| backend.zuiStop(),
+            }
+            self.active = .none;
+            self.release();
+        }
+
+        pub fn report(self: *const Self) StartReport {
+            var unavailable: u16 = 0;
+            for (self.material_pipelines) |pipeline| unavailable += @intFromBool(pipeline == null);
+            const started: ?usize = for (self.attempts, 0..) |attempt, index| {
+                if (attempt.outcome == .started) break index;
+            } else null;
+            return .{ .attempts = &self.attempts, .started = started, .materials_unavailable = unavailable };
+        }
+
+        pub fn isStarted(self: *const Self) bool {
+            return self.active != .none;
+        }
+
+        /// The device was lost; every call fails until `stop`, and
+        /// starting again makes everything again.
+        pub fn lost(self: *const Self) bool {
+            return self.device_lost;
+        }
+
+        /// The backend at `index` of those named, when it is the one that
+        /// started.
+        pub fn backendAt(self: *Self, comptime index: usize) ?*Backends[index] {
+            return switch (self.active) {
+                @field(std.meta.Tag(Active), backendField(index)) => |*backend| backend,
+                else => null,
+            };
+        }
+
+        pub fn capabilities(self: *const Self) contract.Capabilities {
+            return switch (self.active) {
+                .none => unreachable,
+                inline else => |*backend| backend.zuiCapabilities(),
+            };
+        }
+
+        /// The pipeline that draws `material`, or null where this device did
+        /// not make it, counted as a lowering: the renderer then draws the
+        /// material's batch, its fallback, with the drawing pipeline.
+        pub fn materialPipeline(self: *Self, material: Material) ?Pipeline {
+            const made = if (material.description < self.material_pipelines.len) self.material_pipelines[material.description] else null;
+            if (made == null) self.diagnostics.lowered_materials += 1;
+            return made;
+        }
+
+        pub fn createTexture(self: *Self, description: contract.TextureDescription) (contract.ResourceError || error{CapacityExceeded})!Texture {
+            const texture: Texture = @enumFromInt(try self.textures.take(&self.diagnostics, .textures));
+            errdefer self.textures.give(@intFromEnum(texture));
+            try self.noteLoss(self.call("zuiCreateTexture", .{ texture, description }));
+            return texture;
+        }
+
+        pub fn writeTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) contract.WriteError!void {
+            return self.noteLoss(self.call("zuiWriteTexture", .{ texture, region, texels }));
+        }
+
+        pub fn destroyTexture(self: *Self, texture: Texture) void {
+            self.call("zuiDestroyTexture", .{texture});
+            self.textures.give(@intFromEnum(texture));
+        }
+
+        pub fn createBuffer(self: *Self, description: contract.BufferDescription) (contract.ResourceError || error{CapacityExceeded})!Buffer {
+            const buffer: Buffer = @enumFromInt(try self.buffers.take(&self.diagnostics, .buffers));
+            errdefer self.buffers.give(@intFromEnum(buffer));
+            try self.noteLoss(self.call("zuiCreateBuffer", .{ buffer, description }));
+            return buffer;
+        }
+
+        pub fn writeBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) contract.WriteError!void {
+            return self.noteLoss(self.call("zuiWriteBuffer", .{ buffer, offset, bytes }));
+        }
+
+        pub fn destroyBuffer(self: *Self, buffer: Buffer) void {
+            self.call("zuiDestroyBuffer", .{buffer});
+            self.buffers.give(@intFromEnum(buffer));
+        }
+
+        pub fn createSwapchain(self: *Self, surface: zui.Surface, description: contract.SwapchainDescription) (contract.SwapchainError || error{CapacityExceeded})!Swapchain {
+            const swapchain: Swapchain = @enumFromInt(try self.swapchains.take(&self.diagnostics, .swapchains));
+            errdefer self.swapchains.give(@intFromEnum(swapchain));
+            try self.noteLoss(self.call("zuiCreateSwapchain", .{ swapchain, surface, description }));
+            return swapchain;
+        }
+
+        pub fn resizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) contract.SwapchainError!void {
+            return self.noteLoss(self.call("zuiResizeSwapchain", .{ swapchain, size }));
+        }
+
+        pub fn destroySwapchain(self: *Self, swapchain: Swapchain) void {
+            self.call("zuiDestroySwapchain", .{swapchain});
+            self.swapchains.give(@intFromEnum(swapchain));
+        }
+
+        pub fn execute(self: *Self, passes: []const contract.Pass) (contract.ExecuteError || error{CapacityExceeded})!void {
+            var draws: u32 = 0;
+            for (passes) |pass| draws += @intCast(pass.draws.len);
+            const passes_fit = self.diagnostics.need(.passes, @intCast(passes.len), self.capacities.passes);
+            const draws_fit = self.diagnostics.need(.draws, draws, self.capacities.draws);
+            try passes_fit;
+            try draws_fit;
+            return self.noteLoss(self.call("zuiExecute", .{passes}));
+        }
+
+        pub fn present(self: *Self, swapchain: Swapchain) contract.PresentError!void {
+            return self.noteLoss(self.call("zuiPresent", .{swapchain}));
+        }
+
+        pub fn readTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) contract.ReadError!void {
+            return self.noteLoss(self.call("zuiReadTexture", .{ texture, region, into }));
+        }
+
+        /// A sampled texture holding `pixels`.
+        pub fn makeImage(self: *Self, pixels: ImagePixels) (contract.ResourceError || contract.WriteError || error{CapacityExceeded})!Image {
+            std.debug.assert(pixels.rgba.len == @as(usize, pixels.size[0]) * pixels.size[1] * 4);
+            const texture = try self.createTexture(.{ .size = pixels.size, .format = .rgba8_unorm });
+            errdefer self.destroyTexture(texture);
+            try self.writeTexture(texture, .whole(pixels.size), pixels.rgba);
+            return .{ .texture = texture, .size = pixels.size };
+        }
+
+        /// Replaces a region of `image` with `rgba`, as `makeImage` takes it.
+        pub fn updateImage(self: *Self, image: Image, region: PixelRegion, rgba: []const u8) contract.WriteError!void {
+            std.debug.assert(region.fitsIn(image.size));
+            return self.writeTexture(image.texture, region, rgba);
+        }
+
+        pub fn destroyImage(self: *Self, image: Image) void {
+            self.destroyTexture(image.texture);
+        }
+
+        fn call(self: *Self, comptime declaration: []const u8, arguments: anytype) CallResult(declaration) {
+            switch (self.active) {
+                .none => unreachable,
+                inline else => |*backend| return @call(.auto, @field(@TypeOf(backend.*), declaration), .{backend} ++ arguments),
+            }
+        }
+
+        fn CallResult(comptime declaration: []const u8) type {
+            return @typeInfo(@TypeOf(@field(Backends[0], declaration))).@"fn".return_type.?;
+        }
+
+        fn noteLoss(self: *Self, result: anytype) @TypeOf(result) {
+            _ = result catch |err| {
+                if (err == error.DeviceLost) self.device_lost = true;
+            };
+            return result;
+        }
+    };
+}
+
+fn backendTypes(comptime backends: anytype) []const type {
+    const fields = @typeInfo(@TypeOf(backends)).@"struct".fields;
+    if (fields.len == 0) @compileError("zui_gpu: Gpu names its backends, such as .{ zui_gpu.Recording(.{}) }, and got none");
+    var types: [fields.len]type = undefined;
+    for (fields, &types) |field, *Backend| {
+        Backend.* = @field(backends, field.name);
+        zui.checkGpu(Backend.*, contract);
+    }
+    const result = types;
+    return &result;
+}
+
+fn backendField(comptime index: usize) [:0]const u8 {
+    return std.fmt.comptimePrint("backend_{d}", .{index});
+}
+
+fn ActiveBackend(comptime Backends: []const type) type {
+    var names: [Backends.len + 1][]const u8 = undefined;
+    var types: [Backends.len + 1]type = undefined;
+    var values: [Backends.len + 1]u8 = undefined;
+    names[0] = "none";
+    types[0] = void;
+    values[0] = 0;
+    for (Backends, 1..) |Backend, index| {
+        names[index] = backendField(index - 1);
+        types[index] = Backend;
+        values[index] = index;
+    }
+    const Tag = @Enum(u8, .exhaustive, &names, &values);
+    return @Union(.auto, Tag, &names, &types, &@splat(.{}));
+}
+
+fn initialAttempts(comptime Backends: []const type) [Backends.len]Attempt {
+    var attempts: [Backends.len]Attempt = undefined;
+    for (Backends, &attempts) |Backend, *attempt| attempt.* = .{ .api = Backend.zui_api };
+    return attempts;
+}
