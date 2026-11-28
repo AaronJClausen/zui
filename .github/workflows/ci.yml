@@ -317,6 +317,8 @@ jobs:
           set -o pipefail
           zig build test-card -- --dump --check 2>&1 | tee dump.txt
           grep "diagnostics ok: true" dump.txt
+      - name: Run the test card's script through the terminal host's input decoder
+        run: zig build test-card -- --dump --script
 
   raylib:
     name: "renderers/raylib: test and check (${{ matrix.os }})"
@@ -383,6 +385,8 @@ jobs:
           set -o pipefail
           xvfb-run --auto-servernum zig build test-card -- --hidden --frames 6 2>&1 | tee test-card.log
           grep "diagnostics ok: true" test-card.log
+      - name: Run the test card's script through the raylib host
+        run: xvfb-run --auto-servernum zig build test-card -- --hidden --script
       - name: Open the appearance review
         run: |
           set -o pipefail
@@ -516,6 +520,10 @@ jobs:
           set -o pipefail
           timeout 120 zig build test-card -- --frames 6 2>&1 | tee test-card.log
           grep "0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true" test-card.log
+      - name: Run the test card's script through the Wayland host's event handlers
+        run: timeout 120 zig build test-card -- --script
+      - name: Run the test card's script through the X11 host's event handlers
+        run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 timeout 120 zig build test-card -- --script
 
   # The template builds the native host and the sokol renderer, so it is not
   # a pure package: it runs under a headless Weston, and Windows and macOS

@@ -164,9 +164,10 @@ Each job, from its package's directory, fits within 10 minutes:
   on Linux, under `xvfb-run`, its conformance, the `tour` target's visit
   of every screen, five screenshots, the CPU the tour uses while idle,
   shown in the job summary, the `test-card` target's drawing of every
-  scene, and the `review` target's opening of the appearance review,
-  each of which must report clean diagnostics. Only Linux runners give
-  it OpenGL 3.3, through Mesa;
+  scene, the test card's `--hidden --script` through the raylib host,
+  and the `review` target's opening of the appearance review, each of
+  which must report clean diagnostics. Only Linux runners give it OpenGL
+  3.3, through Mesa;
 - `renderers/sokol/`: its tests and `check` on Linux, Windows and macOS,
   its `check` for `wasm32-freestanding` on Linux and with `-Dgl=true` on
   Windows; and its conformance, which reads back through OpenGL, in a
@@ -176,7 +177,8 @@ Each job, from its package's directory, fits within 10 minutes:
   cuts a line of text short at the side of its clip, and the `test-card`
   target's `--dump --check`, which compares every scene's cells with its
   committed snapshot in `apps/test_card/snapshots/` exactly and must
-  report clean diagnostics, on Linux, Windows and macOS;
+  report clean diagnostics, and its `--dump --script` through the
+  terminal host's input decoder, on Linux, Windows and macOS;
 - `hosts/native/`: its tests in Debug and ReleaseSafe, which on Linux
   include `terminate-check`, and its `check`, on Windows, and on Linux
   under a headless Weston with a D-Bus daemon of its own
@@ -187,7 +189,9 @@ Each job, from its package's directory, fits within 10 minutes:
   `theme` example's `--check`, the `tour` target's visit of every
   screen, which must report no layer or glyph atlas overflow and clean
   diagnostics, its CPU while idle, shown in the job summary, and the
-  `test-card` target's drawing of every scene, held to the same. A
+  `test-card` target's drawing of every scene, held to the same, and its
+  `--script` through the Wayland host's event handlers, and again under
+  `xvfb-run` with `ZUI_HOST_BACKEND=x11` through the X11 host's. A
   headless Weston has no seat, so no clipboard, and the `services`
   example's `--check` runs on a desktop, as the Windows examples do;
 - `hosts/web/`: on Linux, its tests in Debug with `check` there and for
