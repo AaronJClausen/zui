@@ -173,6 +173,22 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "extra_roles_pair_unknown_role", .expected_error = "zui: extra_roles_pair_unknown_role.Roles.zuiPairs pairs `brand` with `logo`, which is neither a zui.design.ColorRole nor a role of extra_roles_pair_unknown_role.Roles" },
     .{ .name = "module_import_outside_graph", .expected_error = "no module named 'zui_fixture_lower' available within module 'zui_fixture_upper'" },
     .{ .name = "extra_roles_pairs_unknown_key", .expected_error = "zui: extra_roles_pairs_unknown_key.Roles.zuiPairs names `logo`, which is not a role of extra_roles_pairs_unknown_key.Roles" },
+    .{ .name = "profile_zone_not_source", .expected_error = "zui_profile: zone takes @src(), a std.builtin.SourceLocation, got *const [6:0]u8" },
+    .{ .name = "profile_mark_label_not_string", .expected_error = "zui_profile: mark takes a comptime-known string as its label, got u32" },
+    .{ .name = "profile_region_label_not_string", .expected_error = "zui_profile: region takes a comptime-known string as its label, got u32" },
+    .{ .name = "profile_tracer_over_not_tracer", .expected_error = "zui_profile: TracerOver passes its zones on to a tracer or to void, got profile_tracer_over_not_tracer.Fonts" },
+    .{ .name = "profile_io_not_io", .expected_error = "zui_profile: Io wraps a std.Io, got *Io.Threaded" },
+    .{ .name = "profile_observe_not_context", .expected_error = "zui_profile: observe takes a zui.Context type, got profile_observe_not_context.App" },
+    .{ .name = "profile_config_max_threads", .expected_error = "zui_profile: Config.max_threads must be from 1 to 1024, got 0" },
+    .{ .name = "profile_config_max_zones", .expected_error = "zui_profile: Config.max_zones must be from 1 to 60000, got 60001" },
+    .{ .name = "profile_config_wait_frames", .expected_error = "zui_profile: Config.wait_frames must be from 0 to 32, got 33" },
+    .{ .name = "profile_config_max_modules", .expected_error = "zui_profile: Config.max_modules must be from 1 to 4096, got 0" },
+    .{ .name = "profile_config_max_regions", .expected_error = "zui_profile: Config.max_regions must be from 0 to 4096, got 4097" },
+    .{ .name = "profile_config_stack_depth", .expected_error = "zui_profile: Config.sampling.stack_depth must be from 1 to 127, got 0" },
+    .{ .name = "profile_config_frequency", .expected_error = "zui_profile: Config.sampling.frequency_hz must be from 0 to 10000, got 10001" },
+    .{ .name = "profile_config_records_per_ring", .expected_error = "zui_profile: Config.records_per_ring must be a power of two from 64 to 16777216, got 1000" },
+    .{ .name = "profile_config_chunk_records", .expected_error = "zui_profile: Config.chunk_records must be a power of two no larger than records_per_ring, got 8192 with records_per_ring 4096" },
+    .{ .name = "profile_config_bytes_per_thread", .expected_error = "zui_profile: Config.sampling.bytes_per_thread must be a power of two of at least 4096, got 100000" },
 };
 
 const module_graph = @import("module_graph.zig");
@@ -183,12 +199,13 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui", .root_source_file = "src/root.zig" },
     .{ .name = "zui_testing", .root_source_file = "zui_testing/zui_testing.zig", .imports = &.{"zui"} },
     .{ .name = "zui_async", .root_source_file = "zui_async/zui_async.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
-    .{ .name = "zui_app", .root_source_file = "zui_app/zui_app.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_app", .root_source_file = "zui_app/zui_app.zig", .imports = &.{ "zui", "zui_profile" } },
     .{ .name = "zui_color", .root_source_file = "zui_color/zui_color.zig", .imports = &.{"zui"} },
     .{ .name = "zui_design", .root_source_file = "zui_design/zui_design.zig", .imports = &.{ "zui", "zui_color" } },
     .{ .name = "zui_icons", .root_source_file = "zui_icons/zui_icons.zig", .imports = &.{"zui"} },
     .{ .name = "zui_motion", .root_source_file = "zui_motion/zui_motion.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
+    .{ .name = "zui_profile", .root_source_file = "zui_profile/zui_profile.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_widgets_data", .root_source_file = "zui_widgets_data/zui_widgets_data.zig", .imports = &.{ "zui", "zui_widgets", "zui_color" }, .test_imports = &.{ "zui_testing", "zui_design", "zui_color" } },
     .{ .name = "zui_widgets_views", .root_source_file = "zui_widgets_views/zui_widgets_views.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
@@ -227,6 +244,9 @@ pub fn build(b: *std.Build) void {
     tracy_module.addImport("zui_tracy_options", tracy_options.createModule());
     if (tracy_enabled) linkTracy(b, tracy_module);
 
+    const profile_module = modules.get("zui_profile");
+    profile_module.addImport("zui_profile_options", profileOptions(b, b.option(bool, "zui-profile", "Build zui_profile's collector, so zui_profile.Tracer and zone(@src()) record into a trace") orelse false));
+
     const test_step = b.step("test", "Run the unit tests and the compile-error tests, and compile the benchmark tools");
     const unit_test_step = b.step("test-unit", "Run the unit tests, in the selected optimize mode");
     const compile_error_test_step = b.step("test-compile-errors", "Check every compile error's message, which no optimize mode changes");
@@ -246,7 +266,7 @@ pub fn build(b: *std.Build) void {
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const *std.Build.Module{
-        &.{ zui_module, bench_statistics_module, module_graph_tests_module, modules.get("zui_color"), modules.get("zui_design"), modules.get("zui_icons"), modules.get("zui_motion"), tracy_module, modules.get("zui_reflect") },
+        &.{ zui_module, bench_statistics_module, module_graph_tests_module, modules.get("zui_color"), modules.get("zui_design"), modules.get("zui_icons"), modules.get("zui_motion"), tracy_module, profile_module, modules.get("zui_reflect") },
         &.{ modules.get("zui_testing"), modules.get("zui_app"), modules.get("zui_debug"), modules.get("zui_async"), modules.get("zui_widgets"), modules.get("zui_widgets_data"), modules.get("zui_widgets_views"), modules.get("zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
@@ -383,9 +403,35 @@ pub fn build(b: *std.Build) void {
     b.step("bench-report", "Set side by side each machine's results for one commit: -- <results dir> [<commit>]").dependOn(&run_bench_report.step);
     bench_tools_step.dependOn(&bench_report_executable.step);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
+    const zone_cost_executable = b.addExecutable(.{
+        .name = "zui-profile-zone-cost",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("zui_profile/zone_cost.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+            .imports = &.{.{ .name = "zui_profile", .module = b.createModule(.{
+                .root_source_file = b.path("zui_profile/zui_profile.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+                .imports = &.{
+                    .{ .name = "zui", .module = bench_zui },
+                    .{ .name = "zui_profile_options", .module = profileOptions(b, true) },
+                },
+            }) }},
+        }),
+    });
+    b.step("profile-zone-cost", "Print what a zone of zui_profile costs, its begin and end recorded, in ReleaseFast with the collector built").dependOn(&b.addRunArtifact(zone_cost_executable).step);
+
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
+}
+
+/// Written as a file of its own name: an options module with the same
+/// contents as `zui_tracy_options` would be one file in two modules.
+fn profileOptions(b: *std.Build, enabled: bool) *std.Build.Module {
+    const source = b.addWriteFiles().add("zui_profile_options.zig", b.fmt("pub const enabled = {};\n", .{enabled}));
+    return b.createModule(.{ .root_source_file = source });
 }
 
 /// The benchmarks always measure ReleaseFast, whatever `-Doptimize` says.

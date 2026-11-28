@@ -4052,6 +4052,45 @@ fn present(renderer: *Renderer, surface: zui.Surface, frame: *const Ui.Frame) !v
 Build with `-Dzui-tracy=true` to link Tracy's client, then connect
 profiler 0.14.1.
 
+<a id="profile"></a>
+
+### Profiling with `zui_profile` · *shipped*
+
+`zui_profile` is zui's own profiler. Its tracer records zui's zones into
+a ring for each thread, `zone(@src())` and `mark` record the
+application's, and a writer copies the rings to a raw trace through the
+application's `Io`. Recording takes no lock and makes no system call; a
+ring the writer has not emptied drops records and counts them, and never
+waits. Without `-Dzui-profile=true`, the tracer is `void` and every call
+compiles to nothing.
+
+`src/main.zig`
+
+```zig
+const zui_profile = @import("zui_profile");
+
+pub const Ui = zui.Context(.{
+    .Text = Fonts,
+    .features = .{ .Tracer = zui_profile.Tracer },
+});
+
+pub fn main(init: std.process.Init) !void {
+    try zui_profile.init(init.gpa, init.io, .{ .path = "harbor.trace" }, .{ .name = "harbor" });
+    defer zui_profile.deinit();
+    try run(init.gpa, init.io);
+}
+
+fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
+    const zone = zui_profile.zone(@src());
+    defer zone.end();
+    try png.decode(bytes, into);
+}
+```
+
+Build with `-Dzui-profile=true`. An application on `zui_app` writes
+`zui-profile.trace` with no code of its own, and `zui_profile.format`
+reads a trace back.
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet
@@ -4064,6 +4103,10 @@ These names compile, but they don't do anything yet. This list is from
   platform takes away, compile and pass `zui_app`'s tests against a
   scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
   and Android's are to come.
+- **The profiler's analysis**: `zui_profile.Io(inner)` returns `inner`
+  unrecorded, `Config.counters` and `Config.sampling` are accepted and
+  read nothing, and `zui-profile`, which turns a trace into reports, is
+  to come.
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its
   design is saved), the inspector over the wire, and more hosts (Linux

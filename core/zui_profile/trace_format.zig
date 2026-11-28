@@ -1,0 +1,409 @@
+//! The raw trace `zui_profile` writes and `zui-profile` reads: a 16-byte
+//! header, then sections, every integer little-endian on every target.
+//!
+//! ```zig
+//! var reader = try format.open(bytes);
+//! while (reader.next()) |section| switch (section.known() orelse continue) {
+//!     .chunk => {
+//!         const chunk = format.Chunk.parse(section.payload) orelse continue;
+//!         for (0..chunk.count) |index| inspect(chunk.record(index));
+//!     },
+//!     else => {},
+//! };
+//! ```
+
+const std = @import("std");
+
+pub const magic = "ZUIPROF\n".*;
+pub const version: u16 = 1;
+pub const oldest_readable_version: u16 = 1;
+
+pub const Header = extern struct {
+    magic: [8]u8 = magic,
+    version: u16 = version,
+    zeros: [6]u8 = @splat(0),
+};
+
+pub const SectionHeader = extern struct {
+    tag: [4]u8,
+    zero: u32 = 0,
+    length: u64,
+};
+
+comptime {
+    std.debug.assert(@sizeOf(Header) == 16);
+    std.debug.assert(@sizeOf(SectionHeader) == 16);
+    std.debug.assert(@sizeOf(Record) == 16);
+}
+
+pub const Tag = enum {
+    run,
+    machine,
+    capabilities,
+    calibration_at_init,
+    cost,
+    modules,
+    thread,
+    chunk,
+    samples,
+    zone_table,
+    calibration_at_deinit,
+    limits,
+    end,
+
+    pub fn bytes(tag: Tag) [4]u8 {
+        return switch (tag) {
+            .run => "RUN ".*,
+            .machine => "MACH".*,
+            .capabilities => "CAPS".*,
+            .calibration_at_init => "CAL0".*,
+            .cost => "COST".*,
+            .modules => "MODS".*,
+            .thread => "THRD".*,
+            .chunk => "CHNK".*,
+            .samples => "SAMP".*,
+            .zone_table => "ZONE".*,
+            .calibration_at_deinit => "CAL1".*,
+            .limits => "LIMS".*,
+            .end => "END ".*,
+        };
+    }
+
+    pub fn of(tag_bytes: [4]u8) ?Tag {
+        for (std.enums.values(Tag)) |tag| {
+            if (std.mem.eql(u8, &tag.bytes(), &tag_bytes)) return tag;
+        }
+        return null;
+    }
+};
+
+pub const Kind = enum(u8) {
+    begin = 0,
+    end = 1,
+    mark = 2,
+    counter = 3,
+    counter_high = 4,
+    io_begin = 5,
+    io_end = 6,
+    spawn = 7,
+    task_begin = 8,
+    task_end = 9,
+    await_begin = 10,
+    await_end = 11,
+    address = 12,
+    region = 13,
+    usage = 14,
+    gap = 15,
+    _,
+};
+
+/// For `address` and `region` records, `ticks` holds an address.
+pub const Record = extern struct {
+    ticks: u64,
+    zone: u16,
+    kind: Kind,
+    detail: u8 = 0,
+    value: u32 = 0,
+};
+
+pub const region_start: u8 = 0;
+pub const region_end: u8 = 1;
+
+pub const ClockSource = enum(u8) { rdtsc = 0, cntvct_el0 = 1, monotonic = 2 };
+
+pub const BuildMode = enum(u8) {
+    debug = 0,
+    release_safe = 1,
+    release_fast = 2,
+    release_small = 3,
+
+    pub fn of(mode: std.builtin.OptimizeMode) BuildMode {
+        return switch (mode) {
+            .Debug => .debug,
+            .ReleaseSafe => .release_safe,
+            .ReleaseFast => .release_fast,
+            .ReleaseSmall => .release_small,
+        };
+    }
+};
+
+pub const ZoneKind = enum(u8) {
+    core = 0,
+    collector = 1,
+    io = 2,
+    application_zone = 3,
+    mark = 4,
+    region = 5,
+    limit = 6,
+    _,
+};
+
+/// The bits of `CAPS`'s set, which say what the run had.
+pub const Capability = enum(u5) {
+    timestamp_counter = 0,
+    writer = 1,
+    counters = 2,
+    sampling = 3,
+    call_stacks = 4,
+    scheduler_switches = 5,
+    precise_loads = 6,
+    machine_state = 7,
+    io_wrapped = 8,
+    debug_information = 9,
+};
+
+pub const CounterReading = enum(u8) { none = 0, rdpmc = 1, group_read = 2 };
+
+/// A hardware counter, by the number a `counter` record's `detail` holds.
+pub const Counter = enum(u8) {
+    cycles = 0,
+    instructions = 1,
+    l1d_reads = 2,
+    l1d_read_misses = 3,
+    llc_references = 4,
+    llc_misses = 5,
+    branch_misses = 6,
+};
+
+pub const Turbo = enum(u8) { off = 0, on = 1, unknown = 2 };
+pub const PowerSource = enum(u8) { mains = 0, battery = 1, unknown = 2 };
+
+/// A capacity's row in `LIMS`, in the order `RUN` lists the capacities.
+pub const CapacityRow = enum(u16) {
+    max_threads = 0,
+    records_per_ring = 1,
+    max_zones = 2,
+    max_wrapped_ios = 3,
+    wait_frames = 4,
+    max_modules = 5,
+    max_regions = 6,
+    sampling_bytes_per_thread = 7,
+    sampling_stack_depth = 8,
+};
+
+/// A `LIMS` row's ring index when the row covers the whole run.
+pub const whole_run: u16 = 0xFFFF;
+
+pub const unknown_u8: u8 = 255;
+pub const unknown_throttle_events: u64 = std.math.maxInt(u64);
+
+pub const OpenError = error{ NotATrace, UnknownVersion };
+
+/// Reads a trace's sections in order, stopping at its end or at the first
+/// section the bytes hold only part of.
+pub const Reader = struct {
+    bytes: []const u8,
+    position: usize,
+    version: u16,
+
+    pub fn next(reader: *Reader) ?Section {
+        if (reader.bytes.len - reader.position < @sizeOf(SectionHeader)) return null;
+        var payload_reader: Payload = .{ .bytes = reader.bytes[reader.position..] };
+        const tag = payload_reader.bytesOf(4).?[0..4].*;
+        _ = payload_reader.int(u32);
+        const length = payload_reader.int(u64).?;
+        const start = reader.position + @sizeOf(SectionHeader);
+        if (length > reader.bytes.len - start) return null;
+        const padded = std.mem.alignForward(u64, length, 8);
+        reader.position = @intCast(@min(reader.bytes.len, start + padded));
+        return .{ .tag = tag, .payload = reader.bytes[start..][0..@intCast(length)] };
+    }
+};
+
+pub const Section = struct {
+    tag: [4]u8,
+    payload: []const u8,
+
+    /// Null for a tag this reader does not know, which it skips.
+    pub fn known(section: Section) ?Tag {
+        return Tag.of(section.tag);
+    }
+};
+
+pub fn open(bytes: []const u8) OpenError!Reader {
+    if (bytes.len < @sizeOf(Header) or !std.mem.eql(u8, bytes[0..8], &magic)) return error.NotATrace;
+    const found = std.mem.readInt(u16, bytes[8..10], .little);
+    if (found < oldest_readable_version or found > version) return error.UnknownVersion;
+    return .{ .bytes = bytes, .position = @sizeOf(Header), .version = found };
+}
+
+/// The message a reader refuses `bytes`, the trace named `file_name`, with.
+pub fn writeRefusal(writer: *std.Io.Writer, file_name: []const u8, bytes: []const u8, refused: OpenError) std.Io.Writer.Error!void {
+    switch (refused) {
+        error.NotATrace => try writer.print("zui-profile: {s} is not a zui_profile trace", .{file_name}),
+        error.UnknownVersion => try writer.print("zui-profile: {s} is format version {d}; this zui-profile reads versions {d} to {d}", .{
+            file_name,
+            std.mem.readInt(u16, bytes[8..10], .little),
+            oldest_readable_version,
+            version,
+        }),
+    }
+}
+
+/// Reads a section's payload front to back; each read is null once the
+/// payload runs out.
+pub const Payload = struct {
+    bytes: []const u8,
+    position: usize = 0,
+
+    pub fn int(payload: *Payload, comptime T: type) ?T {
+        const taken = payload.bytesOf(@sizeOf(T)) orelse return null;
+        return std.mem.readInt(T, taken[0..@sizeOf(T)], .little);
+    }
+
+    pub fn string(payload: *Payload) ?[]const u8 {
+        const length = payload.int(u16) orelse return null;
+        return payload.bytesOf(length);
+    }
+
+    pub fn bytesOf(payload: *Payload, count: usize) ?[]const u8 {
+        if (payload.bytes.len - payload.position < count) return null;
+        defer payload.position += count;
+        return payload.bytes[payload.position..][0..count];
+    }
+
+    pub fn record(payload: *Payload) ?Record {
+        const taken = payload.bytesOf(@sizeOf(Record)) orelse return null;
+        return recordFrom(taken[0..@sizeOf(Record)]);
+    }
+};
+
+fn recordFrom(bytes: *const [16]u8) Record {
+    return .{
+        .ticks = std.mem.readInt(u64, bytes[0..8], .little),
+        .zone = std.mem.readInt(u16, bytes[8..10], .little),
+        .kind = @enumFromInt(bytes[10]),
+        .detail = bytes[11],
+        .value = std.mem.readInt(u32, bytes[12..16], .little),
+    };
+}
+
+/// A `CHNK`: one ring's records, copied in order.
+pub const Chunk = struct {
+    ring: u16,
+    count: u32,
+    records: []const u8,
+
+    pub fn parse(payload_bytes: []const u8) ?Chunk {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        const ring = payload.int(u16) orelse return null;
+        _ = payload.int(u16) orelse return null;
+        const count = payload.int(u32) orelse return null;
+        const records = payload.bytesOf(@as(usize, count) * @sizeOf(Record)) orelse return null;
+        return .{ .ring = ring, .count = count, .records = records };
+    }
+
+    pub fn record(chunk: Chunk, index: usize) Record {
+        return recordFrom(chunk.records[index * @sizeOf(Record) ..][0..@sizeOf(Record)]);
+    }
+};
+
+/// A `THRD`: a ring the writer first saw claimed, and its thread.
+pub const Thread = struct {
+    ring: u16,
+    os_id: u64,
+
+    pub fn parse(payload_bytes: []const u8) ?Thread {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        return .{ .ring = payload.int(u16) orelse return null, .os_id = payload.int(u64) orelse return null };
+    }
+};
+
+/// One entry of the `ZONE` table.
+pub const ZoneEntry = struct {
+    id: u16,
+    kind: ZoneKind,
+    line: u32,
+    column: u32,
+    calls: u64,
+    /// A limit's value in the context's `Config.limits`; 0 for the rest.
+    value: u64,
+    name: []const u8,
+    file: []const u8,
+    module: []const u8,
+};
+
+/// Iterates the entries of a `ZONE` section.
+pub const ZoneTable = struct {
+    payload: Payload,
+    count: u16,
+    read: u16 = 0,
+
+    pub fn parse(payload_bytes: []const u8) ?ZoneTable {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        const count = payload.int(u16) orelse return null;
+        return .{ .payload = payload, .count = count };
+    }
+
+    pub fn next(table: *ZoneTable) ?ZoneEntry {
+        if (table.read == table.count) return null;
+        table.read += 1;
+        const payload = &table.payload;
+        const id = payload.int(u16) orelse return null;
+        const kind: ZoneKind = @enumFromInt(payload.int(u8) orelse return null);
+        _ = payload.int(u8) orelse return null;
+        return .{
+            .id = id,
+            .kind = kind,
+            .line = payload.int(u32) orelse return null,
+            .column = payload.int(u32) orelse return null,
+            .calls = payload.int(u64) orelse return null,
+            .value = payload.int(u64) orelse return null,
+            .name = payload.string() orelse return null,
+            .file = payload.string() orelse return null,
+            .module = payload.string() orelse return null,
+        };
+    }
+};
+
+/// One row of `LIMS`.
+pub const LimitRow = struct {
+    row: CapacityRow,
+    ring: u16,
+    value: u64,
+    high_water: u64,
+    dropped: u64,
+};
+
+pub const LimitRows = struct {
+    payload: Payload,
+
+    pub fn parse(payload_bytes: []const u8) LimitRows {
+        return .{ .payload = .{ .bytes = payload_bytes } };
+    }
+
+    pub fn next(rows: *LimitRows) ?LimitRow {
+        const payload = &rows.payload;
+        return .{
+            .row = @enumFromInt(payload.int(u16) orelse return null),
+            .ring = payload.int(u16) orelse return null,
+            .value = payload.int(u64) orelse return null,
+            .high_water = payload.int(u64) orelse return null,
+            .dropped = payload.int(u64) orelse return null,
+        };
+    }
+};
+
+/// The bytes a string takes in a payload, cut to what a `u16` length holds.
+pub fn stringLength(text: []const u8) u64 {
+    return 2 + @min(text.len, std.math.maxInt(u16));
+}
+
+pub fn writeString(writer: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
+    const kept = text[0..@min(text.len, std.math.maxInt(u16))];
+    try writer.writeInt(u16, @intCast(kept.len), .little);
+    try writer.writeAll(kept);
+}
+
+pub fn writeSectionHeader(writer: *std.Io.Writer, tag: Tag, length: u64) std.Io.Writer.Error!void {
+    try writer.writeStruct(SectionHeader{ .tag = tag.bytes(), .length = length }, .little);
+}
+
+/// Pads a payload of `length` bytes to the next multiple of 8.
+pub fn writePadding(writer: *std.Io.Writer, length: u64) std.Io.Writer.Error!void {
+    try writer.splatByteAll(0, @intCast(std.mem.alignForward(u64, length, 8) - length));
+}
+
+pub fn writeRecords(writer: *std.Io.Writer, records: []const Record) std.Io.Writer.Error!void {
+    try writer.writeSliceEndian(Record, records, .little);
+}

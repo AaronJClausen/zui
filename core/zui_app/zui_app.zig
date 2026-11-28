@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const zui = @import("zui");
+const zui_profile = @import("zui_profile");
 
 /// A `zui.Config` for `Renderer`: its optional commands and corner shapes,
 /// whether it draws `zui.ExtendedColor`, its payload types, and the
@@ -360,7 +361,10 @@ pub fn loopOf(comptime Host: type) Loop {
 ///   pointing to them;
 /// - optionally `pub fn init(app: *App, start: zui_app.Start(App)) !void`
 ///   and `pub fn deinit(app: *App) void`; without `init`, every field
-///   needs a default.
+///   needs a default;
+/// - optionally `pub const profile: zui_profile.Config`, the run that a
+///   build with `-Dzui-profile=true` records into `zui-profile.trace` in
+///   the working directory, from before the first frame to after the last.
 ///
 /// An application with many windows declares `zuiDeclare(app: *App, ui:
 /// *Ui, window: zui.WindowId)`, and each hook takes the window too:
@@ -595,6 +599,8 @@ pub fn Session(comptime App: type) type {
         /// `@intFromError`; 0 for none.
         render_error: std.atomic.Value(u16),
         noticed: Noticed,
+        /// Whether `start` began the profiler's run, which `stop` ends.
+        profiling: if (zui_profile.enabled) bool else void,
 
         const Noticed = struct {
             input_dropped: bool = false,
@@ -623,6 +629,8 @@ pub fn Session(comptime App: type) type {
         }
 
         fn startOnOpenHost(self: *Self, setup: Setup, options: Options) !void {
+            if (zui_profile.enabled) self.profiling = try startProfiling(setup);
+            errdefer if (zui_profile.enabled and self.profiling) zui_profile.deinit();
             self.gpa = setup.gpa;
             self.io = setup.io;
             self.notify = options.notify;
@@ -668,7 +676,7 @@ pub fn Session(comptime App: type) type {
             if (@hasDecl(App, "init")) {
                 try self.app.init(.{
                     .gpa = setup.gpa,
-                    .io = setup.io,
+                    .io = zui_profile.Io(setup.io),
                     .process = setup.process,
                     .host = &self.host,
                     .renderer = &self.renderer,
@@ -693,6 +701,16 @@ pub fn Session(comptime App: type) type {
                 .accessibility = accessibility,
             };
             self.notify(.{ .started = self.report });
+        }
+
+        /// False when the application began a run of its own.
+        fn startProfiling(setup: Setup) !bool {
+            const config: zui_profile.Config = if (@hasDecl(App, "profile")) App.profile else .{};
+            zui_profile.init(setup.gpa, setup.io, .{ .path = "zui-profile.trace" }, config) catch |err| switch (err) {
+                error.AlreadyRunning => return false,
+                else => |other| return other,
+            };
+            return true;
         }
 
         const output_formats = zui.sharedOutputFormats(Host, Renderer);
@@ -909,6 +927,7 @@ pub fn Session(comptime App: type) type {
                 self.app.zuiDeclare(ui);
             }
             const drawn = ui.endFrame();
+            zui_profile.observe(Ui, &drawn.diagnostics);
             self.noticeDiagnostics(drawn.diagnostics);
             if (@hasDecl(App, "zuiObserve")) {
                 if (windowed) self.app.zuiObserve(ui, window, drawn) else self.app.zuiObserve(ui, drawn);
@@ -930,7 +949,8 @@ pub fn Session(comptime App: type) type {
             }
 
             if (@hasDecl(App, "zuiLoader")) {
-                if (windowed) self.app.zuiLoader(ui, window, self.io) else self.app.zuiLoader(ui, self.io);
+                const io = zui_profile.Io(self.io);
+                if (windowed) self.app.zuiLoader(ui, window, io) else self.app.zuiLoader(ui, io);
             }
         }
 
@@ -1024,6 +1044,7 @@ pub fn Session(comptime App: type) type {
             self.freeWindows();
             if (@hasDecl(Renderer, "deinit")) self.renderer.deinit();
             if (Text != void and @hasDecl(Text, "deinit")) self.text.deinit();
+            if (zui_profile.enabled and self.profiling) zui_profile.deinit();
         }
 
         fn submitPending(self: *Self) void {

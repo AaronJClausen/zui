@@ -89,17 +89,19 @@ const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
     tracy: ?bool,
+    profile: ?bool,
 
     fn declare(b: *std.Build) CoreOptions {
         return .{
             .debug = b.option(bool, "zui-debug", "Keep id names for diagnostics"),
             .sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)"),
             .tracy = b.option(bool, "zui-tracy", "Link Tracy's client into zui, so zui_tracy.Tracer traces into the Tracy profiler"),
+            .profile = b.option(bool, "zui-profile", "Build zui_profile's collector into zui, so zui_profile.Tracer and zone(@src()) record into a trace"),
         };
     }
 
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
-        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy };
+        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile };
     }
 
     const DependencyArguments = struct {
@@ -108,5 +110,6 @@ const CoreOptions = struct {
         @"zui-debug": ?bool,
         @"zui-sanitize-thread": ?bool,
         @"zui-tracy": ?bool,
+        @"zui-profile": ?bool,
     };
 };

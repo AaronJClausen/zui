@@ -24,6 +24,7 @@
         "zui_widgets_views",
         "zui_reflect",
         "zui_tracy",
+        "zui_profile",
         "zui_app",
         "zui_wire",
         "zui_debug",

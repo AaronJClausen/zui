@@ -11,6 +11,7 @@ const zui_widgets_data = @import("zui_widgets_data");
 const zui_widgets_views = @import("zui_widgets_views");
 const zui_reflect = @import("zui_reflect");
 const zui_tracy = @import("zui_tracy");
+const zui_profile = @import("zui_profile");
 const zui_app = @import("zui_app");
 const zui_wire = @import("zui_wire");
 const zui_debug = @import("zui_debug");
@@ -986,6 +987,43 @@ export fn zuiCheckTracer() u32 {
     ui.release(ui.endFrame());
     zui_tracy.frameMark();
     return CheckTracer.open_zones + @intFromBool(zui.Context(.{ .features = .{ .Tracer = zui_tracy.Tracer } }).Tracing.enabled);
+}
+
+const ProfilingCollector = zui_profile.Collector(true);
+const ProfiledUi = zui.Context(.{ .limits = .{ .max_elements = 8 }, .features = .{ .Tracer = ProfilingCollector.TracerOver(CheckTracer) } });
+
+var profiled_memory: [ProfiledUi.required_bytes]u8 align(ProfiledUi.buffer_alignment) = undefined;
+
+fn checkProfiledZones() void {
+    const zone = zui_profile.zone(@src());
+    defer zone.end();
+    zui_profile.mark("checked");
+    const recorded = ProfilingCollector.zone(@src());
+    defer recorded.end();
+    ProfilingCollector.mark("checked");
+}
+
+/// `zui_profile` as built, and its collector built whatever the build says.
+export fn zuiCheckProfile(io: *const std.Io, writer: *std.Io.Writer) usize {
+    zui_profile.init(std.heap.page_allocator, zui_profile.Io(io.*), .{ .writer = writer }, .{ .name = "check" }) catch return 0;
+    defer zui_profile.deinit();
+    ProfilingCollector.init(std.heap.page_allocator, ProfilingCollector.Io(io.*), .{ .path = "check.trace" }, .{ .max_threads = 2, .records_per_ring = 1 << 10, .chunk_records = 1 << 10 }) catch return 0;
+    defer ProfilingCollector.deinit();
+    checkProfiledZones();
+    zui_profile.region("profiled memory", &profiled_memory);
+    ProfilingCollector.region("profiled memory", &profiled_memory);
+    var ui = ProfiledUi.initBuffer(&profiled_memory, io.*) catch return 0;
+    ui.tryBeginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } }) catch return 0;
+    ui.box(.{ .floating = .{ .z = 1 }, .decoration = .{ .background = .black } });
+    const frame = ui.endFrame();
+    zui_profile.observe(ProfiledUi, &frame.diagnostics);
+    ProfilingCollector.observe(ProfiledUi, &frame.diagnostics);
+    ui.release(frame);
+    zui_profile.flush();
+    ProfilingCollector.flush();
+    const cost = ProfilingCollector.ownCost().nanosecondsPerZone() + zui_profile.ownCost().nanosecondsPerZone();
+    const total = std.math.lossyCast(u64, cost) + ProfilingCollector.frameTimes().get(.end_frame) + zui_profile.frameTimes().get(.end_frame) + @intFromBool(zui_profile.Tracer == void);
+    return @truncate(total);
 }
 
 const CheckZoneTimer = zui_debug.ZoneTimer(CheckTracer);

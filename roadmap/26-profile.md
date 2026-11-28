@@ -25,7 +25,7 @@ findings.
 | Item | Status |
 |---|---|
 | `26-profile:01-profiler-in-spec` The profiler, in the spec | done |
-| `26-profile:02-collector` The collector and the raw trace | not started |
+| `26-profile:02-collector` The collector and the raw trace | in progress |
 | `26-profile:03-io-and-waits` I/O and waits | not started |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | not started |
 | `26-profile:05-analyzer` The analyzer and its two reports | not started |
@@ -149,16 +149,42 @@ label an instant.
   reads, with zui's zones and the tour's own
 - [ ] an empty zone costs within the budget of SPEC.md §20.2, measured
   in benchmarking mode
-- [ ] `zig build counts` without the profiler is unchanged, and nothing
+- [x] `zig build counts` without the profiler is unchanged, and nothing
   is allocated after `init` with it
-- [ ] a writer held back by a test drops records and counts them, and
+- [x] a writer held back by a test drops records and counts them, and
   the frame never waits
 
 **Waits for** `26-profile:01-profiler-in-spec`.
 
 **Spec.** The profiler's section of §19, §16.5.
 
-**Status.** Not started.
+**Status.** In progress: the collector is built, and two checks remain.
+`zui_profile`, in `core/zui_profile/`, records zui's zones through
+`TracerOver(Inner)`, and the application's `zone(@src())`, `mark`,
+`region` and each limit's high-water mark through `observe`, into a ring
+for each thread. Its clock is `rdtsc` where `cpuid` reports it
+invariant, `cntvct_el0` on ARM and the monotonic clock elsewhere. A
+writer on the `Io`'s concurrency, or `flush`, copies the rings to the
+raw trace of SPEC.md §19.12.5, whose types and reader are
+`zui_profile.format`. `zui_app` writes `zui-profile.trace`, every
+package on core takes `-Dzui-profile`, and each message of §19.12.11 has
+its compile-error case. Each ring keeps the calls of every id in the
+zone table for its own thread, summed at `deinit`: an atomic add per
+call made a zone cost 87 ticks, 23.7 ns, against 51 ticks, 13.7 ns,
+without it. A zone, its begin and end recorded, costs 13.7 ns in normal
+mode (`zig build profile-zone-cost` on the i9-10900K, Turbo Boost on,
+the `powersave` governor); the measurement in benchmarking mode remains.
+`zig build counts` is unchanged, every one of its 175 rows +0.00%. The
+owner chose to prove the first *Done when* with a test application in
+`core/zui_profile/tests.zig`, whose trace the reader parses with zui's
+zones and its own by name and source location, and to check the tour
+once `26-profile:05-analyzer` reads traces, without editing
+`apps/tour/`. `Io(inner)` returns `inner` until
+`26-profile:03-io-and-waits`; `Config.counters` and `Config.sampling`
+are accepted and read nothing until
+`26-profile:04-counters-and-sampling`; `MODS` names no module and `RUN`
+no instant the process was created. The owner set aside the inspector's
+reading of `frameTimes()`, which `zui_profile` gives.
 
 ## 26-profile:03-io-and-waits — I/O and waits
 

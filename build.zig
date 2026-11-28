@@ -26,7 +26,7 @@ const packages = [_][]const u8{
 const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts", "profile" };
 
 /// Core's options that every package on core declares and passes on.
-const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy" };
+const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy", "zui-profile" };
 
 /// Checked in as sokol-shdc writes them, so formatting leaves them alone.
 const generated_sources = [_][]const u8{
@@ -35,7 +35,7 @@ const generated_sources = [_][]const u8{
     "renderers/sokol/src/present_scrgb.glsl.zig",
 };
 
-const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_async", "zui_tracy", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
+const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_async", "zui_tracy", "zui_profile", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
 
 /// Packages with no third-party library, whose module of the same name the
 /// aggregator re-exports. One that links a C library is reached through
@@ -63,12 +63,14 @@ pub fn build(b: *std.Build) void {
     const sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)");
     const debug = b.option(bool, "zui-debug", "Keep id names for diagnostics");
     const tracy = b.option(bool, "zui-tracy", "Link Tracy's client, so zui_tracy.Tracer traces into the Tracy profiler");
+    const profile = b.option(bool, "zui-profile", "Build zui_profile's collector, so zui_profile.Tracer and zone(@src()) record into a trace");
     const core = b.dependency("zui_core", .{
         .target = target,
         .optimize = optimize,
         .@"zui-sanitize-thread" = sanitize_thread,
         .@"zui-debug" = debug,
         .@"zui-tracy" = tracy,
+        .@"zui-profile" = profile,
         .@"bench-layout-seed" = b.option(u64, "bench-layout-seed", "Move every function of the benchmark by a seed-chosen offset, as bench-compare's layouts do"),
     });
     for (core_modules) |name| b.modules.put(b.graph.arena, name, core.module(name)) catch @panic("OOM");
@@ -76,10 +78,10 @@ pub fn build(b: *std.Build) void {
         b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize }).module(name)) catch @panic("OOM");
     }
     for (pure_zig_packages_on_core) |name| {
-        b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize, .@"zui-sanitize-thread" = sanitize_thread, .@"zui-debug" = debug, .@"zui-tracy" = tracy }).module(name)) catch @panic("OOM");
+        b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize, .@"zui-sanitize-thread" = sanitize_thread, .@"zui-debug" = debug, .@"zui-tracy" = tracy, .@"zui-profile" = profile }).module(name)) catch @panic("OOM");
     }
 
-    for ([_][]const u8{ "test", "test-unit", "test-unit-1", "test-unit-2", "test-compile-errors", "check-bench-tools", "check" }) |name| forwardStep(b, core, name).dependOn(&core.builder.top_level_steps.get(name).?.step);
+    for ([_][]const u8{ "test", "test-unit", "test-unit-1", "test-unit-2", "test-compile-errors", "check-bench-tools", "check", "profile-zone-cost" }) |name| forwardStep(b, core, name).dependOn(&core.builder.top_level_steps.get(name).?.step);
     b.top_level_steps.get("check").?.step.dependOn(&reexportsCheck(b, target, optimize).step);
     forwardStep(b, core, "docs").dependOn(&b.addInstallDirectory(.{
         .source_dir = core.namedLazyPath("docs"),
