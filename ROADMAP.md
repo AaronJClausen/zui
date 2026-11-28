@@ -129,7 +129,7 @@ is in the file its group names.
 
 | Item | Where | Waits for | Status |
 |---|---|---|---|
-| `15-charter:03-module-graph` | `core/build.zig`, `core/zui_design/`, `core/zui_widgets_data/`, `SPEC.md` | `15-charter:01-scope-in-spec` | |
+| `15-charter:03-module-graph` | `core/build.zig`, `core/zui_design/`, `core/zui_widgets_data/`, `SPEC.md` | `15-charter:01-scope-in-spec` | in progress |
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `11-polish:33-pickers` | `core/zui_widgets_data/` | `11-polish:32-zui-widgets-data` | |
 | `11-polish:34-zui-widgets-views` | `core/zui_widgets_views/` | `11-polish:30-feedback-and-media` | |

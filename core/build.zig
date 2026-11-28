@@ -165,8 +165,38 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "extra_roles_without_pairs", .expected_error = "zui: extra_roles_without_pairs.Roles declares no `zuiPairs`, the role each of its roles pairs with" },
     .{ .name = "extra_roles_unpaired_role", .expected_error = "zui: extra_roles_unpaired_role.Roles.zuiPairs gives no pair for `on_brand`" },
     .{ .name = "extra_roles_pair_unknown_role", .expected_error = "zui: extra_roles_pair_unknown_role.Roles.zuiPairs pairs `brand` with `logo`, which is neither a zui.design.ColorRole nor a role of extra_roles_pair_unknown_role.Roles" },
+    .{ .name = "module_import_outside_graph", .expected_error = "no module named 'zui_fixture_lower' available within module 'zui_fixture_upper'" },
     .{ .name = "extra_roles_pairs_unknown_key", .expected_error = "zui: extra_roles_pairs_unknown_key.Roles.zuiPairs names `logo`, which is not a role of extra_roles_pairs_unknown_key.Roles" },
 };
+
+const module_graph = @import("module_graph.zig");
+
+/// Each module imports only `zui` and the modules it names here, which the
+/// compiler holds it to, and the graph they make has no cycle.
+const ZuiModules = module_graph.Modules(&.{
+    .{ .name = "zui", .root_source_file = "src/root.zig" },
+    .{ .name = "zui_testing", .root_source_file = "zui_testing/zui_testing.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_async", .root_source_file = "zui_async/zui_async.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
+    .{ .name = "zui_app", .root_source_file = "zui_app/zui_app.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_color", .root_source_file = "zui_color/zui_color.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_design", .root_source_file = "zui_design/zui_design.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_icons", .root_source_file = "zui_icons/zui_icons.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_motion", .root_source_file = "zui_motion/zui_motion.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
+    .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
+    .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
+    .{ .name = "zui_widgets_data", .root_source_file = "zui_widgets_data/zui_widgets_data.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_widgets_data_tests", .root_source_file = "zui_widgets_data/tests.zig", .imports = &.{ "zui", "zui_widgets_data", "zui_widgets", "zui_testing", "zui_design" }, .exposed = false },
+    .{ .name = "zui_reflect", .root_source_file = "zui_reflect/zui_reflect.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
+    .{ .name = "zui_wire", .root_source_file = "zui_wire/zui_wire.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_async", "zui_app" } },
+    .{ .name = "zui_bench_scenes", .root_source_file = "bench/scenes.zig", .imports = &.{ "zui", "zui_async" }, .exposed = false },
+    .{ .name = "zui_debug", .root_source_file = "zui_debug/zui_debug.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_async", "zui_bench_scenes" } },
+});
+
+/// A module that imports one the graph declares but does not give it.
+const ModuleImportOutsideGraphFixture = module_graph.Modules(&.{
+    .{ .name = "zui_fixture_lower", .root_source_file = "tests/compile_errors/module_import_outside_graph/lower.zig", .exposed = false },
+    .{ .name = "zui_fixture_upper", .root_source_file = "tests/compile_errors/module_import_outside_graph/upper.zig", .exposed = false },
+});
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -176,146 +206,31 @@ pub fn build(b: *std.Build) void {
     const build_options = b.addOptions();
     build_options.addOption(bool, "debug", b.option(bool, "zui-debug", "Keep id names for diagnostics") orelse false);
 
-    const zui_module = b.addModule("zui", .{
-        .root_source_file = b.path("src/root.zig"),
+    const modules: ZuiModules = .add(b, .{
         .target = target,
         .optimize = optimize,
         .sanitize_thread = if (sanitize_thread) true else null,
     });
+    const zui_module = modules.get("zui");
     zui_module.addOptions("zui_options", build_options);
 
-    // Each optional module sits in its own directory and can only reach
-    // zui through @import("zui"), so the compiler holds them to the public API.
-    const testing_module = b.addModule("zui_testing", .{
-        .root_source_file = b.path("zui_testing/zui_testing.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-    const widgets_module = b.addModule("zui_widgets", .{
-        .root_source_file = b.path("zui_widgets/zui_widgets.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-    const async_module = b.addModule("zui_async", .{
-        .root_source_file = b.path("zui_async/zui_async.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
     const tracy_enabled = b.option(bool, "zui-tracy", "Link Tracy's client, so zui_tracy.Tracer traces into the Tracy profiler") orelse false;
     const tracy_options = b.addOptions();
     tracy_options.addOption(bool, "enabled", tracy_enabled);
-    const tracy_module = b.addModule("zui_tracy", .{
-        .root_source_file = b.path("zui_tracy/zui_tracy.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{
-            .{ .name = "zui", .module = zui_module },
-            .{ .name = "zui_tracy_options", .module = tracy_options.createModule() },
-        },
-    });
+    const tracy_module = modules.get("zui_tracy");
+    tracy_module.addImport("zui_tracy_options", tracy_options.createModule());
     if (tracy_enabled) linkTracy(b, tracy_module);
-    const reflect_module = b.addModule("zui_reflect", .{
-        .root_source_file = b.path("zui_reflect/zui_reflect.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{
-            .{ .name = "zui", .module = zui_module },
-            .{ .name = "zui_widgets", .module = widgets_module },
-        },
-    });
-
-    const app_module = b.addModule("zui_app", .{
-        .root_source_file = b.path("zui_app/zui_app.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-
-    const wire_module = b.addModule("zui_wire", .{
-        .root_source_file = b.path("zui_wire/zui_wire.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-
-    const debug_module = b.addModule("zui_debug", .{
-        .root_source_file = b.path("zui_debug/zui_debug.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-
-    const motion_module = b.addModule("zui_motion", .{
-        .root_source_file = b.path("zui_motion/zui_motion.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-
-    const color_module = b.addModule("zui_color", .{
-        .root_source_file = b.path("zui_color/zui_color.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-
-    const design_module = b.addModule("zui_design", .{
-        .root_source_file = b.path("zui_design/zui_design.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-
-    const icons_module = b.addModule("zui_icons", .{
-        .root_source_file = b.path("zui_icons/zui_icons.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-
-    const widgets_data_module = b.addModule("zui_widgets_data", .{
-        .root_source_file = b.path("zui_widgets_data/zui_widgets_data.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{.{ .name = "zui", .module = zui_module }},
-    });
-    // Its tests are a module of their own, so the module itself imports
-    // only zui while its tests reach the widgets it draws through.
-    const widgets_data_tests_module = b.createModule(.{
-        .root_source_file = b.path("zui_widgets_data/tests.zig"),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = if (sanitize_thread) true else null,
-        .imports = &.{
-            .{ .name = "zui", .module = zui_module },
-            .{ .name = "zui_widgets_data", .module = widgets_data_module },
-            .{ .name = "zui_widgets", .module = widgets_module },
-            .{ .name = "zui_testing", .module = testing_module },
-            .{ .name = "zui_design", .module = design_module },
-        },
-    });
 
     const test_step = b.step("test", "Run the unit tests and the compile-error tests, and compile the benchmark tools");
     const unit_test_step = b.step("test-unit", "Run the unit tests, in the selected optimize mode");
     const compile_error_test_step = b.step("test-compile-errors", "Check every compile error's message, which no optimize mode changes");
     const bench_tools_step = b.step("check-bench-tools", "Compile counts, bench-compare and bench-report, each in its own fixed optimize mode");
     for ([_]*std.Build.Step{ unit_test_step, compile_error_test_step, bench_tools_step }) |part| test_step.dependOn(part);
+    const module_graph_tests_module = b.createModule(.{
+        .root_source_file = b.path("module_graph.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
     const bench_statistics_module = b.createModule(.{
         .root_source_file = b.path("bench/statistics.zig"),
         .target = target,
@@ -325,8 +240,8 @@ pub fn build(b: *std.Build) void {
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const *std.Build.Module{
-        &.{ zui_module, bench_statistics_module, color_module, design_module, icons_module, motion_module, tracy_module, reflect_module },
-        &.{ testing_module, app_module, debug_module, async_module, widgets_module, widgets_data_tests_module, wire_module },
+        &.{ zui_module, bench_statistics_module, module_graph_tests_module, modules.get("zui_color"), modules.get("zui_design"), modules.get("zui_icons"), modules.get("zui_motion"), tracy_module, modules.get("zui_reflect") },
+        &.{ modules.get("zui_testing"), modules.get("zui_app"), modules.get("zui_debug"), modules.get("zui_async"), modules.get("zui_widgets"), modules.get("zui_widgets_data_tests"), modules.get("zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
         const shard_step = b.step(
@@ -339,46 +254,18 @@ pub fn build(b: *std.Build) void {
             shard_step.dependOn(&b.addRunArtifact(module_tests).step);
         }
     }
-    for ([_]*std.Build.Module{ async_module, widgets_module, reflect_module, tracy_module, wire_module, debug_module, motion_module }) |module_with_driven_tests| {
-        module_with_driven_tests.addImport("zui_testing", testing_module);
-    }
-    for ([_]*std.Build.Module{ widgets_module, reflect_module }) |module_with_designed_tests| {
-        module_with_designed_tests.addImport("zui_design", design_module);
-    }
-    wire_module.addImport("zui_async", async_module);
-    wire_module.addImport("zui_app", app_module);
-    debug_module.addImport("zui_async", async_module);
-    debug_module.addImport("zui_bench_scenes", b.createModule(.{
-        .root_source_file = b.path("bench/scenes.zig"),
-        .imports = &.{
-            .{ .name = "zui", .module = zui_module },
-            .{ .name = "zui_async", .module = async_module },
-        },
-    }));
 
+    const outside_graph_fixture: ModuleImportOutsideGraphFixture = .add(b, .{ .target = target });
     for (compile_error_cases) |case| {
         const failing_object = b.addObject(.{
             .name = case.name,
             .root_module = b.createModule(.{
                 .root_source_file = b.path(b.fmt("tests/compile_errors/{s}.zig", .{case.name})),
                 .target = target,
-                .imports = &.{
-                    .{ .name = "zui", .module = zui_module },
-                    .{ .name = "zui_testing", .module = testing_module },
-                    .{ .name = "zui_async", .module = async_module },
-                    .{ .name = "zui_widgets", .module = widgets_module },
-                    .{ .name = "zui_widgets_data", .module = widgets_data_module },
-                    .{ .name = "zui_reflect", .module = reflect_module },
-                    .{ .name = "zui_app", .module = app_module },
-                    .{ .name = "zui_wire", .module = wire_module },
-                    .{ .name = "zui_debug", .module = debug_module },
-                    .{ .name = "zui_motion", .module = motion_module },
-                    .{ .name = "zui_color", .module = color_module },
-                    .{ .name = "zui_design", .module = design_module },
-                    .{ .name = "zui_icons", .module = icons_module },
-                },
             }),
         });
+        modules.addExposedImportsTo(failing_object.root_module);
+        failing_object.root_module.addImport("zui_fixture_upper", outside_graph_fixture.get("zui_fixture_upper"));
         failing_object.expect_errors = .{ .contains = case.expected_error };
         compile_error_test_step.dependOn(&failing_object.step);
     }
@@ -404,24 +291,9 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("tests/instantiate.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{
-                .{ .name = "zui", .module = zui_module },
-                .{ .name = "zui_testing", .module = testing_module },
-                .{ .name = "zui_async", .module = async_module },
-                .{ .name = "zui_widgets", .module = widgets_module },
-                .{ .name = "zui_widgets_data", .module = widgets_data_module },
-                .{ .name = "zui_reflect", .module = reflect_module },
-                .{ .name = "zui_app", .module = app_module },
-                .{ .name = "zui_tracy", .module = tracy_module },
-                .{ .name = "zui_wire", .module = wire_module },
-                .{ .name = "zui_debug", .module = debug_module },
-                .{ .name = "zui_motion", .module = motion_module },
-                .{ .name = "zui_color", .module = color_module },
-                .{ .name = "zui_design", .module = design_module },
-                .{ .name = "zui_icons", .module = icons_module },
-            },
         }),
     });
+    modules.addExposedImportsTo(check_object.root_module);
     const check_step = b.step("check", "Type-check zui for the selected target");
     check_step.dependOn(&check_object.step);
 
@@ -505,7 +377,7 @@ pub fn build(b: *std.Build) void {
     b.step("bench-report", "Set side by side each machine's results for one commit: -- <results dir> [<commit>]").dependOn(&run_bench_report.step);
     bench_tools_step.dependOn(&bench_report_executable.step);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_reflect", "zui_tracy", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_reflect", "zui_tracy", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }

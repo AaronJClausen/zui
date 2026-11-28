@@ -417,7 +417,9 @@ roadmap item named:
 
 Unchanged in shape: element storage in pre-order structure-of-arrays,
 the layout passes, the segment cache, ids, the state table, the frame
-arenas, parallel measurement and the module boundary.
+arenas and parallel measurement. The module boundary is now a graph
+(SPEC.md §3.3): each module imports `zui` and the modules beneath it
+that `ZuiModules` in `core/build.zig` names.
 
 ## 8. Packages
 

@@ -198,12 +198,18 @@ does not exist yet; the stage that adds it is named.
 Each module's root file is named after it
 (`core/zui_widgets/zui_widgets.zig`), because Zig names types after
 their file and users read those names in compile errors. A module can
-import only files in its own directory, so modules reach zui only
-through `@import("zui")`: **the compiler keeps them on the public API.**
-Anything a module does, application code can do, and any module can be
-replaced by the application's own. A module may also import its own
-build options (`zui_tracy_options`) and a third-party library it binds,
-never another part of zui.
+import only files in its own directory, so it reaches zui only through
+`@import("zui")` and the modules beneath it: **the compiler keeps them
+on the public API.** Anything a module does, application code can do,
+and any module can be replaced by the application's own.
+
+Which modules a module may import is declared in `core/build.zig` as a
+graph: each module names the modules its code imports, and those only
+its tests import. The build gives a module only the imports the graph
+names, so an `@import` of any other module fails to compile, and it
+refuses a graph with a cycle or a name it does not declare. A module may
+also import its own build options (`zui_tracy_options`) and a
+third-party library it binds, never another part of zui.
 
 ### 3.4 Build options
 

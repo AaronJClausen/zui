@@ -13,6 +13,7 @@
     .paths = .{
         "build.zig",
         "build.zig.zon",
+        "module_graph.zig",
         "src",
         "tests",
         "bench",

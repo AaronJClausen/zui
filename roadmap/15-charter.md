@@ -25,7 +25,7 @@ slices it then.
 |---|---|
 | `15-charter:01-scope-in-spec` The new scope, in the spec | done |
 | `15-charter:02-enter-the-roadmap` This plan, in the roadmap | done |
-| `15-charter:03-module-graph` Modules that may build on modules | not started |
+| `15-charter:03-module-graph` Modules that may build on modules | in progress |
 
 ---
 
@@ -185,7 +185,7 @@ where the counts allow.
 
 **Done when.**
 
-- [ ] an import outside a module's declared graph fails the build,
+- [x] an import outside a module's declared graph fails the build,
   pinned by a test
 - [ ] `zui_design` takes its color math from `zui_color`
 - [ ] `zui_widgets_data` names the `Widgets` type it draws through
@@ -197,4 +197,13 @@ where the counts allow.
 
 **Spec.** §3.3, which this item amends; §19.2.1.
 
-**Status.** Not started.
+**Status.** In progress. Slices 1 and 2 are done: `ZuiModules` in
+`core/build.zig` declares each module's imports and its tests' as a
+graph, which `core/module_graph.zig` refuses at comptime when it has a
+cycle, a name declared twice or an import of a module it does not
+declare, and builds every module from, giving each only the imports it
+names; the compile-error case `module_import_outside_graph` pins that a
+module importing a declared module outside its edges fails to compile.
+SPEC.md §3.3 and CLAUDE.md's module row say so. Next: `zui_design` on
+`zui_color`, then `zui_widgets_data` on `zui_widgets`, then motion, the
+design vocabulary and the icon names.
