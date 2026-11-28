@@ -27,10 +27,16 @@ pub fn Kit(comptime spec: Spec) type {
         pub const zui = @import("zui");
         pub const zui_widgets = @import("zui_widgets");
         pub const zui_widgets_data = @import("zui_widgets_data");
+        pub const zui_widgets_views = @import("zui_widgets_views");
         pub const zui_design = @import("zui_design");
         pub const zui_reflect = @import("zui_reflect");
         pub const zui_async = @import("zui_async");
         pub const zui_motion = @import("zui_motion");
+        /// The port model's types: vessels, berths, rules, commands and events.
+        pub const port = port_feed.port;
+        /// The model as the tour runs it, and what pages see of it.
+        pub const port_feed = @import("port_feed.zig");
+        pub const PortView = port_feed.PortView;
         pub const Perf = shared.Perf;
         pub const Sources = shared.Sources;
         pub const Screen = shared.Screen;
@@ -235,13 +241,16 @@ pub fn Kit(comptime spec: Spec) type {
             /// Seconds since the tour started, from the frame record's clock.
             seconds: f64,
             perf: *const Perf,
+            /// The port as this frame sees it: its snapshot, its events
+            /// and the way to send it commands.
+            port: PortView,
             sources: *Sources,
             waker: zui.Waker,
             environment_changes: *EnvironmentQueue,
             requested_screen: *?Screen,
 
             /// `appearance` has followed the preferences of this frame.
-            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, perf: *const Perf, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
+            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
                 const environment = ui.environment();
                 const preferences = appearance.preferences orelse preferencesOf(environment, preference_choices.*);
                 return .{
@@ -257,6 +266,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .reduced_motion = environment.reduced_motion,
                     .seconds = seconds,
                     .perf = perf,
+                    .port = port_view,
                     .sources = sources,
                     .waker = waker,
                     .environment_changes = environment_changes,

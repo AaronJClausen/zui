@@ -67,7 +67,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:52-port-model` The port the tour simulates | done |
 | `11-polish:53-readouts` Readouts that keep their width, and the status bar | done |
 | `11-polish:54-tour-shell` Berthline's shell and its settings | done |
-| `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | not started |
+| `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | in progress |
 | `11-polish:56-captain-portal` The captain portal | not started |
 | `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | not started |
 | `11-polish:58-telemetry` Telemetry and the grid's balance | not started |
@@ -4209,7 +4209,35 @@ declares in pixels and in cells.
 
 **Spec.** §11.4, §11.5, §14, §19.2.
 
-**Status.** Not started.
+**Status.** In progress: slice 1 of 3 done — the port model runs in the
+tour. `apps/tour/src/port_feed.zig`'s `PortFeed` owns a `Port(.{})`,
+steps it on a producer task by the time the app's `Io` reads, at 30×
+(real time, 10×, 120× and paused are values of `Speed`), or on the
+frames where the `Io` has no concurrency, and publishes a `Snapshot`
+into a `Latest`, the model's events into a 256-item `Stream` and its
+readings into a 512-item `Stream` only while a page reads them; commands
+come back through a 32-command ring the tour owns, and the scenario
+restarts by stopping the producer through its group. Pages see it as
+`shell.port`: the frame's snapshot with `hasWater`, `nextTideWindow`,
+`forecastWindAt`, `minimumTugsAt`, the frame's events, `readings`,
+`followMotion` and `submit`. The title bar's clock, tide and wind, the
+status bar's "Connected · N vessels tracked · grid N%" and the training
+banner's scenario and speed read the snapshot; the banner's *Scenario*
+dropdown and the port switcher restart the model. The producer sleeps
+until the shown minute turns, or a command or a new speed nudges it, and
+wakes the frame only when the minute, a count, the wind or a phase
+changes: `--measure-idle` on the Overview with raylib went from 22
+frames, 0 wakes and 79.6 ms of CPU in 10 s to 6 frames, 5 wakes and 22.5
+ms, and on the native host from 1 frame, 0 wakes and 2.8 ms to 6 frames,
+5 wakes and 15.0 ms: a frame for each minute the port's clock turns. The
+tour's tests rose from 25 to 37: the model stepped on the frames equals
+the model stepped alone, to the checksum, every run; a command through
+`shell.port` reaches the model and a refusal comes back with its reason;
+a full ring and a full stream refuse and count; the readouts hold still
+as the model runs; both controls restart the model from the scenario's
+start. Next: slices 2 (the Schedule, replacing Kanban) and 3 (the
+Harbour map, replacing the Gesture Arena and the Light Lab), in
+parallel.
 
 ## 11-polish:56-captain-portal — The captain portal
 

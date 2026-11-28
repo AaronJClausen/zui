@@ -7,7 +7,8 @@ const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 const zui_widgets_data = @import("zui_widgets_data");
 const shared = @import("shared.zig");
-const port_scenarios = @import("port/scenarios.zig");
+const port_feed = @import("port_feed.zig");
+const port_model = port_feed.port;
 const Screen = shared.Screen;
 const Perf = shared.Perf;
 const FrameReason = @import("perf.zig").FrameReason;
@@ -26,15 +27,16 @@ const performance_panel_chrome = 120;
 const strip_sparkline_height = 28;
 const shortcut_keys_width = 190;
 
-/// The port's clock runs this many times faster than the tour's.
-const simulated_speed = 30;
-/// The port clock's time of day when the tour starts: 06:12.
-const shift_starts_at = 6 * std.time.s_per_hour + 12 * std.time.s_per_min;
 const port_time_ahead_of_utc = std.time.s_per_hour;
 const seconds_per_day = std.time.s_per_day;
-/// The scenario the title bar's tide and wind come from.
-const scenario = &port_scenarios.spring_tides;
 const port_names = [_][]const u8{ "Port of Saltmere", "Brennock" };
+/// The scenario each of `port_names` loads.
+const port_scenario_indices = [port_names.len]u8{ scenarioIndex(&port_model.scenarios.spring_tides), scenarioIndex(&port_model.scenarios.quiet_sunday) };
+const scenario_names = names: {
+    var names: [port_model.scenarios.all.len][]const u8 = undefined;
+    for (port_model.scenarios.all, &names) |scenario, *name| name.* = scenario.name;
+    break :names names;
+};
 const compass_points = [_][]const u8{ "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
 
 const ids = zui.ids(.{
@@ -55,6 +57,7 @@ const ids = zui.ids(.{
     "maximize",
     "close",
     "banner",
+    "banner.scenario",
     "rail",
     "rail.scroll",
     "rail.screens",
@@ -69,6 +72,9 @@ const ids = zui.ids(.{
     "toasts",
     "strip",
     "status_bar",
+    "status.connection",
+    "status.vessels",
+    "status.grid",
     "performance",
     "performance.loop",
     "performance.frame_time",
@@ -112,6 +118,13 @@ pub const view_options_panel_id = ids.@"view_options.panel";
 pub const strip_id = ids.strip;
 /// The id of the status bar along the bottom of every screen.
 pub const status_bar_id = ids.status_bar;
+/// The status bar's port readouts: the connection, the vessels tracked and
+/// the grid's load.
+pub const port_status_ids = [_]zui.Id{ ids.@"status.connection", ids.@"status.vessels", ids.@"status.grid" };
+/// The id of the banner's *Scenario* dropdown, which restarts the model.
+pub const scenario_dropdown_id = ids.@"banner.scenario";
+/// The id of the title bar's port switcher.
+pub const port_switcher_id = ids.port;
 /// The id of the status bar's performance readout, which opens the
 /// performance panel. Its readouts are `performance_readout_ids`.
 pub const performance_readout_id = ids.performance;
@@ -206,6 +219,12 @@ pub fn Tour(comptime kit: type) type {
 
         io: std.Io,
         sources: shared.Sources = .{},
+        port_feed: port_feed.PortFeed = undefined,
+        /// This frame's snapshot, read as the frame began.
+        port_snapshot: *const port_feed.Snapshot = undefined,
+        telemetry_frames_unread: u64 = std.math.maxInt(u64),
+        /// A scenario to start the model on after this frame.
+        port_restart: ?u8 = null,
         screens: Screens,
         current: Screen = kit.offered_screens[0],
         requested_screen: ?Screen = null,
@@ -258,6 +277,8 @@ pub fn Tour(comptime kit: type) type {
         pub fn init(tour: *Self, io: std.Io, started_at: zui.Instant, fonts: kit.Fonts) void {
             tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined };
             tour.settings.init();
+            tour.port_feed.init(io, .{ .snapshot = &tour.sources.port_snapshot, .events = &tour.sources.port_events, .telemetry = &tour.sources.port_telemetry }, port_scenario_indices[0]);
+            tour.port_snapshot = &tour.port_feed.stand_in;
             tour.palette_query = .init(&tour.palette_query_bytes, "");
             tour.toasts = .init(&tour.toast_storage);
             inline for (@typeInfo(Screens).@"struct".fields) |field| {
@@ -269,6 +290,7 @@ pub fn Tour(comptime kit: type) type {
 
         /// Stops every producer, so the sources outlive them.
         pub fn deinit(tour: *Self) void {
+            tour.port_feed.deinit();
             inline for (@typeInfo(Screens).@"struct".fields) |field| {
                 if (comptime hasHook(field.type, "deinit")) @field(tour.screens, field.name).deinit(tour.io);
             }
@@ -307,7 +329,7 @@ pub fn Tour(comptime kit: type) type {
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
             tour.appearance.follow(kit.preferencesOf(ui.environment(), tour.preference_choices), tour.fonts);
-            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, &tour.perf, &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen);
+            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen);
         }
 
         /// The color the tour's page is drawn on, for a renderer to clear
@@ -317,6 +339,7 @@ pub fn Tour(comptime kit: type) type {
         }
 
         pub fn declare(tour: *Self, ui: *Ui) void {
+            tour.readPort(ui);
             var frame_shell = tour.shell(ui);
             tour.handleShortcuts(ui);
 
@@ -349,6 +372,7 @@ pub fn Tour(comptime kit: type) type {
             if (kit.Inspector != void and tour.zui_debug_open) tour.zui_debug_inspector.declare(ui);
 
             if (tour.live) ui.requestFrame();
+            if (tour.port_feed.nextChangeAt(ui.now())) |change| ui.requestFrameAt(change);
             if (tour.heartbeat) {
                 const next_second = @floor(frame_shell.seconds) + 1;
                 ui.requestFrameAt(tour.started_at.addSeconds(next_second));
@@ -367,8 +391,29 @@ pub fn Tour(comptime kit: type) type {
             tour.zui_debug_inspector.observe(frame, if (ui.primaryPointer()) |pointer| pointer.position else null);
         }
 
-        /// The loaders: start what this frame asked for, stop what it stopped reading.
+        /// This frame's snapshot and the model's events since the frame before.
+        fn readPort(tour: *Self, ui: *Ui) void {
+            tour.telemetry_frames_unread = ui.framesSinceRead(.port_telemetry);
+            const view = tour.port_feed.view(ui.source(.port_snapshot), ui.source(.port_events).items(), tour.telemetry_frames_unread);
+            tour.port_snapshot = view.snapshot;
+        }
+
+        /// Starts the model on a scenario after this frame; the port
+        /// switcher and the banner's *Scenario* dropdown ask for it.
+        pub fn restartPort(tour: *Self, scenario_index: u8) void {
+            tour.port_restart = scenario_index;
+        }
+
+        /// The loaders: start what this frame asked for, stop what it
+        /// stopped reading, and keep the model stepping.
         pub fn afterFrame(tour: *Self, ui: *const Ui) void {
+            tour.port_feed.telemetry_demanded.store(ui.framesSinceRead(.port_telemetry) <= port_feed.unread_frames_before_pausing, .monotonic);
+            if (tour.port_restart) |scenario_index| {
+                tour.port_restart = null;
+                tour.port_feed.restart(scenario_index);
+                tour.waker().wake();
+            }
+            tour.port_feed.keepStepping(tour.waker(), ui.now());
             const frame_shell = tour.shell(ui);
             inline for (@typeInfo(Screens).@"struct".fields) |field| {
                 if (comptime hasHook(field.type, "afterFrame")) @field(tour.screens, field.name).afterFrame(ui, &frame_shell);
@@ -435,26 +480,26 @@ pub fn Tour(comptime kit: type) type {
             });
             defer ui.close();
             ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
-            _ = widgets.dropdown(ui, ids.port, &tour.port, &port_names, .{ .label = "Port" });
+            if (widgets.dropdown(ui, ids.port, &tour.port, &port_names, .{ .label = "Port" })) tour.restartPort(port_scenario_indices[tour.port]);
             if (widgets.button(ui, ids.search, "Search pages and commands   Ctrl+K", .{ .variant = .secondary, .leading_icon = .search, .width = .grow })) tour.palette_open = true;
-            tour.portReadouts(ui, frame_shell);
+            portReadouts(ui, frame_shell);
             tour.notificationsBell(ui, frame_shell);
             tour.accountMenu(ui, frame_shell);
             if (custom) tour.captionButtons(ui, frame_shell);
         }
 
-        /// The port clock, in simulated time, then the tide and the wind of
-        /// the scenario at that time, each in a slot of its own width.
-        fn portReadouts(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+        /// The port clock, then the tide and the wind, from the model's
+        /// snapshot, each in a slot of its own width.
+        fn portReadouts(ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const units = frame_shell.units;
-            const at = portSecondsAt(frame_shell.seconds);
+            const snapshot = frame_shell.port.snapshot;
             ui.open(.{ .layout = .{ .child_gap = 14, .child_alignment = .{ .y = .center } } });
             defer ui.close();
 
             const shown = switch (units.clock) {
-                .port_time => at,
-                .utc => at + seconds_per_day - port_time_ahead_of_utc,
+                .port_time => snapshot.timeOfDay(),
+                .utc => snapshot.timeOfDay() + seconds_per_day - port_time_ahead_of_utc,
             } % seconds_per_day;
             const hour = shown / std.time.s_per_hour;
             const minute = shown / std.time.s_per_min % 60;
@@ -464,40 +509,16 @@ pub fn Tour(comptime kit: type) type {
                 .twelve => widgets.readout(ui, ids.clock, .{ .widest = "88:88 PM", .unit = zone, .label = "Port clock" }, "{d}:{d:0>2} {s}", .{ if (hour % 12 == 0) 12 else hour % 12, minute, if (hour < 12) "AM" else "PM" }),
             }
 
-            const tide_millimetres: f32 = @floatFromInt(scenario.tide.heightAt(at));
-            const tide_word = if (scenario.tide.isRising(at)) "flood" else "ebb";
+            const tide_millimetres: f32 = @floatFromInt(snapshot.tide_millimetres);
+            const tide_word = if (snapshot.tide_rising) "flood" else "ebb";
             const tide: kit.Widgets.ReadoutOptions = .{ .widest = "flood 88.8", .unit = if (units.depth == .metres) "m" else "ft", .label = "Tide" };
             widgets.readout(ui, ids.tide, tide, "{s} {d:.1}", .{ tide_word, tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
 
-            const wind = windAt(at);
-            const knots = @as(f32, @floatFromInt(wind.tenths_of_a_knot)) / 10;
+            const weather = snapshot.weather;
+            const knots = @as(f32, @floatFromInt(weather.wind)) / 10;
             const speed = if (units.speed == .knots) knots else knots * 1.852;
             const widest_wind = comptime .{ "NE 888", "SE 888", "SW 888", "NW 888" };
-            widgets.readout(ui, ids.wind, .{ .widest = widestOf(ui, widgets, &widest_wind), .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = "high", .label = "Wind" }, "{s} {d:.0}", .{ compass_points[(wind.from_degrees + 22) / 45 % compass_points.len], speed });
-            _ = tour;
-        }
-
-        fn portSecondsAt(seconds: f64) u32 {
-            const simulated: u64 = @intFromFloat(@max(0, seconds) * simulated_speed);
-            return @intCast((shift_starts_at + simulated) % seconds_per_day);
-        }
-
-        const Wind = struct { tenths_of_a_knot: u32, from_degrees: u32 };
-
-        /// The scenario's base wind with each front's at its strength, from
-        /// the strongest front's direction, without the model's gusts.
-        fn windAt(at: u32) Wind {
-            var wind: Wind = .{ .tenths_of_a_knot = scenario.base_wind, .from_degrees = scenario.base_direction_degrees };
-            var strongest: u32 = 0;
-            for (scenario.fronts) |front| {
-                const strength = front.strengthAt(at);
-                wind.tenths_of_a_knot += @as(u32, front.peak_wind) * strength / 1000;
-                if (strength > strongest) {
-                    strongest = strength;
-                    wind.from_degrees = front.direction_degrees;
-                }
-            }
-            return wind;
+            widgets.readout(ui, ids.wind, .{ .widest = widestOf(ui, widgets, &widest_wind), .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = "high", .label = "Wind" }, "{s} {d:.0}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], speed });
         }
 
         fn notificationsBell(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
@@ -586,10 +607,28 @@ pub fn Tour(comptime kit: type) type {
             return ui.clicked(id);
         }
 
+        /// What the simulator runs and at which speed, with a *Scenario*
+        /// dropdown beside its close button that starts the model again on
+        /// another. The dropdown floats, so the banner keeps its height.
         fn trainingBanner(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             if (tour.banner_dismissed) return;
-            const shown = frame_shell.widgets.banner(ui, ids.banner, .{ .message = "TRAINING ENVIRONMENT · simulated at 30× · scenario \"" ++ scenario.name ++ "\"", .dismissible = true });
-            if (shown.dismissed) tour.banner_dismissed = true;
+            const widgets = frame_shell.widgets;
+            const snapshot = frame_shell.port.snapshot;
+            var message_bytes: [128]u8 = undefined;
+            const message = std.fmt.bufPrint(&message_bytes, "TRAINING ENVIRONMENT · {s} · scenario \"{s}\"", .{ snapshot.speed.describe(), snapshot.scenario().name }) catch "TRAINING ENVIRONMENT";
+            const shown = widgets.banner(ui, ids.banner, .{ .message = message, .dismissible = true });
+            if (shown.dismissed) {
+                tour.banner_dismissed = true;
+                return;
+            }
+            ui.open(.{
+                .floating = .{ .attach_to = .{ .element = ids.banner.child("close") }, .anchor = .center_right, .attach_point = .center_left, .offset = .{ -12, 0 } },
+                .layout = .{ .child_gap = 8, .child_alignment = .{ .y = .center } },
+            });
+            defer ui.close();
+            frame_shell.labelColored(ui, .caption, frame_shell.colors.get(.on_accent_container), "Scenario");
+            var chosen: usize = snapshot.scenario_index;
+            if (widgets.dropdown(ui, ids.@"banner.scenario", &chosen, &scenario_names, .{ .label = "Scenario" })) tour.restartPort(@intCast(chosen));
         }
 
         /// The page's title and tagline, and the button that opens its own
@@ -670,15 +709,15 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.widgets.readout(ui, .of("strip." ++ name), options, format, arguments);
         }
 
-        /// The bar along the bottom of every screen: the screen and how its
-        /// frames stand on its leading side, and the performance readout at
-        /// its trailing end, unless Settings hides it, which opens the
-        /// performance panel.
+        /// The bar along the bottom of every screen: the port's connection,
+        /// vessels and grid, and how the frames stand, on its leading side,
+        /// and at its trailing end the performance readout, which opens the
+        /// performance panel, unless Settings hides it.
         fn statusBar(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const data = kit.zui_widgets_data.of(frame_shell.widgets);
             data.statusBar(ui, ids.status_bar, .{ .label = "Status" });
             defer ui.close();
-            data.statusText(ui, kit.info(tour.current).title);
+            portStatus(ui, frame_shell);
             const diagnostics = tour.perf.diagnostics;
             if (diagnostics.ok()) {
                 data.statusText(ui, "Diagnostics ok");
@@ -690,6 +729,26 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.spacer(ui);
             if (tour.settings.performance_readout != .hidden) tour.performanceReadout(ui, frame_shell);
             tour.performancePanel(ui, frame_shell);
+        }
+
+        /// "● Connected · 41 vessels tracked · grid 72%", each number in a
+        /// readout, then a feed no page reads, which the model stopped
+        /// publishing.
+        fn portStatus(ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
+            const data = kit.zui_widgets_data.of(widgets);
+            const snapshot = frame_shell.port.snapshot;
+            ui.open(.{ .id = ids.@"status.connection", .semantics = .{ .role = .status, .label = "Connected" }, .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
+            ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(loop_dot_side), .height = .fixed(loop_dot_side) } }, .decoration = .{ .background = frame_shell.colors.get(.success), .corner_radius = .all(loop_dot_side / 2) } });
+            data.statusText(ui, "Connected");
+            ui.close();
+            data.statusText(ui, "·");
+            widgets.readout(ui, ids.@"status.vessels", .{ .widest = "99", .overflow = "99+", .label = "Vessels tracked" }, "{d}", .{snapshot.vessel_count});
+            data.statusText(ui, "vessels tracked");
+            data.statusText(ui, "·");
+            data.statusText(ui, "grid");
+            widgets.readout(ui, ids.@"status.grid", .{ .widest = "100", .unit = "%", .overflow = "999+", .label = "Grid load" }, "{d}", .{snapshot.gridPercent()});
+            if (frame_shell.port.telemetry_paused) data.statusText(ui, "· Telemetry paused: not on screen");
         }
 
         /// What floats over the page: the command palette, the dialogs the
@@ -1017,6 +1076,12 @@ pub fn RailRows(comptime kit: type) type {
             unreachable;
         }
     };
+}
+
+fn scenarioIndex(comptime scenario: *const port_model.Scenario) u8 {
+    return for (port_model.scenarios.all, 0..) |listed, index| {
+        if (listed == scenario) break index;
+    } else @compileError("every scenario a port loads must be listed in port.scenarios.all");
 }
 
 fn hasHook(comptime ScreenState: type, comptime name: []const u8) bool {

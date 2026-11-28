@@ -14,6 +14,7 @@ const harbor = @import("screens/harbor.zig");
 const photo_cull = @import("screens/photo_cull.zig");
 const log_tail = @import("screens/log_tail.zig");
 const quiet_machine = @import("screens/quiet_machine.zig");
+const port_feed = @import("port_feed.zig");
 
 pub const Sources = struct {
     harbor_metrics: harbor.MetricsSource = .{},
@@ -23,6 +24,9 @@ pub const Sources = struct {
     log_rate: log_tail.RateSource = .{},
     log_lines: log_tail.LineSource = .{},
     quiet_reading: quiet_machine.ReadingSource = .{},
+    port_snapshot: port_feed.SnapshotSource = .{},
+    port_events: port_feed.EventSource = .{},
+    port_telemetry: port_feed.TelemetrySource = .{},
 };
 
 /// Every screen of the tour, in the order the rail lists them, which

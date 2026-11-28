@@ -7,7 +7,14 @@ const zui_testing = @import("zui_testing");
 const zui_truetype = @import("zui_truetype");
 const tour = @import("zui_tour");
 
+test {
+    _ = @import("port_feed_tests.zig");
+}
+
 const testing = std.testing;
+
+/// Twenty seconds of the tour's time: ten minutes of the port's at 30×.
+const ten_model_minutes = 20 * std.time.ns_per_s;
 
 /// The window the tour opens with.
 const default_window: [2]f32 = .{ 1440, 900 };
@@ -61,6 +68,7 @@ fn Harness(comptime kit: type) type {
             harness.ui = try .init(testing.allocator, testing.io, &harness.text);
             harness.tour = try testing.allocator.create(tour.Tour(kit));
             harness.tour.init(testing.io, .zero, harness.text.fonts);
+            harness.tour.port_feed.stepOnFrames();
         }
 
         fn deinit(harness: *Self) void {
@@ -165,9 +173,10 @@ fn Harness(comptime kit: type) type {
         }
 
         /// Declares every screen over frames of timings whose texts differ
-        /// in width, half a second apart so each readout shows its newest,
-        /// and checks that the status bar, its readouts and the stage stay
-        /// where the first frame placed them.
+        /// in width, ten seconds apart so each readout shows its newest and
+        /// the port's clock moves five minutes, and checks that the title
+        /// bar's and the status bar's readouts and the stage stay where the
+        /// first frame placed them.
         fn expectTheStatusBarStill() !void {
             var harness: Self = .{};
             try harness.init();
@@ -179,7 +188,7 @@ fn Harness(comptime kit: type) type {
                 .{ .total_us = 1234567, .frames = 999, .next = .immediately, .shown = "999+" },
                 .{ .total_us = 420, .frames = 60, .next = .on_event, .shown = "0.42" },
             };
-            const still = [_]zui.Id{ tour.status_bar_id, tour.performance_readout_id, tour.stage_id } ++ tour.performance_readout_ids;
+            const still = [_]zui.Id{ tour.status_bar_id, tour.performance_readout_id, tour.stage_id } ++ tour.performance_readout_ids ++ tour.port_readout_ids ++ tour.port_status_ids;
             for (kit.offered_screens) |screen| {
                 harness.ui.release(harness.settledFrame(screen, default_window));
                 var placed: [still.len]zui.Rect = undefined;
@@ -187,7 +196,7 @@ fn Harness(comptime kit: type) type {
                     harness.tour.perf.record(.{ .declare_us = timing.total_us });
                     harness.tour.perf.frames_last_second = timing.frames;
                     harness.tour.perf.next_frame = timing.next;
-                    harness.frame_number += 30;
+                    harness.frame_number += 600;
                     const declared = harness.frame(default_window);
                     defer harness.ui.release(declared);
                     try testing.expect(textOf(declared, timing.shown));
@@ -254,6 +263,7 @@ fn Harness(comptime kit: type) type {
                     try testing.expectEqual(screen, harness.tour.current);
                     try testing.expect(settled.diagnostics.ok());
                     try testing.expect(settled.elementCount() > 20);
+                    _ = harness.tour.port_feed.advanceBy(ten_model_minutes);
                 }
             }
         }
@@ -268,12 +278,13 @@ fn Harness(comptime kit: type) type {
             defer harness.deinit();
             for ([_][2]f32{ default_window, .{ 1100, 700 } }) |viewport| {
                 for (kit.offered_screens) |screen| {
+                    _ = harness.tour.port_feed.advanceBy(ten_model_minutes);
                     const settled = harness.settledFrame(screen, viewport);
                     defer harness.ui.release(settled);
                     try testing.expect(settled.diagnostics.ok());
                     const root = settled.rectOf(tour.root_id).?;
                     try testing.expect(root.width <= viewport[0] and root.height <= viewport[1]);
-                    for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.rail_id, tour.status_bar_id, tour.stage_id }) |part| {
+                    for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.scenario_dropdown_id, tour.rail_id, tour.status_bar_id, tour.stage_id }) |part| {
                         const placed = settled.rectOf(part).?;
                         try testing.expect(placed.x >= 0 and placed.y >= 0 and placed.x + placed.width <= viewport[0] + 0.01 and placed.y + placed.height <= viewport[1] + 0.01);
                     }
@@ -678,7 +689,7 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     try harness.init();
     defer harness.deinit();
     const first = harness.settledFrame(.overview, default_window);
-    try testing.expect(textOf(first, "06:12"));
+    try testing.expect(textOf(first, "05:40"));
     try testing.expect(textOf(first, "kn") and textOf(first, "m"));
     try testing.expect(first.rectOf(tour.strip_id) == null);
     harness.ui.release(first);
@@ -687,7 +698,7 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     harness.tour.settings.performance_readout = .status_bar_and_strip;
     harness.frame_number += 30;
     const changed = harness.settledFrame(.overview, default_window);
-    try testing.expect(textOf(changed, "5:12 AM") and textOf(changed, "UTC"));
+    try testing.expect(textOf(changed, "4:40 AM") and textOf(changed, "UTC"));
     try testing.expect(textOf(changed, "km/h") and textOf(changed, "ft"));
     try testing.expect(changed.rectOf(tour.strip_id).?.y + changed.rectOf(tour.strip_id).?.height <= changed.rectOf(tour.status_bar_id).?.y + 0.01);
     try testing.expect(changed.diagnostics.ok());
@@ -698,6 +709,147 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     defer harness.ui.release(hidden);
     try testing.expect(hidden.rectOf(tour.performance_readout_id) == null);
     try testing.expect(hidden.rectOf(tour.strip_id) == null);
+}
+
+test "the shell shows the model stepped on the frames, the same every run and as the model stepped alone" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var checksums: [2]u64 = undefined;
+    for (&checksums) |*checksum| {
+        var harness: Harness(kit) = .{};
+        try harness.init();
+        defer harness.deinit();
+        harness.ui.release(harness.settledFrame(.overview, default_window));
+        for (0..7) |_| {
+            harness.frame_number += 600;
+            harness.ui.release(harness.frame(default_window));
+        }
+        const first_stepped_at = 1 * std.time.ns_per_s / 60;
+        const last_stepped_at = harness.frame_number * std.time.ns_per_s / 60;
+        const ticks = (last_stepped_at - first_stepped_at) * 30 / (tour.port.tick_seconds * std.time.ns_per_s);
+        harness.tour.port_feed.setSpeed(.paused);
+        harness.frame_number += 30;
+        harness.ui.release(harness.frame(default_window));
+        harness.frame_number += 30;
+        const shown = harness.frame(default_window);
+        defer harness.ui.release(shown);
+        const snapshot = harness.tour.port_snapshot;
+        try testing.expectEqual(tour.port.scenarios.spring_tides.starts_at + @as(u32, @intCast(ticks)) * tour.port.tick_seconds, snapshot.now);
+        var clock_bytes: [8]u8 = undefined;
+        try testing.expect(textOf(shown, try std.fmt.bufPrint(&clock_bytes, "{d:0>2}:{d:0>2}", .{ snapshot.timeOfDay() / 3600, snapshot.timeOfDay() / 60 % 60 })));
+
+        const direct = try testing.allocator.create(tour.port_feed.Model);
+        defer testing.allocator.destroy(direct);
+        direct.init(&tour.port.scenarios.spring_tides);
+        direct.advance(harness.tour.port_feed.model.tick * tour.port.tick_seconds);
+        try testing.expectEqual(direct.checksum(), harness.tour.port_feed.model.checksum());
+        try testing.expectEqual(direct.vesselCount(), snapshot.vessel_count);
+        try testing.expectEqual(direct.tideMillimetres(), snapshot.tide_millimetres);
+        checksum.* = harness.tour.port_feed.model.checksum();
+    }
+    try testing.expectEqual(checksums[0], checksums[1]);
+}
+
+test "a command sent through the shell's port reaches the model, and a refused one comes back as an event with its reason" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    const view = harness.tour.port_feed.viewOf(harness.tour.port_snapshot, 0);
+    const aster_meridian = for (view.snapshot.vesselList()) |vessel| {
+        if (vessel.master_files_request) break vessel;
+    } else return error.NoVesselFilesItsOwnRequest;
+    try testing.expectEqual(tour.port.Phase.announced, aster_meridian.phase);
+    const working = for (view.snapshot.vesselList()) |vessel| {
+        if (vessel.phase == .working) break vessel;
+    } else return error.NoVesselWorking;
+
+    try testing.expect(view.submit(.{ .request_berth = .{ .vessel = aster_meridian.serial, .eta = aster_meridian.estimated_eta, .tugs = 2 } }));
+    try testing.expect(view.submit(.{ .accept = .{ .vessel = working.serial } }));
+    var filed = false;
+    var refusal: ?tour.port.Refusal = null;
+    for (0..3) |_| {
+        harness.frame_number += 30;
+        harness.ui.release(harness.frame(default_window));
+        for (harness.tour.port_feed.frame_events[0..harness.tour.port_feed.frame_event_count]) |event| {
+            if (event.kind == .request_filed and event.vessel == aster_meridian.serial) filed = true;
+            if (event.kind == .command_refused and event.vessel == working.serial) refusal = @enumFromInt(event.value);
+        }
+    }
+    try testing.expect(filed);
+    try testing.expectEqual(tour.port.Refusal.wrong_phase, refusal.?);
+    try testing.expect(harness.tour.port_snapshot.vesselBySerial(aster_meridian.serial).?.phase != .announced);
+}
+
+test "a full command ring refuses and counts, and the snapshot reports it" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    const view = harness.tour.port_feed.viewOf(harness.tour.port_snapshot, 0);
+    for (0..tour.port_feed.command_ring_capacity) |_| try testing.expect(view.submit(.{ .pause_crane_shift = .{ .paused = false } }));
+    try testing.expect(!view.submit(.{ .pause_crane_shift = .{ .paused = true } }));
+    harness.frame_number += 600;
+    harness.ui.release(harness.frame(default_window));
+    const reported = harness.frame(default_window);
+    defer harness.ui.release(reported);
+    try testing.expectEqual(@as(u32, 1), harness.tour.port_snapshot.feed.commands_refused);
+    try testing.expect(reported.diagnostics.ok());
+}
+
+test "the port switcher and the banner's Scenario dropdown start the model again on their scenario, from its start" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.frame_number += 1200;
+    harness.ui.release(harness.frame(default_window));
+    harness.ui.release(harness.frame(default_window));
+    const first_run = harness.tour.port_snapshot.run;
+    try testing.expect(harness.tour.port_snapshot.now > tour.port.scenarios.spring_tides.starts_at);
+
+    try harness.click(tour.port_switcher_id);
+    try harness.click(tour.port_switcher_id.indexedChild("option", 1));
+    harness.frame_number += 20;
+    const brennock = harness.frame(default_window);
+    try testing.expectEqualStrings("Quiet Sunday", harness.tour.port_snapshot.scenario().name);
+    try testing.expect(harness.tour.port_snapshot.run != first_run);
+    try testing.expect(harness.tour.port_snapshot.now - tour.port.scenarios.quiet_sunday.starts_at < 60);
+    try testing.expect(textOf(brennock, "07:00"));
+    try testing.expect(textStartingWith(brennock, "TRAINING ENVIRONMENT · simulated at 30× · scenario \"Quiet Sunday\"") != null);
+    harness.ui.release(brennock);
+
+    try harness.click(tour.scenario_dropdown_id);
+    try harness.click(tour.scenario_dropdown_id.indexedChild("option", 1));
+    harness.frame_number += 20;
+    const gale = harness.frame(default_window);
+    defer harness.ui.release(gale);
+    try testing.expectEqualStrings("Night gale", harness.tour.port_snapshot.scenario().name);
+    try testing.expect(textOf(gale, "02:40"));
+    for (harness.tour.port_feed.frame_events[0..harness.tour.port_feed.frame_event_count]) |event| try testing.expect(event.at >= tour.port.scenarios.night_gale.starts_at);
+    try testing.expect(gale.diagnostics.ok());
+}
+
+test "the status bar says the port is connected, how many vessels it tracks and the grid's load, and that the telemetry no page reads is paused" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.frame_number += 600;
+    harness.ui.release(harness.frame(default_window));
+    const shown = harness.frame(default_window);
+    defer harness.ui.release(shown);
+    const snapshot = harness.tour.port_snapshot;
+    var count_bytes: [8]u8 = undefined;
+    var grid_bytes: [8]u8 = undefined;
+    try testing.expect(textOf(shown, "Connected") and textOf(shown, "vessels tracked"));
+    try testing.expect(textOf(shown, try std.fmt.bufPrint(&count_bytes, "{d}", .{snapshot.vessel_count})));
+    try testing.expect(textOf(shown, try std.fmt.bufPrint(&grid_bytes, "{d}", .{snapshot.gridPercent()})));
+    try testing.expect(textOf(shown, "· Telemetry paused: not on screen"));
+    try testing.expect(!harness.tour.port_feed.telemetry_demanded.load(.monotonic));
 }
 
 test "the training banner is dismissed for the session" {

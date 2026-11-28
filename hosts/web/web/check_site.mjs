@@ -240,11 +240,14 @@ if (logFrames < producedFramesFewest) await fail(`Log Tail drew ${logFrames} fra
 const logLongestWait = Math.max(...logSchedules.map((schedule) => schedule.waitMilliseconds));
 if (logLongestWait > producerPeriodMilliseconds + 1) await fail(`the host waited ${logLongestWait.toFixed(1)} ms between Log Tail's publications, ${producerPeriodMilliseconds.toFixed(1)} ms apart`);
 
+// The port model's producer steps the model for as long as the tour runs,
+// so it is the one task that never finishes.
+const tasksForTheTourLifetime = 1;
 const photoSchedulesFrom = (await inWorker("schedulesSeen.length")) - 1;
 await showPage("Photo Culling");
 const loadsFinished = async () => {
   const { started, finished } = await inWorker("tasks()");
-  return started > logTasks.started && finished === started;
+  return started > logTasks.started && finished === started - tasksForTheTourLifetime;
 };
 for (let finishedBefore = -1, unchangedSince = Date.now(); !(await loadsFinished()); await pause(50)) {
   const { started, finished } = await inWorker("tasks()");
