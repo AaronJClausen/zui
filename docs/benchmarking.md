@@ -342,6 +342,29 @@ setarch -R zig build bench-compare -- main --core 3 --require-quiet
 Then run `zig build bench-compare -- --calibrate` once, so comparisons
 on this setup are judged against its own noise.
 
+### With `zui-profile setup`
+
+`zui-profile setup`, built from [`profile/`](../profile/README.md),
+makes the first changes above for you and puts them back afterwards. It
+reads Turbo Boost, each core's governor and the power source on Linux,
+and the power plan, its boost mode and the processor's cap on Windows;
+says what it would change and why; saves what it found; and, once you
+answer yes, writes the changes through `sudo tee` on Linux or an
+elevated copy of itself on Windows, both named before it asks. Then it
+lists what it cannot change: the busy processes, the compositor, and the
+thermal limits and throttling. `zui-profile restore` puts every value
+back:
+
+```sh
+cd profile && zig build
+./zig-out/bin/zui-profile setup     # Turbo Boost off, performance on every core
+setarch -R zig build bench-compare -- main --core 3 --require-quiet
+./zig-out/bin/zui-profile restore   # as it was
+```
+
+It does not shield a core, take a sibling offline or turn address
+randomization off; those stay the commands above.
+
 ## Comparing machines
 
 Times from two machines are never compared directly, but what each

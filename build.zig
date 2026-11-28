@@ -19,10 +19,11 @@ const packages = [_][]const u8{
     "renderers/webgl",
     "hosts/native",
     "hosts/web",
+    "profile",
 };
 
 /// Packages that do not build on core, and so take none of its options.
-const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts" };
+const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts", "profile" };
 
 /// Core's options that every package on core declares and passes on.
 const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy" };

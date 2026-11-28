@@ -20,8 +20,9 @@ README lists its steps and what they need:
 [the tour](../apps/tour/README.md#development),
 [the test card](../apps/test_card/README.md#development),
 [the appearance review](../apps/review/README.md#development),
-[the text packages](../text/README.md#development) and
-[the template project](../examples/template/README.md#build-and-run).
+[the text packages](../text/README.md#development),
+[the template project](../examples/template/README.md#build-and-run) and
+[`zui-profile`](../profile/README.md#development).
 
 ## The root's steps
 

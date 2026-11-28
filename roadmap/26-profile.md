@@ -29,7 +29,7 @@ findings.
 | `26-profile:03-io-and-waits` I/O and waits | not started |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | not started |
 | `26-profile:05-analyzer` The analyzer and its two reports | not started |
-| `26-profile:06-machine-setup` A steady machine, and back | not started |
+| `26-profile:06-machine-setup` A steady machine, and back | built; waiting on a run with sudo, on Windows and on `26-profile:05-analyzer` |
 | `26-profile:07-viewer` The viewer | not started |
 | `26-profile:08-startup-and-close` Startup and closing | not started |
 | `26-profile:09-scripted-runs` Scripted runs | not started |
@@ -310,14 +310,42 @@ limits reached during the run.
 **Done when.**
 
 - [ ] on Linux and Windows, `setup` then `restore` leaves every value as
-  it was, checked by reading each before and after
+  it was, checked by reading each before and after. Linux: verified on a
+  fake root; waiting on the owner's run with sudo and on Windows
 - [ ] a run in an unsteady state is flagged in both reports
 
 **Waits for** `26-profile:01-profiler-in-spec`.
 
 **Spec.** The profiler's section of §19.
 
-**Status.** Not started.
+**Status.** Built; waiting on a run with sudo, on Windows, and on
+`26-profile:05-analyzer`. `profile/` is a package of its own, not on
+core, whose `zui-profile` dispatches commands, `setup` and `restore` for
+now, each in a file of its own. `setup` reads Turbo Boost
+(`intel_pstate/no_turbo` or `cpufreq/boost`), each core's governor and
+the power source on Linux, leaving out a peripheral's battery, and the
+active plan, `PERFBOOSTMODE` and `PROCTHROTTLEMAX` through `powercfg` on
+Windows; prints what it would change, why, and the commands it would
+run; writes the restore file before asking, and removes it when the
+answer is anything but yes, so a declined `setup` leaves nothing behind;
+writes through `sudo tee` or an elevated copy of itself; and reads every
+value again after writing. It refuses over an unrestored file, and
+`restore` without one says so, each in §19.12.9's words. It then lists
+the processes over a twentieth of a core in a one-second watch, the
+compositor by its process, thermal zones within ten degrees of a slowing
+trip point, and throttling since boot; on Windows it does not yet watch
+processes or thermal limits. Every path is under a root directory and
+the elevation is a command it is given, so 25 tests set up and restore a
+directory laid out like `/sys` and `/proc`, written with `tee` in place
+of `sudo tee`: declined, confirmed then restored (every value read
+before and after), twice, without a file, on `cpufreq/boost`, already
+steady, and on battery; Windows' parsing is tested on captured
+`powercfg` output, an English and a German list. On this machine,
+`setup` declined printed the real state (Turbo Boost on, `powersave` on
+cpu0-19, mains, Hyprland, 330 throttling events since boot) and changed
+nothing. `MachineState` and its `steadiness()` and `steadinessOfRun()`
+are what `26-profile:05-analyzer` flags an unsteady run with, in both
+reports, which is the second box.
 
 ## 26-profile:07-viewer — The viewer
 
