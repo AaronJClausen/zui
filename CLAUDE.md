@@ -31,12 +31,16 @@ and leaves another stale is not done.
    still holds before building on it. If it does not, fix the Grounding
    in the same commit.
 4. **Plan a slice.** An item that will not fit one session is done in
-   slices, each one a commit that leaves every check green. Say in a
-   sentence or two what this slice covers before writing code.
+   slices, each one a commit. A commit within a session needs only the
+   checks of *While working*, below; the session's last commit leaves
+   every check green. Say in a sentence or two what this slice covers
+   before writing code.
 5. **Build it,** putting each piece where the table below says.
-6. **Verify it** with the commands below, and with the item's own *Done
-   when*. A speedup is measured (`zig build bench-compare -- <base>`),
-   or it does not ship.
+6. **Verify it,** while working with the narrow checks of *While
+   working*, below, and before the session's last commit with every
+   check the session's changes reach and the item's own *Done when*. A
+   speedup is measured (`zig build bench-compare -- <base>`), or it does
+   not ship.
 7. **Update the documents** using the checklist below.
 8. **Commit,** one commit per item or slice, and report to the user what
    was done, what was measured, and which row is next.
@@ -150,13 +154,44 @@ reused; *Labels* in `ROADMAP.md` explains how an item is named.
 
 ## Verifying
 
+### While working, and at the end of a session
+
+Most of a check's time is compiling, not running: after an edit in
+`core/src/`, core's `zig build test` takes about three minutes, two of
+them compiling `zui_widgets`' tests, and a release mode more than twice
+that. So checks come in two tiers.
+
+- **While working,** after each change: Debug, on this machine's target,
+  in the package changed, with the narrowest step that covers the
+  change. In core that is `test-unit-1` (zui's own tests and the small
+  modules) or `test-unit-2` (`zui_testing`, `zui_app`, `zui_debug`,
+  `zui_async`, the widgets and `zui_wire`), and `test-compile-errors`
+  only when a contract check or its message changed.
+  `-Dtest-filter=<text>`, given once or more, compiles and runs only the
+  tests whose names contain the text: every package's test steps take
+  it, and the root passes it to core and through `test-all`. Filtered,
+  core's unit tests compile and run in under ten seconds. Release modes,
+  other targets and other packages wait for the end of the session,
+  unless the change is about them.
+- **A commit within a session** needs `zig build fmt` and the checks of
+  *While working* green for what it changed; the hooks check the rest of
+  what they check. It may leave release modes, other targets and other
+  packages unchecked.
+- **The session's last commit** leaves every check green: everything
+  below that the session's changes reach, each in the modes and targets
+  it names, and `zig build ci`. Its outcome is reported with what ran. A
+  failure found then is fixed in a new commit, not by rewriting the
+  earlier ones.
+
+### Every check
+
 Run these from the repository's root, which runs core's steps under the
 same names; another package's own steps run from its directory. In
 `themes/`, `examples/`, `text/glyphs/`, `text/fonts/` and
 `text/truetype/`, run `zig build test` in all three optimize modes and
 `zig build check` (which, for the text packages, also compiles their
-tests for `wasm32-freestanding`) before committing; `test-all` and
-`check-all` run them from the root. In `apps/tour/` and
+tests for `wasm32-freestanding`) before the session's last commit;
+`test-all` and `check-all` run them from the root. In `apps/tour/` and
 `apps/test_card/`, run `zig build test` in all three optimize modes,
 `zig build check`, which also compiles the tour's or the test card's
 tests for `wasm32-freestanding`, and the same `check` with
@@ -251,8 +286,9 @@ natively print the same LLD noise.
 
 | Command | When |
 |---|---|
-| `zig build test` | always; about 25 s |
-| `zig build test -Doptimize=ReleaseFast` and `-Doptimize=ReleaseSafe` | before committing; CI runs all three |
+| `zig build test` | at the end of a session, and while working when a change reaches all of core; about three minutes after an edit in `core/src/`, a few seconds when nothing changed |
+| `zig build test-unit-1` or `test-unit-2`, with `-Dtest-filter=<text>` | while working: the tests of what changed, in Debug |
+| `zig build test -Doptimize=ReleaseFast` and `-Doptimize=ReleaseSafe` | at the end of a session; CI runs all three |
 | `zig build check -Dtarget=wasm32-freestanding` and `-Dtarget=powerpc-linux` | any change to `core/src/` (freestanding and big-endian) |
 | `zig build test -Dtarget=x86-linux` | any index or hash arithmetic; catches 64-bit assumptions |
 | `zig build test -Dzui-sanitize-thread=true` | any change to a source, an atomic or the conformance suite; on Linux only, so here in a container run with `--security-opt seccomp=unconfined` |

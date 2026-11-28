@@ -128,9 +128,9 @@ each by 1.25, the box tree's own ratio of turbo-off to turbo-on time.
 
 Work is taken from the top. The first row whose status is not `waiting`
 is the next item, and CLAUDE.md says how to take it on. An item too
-large for one sitting lands in slices, each a commit with every check
-green, and its **Status** line says which slice is next. An item's entry
-is in the file its group names.
+large for one sitting lands in slices, each a commit, the session's last
+leaving every check green, and its **Status** line says which slice is
+next. An item's entry is in the file its group names.
 
 | Item | Where | Waits for | Status |
 |---|---|---|---|
