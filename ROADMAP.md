@@ -133,8 +133,6 @@ is in the file its group names.
 | `16-defects:01-core-limits` | `core/src/`, `apps/tour/` | | in progress |
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | |
 | `16-defects:03-linux-host` | `hosts/native/linux/` | | |
-| `16-defects:04-terminal-host` | `renderers/terminal/` | | in progress |
-| `16-defects:05-glyph-atlas` | `text/glyphs/`, `renderers/` | | in progress |
 | `11-polish:33-pickers` | `core/zui_widgets_data/` | `11-polish:32-zui-widgets-data` | |
 | `11-polish:34-zui-widgets-views` | `core/zui_widgets_views/` | `11-polish:30-feedback-and-media` | |
 | `11-polish:42-scripted-input` | `apps/test_card/`, `renderers/raylib/`, `renderers/terminal/`, `hosts/native/` | `11-polish:39-frame-snapshots` | |

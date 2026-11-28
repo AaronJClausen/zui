@@ -11,9 +11,9 @@ is small enough for one sitting.
 on a custom recognizer zooms once it declines; the terminal is restored
 after a signal or a panic; one oversize glyph costs only itself.
 
-**Status.** In progress: `16-defects:01-core-limits`,
-`16-defects:04-terminal-host` and `16-defects:05-glyph-atlas` are being
-built.
+**Status.** In progress: `16-defects:04-terminal-host` and
+`16-defects:05-glyph-atlas` are done; `16-defects:01-core-limits` is
+being built.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -26,8 +26,8 @@ slices it then.
 | `16-defects:01-core-limits` The limits the core does not yet keep | in progress |
 | `16-defects:02-windows-host` The Windows host | not started |
 | `16-defects:03-linux-host` The Linux host | not started |
-| `16-defects:04-terminal-host` The terminal host | in progress |
-| `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | in progress |
+| `16-defects:04-terminal-host` The terminal host | done |
+| `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
 
 ---
 
@@ -184,7 +184,18 @@ paste. Filter C1 controls. Decode every mouse button.
 
 **Spec.** §7.1, §16.3.
 
-**Status.** In progress.
+**Status.** Done (`ef9f8cb`). SIGTERM, SIGHUP, SIGINT and SIGQUIT
+restore the terminal from their handler and re-raise; a console event
+does on Windows, and `zui_terminal.panic` on a panic. Checked under
+`script` with `stty -g` before and after: SIGTERM, SIGHUP, SIGQUIT and a
+panic left the settings identical, and SIGKILL, the control, did not.
+SIGWINCH writes to the wake pipe, so the 250 ms resize poll is gone: an
+idle test card made 0 voluntary context switches in 3 s, and a resize
+redrew within 100 ms. Ctrl+C arrives as a key and a terminate request,
+Ctrl+Q as a key (`HostWith(.{ .closing_chords })` lets an application
+close on it); bracketed paste arrives as one text event; C1 controls
+paint as spaces; mouse buttons 8 to 11 are dropped rather than reported
+as the first three.
 
 ## 16-defects:05-glyph-atlas — The glyph atlas, until it is replaced
 
@@ -227,4 +238,13 @@ the fix until then.
 
 **Spec.** §17.2.
 
-**Status.** In progress.
+**Status.** Done (`2184868`). A glyph larger than `max_raster_side` is
+kept as an empty glyph and counted in `oversize_glyphs`, once; the atlas
+starts over only when a frame's glyphs do not fit beside glyphs it no
+longer uses, and otherwise keeps what fit and counts the frame in
+`overflows`, so a frame repeated rasterizes and uploads nothing (tested:
+nine of twelve 300-pixel glyphs kept, no rasterizing in the next frame).
+`zui_sokol.Renderer.init` returns `error{OutOfMemory}!Renderer`, so an
+atlas that cannot be made fails at `init`; every renderer's
+`glyphOverflows()` and the test card's diagnostics count oversize
+glyphs.
