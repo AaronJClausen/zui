@@ -94,7 +94,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [10, reach](roadmap/10-reach.md) | Linux and web hosts; services; window decorations; many windows; hosts whose platform owns the loop | done: the Linux host passes the conformance suites on Wayland and X11, the tour runs on it unchanged and idles at 0% CPU, and the theme example restyles on a file change; the web host, services, window decorations, many windows and the platform-owned loop are done |
 | [11, polish](roadmap/11-polish.md) | `zui_motion` and exit ghosts; the design system (SPEC.md §18); text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples, the template and a profiling guide | in progress: `zui_motion`, exit animations, `zui_color`, the skin contract, the profiling guide, the design system's resolver, `zui_design`, the default design, motion in the core, the focus ring outside its control, the tour's 24-unit targets and italics are done |
 | [the platform plan](PLATFORM-AUDIT-2026-11-27-dbdf313.md), stages 12 and 14 to 25 | zui owning its windowing, GPU backends, drawing and text, in seven waves: [15, the charter](roadmap/15-charter.md) and [16, defects](roadmap/16-defects.md) (wave 0); [17, drawing](roadmap/17-draw.md), [18, the GPU](roadmap/18-gpu.md), [19, presentation](roadmap/19-present.md), [20, input](roadmap/20-input.md), [21, windowing](roadmap/21-windowing.md), [12, text](roadmap/12-font-system.md), [22, the web](roadmap/22-web.md), [23, accessibility](roadmap/23-accessibility.md), [24, mobile](roadmap/24-mobile.md), [25, audio](roadmap/25-audio.md) and [14, Metal](roadmap/14-macos.md) | in progress, wave 0: the scope is in the spec (`15-charter:01-scope-in-spec`), the plan in the roadmap (`15-charter:02-enter-the-roadmap`), and modules build on the modules beneath them in a graph the build checks (`15-charter:03-module-graph`); the Linux and web hosts report the environment (`16-defects:06-environment-on-linux-and-web`); `zui_truetype` reads and rasterizes fonts in Zig (`12-font-system:02-own-face`); the CPU reference draws the test card (`17-draw:03-cpu-reference`); the GPU contract and its recording backend are in (`18-gpu:01-contract`) |
-| [26, profiling](roadmap/26-profile.md), [27, localization](roadmap/27-locale.md), [28, content drawn elsewhere](roadmap/28-embed.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | in progress: the profiler and localization are in the spec; `zui_locale`'s catalogs, plurals, numbers and dates are done; `zui_profile`'s collector, I/O and waits and `zui-profile setup` are built |
+| [26, profiling](roadmap/26-profile.md), [27, localization](roadmap/27-locale.md), [28, content drawn elsewhere](roadmap/28-embed.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | in progress: the profiler and localization are in the spec; `zui_locale`'s catalogs, plurals, numbers and dates are done; `zui_profile`'s I/O and waits, counters and sampling are done, and its collector, `zui-profile setup`, `report` and `query` are built |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -135,9 +135,7 @@ is in the file its group names.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
-| `11-polish:55-schedule-and-harbour` | `apps/tour/` | `11-polish:52-port-model`, `11-polish:54-tour-shell` | next |
-| `11-polish:56-captain-portal` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
-| `11-polish:57-operations-pages` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
+| `11-polish:57-operations-pages` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | next |
 | `11-polish:58-telemetry` | `apps/tour/` | `11-polish:52-port-model`, `11-polish:54-tour-shell` | |
 | `11-polish:59-incidents-and-stress` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
 | `11-polish:60-rules-that-spread` | `apps/tour/` | `11-polish:56-captain-portal`, `11-polish:57-operations-pages`, `11-polish:58-telemetry`, `11-polish:59-incidents-and-stress` | |
@@ -151,11 +149,9 @@ is in the file its group names.
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference` | waiting on `17-draw:04-conformance-on-the-reference` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
-| `26-profile:02-collector` | `core/zui_profile/` | `26-profile:01-profiler-in-spec` | in progress: the collector is built; two checks remain |
-| `26-profile:03-io-and-waits` | `core/zui_profile/` | `26-profile:02-collector` | built; its report waiting on `26-profile:05-analyzer` |
-| `26-profile:04-counters-and-sampling` | `core/zui_profile/` | `26-profile:02-collector` | |
-| `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | |
-| `26-profile:06-machine-setup` | `profile/` | `26-profile:01-profiler-in-spec` | built; waiting on a run with sudo, on Windows and on `26-profile:05-analyzer` |
+| `26-profile:02-collector` | `core/zui_profile/` | `26-profile:01-profiler-in-spec` | in progress: the collector is built; the tour's run remains |
+| `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | built; the slow close waiting on `26-profile:08-startup-and-close` |
+| `26-profile:06-machine-setup` | `profile/` | `26-profile:01-profiler-in-spec` | built; waiting on a run with sudo and on Windows |
 | `26-profile:07-viewer` | `apps/profile/` | `26-profile:05-analyzer`, `11-polish:34-zui-widgets-views` | |
 | `19-present:01-contract` | `SPEC.md`, `core/src/`, `core/zui_testing/` | `18-gpu:01-contract` | |
 | `28-embed:01-embedding-in-spec` | `SPEC.md` | `18-gpu:01-contract`, `19-present:01-contract` | |
