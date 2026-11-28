@@ -1,0 +1,94 @@
+const std = @import("std");
+
+/// What a scene builder holds a fixed number of, by name.
+pub const Capacity = enum { primitives, clips, transforms, textures, batches };
+
+/// What a scene was drawn without, by name, because this device cannot
+/// draw it: each is drawn another way.
+pub const Lowering = enum {
+    /// A backdrop blur, drawn as a rectangle in its tint.
+    backdrop_blur,
+    /// A material, drawn as a rectangle in its fallback.
+    material,
+    /// A corner shape the device does not draw, drawn round.
+    corner_shape,
+    /// An `ExtendedColor` past what the device's target holds, clamped to
+    /// 0 and 1.
+    extended_color,
+};
+
+/// What building one scene left out and lowered.
+pub const Diagnostics = struct {
+    exceeded: std.EnumSet(Capacity) = .initEmpty(),
+    /// What the frame asked for of each capacity, including what was left
+    /// out: commands inside a clip or transform that was left out are not
+    /// asked of, so with one this is at least what the frame needs.
+    needed: std.EnumArray(Capacity, u32) = .initFill(0),
+    /// Commands left out because a capacity was full, by that capacity.
+    left_out: std.EnumArray(Capacity, u32) = .initFill(0),
+    /// The id of the first command each capacity left out.
+    first_left_out_id: std.EnumArray(Capacity, u64) = .initFill(0),
+    /// Primitives drawn another way, by how.
+    lowered: std.EnumArray(Lowering, u32) = .initFill(0),
+    /// The frame needed more glyphs than the atlas holds, so text drew
+    /// without the ones that did not fit.
+    glyph_atlas_full: bool = false,
+    /// Glyphs this frame left out because each is larger than the atlas
+    /// rasterizes.
+    oversize_glyphs: u32 = 0,
+    /// Glyphs this frame drew blank because the rasterizer ran out of
+    /// scratch.
+    refused_glyph_rasters: u32 = 0,
+    /// Text in a font the text it was built with has no face for, which
+    /// makes no glyphs. Not a failure.
+    texts_without_font: u32 = 0,
+    /// Primitives not made because they touch no pixel or are transparent.
+    /// Not a failure.
+    culled: u32 = 0,
+    /// Every command the frame held, each made into primitives, culled,
+    /// left out or kept as a clip, a transform or a boundary.
+    commands_consumed: u32 = 0,
+
+    pub fn ok(self: Diagnostics) bool {
+        return self.exceeded.count() == 0 and !self.glyph_atlas_full;
+    }
+
+    /// For applications that would rather stop than draw what fit.
+    ///
+    /// ```zig
+    /// builder.build(frame.commands(), frame.params, &text, .{});
+    /// try builder.scene().diagnostics.check();
+    /// ```
+    pub fn check(self: Diagnostics) error{CapacityExceeded}!void {
+        if (!self.ok()) return error.CapacityExceeded;
+    }
+
+    /// The number of primitives drawn another way, over every lowering.
+    pub fn loweredCount(self: Diagnostics) u32 {
+        var total: u32 = 0;
+        for (self.lowered.values) |count| total += count;
+        return total;
+    }
+
+    pub fn leaveOut(self: *Diagnostics, capacity: Capacity, id: u64) void {
+        if (self.left_out.get(capacity) == 0) self.first_left_out_id.set(capacity, id);
+        self.exceeded.insert(capacity);
+        self.left_out.getPtr(capacity).* += 1;
+    }
+
+    pub fn lower(self: *Diagnostics, lowering: Lowering) void {
+        self.lowered.getPtr(lowering).* += 1;
+    }
+};
+
+test "a capacity left out fails the check, and a lowering does not" {
+    var diagnostics: Diagnostics = .{};
+    diagnostics.lower(.material);
+    try diagnostics.check();
+    diagnostics.leaveOut(.clips, 7);
+    diagnostics.leaveOut(.clips, 9);
+    try std.testing.expectError(error.CapacityExceeded, diagnostics.check());
+    try std.testing.expectEqual(2, diagnostics.left_out.get(.clips));
+    try std.testing.expectEqual(7, diagnostics.first_left_out_id.get(.clips));
+    try std.testing.expectEqual(1, diagnostics.loweredCount());
+}

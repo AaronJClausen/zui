@@ -14,7 +14,8 @@ reference's pixels are identical on every machine and optimize mode; the
 renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file
 calls sokol_gl, and raylib is gone.
 
-**Status.** In progress: `17-draw:01-primitives-in-spec` is done.
+**Status.** In progress: `17-draw:01-primitives-in-spec` is done, and
+`17-draw:02-scene-builder` has its package and builder.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -25,7 +26,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
-| `17-draw:02-scene-builder` The scene builder | not started |
+| `17-draw:02-scene-builder` The scene builder | in progress: the benchmark, counts and CI next |
 | `17-draw:03-cpu-reference` The CPU reference renderer | not started |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | not started |
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
@@ -168,7 +169,26 @@ lowers for it, and reports each lowering.
 **Spec.** §3.1, §13.3, §17.2; the primitives as
 `17-draw:01-primitives-in-spec` writes them.
 
-**Status.** Not started.
+**Status.** In progress. The Grounding's citations hold at `d2450e6`:
+`renderers/webgl/src/draw_list.zig` imports no backend, and
+`contextConfig` is at `core/zui_app/zui_app.zig:32`. Slice 1 is done:
+the package `draw/` and its module `zui_draw`, re-exported by the root.
+`SceneBuilder(Ui.RenderCommand)` reserves its primitives, tables,
+batches and glyph atlas at `init` and builds every command through an
+exhaustive `switch` over all thirteen, as §13.6.2's table says, with its
+guarantees, culling, limits and batches of 8 texture slots;
+`zui_draw.Device` lowers corner shapes and extended colors at run time,
+and backdrop blurs and materials are always lowered, each counted by
+name in `zui_draw.Diagnostics`, beside each capacity's commands left
+out, what the frame needed and the first id left out. 28 tests of its
+own (each command, the guarantees, culling, each overflow, batching,
+each lowering, unnamed bytes zero, no allocation after `init`, and one
+hash of a frame's primitives the same in Debug, ReleaseSafe and
+ReleaseFast and on 32-bit x86) and 3 of frames: every scene of the test
+card and every screen of the tour, on renderers that draw every optional
+command and none, are built with nothing left out and every command
+consumed; each was one batch. What remains is slice 2: the benchmark and
+instruction counts of §20.2's rows, and the CI job.
 
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 

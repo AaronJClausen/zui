@@ -1,0 +1,513 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_glyphs = @import("zui_glyphs");
+const zui_draw = @import("root.zig");
+
+const testing = std.testing;
+const BoxFonts = zui_glyphs.testing.BoxFonts;
+
+/// A context whose renderer draws every command and corner shape, with
+/// images numbered and custom commands carrying a byte.
+const Every = zui.Context(.{
+    .commands = .initFull(),
+    .corner_shapes = .initFull(),
+    .ImageHandle = u32,
+    .CustomData = u8,
+    .MaterialHandle = u8,
+});
+const Command = Every.RenderCommand;
+const Builder = zui_draw.SceneBuilder(Command);
+
+const Extended = zui.Context(.{ .Color = zui.ExtendedColor, .extended_color = true });
+const ExtendedBuilder = zui_draw.SceneBuilder(Extended.RenderCommand);
+
+const fonts: BoxFonts = .{};
+const viewport: [2]f32 = .{ 400, 300 };
+const params: zui.FrameParams = .{ .now = .zero, .viewport = viewport, .scale = 2 };
+
+fn rect(x: f32, y: f32, width: f32, height: f32) zui.Rect {
+    return .{ .x = x, .y = y, .width = width, .height = height };
+}
+
+fn command(id: u64, bounds: zui.Rect, payload: Command.Payload) Command {
+    return .{ .bounds = bounds, .id = id, .payload = payload };
+}
+
+fn filled(id: u64, bounds: zui.Rect, color: zui.Color) Command {
+    return command(id, bounds, .{ .rectangle = .{ .color = color, .corner_radius = .zero } });
+}
+
+fn line(id: u64, bounds: zui.Rect, content: []const u8) Command {
+    return command(id, bounds, .{ .text = .{ .content = content, .style = .{ .size = 16, .color = .white }, .line = 0 } });
+}
+
+fn image(id: u64, bounds: zui.Rect, handle: u32) Command {
+    return command(id, bounds, .{ .image = .{ .handle = handle } });
+}
+
+fn clipBegin(bounds: zui.Rect) Command {
+    return command(0, bounds, .{ .clip_begin = bounds });
+}
+
+const clip_end = command(0, .{}, .clip_end);
+const transform_end = command(0, .{}, .transform_end);
+
+const red: zui.Color = .rgb(0xff0000);
+const blue: zui.Color = .rgb(0x0000ff);
+
+/// A builder reserved once for every test that keeps the default
+/// capacities, so each test does not reserve the glyph atlas again.
+fn built(builder: *Builder, commands: []const Command, device: zui_draw.Device) Builder.Scene {
+    builder.build(commands, params, &fonts, device);
+    const scene = builder.scene();
+    zui_draw.testing.expectGuarantees(scene) catch |err| std.debug.panic("a scene broke the builder's guarantees: {t}", .{err});
+    return scene;
+}
+
+var shared_builder: ?Builder = null;
+
+fn sharedBuilder() !*Builder {
+    if (shared_builder == null) shared_builder = try .init(std.heap.page_allocator, .{});
+    return &shared_builder.?;
+}
+
+test "a rectangle is a solid rectangle in its color, in device pixels, its border widths zero" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{command(7, rect(10, 20, 30, 4), .{ .rectangle = .{ .color = red, .corner_radius = .{ .top_left = 1, .top_right = 2, .bottom_right = 3, .bottom_left = 50 }, .corner_shape = .continuous } })}, .{});
+    try testing.expectEqual(1, scene.primitives.len);
+    const rectangle = scene.primitives[0].rectangle;
+    try testing.expectEqual(zui_draw.Kind.rectangle, rectangle.header.kind);
+    try testing.expectEqual(zui_draw.Fill.solid, rectangle.header.fill);
+    try testing.expectEqual(zui.CornerShape.continuous, rectangle.header.corner_shape);
+    try testing.expectEqual([4]f32{ 20, 40, 80, 48 }, rectangle.bounds);
+    try testing.expectEqual([4]f32{ 2, 4, 4, 4 }, rectangle.radii);
+    try testing.expectEqual([4]f32{ 0, 0, 0, 0 }, rectangle.edge.border_widths);
+    try testing.expectEqual(red, rectangle.first);
+    try testing.expectEqual(zui.Color.transparent, rectangle.second);
+    try testing.expectEqual([2]u32{ 800, 600 }, scene.target_size);
+}
+
+test "a border is a solid rectangle, transparent first, its color second, its widths left, top, right and bottom" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{command(1, rect(10, 10, 40, 40), .{ .border = .{ .color = blue, .widths = .{ .left = 1, .top = 2, .right = 3, .bottom = 4 }, .corner_radius = .all(4) } })}, .{});
+    const rectangle = scene.primitives[0].rectangle;
+    try testing.expectEqual(zui.Color.transparent, rectangle.first);
+    try testing.expectEqual(blue, rectangle.second);
+    try testing.expectEqual([4]f32{ 2, 4, 6, 8 }, rectangle.edge.border_widths);
+    try testing.expectEqual([4]f32{ 8, 8, 8, 8 }, rectangle.radii);
+}
+
+test "a gradient is a linear_gradient rectangle whose amount is a half at its centre and runs from 0 to 1 across it" {
+    const builder = try sharedBuilder();
+    for ([_]f32{ 0, std.math.pi / 2.0, 0.7 }) |angle| {
+        const scene = built(builder, &.{command(1, rect(10, 20, 100, 50), .{ .gradient = .{ .from = red, .to = blue, .angle = angle } })}, .{});
+        const rectangle = scene.primitives[0].rectangle;
+        try testing.expectEqual(zui_draw.Fill.linear_gradient, rectangle.header.fill);
+        try testing.expectEqual(red, rectangle.first);
+        try testing.expectEqual(blue, rectangle.second);
+        const step_x, const step_y, const start, const unused = rectangle.edge.gradient;
+        try testing.expectEqual(0, unused);
+        const bounds = rectangle.bounds;
+        const amountAt = struct {
+            fn at(gradient: [4]f32, x: f32, y: f32) f32 {
+                return gradient[0] * x + gradient[1] * y + gradient[2];
+            }
+        }.at;
+        try testing.expectApproxEqAbs(0.5, amountAt(rectangle.edge.gradient, (bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2), 1e-5);
+        var lowest: f32 = 1;
+        var highest: f32 = 0;
+        for ([_][2]f32{ .{ bounds[0], bounds[1] }, .{ bounds[2], bounds[1] }, .{ bounds[2], bounds[3] }, .{ bounds[0], bounds[3] } }) |corner| {
+            lowest = @min(lowest, amountAt(rectangle.edge.gradient, corner[0], corner[1]));
+            highest = @max(highest, amountAt(rectangle.edge.gradient, corner[0], corner[1]));
+        }
+        try testing.expectApproxEqAbs(0, lowest, 1e-5);
+        try testing.expectApproxEqAbs(1, highest, 1e-5);
+        _ = .{ step_x, step_y, start };
+    }
+}
+
+test "text is a glyph for each glyph that covers a pixel, at its atlas texels, in its style's color" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{line(3, rect(10, 10, 200, 20), "Hi W")}, .{});
+    try testing.expectEqual(3, scene.primitives.len);
+    try testing.expectEqual(1, scene.textures.len);
+    try testing.expectEqual(Builder.Texture{ .glyph_atlas_page = 0 }, scene.textures[0]);
+    for (scene.primitives, "HiW") |*primitive, codepoint| {
+        const glyph = primitive.glyph;
+        try testing.expectEqual(zui_draw.Kind.glyph, glyph.header.kind);
+        try testing.expectEqual(zui.Color.white, glyph.color);
+        try testing.expectEqual(0, glyph.page);
+        const atlas_glyph = scene.glyph_atlas.find(.{ .font = 0, .pixel_size = 32, .codepoint = codepoint }).?;
+        try testing.expectEqual([4]u16{ atlas_glyph.x, atlas_glyph.y, atlas_glyph.width, atlas_glyph.height }, glyph.atlas);
+        try testing.expectApproxEqAbs(@as(f32, @floatFromInt(atlas_glyph.width)), glyph.bounds[2] - glyph.bounds[0], 1e-4);
+        try testing.expectApproxEqAbs(@as(f32, @floatFromInt(atlas_glyph.height)), glyph.bounds[3] - glyph.bounds[1], 1e-4);
+        try testing.expectApproxEqAbs(@round(glyph.bounds[0]), glyph.bounds[0], 1e-4);
+    }
+}
+
+test "text in a font the text has no face for makes no glyphs, and is counted" {
+    const builder = try sharedBuilder();
+    var unknown = line(3, rect(10, 10, 200, 20), "Hi");
+    unknown.payload.text.style.font = BoxFonts.font_count;
+    const scene = built(builder, &.{unknown}, .{});
+    try testing.expectEqual(0, scene.primitives.len);
+    try testing.expectEqual(1, scene.diagnostics.texts_without_font);
+}
+
+test "an image is drawn with its tint and corners from all of its source, its handle given a texture the first time" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        command(1, rect(0, 0, 50, 50), .{ .image = .{ .handle = 41, .tint = red, .corner_radius = .all(5) } }),
+        image(2, rect(60, 0, 50, 50), 42),
+        image(3, rect(120, 0, 50, 50), 41),
+    }, .{});
+    try testing.expectEqual(3, scene.primitives.len);
+    try testing.expectEqualSlices(Builder.Texture, &.{ .{ .image = 41 }, .{ .image = 42 } }, scene.textures);
+    const first = scene.primitives[0].image;
+    try testing.expectEqual([4]f32{ 0, 0, 1, 1 }, first.source);
+    try testing.expectEqual(red, first.tint);
+    try testing.expectEqual([4]f32{ 10, 10, 10, 10 }, first.radii);
+    try testing.expectEqual(0, first.texture);
+    try testing.expectEqual(1, scene.primitives[1].image.texture);
+    try testing.expectEqual(0, scene.primitives[2].image.texture);
+    try testing.expectEqual(1, scene.batches.len);
+}
+
+test "a shadow is its bounds moved by the offset and grown by the spread, its radii grown with it" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        command(1, rect(50, 50, 20, 10), .{ .shadow = .{ .color = red, .offset = .{ 2, 3 }, .blur = 4, .spread = 1, .corner_radius = .all(2) } }),
+        command(2, rect(50, 50, 20, 10), .{ .shadow = .{ .color = red, .spread = -20, .blur = 4, .corner_radius = .all(2), .corner_shape = .chamfer } }),
+        command(3, rect(50, 50, 20, 10), .{ .shadow = .{ .color = red, .spread = -1, .corner_radius = .all(2), .corner_shape = .chamfer } }),
+    }, .{});
+    try testing.expectEqual(2, scene.primitives.len);
+    const grown = scene.primitives[0].shadow;
+    try testing.expectEqual([4]f32{ 102, 104, 146, 128 }, grown.bounds);
+    try testing.expectEqual([4]f32{ 6, 6, 6, 6 }, grown.radii);
+    try testing.expectEqual(8, grown.blur);
+    const chamfered = scene.primitives[1].shadow;
+    try testing.expectEqual([4]f32{ 102, 102, 138, 118 }, chamfered.bounds);
+    try testing.expectEqual(4 - 2 * zui_draw.chamfer_inset, chamfered.radii[0]);
+    try testing.expectEqual(0, chamfered.blur);
+    try testing.expectEqual(1, scene.diagnostics.culled);
+}
+
+test "a clip is the device box of its rectangle through its transforms, cut by the clip around it, and makes no primitive" {
+    const builder = try sharedBuilder();
+    const half_turn: zui.Transform = .{ .rotation = std.math.pi / 4.0 };
+    const scene = built(builder, &.{
+        clipBegin(rect(10, 10, 100, 100)),
+        filled(1, rect(0, 0, 50, 50), red),
+        clipBegin(rect(50, 50, 200, 200)),
+        filled(2, rect(60, 60, 10, 10), red),
+        clip_end,
+        command(0, rect(20, 20, 20, 20), .{ .transform_begin = half_turn }),
+        clipBegin(rect(20, 20, 20, 20)),
+        filled(3, rect(25, 25, 10, 10), red),
+        clip_end,
+        transform_end,
+        clip_end,
+        filled(4, rect(300, 0, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(4, scene.clips.len);
+    try testing.expectEqual([4]f32{ 20, 20, 220, 220 }, scene.clips[1]);
+    try testing.expectEqual([4]f32{ 100, 100, 220, 220 }, scene.clips[2]);
+    const diagonal: f32 = 40 * std.math.sqrt2;
+    try testing.expectApproxEqAbs(60 - diagonal / 2, scene.clips[3][0], 1e-3);
+    try testing.expectApproxEqAbs(60 + diagonal / 2, scene.clips[3][2], 1e-3);
+    const clip_of = [_]u16{ 1, 2, 3, 0 };
+    for (scene.primitives, clip_of) |*primitive, clip| try testing.expectEqual(clip, primitive.header.clip);
+}
+
+test "a transform's entry maps the primitive's own pixels to the device's, and back" {
+    const builder = try sharedBuilder();
+    const turn: zui.Transform = .{ .rotation = 0.3, .scale = .{ 1.5, 0.5 }, .translation = .{ 7, -3 } };
+    const bounds = rect(40, 60, 30, 20);
+    const scene = built(builder, &.{
+        command(0, bounds, .{ .transform_begin = turn }),
+        filled(1, rect(45, 65, 10, 10), red),
+        command(0, bounds, .{ .transform_begin = .{} }),
+        filled(2, rect(45, 65, 10, 10), red),
+        transform_end,
+        transform_end,
+        filled(3, rect(45, 65, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(2, scene.transforms.len);
+    try testing.expectEqualSlices(f32, &zui_draw.Transform.identity.to_device, &scene.transforms[0].to_device);
+    const transform = scene.transforms[1];
+    const affine = turn.affine(bounds);
+    const corner = scene.primitives[0].rectangle.bounds;
+    const in_units = affine.apply(.{ corner[0] / 2, corner[1] / 2 });
+    const on_device = zui_draw.Transform.apply(transform.to_device, .{ corner[0], corner[1] });
+    try testing.expectApproxEqAbs(in_units[0] * 2, on_device[0], 1e-3);
+    try testing.expectApproxEqAbs(in_units[1] * 2, on_device[1], 1e-3);
+    const back = zui_draw.Transform.apply(transform.to_local, on_device);
+    try testing.expectApproxEqAbs(corner[0], back[0], 1e-3);
+    try testing.expectApproxEqAbs(corner[1], back[1], 1e-3);
+    try testing.expectEqual([4]f32{ 90, 130, 110, 150 }, corner);
+    for (scene.primitives, [_]u16{ 1, 1, 0 }) |*primitive, index| try testing.expectEqual(index, primitive.header.transform);
+}
+
+test "a backdrop blur and a material are drawn as solid rectangles in their tint and fallback, and listed as lowered" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        command(1, rect(0, 0, 10, 10), .{ .backdrop_blur = .{ .radius = 8, .tint = red } }),
+        command(2, rect(0, 0, 10, 10), .{ .material = .{ .handle = 1, .fallback = blue, .corner_radius = .all(2) } }),
+    }, .{});
+    try testing.expectEqual(2, scene.primitives.len);
+    try testing.expectEqual(red, scene.primitives[0].rectangle.first);
+    try testing.expectEqual(blue, scene.primitives[1].rectangle.first);
+    try testing.expectEqual([4]f32{ 4, 4, 4, 4 }, scene.primitives[1].rectangle.radii);
+    try testing.expectEqual(1, scene.diagnostics.lowered.get(.backdrop_blur));
+    try testing.expectEqual(1, scene.diagnostics.lowered.get(.material));
+    try scene.diagnostics.check();
+    try testing.expectEqual(1, scene.batches.len);
+}
+
+test "a custom command ends its batch and hands the command over in its place, under its clip and transform" {
+    const builder = try sharedBuilder();
+    const commands = [_]Command{
+        filled(1, rect(0, 0, 10, 10), red),
+        clipBegin(rect(0, 0, 100, 100)),
+        command(2, rect(0, 0, 10, 10), .{ .custom = 9 }),
+        command(3, rect(0, 0, 10, 10), .{ .custom = 10 }),
+        clip_end,
+        filled(4, rect(0, 0, 10, 10), red),
+    };
+    const scene = built(builder, &commands, .{});
+    try testing.expectEqual(3, scene.batches.len);
+    try testing.expectEqual(zui_draw.Boundary{ .custom = .{ .command = 2, .clip = 1, .transform = 0 } }, scene.batches[0].then);
+    try testing.expectEqual(0, scene.batches[1].primitive_count);
+    try testing.expectEqual(zui_draw.Boundary{ .custom = .{ .command = 3, .clip = 1, .transform = 0 } }, scene.batches[1].then);
+    try testing.expectEqual(1, scene.batches[2].primitive_count);
+    try testing.expectEqual(zui_draw.Boundary.none, scene.batches[2].then);
+}
+
+test "a frame with one atlas page and no image, material, blur or custom command is one batch" {
+    const builder = try sharedBuilder();
+    var commands: [300]Command = undefined;
+    for (&commands, 0..) |*each, index| {
+        const y: f32 = @floatFromInt(index);
+        each.* = if (index % 3 == 0) line(index, rect(0, y, 100, 16), "Hello") else if (index % 3 == 1) clipBegin(rect(0, 0, 400, 300)) else clip_end;
+    }
+    const scene = built(builder, &commands, .{});
+    try testing.expectEqual(1, scene.batches.len);
+    try testing.expectEqualSlices(u16, &.{0}, scene.batches[0].textures());
+}
+
+test "a batch ends where a primitive needs a ninth texture" {
+    const builder = try sharedBuilder();
+    var commands: [10]Command = undefined;
+    for (commands[0..9], 0..) |*each, index| each.* = image(index, rect(@floatFromInt(index * 20), 0, 10, 10), @intCast(index));
+    commands[9] = line(10, rect(0, 100, 100, 16), "a");
+    const scene = built(builder, &commands, .{});
+    try testing.expectEqual(2, scene.batches.len);
+    try testing.expectEqual(8, scene.batches[0].primitive_count);
+    try testing.expectEqualSlices(u16, &.{ 8, 9 }, scene.batches[1].textures());
+}
+
+test "what touches no pixel, is transparent or has no area makes no primitive, and is culled" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        filled(1, rect(500, 10, 10, 10), red),
+        filled(2, rect(10, 10, 10, 10), .transparent),
+        filled(3, rect(10, 10, 0, 10), red),
+        clipBegin(rect(10, 10, 0, 10)),
+        filled(4, rect(10, 10, 10, 10), red),
+        line(5, rect(10, 10, 100, 10), "hidden"),
+        clip_end,
+        command(0, rect(0, 0, 10, 10), .{ .transform_begin = .{ .scale = .{ 0, 1 } } }),
+        filled(6, rect(10, 10, 10, 10), red),
+        transform_end,
+        filled(7, rect(10, 10, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(1, scene.primitives.len);
+    try testing.expectEqual(0, scene.clips[scene.primitives[0].header.clip][0]);
+    try testing.expectEqual(8, scene.diagnostics.culled);
+    try testing.expectEqual(11, scene.diagnostics.commands_consumed);
+    try scene.diagnostics.check();
+}
+
+test "every coordinate is finite and within range, and every radius within half the shorter side" {
+    const builder = try sharedBuilder();
+    const huge = 1e30;
+    const nan = std.math.nan(f32);
+    const scene = built(builder, &.{
+        filled(1, rect(nan, 10, 10, 10), red),
+        filled(2, rect(-huge, -huge, 2 * huge, 2 * huge), red),
+        command(3, rect(10, 10, 20, 8), .{ .rectangle = .{ .color = red, .corner_radius = .{ .top_left = huge, .top_right = -4, .bottom_right = nan, .bottom_left = 3 } } }),
+        command(4, rect(10, 10, 20, 8), .{ .shadow = .{ .color = red, .blur = huge, .spread = huge, .offset = .{ nan, 1 } } }),
+        command(5, rect(10, 10, 20, 8), .{ .border = .{ .color = red, .widths = .{ .left = -1, .top = nan, .right = huge, .bottom = 1 }, .corner_radius = .zero } }),
+    }, .{});
+    try testing.expectEqual(4, scene.primitives.len);
+    try testing.expectEqual([4]f32{ -zui_draw.coordinate_limit, -zui_draw.coordinate_limit, zui_draw.coordinate_limit, zui_draw.coordinate_limit }, scene.primitives[0].rectangle.bounds);
+    try testing.expectEqual([4]f32{ 8, 0, 0, 6 }, scene.primitives[1].rectangle.radii);
+    try testing.expectEqual(zui_draw.radius_limit, scene.primitives[2].shadow.blur);
+    try testing.expectEqual([4]f32{ 0, 0, zui_draw.coordinate_limit, 2 }, scene.primitives[3].rectangle.edge.border_widths);
+}
+
+test "primitives past their capacity leave out whole commands, counted by name, and the rest of the frame is still built" {
+    var builder: Builder = try .init(testing.allocator, .{ .primitives = 4 });
+    defer builder.deinit(testing.allocator);
+    const scene = built(&builder, &.{
+        filled(1, rect(0, 0, 10, 10), red),
+        line(2, rect(0, 20, 100, 16), "Hello"),
+        filled(3, rect(0, 40, 10, 10), red),
+        line(4, rect(0, 60, 100, 16), "Hi"),
+        filled(5, rect(0, 80, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(4, scene.primitives.len);
+    for (scene.primitives, [_]zui_draw.Kind{ .rectangle, .rectangle, .glyph, .glyph }) |*primitive, kind| try testing.expectEqual(kind, primitive.header.kind);
+    const diagnostics = scene.diagnostics;
+    try testing.expect(diagnostics.exceeded.contains(.primitives));
+    try testing.expectEqual(2, diagnostics.left_out.get(.primitives));
+    try testing.expectEqual(2, diagnostics.first_left_out_id.get(.primitives));
+    try testing.expect(diagnostics.needed.get(.primitives) > 4);
+    try testing.expectEqual(1, scene.batches.len);
+    try testing.expectEqual(4, scene.batches[0].primitive_count);
+    try testing.expectError(error.CapacityExceeded, diagnostics.check());
+}
+
+test "a clip past its capacity leaves out everything inside it, and the commands after it are drawn" {
+    var builder: Builder = try .init(testing.allocator, .{ .clips = 2 });
+    defer builder.deinit(testing.allocator);
+    const scene = built(&builder, &.{
+        clipBegin(rect(0, 0, 100, 100)),
+        filled(1, rect(0, 0, 10, 10), red),
+        clipBegin(rect(0, 0, 50, 50)),
+        filled(2, rect(0, 0, 10, 10), red),
+        clipBegin(rect(0, 0, 20, 20)),
+        filled(3, rect(0, 0, 10, 10), red),
+        clip_end,
+        clip_end,
+        filled(4, rect(0, 0, 10, 10), red),
+        clip_end,
+        filled(5, rect(0, 0, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(3, scene.primitives.len);
+    for (scene.primitives, [_]u16{ 1, 1, 0 }) |*primitive, clip| try testing.expectEqual(clip, primitive.header.clip);
+    try testing.expectEqual(4, scene.diagnostics.left_out.get(.clips));
+    try testing.expectEqual(3, scene.diagnostics.needed.get(.clips));
+    try testing.expectError(error.CapacityExceeded, scene.diagnostics.check());
+}
+
+test "a transform past its capacity leaves out everything inside it" {
+    var builder: Builder = try .init(testing.allocator, .{ .transforms = 1 });
+    defer builder.deinit(testing.allocator);
+    const scene = built(&builder, &.{
+        command(8, rect(0, 0, 10, 10), .{ .transform_begin = .{ .rotation = 0.1 } }),
+        filled(1, rect(0, 0, 10, 10), red),
+        transform_end,
+        filled(2, rect(0, 0, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(1, scene.primitives.len);
+    try testing.expectEqual(2, scene.diagnostics.left_out.get(.transforms));
+    try testing.expectEqual(8, scene.diagnostics.first_left_out_id.get(.transforms));
+}
+
+test "textures and batches past their capacity leave out the commands that needed them" {
+    var builder: Builder = try .init(testing.allocator, .{ .textures = 1, .batches = 1 });
+    defer builder.deinit(testing.allocator);
+    const scene = built(&builder, &.{
+        line(1, rect(0, 0, 100, 16), "Hi"),
+        image(2, rect(0, 20, 10, 10), 5),
+        command(3, rect(0, 0, 10, 10), .{ .custom = 1 }),
+        filled(4, rect(0, 0, 10, 10), red),
+        command(5, rect(0, 0, 10, 10), .{ .custom = 1 }),
+    }, .{});
+    try testing.expectEqual(2, scene.primitives.len);
+    try testing.expectEqual(1, scene.diagnostics.left_out.get(.textures));
+    try testing.expectEqual(2, scene.diagnostics.first_left_out_id.get(.textures));
+    try testing.expectEqual(2, scene.diagnostics.left_out.get(.batches));
+    try testing.expectEqual(4, scene.diagnostics.first_left_out_id.get(.batches));
+    try testing.expectEqual(zui_draw.Boundary{ .custom = .{ .command = 2, .clip = 0, .transform = 0 } }, scene.batches[0].then);
+    try testing.expectEqual(1, scene.batches.len);
+}
+
+test "what the device cannot draw is lowered at run time and listed by name" {
+    const builder = try sharedBuilder();
+    const continuous = command(1, rect(0, 0, 40, 40), .{ .rectangle = .{ .color = red, .corner_radius = .all(8), .corner_shape = .continuous } });
+    const square_continuous = command(2, rect(0, 0, 40, 40), .{ .rectangle = .{ .color = red, .corner_radius = .zero, .corner_shape = .continuous } });
+    const round_only: zui_draw.Device = .{ .corner_shapes = .initOne(.round) };
+    const lowered = built(builder, &.{ continuous, square_continuous }, round_only);
+    try testing.expectEqual(zui.CornerShape.round, lowered.primitives[0].header.corner_shape);
+    try testing.expectEqual(1, lowered.diagnostics.lowered.get(.corner_shape));
+    try lowered.diagnostics.check();
+    const drawn = built(builder, &.{continuous}, .{});
+    try testing.expectEqual(zui.CornerShape.continuous, drawn.primitives[0].header.corner_shape);
+    try testing.expectEqual(0, drawn.diagnostics.loweredCount());
+}
+
+test "an ExtendedColor past what the target holds is clamped, and listed as lowered" {
+    var builder: ExtendedBuilder = try .init(testing.allocator, .{ .primitives = 16 });
+    defer builder.deinit(testing.allocator);
+    const bright: zui.ExtendedColor = .linear(2.5, -0.25, 0.5, 1);
+    const commands = [_]Extended.RenderCommand{.{ .bounds = rect(0, 0, 10, 10), .id = 1, .payload = .{ .rectangle = .{ .color = bright, .corner_radius = .zero } } }};
+    builder.build(&commands, params, &fonts, .{});
+    try testing.expectEqual(bright, builder.scene().primitives[0].rectangle.first);
+    try testing.expectEqual(72, @sizeOf(ExtendedBuilder.Primitive));
+    builder.build(&commands, params, &fonts, .{ .extended_range = false });
+    try testing.expectEqual(zui.ExtendedColor.linear(1, 0, 0.5, 1), builder.scene().primitives[0].rectangle.first);
+    try testing.expectEqual(1, builder.scene().diagnostics.lowered.get(.extended_color));
+}
+
+/// One of each kind, under a clip and a transform.
+const every_kind = [_]Command{
+    command(1, rect(10, 10, 100, 40), .{ .shadow = .{ .color = .rgba(0x00000080), .offset = .{ 0, 2 }, .blur = 6, .corner_radius = .all(6) } }),
+    command(2, rect(10, 10, 100, 40), .{ .gradient = .{ .from = red, .to = blue, .angle = 0.4, .corner_radius = .all(6), .corner_shape = .continuous } }),
+    command(3, rect(10, 10, 100, 40), .{ .border = .{ .color = .white, .widths = .all(1), .corner_radius = .all(6), .corner_shape = .chamfer } }),
+    clipBegin(rect(20, 20, 300, 200)),
+    command(4, rect(40, 40, 120, 80), .{ .transform_begin = .{ .rotation = 0.2, .scale = .{ 1.1, 0.9 } } }),
+    line(5, rect(40, 40, 120, 18), "Primitives"),
+    image(6, rect(40, 60, 32, 32), 3),
+    transform_end,
+    clip_end,
+};
+
+test "every byte a kind does not name is zero" {
+    var builder: Builder = try .init(testing.allocator, .{ .primitives = 64 });
+    defer builder.deinit(testing.allocator);
+    @memset(std.mem.sliceAsBytes(builder.primitive_storage), 0xaa);
+    const scene = built(&builder, &every_kind, .{});
+    try testing.expectEqual(4, std.enums.values(zui_draw.Kind).len);
+    var kinds_seen: std.EnumSet(zui_draw.Kind) = .initEmpty();
+    for (scene.primitives) |*primitive| {
+        kinds_seen.insert(primitive.header.kind);
+        const bytes = std.mem.asBytes(primitive);
+        try testing.expectEqual(0, primitive.header.reserved);
+        const named_end: usize = switch (primitive.header.kind) {
+            .rectangle => @sizeOf(Builder.Primitive),
+            .glyph => @offsetOf(zui_draw.Primitives(zui.Color).Glyph, "page") + 2,
+            .image => @offsetOf(zui_draw.Primitives(zui.Color).Image, "texture") + 2,
+            .shadow => @offsetOf(zui_draw.Primitives(zui.Color).Shadow, "color") + 4,
+        };
+        try testing.expect(std.mem.allEqual(u8, bytes[named_end..], 0));
+        switch (primitive.header.kind) {
+            .glyph => try testing.expect(std.mem.allEqual(u8, bytes[32..56], 0)),
+            .shadow => try testing.expect(std.mem.allEqual(u8, bytes[44..56], 0)),
+            .rectangle, .image => {},
+        }
+    }
+    try testing.expectEqual(std.EnumSet(zui_draw.Kind).initFull(), kinds_seen);
+}
+
+test "the same frame makes the same primitives, byte for byte, in every optimize mode and on every target" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &every_kind, .{});
+    var hash: std.hash.Wyhash = .init(0);
+    hash.update(std.mem.sliceAsBytes(scene.primitives));
+    for (scene.clips) |clip| hash.update(std.mem.asBytes(&clip));
+    for (scene.transforms) |transform| hash.update(std.mem.asBytes(&transform));
+    try testing.expectEqual(6018417993601782919, hash.final());
+}
+
+test "building allocates nothing after init" {
+    var failing: std.testing.FailingAllocator = .init(testing.allocator, .{});
+    var builder: Builder = try .init(failing.allocator(), .{ .primitives = 256 });
+    defer builder.deinit(testing.allocator);
+    failing.fail_index = failing.alloc_index;
+    const allocations = failing.allocations;
+    for (0..3) |_| _ = built(&builder, &every_kind, .{});
+    try testing.expectEqual(allocations, failing.allocations);
+    try testing.expect(builder.scene().primitives.len > 4);
+}
