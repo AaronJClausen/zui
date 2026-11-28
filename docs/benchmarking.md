@@ -308,7 +308,10 @@ On an i9-10900K in normal mode, a zone costs about 51 ticks of the
 timestamp counter, which counts at 3.7 GHz: 13.8 ns. With
 `suggested_counters` read by `rdpmc` it costs about 600 ticks, 162 ns;
 with one counter alone, about 45 ns; and with `suggested_counters` read
-by a system call, about 750 ns.
+by a system call, about 750 ns. In benchmarking mode, where the core
+runs nearer the counter's rate, the same zone costs about 69 ticks, 18.6
+ns; with `suggested_counters` by `rdpmc` 220 ns, with one counter alone
+about 62 ns, and by a system call about 1,020 ns.
 
 ### Measuring a change
 
