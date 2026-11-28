@@ -47,6 +47,12 @@ pub const Capacity = diagnostics.Capacity;
 pub const Lowering = diagnostics.Lowering;
 pub const Diagnostics = diagnostics.Diagnostics;
 
+/// The CPU reference: a scene's primitives executed into pixels that are
+/// the same on every machine and in every optimize mode.
+pub const reference = @import("reference.zig");
+pub const CpuRenderer = @import("cpu_renderer.zig").CpuRenderer;
+pub const png = @import("png.zig");
+
 /// What a test of a scene, or of an executor of one, checks it with.
 pub const testing = @import("testing.zig");
 
@@ -55,5 +61,8 @@ test {
     _ = scene;
     _ = scene_builder;
     _ = diagnostics;
+    _ = reference;
+    _ = png;
     _ = @import("tests.zig");
+    _ = @import("reference_tests.zig");
 }

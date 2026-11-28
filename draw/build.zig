@@ -26,6 +26,12 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     check_step.dependOn(&unit_tests.step);
 
+    const conformance_tests = b.addTest(.{ .name = "zui-draw-conformance", .root_module = conformanceModule(b, target, optimize, core_options, draw_module) });
+    const run_conformance = b.addRunArtifact(conformance_tests);
+    test_step.dependOn(&run_conformance.step);
+    check_step.dependOn(&conformance_tests.step);
+    b.step("conformance", "Run zui's renderer suite on the CPU reference's renderer, read back from its own target").dependOn(&run_conformance.step);
+
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_tests = b.addTest(.{
         .name = "zui-draw-freestanding",
@@ -93,6 +99,20 @@ fn drawModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
 fn unitTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Module {
     return b.createModule(drawModuleOptions(b, target, optimize, core_options));
+}
+
+fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, draw_module: *std.Build.Module) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("src/conformance.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
+            .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
+            .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
+            .{ .name = "zui_draw", .module = draw_module },
+        },
+    });
 }
 
 fn frameTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, draw_module: *std.Build.Module, truetype_dependency: *std.Build.Dependency) *std.Build.Module {

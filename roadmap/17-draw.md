@@ -27,7 +27,7 @@ slices it then.
 |---|---|
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
 | `17-draw:02-scene-builder` The scene builder | in progress: the text wall's budget is missed in `zui_glyphs` |
-| `17-draw:03-cpu-reference` The CPU reference renderer | not started |
+| `17-draw:03-cpu-reference` The CPU reference renderer | in progress: the executor and its renderer are done |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | not started |
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
@@ -259,7 +259,21 @@ depends on it.
 **Spec.** §3.1, §16.2, §20.1; the coverage as
 `17-draw:01-primitives-in-spec` writes it.
 
-**Status.** Not started.
+**Status.** In progress. The Grounding's citations hold at `4e2fb0a`:
+the suite's tolerance of 32 is at
+`core/zui_testing/renderer_conformance.zig:9`, its viewport at `:17`,
+and its check of text by presence at `:620`.
+
+Slice 1, the executor and its renderer, is done: `zui_draw.reference`
+executes every kind of primitive into an SDR or a half-float target as
+§13.6.4 and §13.6.5 write it, and `zui_draw.CpuRenderer` draws
+`offscreen` surfaces on it and passes
+`zui_testing.expectRendererConforms` from `zig build test`, allocating
+nothing after `init`. A scene of one of every kind is held to five
+hashes, two colors into two formats at scales of 1 to 2, the same in
+Debug and ReleaseFast and on `x86-linux` and `aarch64-linux`. What
+remains: the exactness legs in CI and on `wasm32`, the test card's
+approved images, and the tour frames' time.
 
 ## 17-draw:04-conformance-on-the-reference — Conformance against the reference
 

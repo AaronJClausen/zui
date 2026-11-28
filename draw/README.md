@@ -6,10 +6,10 @@ transform and texture tables they index. It is the one consumer of a
 frame's commands for every output that draws pixels: a GPU backend
 executes the primitives through the GPU contract, and the CPU reference
 on the processor. Pure Zig, importing only `zui` and `zui_glyphs`, for
-every target the core builds for, `wasm32-freestanding` among them. No
-renderer draws through it yet: the scene builder is here, and the CPU
-reference and the GPU contract come next (`17-draw:03-cpu-reference`,
-`18-gpu:01-contract`).
+every target the core builds for, `wasm32-freestanding` among them. The
+scene builder and the CPU reference, with its renderer for `offscreen`
+surfaces, are here; the GPU contract comes next (`18-gpu:01-contract`),
+and no window's renderer draws through it yet.
 
 ```zig
 const zui_draw = @import("zui_draw");
@@ -59,6 +59,57 @@ custom command is one batch. A batch ends only where a primitive needs a
 ninth texture or at a custom command; a clip, a transform, a kind or a
 color never ends one.
 
+## The CPU reference
+
+`zui_draw.reference` executes a scene's primitives on the processor,
+computing each pixel exactly as SPEC.md §13.6.4 and §13.6.5 write it:
+IEEE binary32 in the order written, never fused, so its pixels are the
+same on every machine and in every optimize mode, and are what every
+other drawing is compared with.
+
+```zig
+var texels: [640 * 384][4]u8 = undefined;
+const target: zui_draw.reference.SdrTarget = .{ .texels = &texels, .width = 640, .height = 384 };
+zui_draw.reference.clear(target, zui.Color.black);
+zui_draw.reference.drawScene(builder.scene(), target, {});
+```
+
+| Part | What it is |
+|---|---|
+| `reference.SdrTarget`, `reference.HalfFloatTarget` | pixels the caller owns, the top row first: 8 bits a channel, or `f16` for `.scrgb_fp16`, each a working color (sRGB's encoding, extended past SDR white) premultiplied by its alpha |
+| `reference.drawScene(scene, target, images)` | every primitive over what the target holds, only over its touched pixels; a custom command is not drawn. `images` is `{}` when the scene's image handles are `reference.Image`s, and otherwise has `fn imageOf(images, handle) reference.Image` |
+| `reference.clear(target, color)` | every pixel set to a `zui.Color` or `zui.ExtendedColor` |
+| `reference.Image` | an image's width, height and sRGB texels with straight alpha, made with no GPU |
+| `reference.texelHash(target)` | a hash of every texel, for a test that holds pixels to a constant |
+| `reference.encode`, `reference.decode` | sRGB's encoding extended by sign, and back: what an `ExtendedColor` becomes in a target, and what a display shows of it |
+
+`zui_draw.CpuRenderer` is a renderer of the contract (SPEC.md §16.2) for
+`offscreen` surfaces, on the reference. It declares gradients, shadows,
+transforms, every corner shape and `zui_extended_color`, draws `.sdr`
+and `.scrgb_fp16` targets, places text on the pixel grid, and its
+`ImageHandle` is a `reference.Image`. A backdrop blur is drawn as its
+tint, until `17-draw:06-effects`; it declares no `MaterialHandle`.
+
+```zig
+const Ui = zui.Context(zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = MyText }));
+var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 640, 384 } });
+defer renderer.deinit(gpa);
+renderer.clear_color = background;
+try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 640, 384 } } }, frame);
+const drawn = renderer.sdrTarget(); // or renderer.pixel(x, y)
+```
+
+`init` reserves its targets (`target_size_limit`, by default 1440 × 900,
+in the `output_formats` asked for, `.sdr` alone by default), the scene
+builder's memory for frames of either color and the glyph atlas; nothing
+is allocated after it. A surface larger than the limit, of a format not
+reserved or not `offscreen` is refused with an error. Its last frame's
+`diagnostics` are the scene builder's.
+
+`zui_draw.png` writes and reads the reference's snapshots: 8-bit RGBA
+PNGs, filtered and compressed the same way on every machine, so the same
+pixels write the same bytes.
+
 ## What it reports
 
 `Scene.diagnostics` follows SPEC.md §17.2. Each capacity, by name
@@ -91,7 +142,8 @@ Run from `draw/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | the builder's own tests, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none; the frames fetch stb, for `zui_truetype` |
+| `zig build test` | the builder's and the reference's own tests, the reference's pixels held to hashes, zui's renderer suite on `CpuRenderer`, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none; the frames fetch stb, for `zui_truetype` |
+| `zig build conformance` | zui's renderer suite alone, on `CpuRenderer`, read back from its own target |
 | `zig build check` | compiles the tests, natively and the builder's own for `wasm32-freestanding` |
 | `zig build bench` | times building SPEC.md §20.2's frames into primitives, in ReleaseFast, failing on any allocation after `init`; `-- --check-targets` also fails on a missed budget or a frame of more than one batch, `-- --core <n>` pins it to one core, `-- --json <path>` saves each scenario's fastest build |
 | `zig build counts` | counts the same phase's instructions per frame under Callgrind (x86_64 Linux with Valgrind), with simulated cache and branch misses; `-- --json <path>` saves them, `-- --compare <path>` fails on more than 2% growth in instructions |
