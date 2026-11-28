@@ -27,10 +27,16 @@ pub fn Kit(comptime spec: Spec) type {
         pub const zui = @import("zui");
         pub const zui_widgets = @import("zui_widgets");
         pub const zui_widgets_data = @import("zui_widgets_data");
+        pub const zui_widgets_views = @import("zui_widgets_views");
         pub const zui_design = @import("zui_design");
         pub const zui_reflect = @import("zui_reflect");
         pub const zui_async = @import("zui_async");
         pub const zui_motion = @import("zui_motion");
+        /// The port model's types: vessels, berths, rules, commands and events.
+        pub const port = port_feed.port;
+        /// The model as the tour runs it, and what pages see of it.
+        pub const port_feed = @import("port_feed.zig");
+        pub const PortView = port_feed.PortView;
         pub const Perf = shared.Perf;
         pub const Sources = shared.Sources;
         pub const Screen = shared.Screen;
@@ -78,8 +84,8 @@ pub fn Kit(comptime spec: Spec) type {
         /// corners draws these round and reports it in `Diagnostics`.
         pub const panel_corner_shape: zui.CornerShape = .continuous;
         pub const draws_transforms = config.commands.contains(.transform);
-        /// The renderer's materials, which the light lab shows only when
-        /// they offer the patterns it picks between.
+        /// The renderer's materials, which the Harbour map's *Satellite*
+        /// sea shows only when they offer the patterns it picks between.
         pub const Material = config.MaterialHandle;
         pub const draws_material_patterns = config.commands.contains(.material) and shared.offersPatterns(Material);
 
@@ -119,15 +125,12 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub fn info(screen: Screen) Screen.Info {
             return switch (screen) {
+                .schedule => .{ .title = "Schedule", .tagline = "Which ship comes in next, where and when, then watching it happen", .section = .operations, .features = &.{ "drag and drop", "dialog", "timeline" } },
+                .harbour_map => .{ .title = "Harbour", .tagline = "Seeing the port: where every vessel is, what the water is doing, what is moving", .section = .operations, .features = &.{ "Gestures", "Effects", "minimap" } },
                 .harbor => .{ .title = "Harbor", .tagline = "An operations console built on zui", .section = .operations, .features = &.{ "sources", "virtual scroll", "floating", "focus" } },
                 .x_ray => .{ .title = "Harbor X-ray", .tagline = "The same console, with every feature pointed out", .section = .operations, .features = &.{ "rectOf", "attach_to", "live counts" } },
-                .kanban => .{ .title = "Kanban", .tagline = "Cards dragged between lists, or moved by keys", .section = .operations, .features = &.{ "drag and drop", "focus", "actions" } },
-                .gesture_arena => .{ .title = "Gesture Arena", .tagline = "Nested gestures, each going to its owner", .section = .operations, .features = &.{ "Gestures", "momentum", "claim" } },
-                .light_lab => .{ .title = "Light Lab", .tagline = "Gradients, shadows, frost, materials and corners, or their fallbacks", .section = .operations, .features = &.{ "Effects", "Material", "CornerShape" } },
                 .manifest => .{ .title = "Manifest", .tagline = "A million containers in a table, a tree of holds, a toolbar and a command palette", .section = .cargo, .features = &.{ "table", "tree", "commandPalette" } },
                 .photo_cull => .{ .title = "Photo Culling", .tagline = "Thousands of photos, loaded only when seen", .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
-                .voyage => .{ .title = "Voyage", .tagline = "A voyage's dates, departure, livery and papers, each from a picker", .section = .cargo, .features = &.{ "calendar", "colorPicker", "dropZone" } },
-                .cabin_booking => .{ .title = "Cabin Booking", .tagline = "A booking form of steppers, switches, chips, a dialog and toasts", .section = .cargo, .features = &.{ "numberStepper", "dialog", "toasts" } },
                 .bridge => .{ .title = "Bridge", .tagline = "A ship's log, gauges, cargo, sonar and routing, each a view", .section = .cargo, .features = &.{ "codeView", "chart", "nodeGraph" } },
                 .log_tail => .{ .title = "Log Tail", .tagline = "Follow a busy service's log without stalling", .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
                 .time_machine => .{ .title = "Time Machine", .tagline = "Scrub a session back and forth, frame by frame", .section = .systems, .features = &.{ "determinism", "replay", "scrubbing" } },
@@ -140,6 +143,8 @@ pub fn Kit(comptime spec: Spec) type {
                 .settings_form => .{ .title = "Settings Form", .tagline = "A form that holds up at any size and direction", .section = .more, .features = &.{ "textField", "validation", "right-to-left" } },
                 .one_declaration => .{ .title = "One Declaration", .tagline = "The same UI in every theme, size and direction", .section = .more, .features = &.{ "Environment", "right-to-left", "contrast" } },
                 .clickable_chaos => .{ .title = "Clickable Chaos", .tagline = "Hundreds of turning cards, each hit where drawn", .section = .more, .features = &.{ "Transform", "hit inversion" } },
+                .request_berth => .{ .title = "Request a berth", .tagline = "A master asks Saltmere for a berth, a tide window and her tugs", .section = .captain, .features = &.{ "datePicker", "numberStepper", "dropZone" } },
+                .voyage_plan => .{ .title = "Voyage plan", .tagline = "Her passage as the model sails it, and a delay reported", .section = .captain, .features = &.{ "calendar", "chart", "colorPicker" } },
             };
         }
 
@@ -235,13 +240,16 @@ pub fn Kit(comptime spec: Spec) type {
             /// Seconds since the tour started, from the frame record's clock.
             seconds: f64,
             perf: *const Perf,
+            /// The port as this frame sees it: its snapshot, its events
+            /// and the way to send it commands.
+            port: PortView,
             sources: *Sources,
             waker: zui.Waker,
             environment_changes: *EnvironmentQueue,
             requested_screen: *?Screen,
 
             /// `appearance` has followed the preferences of this frame.
-            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, perf: *const Perf, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
+            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
                 const environment = ui.environment();
                 const preferences = appearance.preferences orelse preferencesOf(environment, preference_choices.*);
                 return .{
@@ -257,6 +265,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .reduced_motion = environment.reduced_motion,
                     .seconds = seconds,
                     .perf = perf,
+                    .port = port_view,
                     .sources = sources,
                     .waker = waker,
                     .environment_changes = environment_changes,

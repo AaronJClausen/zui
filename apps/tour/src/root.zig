@@ -14,7 +14,7 @@
 //! The tour gives the font system Atkinson Hyperlegible, its bold and
 //! Liberation Mono from `zui_fonts`, and lays text out for the placement
 //! the renderer draws. A screen is offered only when the renderer draws
-//! what it needs: `clickable_chaos` needs `.transform`. The light lab
+//! what it needs: `clickable_chaos` needs `.transform`. The Harbour map
 //! draws a material only for a `MaterialHandle` of patterns, and frost
 //! only with `.backdrop_blur`; otherwise it shows what they lower to.
 
@@ -38,6 +38,10 @@ pub const FrameReason = perf.FrameReason;
 pub const Perf = perf.Perf;
 pub const Stopwatch = perf.Stopwatch;
 pub const Kit = @import("kit.zig").Kit;
+/// The port model the tour simulates, and the feed that runs it for the
+/// tour and shows it to its pages.
+pub const port_feed = @import("port_feed.zig");
+pub const port = port_feed.port;
 pub const Tour = @import("tour.zig").Tour;
 pub const stage_id = @import("tour.zig").stage_id;
 pub const root_id = @import("tour.zig").root_id;
@@ -58,6 +62,9 @@ pub const strip_id = @import("tour.zig").strip_id;
 pub const WindowRequest = @import("tour.zig").WindowRequest;
 pub const settings_sections_id = @import("screens/settings.zig").sections_id;
 pub const status_bar_id = @import("tour.zig").status_bar_id;
+pub const port_status_ids = @import("tour.zig").port_status_ids;
+pub const scenario_dropdown_id = @import("tour.zig").scenario_dropdown_id;
+pub const port_switcher_id = @import("tour.zig").port_switcher_id;
 pub const performance_readout_id = @import("tour.zig").performance_readout_id;
 pub const performance_readout_ids = @import("tour.zig").performance_readout_ids;
 pub const performance_panel_id = @import("tour.zig").performance_panel_id;

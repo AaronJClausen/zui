@@ -14,6 +14,7 @@ const harbor = @import("screens/harbor.zig");
 const photo_cull = @import("screens/photo_cull.zig");
 const log_tail = @import("screens/log_tail.zig");
 const quiet_machine = @import("screens/quiet_machine.zig");
+const port_feed = @import("port_feed.zig");
 
 pub const Sources = struct {
     harbor_metrics: harbor.MetricsSource = .{},
@@ -23,21 +24,21 @@ pub const Sources = struct {
     log_rate: log_tail.RateSource = .{},
     log_lines: log_tail.LineSource = .{},
     quiet_reading: quiet_machine.ReadingSource = .{},
+    port_snapshot: port_feed.SnapshotSource = .{},
+    port_events: port_feed.EventSource = .{},
+    port_telemetry: port_feed.TelemetrySource = .{},
 };
 
 /// Every screen of the tour, in the order the rail lists them, which
 /// Ctrl+1 to Ctrl+0 and Ctrl+PgUp/PgDn follow. A renderer that does not
 /// draw what a screen needs is not offered it: `Kit.offered_screens`.
 pub const Screen = enum {
+    schedule,
+    harbour_map,
     harbor,
     x_ray,
-    kanban,
-    gesture_arena,
-    light_lab,
     manifest,
     photo_cull,
-    voyage,
-    cabin_booking,
     bridge,
     log_tail,
     time_machine,
@@ -50,6 +51,8 @@ pub const Screen = enum {
     settings_form,
     one_declaration,
     clickable_chaos,
+    request_berth,
+    voyage_plan,
 
     pub const Info = struct {
         title: []const u8,
@@ -65,6 +68,9 @@ pub const Section = enum {
     cargo,
     systems,
     more,
+    /// The captain portal's pages, which the rail shows alone, with More,
+    /// while a ship's master uses Berthline.
+    captain,
 
     pub fn name(section: Section) []const u8 {
         return switch (section) {
@@ -72,6 +78,7 @@ pub const Section = enum {
             .cargo => "Cargo",
             .systems => "Systems",
             .more => "More",
+            .captain => "Captain portal",
         };
     }
 };
@@ -286,8 +293,8 @@ fn checkFontSystem(comptime FontSystem: type) void {
     }
 }
 
-/// Whether `Material` is a pattern between two colors, as the light lab
-/// describes one: `.pattern` from its `Pattern` enum, `.first` and
+/// Whether `Material` is a pattern between two colors, as the Harbour map
+/// draws one: `.pattern` from its `Pattern` enum, `.first` and
 /// `.second`, `.phase` in turns and `.scale` in layout units.
 pub fn offersPatterns(comptime Material: type) bool {
     if (@typeInfo(Material) != .@"struct" or !@hasDecl(Material, "Pattern") or @typeInfo(Material.Pattern) != .@"enum") return false;

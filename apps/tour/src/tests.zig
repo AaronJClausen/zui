@@ -7,10 +7,21 @@ const zui_testing = @import("zui_testing");
 const zui_truetype = @import("zui_truetype");
 const tour = @import("zui_tour");
 
+test {
+    _ = @import("port_feed_tests.zig");
+    _ = @import("schedule_tests.zig");
+    _ = @import("harbour_map_tests.zig");
+    _ = @import("schedule_and_harbour_tests.zig");
+    _ = @import("captain_portal_tests.zig");
+}
+
 const testing = std.testing;
 
+/// Twenty seconds of the tour's time: ten minutes of the port's at 30×.
+const ten_model_minutes = 20 * std.time.ns_per_s;
+
 /// The window the tour opens with.
-const default_window: [2]f32 = .{ 1440, 900 };
+pub const default_window: [2]f32 = .{ 1440, 900 };
 const cells: zui_glyphs.Placement = .{ .cells = .{ 8, 16 } };
 
 /// A pattern between two colors, as a renderer's `MaterialHandle` offers
@@ -27,7 +38,7 @@ const PatternMaterial = struct {
 
 /// Draws nothing, and declares that it draws every optional command and
 /// corner shape, or none of them but round corners, in `placement`.
-fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyphs.Placement) type {
+pub fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyphs.Placement) type {
     return struct {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
         pub const zui_commands: zui.CommandSet = if (draws_every_command) .initFull() else .initEmpty();
@@ -41,12 +52,12 @@ fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyp
     };
 }
 
-fn KitFor(comptime Renderer: type) type {
+pub fn KitFor(comptime Renderer: type) type {
     return tour.Kit(.{ .Renderer = Renderer, .FontSystem = zui_truetype.Text, .inspector = true, .renderer_name = "a fake renderer" });
 }
 
 /// The tour without a window: its text measures, and nothing is drawn.
-fn Harness(comptime kit: type) type {
+pub fn Harness(comptime kit: type) type {
     return struct {
         const Self = @This();
         const Ui = kit.Ui;
@@ -56,24 +67,25 @@ fn Harness(comptime kit: type) type {
         tour: *tour.Tour(kit) = undefined,
         frame_number: u64 = 0,
 
-        fn init(harness: *Self) !void {
+        pub fn init(harness: *Self) !void {
             try harness.text.init();
             harness.ui = try .init(testing.allocator, testing.io, &harness.text);
             harness.tour = try testing.allocator.create(tour.Tour(kit));
             harness.tour.init(testing.io, .zero, harness.text.fonts);
+            harness.tour.port_feed.stepOnFrames();
         }
 
-        fn deinit(harness: *Self) void {
+        pub fn deinit(harness: *Self) void {
             harness.tour.deinit();
             testing.allocator.destroy(harness.tour);
             harness.ui.deinit(testing.allocator);
         }
 
-        fn frame(harness: *Self, viewport: [2]f32) *const Ui.Frame {
+        pub fn frame(harness: *Self, viewport: [2]f32) *const Ui.Frame {
             return harness.frameWith(viewport, &.{});
         }
 
-        fn frameWith(harness: *Self, viewport: [2]f32, input: []const zui.Event) *const Ui.Frame {
+        pub fn frameWith(harness: *Self, viewport: [2]f32, input: []const zui.Event) *const Ui.Frame {
             harness.frame_number += 1;
             var events: [16]zui.Event = undefined;
             @memcpy(events[0..input.len], input);
@@ -93,7 +105,7 @@ fn Harness(comptime kit: type) type {
 
         /// A mouse click on the center of `element_id` as the last frame
         /// placed it, then a frame for the click's effect to show in.
-        fn click(harness: *Self, element_id: zui.Id) !void {
+        pub fn click(harness: *Self, element_id: zui.Id) !void {
             const placed = harness.frame(default_window);
             const rect = placed.rectOf(element_id) orelse return error.NotPlaced;
             harness.ui.release(placed);
@@ -106,19 +118,19 @@ fn Harness(comptime kit: type) type {
             harness.ui.release(harness.frame(default_window));
         }
 
-        fn pressChord(harness: *Self, key: zui.Key, modifiers: zui.Modifiers) void {
+        pub fn pressChord(harness: *Self, key: zui.Key, modifiers: zui.Modifiers) void {
             const at: zui.Instant = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
             harness.ui.release(harness.frameWith(default_window, &.{ .{ .key_down = .{ .key = key, .modifiers = modifiers, .at = at } }, .{ .key_up = .{ .key = key, .modifiers = modifiers, .at = at } } }));
             harness.ui.release(harness.frame(default_window));
         }
 
-        fn pressKey(harness: *Self, key: zui.Key) void {
+        pub fn pressKey(harness: *Self, key: zui.Key) void {
             const at: zui.Instant = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
             harness.ui.release(harness.frameWith(default_window, &.{ .{ .key_down = .{ .key = key, .at = at } }, .{ .key_up = .{ .key = key, .at = at } } }));
             harness.ui.release(harness.frame(default_window));
         }
 
-        fn settledFrame(harness: *Self, screen: tour.Screen, viewport: [2]f32) *const Ui.Frame {
+        pub fn settledFrame(harness: *Self, screen: tour.Screen, viewport: [2]f32) *const Ui.Frame {
             harness.tour.show(screen);
             for (0..3) |_| harness.ui.release(harness.frame(viewport));
             return harness.frame(viewport);
@@ -127,7 +139,7 @@ fn Harness(comptime kit: type) type {
         /// Lines of text that run past the right edge of the stage, the
         /// area every screen lays out in. Text cut off by a clip deeper
         /// inside a screen, like the marquee's, is deliberate and not counted.
-        fn textPastStage(frame_to_check: *const Ui.Frame) u32 {
+        pub fn textPastStage(frame_to_check: *const Ui.Frame) u32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
             var clip_depth: usize = 0;
             var cut_off: u32 = 0;
@@ -144,7 +156,7 @@ fn Harness(comptime kit: type) type {
         }
 
         /// How far the screen's content reaches past the stage that scrolls it.
-        fn stageOverflow(frame_to_check: *const Ui.Frame) [2]f32 {
+        pub fn stageOverflow(frame_to_check: *const Ui.Frame) [2]f32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
             const content = frame_to_check.content_size[frame_to_check.lookup(tour.stage_id.hash).?];
             return .{ @max(0, content[0] - stage.width), @max(0, content[1] - stage.height) };
@@ -154,7 +166,7 @@ fn Harness(comptime kit: type) type {
         /// control is focused and shows its ring; the caller releases it.
         /// The first frame takes the theme the tour asks for when it starts,
         /// so `theme` is given after it.
-        fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
+        pub fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
             harness.tour.show(screen);
             harness.ui.release(harness.frame(default_window));
             harness.ui.release(harness.frameWith(default_window, &.{.{ .environment = .{ .theme = theme } }}));
@@ -165,10 +177,11 @@ fn Harness(comptime kit: type) type {
         }
 
         /// Declares every screen over frames of timings whose texts differ
-        /// in width, half a second apart so each readout shows its newest,
-        /// and checks that the status bar, its readouts and the stage stay
-        /// where the first frame placed them.
-        fn expectTheStatusBarStill() !void {
+        /// in width, ten seconds apart so each readout shows its newest and
+        /// the port's clock moves five minutes, and checks that the title
+        /// bar's and the status bar's readouts and the stage stay where the
+        /// first frame placed them.
+        pub fn expectTheStatusBarStill() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
@@ -179,7 +192,7 @@ fn Harness(comptime kit: type) type {
                 .{ .total_us = 1234567, .frames = 999, .next = .immediately, .shown = "999+" },
                 .{ .total_us = 420, .frames = 60, .next = .on_event, .shown = "0.42" },
             };
-            const still = [_]zui.Id{ tour.status_bar_id, tour.performance_readout_id, tour.stage_id } ++ tour.performance_readout_ids;
+            const still = [_]zui.Id{ tour.status_bar_id, tour.performance_readout_id, tour.stage_id } ++ tour.performance_readout_ids ++ tour.port_readout_ids ++ tour.port_status_ids;
             for (kit.offered_screens) |screen| {
                 harness.ui.release(harness.settledFrame(screen, default_window));
                 var placed: [still.len]zui.Rect = undefined;
@@ -187,7 +200,7 @@ fn Harness(comptime kit: type) type {
                     harness.tour.perf.record(.{ .declare_us = timing.total_us });
                     harness.tour.perf.frames_last_second = timing.frames;
                     harness.tour.perf.next_frame = timing.next;
-                    harness.frame_number += 30;
+                    harness.frame_number += 600;
                     const declared = harness.frame(default_window);
                     defer harness.ui.release(declared);
                     try testing.expect(textOf(declared, timing.shown));
@@ -203,7 +216,7 @@ fn Harness(comptime kit: type) type {
         /// on every screen, inside the window above the status bar; a
         /// second click, Ctrl+I or Escape closes it, and it fits a small
         /// window too.
-        fn expectThePerformancePanelFits() !void {
+        pub fn expectThePerformancePanelFits() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
@@ -243,7 +256,7 @@ fn Harness(comptime kit: type) type {
             try testing.expect(panel.y >= 0 and panel.y + panel.height <= small.rectOf(tour.status_bar_id).?.y + 0.01);
         }
 
-        fn expectEveryScreenWithinLimits() !void {
+        pub fn expectEveryScreenWithinLimits() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
@@ -254,6 +267,7 @@ fn Harness(comptime kit: type) type {
                     try testing.expectEqual(screen, harness.tour.current);
                     try testing.expect(settled.diagnostics.ok());
                     try testing.expect(settled.elementCount() > 20);
+                    _ = harness.tour.port_feed.advanceBy(ten_model_minutes);
                 }
             }
         }
@@ -262,18 +276,19 @@ fn Harness(comptime kit: type) type {
         /// bar, the banner, the rail and the status bar lie inside the
         /// window, nothing scrolls vertically, and in the default window
         /// nothing scrolls or runs past the stage sideways either.
-        fn expectEveryScreenFitsBeneathTheShell() !void {
+        pub fn expectEveryScreenFitsBeneathTheShell() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
             for ([_][2]f32{ default_window, .{ 1100, 700 } }) |viewport| {
                 for (kit.offered_screens) |screen| {
+                    _ = harness.tour.port_feed.advanceBy(ten_model_minutes);
                     const settled = harness.settledFrame(screen, viewport);
                     defer harness.ui.release(settled);
                     try testing.expect(settled.diagnostics.ok());
                     const root = settled.rectOf(tour.root_id).?;
                     try testing.expect(root.width <= viewport[0] and root.height <= viewport[1]);
-                    for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.rail_id, tour.status_bar_id, tour.stage_id }) |part| {
+                    for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.scenario_dropdown_id, tour.rail_id, tour.status_bar_id, tour.stage_id }) |part| {
                         const placed = settled.rectOf(part).?;
                         try testing.expect(placed.x >= 0 and placed.y >= 0 and placed.x + placed.width <= viewport[0] + 0.01 and placed.y + placed.height <= viewport[1] + 0.01);
                     }
@@ -288,7 +303,7 @@ fn Harness(comptime kit: type) type {
     };
 }
 
-const renderers = .{
+pub const renderers = .{
     FakeRenderer(true, .pixel_grid),
     FakeRenderer(false, .pixel_grid),
     FakeRenderer(true, cells),
@@ -303,7 +318,7 @@ test "every screen fits beneath the shell in the default window, and its height 
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenFitsBeneathTheShell();
 }
 
-fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_design.Finding) void {
+pub fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_design.Finding) void {
     switch (finding.measured) {
         .text_contrast => |text| std.debug.print("{t} {t}: element {?d}, text #{x:0>2}{x:0>2}{x:0>2} on #{x:0>2}{x:0>2}{x:0>2}, Lc {d:.1} and {d:.2}:1\n", .{
             theme,                            screen,              finding.element,
@@ -646,8 +661,6 @@ test "View options shows a screen's own toggles only on that screen, and they wo
         .{ .log_tail, .of("menu.log_tail.follow") },
         .{ .field_guide, .of("menu.field_guide.compact") },
         .{ .quiet_machine, .of("menu.quiet_machine.game_loop") },
-        .{ .gesture_arena, .of("menu.gesture_arena.lasso_tool") },
-        .{ .light_lab, .of("menu.light_lab.animate") },
         .{ .clickable_chaos, .of("menu.clickable_chaos.layout_boxes") },
     };
     for (kit.offered_screens) |screen| {
@@ -678,7 +691,7 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     try harness.init();
     defer harness.deinit();
     const first = harness.settledFrame(.overview, default_window);
-    try testing.expect(textOf(first, "06:12"));
+    try testing.expect(textOf(first, "05:40"));
     try testing.expect(textOf(first, "kn") and textOf(first, "m"));
     try testing.expect(first.rectOf(tour.strip_id) == null);
     harness.ui.release(first);
@@ -687,7 +700,7 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     harness.tour.settings.performance_readout = .status_bar_and_strip;
     harness.frame_number += 30;
     const changed = harness.settledFrame(.overview, default_window);
-    try testing.expect(textOf(changed, "5:12 AM") and textOf(changed, "UTC"));
+    try testing.expect(textOf(changed, "4:40 AM") and textOf(changed, "UTC"));
     try testing.expect(textOf(changed, "km/h") and textOf(changed, "ft"));
     try testing.expect(changed.rectOf(tour.strip_id).?.y + changed.rectOf(tour.strip_id).?.height <= changed.rectOf(tour.status_bar_id).?.y + 0.01);
     try testing.expect(changed.diagnostics.ok());
@@ -698,6 +711,147 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     defer harness.ui.release(hidden);
     try testing.expect(hidden.rectOf(tour.performance_readout_id) == null);
     try testing.expect(hidden.rectOf(tour.strip_id) == null);
+}
+
+test "the shell shows the model stepped on the frames, the same every run and as the model stepped alone" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var checksums: [2]u64 = undefined;
+    for (&checksums) |*checksum| {
+        var harness: Harness(kit) = .{};
+        try harness.init();
+        defer harness.deinit();
+        harness.ui.release(harness.settledFrame(.overview, default_window));
+        for (0..7) |_| {
+            harness.frame_number += 600;
+            harness.ui.release(harness.frame(default_window));
+        }
+        const first_stepped_at = 1 * std.time.ns_per_s / 60;
+        const last_stepped_at = harness.frame_number * std.time.ns_per_s / 60;
+        const ticks = (last_stepped_at - first_stepped_at) * 30 / (tour.port.tick_seconds * std.time.ns_per_s);
+        harness.tour.port_feed.setSpeed(.paused);
+        harness.frame_number += 30;
+        harness.ui.release(harness.frame(default_window));
+        harness.frame_number += 30;
+        const shown = harness.frame(default_window);
+        defer harness.ui.release(shown);
+        const snapshot = harness.tour.port_snapshot;
+        try testing.expectEqual(tour.port.scenarios.spring_tides.starts_at + @as(u32, @intCast(ticks)) * tour.port.tick_seconds, snapshot.now);
+        var clock_bytes: [8]u8 = undefined;
+        try testing.expect(textOf(shown, try std.fmt.bufPrint(&clock_bytes, "{d:0>2}:{d:0>2}", .{ snapshot.timeOfDay() / 3600, snapshot.timeOfDay() / 60 % 60 })));
+
+        const direct = try testing.allocator.create(tour.port_feed.Model);
+        defer testing.allocator.destroy(direct);
+        direct.init(&tour.port.scenarios.spring_tides);
+        direct.advance(harness.tour.port_feed.model.tick * tour.port.tick_seconds);
+        try testing.expectEqual(direct.checksum(), harness.tour.port_feed.model.checksum());
+        try testing.expectEqual(direct.vesselCount(), snapshot.vessel_count);
+        try testing.expectEqual(direct.tideMillimetres(), snapshot.tide_millimetres);
+        checksum.* = harness.tour.port_feed.model.checksum();
+    }
+    try testing.expectEqual(checksums[0], checksums[1]);
+}
+
+test "a command sent through the shell's port reaches the model, and a refused one comes back as an event with its reason" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    const view = harness.tour.port_feed.viewOf(harness.tour.port_snapshot, 0);
+    const aster_meridian = for (view.snapshot.vesselList()) |vessel| {
+        if (vessel.master_files_request) break vessel;
+    } else return error.NoVesselFilesItsOwnRequest;
+    try testing.expectEqual(tour.port.Phase.announced, aster_meridian.phase);
+    const working = for (view.snapshot.vesselList()) |vessel| {
+        if (vessel.phase == .working) break vessel;
+    } else return error.NoVesselWorking;
+
+    try testing.expect(view.submit(.{ .request_berth = .{ .vessel = aster_meridian.serial, .eta = aster_meridian.estimated_eta, .tugs = 2 } }));
+    try testing.expect(view.submit(.{ .accept = .{ .vessel = working.serial } }));
+    var filed = false;
+    var refusal: ?tour.port.Refusal = null;
+    for (0..3) |_| {
+        harness.frame_number += 30;
+        harness.ui.release(harness.frame(default_window));
+        for (harness.tour.port_feed.frame_events[0..harness.tour.port_feed.frame_event_count]) |event| {
+            if (event.kind == .request_filed and event.vessel == aster_meridian.serial) filed = true;
+            if (event.kind == .command_refused and event.vessel == working.serial) refusal = @enumFromInt(event.value);
+        }
+    }
+    try testing.expect(filed);
+    try testing.expectEqual(tour.port.Refusal.wrong_phase, refusal.?);
+    try testing.expect(harness.tour.port_snapshot.vesselBySerial(aster_meridian.serial).?.phase != .announced);
+}
+
+test "a full command ring refuses and counts, and the snapshot reports it" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    const view = harness.tour.port_feed.viewOf(harness.tour.port_snapshot, 0);
+    for (0..tour.port_feed.command_ring_capacity) |_| try testing.expect(view.submit(.{ .pause_crane_shift = .{ .paused = false } }));
+    try testing.expect(!view.submit(.{ .pause_crane_shift = .{ .paused = true } }));
+    harness.frame_number += 600;
+    harness.ui.release(harness.frame(default_window));
+    const reported = harness.frame(default_window);
+    defer harness.ui.release(reported);
+    try testing.expectEqual(@as(u32, 1), harness.tour.port_snapshot.feed.commands_refused);
+    try testing.expect(reported.diagnostics.ok());
+}
+
+test "the port switcher and the banner's Scenario dropdown start the model again on their scenario, from its start" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.frame_number += 1200;
+    harness.ui.release(harness.frame(default_window));
+    harness.ui.release(harness.frame(default_window));
+    const first_run = harness.tour.port_snapshot.run;
+    try testing.expect(harness.tour.port_snapshot.now > tour.port.scenarios.spring_tides.starts_at);
+
+    try harness.click(tour.port_switcher_id);
+    try harness.click(tour.port_switcher_id.indexedChild("option", 1));
+    harness.frame_number += 20;
+    const brennock = harness.frame(default_window);
+    try testing.expectEqualStrings("Quiet Sunday", harness.tour.port_snapshot.scenario().name);
+    try testing.expect(harness.tour.port_snapshot.run != first_run);
+    try testing.expect(harness.tour.port_snapshot.now - tour.port.scenarios.quiet_sunday.starts_at < 60);
+    try testing.expect(textOf(brennock, "07:00"));
+    try testing.expect(textStartingWith(brennock, "TRAINING ENVIRONMENT · simulated at 30× · scenario \"Quiet Sunday\"") != null);
+    harness.ui.release(brennock);
+
+    try harness.click(tour.scenario_dropdown_id);
+    try harness.click(tour.scenario_dropdown_id.indexedChild("option", 1));
+    harness.frame_number += 20;
+    const gale = harness.frame(default_window);
+    defer harness.ui.release(gale);
+    try testing.expectEqualStrings("Night gale", harness.tour.port_snapshot.scenario().name);
+    try testing.expect(textOf(gale, "02:40"));
+    for (harness.tour.port_feed.frame_events[0..harness.tour.port_feed.frame_event_count]) |event| try testing.expect(event.at >= tour.port.scenarios.night_gale.starts_at);
+    try testing.expect(gale.diagnostics.ok());
+}
+
+test "the status bar says the port is connected, how many vessels it tracks and the grid's load, and that the telemetry no page reads is paused" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.frame_number += 600;
+    harness.ui.release(harness.frame(default_window));
+    const shown = harness.frame(default_window);
+    defer harness.ui.release(shown);
+    const snapshot = harness.tour.port_snapshot;
+    var count_bytes: [8]u8 = undefined;
+    var grid_bytes: [8]u8 = undefined;
+    try testing.expect(textOf(shown, "Connected") and textOf(shown, "vessels tracked"));
+    try testing.expect(textOf(shown, try std.fmt.bufPrint(&count_bytes, "{d}", .{snapshot.vessel_count})));
+    try testing.expect(textOf(shown, try std.fmt.bufPrint(&grid_bytes, "{d}", .{snapshot.gridPercent()})));
+    try testing.expect(textOf(shown, "· Telemetry paused: not on screen"));
+    try testing.expect(!harness.tour.port_feed.telemetry_demanded.load(.monotonic));
 }
 
 test "the training banner is dismissed for the session" {
@@ -747,6 +901,7 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
 test "the rail lists Operations, Cargo, Systems and More in order, each with its screens, and Ctrl+digits, Ctrl+PgUp/PgDn, a click and Down follow it" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     const rail = tour.RailRows(kit);
+    const captain_pages = 2;
     var headings: [4][]const u8 = undefined;
     var heading_count: usize = 0;
     var listed: usize = 0;
@@ -761,10 +916,10 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
         try testing.expectEqualStrings(kit.info(screen).title, item.label);
         listed += 1;
     }
-    try testing.expectEqual(kit.offered_screens.len, listed);
+    try testing.expectEqual(kit.offered_screens.len - captain_pages, listed);
     try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
-    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(.harbor)].shortcut);
-    try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(.bridge)].shortcut);
+    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(kit.offered_screens[0])].shortcut);
+    try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(kit.offered_screens[9])].shortcut);
     try testing.expectEqualStrings("Ctrl+,", rail.items[rail.rowOf(.settings)].shortcut);
     try testing.expectEqualStrings("", rail.items[rail.rowOf(.clickable_chaos)].shortcut);
 
@@ -772,25 +927,25 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     try harness.init();
     defer harness.deinit();
     harness.ui.release(harness.frame(default_window));
-    try testing.expectEqual(tour.Screen.harbor, harness.tour.current);
+    try testing.expectEqual(tour.Screen.schedule, harness.tour.current);
     const control: zui.Modifiers = .{ .control = true };
     harness.pressChord(.digit_7, control);
-    try testing.expectEqual(tour.Screen.photo_cull, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[6], harness.tour.current);
     harness.pressChord(.page_down, control);
-    try testing.expectEqual(tour.Screen.voyage, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[7], harness.tour.current);
     harness.pressChord(.digit_1, control);
     harness.pressChord(.page_up, control);
-    try testing.expectEqual(tour.Screen.clickable_chaos, harness.tour.current);
+    try testing.expectEqual(tour.Screen.voyage_plan, harness.tour.current);
     harness.pressChord(.comma, control);
     try testing.expectEqual(tour.Screen.settings, harness.tour.current);
-    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(.kanban)));
-    try testing.expectEqual(tour.Screen.kanban, harness.tour.current);
+    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(kit.offered_screens[1])));
+    try testing.expectEqual(kit.offered_screens[1], harness.tour.current);
     harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.gesture_arena, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[2], harness.tour.current);
     harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.light_lab, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[3], harness.tour.current);
     harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.manifest, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[4], harness.tour.current);
 }
 
 test "the rail's rows are the xs tier apart at every density, and every one a target of at least 24" {
@@ -816,7 +971,7 @@ test "the rail's rows are the xs tier apart at every density, and every one a ta
     }
 }
 
-fn textOf(frame: anytype, content: []const u8) bool {
+pub fn textOf(frame: anytype, content: []const u8) bool {
     for (frame.commands()) |command| {
         if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return true;
     }

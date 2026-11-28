@@ -28,22 +28,24 @@ system:
 | the terminal | [renderers/terminal/](../../renderers/terminal/README.md) |
 | a browser, in a Web Worker | [hosts/web/](../../hosts/web/README.md) |
 
-A status bar along the bottom names the screen and whether the last
-frame's diagnostics were ok, and ends in a compact performance readout:
-a dot and a word for what the loop is doing (`idle` until input, `wait`
-for a `requestFrameAt` deadline, `live` while it declares every
-refresh), the last frame's time in milliseconds, and the frames of the
-last second. Each is a `zui_widgets` `readout`, a value in a slot as
-wide as the widest text its format makes, so nothing on the bar moves as
-the values change, and none changes more than four times a second. A
-click on it, or **Ctrl+I**, opens the performance panel, a pinned
-`popover` above the status bar that leaves the screen taking input: how
-many frames were declared, and in the last second; why the last frame
-was declared (input, a resize, `requestFrame`, a `requestFrameAt`
-deadline, a source); what `nextFrame` asked for; the cost of
-`beginFrame`, declaration, layout and emission, and the renderer's
-drawing; element and command counts; how many texts missed the
-measurement cache; the last 120 frames; the frame's limits and
+A status bar along the bottom says the port is connected, how many
+vessels it tracks and the grid's load as a share of its cap, each number
+a readout, then that the telemetry is paused while no page reads it, and
+whether the last frame's diagnostics were ok, and ends in a compact
+performance readout: a dot and a word for what the loop is doing (`idle`
+until input, `wait` for a `requestFrameAt` deadline, `live` while it
+declares every refresh), the last frame's time in milliseconds, and the
+frames of the last second. Each is a `zui_widgets` `readout`, a value in
+a slot as wide as the widest text its format makes, so nothing on the
+bar moves as the values change, and none changes more than four times a
+second. A click on it, or **Ctrl+I**, opens the performance panel, a
+pinned `popover` above the status bar that leaves the screen taking
+input: how many frames were declared, and in the last second; why the
+last frame was declared (input, a resize, `requestFrame`, a
+`requestFrameAt` deadline, a source); what `nextFrame` asked for; the
+cost of `beginFrame`, declaration, layout and emission, and the
+renderer's drawing; element and command counts; how many texts missed
+the measurement cache; the last 120 frames; the frame's limits and
 diagnostics; and the environment. A second click, Ctrl+I or Escape
 closes it. **F12** opens zui's own inspector, `zui_debug`, along the
 right edge: the frame's diagnostics, the fallbacks in effect (what the
@@ -64,13 +66,12 @@ sections, and the tour opens on the first, Harbor:
 |---|---|---|
 | Harbor | Operations | an operations console for 5,000 services: KPI tiles from a `Latest` source with sparklines, a sortable table that declares only the rows in view, a details panel, an events feed from a `Stream`, a deploy dialog in a focus scope, tooltips anchored to their element, toasts that leave with an exit animation, panels with continuous corners (round on a renderer that draws only round ones), and semantics on rows, tiles and the dialog; its producers run only while it is read |
 | Harbor X-ray | Operations | the same console from the same state, with 14 numbered nodes attached to its real elements. Each opens a card saying what the feature is, why it matters, and live proof from this frame (rows declared, values published and skipped, `framesSinceRead`, texts measured, why the frame was declared, what the renderer lowered, which corner shapes it drew round), with buttons that try it: a burst of events, right to left, 200% text, high contrast. It also outlines regions and shows a timeline of why each frame was declared |
-| Kanban | Operations | four lists of cards dragged within and between lists with a drop indicator and auto-scroll, moved by Ctrl+arrows, deleted with an exit animation, and an actions menu in a focus scope |
-| Gesture Arena | Operations | a map that pans and pinch-zooms, holding a list that holds a carousel with momentum, and a lasso that claims presses; a log says which element took each gesture and why |
-| Light Lab | Operations | gradients mixed in OKLab, shadows and glow, frost over a moving scene, the renderer's materials, and round, continuous and chamfered corners at the radius the controls set, each beside how a renderer without it lowers it, with its declaration printed as Zig. Frost needs `.backdrop_blur` and materials a `MaterialHandle` of patterns |
+| Schedule | Operations | Berthline's berth plan. The Board's seven fixed-width columns follow the port model: Requested, Inbound and the Approach queue are planned by dragging cards, or with Ctrl+Right, Enter and Ctrl+Up/Down; Pilot, Berthing, Working cargo and Departing move themselves as the ships report. Dropping into the queue runs the conflict check (berth length and depth, tide window, forecast wind, tugs) and either says why it is refused or opens *Clear to approach* (a berth `dropdown`, the window, a tugs `numberStepper`, the pilots free). A toast's Undo withdraws a clearance; the model's refusals show in a banner; a right-click opens Hold, Open in Harbour and Message master. Cards move between columns on springs. The Timeline tab draws a `timeline` per berth with bookings, high water, fronts and now. Every number is a `readout`. |
+| Harbour | Operations | Berthline's live map, drawn from the model's snapshots through one pan-and-zoom transform: the sea, the anchorage, the pilot station, the channel and its safe band, the berths, cranes, yard and gate. Vessels are buttons turned to their heading where the renderer draws `.transform`, eight-way glyphs where it does not, and arrows in cells, each gliding between snapshots by a spring, or jumping under reduced motion. Drag, the wheel and a pinch pan and zoom with momentum; a double tap zooms in; the `minimap` follows and drags back. Click a vessel to see her in the side panel and hold her at anchor; a pen, Shift or the Lasso chip lassos several; a right click or long press opens the chart's menu. Chips switch the Traffic, Tide, Weather, Cranes and Grid layers. The map is lit from the port clock with gradients, glows, soft shadows, frost and, under *Satellite*, the renderer's material; *Settings › Appearance › Map rendering* picks Full, Reduced (no frost or glows) or Flat (what a renderer with no optional commands is given). Every per-frame count has a named limit, and the side panel shows what the last frame left out |
 | Manifest | Cargo | a cargo manifest of a million containers built from `zui_widgets_data`: a toolbar whose items spill into a More menu as the window narrows, the ships' holds in a tree beside the containers in a sortable table that declares only the rows in view, the selected container's papers in a property grid, a status bar, and a command palette of its own on the toolbar's Commands |
 | Photo Culling | Cargo | 5,000 photos in a virtual grid, each decoded through `KeyedLoads` on other threads with progress and cancelled when scrolled away; pick, reject and undo by key, drag onto bins, a loupe, and the decoder's counts |
-| Voyage | Cargo | a voyage's dates in a calendar, the day it sails, its departure, its hull's livery and its papers, each from a picker |
-| Cabin Booking | Cargo | a booking form drawn from the tokens: search and filters, choices, steppers, switches, chips, a dialog and toasts |
+| Request a berth | Captain portal | a master's request for a berth: her vessel, arrival and tide window, cargo, services, dangerous goods and contact, *Submit* only when valid, and *My requests* following it to the harbourmaster's confirmation |
+| Voyage plan | Captain portal | her passage in a calendar, her progress from the model, a delay reported and what it does to her tide window, planned against sailed speed, and her line color for the Harbour map |
 | Bridge | Cargo | the engine room's log following its tail, gauges, cargo by port, a sonar recording and the cargo's routing, each a view |
 | Log Tail | Systems | a busy service's log through a `Stream`, with its rate through a `Latest` 30 times a second: a 4,096-line ring in a virtual list, level chips, a filter, follow-tail that holds when scrolled up, and a 10,000-line burst that shows what the stream refused |
 | Time Machine | Systems | a small deterministic world of flung balls, a pure function of its input log: a scrubber replays it to any step, interacting in the past branches, and a checksum proves the replay matches the live run |
@@ -91,11 +92,12 @@ Every page sits in Berthline's shell:
 - **The title bar:** Berthline's wordmark, the port switcher (*Port of
   Saltmere*, *Brennock*), a search button that opens the command
   palette, the port's clock, tide and wind, the alerts button with its
-  count, and the user's avatar. The clock is simulated time, 30 times
-  the tour's from 06:12; the tide and the wind are those of the *Spring
-  tides* scenario at that time. All three are `readout`s, so the bar
-  never moves as they change. Where the host draws no title bar of its
-  own (`Environment.custom_title_bar`), the bar is the window's: it is
+  count, and the user's avatar. The clock, the tide and the wind are the
+  port model's, from its snapshot. All three are `readout`s, so the bar
+  never moves as they change. The port switcher starts the model again:
+  *Port of Saltmere* on *Spring tides*, *Brennock* on *Quiet Sunday*.
+  Where the host draws no title bar of its own
+  (`Environment.custom_title_bar`), the bar is the window's: it is
   marked `.chrome = .title_bar` and ends in minimize, maximize and
   close.
 - **The avatar's menu:** *Profile* and *Settings* open the Settings
@@ -103,7 +105,9 @@ Every page sits in Berthline's shell:
   lists every shortcut in a `dialog`, *About zui* shows the Overview,
   and *Sign out* explains, in a `dialog`, that this is a training
   environment.
-- **The training banner,** dismissible for the session.
+- **The training banner:** the speed and the scenario the model runs,
+  and a *Scenario* `dropdown` of the four scenarios, which starts the
+  model again on the one chosen; dismissible for the session.
 - **The page header:** the page's title and tagline, and, for a page
   with toggles of its own (Harbor X-ray's outlines and timeline, Log
   Tail's following, the Field Guide's cards, the Quiet Machine's game
@@ -113,6 +117,33 @@ Every page sits in Berthline's shell:
 - **The command palette** (`zui_widgets_data`' `commandPalette`), which
   Ctrl+K or the search button opens: every page, live mode, the
   performance panel and the keyboard shortcuts.
+
+### The port
+
+Everything the shell shows of the port comes from one model,
+`src/port/`'s `Port`, which `src/port_feed.zig`'s `PortFeed` runs. A
+producer task on the app's `Io` steps it by the time that `Io`'s clock
+reads, at 30× (one 10-second tick every third of a second; real time,
+10×, 120× and paused are its other speeds), and publishes into the
+tour's sources: a `Snapshot` of every vessel, berth, crane, tug, reefer
+stack, the grid, the rules, the weather and the tide into a `Latest`,
+the model's events into a `Stream`, and its readings into another
+`Stream` only while a page reads them. It sleeps until the shown minute
+turns, or until a command or a new speed nudges it, and wakes the frame
+only when the minute, a count, the wind, the speed or a phase changes,
+or a command is answered, so a tour with the model running still idles:
+a frame a minute of the port's, every 2 s at 30×. Where the `Io` has no
+concurrency the frames step the model from each frame's instant instead,
+and ask for a frame when the shown minute turns. A page reads the port
+through `shell.port`: the frame's snapshot with its rule checks
+(`hasWater`, `nextTideWindow`, `forecastWindAt`, `minimumTugsAt`), the
+frame's events, and `submit`, which sends the model a command through a
+32-command ring the tour owns; a full ring, a full stream and a stepper
+that falls more than an hour behind each refuse what does not fit and
+count it: the ring and the stepper in the snapshot, the stream in the
+frame's `Diagnostics`, keeping what it refused for the next frame. Pages
+never touch the model itself. The headless tests step it on the frames,
+so every run is the same.
 
 ### Settings
 
@@ -150,5 +181,5 @@ measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | run the simulated port's tests (`src/port/tests.zig`): its runs repeat to the checksum, its tide, traffic and grid behave, and the night gale's allision happens only as recorded; declare every screen headlessly on renderers that draw every optional command and none, in pixels and in cells; audit every screen with `zui_design.audit` in light and dark, expecting no text contrast finding and exactly the causes `11-polish:25-focus-ring-on-fills` and `11-polish:26-small-targets` record; fit every screen beneath the shell in the default window, and its height in a 1100×700 one; open the Settings page by Ctrl+, and drive it with `zui_testing.Driver`, reaching and changing every setting by keyboard, and audit it clean in light and dark with each section open; open the command palette by Ctrl+K and the search button, choose each item of the avatar's menu, show each screen's toggles in View options only on that screen, follow Units and time in the title bar's readouts; resolve the Settings page's choices over the environment's and audit the Tokens screen clean; and check the tour's compile errors |
+| `zig build test` | run the simulated port's tests (`src/port/tests.zig`): its runs repeat to the checksum, its tide, traffic and grid behave, and the night gale's allision happens only as recorded; run the port's feed (`src/port_feed_tests.zig`): a full event stream refuses and keeps what it refused, the snapshot's rule checks agree with the model's, the producer steps the model on its `Io` and restarts it, speeds and catch-ups step what they should; step the model on the tour's frames the same every run and as the model stepped alone, send it commands through `shell.port` and see their effect and their refusal, refuse and count a full command ring, restart it from the port switcher and the banner's dropdown; declare every screen headlessly, with the model running, on renderers that draw every optional command and none, in pixels and in cells; audit every screen with `zui_design.audit` in light and dark, expecting no text contrast finding and exactly the causes `11-polish:25-focus-ring-on-fills` and `11-polish:26-small-targets` record; fit every screen beneath the shell in the default window, and its height in a 1100×700 one; open the Settings page by Ctrl+, and drive it with `zui_testing.Driver`, reaching and changing every setting by keyboard, and audit it clean in light and dark with each section open; open the command palette by Ctrl+K and the search button, choose each item of the avatar's menu, show each screen's toggles in View options only on that screen, follow Units and time in the title bar's readouts, and keep the title bar's and the status bar's readouts in place as the model runs; resolve the Settings page's choices over the environment's and audit the Tokens screen clean; and check the tour's compile errors |
 | `zig build check` | compile the tour and its tests, natively and for `wasm32-freestanding`, and the simulated port for `wasm32-freestanding` |

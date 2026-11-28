@@ -158,6 +158,10 @@ pub fn Using(comptime kit: type) type {
                 if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = "Layout direction" })) shell.changeEnvironment(.{ .direction = direction });
                 ui.close();
 
+                widgets.labeledRowWith(ui, "Map rendering", .{ .description = "Flat draws what a renderer without effects is given; Reduced leaves out frost and glows.", .divider_above = true });
+                changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = "Map rendering" }) or changed;
+                ui.close();
+
                 widgets.labeledRowWith(ui, "Zoom", .{ .description = "Ctrl+= and Ctrl+- do the same.", .divider_above = true });
                 {
                     ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
@@ -184,6 +188,7 @@ pub fn Using(comptime kit: type) type {
         };
 
         const accent_id: zui.Id = .of("settings.accent");
+        const map_rendering_id: zui.Id = .of("settings.map_rendering");
         const accent_picker_id: zui.Id = .of("settings.accent.picker");
 
         fn profile(ui: *Ui, shell: *const Shell, chosen: *shared.Profile) bool {
