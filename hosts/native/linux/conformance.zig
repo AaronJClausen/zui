@@ -322,7 +322,9 @@ fn expectHostTitleBarWorks(window: *UnshownWindow) !void {
     try testing.expect(polled.poll(window_host));
     try testing.expectEqual(@as(usize, 0), countOfKind(&polled, .pointer_down) + countOfKind(&polled, .pointer_up) + countOfKind(&polled, .pointer_move));
 
-    clickTitleBar(window_host, main, .{ @as(f32, @floatFromInt(width)) - TitleBar.button_width / 2, TitleBar.height / 2 }, 8);
+    // The compositor may have maximized the window by now, moving the close button to its new right edge.
+    const close_button: [2]f32 = .{ @as(f32, @floatFromInt(main.surface_size[0])) - TitleBar.button_width / 2, TitleBar.height / 2 };
+    clickTitleBar(window_host, main, close_button, 8);
     try testing.expect(!polled.poll(window_host));
 }
 
