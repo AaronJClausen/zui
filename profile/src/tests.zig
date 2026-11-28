@@ -14,6 +14,10 @@ const restore_file = @import("restore_file.zig");
 const setup = @import("setup.zig");
 const sysfs = @import("sysfs.zig");
 
+test {
+    _ = @import("analyzer_tests.zig");
+}
+
 const FakeMachineOptions = struct {
     turbo_switch: machine_state.TurboSwitch = .intel_pstate,
     turbo: machine_state.Turbo = .on,
@@ -537,14 +541,18 @@ test "the elevated copy is given its settings as arguments" {
 }
 
 test "an unknown command lists the commands" {
-    var buffer: [1024]u8 = undefined;
+    var buffer: [4096]u8 = undefined;
     var writer: Io.Writer = .fixed(&buffer);
     try main.writeUsage(&writer);
     try testing.expectEqualStrings(
         \\usage: zui-profile <command> [<argument>...]
         \\
-        \\  setup    reads the machine's state, says what it would change, and changes it on confirmation
-        \\  restore  puts back what setup changed
+        \\  report <trace> [--out <dir>]                         reads the trace and writes report.md and report.json beside it, or in <dir>; the trace is kept
+        \\  setup                                                reads the machine's state, says what it would change, and changes it on confirmation
+        \\  restore                                              puts back what setup changed
+        \\  view <trace>                                         opens the viewer on a trace and its analysis (planned: 26-profile:07-viewer)
+        \\  record --out <session> -- <program> [<argument>...]  runs the program with the profiler on and saves its session (planned: 26-profile:09-scripted-runs)
+        \\  run --script <session> -- <program> [<argument>...]  replays a session through the program with the profiler on (planned: 26-profile:09-scripted-runs)
         \\
     , writer.buffered());
 }

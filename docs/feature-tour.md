@@ -4185,6 +4185,17 @@ fn fillCache(cache: *ThumbnailCache) void {
 }
 ```
 
+After the run, `zui-profile report harbor.trace` writes `report.md`, for
+a person, and `report.json`, for an agent, beside the trace. Both lead
+with the findings, ranked by their time on the UI thread, each with its
+source location, the frames it happened in and what fixing it would
+save: a slow zone, a wait on the UI thread, loads that miss, a hot
+function, reads in series, a limit near or past its value, records
+dropped. Frame times, zones and functions, I/O and waits, cache
+behavior, limits and the collector's own cost, which is subtracted,
+follow. A machine that was not steady, or a capability the run lacked,
+is said at the top of both.
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet
@@ -4199,9 +4210,10 @@ These names compile, but they don't do anything yet. This list is from
   platform takes away, compile and pass `zui_app`'s tests against a
   scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
   and Android's are to come.
-- **The profiler's analysis**: the trace holds the counters, the samples
-  and the loads, and `zui-profile`, which turns a trace into reports, is
-  to come; on Windows, nothing is sampled yet.
+- **The profiler's viewer and its later parts**: `zui-profile view`,
+  `record` and `run`, and the reports' startup and closing, are to come;
+  `zui-profile` names addresses only from DWARF, and on Windows nothing
+  is sampled yet.
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its
   design is saved), the inspector over the wire, and more hosts (Linux

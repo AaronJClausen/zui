@@ -1,17 +1,130 @@
 # zui-profile
 
-`zui-profile` is the profiler's native program. Today it has two
-commands, which put the machine in a state where measurements repeat and
-back: `setup` and `restore`. The analyzer's commands, `report` and
-`query`, join them in `26-profile:05-analyzer`.
+`zui-profile` is the profiler's native program. It reads the raw trace
+`zui_profile` writes after a run and turns it into a report for a person
+and one for an agent, and puts the machine in a state where measurements
+repeat and back.
 
 ```sh
-zui-profile setup     # say what it would change, and change it once you say yes
-zui-profile restore   # put back what setup changed
+zui-profile report zui-profile.trace   # write report.md and report.json beside the trace
+zui-profile setup                      # say what it would change, and change it once you say yes
+zui-profile restore                    # put back what setup changed
 ```
 
 A command it does not know prints the list of commands and exits with
-status 2.
+status 2. `view`, `record` and `run` are listed and not built yet: each
+names the item that builds it (`26-profile:07-viewer`,
+`26-profile:09-scripted-runs`) and exits with status 2.
+
+## `report`
+
+`zui-profile report <trace> [--out <dir>]` reads the trace and writes
+`report.md` and `report.json` beside it, or in `<dir>`, which it makes
+if need be; the trace is kept. A file that is not a trace, or a trace of
+a format version it does not read, is refused, with exit status 1:
+
+```text
+zui-profile: harbor.trace is not a zui_profile trace
+zui-profile: harbor.trace is format version 2; this zui-profile reads versions 1 to 1
+```
+
+A trace without its `END ` section, from a run that stopped before
+`zui_profile.deinit`, is read as far as its last whole section, and both
+reports say so.
+
+Both reports hold the same values: `report.md` is written from
+`report.json`'s, so they never disagree. `report.md` begins with the run
+in three lines (the application, its commit, the build mode, the target
+and OS; the machine; when the run started, its length and its frames)
+and a warning for each thing that leaves the rest less sure: a run that
+ended early, a machine that was not steady, with each reason, and each
+capability the run lacked, with its reason. Then, in order:
+
+1. **Findings**, ranked by their cost to the user, each with its kind,
+   its source location, its cost on the UI thread, how often it
+   happened, the frames it happened in and how many of them missed their
+   display frame, an estimate of what fixing it saves, its evidence and
+   its id.
+2. **Frame times**: the median, the 95th and 99th percentiles and the
+   slowest of the frames' work, the frames that missed the display
+   frame, and the five slowest frames.
+3. **Zones and functions**: the zones by total time and by count, each
+   with its own time, its distribution and, with counters, its
+   instructions per cycle and misses per thousand instructions; then the
+   functions the cycles' samples found, with their share, their callers,
+   their count where a zone covers them, and whether they are a hot path
+   or a candidate for SIMD.
+4. **I/O and waits**: each kind of operation through the wrapped `Io`,
+   with its count, bytes and time; each wait with its call site, its
+   thread, what it waited for and the frames it held; reads that could
+   have overlapped.
+5. **Cache behavior**: the zones with the most misses per thousand
+   instructions, and where the sampled loads that missed fell: a
+   `region`, a global variable, or neither.
+6. **Limits**: each `zui.Limit`'s high-water mark against its value, and
+   each of the collector's capacities with what it dropped.
+7. **The collector**: what a zone costs it, without counters and with
+   them, which is subtracted from the zones around it; its clock and the
+   clock's rate; what it dropped; and each thread with its role, records
+   and drops.
+
+`report.json` is schema version 1 of SPEC.md §19.12.8, every field in
+the order the spec lists them. Times are milliseconds unless a name says
+otherwise, and a value the run could not measure is `null`. `zones`
+holds the 40 with the most time, `functions` the 30 most sampled,
+`misses_by_target` the 10 most sampled targets, and a finding's `frames`
+its first 20 frames, with `frames_count` all of them.
+
+### How it reads a run
+
+- **The UI thread** is the one that ran `begin_frame` most. A frame runs
+  from one `begin_frame` to the next. Its work is that span less its
+  `wait_for_frame`, the collector's own zones at its top level, and the
+  operations of the wrapped `Io` the UI thread made outside every zone
+  after the frame's `end_frame`, where a host waits for the next frame.
+  It missed its display frame when its work is longer than the display's
+  frame interval. The trace does not record `Config.frame_interval_ns`,
+  so the interval is its default, 16.667 ms.
+- **Zone times** are the collector's cost subtracted: a zone's time
+  loses the cost of each zone recorded inside it, and its own time also
+  loses its children's time and its waits. The cost is the median of
+  `COST`'s batches, with counters when the run read them.
+- **Symbols** are read from the DWARF beside each ELF `MODS` names, by
+  Zig's standard library, once per module. A module whose build id is
+  not the one the run recorded was rebuilt since, and is refused: its
+  addresses stay unnamed, and the report says why. An instruction in
+  code inlined into a function counts for both: for the inlined
+  function, as its own, and for the function compiled around it, at that
+  function's last line before the inlined code. So a wait whose return
+  address is the standard library's code inlined into the application's
+  is named by the application's function. Source files under the working
+  directory are named relative to it, and the standard library's from
+  `std/`.
+
+### The findings
+
+Each finding's id is `<kind>:<function>@<file>:<line>`, so the same
+finding has the same id in another run of code that did not move.
+Findings are ranked by their time on the UI thread; the ones that cost
+it nothing (limits, drops, loads in a region with no zone around them)
+follow, in the order of the kinds below.
+
+| Kind | Found when | Its cost, and what fixing it saves |
+|---|---|---|
+| `slow_zone` | a zone on the UI thread whose slowest call takes a quarter of the frame interval, or whose calls take a tenth of each frame on average | its own time; the time its calls spent beyond its median call, or half its time when every call is slow |
+| `ui_thread_wait` | the UI thread awaited a task that ended after the await began, more than a hundredth of a frame in all; one finding for each call site, the first frame of the await's stack that is neither the standard library's nor the collector's | the time it waited; all of it |
+| `cache_misses` | a zone whose own code, over a million instructions or more, misses the last-level cache 20 times per thousand instructions (with only L1 counted, 100), named with the region its sampled loads fell in most; or, with no zone, a region or global holding a quarter of the sampled loads, ten or more | the zone's own time on the UI thread; half of it |
+| `hot_function` | a function with a twentieth of the samples itself, whose zone (one named as it is) runs four times a frame or more, and which no other finding's zone explains | its share of the UI thread's samples of its frames' work; half of it |
+| `serial_io` | two reads on one thread, one after the other in one frame (a file opened, read and closed, then another), with no task started, run or awaited between them | the shorter of each pair, on the UI thread; the same |
+| `limit_exceeded` | a `zui.Limit` a frame needed more of than its value | none |
+| `limit_near` | a `zui.Limit`'s, or a collector's capacity's, high-water mark at nine tenths of its value or more | none |
+| `collector_dropped` | a capacity of the collector that dropped anything | none |
+
+A hot path is named a candidate for SIMD when it called nothing in any
+sample of it, and the sampled loads it made came from at most two of its
+instructions and stepped through memory by a common stride of 8 bytes or
+more (the greatest common divisor of the distances between them).
+Without precise loads, nothing is named a candidate.
 
 ## `setup`
 
@@ -74,9 +187,22 @@ records it. `MachineState.read(io, arena, root)` reads it, and
 `steadiness()` gives each reason it is not steady: Turbo Boost on or
 unknown, a governor other than `performance`, a battery;
 `steadinessOfRun(at_start, at_end)` adds throttling during a run.
+`report` flags a run from the state `MACH` recorded at `init`, the only
+reading a trace holds, so throttling during the run is not yet one of
+its reasons.
 
 ## Limits
 
+- `report` reads symbols only from DWARF beside an ELF; on Windows it
+  compiles and says the PDB is not read yet, and every address stays
+  unnamed.
+- The frame interval is the default 16.667 ms, since the trace does not
+  record `Config.frame_interval_ns`.
+- A global variable is named from the ELF's symbol table; a
+  `threadlocal` is not named, since the trace does not record each
+  thread's TLS block.
+- `slow_close`, `slow_startup` and `deferrable_startup_work` come with
+  `26-profile:08-startup-and-close`.
 - On Windows it does not yet watch the processes or the thermal limits.
 - A setting it cannot read, such as the governor of a core without
   cpufreq or Turbo Boost in a virtual machine, it cannot change; it says
@@ -91,11 +217,16 @@ Run from `profile/`:
 | Command | What it does |
 |---|---|
 | `zig build` | build `zui-profile` into `zig-out/bin` |
-| `zig build run -- setup` | build and run it with the arguments after `--` |
-| `zig build test` | run the tests, which set up and restore a directory laid out like a Linux machine's `/sys` and `/proc`, writing it with `tee` in place of `sudo tee`, and parse `powercfg`'s output |
-| `zig build check` | compile `zui-profile` and its tests without running them; add `-Dtarget=x86_64-windows` or `-Dtarget=aarch64-windows` to check Windows |
+| `zig build run -- report <trace>` | build and run it with the arguments after `--` |
+| `zig build test` | run the tests: they run `tests/injected.zig`, a small application on zui built with the collector, under the profiler with a problem injected (a slow function, a blocking read on the UI thread, a cache-hostile loop, two reads in series, a frame near a limit) and check that each leads both reports with its source location; they also set up and restore a directory laid out like a Linux machine's `/sys` and `/proc`, writing it with `tee` in place of `sudo tee`, and parse `powercfg`'s output |
+| `zig build check` | compile `zui-profile`, the injected fixture and the tests without running them; add `-Dtarget=x86_64-windows` or `-Dtarget=aarch64-windows` to check Windows |
 | `zig build fmt`, `zig build fmt-check` | format the sources, or fail if one is not formatted |
 
-The package does not build on core; the root lists it among
-`packages_without_core`, so `test-all` and `check-all` run it without
-core's options.
+The package builds on core, by `.path`, for `zui_profile.format`, which
+reads the trace, and for `bench-compare`'s statistics, so it takes
+core's options (`-Dzui-debug`, `-Dzui-sanitize-thread`, `-Dzui-tracy`,
+`-Dzui-profile`) and passes on each one given. The fixture uses
+`zui_profile.Collector(true)`, so it records whether or not
+`-Dzui-profile` is given. The tests that need what a machine may refuse
+(counters, a wrapped `Io`'s concurrency) are skipped where the run lacks
+it.

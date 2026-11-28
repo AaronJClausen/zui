@@ -298,7 +298,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
-    const bench_statistics_module = b.createModule(.{
+    const bench_statistics_module = b.addModule("zui_bench_statistics", .{
         .root_source_file = b.path("bench/statistics.zig"),
         .target = target,
         .optimize = optimize,
