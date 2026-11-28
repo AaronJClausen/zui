@@ -5,6 +5,7 @@ const Context = @import("context.zig").Context;
 const elevation = @import("elevation.zig");
 const powercfg = @import("powercfg.zig");
 const planned = @import("planned.zig");
+const query = @import("query.zig");
 const report_command = @import("report_command.zig");
 const restore = @import("restore.zig");
 const restore_file = @import("restore_file.zig");
@@ -21,6 +22,7 @@ pub const Command = struct {
 
 pub const commands = [_]Command{
     .{ .name = "report", .usage = report_command.usage, .summary = "reads the trace and writes report.md and report.json beside it, or in <dir>; the trace is kept", .run = report_command.run },
+    .{ .name = "query", .usage = query.usage, .summary = "answers one query over the trace, as text or as JSON: --top, --zone, --frames, --explain-frame or --compare", .run = query.run },
     .{ .name = "setup", .usage = "setup", .summary = "reads the machine's state, says what it would change, and changes it on confirmation", .run = setup.run },
     .{ .name = "restore", .usage = "restore", .summary = "puts back what setup changed", .run = restore.run },
     .{ .name = "view", .usage = "view <trace>", .summary = "opens the viewer on a trace and its analysis (planned: 26-profile:07-viewer)", .run = planned.viewer },

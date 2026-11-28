@@ -5042,7 +5042,7 @@ as text or, with `--json`, in the schema's own shapes:
 | `--top time\|count\|misses\|io\|waits [--limit <n>]` | zones and functions by total time, by count, by misses, operations by time, waits by time; ten unless `--limit` |
 | `--zone <name>` | one zone or function: its times' distribution, its callers and what it calls, its counters |
 | `--frames <from>-<to>` | each frame in the range: its work, its slowest zones, its waits |
-| `--explain-frame <n>` | everything frame `<n>` did, in order: zones nested, I/O, waits, marks and samples |
+| `--explain-frame <n>\|slowest` | everything frame `<n>`, or the slowest frame, did, in order: zones nested, I/O, waits, marks and samples |
 | `--compare <trace>` | this run against another, frame times and each zone by the statistics of `bench-compare` (§20.3): the median of the ratios with a bootstrap 95% confidence interval, a fixed seed and 10,000 resamples, a change called only when the whole interval lies beyond 2% |
 
 A query on a trace of another format version, or one it does not know,

@@ -124,7 +124,13 @@ pub fn main(init: std.process.Init) !void {
 fn declareBoard(ui: *Ui, lines: usize) void {
     const zone = Profiler.zone(@src());
     defer zone.end();
-    for (0..lines) |_| ui.text("berth", .{});
+    for (0..lines) |_| declareBerth(ui);
+}
+
+fn declareBerth(ui: *Ui) void {
+    const zone = Profiler.zone(@src());
+    defer zone.end();
+    ui.text("berth", .{});
 }
 
 noinline fn spinFor(io: std.Io, nanoseconds: u64) void {

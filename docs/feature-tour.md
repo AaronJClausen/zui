@@ -4196,6 +4196,12 @@ behavior, limits and the collector's own cost, which is subtracted,
 follow. A machine that was not steady, or a capability the run lacked,
 is said at the top of both.
 
+`zui-profile query harbor.trace --explain-frame slowest` says what the
+slowest frame did, in order, and `--top`, `--zone`, `--frames` and
+`--compare` answer the rest, as text or, with `--json`, in the report's
+shapes; `--compare` judges a change between two runs by
+`bench-compare`'s statistics.
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet

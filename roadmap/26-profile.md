@@ -28,7 +28,7 @@ findings.
 | `26-profile:02-collector` The collector and the raw trace | in progress |
 | `26-profile:03-io-and-waits` I/O and waits | done |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | done |
-| `26-profile:05-analyzer` The analyzer and its two reports | in progress |
+| `26-profile:05-analyzer` The analyzer and its two reports | built; the slow close waiting on `26-profile:08-startup-and-close` |
 | `26-profile:06-machine-setup` A steady machine, and back | built; waiting on a run with sudo and on Windows |
 | `26-profile:07-viewer` The viewer | not started |
 | `26-profile:08-startup-and-close` Startup and closing | not started |
@@ -384,10 +384,10 @@ did, in order), `--compare <trace>` (another run's, by the statistics of
   thread and the cache-hostile loop each lead both reports with their
   source location; the slow close waits on
   `26-profile:08-startup-and-close`)
-- [ ] an agent's questions in the item's test list (the slowest frame
+- [x] an agent's questions in the item's test list (the slowest frame
   and why, the busiest function, the waits on the UI thread) are each
   one query
-- [ ] two runs of the same build compared call nothing, and a run with
+- [x] two runs of the same build compared call nothing, and a run with
   an injected slowdown is called
 
 **Waits for** `26-profile:03-io-and-waits`,
@@ -395,18 +395,18 @@ did, in order), `--compare <trace>` (another run's, by the statistics of
 
 **Spec.** The profiler's section of §19.
 
-**Status.** In progress: the reports are built, and `zui-profile query`
-and `--compare` remain. `profile/` builds on core, by `.path`, for
-`zui_profile.format`'s reader and `bench-compare`'s statistics, which
-core exposes as `zui_bench_statistics`, and still fetches nothing.
-`zui-profile report <trace> [--out <dir>]` reads the trace, names
-addresses from the DWARF beside each ELF `MODS` names, refusing a module
-rebuilt since the run, and writes `report.md` and `report.json` (schema
-1\) from the same values: the run, a warning for an early end, an
-unsteady machine and each capability missing, then the findings ranked
-by their time on the UI thread, frame times, zones and functions, I/O
-and waits, cache behavior, limits and the collector, its cost
-subtracted. The findings are `slow_zone`, `ui_thread_wait`,
+**Status.** Built; the slow close of the first box waits on
+`26-profile:08-startup-and-close`. `profile/` builds on core, by
+`.path`, for `zui_profile.format`'s reader and `bench-compare`'s
+statistics, which core exposes as `zui_bench_statistics`, and still
+fetches nothing. `zui-profile report <trace> [--out <dir>]` reads the
+trace, names addresses from the DWARF beside each ELF `MODS` names,
+refusing a module rebuilt since the run, and writes `report.md` and
+`report.json` (schema 1) from the same values: the run, a warning for an
+early end, an unsteady machine and each capability missing, then the
+findings ranked by their time on the UI thread, frame times, zones and
+functions, I/O and waits, cache behavior, limits and the collector, its
+cost subtracted. The findings are `slow_zone`, `ui_thread_wait`,
 `cache_misses`, `hot_function`, `serial_io`, `limit_near`,
 `limit_exceeded` and `collector_dropped`, each with its id, evidence,
 frames and an estimate of what fixing it saves; `profile/README.md`
@@ -416,8 +416,25 @@ a slow function, a blocking read on the UI thread and a cache-hostile
 loop each lead both reports with their source location, two reads in
 series are a `serial_io` finding, a frame near `max_elements` is
 `limit_near`, and a run with nothing injected leads with none of them,
-in Debug, ReleaseSafe and ReleaseFast. `zig build test` in `profile/`
-went from 25 to 42 tests, in about a second.
+in Debug, ReleaseSafe and ReleaseFast.
+`zui-profile query <trace> <query> [--json]` answers
+`--top time|count|misses|io|waits`, `--zone`, `--frames`,
+`--explain-frame` and `--compare`, as text or in the report's shapes.
+The agent's three questions are each one query: the slowest frame and
+why, `--explain-frame slowest`, which this item added to SPEC.md
+§19.12.8 since a frame's number is otherwise known only from the report;
+the busiest function, `--top count`; the UI thread's waits,
+`--top waits`. `--compare` pairs frames by number and each zone's calls
+in order and judges them by `bench-compare`'s statistics, through
+`zui_bench_statistics`: two runs of the fixture's build, 200 frames
+each, called no change in the frames or any zone they judged in each of
+16 runs of the tests across the three modes, at a median ratio of 1.000
+(1.000 to 1.000), and the slow function made 30% slower was called
+slower, at 1.300 (1.300 to 1.300); the frames, whose median frame is
+untouched, stayed at 1.000. A profiled run of the tour on the terminal
+renderer was read, reported and queried. `zig build test` in `profile/`
+went from 25 to 48 tests, in about 7 s in Debug and 3 s in the release
+modes.
 
 ## 26-profile:06-machine-setup — A steady machine, and back
 

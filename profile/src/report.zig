@@ -286,6 +286,12 @@ pub fn zoneOf(arena: std.mem.Allocator, analysis: *const Analysis, zone: *const 
 }
 
 fn buildZones(arena: std.mem.Allocator, facts: *const Facts) ![]const schema.Zone {
+    const zones = try allZones(arena, facts);
+    return zones[0..@min(zones.len, most_zones)];
+}
+
+/// Every zone of the run, the `Io`'s operations among them, by total time.
+pub fn allZones(arena: std.mem.Allocator, facts: *const Facts) ![]schema.Zone {
     const analysis = facts.analysis;
     var zones: std.ArrayList(schema.Zone) = .empty;
     for (facts.zones) |*zone| try zones.append(arena, try zoneOf(arena, analysis, zone));
@@ -324,7 +330,7 @@ fn buildZones(arena: std.mem.Allocator, facts: *const Facts) ![]const schema.Zon
             return a.total_ms > b.total_ms;
         }
     }.lessThan);
-    return zones.items[0..@min(zones.items.len, most_zones)];
+    return zones.items;
 }
 
 /// Whether a hot path's loop is a candidate for SIMD: it calls nothing the
@@ -360,11 +366,17 @@ pub fn simdCandidate(facts: *const Facts, function: *const facts_module.Function
 }
 
 fn buildFunctions(arena: std.mem.Allocator, facts: *const Facts) ![]const schema.Function {
+    const functions = try allFunctions(arena, facts);
+    return functions[0..@min(functions.len, most_functions)];
+}
+
+/// Every function the cycles' samples found, by its samples.
+pub fn allFunctions(arena: std.mem.Allocator, facts: *const Facts) ![]schema.Function {
     const analysis = facts.analysis;
     if (facts.cycles_samples == 0) return &.{};
     const total: f64 = @floatFromInt(facts.cycles_samples);
     const frame_count = @max(analysis.frames.len, 1);
-    const listed = facts.functions[0..@min(facts.functions.len, most_functions)];
+    const listed = facts.functions;
     const functions = try arena.alloc(schema.Function, listed.len);
     for (functions, listed) |*entry, *function| {
         var callers: std.ArrayList(schema.Caller) = .empty;
@@ -393,7 +405,7 @@ fn buildFunctions(arena: std.mem.Allocator, facts: *const Facts) ![]const schema
     return functions;
 }
 
-fn buildIo(arena: std.mem.Allocator, facts: *const Facts) !schema.Io {
+pub fn buildIo(arena: std.mem.Allocator, facts: *const Facts) !schema.Io {
     const analysis = facts.analysis;
     const ms = 1.0 / @as(f64, std.time.ns_per_ms);
     const operations = try arena.alloc(schema.Operation, facts.operations.len);
@@ -418,7 +430,7 @@ fn buildIo(arena: std.mem.Allocator, facts: *const Facts) !schema.Io {
     return .{ .operations = operations, .could_overlap = overlaps.items };
 }
 
-fn buildWaits(arena: std.mem.Allocator, facts: *const Facts) ![]const schema.Wait {
+pub fn buildWaits(arena: std.mem.Allocator, facts: *const Facts) ![]const schema.Wait {
     const analysis = facts.analysis;
     const ms = 1.0 / @as(f64, std.time.ns_per_ms);
     const waits = try arena.alloc(schema.Wait, facts.waits.len);
@@ -445,8 +457,13 @@ fn buildWaits(arena: std.mem.Allocator, facts: *const Facts) ![]const schema.Wai
 }
 
 fn buildCache(arena: std.mem.Allocator, facts: *const Facts) !schema.Cache {
+    return allCache(arena, facts, most_targets);
+}
+
+/// The sampled loads and the `most` targets they fell in most.
+pub fn allCache(arena: std.mem.Allocator, facts: *const Facts, most: usize) !schema.Cache {
     const analysis = facts.analysis;
-    const listed = facts.targets[0..@min(facts.targets.len, most_targets)];
+    const listed = facts.targets[0..@min(facts.targets.len, most)];
     const targets = try arena.alloc(schema.Target, listed.len);
     for (targets, listed) |*entry, *target| {
         const location = findings_module.hottestLoad(analysis, target);

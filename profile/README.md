@@ -2,11 +2,12 @@
 
 `zui-profile` is the profiler's native program. It reads the raw trace
 `zui_profile` writes after a run and turns it into a report for a person
-and one for an agent, and puts the machine in a state where measurements
-repeat and back.
+and one for an agent, answers queries over it, and puts the machine in a
+state where measurements repeat and back.
 
 ```sh
 zui-profile report zui-profile.trace   # write report.md and report.json beside the trace
+zui-profile query zui-profile.trace --explain-frame slowest   # what the slowest frame did, in order
 zui-profile setup                      # say what it would change, and change it once you say yes
 zui-profile restore                    # put back what setup changed
 ```
@@ -126,6 +127,50 @@ instructions and stepped through memory by a common stride of 8 bytes or
 more (the greatest common divisor of the distances between them).
 Without precise loads, nothing is named a candidate.
 
+## `query`
+
+`zui-profile query <trace> <query> [--json]` answers one question over
+the trace, as text or, with `--json`, in `report.json`'s shapes, so an
+agent asks it rather than writing a script. Each query reads the trace
+and analyzes it as `report` does.
+
+| Query | Answers | JSON |
+|---|---|---|
+| `--top time [--limit <n>]` | the zones by total time and the functions by samples | `{"zones": [zone…], "functions": [function…]}` |
+| `--top count [--limit <n>]` | the zones and functions by their calls | as `--top time` |
+| `--top misses [--limit <n>]` | the zones by misses per thousand instructions, and where the sampled loads fell | `{"zones": [zone…], "misses_by_target": [target…]}` |
+| `--top io [--limit <n>]` | the `Io`'s operations by time | `{"operations": [operation…]}` |
+| `--top waits [--limit <n>]` | the waits by time, each with its call site and thread | `{"waits": [wait…]}` |
+| `--zone <name>` | one zone or function: the distribution of its times, what calls it and what it calls (by its zones, or by the samples where no zone covers it), its counters | `{"name", "zones", "distribution", "callers", "calls", "function"}` |
+| `--frames <from>-<to>` | each frame in the range: its work, whether it missed, its three slowest zones and its waits | `{"frames": [{"frame", "ms", "missed", "slowest_zones", "waits"}…]}` |
+| `--explain-frame <n>` or `slowest` | everything frame `<n>`, or the slowest, did, in order: zones nested, I/O, waits, marks and samples, on every thread | `{"frame", "ms", "missed", "events": [{"at_ms", "kind", "thread", "name", "depth", "ms", "bytes", "location"}…]}` |
+| `--compare <trace>` | this run against another: frame times and each zone, by `bench-compare`'s statistics | `{"against", "frames", "zones": [{"name", "thread", "pairs", "median_ratio", "lower", "upper", "change"}…], "not_judged"}` |
+
+`--limit` is ten unless given. The questions an agent asks most are each
+one query: the slowest frame and why, `--explain-frame slowest`; the
+busiest function, `--top count`; the waits on the UI thread,
+`--top waits`.
+
+`--compare` pairs the two runs' frames by their number and each zone's
+calls in their order, so it judges two runs of the same work, such as
+one script replayed on two builds. For each it takes the median of the
+ratios, this run's over the other's, with a bootstrap 95% confidence
+interval of 10,000 resamples and a fixed seed, by `bench-compare`'s own
+code, and calls a change only when the whole interval lies more than 2%
+past 1: `slower`, `faster` or `none`. A zone with fewer than ten calls
+in either run, or with less than a hundredth of the frames' work in
+both, is listed as not judged, since a zone of a few microseconds moves
+by more than the collector's error.
+
+A query it does not know is refused with exit status 2:
+
+```text
+zui-profile: unknown query --slowest; the queries are --top, --zone, --frames, --explain-frame and --compare
+```
+
+and a trace it cannot read, with the messages of `report` and exit
+status 1, as is a frame or a zone the trace does not have.
+
 ## `setup`
 
 `setup` reads the machine's state and prints it:
@@ -218,7 +263,7 @@ Run from `profile/`:
 |---|---|
 | `zig build` | build `zui-profile` into `zig-out/bin` |
 | `zig build run -- report <trace>` | build and run it with the arguments after `--` |
-| `zig build test` | run the tests: they run `tests/injected.zig`, a small application on zui built with the collector, under the profiler with a problem injected (a slow function, a blocking read on the UI thread, a cache-hostile loop, two reads in series, a frame near a limit) and check that each leads both reports with its source location; they also set up and restore a directory laid out like a Linux machine's `/sys` and `/proc`, writing it with `tee` in place of `sudo tee`, and parse `powercfg`'s output |
+| `zig build test` | run the tests: they run `tests/injected.zig`, a small application on zui built with the collector, under the profiler with a problem injected (a slow function, a blocking read on the UI thread, a cache-hostile loop, two reads in series, a frame near a limit) and check that each leads both reports with its source location, that the slowest frame, the busiest function and the UI thread's waits are each one query, and that `--compare` calls nothing between two runs of one build and calls the slow function made 30% slower; they also set up and restore a directory laid out like a Linux machine's `/sys` and `/proc`, writing it with `tee` in place of `sudo tee`, and parse `powercfg`'s output |
 | `zig build check` | compile `zui-profile`, the injected fixture and the tests without running them; add `-Dtarget=x86_64-windows` or `-Dtarget=aarch64-windows` to check Windows |
 | `zig build fmt`, `zig build fmt-check` | format the sources, or fail if one is not formatted |
 

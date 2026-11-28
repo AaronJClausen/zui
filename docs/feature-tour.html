@@ -3130,6 +3130,7 @@ fn fillCache(cache: *ThumbnailCache) void {
 }
 </script>
         <p>After the run, <code>zui-profile report harbor.trace</code> writes <code>report.md</code>, for a person, and <code>report.json</code>, for an agent, beside the trace. Both lead with the findings, ranked by their time on the UI thread, each with its source location, the frames it happened in and what fixing it would save: a slow zone, a wait on the UI thread, loads that miss, a hot function, reads in series, a limit near or past its value, records dropped. Frame times, zones and functions, I/O and waits, cache behavior, limits and the collector's own cost, which is subtracted, follow. A machine that was not steady, or a capability the run lacked, is said at the top of both.</p>
+        <p><code>zui-profile query harbor.trace --explain-frame slowest</code> says what the slowest frame did, in order, and <code>--top</code>, <code>--zone</code>, <code>--frames</code> and <code>--compare</code> answer the rest, as text or, with <code>--json</code>, in the report's shapes; <code>--compare</code> judges a change between two runs by <code>bench-compare</code>'s statistics.</p>
       </article>
     </section>
 

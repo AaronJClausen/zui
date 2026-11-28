@@ -16,6 +16,7 @@ const sysfs = @import("sysfs.zig");
 
 test {
     _ = @import("analyzer_tests.zig");
+    _ = @import("query_tests.zig");
 }
 
 const FakeMachineOptions = struct {
@@ -548,6 +549,7 @@ test "an unknown command lists the commands" {
         \\usage: zui-profile <command> [<argument>...]
         \\
         \\  report <trace> [--out <dir>]                         reads the trace and writes report.md and report.json beside it, or in <dir>; the trace is kept
+        \\  query <trace> <query> [--json]                       answers one query over the trace, as text or as JSON: --top, --zone, --frames, --explain-frame or --compare
         \\  setup                                                reads the machine's state, says what it would change, and changes it on confirmation
         \\  restore                                              puts back what setup changed
         \\  view <trace>                                         opens the viewer on a trace and its analysis (planned: 26-profile:07-viewer)
