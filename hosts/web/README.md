@@ -112,10 +112,10 @@ page's records and declares no loop of its own, and its renderer writes
 each frame as wire bytes. `web/tour_worker.mjs` takes the page's clock
 and records each frame, steps the session, which declares a frame only
 when one is due, and posts back the frame's wire bytes, or none, and
-when to step it next. The tour's strip and frame inspector time each
-frame's beginFrame, declaration and layout on the worker's
+when to step it next. The tour's status bar and performance panel time
+each frame's beginFrame, declaration and layout on the worker's
 `performance.now()`, and show the page's time to draw the frame before
-as its submit time. The tour's loaders, Photo Culling's loads and Log
+as its submit time. The tour's loaders, Inspections' loads and Log
 Tail's producers, run on an `Io` of the worker's own, `SteppedIo`: its
 clocks read the page's instant, and its tasks take turns on 16 threads,
 each a worker of its own on the same memory (`web/tour_thread.mjs`), one
@@ -318,6 +318,6 @@ the display runs on; the mouse over the rail must show the pointer
 cursor the tour asks for, and Ctrl+PageDown draw the next screen; a
 click on Log Tail must start its producers' tasks, whose frames keep
 coming without input, the host never scheduling a turn later than their
-next publication; and on Photo Culling every photo's load must finish
+next publication; and on Inspections every capture's load must finish
 without input, the host never waiting for input while a task is left,
 and the worker sleep again.

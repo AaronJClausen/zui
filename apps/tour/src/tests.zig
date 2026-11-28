@@ -15,6 +15,9 @@ test {
     _ = @import("captain_portal_tests.zig");
     _ = @import("dashboard_tests.zig");
     _ = @import("vessels_tests.zig");
+    _ = @import("manifests_tests.zig");
+    _ = @import("inspections_tests.zig");
+    _ = @import("cargo_flow_tests.zig");
 }
 
 const testing = std.testing;
@@ -1208,9 +1211,9 @@ test "zui_app runs the tour through every screen it is offered, and stops at the
 fn ignoreNotice(_: zui_app.Notice) void {}
 
 test "the options take the targets' flags" {
-    const arguments = [_][:0]const u8{ "tour", "--screen", "photo_cull", "--frames", "600", "--cycle", "50", "--zui-debug", "--screenshot", "tour.png" };
+    const arguments = [_][:0]const u8{ "tour", "--screen", "inspections", "--frames", "600", "--cycle", "50", "--zui-debug", "--screenshot", "tour.png" };
     const options: tour.Options = try .parse(&arguments);
-    try testing.expectEqual(tour.Screen.photo_cull, options.screen.?);
+    try testing.expectEqual(tour.Screen.inspections, options.screen.?);
     try testing.expectEqual(@as(u64, 600), options.frame_limit.?);
     try testing.expectEqual(@as(u32, 50), options.cycle_every.?);
     try testing.expect(options.zui_debug and options.hidden);

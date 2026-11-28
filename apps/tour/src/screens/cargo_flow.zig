@@ -1,0 +1,515 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_widgets_views = @import("zui_widgets_views");
+const port_feed = @import("../port_feed.zig");
+const port = port_feed.port;
+const cargo_flow_file = @This();
+
+pub const yard_blocks = 4;
+/// The graph's nodes: the berths, the cranes and the yard's blocks in
+/// order, then the reefer stack, the gate, rail and trucks.
+pub const node_count = port.berth_count + port.crane_count + yard_blocks + 4;
+pub const reefer_node = port.berth_count + port.crane_count + yard_blocks;
+pub const gate_node = reefer_node + 1;
+pub const rail_node = reefer_node + 2;
+pub const trucks_node = reefer_node + 3;
+/// The share of a yard block's boxes that leave by road while the gate is
+/// open; the rest go by rail.
+const road_share_percent = 70;
+const gate_opens = 6 * std.time.s_per_hour;
+const gate_closes = 22 * std.time.s_per_hour;
+const most_edges = port.crane_count * 2 + yard_blocks * 2 + 2;
+const least_curve_reach = 40;
+const curve_segment_length = 8;
+const most_curve_segments = 32;
+/// How far an edge's label reaches from the middle of its edge.
+const edge_label_reach: [2]f32 = .{ 22, 10 };
+const side_width = 270;
+const extent: zui.Rect = .{ .x = -10, .y = -10, .width = 1060, .height = 650 };
+
+/// A berth's, a crane's or a yard block's node in the graph.
+pub fn berthNode(berth: usize) usize {
+    return berth;
+}
+
+pub fn craneNode(crane: usize) usize {
+    return port.berth_count + crane;
+}
+
+pub fn yardNode(block: usize) usize {
+    return port.berth_count + port.crane_count + block;
+}
+
+const ids = zui.ids(.{
+    "cargo_flow.canvas",
+    "cargo_flow.graph",
+    "cargo_flow.side",
+    "cargo_flow.quay",
+    "cargo_flow.road",
+    "cargo_flow.rail",
+    "cargo_flow.assign",
+    "cargo_flow.rate",
+    "cargo_flow.toasts",
+});
+
+/// The `nodeGraph` of the terminal.
+pub const graph_id = ids.@"cargo_flow.graph";
+/// The side panel's readouts of boxes an hour: off the quay, out by road
+/// and out by rail.
+pub const flow_readout_ids = [_]zui.Id{ ids.@"cargo_flow.quay", ids.@"cargo_flow.road", ids.@"cargo_flow.rail" };
+/// The dropdown that reassigns the selected crane to a berth.
+pub const assign_id = ids.@"cargo_flow.assign";
+pub const toasts_id = ids.@"cargo_flow.toasts";
+
+/// The graph's node at `index`, as the node graph names it.
+pub fn nodeId(index: usize) zui.Id {
+    return graph_id.indexedChild("node", index);
+}
+
+/// The amber glow behind a jammed node.
+pub fn glowId(index: usize) zui.Id {
+    return .indexed("cargo_flow.glow", index);
+}
+
+/// An edge's label of its boxes an hour.
+pub fn edgeLabelId(index: usize) zui.Id {
+    return .indexed("cargo_flow.edge", index);
+}
+
+const berth_titles = titles: {
+    var titles: [port.berth_count][]const u8 = undefined;
+    for (&titles, port.berth_plans) |*title, plan| title.* = "Berth " ++ plan.name;
+    break :titles titles;
+};
+const crane_titles = titles: {
+    var titles: [port.crane_count][]const u8 = undefined;
+    for (&titles, 0..) |*title, index| title.* = std.fmt.comptimePrint("Crane {d}", .{index + 1});
+    break :titles titles;
+};
+const yard_titles = [yard_blocks][]const u8{ "Yard A", "Yard B", "Yard C", "Yard D" };
+const berth_names = names: {
+    var names: [port.berth_count][]const u8 = undefined;
+    for (&names, port.berth_plans) |*name, plan| name.* = plan.name;
+    break :names names;
+};
+
+fn homeOf(index: usize) [2]f32 {
+    if (index < port.berth_count) return .{ 0, 10 + @as(f32, @floatFromInt(index)) * 104 };
+    if (index < yardNode(0)) return .{ 220, 10 + @as(f32, @floatFromInt(index - port.berth_count)) * 78 };
+    if (index < reefer_node) return .{ 450, 10 + @as(f32, @floatFromInt(index - yardNode(0))) * 120 };
+    return switch (index) {
+        reefer_node => .{ 450, 500 },
+        gate_node => .{ 680, 230 },
+        rail_node => .{ 890, 90 },
+        else => .{ 890, 360 },
+    };
+}
+
+fn initialNodes() [node_count]zui_widgets_views.GraphNode {
+    var nodes: [node_count]zui_widgets_views.GraphNode = undefined;
+    for (&nodes, 0..) |*node, index| {
+        node.* = if (index < port.berth_count)
+            .{ .title = berth_titles[index], .position = homeOf(index), .outputs = &.{"Cargo"}, .width = 140 }
+        else if (index < yardNode(0))
+            .{ .title = crane_titles[index - port.berth_count], .position = homeOf(index), .inputs = &.{"Ship"}, .outputs = &.{"Boxes"}, .width = 130 }
+        else if (index < reefer_node)
+            .{ .title = yard_titles[index - yardNode(0)], .position = homeOf(index), .inputs = &.{"Quay"}, .outputs = &.{ "Gate", "Rail" }, .width = 140 }
+        else switch (index) {
+            reefer_node => .{ .title = "Reefer stack", .position = homeOf(index), .inputs = &.{"Quay"}, .outputs = &.{"Gate"}, .width = 140 },
+            gate_node => .{ .title = "Gate", .position = homeOf(index), .inputs = &.{ "Yard", "Reefers" }, .outputs = &.{"Out"}, .width = 140 },
+            rail_node => .{ .title = "Rail", .position = homeOf(index), .inputs = &.{"Yard"}, .width = 130 },
+            else => .{ .title = "Trucks", .position = homeOf(index), .inputs = &.{"Gate"}, .width = 130 },
+        };
+    }
+    return nodes;
+}
+
+/// The cranes' moves, a sample a minute over the last half hour, from
+/// which each crane's rate is read.
+const FlowHistory = struct {
+    const samples = 31;
+
+    run: u32 = 0,
+    minutes: [samples]u32 = undefined,
+    crane_moves: [samples][port.crane_count]u32 = undefined,
+    newest: usize = samples - 1,
+    count: usize = 0,
+
+    fn sample(history: *FlowHistory, snapshot: *const port_feed.Snapshot) void {
+        if (snapshot.run != history.run) history.* = .{ .run = snapshot.run };
+        const minute = snapshot.now / 60;
+        if (history.count != 0 and history.minutes[history.newest] == minute) return;
+        history.newest = (history.newest + 1) % samples;
+        history.minutes[history.newest] = minute;
+        history.crane_moves[history.newest] = snapshot.crane_moves;
+        history.count = @min(history.count + 1, samples);
+    }
+
+    /// The crane's moves an hour over what the samples span.
+    fn craneRate(history: *const FlowHistory, crane: usize) u32 {
+        if (history.count < 2) return 0;
+        const oldest = (history.newest + samples + 1 - history.count) % samples;
+        const minutes = history.minutes[history.newest] - history.minutes[oldest];
+        const moves = history.crane_moves[history.newest][crane] -| history.crane_moves[oldest][crane];
+        return moves * 60 / @max(1, minutes);
+    }
+};
+
+/// What flows where, in boxes an hour, and what is jammed, from the
+/// model's cranes and berths at one instant.
+pub const Flows = struct {
+    crane_rates: [port.crane_count]u32 = @splat(0),
+    /// Where each crane's boxes go: a yard block's node or the reefer stack's.
+    crane_targets: [port.crane_count]usize = @splat(0),
+    yard_in: [yard_blocks]u32 = @splat(0),
+    reefer_in: u32 = 0,
+    gate_open: bool = true,
+    road: u32 = 0,
+    rail: u32 = 0,
+    quay: u32 = 0,
+    jams: [node_count]?[]const u8 = @splat(null),
+
+    fn of(snapshot: *const port_feed.Snapshot, history: *const FlowHistory) Flows {
+        var flows: Flows = .{};
+        const time_of_day = snapshot.timeOfDay();
+        flows.gate_open = time_of_day >= gate_opens and time_of_day < gate_closes;
+        for (snapshot.crane_berths, 0..) |berth, crane| {
+            const rate = history.craneRate(crane);
+            flows.crane_rates[crane] = rate;
+            flows.quay += rate;
+            const vessel = snapshot.vesselBySerial(snapshot.berths[berth].occupant);
+            const to_reefers = if (vessel) |alongside| alongside.kind == .reefer else false;
+            if (to_reefers) {
+                flows.crane_targets[crane] = reefer_node;
+                flows.reefer_in += rate;
+            } else {
+                flows.crane_targets[crane] = yardNode(crane / 2);
+                flows.yard_in[crane / 2] += rate;
+            }
+            flows.jams[craneNode(crane)] = craneJam(snapshot, berth);
+        }
+        for (flows.yard_in) |inflow| {
+            const by_road = if (flows.gate_open) inflow * road_share_percent / 100 else 0;
+            flows.road += by_road;
+            flows.rail += inflow - by_road;
+        }
+        if (flows.gate_open) flows.road += flows.reefer_in;
+        for (0..port.berth_count) |berth| flows.jams[berthNode(berth)] = berthJam(snapshot, berth);
+        flows.jams[reefer_node] = reeferJam(snapshot);
+        var into_yard: u32 = flows.reefer_in;
+        for (flows.yard_in) |inflow| into_yard += inflow;
+        if (!flows.gate_open and into_yard != 0) flows.jams[gate_node] = "closed for the night; the yard fills";
+        return flows;
+    }
+
+    fn berthJam(snapshot: *const port_feed.Snapshot, berth: usize) ?[]const u8 {
+        if (snapshot.berths[berth].closed_until > snapshot.now) return "closed after an allision";
+        const vessel = snapshot.vesselBySerial(snapshot.berths[berth].occupant) orelse return null;
+        if (vessel.phase != .working) return null;
+        if (vessel.discharged >= vessel.moves) return if (vessel.customs_holds != 0) "held by customs" else null;
+        if (vessel.discharged >= vessel.released) return "waiting for cargo released for discharge";
+        return null;
+    }
+
+    fn craneJam(snapshot: *const port_feed.Snapshot, berth: u8) ?[]const u8 {
+        const vessel = snapshot.vesselBySerial(snapshot.berths[berth].occupant) orelse return null;
+        if (vessel.phase != .working or vessel.discharged >= vessel.released) return null;
+        if (snapshot.crane_shift_paused) return "shift paused";
+        if (snapshot.grid.breaker_open_until > snapshot.now) return "breaker open";
+        if (snapshot.grid.cranes_throttled) return "slowed by the grid";
+        return null;
+    }
+
+    fn reeferJam(snapshot: *const port_feed.Snapshot) ?[]const u8 {
+        for (snapshot.reefers) |stack| {
+            if (stack.deferred_until > snapshot.now) return "deferred by the grid";
+            if (stack.temperature_decidegrees > stack.set_point_decidegrees + @divTrunc(snapshot.rules.reefer_allowance_decidegrees, 2)) return "warming past its set point";
+        }
+        return null;
+    }
+};
+
+const Edge = struct { from: usize, from_port: usize, to: usize, to_port: usize, rate: u32 };
+
+/// The page, declared through `kit`, the tour's `Kit`.
+pub fn Using(comptime kit: type) type {
+    const Ui = kit.Ui;
+    const Shell = kit.Shell;
+    const views_of = kit.zui_widgets_views.of;
+    return struct {
+        /// Where cargo moves right now, quay to yard to gate: a node graph
+        /// of the berths, the cranes, the yard's blocks, the reefer stack,
+        /// the gate, rail and trucks, each edge as thick as its boxes an
+        /// hour and labelled with them, a jammed node glowing amber.
+        /// Dragging a crane onto another berth reassigns it in the port.
+        pub const CargoFlow = struct {
+            /// The page's ids and its graph's nodes, for a test that
+            /// reaches into Cargo flow.
+            pub const parts = cargo_flow_file;
+
+            nodes: [node_count]zui_widgets_views.GraphNode = initialNodes(),
+            view: zui_widgets_views.GraphView = .{},
+            fitted_canvas: [2]f32 = .{ 0, 0 },
+            /// The crane a pointer is dragging, to reassign where it drops.
+            dragging_crane: ?usize = null,
+            history: FlowHistory = .{},
+            assign_choice: usize = 0,
+            toast_storage: [4]kit.zui_widgets.ToastEntry = undefined,
+            toasts: kit.zui_widgets.ToastQueue = undefined,
+
+            pub fn init(page: *CargoFlow) void {
+                page.toasts = .init(&page.toast_storage);
+            }
+
+            pub fn declare(page: *CargoFlow, ui: *Ui, shell: *const Shell) void {
+                const snapshot = shell.port.snapshot;
+                page.history.sample(snapshot);
+                const flows: Flows = .of(snapshot, &page.history);
+                page.dropDraggedCrane(ui, shell);
+                for (&page.nodes, 0..) |*node, index| {
+                    if (!ui.pressed(nodeId(index))) node.position = homeOf(index);
+                }
+                ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
+                defer ui.close();
+                page.canvas(ui, shell, snapshot, &flows);
+                page.sidePanel(ui, shell, snapshot, &flows);
+                _ = shell.widgets.toasts(ui, toasts_id, &page.toasts);
+            }
+
+            /// Keeps the cranes' history while another page is shown.
+            pub fn afterFrame(page: *CargoFlow, _: *const Ui, shell: *const Shell) void {
+                page.history.sample(shell.port.snapshot);
+            }
+
+            fn dropDraggedCrane(page: *CargoFlow, ui: *Ui, shell: *const Shell) void {
+                const crane = page.dragging_crane orelse return;
+                if (ui.pressed(nodeId(craneNode(crane)))) return;
+                page.dragging_crane = null;
+                const look = shell.widgets.style(ui, .node_graph_node, .idle);
+                const dropped = page.nodes[craneNode(crane)];
+                const centre: [2]f32 = .{ dropped.position[0] + dropped.width / 2, dropped.position[1] + heightWith(look, dropped) / 2 };
+                for (0..port.berth_count) |berth| {
+                    const target = page.nodes[berthNode(berth)];
+                    const inside = centre[0] >= target.position[0] and centre[0] <= target.position[0] + target.width and centre[1] >= target.position[1] and centre[1] <= target.position[1] + heightWith(look, target);
+                    if (inside) return page.assign(shell, crane, berth);
+                }
+            }
+
+            fn assign(page: *CargoFlow, shell: *const Shell, crane: usize, berth: usize) void {
+                if (shell.port.snapshot.crane_berths[crane] == berth) return;
+                var message_bytes: [120]u8 = undefined;
+                if (!shell.port.submit(.{ .assign_crane = .{ .crane = @intCast(crane), .berth = @intCast(berth) } })) {
+                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the crane; try again." });
+                    return;
+                }
+                _ = page.toasts.push(.{ .tone = .success, .message = std.fmt.bufPrint(&message_bytes, "{s} goes to berth {s}.", .{ crane_titles[crane], berth_names[berth] }) catch "Reassigned." });
+            }
+
+            fn canvas(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
+                const views = views_of(shell.widgets);
+                ui.open(.{ .id = ids.@"cargo_flow.canvas", .layout = .{ .sizing = .grow_both }, .clip = .both });
+                defer ui.close();
+                if (!std.meta.eql(page.view.canvas, page.fitted_canvas)) {
+                    page.view.fit(extent);
+                    page.fitted_canvas = page.view.canvas;
+                }
+                _ = views.nodeGraph(ui, graph_id, .{ .nodes = &page.nodes }, &page.view, .{ .label = "Cargo flow" });
+                for (0..port.crane_count) |crane| {
+                    if (ui.pressed(nodeId(craneNode(crane)))) page.dragging_crane = crane;
+                }
+                const look = shell.widgets.style(ui, .node_graph_node, .idle);
+                for (flows.jams, 0..) |jam, index| if (jam != null) page.drawGlow(ui, shell, index, look);
+                var edges: [most_edges]Edge = undefined;
+                const edge_count = edgesOf(snapshot, flows, &edges);
+                for (edges[0..edge_count], 0..) |flow, index| page.drawEdge(ui, shell, index, flow, look);
+            }
+
+            fn drawGlow(page: *const CargoFlow, ui: *Ui, shell: *const Shell, index: usize, look: anytype) void {
+                const node = page.nodes[index];
+                const zoom = page.view.zoom;
+                const at = onCanvas(&page.view, node.position);
+                const halo = 6 * zoom;
+                const warning = shell.colors.get(.warning);
+                var fill = warning;
+                fill.a = 90;
+                const shown = withinCanvas(page.view.canvas, .{ at[0] - halo, at[1] - halo }, .{ node.width * zoom + 2 * halo, heightWith(look, node) * zoom + 2 * halo }) orelse return;
+                ui.box(.{
+                    .id = glowId(index),
+                    .floating = .{ .attach_to = .parent, .offset = shown.offset, .z = 0, .capture = false },
+                    .layout = .{ .sizing = .{ .width = .fixed(shown.size[0]), .height = .fixed(shown.size[1]) } },
+                    .decoration = .{ .background = fill, .border = .{ .color = warning, .widths = .all(2) }, .corner_radius = .all(look.corner_radius.top_left + halo) },
+                });
+            }
+
+            fn drawEdge(page: *const CargoFlow, ui: *Ui, shell: *const Shell, index: usize, flow: Edge, look: anytype) void {
+                const view = &page.view;
+                const from = page.nodes[flow.from];
+                const to = page.nodes[flow.to];
+                const start = onCanvas(view, portAt(look, from, flow.from_port, .output));
+                const end = onCanvas(view, portAt(look, to, flow.to_port, .input));
+                const touches_selected = if (view.selected) |selected| selected == flow.from or selected == flow.to else false;
+                const color = if (touches_selected) shell.colors.get(.accent) else if (flow.rate == 0) shell.colors.get(.outline_muted) else shell.colors.get(.on_surface_accent);
+                const thickness = (2 + @min(10, @as(f32, @floatFromInt(flow.rate)) / 8)) * view.zoom;
+                const reach = @max(@abs(end[0] - start[0]) / 2, least_curve_reach * view.zoom);
+                const points = [4][2]f32{ start, .{ start[0] + reach, start[1] }, .{ end[0] - reach, end[1] }, end };
+                const rough_length = distance(points[0], points[1]) + distance(points[1], points[2]) + distance(points[2], points[3]);
+                const segments: usize = std.math.clamp(@as(usize, @intFromFloat(@ceil(rough_length / curve_segment_length))), 2, most_curve_segments);
+                var previous = start;
+                for (1..segments + 1) |segment| {
+                    const next = cubic(points, @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(segments)));
+                    defer previous = next;
+                    const shown = withinCanvas(view.canvas, .{ @min(previous[0], next[0]) - thickness / 2, @min(previous[1], next[1]) - thickness / 2 }, .{ @abs(next[0] - previous[0]) + thickness, @abs(next[1] - previous[1]) + thickness }) orelse continue;
+                    ui.box(.{
+                        .floating = .{ .attach_to = .parent, .offset = shown.offset, .z = 0, .capture = false },
+                        .layout = .{ .sizing = .{ .width = .fixed(shown.size[0]), .height = .fixed(shown.size[1]) } },
+                        .decoration = .{ .background = color },
+                    });
+                }
+                if (flow.rate == 0) return;
+                const middle = cubic(points, 0.5);
+                const label_corner: [2]f32 = .{ middle[0] - edge_label_reach[0], middle[1] - edge_label_reach[1] };
+                const label_inside = label_corner[0] >= 0 and label_corner[1] >= 0 and label_corner[0] + 2 * edge_label_reach[0] <= view.canvas[0] and label_corner[1] + 2 * edge_label_reach[1] <= view.canvas[1];
+                if (!label_inside) return;
+                ui.open(.{
+                    .id = edgeLabelId(index),
+                    .floating = .{ .attach_to = .parent, .offset = label_corner, .z = 2, .capture = false },
+                    .layout = .{ .padding = .symmetric(6, 1) },
+                    .decoration = .{ .background = shell.colors.get(.surface_raised), .border = .{ .color = color, .widths = .all(1) }, .corner_radius = .all(8) },
+                });
+                shell.printColored(ui, .caption, shell.colors.get(.on_surface), "{d}/h", .{flow.rate});
+                ui.close();
+            }
+
+            fn sidePanel(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
+                const widgets = shell.widgets;
+                const colors = shell.colors;
+                ui.open(.{ .id = ids.@"cargo_flow.side", .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(side_width), .height = .grow }, .child_gap = 10 }, .scroll = .{} });
+                defer ui.close();
+                {
+                    shell.openCard(ui, "Boxes an hour", .{ .width = .grow });
+                    defer ui.close();
+                    flowRow(ui, shell, flow_readout_ids[0], "Off the quay", flows.quay);
+                    flowRow(ui, shell, flow_readout_ids[1], if (flows.gate_open) "Out by road" else "Out by road (gate shut)", flows.road);
+                    flowRow(ui, shell, flow_readout_ids[2], "Out by rail", flows.rail);
+                }
+                {
+                    shell.openCard(ui, "", .{ .width = .grow });
+                    defer ui.close();
+                    page.selectedNode(ui, shell, snapshot, flows);
+                }
+                shell.label(ui, .heading, "Jammed");
+                var jammed: usize = 0;
+                for (flows.jams, 0..) |jam, index| {
+                    const reason = jam orelse continue;
+                    shell.printColored(ui, .caption, colors.get(.on_warning_container), "{s}: {s}", .{ page.nodes[index].title, reason });
+                    jammed += 1;
+                }
+                if (jammed == 0) shell.labelColored(ui, .caption, colors.get(.on_surface_muted), "Nothing; cargo moves freely.");
+                widgets.labelWith(ui, "An edge is as thick as its boxes an hour; a jammed node glows amber. Drag a crane onto a berth to send it there.", .{ .role = .caption, .tone = .muted, .wrap = .words });
+            }
+
+            fn selectedNode(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
+                const widgets = shell.widgets;
+                const selected = page.view.selected orelse {
+                    widgets.labelWith(ui, "Select a node to see what it is doing.", .{ .role = .caption, .tone = .muted, .wrap = .words });
+                    return;
+                };
+                shell.label(ui, .heading, page.nodes[selected].title);
+                if (selected >= craneNode(0) and selected < yardNode(0)) {
+                    const crane = selected - craneNode(0);
+                    const berth = snapshot.crane_berths[crane];
+                    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
+                    widgets.readout(ui, ids.@"cargo_flow.rate", .{ .widest = "888", .unit = "/h", .label = "Moves an hour" }, "{d}", .{flows.crane_rates[crane]});
+                    shell.label(ui, .caption, "moves an hour");
+                    ui.close();
+                    widgets.labeledRow(ui, "Berth");
+                    page.assign_choice = berth;
+                    if (widgets.dropdown(ui, assign_id, &page.assign_choice, &berth_names, .{ .label = "Assign to berth" })) page.assign(shell, crane, page.assign_choice);
+                    ui.close();
+                    return;
+                }
+                if (selected < port.berth_count) {
+                    if (snapshot.vesselBySerial(snapshot.berths[selected].occupant)) |vessel| {
+                        shell.print(ui, .caption, "MV {f}: {d} of {d} moves", .{ vessel.name, vessel.discharged, vessel.moves });
+                    } else shell.label(ui, .caption, "Free");
+                }
+                if (flows.jams[selected]) |reason| shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), reason);
+            }
+
+            fn flowRow(ui: *Ui, shell: *const Shell, id: zui.Id, name: []const u8, rate: u32) void {
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
+                defer ui.close();
+                shell.label(ui, .caption, name);
+                shell.spacer(ui);
+                shell.widgets.readout(ui, id, .{ .widest = "8888", .unit = "/h", .overflow = "9999+", .label = name }, "{d}", .{rate});
+            }
+        };
+
+        fn heightWith(look: anytype, node: zui_widgets_views.GraphNode) f32 {
+            const row_height = @max(look.size[1], 1);
+            const rows: f32 = @floatFromInt(@max(node.inputs.len, node.outputs.len));
+            return look.padding.top + look.padding.bottom + row_height * (1 + rows);
+        }
+
+        const Side = enum { input, output };
+
+        fn portAt(look: anytype, node: zui_widgets_views.GraphNode, row: usize, side: Side) [2]f32 {
+            const row_height = @max(look.size[1], 1);
+            const y = look.padding.top + row_height * (1.5 + @as(f32, @floatFromInt(row)));
+            return .{ node.position[0] + if (side == .output) node.width else 0, node.position[1] + y };
+        }
+    };
+}
+
+const CanvasBox = struct { offset: [2]f32, size: [2]f32 };
+
+/// The part of a box that lies on the canvas; null for none. The overlay's
+/// boxes are cut to the canvas here rather than clipped, since each clip
+/// costs a renderer a layer and an edge is drawn in dozens of boxes.
+fn withinCanvas(canvas: [2]f32, offset: [2]f32, size: [2]f32) ?CanvasBox {
+    const left = @max(0, offset[0]);
+    const top = @max(0, offset[1]);
+    const right = @min(canvas[0], offset[0] + size[0]);
+    const bottom = @min(canvas[1], offset[1] + size[1]);
+    if (right <= left or bottom <= top) return null;
+    return .{ .offset = .{ left, top }, .size = .{ right - left, bottom - top } };
+}
+
+fn onCanvas(view: *const zui_widgets_views.GraphView, point: [2]f32) [2]f32 {
+    return .{ view.pan[0] + point[0] * view.zoom, view.pan[1] + point[1] * view.zoom };
+}
+
+fn distance(from: [2]f32, to: [2]f32) f32 {
+    return std.math.hypot(to[0] - from[0], to[1] - from[1]);
+}
+
+fn cubic(points: [4][2]f32, t: f32) [2]f32 {
+    const u = 1 - t;
+    const a = u * u * u;
+    const b = 3 * u * u * t;
+    const c = 3 * u * t * t;
+    const d = t * t * t;
+    return .{ a * points[0][0] + b * points[1][0] + c * points[2][0] + d * points[3][0], a * points[0][1] + b * points[1][1] + c * points[2][1] + d * points[3][1] };
+}
+
+fn edgesOf(snapshot: *const port_feed.Snapshot, flows: *const Flows, edges: *[most_edges]Edge) usize {
+    var count: usize = 0;
+    for (snapshot.crane_berths, 0..) |berth, crane| {
+        edges[count] = .{ .from = berthNode(berth), .from_port = 0, .to = craneNode(crane), .to_port = 0, .rate = flows.crane_rates[crane] };
+        count += 1;
+        edges[count] = .{ .from = craneNode(crane), .from_port = 0, .to = flows.crane_targets[crane], .to_port = 0, .rate = flows.crane_rates[crane] };
+        count += 1;
+    }
+    for (flows.yard_in, 0..) |inflow, block| {
+        const by_road = if (flows.gate_open) inflow * road_share_percent / 100 else 0;
+        edges[count] = .{ .from = yardNode(block), .from_port = 0, .to = gate_node, .to_port = 0, .rate = by_road };
+        count += 1;
+        edges[count] = .{ .from = yardNode(block), .from_port = 1, .to = rail_node, .to_port = 0, .rate = inflow - by_road };
+        count += 1;
+    }
+    edges[count] = .{ .from = reefer_node, .from_port = 0, .to = gate_node, .to_port = 1, .rate = if (flows.gate_open) flows.reefer_in else 0 };
+    count += 1;
+    edges[count] = .{ .from = gate_node, .from_port = 0, .to = trucks_node, .to_port = 0, .rate = flows.road };
+    count += 1;
+    return count;
+}

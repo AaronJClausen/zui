@@ -4,7 +4,7 @@
 //! zig build tour                                     # interactive window
 //! zig build tour -- --screen break_it                # start on one screen
 //! zig build tour -- --hidden --frames 600 --cycle 50 # visit every screen, 50 frames each, then quit
-//! zig build tour -- --screenshot $PWD/tour.png --screen photo_cull  # render offscreen, save a PNG and quit
+//! zig build tour -- --screenshot $PWD/tour.png --screen inspections # render offscreen, save a PNG and quit
 //! zig build tour -- --measure-idle                   # report the CPU time used over 10 idle seconds
 //! zig build tour -- --measure-startup                # report the time from process start to the first presented frame
 //! zig build tour -- --zui-debug                      # open zui_debug's inspector, which F12 toggles

@@ -12,7 +12,8 @@ pub const zui_async = @import("zui_async");
 pub const Perf = @import("perf.zig").Perf;
 const dashboard = @import("screens/dashboard.zig");
 const vessels = @import("screens/vessels.zig");
-const photo_cull = @import("screens/photo_cull.zig");
+const manifests = @import("screens/manifests.zig");
+const inspections = @import("screens/inspections.zig");
 const log_tail = @import("screens/log_tail.zig");
 const quiet_machine = @import("screens/quiet_machine.zig");
 const port_feed = @import("port_feed.zig");
@@ -20,8 +21,10 @@ const port_feed = @import("port_feed.zig");
 pub const Sources = struct {
     shift_report: dashboard.ShiftReportTask = .{},
     vessel_papers: vessels.PaperLoads = .{},
-    photos: photo_cull.PhotoLoads = .{},
-    photo_outcomes: photo_cull.PhotoOutcomesSource = .{},
+    customs_ledger: manifests.CustomsLedgerSource = .{},
+    manifest_import: manifests.ImportTask = .{},
+    gate_photos: inspections.PhotoLoads = .{},
+    gate_photo_outcomes: inspections.PhotoOutcomesSource = .{},
     log_rate: log_tail.RateSource = .{},
     log_lines: log_tail.LineSource = .{},
     quiet_reading: quiet_machine.ReadingSource = .{},
@@ -38,9 +41,9 @@ pub const Screen = enum {
     schedule,
     harbour_map,
     vessels,
-    manifest,
-    photo_cull,
-    bridge,
+    manifests,
+    inspections,
+    cargo_flow,
     log_tail,
     time_machine,
     break_it,
