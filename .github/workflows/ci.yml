@@ -40,6 +40,7 @@ jobs:
       pure-packages: ${{ steps.affected.outputs.pure-packages }}
       text-truetype: ${{ steps.affected.outputs.text-truetype }}
       apps-test_card: ${{ steps.affected.outputs.apps-test_card }}
+      apps-review: ${{ steps.affected.outputs.apps-review }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-raylib: ${{ steps.affected.outputs.renderers-raylib }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
@@ -68,7 +69,7 @@ jobs:
           BASE: ${{ steps.base.outputs.base }}
         run: |
           set -o pipefail
-          python3 .github/scripts/affected_packages.py "$BASE" --matrix pure-packages=text/glyphs,text/fonts,text/truetype,apps/tour,apps/test_card,themes,examples,renderers/webgl | tee -a "$GITHUB_OUTPUT"
+          python3 .github/scripts/affected_packages.py "$BASE" --matrix pure-packages=text/glyphs,text/fonts,text/truetype,apps/tour,apps/test_card,apps/review,themes,examples,renderers/webgl | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: "root: format, docs and check"
@@ -269,6 +270,26 @@ jobs:
       - uses: ./.github/actions/setup-zig
       - run: zig build test
 
+  # The review's verdicts and report are compared exactly too, and carry
+  # each permutation's command hash and the audit's measurements.
+  review-snapshots:
+    name: "apps/review: snapshots (${{ matrix.os }})"
+    needs: changes
+    if: needs.changes.outputs.apps-review == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: apps/review
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: zig build test
+
   terminal:
     name: "renderers/terminal: test, check and dumps (${{ matrix.os }})"
     needs: changes
@@ -362,6 +383,11 @@ jobs:
           set -o pipefail
           xvfb-run --auto-servernum zig build test-card -- --hidden --frames 6 2>&1 | tee test-card.log
           grep "diagnostics ok: true" test-card.log
+      - name: Open the appearance review
+        run: |
+          set -o pipefail
+          xvfb-run --auto-servernum zig build review -- --hidden --frames 30 2>&1 | tee review.log
+          grep "diagnostics ok: true" review.log
 
   sokol:
     name: "renderers/sokol: test and check (${{ matrix.os }})"

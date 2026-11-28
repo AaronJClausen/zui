@@ -2991,6 +2991,49 @@ pub fn reviewAlbumChip(app: *App, ui: *Ui) !void {
 }
 ```
 
+<a id="review"></a>
+
+### `zui_review`: the appearance review · *shipped*
+
+`zui_review` is an app that steps through every permutation of your
+components, each on its own stage in its theme, contrast, density, text
+scale and reading direction, with the audit's findings beside it. **Y**
+accepts it, **N** flags it, **R** writes a remark about the part you
+drag over; the arrows step, and `[` and `]` choose the axis that up and
+down move along. Verdicts are kept in a ZON file by key and command
+hash, so a permutation whose drawing changes is asked again. The report,
+in Markdown and HTML, groups what needs work by component and by the
+axes that bring it, with each permutation's image and the color roles to
+change; `writeCheck` fails CI on a permutation stale, flagged or failing
+the audit. Run it with `zig build review` from `renderers/raylib/` or
+`hosts/web/`.
+
+`src/review_main.zig`
+
+```zig
+const Review = zui_review.App(.{
+    .Host = zui_raylib.Host,
+    .Renderer = zui_raylib.Renderer,
+    .Text = zui_truetype.Text,
+    .renderer_name = "raylib",
+    .components = zui_review.typesOf(.{ AlbumChip, ExposureSlider }),
+    .design = darkroom,
+});
+
+pub fn main(init: std.process.Init) !void {
+    try zui_app.run(Review, init, .{ .title = "darkroom review", .size = zui_review.window_size });
+}
+
+pub const AlbumChip = struct {
+    pub const Content = struct { title: []const u8 };
+    pub const zuiPreviews = .{ .short = Content{ .title = "Dunes" }, .long = Content{ .title = "Every photo from the long weekend on the coast" } };
+
+    pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+        _ = widgets.chip(ui, .of("album"), content.title, .{});
+    }
+};
+```
+
 <a id="reflect"></a>
 
 ### `zui_reflect`: an editor from any struct · *shipped*
@@ -3975,8 +4018,9 @@ These names compile, but they don't do anything yet. This list is from
   scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
   and Android's are to come.
 - **Still to come**: Multi-line text editing, the rest of the design
-  system (a review of every permutation), the inspector over the wire,
-  and more hosts (Linux and web; macOS later).
+  system (the workbench, a component's permutations restyled as its
+  design is saved), the inspector over the wire, and more hosts (Linux
+  and web; macOS later).
 
 <a id="dx"></a>
 

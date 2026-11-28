@@ -1,12 +1,14 @@
 //! A consumer's module importing `zui` and the apps from the aggregator:
-//! the tour and the test card run on a host and renderer declared with
-//! this `zui`, which compiles only while the apps are built on it.
+//! the tour, the test card and the review run on a host and renderer
+//! declared with this `zui`, which compiles only while the apps are built
+//! on it.
 
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_tour = @import("zui_tour");
 const zui_test_card = @import("zui_test_card");
+const zui_review = @import("zui_review");
 
 const OffscreenHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
@@ -53,4 +55,6 @@ comptime {
     _ = zui_app.Session(Tour);
     const TestCard = zui_test_card.App(.{ .Host = OffscreenHost, .Renderer = OffscreenRenderer, .Text = HalfWidthFonts, .renderer_name = "an offscreen renderer" });
     _ = zui_app.Session(TestCard);
+    const Review = zui_review.App(.{ .Host = OffscreenHost, .Renderer = OffscreenRenderer, .Text = HalfWidthFonts, .renderer_name = "an offscreen renderer" });
+    _ = zui_app.Session(Review);
 }

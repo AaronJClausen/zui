@@ -28,14 +28,15 @@ the sokol renderer's OpenGL window (CI runs it under `xvfb-run`):
 |---|---|
 | `zig build test` | run the client's, the stepped `Io`'s and the web host's unit tests, the web host's conformance on a scripted page, and its compile errors |
 | `zig build` | write the client, `zig-out/web/zui-web.wasm`, and the tour for a worker, `zig-out/web/zui-web-tour.wasm` |
-| `zig build check` | compile without running: the client, the tour on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run the tour |
+| `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run the tour |
 | `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one the tour draws natively |
 | `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium, with one sample per pixel and with four, and check each against the sokol renderer drawing it alike |
 | `zig build test-input` | give the page input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records the client wrote of it, and check the tour took them and the page shows the cursor it asks for |
 | `zig build site` | write the published page, the tour on the web host, to `zig-out/site`: its page, the scripts of its page and worker, the frame drawer, `zui-tour.wasm` and its fonts' licences; serve that directory over HTTP (or HTTPS, off `localhost`) to run the tour in a browser |
 | `zig build test-site` | serve the site without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input |
 | `zig build tour` | write the same page to `zig-out/tour`; serve that directory cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`), or over HTTPS, where its service worker isolates it, to run the tour |
-| `zig build test-host` | serve the tour on the web host cross-origin isolated, open it in headless Chromium without a display, and check its worker draws the tour, sleeps while idle, takes the page's input, shows the cursor the tour asks for on the page's canvas, draws the same screen again after its WebGL context is lost and restored, hears the page's settings, the tour restyled as the emulated media queries and the document's direction change, draws nothing while another tab hides the page, takes typed and composed text once through the hidden text field at the Port field's caret, and copies to and reads from the page's clipboard |
+| `zig build test-host` | serve the tour on the web host cross-origin isolated, open it in headless Chromium without a display, and check its worker draws the tour, sleeps while idle, takes the page's input, shows the cursor the tour asks for on the page's canvas, draws the same screen again after its WebGL context is lost and restored, hears the page's settings, the tour restyled as the emulated media queries and the document's direction change, draws nothing while another tab hides the page, takes typed and composed text once through the hidden text field at the Port field's caret, and copies to and reads from the page's clipboard; then serve the appearance review the same way and check its worker draws it |
+| `zig build review` | write the [appearance review](../../apps/review/README.md) on the web host to `zig-out/review`: the published page's scripts with `web/review.html` as its page, the frame drawer, `zui-review.wasm` and its fonts' licences; serve it cross-origin isolated, as the tour, to judge every `zui_widgets` and `zui_widgets_data` permutation in a browser, whose verdicts last while the page is open |
 
 When `test-draw` fails, it prints each failing frame's numbers and
 writes the frame drawn and its reference as PPM images to a new
@@ -252,6 +253,16 @@ still for all of a turn, and exports what its strip shows
 (`zuiTourNewestFrameMicroseconds`); `zui_web.worker` exports the tasks
 started and finished (`zuiWebTasksStarted`, `zuiWebTasksFinished`), for
 the checks.
+
+The review target, `examples/review.zig`, runs
+[the appearance review](../../apps/review/README.md) the same way, on
+one task thread, since it starts no task. `zig build review` writes its
+page, `web/review.html`, which loads `zui-review.wasm` where the
+published page loads the tour, with the published page's scripts, to
+`zig-out/review`. A page reads and writes no file, so the review starts
+with no verdicts and keeps those given while it is open. `test-host`
+serves it as it serves the tour, and the worker must draw it, in at
+least 16 colors, within 30 s (`web/check_review.mjs`).
 
 **Text input and services.** While a frame asks for text input, the host
 posts the caret, in CSS pixels, to the page, which places a hidden text

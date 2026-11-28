@@ -2323,6 +2323,34 @@ pub fn reviewAlbumChip(app: *App, ui: *Ui) !void {
 </script>
       </article>
 
+      <article class="feature" id="review" data-title="zui_review">
+        <div class="feature-head"><h3><code>zui_review</code>: the appearance review</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_review</code> is an app that steps through every permutation of your components, each on its own stage in its theme, contrast, density, text scale and reading direction, with the audit's findings beside it. <b>Y</b> accepts it, <b>N</b> flags it, <b>R</b> writes a remark about the part you drag over; the arrows step, and <code class="z">[</code> and <code class="z">]</code> choose the axis that up and down move along. Verdicts are kept in a ZON file by key and command hash, so a permutation whose drawing changes is asked again. The report, in Markdown and HTML, groups what needs work by component and by the axes that bring it, with each permutation's image and the color roles to change; <code class="z">writeCheck</code> fails CI on a permutation stale, flagged or failing the audit. Run it with <code class="z">zig build review</code> from <code class="z">renderers/raylib/</code> or <code class="z">hosts/web/</code>.</p>
+<script type="text/x-zig" data-file="src/review_main.zig">
+const Review = zui_review.App(.{
+    .Host = zui_raylib.Host,
+    .Renderer = zui_raylib.Renderer,
+    .Text = zui_truetype.Text,
+    .renderer_name = "raylib",
+    .components = zui_review.typesOf(.{ AlbumChip, ExposureSlider }),
+    .design = darkroom,
+});
+
+pub fn main(init: std.process.Init) !void {
+    try zui_app.run(Review, init, .{ .title = "darkroom review", .size = zui_review.window_size });
+}
+
+pub const AlbumChip = struct {
+    pub const Content = struct { title: []const u8 };
+    pub const zuiPreviews = .{ .short = Content{ .title = "Dunes" }, .long = Content{ .title = "Every photo from the long weekend on the coast" } };
+
+    pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+        _ = widgets.chip(ui, .of("album"), content.title, .{});
+    }
+};
+</script>
+      </article>
+
       <article class="feature" id="reflect" data-title="zui_reflect">
         <div class="feature-head"><h3><code>zui_reflect</code>: an editor from any struct</h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">inspector</code> walks a struct with <code class="z">@typeInfo</code> and declares an editor per field. A <code class="z">bool</code> gets a checkbox, a number with min and max gets a slider, other numbers get − and + buttons, an enum gets a dropdown, <code class="z">EditableText</code> gets a text field, a string is shown read-only, and a nested struct gets a collapsible section. Options live beside the type in <code class="z">zui_inspector</code>, and a misspelled field name there fails to compile.</p>
@@ -3006,7 +3034,7 @@ fn present(renderer: *Renderer, surface: zui.Surface, frame: *const Ui.Frame) !v
       <p class="group-intro">These names compile, but they don't do anything yet. This list is from <code>ARCHITECTURE.md</code> §7 and the roadmap.</p>
       <ul class="gap-list">
         <li><b>A host that runs its own loop</b><span><code class="z">zuiRun</code> and the <code class="z">zui.Driver</code> it is handed, with <code class="z">suspendSurfaces</code> and <code class="z">resumeSurfaces</code> for a surface the platform takes away, compile and pass <code class="z">zui_app</code>'s tests against a scripted host, but no shipped host declares <code class="z">zuiRun</code> yet; macOS, iOS and Android's are to come.</span></li>
-        <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (a review of every permutation), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
+        <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (the workbench, a component's permutations restyled as its design is saved), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
       </ul>
     </section>
 

@@ -42,7 +42,7 @@ pub fn build(b: *std.Build) void {
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const client = browserModule(b, "zui-web", "src/browser.zig", browser_target, optimize, core_options);
     b.getInstallStep().dependOn(&b.addInstallArtifact(client, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
-    const check_step = b.step("check", "Compile the unit tests, the client, the tour on the web host and the tour's worker for the browser, and the native tools that run the tour, without running them");
+    const check_step = b.step("check", "Compile the unit tests, the client, the tour and the appearance review on the web host and the tour's worker for the browser, and the native tools that run the tour, without running them");
     check_step.dependOn(&unit_tests.step);
     check_step.dependOn(&client.step);
 
@@ -51,7 +51,8 @@ pub fn build(b: *std.Build) void {
     const test_input = b.step("test-input", "Give the client input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records it writes, and check the tour took them and the page shows its cursor");
     const site_step = b.step("site", "Write the published page, the tour on the web host with its scripts, its module and its fonts' licences, to zig-out/site");
     const tour_step = b.step("tour", "Write the tour on the web host, its page, its worker's scripts and its module, to zig-out/tour");
-    const test_host = b.step("test-host", "Open the tour on the web host in headless Chromium, and check it draws the tour, sleeps while idle, its input reaches the tour, it shows the cursor the tour asks for, a lost WebGL context comes back with the tour's screen kept, the page's settings restyle it, a hidden page draws nothing, typed and composed text reaches the tour once, and the clipboard goes both ways");
+    const review_step = b.step("review", "Write the appearance review on the web host, its page, its worker's scripts and its module, to zig-out/review");
+    const test_host = b.step("test-host", "Open the tour on the web host in headless Chromium, and check it draws the tour, sleeps while idle, its input reaches the tour, it shows the cursor the tour asks for, a lost WebGL context comes back with the tour's screen kept, the page's settings restyle it, a hidden page draws nothing, typed and composed text reaches the tour once, and the clipboard goes both ways; and open the appearance review on the web host, and check it draws");
     const test_site = b.step("test-site", "Serve the published page without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour on the web host draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input");
     const browser = b.option([]const u8, "browser", "The Chromium that `test-draw` runs headless (default: chromium)") orelse "chromium";
     const worker_target = b.resolveTargetQuery(.{
@@ -83,6 +84,18 @@ pub fn build(b: *std.Build) void {
     open_tour.addFileInput(b.path("web/headless_page.mjs"));
     open_tour.expectExitCode(0);
     test_host.dependOn(&open_tour.step);
+
+    const review_on_host = reviewOnHost(b, worker_truetype_dependency, worker_target, optimize, core_options);
+    check_step.dependOn(&review_on_host.step);
+    const review_page = reviewPageFiles(b, review_on_host, webglDependency(b, worker_target, optimize, core_options));
+    review_step.dependOn(&b.addInstallDirectory(.{ .source_dir = review_page.getDirectory(), .install_dir = .prefix, .install_subdir = "review" }).step);
+    const open_review = b.addSystemCommand(&.{"node"});
+    open_review.addFileArg(b.path("web/check_review.mjs"));
+    open_review.addArg(browser);
+    open_review.addDirectoryArg(review_page.getDirectory());
+    open_review.addFileInput(b.path("web/headless_page.mjs"));
+    open_review.expectExitCode(0);
+    test_host.dependOn(&open_review.step);
 
     const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
     const tour_session = b.createModule(.{ .root_source_file = b.path("src/tour_session.zig"), .target = target, .optimize = optimize, .imports = tourSessionImports(b, truetypeDeclaring(b, core_options.on(target, optimize)).?, target, optimize, core_options) });
@@ -252,6 +265,36 @@ fn tourOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_
         .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(worker_target, optimize)).module("zui_tour") },
     }) catch @panic("out of memory");
     return workerModule(b, "zui-tour", "examples/tour.zig", imports, worker_target, optimize);
+}
+
+/// The appearance review target: `zui_review.App` on `zui_web.Host`,
+/// `zui_webgl.Renderer` and `zui_truetype.Text`, in the worker the page
+/// starts.
+fn reviewOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Step.Compile {
+    const core_dependency = b.dependency("zui_core", core_options.on(worker_target, optimize));
+    const imports = b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "zui_app", .module = core_dependency.module("zui_app") },
+        .{ .name = "zui_web", .module = webModule(b, "src/root.zig", worker_target, optimize, core_options) },
+        .{ .name = "zui_webgl", .module = webglDependency(b, worker_target, optimize, core_options).module("zui_webgl") },
+        .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
+        .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.on(worker_target, optimize)).module("zui_review") },
+    }) catch @panic("out of memory");
+    return workerModule(b, "zui-review", "examples/review.zig", imports, worker_target, optimize);
+}
+
+/// What `zig build review` writes: the published page's scripts with the
+/// review's page as `index.html`, its module and its fonts' licences.
+fn reviewPageFiles(b: *std.Build, review_on_host: *std.Build.Step.Compile, webgl_dependency: *std.Build.Dependency) *std.Build.Step.WriteFile {
+    const page = b.addWriteFiles();
+    for (site_scripts) |script| {
+        if (std.mem.eql(u8, script, "index.html")) continue;
+        _ = page.addCopyFile(b.path(b.fmt("web/{s}", .{script})), script);
+    }
+    _ = page.addCopyFile(b.path("web/review.html"), "index.html");
+    _ = page.addCopyFile(webgl_dependency.path("web/frame_drawer.mjs"), "frame_drawer.mjs");
+    _ = page.addCopyFile(review_on_host.getEmittedBin(), "zui-review.wasm");
+    for (tour_font_licences) |licence| _ = page.addCopyFile(fontsDependency(b).path(licence), b.fmt("fonts/{s}", .{licence}));
+    return page;
 }
 
 /// What the published page, the tour target's, loads from `web/`, besides

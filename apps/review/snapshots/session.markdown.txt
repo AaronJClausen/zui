@@ -1,0 +1,73 @@
+# Appearance review
+
+`glance`, 4 components, 46 permutations: 35 accepted, 2 flagged, 9 stale, 0 unanswered; 7 fail the audit.
+
+## `zui_widgets.previews.Button`
+
+19 permutations: 17 accepted, 2 flagged, 0 stale, 0 unanswered; 0 fail the audit.
+
+### Under theme=dark, contrast=high
+
+- **primary**: flagged
+  ![primary](images/daf0bcc2364a0ee0.png)
+
+### Under theme=dark, contrast=high, density=compact, text_scale=200%, direction=right_to_left
+
+- **primary**: flagged, "The label crowds the edge" over 20, 16, 160x48
+  ![primary](images/483334f4b87980df.png)
+
+## `zui_widgets.previews.Chip`
+
+9 permutations: 0 accepted, 0 flagged, 9 stale, 0 unanswered; 0 fail the audit.
+
+### At the defaults
+
+- **filter**: stale, drawn differently since its verdict
+  ![filter](images/f7552a5171f993fc.png)
+- **selected**: stale, drawn differently since its verdict
+  ![selected](images/d37496d524428e2c.png)
+- **tag**: stale, drawn differently since its verdict
+  ![tag](images/ddea1bd7fbbaba20.png)
+
+### Under theme=dark
+
+- **filter**: stale, drawn differently since its verdict
+  ![filter](images/8b58c14091633483.png)
+
+### Under theme=dark, contrast=high
+
+- **filter**: stale, drawn differently since its verdict
+  ![filter](images/182cc387a846e5b9.png)
+
+### Under density=compact, text_scale=200%
+
+- **filter**: stale, drawn differently since its verdict
+  ![filter](images/05af5bdc0b9b6d94.png)
+
+### Under theme=dark, contrast=high, density=compact, text_scale=200%, direction=right_to_left
+
+- **filter**: stale, drawn differently since its verdict
+  ![filter](images/3b8c04297a5871ec.png)
+- **selected**: stale, drawn differently since its verdict
+  ![selected](images/1bf8bbf1eddc5ae6.png)
+- **tag**: stale, drawn differently since its verdict
+  ![tag](images/5e3a29cb690fce11.png)
+
+## `zui_widgets.previews.Divider`
+
+11 permutations: 11 accepted, 0 flagged, 0 stale, 0 unanswered; 0 fail the audit.
+
+Every permutation is accepted, and the audit found nothing.
+
+## `scripted.FinePrint`
+
+7 permutations: 7 accepted, 0 flagged, 0 stale, 0 unanswered; 7 fail the audit.
+
+### At the defaults
+
+- **short**: accepted
+  ![short](images/bccbbd4f591e415c.png)
+  - text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change `background`
+- **long**: accepted
+  ![long](images/dec6adc81108dd9a.png)
+  - text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change `background`

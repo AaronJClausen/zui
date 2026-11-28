@@ -1,0 +1,179 @@
+# The appearance review
+
+`zui_review` shows every permutation of an application's components, one
+at a time, with its axis values and what `zui_design.audit` found in it,
+and keeps what a person says of each: accepted, flagged, or a remark
+about a part of it. Each verdict holds the command hash of what the
+permutation drew, so when the drawing changes the verdict is stale and
+the permutation is asked again: an approved look is a golden for free
+(SPEC.md §18.8).
+
+```zig
+const App = zui_review.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
+
+pub fn main(init: std.process.Init) !void {
+    try zui_app.run(App, init, .{ .title = "zui review (raylib)", .size = zui_review.window_size });
+}
+```
+
+is an application `zui_app.run` runs. It imports no renderer, host or
+font system, and compiles for `wasm32-freestanding`; it reads and writes
+no file either: a target gives it the verdict file's bytes and takes the
+verdicts and the report as it writes them.
+
+## What it reviews
+
+`Config.components` is a slice of component types, `zui_review.typesOf`
+of a tuple of them, at `Config.level` (`glance` by default; `sweep`,
+`pairs` and `full` are `zui_design.Level`'s others). Without it, the
+review shows every component `zui_widgets.previews` and
+`zui_widgets_data.previews` hold, at `glance`. A component is a struct
+with `declare`, and `zuiPreviews` when it has content to show:
+
+```zig
+pub const Badge = struct {
+    pub const Content = struct { text: []const u8 };
+    pub const zuiPreviews = .{ .short = Content{ .text = "New" }, .long = Content{ .text = "Waiting for review" } };
+
+    pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+        widgets.badge(ui, .of("preview.badge"), content.text, .{});
+    }
+};
+
+const App = zui_review.App(.{ .Host = Host, .Renderer = Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib", .components = zui_review.typesOf(.{ Badge, AlbumChip }), .design = darkroom });
+```
+
+A component without `declare` is a compile error:
+
+```text
+zui_review: app.Badge has no `declare`; a reviewed component declares itself through any zui_widgets.Widgets, as fn (widgets: anytype, ui: anytype, content: Preview) void with `zuiPreviews` or fn (widgets: anytype, ui: anytype) void without
+```
+
+At `init`, every permutation is **examined**: declared alone on a stage
+of 560×400 units, in a context of its own measured in the review's fonts
+for a renderer that draws every optional command on the pixel grid, so
+its command hash is the same whichever renderer shows it. It is styled
+by `Config.design` resolved for its axes, given its axes' environment
+with reduced motion, and declared for three frames after three empty
+ones, so nothing an earlier permutation left in the context reaches it.
+The last frame is hashed with `zui_design.hashCommands` and audited with
+`zui_design.audit` against the tokens' page, focus color and target
+floor. A permutation's `WidgetState` is shown by `PermutationSkin`,
+which styles every part of the component in it. `App.examine(design)`
+examines them again, under another design.
+
+## The keys
+
+The window shows the permutation under the cursor on its own stage, in
+the permutation's environment and reading direction, beside its
+component, its place, its verdict, every axis's value and the audit's
+findings; the review's own text stays in the default look, left to
+right.
+
+| Key | Does |
+|---|---|
+| **Y** | accepts the permutation and moves to the next one stale or unanswered |
+| **N** | flags it and moves on |
+| **R** | starts a remark: type it, drag over the part of the stage it is about, then Enter keeps it and Escape drops it. A remark keeps the verdict's judgement, or flags a permutation that had none |
+| **Left**, **Right** | the permutation before or after |
+| **\[**, **\]** | chooses the axis before or after: the component, or one of the permutation's axes |
+| **Up**, **Down** | along the chosen axis: the previous or next component, or the nearest permutation of this component with the axis's previous or next value |
+
+Keys held with Control, Alt or Super, and every key the review does not
+use, reach the stage.
+
+## The verdict file
+
+ZON, a verdict to a line, sorted by key:
+
+```zig
+.{
+    .verdicts = .{
+        .{ .key = "zui_widgets.previews.Button/primary/theme=dark,contrast=high,density=compact,text_scale=200%,color_vision=typical,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", .hash = 0x25f1ac53d6f173d1, .judgement = .flagged, .remark = "The label crowds the edge", .region = .{ 20, 16, 160, 48 } },
+        .{ .key = "zui_widgets.previews.Button/primary/theme=light,contrast=normal,density=comfortable,text_scale=100%,color_vision=typical,direction=left_to_right,corners=as_designed,reduced_transparency=false,state=idle", .hash = 0xcb9420fba1eb1366, .judgement = .accepted },
+    },
+}
+```
+
+The key is `zui_design.PermutationKey`'s; the region is in stage units.
+`App.readVerdicts(bytes)` reads one, and `App.writeVerdicts(writer)`
+writes them. The review keeps `Config.verdict_capacity` verdicts (2048
+by default), each key up to 384 bytes and remark up to 256; a file with
+more keeps the first and counts the rest in `Verdicts.dropped`, a longer
+key is left out and counted, and a longer remark is cut at a character
+and counted. A file that is not a verdict file keeps the verdicts before
+the problem and says where it is, its line, column and what was
+expected. A verdict whose permutation is no longer reviewed is kept and
+written back.
+
+## The report
+
+`App.writeMarkdown` and `App.writeHtml` write the report: for each
+component, its counts, then what needs work grouped by the axes that
+bring it, each permutation with its image, its verdict and its remark,
+and the findings it does not share with its defaults, each naming the
+color roles to change or the element to look at:
+
+```markdown
+### Under density=compact, text_scale=200%
+
+- **plain**: unanswered
+  ![plain](images/16e9367223cf8656.png)
+  - line 1 cut short, 4 of its 42 shown; the part at element 10, id 0x1946a38181817b42
+```
+
+A permutation that is accepted, and whose findings its defaults have
+too, is counted but not listed. Each image is
+`images/<hash of the key>.png`, `zui_review.imageFileName`; the raylib
+target saves them by screenshot until zui's CPU reference draws them
+without a GPU.
+
+`zui_review.writeCheck` writes a line for each permutation stale,
+unanswered, flagged or failing the audit, with its findings and the
+totals, and returns whether the review passes: what a CI step prints
+before it fails.
+
+## Targets
+
+Its flags, which `zui_review.Options.parse` reads:
+
+| Flag | What it does |
+|---|---|
+| `--frames <count>` | quit after this many frames, printing the frames drawn, the renderer's overflows where it counts them, and whether every frame and every examination had clean diagnostics |
+| `--hidden` | for the target: keep the window hidden |
+| `--screenshot <path>` | for the target: save the window once the review settles, then quit |
+| `--verdicts <path>` | for the target: read the verdicts from this file, if it exists, and write them back each time they change |
+| `--report <dir>` | for the target: write `review.md` and `review.html` into this directory as the review ends |
+| `--images <dir>` | for the target: show each permutation alone, a window the stage's size, and save an image of each into this directory, then quit |
+
+| Target | Run from |
+|---|---|
+| raylib's window and renderer, with the verdict file, the report and the images | [renderers/raylib/](../../renderers/raylib/README.md#development), `zig build review` |
+| the web host, in a browser; a page keeps no file, so its verdicts last while it is open | [hosts/web/](../../hosts/web/README.md#development), `zig build review` |
+
+## Development
+
+Run from `apps/review/`; the first build fetches stb, since the tests
+measure with `zui_truetype`:
+
+| Command | What it does |
+|---|---|
+| `zig build test` | run a scripted session through the review's own loop on a renderer that draws nothing: accept, flag and remark on a region of the stage, check the arrows and brackets, write the verdicts and read them back, change a chip's corners and find stale exactly the chip's permutations, whose hashes moved; compare the verdict file and the report, in Markdown and HTML, with `snapshots/`; run `check-verdicts` on a review not yet done, which must fail; and check the compile errors |
+| `zig build check` | compile the tests and the tools natively, and the tests for `wasm32-freestanding` |
+| `zig build approve` | write the scripted session's verdict file and report into `snapshots/` again |
+| `zig build check-verdicts -- <file> [--report <dir>]` | examine every `zui_widgets` and `zui_widgets_data` permutation at `glance` against a verdict file, print each one stale, unanswered, flagged or failing the audit, and fail when there is one; with `--report`, write the report there too |
+
+`tools/check_verdicts.zig` is the step an application copies for its own
+CI, naming its components and its design in place of zui's.
+
+## Limits
+
+- Images come from a GPU renderer, raylib's, until the CPU reference
+  (`17-draw:03-cpu-reference`) exists.
+- A permutation's widget state styles every part of the component, so
+  what a widget draws only while it is focused or hovered, such as a
+  focus ring, is not drawn.
+- The review in a browser keeps its verdicts while the page is open.
+- `zui_review` holds the verdict file and the report, not `zui_design`.
+- The workbench, one component in a grid of its permutations restyled as
+  its design changes, is `11-polish:23-design-workbench`.

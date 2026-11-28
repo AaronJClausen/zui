@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Appearance review</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; }
+  img { display: block; max-width: 28rem; margin: 0.5rem 0; border: 1px solid #8884; }
+  code { font-size: 0.9em; }
+</style>
+<h1>Appearance review</h1>
+<p><code>glance</code>, 4 components, 46 permutations: 35 accepted, 2 flagged, 9 stale, 0 unanswered; 7 fail the audit.</p>
+<h2><code>zui_widgets.previews.Button</code></h2>
+<p>19 permutations: 17 accepted, 2 flagged, 0 stale, 0 unanswered; 0 fail the audit.</p>
+<h3>Under theme=dark, contrast=high</h3>
+<ul>
+<li><strong>primary</strong>: flagged
+<img alt="primary" src="images/daf0bcc2364a0ee0.png">
+</li>
+</ul>
+<h3>Under theme=dark, contrast=high, density=compact, text_scale=200%, direction=right_to_left</h3>
+<ul>
+<li><strong>primary</strong>: flagged, &quot;The label crowds the edge&quot; over 20, 16, 160x48
+<img alt="primary" src="images/483334f4b87980df.png">
+</li>
+</ul>
+<h2><code>zui_widgets.previews.Chip</code></h2>
+<p>9 permutations: 0 accepted, 0 flagged, 9 stale, 0 unanswered; 0 fail the audit.</p>
+<h3>At the defaults</h3>
+<ul>
+<li><strong>filter</strong>: stale, drawn differently since its verdict
+<img alt="filter" src="images/f7552a5171f993fc.png">
+</li>
+<li><strong>selected</strong>: stale, drawn differently since its verdict
+<img alt="selected" src="images/d37496d524428e2c.png">
+</li>
+<li><strong>tag</strong>: stale, drawn differently since its verdict
+<img alt="tag" src="images/ddea1bd7fbbaba20.png">
+</li>
+</ul>
+<h3>Under theme=dark</h3>
+<ul>
+<li><strong>filter</strong>: stale, drawn differently since its verdict
+<img alt="filter" src="images/8b58c14091633483.png">
+</li>
+</ul>
+<h3>Under theme=dark, contrast=high</h3>
+<ul>
+<li><strong>filter</strong>: stale, drawn differently since its verdict
+<img alt="filter" src="images/182cc387a846e5b9.png">
+</li>
+</ul>
+<h3>Under density=compact, text_scale=200%</h3>
+<ul>
+<li><strong>filter</strong>: stale, drawn differently since its verdict
+<img alt="filter" src="images/05af5bdc0b9b6d94.png">
+</li>
+</ul>
+<h3>Under theme=dark, contrast=high, density=compact, text_scale=200%, direction=right_to_left</h3>
+<ul>
+<li><strong>filter</strong>: stale, drawn differently since its verdict
+<img alt="filter" src="images/3b8c04297a5871ec.png">
+</li>
+<li><strong>selected</strong>: stale, drawn differently since its verdict
+<img alt="selected" src="images/1bf8bbf1eddc5ae6.png">
+</li>
+<li><strong>tag</strong>: stale, drawn differently since its verdict
+<img alt="tag" src="images/5e3a29cb690fce11.png">
+</li>
+</ul>
+<h2><code>zui_widgets.previews.Divider</code></h2>
+<p>11 permutations: 11 accepted, 0 flagged, 0 stale, 0 unanswered; 0 fail the audit.</p>
+<p>Every permutation is accepted, and the audit found nothing.</p>
+<h2><code>scripted.FinePrint</code></h2>
+<p>7 permutations: 7 accepted, 0 flagged, 0 stale, 0 unanswered; 7 fail the audit.</p>
+<h3>At the defaults</h3>
+<ul>
+<li><strong>short</strong>: accepted
+<img alt="short" src="images/bccbbd4f591e415c.png">
+<ul>
+<li>text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change <code>background</code></li>
+</ul>
+</li>
+<li><strong>long</strong>: accepted
+<img alt="long" src="images/dec6adc81108dd9a.png">
+<ul>
+<li>text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change <code>background</code></li>
+</ul>
+</li>
+</ul>
+</html>

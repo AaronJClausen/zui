@@ -14,6 +14,7 @@
         .zui_truetype = .{ .path = "../../text/truetype" },
         .zui_tour = .{ .path = "../../apps/tour" },
         .zui_test_card = .{ .path = "../../apps/test_card" },
+        .zui_review = .{ .path = "../../apps/review" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "examples" },
 }

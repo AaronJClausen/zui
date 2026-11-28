@@ -146,6 +146,9 @@ compiles it:
 | `zig build test-card -- --hidden --frames 6` | draw every scene of the test card once in a hidden window, then quit, printing whether every frame's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build test-card -- --screenshot <absolute path> --scene <name>` | draw a scene offscreen, save it as a PNG once it settles, and quit |
 | `zig build test-card -- --hidden --script` | run the test card's [script](../../apps/test_card/README.md#the-script) in a hidden window, each frame's input a `zui.InputSampler.Sample` handed to `Host.script` and read by the host's own sampler, checking each step's values, focus and scene; it exits with an error naming the first step that fails |
+| `zig build review -- --verdicts <absolute path>` | run the [appearance review](../../apps/review/README.md) of every `zui_widgets` and `zui_widgets_data` permutation at `glance`, reading the verdict file if it exists and writing it each time a verdict changes |
+| `zig build review -- --hidden --frames 30` | open the review in a hidden window, draw 30 frames and quit, printing whether every frame's and every examination's diagnostics were clean (`diagnostics ok: true`) |
+| `zig build review -- --images <absolute dir>/images --report <absolute dir>` | save an image of each permutation, drawn offscreen in a window the stage's size, then write the report beside them, `review.md` and `review.html` |
 
 Conformance and the targets open hidden windows, so they need a display;
 CI runs them under `xvfb-run`.
@@ -166,7 +169,10 @@ Light Lab's gradients, shadows, frost and materials are lowered here,
 and Clickable Chaos, which needs transforms, is not offered. The
 `zui_debug` panel's theme does not reload from a file, since this host
 has no file watch. `examples/test_card.zig` runs the test card the same
-way, with its screenshots drawn offscreen too.
+way, with its screenshots drawn offscreen too, and `examples/review.zig`
+the appearance review, reading and writing its verdict file and report,
+and saving the image of each permutation the report shows: 378 of them
+in about a minute.
 
 `--measure-idle` runs the tour in a hidden window and reads its own CPU
 time at two frames it asks for with `requestFrameAt`, 10 seconds apart,

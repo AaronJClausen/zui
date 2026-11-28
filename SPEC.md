@@ -4399,17 +4399,17 @@ the density and the type scale, and returns what it repaired, without
 allocating, and `checkDistinguished(design, components)`, which checks
 each component's `zuiDistinguish` pairs against a design at comptime. It
 also holds the audit of a finished frame (`audit`), the axes and levels
-of a component's permutations (`Permutations`, `PermutationKey`), and
-the verdict file and report the review writes (§18.8).
-`zui_design.default` is zui's own design: one accent (OKLCH L 0.55, C
-0.17, H 258) on cool neutrals of the same hue, Atkinson Hyperlegible's
-x-height at 16 on a 1.2 scale, `smooth` controls, `soft` containers and
-popups, pill chips and indicators, and `continuous` corners. Its motion
-eases out over 0.08 s for a press and 0.12 s for a change of state,
-springs a switch, a toast, a drawer and a reordered item, and presses a
-control to 0.97 of its size. Its fonts are left for the application to
-fill from its `FontId`s, and it resolves at comptime in every scheme
-with nothing repaired.
+of a component's permutations (`Permutations`, `PermutationKey`); the
+verdict file and report the review writes (§18.8) are `zui_review`'s, in
+`apps/review/`. `zui_design.default` is zui's own design: one accent
+(OKLCH L 0.55, C 0.17, H 258) on cool neutrals of the same hue, Atkinson
+Hyperlegible's x-height at 16 on a 1.2 scale, `smooth` controls, `soft`
+containers and popups, pill chips and indicators, and `continuous`
+corners. Its motion eases out over 0.08 s for a press and 0.12 s for a
+change of state, springs a switch, a toast, a drawer and a reordered
+item, and presses a control to 0.97 of its size. Its fonts are left for
+the application to fill from its `FontId`s, and it resolves at comptime
+in every scheme with nothing repaired.
 
 ---
 

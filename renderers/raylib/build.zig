@@ -93,6 +93,25 @@ pub fn build(b: *std.Build) void {
     const run_test_card = b.addRunArtifact(test_card);
     if (b.args) |arguments| run_test_card.addArgs(arguments);
     b.step("test-card", "Run zui's test card (`-- --hidden --frames 6` draws every scene once and quits; `-- --screenshot <path> --scene <name>` saves one)").dependOn(&run_test_card.step);
+
+    const review_module = b.createModule(.{
+        .root_source_file = b.path("examples/review.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zui_raylib", .module = backend_module },
+            .{ .name = "zui", .module = zui_module },
+            .{ .name = "zui_app", .module = zui_app_module },
+            .{ .name = "zui_truetype", .module = zui_truetype_module },
+            .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.on(target, optimize)).module("zui_review") },
+        },
+    });
+    const review = addAppExecutable(b, "review", review_module);
+    b.installArtifact(review);
+    check.compile(addAppExecutable(b, "review", review_module));
+    const run_review = b.addRunArtifact(review);
+    if (b.args) |arguments| run_review.addArgs(arguments);
+    b.step("review", "Run zui's appearance review of every zui_widgets permutation (`-- --hidden --frames 60` draws and quits; `-- --verdicts <path>` keeps the verdicts; `-- --images <dir> --report <dir>` writes the report)").dependOn(&run_review.step);
 }
 
 /// `check` compiles its own copy of each artifact, which nothing else runs

@@ -19,6 +19,7 @@ README lists its steps and what they need:
 [the web host](../hosts/web/README.md#development),
 [the tour](../apps/tour/README.md#development),
 [the test card](../apps/test_card/README.md#development),
+[the appearance review](../apps/review/README.md#development),
 [the text packages](../text/README.md#development) and
 [the template project](../examples/template/README.md#build-and-run).
 
@@ -149,20 +150,23 @@ Each job, from its package's directory, fits within 10 minutes:
   request is based on, failing on more than 2% growth, with simulated
   cache and branch misses reported beside them;
 - `text/glyphs/`, `text/fonts/`, `text/truetype/`, `apps/tour/`,
-  `apps/test_card/`, `themes/`, `examples/` and `renderers/webgl/`,
-  which are pure Zig and compile for `wasm32-freestanding`: on Linux,
-  three jobs for each, its tests in Debug with `check` there and for
-  x86-64 Windows and ARM64 macOS, and its tests in each release mode;
-  `text/truetype/`, which compiles stb_truetype's C, is also tested on
-  Windows, and `apps/test_card/`'s tests, which compare its scenes'
-  committed snapshots exactly, also run on Windows and macOS;
+  `apps/test_card/`, `apps/review/`, `themes/`, `examples/` and
+  `renderers/webgl/`, which are pure Zig and compile for
+  `wasm32-freestanding`: on Linux, three jobs for each, its tests in
+  Debug with `check` there and for x86-64 Windows and ARM64 macOS, and
+  its tests in each release mode; `text/truetype/`, which compiles
+  stb_truetype's C, is also tested on Windows, and `apps/test_card/`'s
+  tests, which compare its scenes' committed snapshots exactly, and
+  `apps/review/`'s, which compare a scripted review's verdicts and
+  report with its snapshots exactly, also run on Windows and macOS;
 - `renderers/raylib/`: its tests and `check` on Linux, Windows and
   macOS, and `check -Dzui-tracy=true` on Linux; and in a job of its own
   on Linux, under `xvfb-run`, its conformance, the `tour` target's visit
   of every screen, five screenshots, the CPU the tour uses while idle,
-  shown in the job summary, and the `test-card` target's drawing of
-  every scene, which must report clean diagnostics. Only Linux runners
-  give it OpenGL 3.3, through Mesa;
+  shown in the job summary, the `test-card` target's drawing of every
+  scene, and the `review` target's opening of the appearance review,
+  each of which must report clean diagnostics. Only Linux runners give
+  it OpenGL 3.3, through Mesa;
 - `renderers/sokol/`: its tests and `check` on Linux, Windows and macOS,
   its `check` for `wasm32-freestanding` on Linux and with `-Dgl=true` on
   Windows; and its conformance, which reads back through OpenGL, in a
@@ -189,11 +193,12 @@ Each job, from its package's directory, fits within 10 minutes:
 - `hosts/web/`: on Linux, its tests in Debug with `check` there and for
   x86-64 Windows and ARM64 macOS, its tests in each release mode,
   `test-demo` in Debug and in ReleaseSafe, `test-input`, and
-  `test-host`, the tour on the web host in headless Google Chrome, each
-  in a job of its own; `test-site`, the published page, in headless
-  Google Chrome; and `test-draw` under `xvfb-run`, its reference drawn
-  by llvmpipe and compared with its allowance, keeping the frames that
-  do not match as the run's artifacts;
+  `test-host`, the tour and the appearance review on the web host in
+  headless Google Chrome, each in a job of its own; `test-site`, the
+  published page, in headless Google Chrome; and `test-draw` under
+  `xvfb-run`, its reference drawn by llvmpipe and compared with its
+  allowance, keeping the frames that do not match as the run's
+  artifacts;
 - `examples/template/`, in one job on Linux under a headless Weston
   (`.github/actions/wayland-session`): its tests in Debug and
   ReleaseSafe, its `check` there and for x86-64 Windows and ARM64 macOS
