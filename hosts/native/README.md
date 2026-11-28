@@ -32,10 +32,10 @@ The host must not move between `init` and `deinit`, since its window
 thread (on Windows) and the compositor's listeners (on Linux) hold a
 pointer to it, as does the Linux host's signal handler. `forced_scale`,
 `system_material_unavailable`, and on Linux `forced_backend`,
-`bus_addresses` and `forced_blur_offers`, may be set before `init`,
-which keeps them; `zui_app` starts each field at its default.
-`service_fake` may be set before `init` too, or after it with
-`Host.fakeServices(fake)`, before the first service call.
+`bus_addresses`, `forced_blur_offers` and `ignored_wayland_globals`, may
+be set before `init`, which keeps them; `zui_app` starts each field at
+its default. `service_fake` may be set before `init` too, or after it
+with `Host.fakeServices(fake)`, before the first service call.
 
 The examples below are each drawn by the sokol renderer.
 
@@ -206,13 +206,14 @@ Wayland client has no modal loop to escape. So far it:
   (`wl_surface.preferred_buffer_scale`). It keeps the window's size in
   layout units when the scale changes, and takes the size the compositor
   configures, such as a tiling compositor's tile;
-- reports the mouse, the wheel (40 layout units a notch, a touchpad's
-  distance as it is), keys through the compositor's keymap with their
-  modifiers and evdev codes, typed text, and whether the window has
-  focus; typed text goes through the locale's compose sequences
-  (xkbcommon's, from `LC_ALL`, `LC_CTYPE` or `LANG`), so a dead acute
-  and `e` type "é" and `Multi_key` `o` `c` types "©", a key inside a
-  sequence typing nothing, as on X11;
+- reports the mouse, the wheel (40 layout units a notch at a zoom of 1,
+  and a touchpad's distance, each the same distance on screen at any
+  zoom), keys through the compositor's keymap with their modifiers and
+  evdev codes, typed text, and whether the window has focus; typed text
+  goes through the locale's compose sequences (xkbcommon's, from
+  `LC_ALL`, `LC_CTYPE` or `LANG`), so a dead acute and `e` type "é" and
+  `Multi_key` `o` `c` types "©", a key inside a sequence typing nothing,
+  as on X11;
 - repeats a held key at the rate and after the delay the compositor
   gives (`wl_keyboard.repeat_info`), each repeat a `key_down` with
   `repeat` set and its text typed again; a modifier pressed meanwhile
@@ -232,7 +233,14 @@ Wayland client has no modal loop to escape. So far it:
   none of its frames, as for a window on a hidden workspace, unless the
   application handles or ignores the signal itself (a second Ctrl+C ends
   the process); the system sleeping and waking (logind's
-  `PrepareForSleep`) are `.suspend` and `.resume`;
+  `PrepareForSleep`) are `.suspend` and `.resume`; a protocol error, or
+  the compositor's connection ending, is `.terminate_requested` for
+  every window, after which no wait waits and the next poll reports it
+  closed, `host.displayError()` saying why (an errno, `EPROTO` for a
+  protocol error);
+- keeps every press and release however much arrives between polls:
+  consecutive moves of one pointer become the last of them, and a full
+  inbox of 512 events drops its oldest move to make room;
 - reports files dropped onto the window (`wl_data_device`, an offer of
   `text/uri-list` accepted for copying), each `file://` URI on this
   machine percent-decoded to its path, at the drop's position;
@@ -256,8 +264,26 @@ Wayland client has no modal loop to escape. So far it:
   `Environment.custom_title_bar` and `.window_maximized`; presses on the
   frame's chrome regions go to the compositor; see *A custom title bar*
   below;
-- sets the cursor a frame asks for, where the compositor offers
-  `wp_cursor_shape_v1`;
+- gives a window with the native title bar the compositor's decorations
+  through xdg-decoration, and where the compositor offers none, as
+  Weston's and GNOME's do not, or answers that the window decorates
+  itself, draws a title bar of its own: 32 units tall above the window,
+  a subsurface in the desktop's light or dark theme, with minimize,
+  maximize and close buttons and no title, the window's geometry grown
+  to hold it. A primary press on it moves the window, a second within
+  the double click's time maximizes or restores it, and a secondary
+  press opens the window menu; its top edge, corners and sides resize
+  the window, showing resize cursors; the buttons work on their release.
+  None of its presses reaches zui;
+- sets the cursor a frame asks for: through `wp_cursor_shape_v1` where
+  the compositor offers it, and otherwise as a built-in image (an arrow,
+  an I-beam, a hand, a crosshair, a move cross and four resize arrows;
+  the other cursors show the arrow), drawn at the window's scale into
+  memory shared with the compositor at `init` and set with
+  `wl_pointer.set_cursor`.
+  `ZUI_HOST_WAYLAND_IGNORE=xdg-decoration,cursor-shape`, or
+  `ignored_wayland_globals` set before `init`, leaves either protocol
+  unbound, so the title bar and the images show on any compositor;
 - enables the input method where the compositor offers
   `zwp_text_input_v3`, while the window has the seat's text-input focus
   and a frame's text-input request names a caret, with its cursor
@@ -380,15 +406,17 @@ it. So far it:
   `RESOURCE_MANAGER` changes; without it the scale is 1;
 - reports the mouse (buttons 1 to 3 as zui's primary, middle and
   secondary buttons; back and forward have no zui button), the wheel (a
-  notch of buttons 4 to 7 is 40 layout units), keys through the server's
-  XKB keymap (`xkbcommon-x11`) with the modifiers XKB's state events
-  report, their evdev codes (the X key code less 8) and typed text
-  through the locale's compose sequences, as on Wayland, the pointer
-  leaving, and whether the window has focus (a grab's moving the
-  keyboard aside is not a change of focus);
+  notch of buttons 4 to 7 is 40 layout units at a zoom of 1, the same
+  distance on screen at any zoom), keys through the server's XKB keymap
+  (`xkbcommon-x11`) with the modifiers XKB's state events report, their
+  evdev codes (the X key code less 8) and typed text through the
+  locale's compose sequences, as on Wayland, the pointer leaving, and
+  whether the window has focus (a grab's moving the keyboard aside is
+  not a change of focus);
 - reports a held key's repeats as the server makes them, each a
   `key_down` with `repeat` set that types again: it asks XKB for
   detectable auto-repeat, so a repeat is a press alone;
+- keeps every press and release as the Wayland host does;
 - closes a window when the window manager sends it `WM_DELETE_WINDOW`;
 - sets the cursor a frame asks for from the cursor theme (`xcb-cursor`),
   by its CSS name or the X cursor font's;

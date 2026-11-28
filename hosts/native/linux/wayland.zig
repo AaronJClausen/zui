@@ -49,6 +49,7 @@ pub extern "wayland-client" fn wl_display_prepare_read(display: *Display) callco
 pub extern "wayland-client" fn wl_display_read_events(display: *Display) callconv(.c) c_int;
 pub extern "wayland-client" fn wl_display_cancel_read(display: *Display) callconv(.c) void;
 pub extern "wayland-client" fn wl_display_flush(display: *Display) callconv(.c) c_int;
+pub extern "wayland-client" fn wl_display_get_error(display: *Display) callconv(.c) c_int;
 pub extern "wayland-client" fn wl_proxy_marshal_flags(proxy: *Proxy, opcode: u32, interface: ?*const Interface, version: u32, flags: u32, ...) callconv(.c) ?*Proxy;
 pub extern "wayland-client" fn wl_proxy_add_listener(proxy: *Proxy, implementation: *const anyopaque, data: ?*anyopaque) callconv(.c) c_int;
 pub extern "wayland-client" fn wl_proxy_destroy(proxy: *Proxy) callconv(.c) void;
@@ -67,6 +68,11 @@ pub extern "wayland-client" const wl_data_device_interface: Interface;
 pub extern "wayland-client" const wl_data_source_interface: Interface;
 pub extern "wayland-client" const wl_data_offer_interface: Interface;
 pub extern "wayland-client" const wl_region_interface: Interface;
+pub extern "wayland-client" const wl_shm_interface: Interface;
+pub extern "wayland-client" const wl_shm_pool_interface: Interface;
+pub extern "wayland-client" const wl_buffer_interface: Interface;
+pub extern "wayland-client" const wl_subcompositor_interface: Interface;
+pub extern "wayland-client" const wl_subsurface_interface: Interface;
 
 pub fn displayProxy(display: *Display) *Proxy {
     return @ptrCast(display);
@@ -97,13 +103,25 @@ pub const compositor_create_region = 1;
 pub const region_destroy = 0;
 pub const region_add = 1;
 pub const surface_destroy = 0;
+pub const surface_attach = 1;
+pub const surface_damage = 2;
 pub const surface_frame = 3;
 pub const surface_commit = 6;
 pub const surface_set_buffer_scale = 8;
 pub const seat_get_pointer = 0;
 pub const seat_get_keyboard = 1;
 pub const seat_release = 3;
+pub const pointer_set_cursor = 0;
 pub const pointer_release = 1;
+pub const shm_create_pool = 0;
+pub const shm_pool_create_buffer = 0;
+pub const shm_pool_destroy = 1;
+pub const buffer_destroy = 0;
+pub const subcompositor_destroy = 0;
+pub const subcompositor_get_subsurface = 1;
+pub const subsurface_destroy = 0;
+pub const subsurface_set_position = 1;
+pub const subsurface_set_desync = 5;
 pub const keyboard_release = 0;
 
 pub const seat_capability_pointer = 1;
@@ -157,6 +175,7 @@ pub const xdg_wm_base_interface: Interface = .{
 
 pub const xdg_surface_destroy = 0;
 pub const xdg_surface_get_toplevel = 1;
+pub const xdg_surface_set_window_geometry = 3;
 pub const xdg_surface_ack_configure = 4;
 pub const xdg_surface_interface: Interface = .{
     .name = "xdg_surface",

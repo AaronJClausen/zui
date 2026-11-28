@@ -311,13 +311,19 @@ pub const WindowChrome = struct {
             .reaches_zui => return .reaches_zui,
             .handed_to_window_manager => |gesture| gesture,
         };
+        self.workGesture(gesture, serial, window_manager);
+        return .handed_to_window_manager;
+    }
+
+    /// Asks the compositor for `gesture`, a press's with `serial`; a window
+    /// menu's point is in the window's surface coordinates.
+    pub fn workGesture(self: *WindowChrome, gesture: ChromeGesture, serial: u32, window_manager: WindowManager) void {
         switch (gesture) {
             .move => self.request(window_manager, .{ .move = serial }),
             .resize => |kind| self.request(window_manager, .{ .resize = .{ .serial = serial, .edge = ResizeEdge.of(kind).? } }),
             .show_window_menu => |menu_point| self.request(window_manager, .{ .show_window_menu = .{ .serial = serial, .position = .{ surfaceLocal(menu_point[0]), surfaceLocal(menu_point[1]) } } }),
             .toggle_maximized => self.toggleMaximized(window_manager),
         }
-        return .handed_to_window_manager;
     }
 
     pub fn release(self: *WindowChrome, button: zui.Button, point: [2]f32) Release {

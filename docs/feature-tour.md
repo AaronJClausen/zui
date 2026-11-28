@@ -3303,8 +3303,9 @@ files, file watching), and the native Linux host, which connects to
 Wayland where a compositor answers and to X11 otherwise
 (`ZUI_HOST_BACKEND=x11` or `wayland` forces one); on Wayland (many
 windows, fractional and buffer scale, pointer, wheel, keys through the
-compositor's keymap with their repeats, typed text, focus, cursor
-shapes, clipboard, dropped files, file watching through inotify,
+compositor's keymap with their repeats, typed text, focus, cursor shapes
+or built-in cursor images, a title bar of its own where the compositor
+draws none, clipboard, dropped files, file watching through inotify,
 notifications, the portal's file dialogs and opening URLs, the
 environment from the desktop portal and UPower over D-Bus, and signals,
 sleep and waking as lifecycle events), and on X11 many windows with the

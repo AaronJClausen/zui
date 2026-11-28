@@ -292,7 +292,7 @@ pub fn Host(comptime Ui: type) type {
                 link.inbox.params.now = record.params.now;
                 link.inbox.params.viewport = record.params.viewport;
                 link.inbox.params.scale = record.params.scale;
-                for (record.events) |event| appendCopy(&link.inbox, event);
+                for (record.events) |event| appendKeepingButtons(&link.inbox, event);
                 link.remote_minus_local_ns = @as(i128, record.params.now.nanoseconds) - self.localNanoseconds();
                 link.fresh = true;
             }
@@ -640,6 +640,28 @@ pub fn Client(comptime Ui: type) type {
 /// that are not a stream of this version are a failure to report.
 fn protocolFailure(err: anyerror) ?anyerror {
     return if (err == error.ReadFailed or err == error.EndOfStream) null else err;
+}
+
+/// As `appendCopy`, but a move following a move of the same pointer
+/// replaces it, and a full inbox makes room by dropping its oldest move, so
+/// no press or release is lost to a flood of moves.
+fn appendKeepingButtons(inbox: *zui.RecordBuilder, event: zui.Event) void {
+    const queued = inbox.event_buffer[0..inbox.event_count];
+    if (event == .pointer_move and queued.len > 0) {
+        const last = &queued[queued.len - 1];
+        if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {
+            last.* = event;
+            return;
+        }
+    }
+    if (queued.len == inbox.event_buffer.len) {
+        for (queued, 0..) |kept, index| if (kept == .pointer_move) {
+            std.mem.copyForwards(zui.Event, queued[index .. queued.len - 1], queued[index + 1 ..]);
+            inbox.event_count -= 1;
+            break;
+        };
+    }
+    appendCopy(inbox, event);
 }
 
 fn appendCopy(builder: *zui.RecordBuilder, event: zui.Event) void {

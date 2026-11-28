@@ -17,6 +17,7 @@ pub const x11_material = @import("x11_material.zig");
 pub const material = @import("material.zig");
 pub const WaylandHost = @import("wayland_host.zig").WaylandHost;
 pub const X11Host = @import("x11_host.zig").X11Host;
+pub const TitleBar = @import("title_bar.zig").TitleBar;
 
 /// The display server a Linux host shows its windows on.
 pub const Backend = enum { wayland, x11 };
@@ -107,6 +108,8 @@ pub const Host = struct {
     system_material_unavailable: bool = false,
     /// Wayland only: an X11 backend reads the desktop's offers.
     forced_blur_offers: ?material.BlurOffers = null,
+    /// Wayland only.
+    ignored_wayland_globals: WaylandHost.IgnoredGlobals = .{},
 
     backend: union(Backend) { wayland: WaylandHost, x11: X11Host },
 
@@ -147,6 +150,7 @@ pub const Host = struct {
         chosen.service_fake = self.service_fake;
         chosen.system_material_unavailable = self.system_material_unavailable;
         chosen.forced_blur_offers = self.forced_blur_offers;
+        chosen.ignored_globals = self.ignored_wayland_globals;
         try chosen.init(io, options);
     }
 
@@ -296,6 +300,9 @@ test {
     _ = x11_chrome;
     _ = x11_material;
     _ = material;
+    _ = @import("inbox.zig");
+    _ = @import("cursor.zig");
+    _ = @import("title_bar.zig");
     _ = @import("x11_host.zig");
     _ = @import("x11_selections.zig");
 }

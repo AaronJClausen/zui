@@ -16,6 +16,10 @@ pub const HostConformance = struct {
     /// suite then keeps waking the host until the wait ends, so that a host
     /// which loses only some wakes fails the suite instead of hanging it.
     lost_wake_ns: u64 = 5 * std.time.ns_per_s,
+    /// Moves the harness posts before a press, and as many again before its
+    /// release, all before the suite polls: more than any host's inbox
+    /// holds, so a host that drops what does not fit loses a button.
+    flood_moves: u32 = 2048,
 };
 
 pub const HostError = error{
@@ -25,6 +29,8 @@ pub const HostError = error{
     SurfaceNotDeclared,
     OutputFormatNotDeclared,
     EventLost,
+    ButtonLostInFlood,
+    EventStranded,
     ImmediateWaited,
     WakeNotSticky,
     WakeLost,
@@ -75,6 +81,8 @@ const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 /// - `zuiPoll` keeps the application's zoom, reports a viewport, and gives
 ///   back what the harness posted in the order it was posted, a change of
 ///   the system's accent color among them;
+/// - a press and its release posted among more moves than an inbox holds
+///   both arrive, in order;
 /// - `zuiSurface` gives a kind its `zui_surfaces` names, in an output format
 ///   its `zui_output_formats` names;
 /// - `zuiWait` returns at once for `.immediately`;
@@ -102,7 +110,9 @@ const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 /// - with `zui_capabilities.windows = .many`, a second window opens with
 ///   its own id, viewport and surface, an event posted to either window is
 ///   reported by that window alone, closing the second leaves the first
-///   polling, and a window opened after it has a new id;
+///   polling, and a window opened after it has a new id; and an event
+///   posted to the first window after its poll and before the second's
+///   ends the next `.on_event` wait at once;
 /// - when the harness can close the window, `zuiPoll` returns false after
 ///   it is closed.
 ///
@@ -175,6 +185,7 @@ pub fn findHostViolation(comptime Host: type, harness: anytype, conformance: Hos
     }
 
     if (try expectPostedEvents(host, harness, &builder, conformance)) |violation| return violation;
+    if (try expectButtonsKeptThroughFlood(host, harness, &builder, conformance)) |violation| return violation;
 
     var started = now(io);
     host.zuiWait(.immediately);
@@ -272,6 +283,58 @@ pub fn expectPostedEvents(host: anytype, harness: anytype, builder: *zui.RecordB
     });
 }
 
+/// Posts `flood_moves` moves, a press, as many moves again and the press's
+/// release, then polls until both buttons have arrived in order. A harness
+/// that refuses a move ends the flood there; one that refuses the press or
+/// the release skips the check.
+fn expectButtonsKeptThroughFlood(host: anytype, harness: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) !?HostViolation {
+    const at = builder.params.now;
+    const press: zui.PointerButton = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 12, 34 }, .at = at } };
+    const buttons = [_]zui.Event{ .{ .pointer_down = press }, .{ .pointer_up = press } };
+    var posted_count: usize = 0;
+    for (buttons) |button| {
+        postMoves(harness, conformance.flood_moves, press.pointer);
+        if (!harness.post(button)) break;
+        posted_count += 1;
+    }
+    if (posted_count < buttons.len) return pollUntilQuiet(host, builder, conformance);
+
+    var arrived: usize = 0;
+    const started = now(conformance.io);
+    while (arrived < buttons.len and now(conformance.io).nanoseconds -| started.nanoseconds <= conformance.event_arrival_ns) {
+        host.zuiWait(.immediately);
+        if (!host.zuiPoll(conformance.window, builder)) return .init(error.WindowClosed, "closed its window while the suite polled through a flood of moves", .{});
+        for (builder.events()) |event| {
+            if (arrived < buttons.len and sameEvent(event, buttons[arrived])) arrived += 1;
+        }
+    }
+    if (arrived == buttons.len) return null;
+    const lost = if (arrived == 0) "press" else "release";
+    return .init(error.ButtonLostInFlood, "lost the {s} posted after {d} moves among {d}", .{ lost, conformance.flood_moves, 2 * conformance.flood_moves });
+}
+
+/// Moves the pointer `count` times, the last onto `destination`, until the
+/// harness refuses one.
+fn postMoves(harness: anytype, count: u32, destination: zui.Pointer) void {
+    for (0..count) |index| {
+        var moved = destination;
+        if (index + 1 < count) moved.position = .{ @floatFromInt(1 + index % 97), @floatFromInt(1 + index % 89) };
+        if (!harness.post(.{ .pointer_move = .{ .pointer = moved } })) return;
+    }
+}
+
+/// Polls until a poll reports nothing, so what a skipped check posted
+/// reaches no later one.
+fn pollUntilQuiet(host: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) ?HostViolation {
+    const started = now(conformance.io);
+    while (now(conformance.io).nanoseconds -| started.nanoseconds <= conformance.event_arrival_ns) {
+        host.zuiWait(.immediately);
+        if (!host.zuiPoll(conformance.window, builder)) return .init(error.WindowClosed, "closed its window while the suite polled through a flood of moves", .{});
+        if (builder.events().len == 0) return null;
+    }
+    return null;
+}
+
 /// Opens a second window, posts a key to the first and a move to the
 /// second, and expects each in its own window only; then closes it, and
 /// opens and closes a third.
@@ -311,6 +374,8 @@ fn expectWindowsKeptApart(host: anytype, harness: anytype, builder: *zui.RecordB
         if (was_posted and !did_arrive) return .init(error.EventLost, "did not report the {s} window within {d} ms", .{ what, milliseconds(conformance.event_arrival_ns) });
     }
 
+    if (try expectPostBetweenPollsEndsWait(host, harness, builder, &second_builder, second, conformance)) |violation| return violation;
+
     host.zuiCloseWindow(second);
     if (host.zuiPoll(second, &second_builder)) return .init(error.ClosedWindowPolled, "polled its second window true after closing it", .{});
     if (!host.zuiPoll(first, builder)) return .init(error.ClosingOneClosedAnother, "closed its first window when it closed the second", .{});
@@ -318,6 +383,33 @@ fn expectWindowsKeptApart(host: anytype, harness: anytype, builder: *zui.RecordB
     defer host.zuiCloseWindow(third);
     if (third == second or third == first) return .init(error.WindowIdReused, "gave a new window the id {d}, which an earlier window had", .{@intFromEnum(third)});
     return null;
+}
+
+/// Polls the first window, posts a key to it, polls the second, and expects
+/// the next `.on_event` wait to end at once, since the key awaits the first
+/// window's poll, and the key to arrive there.
+fn expectPostBetweenPollsEndsWait(host: anytype, harness: anytype, first_builder: *zui.RecordBuilder, second_builder: *zui.RecordBuilder, second: zui.WindowId, conformance: HostConformance) !?HostViolation {
+    const first = conformance.window;
+    if (!host.zuiPoll(first, first_builder)) return .init(error.WindowClosed, "closed its first window while the suite polled both", .{});
+    const key_in_first: zui.Event = .{ .key_down = .{ .key = .j, .at = first_builder.params.now } };
+    if (!harness.postTo(first, key_in_first)) return null;
+    if (!host.zuiPoll(second, second_builder)) return .init(error.WindowClosed, "closed its second window while the suite polled both", .{});
+    for (second_builder.events()) |event| {
+        if (sameEvent(event, key_in_first)) return .init(error.EventReachedWrongWindow, "reported a key posted to its first window in the second", .{});
+    }
+
+    const started = now(conformance.io);
+    try waitOnEvent(host, null, conformance);
+    const waited = now(conformance.io).nanoseconds -| started.nanoseconds;
+    if (waited > conformance.prompt_ns) {
+        return .init(error.EventStranded, "took {d} ms to end an .on_event wait with a key posted to its first window, polled before it, after its second was polled", .{milliseconds(waited)});
+    }
+    while (now(conformance.io).nanoseconds -| started.nanoseconds <= conformance.event_arrival_ns) {
+        if (!host.zuiPoll(first, first_builder)) return .init(error.WindowClosed, "closed its first window while the suite polled both", .{});
+        for (first_builder.events()) |event| if (sameEvent(event, key_in_first)) return null;
+        host.zuiWait(.immediately);
+    }
+    return .init(error.EventLost, "did not report a key posted to its first window between the polls of both within {d} ms", .{milliseconds(conformance.event_arrival_ns)});
 }
 
 /// Both halves of the id are non-zero, so a host that keeps only one fails.
@@ -564,7 +656,49 @@ const QueueHostFlaw = enum {
     opens_paths,
     /// It copies text when its platform offers no clipboard.
     copies_without_clipboard,
+    /// Its queue keeps every move, and drops the newest event once full.
+    drops_newest_when_full,
 };
+
+/// What a test host keeps of what its harness posts. Consecutive moves of
+/// one pointer become the last of them, and a full queue drops its oldest
+/// move to make room, unless it `drops_newest_when_full`.
+fn PostedQueue(comptime capacity: usize, comptime drops_newest_when_full: bool) type {
+    return struct {
+        const Self = @This();
+
+        events: [capacity]zui.Event = undefined,
+        count: usize = 0,
+
+        fn push(self: *Self, event: zui.Event) void {
+            if (!drops_newest_when_full and event == .pointer_move and self.count > 0) {
+                const last = &self.events[self.count - 1];
+                if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {
+                    last.* = event;
+                    return;
+                }
+            }
+            if (self.count == capacity) {
+                if (drops_newest_when_full) return;
+                const oldest_move = for (self.events, 0..) |queued, index| {
+                    if (queued == .pointer_move) break index;
+                } else return;
+                std.mem.copyForwards(zui.Event, self.events[oldest_move .. capacity - 1], self.events[oldest_move + 1 ..]);
+                self.count -= 1;
+            }
+            self.events[self.count] = event;
+            self.count += 1;
+        }
+
+        fn drainInto(self: *Self, record: *zui.RecordBuilder) void {
+            for (self.events[0..self.count]) |event| switch (event) {
+                .text => |text| record.appendText(text),
+                else => record.append(event),
+            };
+            self.count = 0;
+        }
+    };
+}
 
 /// Reports what its harness posts, and waits on an `Io.Event` for the
 /// awake clock.
@@ -575,8 +709,7 @@ fn QueueHost(comptime flaw: QueueHostFlaw) type {
 
         io: std.Io,
         woken: std.Io.Event = .unset,
-        queued: [16]zui.Event = undefined,
-        queued_count: usize = 0,
+        queued: PostedQueue(16, flaw == .drops_newest_when_full) = .{},
         window_open: bool = true,
         applied: zui.HostRequests = .{},
         bridged: [4]zui.SemanticNode = undefined,
@@ -641,11 +774,7 @@ fn QueueHost(comptime flaw: QueueHostFlaw) type {
             std.debug.assert(window == .main);
             if (!self.window_open) return false;
             record.begin(.{ .now = now(self.io), .viewport = .{ 800, 600 }, .scale = 2 });
-            for (self.queued[0..self.queued_count]) |event| switch (event) {
-                .text => |text| record.appendText(text),
-                else => record.append(event),
-            };
-            self.queued_count = 0;
+            self.queued.drainInto(record);
             return true;
         }
 
@@ -706,8 +835,7 @@ fn QueueHostHarness(comptime Host: type) type {
 
         pub fn post(self: *Self, event: zui.Event) bool {
             if (event == .key_up) return false;
-            self.queue_host.queued[self.queue_host.queued_count] = event;
-            self.queue_host.queued_count += 1;
+            self.queue_host.queued.push(event);
             return true;
         }
 
@@ -717,8 +845,7 @@ fn QueueHostHarness(comptime Host: type) type {
             const queue_host = &self.queue_host;
             for (queue_host.bridged[0..queue_host.bridged_count]) |node| {
                 if (!std.mem.eql(u8, node.label, label)) continue;
-                queue_host.queued[queue_host.queued_count] = .{ .action = .{ .target = node.id, .action = .invoke } };
-                queue_host.queued_count += 1;
+                queue_host.queued.push(.{ .action = .{ .target = node.id, .action = .invoke } });
             }
             return true;
         }
@@ -746,6 +873,9 @@ const WindowsQueueHostFlaw = enum {
     none,
     routes_every_event_to_main,
     reuses_closed_ids,
+    /// One flag says input arrived for every window, and polling any window
+    /// clears it, so a wait strands an event no poll has taken.
+    strands_events_polled_in_another_window,
 };
 
 /// `QueueHost`'s polls and waits over four windows, each with its own
@@ -759,12 +889,14 @@ fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
         const Window = struct {
             id: zui.WindowId = .main,
             open: bool = false,
-            queued: [8]zui.Event = undefined,
-            queued_count: usize = 0,
+            queued: PostedQueue(8, false) = .{},
         };
 
         io: std.Io,
         woken: std.Io.Event = .unset,
+        /// Set by every post and cleared by every poll, as one event shared
+        /// by every window would be.
+        input_arrived: bool = false,
         windows: [4]Window = .{ .{ .open = true }, .{}, .{}, .{} },
         next_id: u32 = 1,
 
@@ -789,19 +921,22 @@ fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
 
         fn queue(self: *Self, id: zui.WindowId, event: zui.Event) bool {
             const window = self.find(if (flaw == .routes_every_event_to_main) .main else id) orelse return false;
-            window.queued[window.queued_count] = event;
-            window.queued_count += 1;
+            window.queued.push(event);
+            self.input_arrived = true;
             return true;
+        }
+
+        fn anyWindowAwaitsPoll(self: *const Self) bool {
+            if (flaw == .strands_events_polled_in_another_window) return self.input_arrived;
+            for (&self.windows) |*window| if (window.open and window.queued.count > 0) return true;
+            return false;
         }
 
         pub fn zuiPoll(self: *Self, id: zui.WindowId, record: *zui.RecordBuilder) bool {
             const window = self.find(id) orelse return false;
             record.begin(.{ .now = now(self.io), .viewport = .{ 800, 600 }, .scale = 2 });
-            for (window.queued[0..window.queued_count]) |event| switch (event) {
-                .text => |text| record.appendText(text),
-                else => record.append(event),
-            };
-            window.queued_count = 0;
+            window.queued.drainInto(record);
+            self.input_arrived = false;
             return true;
         }
 
@@ -816,7 +951,7 @@ fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
                 .on_event => now(self.io).addNanoseconds(10 * std.time.ns_per_s),
             };
             const awake_deadline: std.Io.Clock.Timestamp = .{ .raw = .{ .nanoseconds = deadline.nanoseconds }, .clock = .awake };
-            while (!self.woken.isSet() and now(self.io).isBefore(deadline)) {
+            while (!self.woken.isSet() and !self.anyWindowAwaitsPoll() and now(self.io).isBefore(deadline)) {
                 self.woken.waitTimeout(self.io, .{ .deadline = awake_deadline }) catch {};
             }
             self.woken.reset();
@@ -873,6 +1008,15 @@ test "a host that reports every window's events in the first fails the suite" {
     try std.testing.expectEqualStrings("reported a move posted to its second window in the first", violation.description());
 }
 
+test "a host whose wait strands an event posted to one window between the polls of two fails the suite" {
+    const Host = WindowsQueueHost(.strands_events_polled_in_another_window);
+    var harness: WindowsQueueHostHarness(Host) = .{ .windows_host = .{ .io = std.testing.io } };
+    const violation = (try findHostViolation(Host, &harness, .{ .io = std.testing.io, .prompt_ns = 100 * std.time.ns_per_ms, .lost_wake_ns = 300 * std.time.ns_per_ms })).?;
+    try std.testing.expectEqual(error.EventStranded, violation.kind);
+    try std.testing.expect(std.mem.startsWith(u8, violation.description(), "took "));
+    try std.testing.expect(std.mem.endsWith(u8, violation.description(), " ms to end an .on_event wait with a key posted to its first window, polled before it, after its second was polled"));
+}
+
 test "a host that gives a closed window's id to a new one fails the suite" {
     const Host = WindowsQueueHost(.reuses_closed_ids);
     var harness: WindowsQueueHostHarness(Host) = .{ .windows_host = .{ .io = std.testing.io } };
@@ -886,6 +1030,14 @@ test "a host that keeps the contract passes the suite" {
     try expectHostConforms(QueueHost(.none), &harness, .{ .io = std.testing.io });
     try std.testing.expectEqual(zui.Cursor.default, harness.queue_host.applied.cursor);
     try std.testing.expectEqual(@as(usize, 1), harness.queue_host.bridged_count);
+}
+
+test "a host whose full queue drops the newest event loses a press among a flood of moves and fails the suite" {
+    const Host = QueueHost(.drops_newest_when_full);
+    var harness: QueueHostHarness(Host) = .{ .queue_host = .{ .io = std.testing.io } };
+    const violation = (try findHostViolation(Host, &harness, .{ .io = std.testing.io, .event_arrival_ns = 50 * std.time.ns_per_ms })).?;
+    try std.testing.expectEqual(error.ButtonLostInFlood, violation.kind);
+    try std.testing.expectEqualStrings("lost the press posted after 2048 moves among 4096", violation.description());
 }
 
 test "a host that clears a wake before waiting fails the suite" {

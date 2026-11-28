@@ -820,7 +820,7 @@ it depends on, by group and number.
 - [ ] `15-charter:03-module-graph`, after `15-charter:01`
 - [x] `16-defects:01-core-limits`
 - [ ] `16-defects:02-windows-host`
-- [ ] `16-defects:03-linux-host`
+- [x] `16-defects:03-linux-host`
 - [x] `16-defects:04-terminal-host`
 - [x] `16-defects:05-glyph-atlas`
 

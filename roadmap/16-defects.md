@@ -12,7 +12,9 @@ on a custom recognizer zooms once it declines; the terminal is restored
 after a signal or a panic; one oversize glyph costs only itself.
 
 **Status.** In progress: `16-defects:01-core-limits`,
-`16-defects:04-terminal-host` and `16-defects:05-glyph-atlas` are done.
+`16-defects:03-linux-host`, `16-defects:04-terminal-host` and
+`16-defects:05-glyph-atlas` are done; `16-defects:02-windows-host`
+remains.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -24,7 +26,7 @@ slices it then.
 |---|---|
 | `16-defects:01-core-limits` The limits the core does not yet keep | done |
 | `16-defects:02-windows-host` The Windows host | not started |
-| `16-defects:03-linux-host` The Linux host | not started |
+| `16-defects:03-linux-host` The Linux host | done |
 | `16-defects:04-terminal-host` The terminal host | done |
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
 
@@ -143,17 +145,38 @@ deltas as positions are. Keep presses and releases as
 
 **Done when.**
 
-- [ ] a `.native` window on a compositor without xdg-decoration can be
+- [x] a `.native` window on a compositor without xdg-decoration can be
   moved, resized and closed, checked on one that behaves so
-- [ ] the pointer shows a cursor on a compositor without cursor-shape-v1
-- [ ] a protocol error closes the window and does not spin
-- [ ] the wheel scrolls the same distance at any zoom
+- [x] the pointer shows a cursor on a compositor without cursor-shape-v1
+- [x] a protocol error closes the window and does not spin
+- [x] the wheel scrolls the same distance at any zoom
 
 **Waits for** nothing.
 
 **Spec.** §7.1, §13.4, §16.3.
 
-**Status.** Not started.
+**Status.** Done. A native-title-bar window the compositor decorates
+nothing of, as Weston and GNOME leave it (or one that answers
+client-side), gets a title bar the host draws in a subsurface
+(`hosts/native/linux/title_bar.zig`): it moves, maximizes, minimizes,
+resizes from its top edge, corners and sides, and closes the window
+through `xdg_toplevel`; it shows no title. Without `wp_cursor_shape_v1`
+the pointer shows built-in cursor images drawn into shared memory mapped
+at `init` (`cursor.zig`, `shm.zig`).
+`ZUI_HOST_WAYLAND_IGNORE=xdg-decoration,cursor-shape` and
+`ignored_wayland_globals` force both fallbacks, which the host's tests
+do on any compositor; on Hyprland the forced bar was seen drawn, and the
+tour's cycle with both forced drew 300 frames with diagnostics ok. A
+protocol error, provoked in a test by binding a global that does not
+exist, delivers a terminate request to every window, and no wait waits
+after it. Wheel deltas convert to layout units as positions do. The
+inbox, the wire host's, and the web host's merge consecutive moves of
+one pointer and drop their oldest move when full, never a press or a
+release; the host suite gained two generic cases, a press and release
+among 4096 moves, and an event posted to one window between the polls of
+two ending the next wait, which the Wayland, X11 and wire hosts pass,
+raylib's harness skips (its scripted queue refuses past 16 samples), and
+flawed test hosts fail.
 
 ## 16-defects:04-terminal-host — The terminal host
 

@@ -154,7 +154,8 @@ pub const X11Host = struct {
         }
     };
 
-    /// Layout units scrolled per notch of the mouse wheel.
+    /// Layout units scrolled per notch of the mouse wheel at a zoom of 1; at
+    /// any zoom a notch scrolls the same distance on screen.
     pub const wheel_step = 40;
     /// UTF-8 bytes of text the clipboard is given, or a read answers with.
     pub const clipboard_text_capacity = x11_selections.Clipboard.text_capacity;
@@ -1274,7 +1275,9 @@ pub const X11Host = struct {
     pub fn onButton(self: *Host, x_button: u8, pressed: bool, position: [2]f32) void {
         self.pointer_position = position;
         const window = self.pointer_window orelse return;
-        if (wheelNotch(x_button)) |delta| {
+        if (wheelNotch(x_button)) |notch| {
+            const pixels_per_unzoomed_unit = self.forced_scale orelse self.resource_scale;
+            const delta: [2]f32 = .{ notch[0] * pixels_per_unzoomed_unit, notch[1] * pixels_per_unzoomed_unit };
             if (pressed) window.deliver(.{ .wheel = .{ .position = position, .delta = delta, .at = self.now() } });
             return;
         }

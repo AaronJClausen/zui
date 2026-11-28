@@ -253,8 +253,18 @@ pub fn HostOn(comptime Platform: type) type {
             dropped_events: u32 = 0,
             dropped_text_bytes: u32 = 0,
 
+            /// A move following a move of the same pointer replaces it, and a
+            /// full inbox drops its oldest move to make room, so no press or
+            /// release is lost to a flood of moves.
             fn push(self: *Inbox, event: zui.Event) void {
-                if (self.event_count == inbox_event_capacity) {
+                if (event == .pointer_move and self.event_count > 0) {
+                    const last = &self.events[self.event_count - 1];
+                    if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {
+                        last.* = event;
+                        return;
+                    }
+                }
+                if (!self.makeRoom()) {
                     self.dropped_events +|= 1;
                     return;
                 }
@@ -262,8 +272,19 @@ pub fn HostOn(comptime Platform: type) type {
                 self.event_count += 1;
             }
 
+            fn makeRoom(self: *Inbox) bool {
+                if (self.event_count < inbox_event_capacity) return true;
+                const queued = self.events[0..self.event_count];
+                const oldest_move = for (queued, 0..) |kept, index| {
+                    if (kept == .pointer_move) break index;
+                } else return false;
+                std.mem.copyForwards(zui.Event, queued[oldest_move .. queued.len - 1], queued[oldest_move + 1 ..]);
+                self.event_count -= 1;
+                return true;
+            }
+
             fn pushText(self: *Inbox, utf8: []const u8) void {
-                const fits = utf8.len <= inbox_text_capacity - self.text_len and self.event_count < inbox_event_capacity;
+                const fits = utf8.len <= inbox_text_capacity - self.text_len and self.makeRoom();
                 if (!fits) {
                     self.dropped_text_bytes +|= std.math.lossyCast(u32, utf8.len);
                     return;
@@ -1057,7 +1078,24 @@ test "a lost context suspends the surfaces on the next turn, and its return resu
     try testing.expectEqual(5, driver.steps);
 }
 
-test "input past the inbox's room is dropped and counted, keeping what came first" {
+test "consecutive moves of one pointer become the last of them" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host };
+    host.attachCanvas(1, .{ 800, 600 }, 1);
+    host.begin(testing.io, driver.driver());
+    try host.turns().take();
+    for (0..ScriptedHost.inbox_event_capacity * 4) |index| {
+        host.pointerMove(.{ .id = 1, .kind = 0, .position = .{ @floatFromInt(index), 0 }, .at_milliseconds = 1 });
+    }
+    try host.turns().take();
+
+    const events = driver.events();
+    try testing.expectEqual(1, events.len);
+    try testing.expectEqual(@as(f32, ScriptedHost.inbox_event_capacity * 4 - 1), events[0].pointer_move.pointer.position[0]);
+    try testing.expectEqual(0, driver.builder.?.dropped_events);
+}
+
+test "a full inbox drops its oldest moves for a press and text, keeping what came first otherwise" {
     var host = scriptedHost();
     var driver: ScriptedDriver = .{ .host = &host };
     host.attachCanvas(1, .{ 800, 600 }, 1);
@@ -1065,17 +1103,21 @@ test "input past the inbox's room is dropped and counted, keeping what came firs
     try host.turns().take();
     host.typed("first");
     for (0..ScriptedHost.inbox_event_capacity + 4) |index| {
-        host.pointerMove(.{ .id = 1, .kind = 0, .position = .{ @floatFromInt(index), 0 }, .at_milliseconds = 1 });
+        host.pointerMove(.{ .id = @intCast(1 + index % 2), .kind = 1, .position = .{ @floatFromInt(index), 0 }, .at_milliseconds = 1 });
     }
+    host.pointerDown(.{ .id = 1, .kind = 0, .position = .{ 5, 5 }, .at_milliseconds = 2 }, 0);
     host.typed("late");
     try host.turns().take();
 
     const events = driver.events();
     try testing.expectEqual(ScriptedHost.inbox_event_capacity, events.len);
     try testing.expectEqualStrings("first", events[0].text);
-    for (events[1..], 0..) |event, index| try testing.expectEqual(@as(f32, @floatFromInt(index)), event.pointer_move.pointer.position[0]);
-    try testing.expectEqual(5, driver.builder.?.dropped_events);
-    try testing.expectEqual(4, driver.builder.?.dropped_text_bytes);
+    const moves = events[1 .. events.len - 2];
+    for (moves, ScriptedHost.inbox_event_capacity + 4 - moves.len..) |event, index| try testing.expectEqual(@as(f32, @floatFromInt(index)), event.pointer_move.pointer.position[0]);
+    try testing.expect(events[events.len - 2] == .pointer_down);
+    try testing.expectEqualStrings("late", events[events.len - 1].text);
+    try testing.expectEqual(0, driver.builder.?.dropped_events);
+    try testing.expectEqual(0, driver.builder.?.dropped_text_bytes);
 
     host.typed("again");
     try host.turns().take();

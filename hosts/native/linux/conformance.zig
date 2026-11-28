@@ -10,6 +10,7 @@ const zui = @import("zui");
 const zui_testing = @import("zui_testing");
 const Host = zui_host.linux.WaylandHost;
 const keys = zui_host.linux.keys;
+const TitleBar = zui_host.linux.TitleBar;
 const desktop_bus = zui_host.linux.desktop_bus;
 const services = zui_host.linux.services;
 
@@ -30,6 +31,7 @@ const UnshownWindow = struct {
     /// what it advertises.
     blur_offers: ?zui_host.linux.material.BlurOffers = .{},
     system_material_unavailable: bool = false,
+    ignored_globals: Host.IgnoredGlobals = .{},
 
     /// With `forced_scale` set, a surface coordinate is that many layout
     /// units at a zoom of 1 and a buffer scale of 1. The window reads no
@@ -45,6 +47,7 @@ const UnshownWindow = struct {
         self.window_host.service_fake = if (self.fakes_services) &self.service_fake else null;
         self.window_host.forced_blur_offers = self.blur_offers;
         self.window_host.system_material_unavailable = self.system_material_unavailable;
+        self.window_host.ignored_globals = self.ignored_globals;
         self.window_host.init(testing.io, .{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = self.has_toplevel, .title_bar = self.title_bar, .material = self.material }) catch |err| switch (err) {
             error.NoWaylandDisplay => {
                 std.debug.print("skipped: no Wayland compositor to connect to (WAYLAND_DISPLAY and XDG_RUNTIME_DIR)\n", .{});
@@ -239,6 +242,155 @@ test "a wheel's notch scrolls a step toward the end, and a touchpad its distance
     window.host().onPointerAxis(1, -7.5);
     _ = polled.poll(window.host());
     try testing.expectEqual([2]f32{ -7.5, 0 }, polled.find(.wheel).?.delta);
+}
+
+test "a protocol error ends every window with a terminate request, after which no wait waits and the window reports closed" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+
+    const no_such_global = std.math.maxInt(u32);
+    _ = wayland.bind(window_host.registry, no_such_global, &wayland.wl_compositor_interface, 1);
+    const patience_ns = 2 * std.time.ns_per_s;
+    const started = window_host.now();
+    while (window_host.displayError() == null and window_host.now().nanoseconds -| started.nanoseconds < patience_ns) {
+        window_host.zuiWait(.{ .at = window_host.now().addNanoseconds(patience_ns) });
+    }
+    try testing.expectEqual(@as(?i32, @intFromEnum(std.os.linux.E.PROTO)), window_host.displayError());
+
+    try testing.expect(polled.poll(window_host));
+    try testing.expectEqual(zui.Lifecycle.terminate_requested, polled.find(.lifecycle).?);
+    const waited_from = window_host.now();
+    window_host.zuiWait(.on_event);
+    window_host.zuiWait(.immediately);
+    try testing.expect(window_host.now().nanoseconds -| waited_from.nanoseconds < 100 * std.time.ns_per_ms);
+    try testing.expect(!polled.poll(window_host));
+}
+
+fn countOfKind(polled: *const zui_testing.PolledRecord, kind: std.meta.Tag(zui.Event)) usize {
+    var count: usize = 0;
+    for (polled.builder.events()) |event| {
+        if (event == kind) count += 1;
+    }
+    return count;
+}
+
+/// Presses and releases the primary button at `position` on the host's
+/// title bar, entering it first.
+fn clickTitleBar(window_host: *Host, window: *Host.Window, position: [2]f32, serial: u32) void {
+    if (!window_host.pointer_on_title_bar) {
+        window_host.onPointerLeave();
+        window_host.onPointerEnter(window.title_bar.?.surface, serial, position);
+    }
+    window_host.onPointerMotion(position);
+    window_host.onInputSerial(serial);
+    window_host.onPointerButton(keys.evdev_button_left, true);
+    window_host.onPointerButton(keys.evdev_button_left, false);
+}
+
+fn expectHostTitleBarWorks(window: *UnshownWindow) !void {
+    const window_host = window.host();
+    const main = window.main();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    try testing.expect(polled.poll(window_host));
+    const bar = main.title_bar orelse return error.NoTitleBar;
+    const width = main.surface_size[0];
+    const height: i32 = @intCast(main.surface_size[1]);
+    try testing.expectEqual(width, bar.drawn.?.width);
+    try testing.expectEqual(@as(?[4]i32, .{ 0, -TitleBar.height, @intCast(width), height + TitleBar.height }), main.window_geometry);
+    try testing.expect(!main.window_chrome.isCustom());
+
+    const top_edge: [2]f32 = .{ @as(f32, @floatFromInt(width)) / 2, 1 };
+    const seat_has_pointer = window_host.pointer != null;
+    clickTitleBar(window_host, main, top_edge, 5);
+    if (seat_has_pointer) try testing.expectEqual(zui.Cursor.resize_vertical, window_host.shownCursor().?);
+    try testing.expectEqual(chrome.WindowManagerRequest{ .resize = .{ .serial = 5, .edge = .top } }, main.window_chrome.last_request.?);
+
+    const title: [2]f32 = .{ 20, TitleBar.height / 2 };
+    clickTitleBar(window_host, main, title, 6);
+    if (seat_has_pointer) try testing.expectEqual(zui.Cursor.default, window_host.shownCursor().?);
+    try testing.expectEqual(chrome.WindowManagerRequest{ .move = 6 }, main.window_chrome.last_request.?);
+    clickTitleBar(window_host, main, title, 7);
+    try testing.expectEqual(chrome.WindowManagerRequest.set_maximized, main.window_chrome.last_request.?);
+
+    try testing.expect(polled.poll(window_host));
+    try testing.expectEqual(@as(usize, 0), countOfKind(&polled, .pointer_down) + countOfKind(&polled, .pointer_up) + countOfKind(&polled, .pointer_move));
+
+    clickTitleBar(window_host, main, .{ @as(f32, @floatFromInt(width)) - TitleBar.button_width / 2, TitleBar.height / 2 }, 8);
+    try testing.expect(!polled.poll(window_host));
+}
+
+test "a native window the compositor decorates nothing of gets the host's title bar, which resizes, moves, maximizes and closes it" {
+    var window: UnshownWindow = .{ .has_toplevel = true, .ignored_globals = .{ .decoration_manager = true } };
+    try window.open(1);
+    defer window.close();
+    try expectHostTitleBarWorks(&window);
+}
+
+test "under a compositor without xdg-decoration a native window gets the host's title bar unasked" {
+    var window: UnshownWindow = .{ .has_toplevel = true };
+    try window.open(1);
+    defer window.close();
+    if (window.host().globals.decoration_manager != null) return error.SkipZigTest;
+    try expectHostTitleBarWorks(&window);
+}
+
+test "a native window the compositor decorates has no title bar of the host's, nor does a custom one" {
+    var custom: UnshownWindow = .{ .has_toplevel = true, .title_bar = .custom, .ignored_globals = .{ .decoration_manager = true } };
+    try custom.open(1);
+    defer custom.close();
+    try testing.expectEqual(null, custom.main().title_bar);
+
+    var native: UnshownWindow = .{ .has_toplevel = true };
+    try native.open(1);
+    defer native.close();
+    if (native.main().window_chrome.decoration_mode != .server_side) return error.SkipZigTest;
+    try testing.expectEqual(null, native.main().title_bar);
+    try testing.expectEqual(null, native.main().window_geometry);
+}
+
+test "without cursor shapes the pointer shows the built-in image of the cursor a frame asks for" {
+    var window: UnshownWindow = .{ .ignored_globals = .{ .cursor_shape_manager = true } };
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    try testing.expectEqual(null, window_host.cursor_shape_device);
+    const image_cursor = &(window_host.image_cursor orelse return error.NoImageCursor);
+    if (window_host.pointer == null) {
+        std.debug.print("skipped: the seat has no pointer to show a cursor for\n", .{});
+        return error.SkipZigTest;
+    }
+    window_host.onPointerLeave();
+    window_host.onPointerEnter(window.main().surface, 3, .{ 10, 10 });
+    try testing.expectEqual(zui.Cursor.default, image_cursor.shown.?.cursor);
+    try testing.expectEqual(zui.Cursor.default, window_host.shownCursor().?);
+    window_host.zuiApply(.main, .{ .cursor = .text });
+    try testing.expectEqual(zui.Cursor.text, image_cursor.shown.?.cursor);
+    try testing.expectEqual(zui.Cursor.text, window_host.shownCursor().?);
+}
+
+test "a wheel's notch and a touchpad scroll the same distance on screen at any zoom" {
+    var window: UnshownWindow = .{};
+    try window.open(2);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    polled.builder.params.zoom = 2;
+    _ = polled.poll(window.host());
+
+    window.host().onPointerAxisNotches(0, 1);
+    window.host().onPointerAxis(0, 15);
+    _ = polled.poll(window.host());
+    try testing.expectEqual([2]f32{ 0, Host.wheel_step / 2 }, polled.find(.wheel).?.delta);
+
+    window.host().onPointerAxis(1, 16);
+    _ = polled.poll(window.host());
+    try testing.expectEqual([2]f32{ 16.0 / 4.0, 0 }, polled.find(.wheel).?.delta);
 }
 
 test "keys type their text, but not with Control held, and Enter types nothing" {

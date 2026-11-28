@@ -11,6 +11,9 @@ const text_input = @import("text_input.zig");
 const file_watch = @import("file_watch.zig");
 const services = @import("services.zig");
 const chrome = @import("chrome.zig");
+const cursor_images = @import("cursor.zig");
+const shm = @import("shm.zig");
+const TitleBar = @import("title_bar.zig").TitleBar;
 const material = @import("material.zig");
 const session_module = @import("session.zig");
 const Session = session_module.Session;
@@ -33,7 +36,8 @@ const Proxy = wayland.Proxy;
 /// environment the desktop reports over D-Bus (theme, contrast, reduced
 /// motion, power); and SIGINT, SIGTERM and SIGHUP as terminate requests
 /// and the system sleeping and waking as lifecycle events. It sets the
-/// cursor where the compositor offers cursor shapes, enables an input
+/// cursor, through cursor shapes where the compositor offers them and as
+/// built-in images otherwise, enables an input
 /// method's text at the caret of a frame's text-input request where it
 /// offers text input, reads and writes the clipboard, watches
 /// directories, offers notifications, file dialogs and opening URLs over
@@ -66,6 +70,16 @@ const Proxy = wayland.Proxy;
 /// works the caption buttons itself, and reports `custom_title_bar` and
 /// `window_maximized`. A compositor that insists on drawing its own title
 /// bar gets it, and `custom_title_bar` is then false.
+///
+/// A window with the native title bar gets the compositor's decorations
+/// through xdg-decoration. Where the compositor offers none, or answers that
+/// the window decorates itself, the host draws a title bar of its own above
+/// the window, a `TitleBar`, which moves, maximizes, minimizes, resizes and
+/// closes it.
+///
+/// A protocol error, or the compositor's connection ending, delivers a
+/// terminate request to every window, and the poll after it reports each
+/// closed; `displayError` says why.
 ///
 /// A window opened with a `material` other than `.none` gets a surface
 /// that holds alpha and a blur behind the whole of it, through
@@ -161,7 +175,8 @@ pub const WaylandHost = struct {
         }
     };
 
-    /// Layout units scrolled per notch of the mouse wheel.
+    /// Layout units scrolled per notch of the mouse wheel at a zoom of 1; at
+    /// any zoom a notch scrolls the same distance on screen.
     pub const wheel_step = 40;
 
     io: std.Io,
@@ -181,14 +196,25 @@ pub const WaylandHost = struct {
     /// advertises, for tests that must not depend on the compositor: the
     /// blur managers are then not bound, and nothing is sent.
     forced_blur_offers: ?material.BlurOffers = null,
+    /// Globals left unbound as if the compositor did not offer them, so the
+    /// fallbacks can be seen where it does; `ZUI_HOST_WAYLAND_IGNORE` adds
+    /// to them.
+    ignored_globals: IgnoredGlobals = .{},
 
     display: *wayland.Display,
+    /// The errno `wl_display_get_error` gave once the connection failed or
+    /// the compositor ended it for a protocol error; null while it holds.
+    display_error: ?i32,
     registry: *Proxy,
     globals: Globals,
     blur_offers: material.BlurOffers,
     pointer: ?*Proxy,
     keyboard: ?*Proxy,
     cursor_shape_device: ?*Proxy,
+    /// Null where the compositor offers cursor shapes, or no shared memory.
+    image_cursor: ?cursor_images.ImageCursor,
+    /// Null where the compositor offers no shared memory or subsurfaces.
+    title_bar_memory: ?TitleBarMemory,
     xkb_context: *xkb.Context,
     keymap: ?*xkb.Keymap,
     key_state: ?*xkb.State,
@@ -207,7 +233,10 @@ pub const WaylandHost = struct {
     /// The window the last drag entered, which its drop's files reach.
     drag_window: ?*Window,
 
-    /// In the surface coordinates of `pointer_window`.
+    /// The pointer is over `pointer_window`'s host-drawn title bar, not its
+    /// surface.
+    pointer_on_title_bar: bool,
+    /// In the surface coordinates of `pointer_window`, or of its title bar.
     pointer_position: [2]f32,
     pointer_enter_serial: ?u32,
     /// The serial of the last key, button or focus, which setting the
@@ -224,6 +253,30 @@ pub const WaylandHost = struct {
     session: Session,
 
     const app_id = "zui";
+    const TitleBarMemory = TitleBar.Memory(max_windows);
+
+    /// The value of this variable, a list such as
+    /// `xdg-decoration,cursor-shape`, names globals to leave unbound.
+    pub const ignore_variable = "ZUI_HOST_WAYLAND_IGNORE";
+
+    pub const IgnoredGlobals = struct {
+        /// `zxdg_decoration_manager_v1`: a native title bar is then the host's.
+        decoration_manager: bool = false,
+        /// `wp_cursor_shape_manager_v1`: the cursor is then a built-in image.
+        cursor_shape_manager: bool = false,
+
+        /// Those `value`, the variable's, names, added to these.
+        pub fn with(self: IgnoredGlobals, value: ?[]const u8) IgnoredGlobals {
+            const names = value orelse return self;
+            var ignored = self;
+            var each = std.mem.tokenizeAny(u8, names, ", ");
+            while (each.next()) |name| {
+                if (std.mem.eql(u8, name, "xdg-decoration")) ignored.decoration_manager = true;
+                if (std.mem.eql(u8, name, "cursor-shape")) ignored.cursor_shape_manager = true;
+            }
+            return ignored;
+        }
+    };
     /// A frame late by more repeats than this gets this many, not a burst.
     const most_repeats_at_once = 4;
     /// Keys per second; a compositor asking for more gets this many.
@@ -244,6 +297,8 @@ pub const WaylandHost = struct {
         compositor: ?*Proxy = null,
         wm_base: ?*Proxy = null,
         seat: ?*Proxy = null,
+        shm: ?*Proxy = null,
+        subcompositor: ?*Proxy = null,
         cursor_shape_manager: ?*Proxy = null,
         data_device_manager: ?*Proxy = null,
         viewporter: ?*Proxy = null,
@@ -294,6 +349,10 @@ pub const WaylandHost = struct {
         requests: zui.HostRequests = .{},
         applied_cursor: ?zui.Cursor = null,
         window_chrome: chrome.WindowChrome = .{},
+        /// The host's title bar, where the compositor decorates nothing.
+        title_bar: ?TitleBar = null,
+        /// The geometry last given to `xdg_surface.set_window_geometry`.
+        window_geometry: ?[4]i32 = null,
         window_material: material.WindowMaterial = .{},
         /// Null until the window has reported the whole environment.
         reported_environment: ?ReportedEnvironment = null,
@@ -343,6 +402,13 @@ pub const WaylandHost = struct {
             if (std.meta.eql(self.viewport_destination, @as(?[2]u32, self.surface_size))) return;
             self.viewport_destination = self.surface_size;
             wayland.send(viewport, wayland.viewport_set_destination, .{ @as(i32, @intCast(self.surface_size[0])), @as(i32, @intCast(self.surface_size[1])) });
+        }
+
+        /// A native title bar the compositor does not draw, as it offers no
+        /// decorations or answers that the window draws its own.
+        fn needsHostTitleBar(self: *const Window) bool {
+            if (self.window_chrome.asked_for_custom or self.toplevel == null) return false;
+            return self.window_chrome.decoration == null or self.window_chrome.decoration_mode == .client_side;
         }
 
         fn windowManager(self: *const Window) chrome.WindowManager {
@@ -412,6 +478,8 @@ pub const WaylandHost = struct {
             if (self.frame_callback) |callback| wayland.wl_proxy_destroy(callback);
             self.frame_callback = null;
             self.window_material.deinit();
+            if (self.title_bar) |*bar| bar.close();
+            self.title_bar = null;
             if (self.fractional_scale) |fractional_scale| wayland.destroy(fractional_scale, wayland.fractional_scale_destroy);
             if (self.viewport) |viewport| wayland.destroy(viewport, wayland.viewport_destroy);
             self.window_chrome.deinit();
@@ -431,10 +499,14 @@ pub const WaylandHost = struct {
 
         pub fn onConfigure(self: *Window, serial: u32) void {
             if (self.xdg_surface) |xdg_surface| wayland.send(xdg_surface, wayland.xdg_surface_ack_configure, .{serial});
-            if (self.configured_size) |size| self.surface_size = size;
+            if (self.configured_size) |size| {
+                const bar_height: u32 = if (self.title_bar != null) TitleBar.height else 0;
+                self.surface_size = .{ size[0], @max(size[1] -| bar_height, 1) };
+            }
             self.configured = true;
             self.input_arrived = true;
             if (self.window_chrome.applyConfigure()) self.reportEnvironmentOnceReported();
+            self.host.refreshTitleBar(self);
         }
 
         /// A size of zero leaves the window's size to the client. `states` are
@@ -450,6 +522,7 @@ pub const WaylandHost = struct {
             const was_custom = self.window_chrome.isCustom();
             self.window_chrome.onDecorationMode(mode);
             if (was_custom != self.window_chrome.isCustom()) self.reportEnvironmentOnceReported();
+            self.host.updateTitleBar(self);
         }
 
         pub fn onClose(self: *Window) void {
@@ -493,6 +566,7 @@ pub const WaylandHost = struct {
         const service_fake = self.service_fake;
         const system_material_unavailable = self.system_material_unavailable;
         const forced_blur_offers = self.forced_blur_offers;
+        const ignored_globals = self.ignored_globals.with(if (std.c.getenv(ignore_variable)) |value| std.mem.span(value) else null);
         self.* = .{
             .io = io,
             .forced_scale = forced_scale,
@@ -500,13 +574,17 @@ pub const WaylandHost = struct {
             .service_fake = service_fake,
             .system_material_unavailable = system_material_unavailable,
             .forced_blur_offers = forced_blur_offers,
+            .ignored_globals = ignored_globals,
             .display = display,
+            .display_error = null,
             .registry = undefined,
             .globals = .{},
             .blur_offers = forced_blur_offers orelse .{},
             .pointer = null,
             .keyboard = null,
             .cursor_shape_device = null,
+            .image_cursor = null,
+            .title_bar_memory = null,
             .xkb_context = xkb.xkb_context_new(0) orelse return error.NoKeyboardContext,
             .keymap = null,
             .key_state = null,
@@ -514,6 +592,7 @@ pub const WaylandHost = struct {
             .windows = @splat(.{ .host = self }),
             .next_window_id = @intFromEnum(zui.WindowId.main) + 1,
             .pointer_window = null,
+            .pointer_on_title_bar = false,
             .keyboard_window = null,
             .text_input_window = null,
             .drag_window = null,
@@ -541,6 +620,7 @@ pub const WaylandHost = struct {
         const wm_base = self.globals.wm_base orelse return error.NoXdgShell;
         wayland.addListener(wm_base, &wm_base_listener, self);
         if (self.globals.seat) |seat| wayland.addListener(seat, &seat_listener, self);
+        self.openSharedMemory();
         self.openDataDevice();
         self.openTextInput();
 
@@ -570,7 +650,10 @@ pub const WaylandHost = struct {
     /// from now on.
     pub fn zuiCloseWindow(self: *Host, id: zui.WindowId) void {
         const window = self.windowById(id) orelse return;
-        if (self.pointer_window == window) self.pointer_window = null;
+        if (self.pointer_window == window) {
+            self.pointer_window = null;
+            self.pointer_on_title_bar = false;
+        }
         if (self.keyboard_window == window) {
             self.keyboard_window = null;
             self.key_repeat.held = null;
@@ -595,6 +678,57 @@ pub const WaylandHost = struct {
         const entered = surface orelse return null;
         for (&self.windows) |*window| if (window.in_use and window.surface == entered) return window;
         return null;
+    }
+
+    fn windowOfTitleBar(self: *Host, surface: ?*Proxy) ?*Window {
+        const entered = surface orelse return null;
+        for (&self.windows) |*window| if (window.in_use) if (window.title_bar) |bar| if (bar.surface == entered) return window;
+        return null;
+    }
+
+    /// Opens or closes the window's own title bar as `needsHostTitleBar`
+    /// says.
+    fn updateTitleBar(self: *Host, window: *Window) void {
+        const wanted = window.needsHostTitleBar();
+        if (wanted == (window.title_bar != null)) return;
+        if (wanted) {
+            const compositor = self.globals.compositor orelse return;
+            const subcompositor = self.globals.subcompositor orelse return;
+            if (self.title_bar_memory == null) return;
+            const index = for (&self.windows, 0..) |*slot, index| {
+                if (slot == window) break index;
+            } else unreachable;
+            window.title_bar = TitleBar.open(compositor, subcompositor, window.surface, 2 * index) orelse return;
+        } else {
+            window.title_bar.?.close();
+            window.title_bar = null;
+            if (self.pointer_window == window) self.pointer_on_title_bar = false;
+        }
+        self.refreshTitleBar(window);
+    }
+
+    /// Draws the window's own title bar for its size, scale and theme, and
+    /// gives the window a geometry that holds it.
+    fn refreshTitleBar(self: *Host, window: *Window) void {
+        const xdg_surface = window.xdg_surface orelse return;
+        const bar_height: i32 = if (window.title_bar != null) TitleBar.height else 0;
+        const width: i32 = @intCast(window.surface_size[0]);
+        const height: i32 = @intCast(window.surface_size[1]);
+        const geometry: [4]i32 = .{ 0, -bar_height, width, height + bar_height };
+        if (window.title_bar != null or window.window_geometry != null) {
+            if (!std.meta.eql(window.window_geometry, @as(?[4]i32, geometry))) {
+                window.window_geometry = geometry;
+                wayland.send(xdg_surface, wayland.xdg_surface_set_window_geometry, .{ geometry[0], geometry[1], geometry[2], geometry[3] });
+            }
+        }
+        const bar = if (window.title_bar) |*bar| bar else return;
+        const memory = if (self.title_bar_memory) |*memory| memory else return;
+        bar.draw(memory, .{
+            .width = window.surface_size[0],
+            .scale = shm.bufferScaleFor(bar.surface, window.pixelsPerSurfaceCoordinate(), TitleBar.largest_scale),
+            .theme = self.session.settings.theme,
+            .resizable = window.window_chrome.resizable,
+        });
     }
 
     /// Round trips until the compositor has configured the window, and at
@@ -646,6 +780,7 @@ pub const WaylandHost = struct {
         if (self.globals.decoration_manager) |manager| {
             if (window.window_chrome.decorate(manager, toplevel)) |decoration| wayland.addListener(decoration, &toplevel_decoration_listener, window);
         }
+        self.updateTitleBar(window);
         var title: [256:0]u8 = @splat(0);
         const title_len = @min(options.title.len, title.len);
         @memcpy(title[0..title_len], options.title[0..title_len]);
@@ -672,6 +807,15 @@ pub const WaylandHost = struct {
         wayland.addListener(fractional_scale, &fractional_scale_listener, window);
     }
 
+    /// Maps the memory the built-in cursor images and the host's title bars
+    /// are drawn into, once, where the compositor needs them.
+    fn openSharedMemory(self: *Host) void {
+        const wl_shm = self.globals.shm orelse return;
+        const compositor = self.globals.compositor.?;
+        if (self.globals.cursor_shape_manager == null) self.image_cursor = .init(compositor, wl_shm);
+        if (self.globals.subcompositor != null) self.title_bar_memory = TitleBarMemory.init(wl_shm) catch null;
+    }
+
     fn openDataDevice(self: *Host) void {
         const manager = self.globals.data_device_manager orelse return;
         const seat = self.globals.seat orelse return;
@@ -693,9 +837,13 @@ pub const WaylandHost = struct {
         self.session.close();
         self.data_device.deinit();
         if (self.globals.data_device_manager) |manager| wayland.wl_proxy_destroy(manager);
+        if (self.image_cursor) |*image_cursor| image_cursor.deinit();
         self.text_input.deinit();
         if (self.globals.text_input_manager) |manager| wayland.destroy(manager, wayland.text_input_manager_destroy);
         for (&self.windows) |*window| if (window.in_use) window.destroyObjects();
+        if (self.title_bar_memory) |*memory| memory.deinit();
+        if (self.globals.subcompositor) |subcompositor| wayland.destroy(subcompositor, wayland.subcompositor_destroy);
+        if (self.globals.shm) |wl_shm| wayland.wl_proxy_destroy(wl_shm);
         if (self.globals.fractional_scale_manager) |manager| wayland.destroy(manager, wayland.fractional_scale_manager_destroy);
         if (self.globals.viewporter) |viewporter| wayland.destroy(viewporter, wayland.viewporter_destroy);
         self.releaseDevices(.{});
@@ -733,6 +881,7 @@ pub const WaylandHost = struct {
         window.surface_coordinates_per_unit = surface_coordinates_per_unit;
         window.sizeViewport();
         window.coverWithBlur();
+        self.refreshTitleBar(window);
         window.requestFrameCallback();
         record.begin(.{
             .now = self.now(),
@@ -740,8 +889,15 @@ pub const WaylandHost = struct {
             .scale = scale,
         });
         if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
+        if (self.display_error != null) window.terminate_delivered = true;
         window.input_arrived = false;
         return true;
+    }
+
+    /// Why the connection to the compositor ended, as an errno: `EPROTO` for
+    /// a protocol error. Null while it holds.
+    pub fn displayError(self: *const Host) ?i32 {
+        return self.display_error;
     }
 
     /// What the last poll of `id` converted surface coordinates to layout
@@ -813,7 +969,7 @@ pub const WaylandHost = struct {
             .on_event => null,
             .at => |instant| instant,
         };
-        while (!self.anyWindowAwaitsPoll()) {
+        while (!self.anyWindowAwaitsPoll() and self.display_error == null) {
             self.deliverDueRepeats();
             self.deliverTerminationSignal();
             if (self.anyWindowAwaitsPoll()) return;
@@ -844,8 +1000,14 @@ pub const WaylandHost = struct {
     /// dispatches what they sent.
     fn waitForEvents(self: *Host, timeout_ns: ?u64) Waited {
         self.session.publishPending();
+        if (self.display_error != null) return .events;
         const display = self.display;
-        while (wayland.wl_display_prepare_read(display) != 0) _ = wayland.wl_display_dispatch_pending(display);
+        while (wayland.wl_display_prepare_read(display) != 0) {
+            if (wayland.wl_display_dispatch_pending(display) < 0) {
+                self.endAfterDisplayError();
+                return .events;
+            }
+        }
         if (timeout_ns != 0 and self.anyWindowAwaitsPoll()) {
             wayland.wl_display_cancel_read(display);
             return .events;
@@ -862,12 +1024,12 @@ pub const WaylandHost = struct {
         const polled = linux.errno(ready) == .SUCCESS;
         const display_events = descriptors[0].revents;
         if (polled and display_events & linux.POLL.IN != 0) {
-            if (wayland.wl_display_read_events(display) < 0) self.closeAfterLostDisplay();
+            if (wayland.wl_display_read_events(display) < 0) self.endAfterDisplayError();
         } else {
             wayland.wl_display_cancel_read(display);
-            if (polled and display_events & (linux.POLL.HUP | linux.POLL.ERR) != 0) self.closeAfterLostDisplay();
+            if (polled and display_events & (linux.POLL.HUP | linux.POLL.ERR) != 0) self.endAfterDisplayError();
         }
-        if (wayland.wl_display_dispatch_pending(display) < 0) self.closeAfterLostDisplay();
+        if (self.display_error == null and wayland.wl_display_dispatch_pending(display) < 0) self.endAfterDisplayError();
         const woken = polled and self.session.receive(descriptors[first_session..first_transfer].*, self);
         if (!polled) for (descriptors[first_transfer..]) |*descriptor| {
             descriptor.revents = 0;
@@ -884,8 +1046,14 @@ pub const WaylandHost = struct {
         return if (polled and ready > 0) .events else .timed_out;
     }
 
-    fn closeAfterLostDisplay(self: *Host) void {
-        for (&self.windows) |*window| if (window.in_use) window.onClose();
+    /// Every window is told to terminate, and the poll after the one that
+    /// tells it reports it closed; the display is never read again, so no
+    /// wait spins on it.
+    fn endAfterDisplayError(self: *Host) void {
+        if (self.display_error != null) return;
+        const errno = wayland.wl_display_get_error(self.display);
+        self.display_error = if (errno != 0) errno else @intFromEnum(linux.E.PIPE);
+        self.deliverToEveryWindow(.{ .lifecycle = .terminate_requested });
     }
 
     /// Asking for a window that is not open panics.
@@ -1036,6 +1204,17 @@ pub const WaylandHost = struct {
     /// The pointer entered `surface`, at `position` in its surface
     /// coordinates; until it leaves, its events reach that surface's window.
     pub fn onPointerEnter(self: *Host, surface: ?*Proxy, serial: u32, position: [2]f32) void {
+        if (self.windowOfTitleBar(surface)) |owner| {
+            self.pointer_window = owner;
+            self.pointer_on_title_bar = true;
+            self.pointer_enter_serial = serial;
+            self.pointer_position = position;
+            owner.title_bar.?.presses.onPointerEnter();
+            owner.applied_cursor = null;
+            self.applyCursor();
+            return;
+        }
+        self.pointer_on_title_bar = false;
         const window = self.windowOfSurface(surface);
         self.pointer_window = window;
         self.pointer_enter_serial = serial;
@@ -1051,6 +1230,11 @@ pub const WaylandHost = struct {
         self.pointer_enter_serial = null;
         const window = self.pointer_window orelse return;
         self.pointer_window = null;
+        if (self.pointer_on_title_bar) {
+            self.pointer_on_title_bar = false;
+            if (window.title_bar) |*bar| _ = bar.presses.onPointerLeave();
+            return;
+        }
         if (window.window_chrome.onPointerLeave()) window.deliver(.{ .pointer_cancel = .mouse });
         window.deliver(.{ .pointer_leave = .mouse });
     }
@@ -1058,6 +1242,7 @@ pub const WaylandHost = struct {
     pub fn onPointerMotion(self: *Host, position: [2]f32) void {
         self.pointer_position = position;
         const window = self.pointer_window orelse return;
+        if (self.pointer_on_title_bar) return self.applyCursor();
         window.deliver(.{ .pointer_move = .{ .pointer = self.mouseAt(self.now()) } });
     }
 
@@ -1069,6 +1254,7 @@ pub const WaylandHost = struct {
     pub fn onPointerButton(self: *Host, evdev_button: u32, pressed: bool) void {
         const window = self.pointer_window orelse return;
         const button = keys.buttonFromEvdev(evdev_button) orelse return;
+        if (self.pointer_on_title_bar) return self.onTitleBarButton(window, button, pressed);
         const press: zui.PointerButton = .{ .pointer = self.mouseAt(self.now()), .button = button };
         if (pressed) {
             const handled = window.window_chrome.press(button, self.pointer_position, self.latest_input_serial, press.pointer.at, window.windowManager());
@@ -1091,6 +1277,30 @@ pub const WaylandHost = struct {
         window.deliver(if (pressed) .{ .pointer_down = press } else .{ .pointer_up = press });
     }
 
+    /// A press on the host's title bar goes to the compositor as one on a
+    /// custom title bar's chrome does, and a caption button works on its
+    /// release; none of it reaches zui.
+    fn onTitleBarButton(self: *Host, window: *Window, button: zui.Button, pressed: bool) void {
+        const bar = if (window.title_bar) |*bar| bar else return;
+        const kind = TitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position);
+        if (pressed) {
+            switch (bar.presses.press(button, kind, self.pointer_position, self.now())) {
+                .reaches_zui => {},
+                .handed_to_window_manager => |gesture| {
+                    const in_window_coordinates: chrome.ChromeGesture = switch (gesture) {
+                        .show_window_menu => |point| .{ .show_window_menu = .{ point[0], point[1] - TitleBar.height } },
+                        else => gesture,
+                    };
+                    window.window_chrome.workGesture(in_window_coordinates, self.latest_input_serial, window.windowManager());
+                },
+            }
+        } else switch (bar.presses.release(button, kind)) {
+            .cancels_press => |worked| if (worked) |caption_button| window.workCaptionButton(caption_button),
+            .reaches_zui, .swallowed => {},
+        }
+        _ = wayland.wl_display_flush(self.display);
+    }
+
     /// Wheels move in notches, reported before the axis they turn.
     pub fn onPointerAxisNotches(self: *Host, axis: u32, notches: i32) void {
         if (axis > wayland.pointer_axis_horizontal) return;
@@ -1100,15 +1310,22 @@ pub const WaylandHost = struct {
     /// Positive scrolls toward the end of the content, as zui's wheel does.
     pub fn onPointerAxis(self: *Host, axis: u32, value: f32) void {
         if (axis > wayland.pointer_axis_horizontal) return;
-        const distance = if (self.wheel_notches[axis]) |notches| @as(f32, @floatFromInt(notches)) * wheel_step else value;
+        const notches = self.wheel_notches[axis];
         self.wheel_notches[axis] = null;
         const window = self.pointer_window orelse return;
+        if (self.pointer_on_title_bar) return;
+        const distance = if (notches) |count| @as(f32, @floatFromInt(count)) * wheel_step * self.surfaceCoordinatesPerUnzoomedUnit(window) else value;
         const delta: [2]f32 = if (axis == wayland.pointer_axis_vertical) .{ 0, distance } else .{ distance, 0 };
         window.deliver(.{ .wheel = .{ .position = self.pointer_position, .delta = delta, .at = self.now() } });
     }
 
     fn mouseAt(self: *const Host, at: zui.Instant) zui.Pointer {
         return .{ .id = .mouse, .kind = .mouse, .position = self.pointer_position, .at = at };
+    }
+
+    fn surfaceCoordinatesPerUnzoomedUnit(self: *const Host, window: *const Window) f32 {
+        const pixels_per_surface_coordinate = window.pixelsPerSurfaceCoordinate();
+        return (self.forced_scale orelse pixels_per_surface_coordinate) / pixels_per_surface_coordinate;
     }
 
     /// Takes the keymap as the compositor sent it, or the system's
@@ -1257,11 +1474,21 @@ pub const WaylandHost = struct {
     fn applyCursor(self: *Host) void {
         const window = self.pointer_window orelse return;
         const serial = self.pointer_enter_serial orelse return;
-        const device = self.cursor_shape_device orelse return;
-        const cursor = window.requests.cursor;
+        const cursor = if (self.pointer_on_title_bar) TitleBar.cursorOver(TitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position)) else window.requests.cursor;
         if (window.applied_cursor == cursor) return;
+        if (self.cursor_shape_device) |device| {
+            wayland.send(device, wayland.cursor_shape_device_set_shape, .{ serial, cursorShape(cursor) });
+        } else if (self.image_cursor) |*image_cursor| {
+            const pointer = self.pointer orelse return;
+            image_cursor.show(pointer, serial, cursor, window.pixelsPerSurfaceCoordinate());
+        } else return;
         window.applied_cursor = cursor;
-        wayland.send(device, wayland.cursor_shape_device_set_shape, .{ serial, cursorShape(cursor) });
+    }
+
+    /// The cursor the pointer shows, null before it entered a window.
+    pub fn shownCursor(self: *const Host) ?zui.Cursor {
+        const window = self.pointer_window orelse return null;
+        return window.applied_cursor;
     }
 
     /// wp_cursor_shape_device_v1's shapes, named as CSS names cursors.
@@ -1346,6 +1573,8 @@ pub const WaylandHost = struct {
             .{ .interface = &wayland.wl_compositor_interface, .slot = &self.globals.compositor, .highest_version = 6 },
             .{ .interface = &wayland.xdg_wm_base_interface, .slot = &self.globals.wm_base, .highest_version = 1 },
             .{ .interface = &wayland.wl_seat_interface, .slot = &self.globals.seat, .highest_version = 5 },
+            .{ .interface = &wayland.wl_shm_interface, .slot = &self.globals.shm, .highest_version = 1 },
+            .{ .interface = &wayland.wl_subcompositor_interface, .slot = &self.globals.subcompositor, .highest_version = 1 },
             .{ .interface = &wayland.cursor_shape_manager_interface, .slot = &self.globals.cursor_shape_manager, .highest_version = 1 },
             .{ .interface = &wayland.wl_data_device_manager_interface, .slot = &self.globals.data_device_manager, .highest_version = 3 },
             .{ .interface = &wayland.viewporter_interface, .slot = &self.globals.viewporter, .highest_version = 1 },
@@ -1355,6 +1584,8 @@ pub const WaylandHost = struct {
         };
         for (wanted) |global| {
             if (global.slot.* != null or !std.mem.eql(u8, interface_name, std.mem.span(global.interface.name))) continue;
+            if (self.ignored_globals.decoration_manager and global.slot == &self.globals.decoration_manager) continue;
+            if (self.ignored_globals.cursor_shape_manager and global.slot == &self.globals.cursor_shape_manager) continue;
             global.slot.* = wayland.bind(registry, name, global.interface, @min(version, global.highest_version));
         }
         if (self.forced_blur_offers == null) self.bindBlurManager(registry, name, interface_name);
