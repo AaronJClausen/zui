@@ -4215,6 +4215,44 @@ with `-Dzui-profile=true`. An application on `zui_app` writes
 `zui-profile.trace` with no code of its own, and `zui_profile.format`
 reads a trace back.
 
+On Linux, each zone's begin and end also read the hardware counters an
+application asks for in `Config.counters`, by `rdpmc` where the kernel
+allows it, so each zone has its instructions per cycle and its cache
+misses; each thread's cycles are sampled with their call stacks, so code
+no zone marks is in the trace too; and on Intel, loads that miss are
+sampled with the address they read, which `region` names. The trace says
+what the run could not have, and why.
+
+`src/thumbnails.zig`
+
+```zig
+pub const profile: zui_profile.Config = .{
+    .counters = .initMany(&.{ .instructions, .llc_misses }),
+    .sampling = .{ .frequency_hz = 2000 },
+};
+
+fn fillCache(cache: *ThumbnailCache) void {
+    zui_profile.region("thumbnail cache", cache.bytes());
+}
+```
+
+After the run, `zui-profile report harbor.trace` writes `report.md`, for
+a person, and `report.json`, for an agent, beside the trace. Both lead
+with the findings, ranked by their time on the UI thread, each with its
+source location, the frames it happened in and what fixing it would
+save: a slow zone, a wait on the UI thread, loads that miss, a hot
+function, reads in series, a limit near or past its value, records
+dropped. Frame times, zones and functions, I/O and waits, cache
+behavior, limits and the collector's own cost, which is subtracted,
+follow. A machine that was not steady, or a capability the run lacked,
+is said at the top of both.
+
+`zui-profile query harbor.trace --explain-frame slowest` says what the
+slowest frame did, in order, and `--top`, `--zone`, `--frames` and
+`--compare` answer the rest, as text or, with `--json`, in the report's
+shapes; `--compare` judges a change between two runs by
+`bench-compare`'s statistics.
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet
@@ -4275,9 +4313,10 @@ These names compile, but they don't do anything yet. This list is from
   ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
   ```
 
-- **The profiler's analysis**: `Config.counters` and `Config.sampling`
-  are accepted and read nothing, and `zui-profile`, which turns a trace
-  into reports, is to come.
+- **The profiler's viewer and its later parts**: `zui-profile view`,
+  `record` and `run`, and the reports' startup and closing, are to come;
+  `zui-profile` names addresses only from DWARF, and on Windows nothing
+  is sampled yet.
 
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its

@@ -81,7 +81,12 @@ pub const Kind = enum(u8) {
     begin = 0,
     end = 1,
     mark = 2,
+    /// A counter read at the `begin` or `end` it follows, with the other
+    /// counters read there: its number in `detail`, its low half in
+    /// `value`.
     counter = 3,
+    /// The high half of the `counter` after it, written when it changed
+    /// since the thread's last; after a `gap`, written again.
     counter_high = 4,
     io_begin = 5,
     io_end = 6,
@@ -401,6 +406,56 @@ pub const Thread = struct {
     }
 };
 
+/// One module of `MODS`: an executable or library loaded. Its base is the
+/// lowest address its file is mapped at, where the file's first page is,
+/// and its size reaches the end of its last mapping.
+pub const Module = struct {
+    base: u64,
+    size: u64,
+    build_id: []const u8,
+    path: []const u8,
+
+    pub fn length(module: Module) u64 {
+        return 8 + 8 + 1 + @as(u64, @min(module.build_id.len, std.math.maxInt(u8))) + stringLength(module.path);
+    }
+
+    pub fn write(module: Module, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        const build_id = module.build_id[0..@min(module.build_id.len, std.math.maxInt(u8))];
+        try writer.writeInt(u64, module.base, .little);
+        try writer.writeInt(u64, module.size, .little);
+        try writer.writeByte(@intCast(build_id.len));
+        try writer.writeAll(build_id);
+        try writeString(writer, module.path);
+    }
+
+    /// Whether `address` falls in the module's mappings.
+    pub fn holds(module: Module, address: u64) bool {
+        return address >= module.base and address - module.base < module.size;
+    }
+};
+
+/// Iterates the modules of a `MODS` section.
+pub const Modules = struct {
+    payload: Payload,
+
+    pub fn parse(payload_bytes: []const u8) Modules {
+        return .{ .payload = .{ .bytes = payload_bytes } };
+    }
+
+    pub fn next(modules: *Modules) ?Module {
+        const payload = &modules.payload;
+        const base = payload.int(u64) orelse return null;
+        const size = payload.int(u64) orelse return null;
+        const build_id_length = payload.int(u8) orelse return null;
+        return .{
+            .base = base,
+            .size = size,
+            .build_id = payload.bytesOf(build_id_length) orelse return null,
+            .path = payload.string() orelse return null,
+        };
+    }
+};
+
 /// One entry of the `ZONE` table.
 pub const ZoneEntry = struct {
     id: u16,
@@ -473,6 +528,157 @@ pub const LimitRows = struct {
             .high_water = payload.int(u64) orelse return null,
             .dropped = payload.int(u64) orelse return null,
         };
+    }
+};
+
+/// What `RUN` says of the run.
+pub const RunInfo = struct {
+    wall_clock_ns: i64,
+    process_id: u32,
+    created_ns: u64,
+    build_mode: ?BuildMode,
+    clock: ?ClockSource,
+    capacities: [capacity_count]u32,
+    name: []const u8,
+    commit: []const u8,
+    target: []const u8,
+    operating_system: []const u8,
+    executable_path: []const u8,
+
+    pub fn parse(payload_bytes: []const u8) ?RunInfo {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        var info: RunInfo = undefined;
+        info.wall_clock_ns = payload.int(i64) orelse return null;
+        info.process_id = payload.int(u32) orelse return null;
+        info.created_ns = payload.int(u64) orelse return null;
+        info.build_mode = std.enums.fromInt(BuildMode, payload.int(u8) orelse return null);
+        info.clock = std.enums.fromInt(ClockSource, payload.int(u8) orelse return null);
+        for (&info.capacities) |*value| value.* = payload.int(u32) orelse return null;
+        info.name = payload.string() orelse return null;
+        info.commit = payload.string() orelse return null;
+        info.target = payload.string() orelse return null;
+        info.operating_system = payload.string() orelse return null;
+        info.executable_path = payload.string() orelse return null;
+        return info;
+    }
+
+    pub fn capacity(info: RunInfo, row: CapacityRow) u32 {
+        return info.capacities[@intFromEnum(row)];
+    }
+};
+
+/// What `MACH` says of the machine; a field at its unknown value was not
+/// read.
+pub const MachineInfo = struct {
+    model: []const u8,
+    logical_cores: u16,
+    physical_cores: u16,
+    cache_line_bytes: u32,
+    l1d_bytes: u32,
+    l2_bytes: u32,
+    last_level_bytes: u32,
+    turbo: Turbo,
+    governor: []const u8,
+    power_plan: []const u8,
+    cap_percent: u8,
+    boost_mode: u8,
+    power_source: PowerSource,
+    throttle_events: u64,
+
+    pub fn parse(payload_bytes: []const u8) ?MachineInfo {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        var info: MachineInfo = undefined;
+        info.model = payload.string() orelse return null;
+        info.logical_cores = payload.int(u16) orelse return null;
+        info.physical_cores = payload.int(u16) orelse return null;
+        info.cache_line_bytes = payload.int(u32) orelse return null;
+        info.l1d_bytes = payload.int(u32) orelse return null;
+        info.l2_bytes = payload.int(u32) orelse return null;
+        info.last_level_bytes = payload.int(u32) orelse return null;
+        info.turbo = std.enums.fromInt(Turbo, payload.int(u8) orelse return null) orelse .unknown;
+        info.governor = payload.string() orelse return null;
+        info.power_plan = payload.string() orelse return null;
+        info.cap_percent = payload.int(u8) orelse return null;
+        info.boost_mode = payload.int(u8) orelse return null;
+        info.power_source = std.enums.fromInt(PowerSource, payload.int(u8) orelse return null) orelse .unknown;
+        info.throttle_events = payload.int(u64) orelse return null;
+        return info;
+    }
+};
+
+/// A capability the run lacked, and why.
+pub const Lacking = struct {
+    capability: ?Capability,
+    reason: []const u8,
+};
+
+/// What `CAPS` says the run had, and the reason for each it lacked.
+pub const Capabilities = struct {
+    had: u32,
+    counters_read_by: CounterReading,
+    lacking: Payload,
+
+    pub fn parse(payload_bytes: []const u8) ?Capabilities {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        const had = payload.int(u32) orelse return null;
+        const read_by = std.enums.fromInt(CounterReading, payload.int(u8) orelse return null) orelse .none;
+        return .{ .had = had, .counters_read_by = read_by, .lacking = payload };
+    }
+
+    pub fn has(capabilities: Capabilities, capability: Capability) bool {
+        return capabilities.had & (@as(u32, 1) << @intFromEnum(capability)) != 0;
+    }
+
+    pub fn nextLacking(capabilities: *Capabilities) ?Lacking {
+        const bit = capabilities.lacking.int(u8) orelse return null;
+        const reason = capabilities.lacking.string() orelse return null;
+        return .{ .capability = if (bit < 32) std.enums.fromInt(Capability, @as(u5, @intCast(bit))) else null, .reason = reason };
+    }
+};
+
+/// One half of `COST`: the ticks of each batch of empty zones.
+pub const CostBatches = struct {
+    zones_per_batch: u16,
+    ticks: []const u8,
+
+    pub fn count(batches: CostBatches) usize {
+        return batches.ticks.len / 8;
+    }
+
+    pub fn batch(batches: CostBatches, index: usize) u64 {
+        return std.mem.readInt(u64, batches.ticks[index * 8 ..][0..8], .little);
+    }
+
+    fn parse(payload: *Payload) ?CostBatches {
+        const count_of_batches = payload.int(u16) orelse return null;
+        const zones_per_batch = payload.int(u16) orelse return null;
+        return .{ .zones_per_batch = zones_per_batch, .ticks = payload.bytesOf(@as(usize, count_of_batches) * 8) orelse return null };
+    }
+};
+
+/// `COST`: the batches timed without counters and, when counters were
+/// read, with them.
+pub const Cost = struct {
+    without_counters: CostBatches,
+    with_counters: ?CostBatches,
+
+    pub fn parse(payload_bytes: []const u8) ?Cost {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        const without_counters = CostBatches.parse(&payload) orelse return null;
+        const with_counters = CostBatches.parse(&payload) orelse return null;
+        return .{ .without_counters = without_counters, .with_counters = if (with_counters.count() == 0) null else with_counters };
+    }
+};
+
+/// `CAL0` or `CAL1`: the clock read between two readings of the
+/// monotonic clock.
+pub const Calibration = struct {
+    ticks: u64,
+    nanoseconds: u64,
+
+    pub fn parse(payload_bytes: []const u8) ?Calibration {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        return .{ .ticks = payload.int(u64) orelse return null, .nanoseconds = payload.int(u64) orelse return null };
     }
 };
 

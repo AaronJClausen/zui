@@ -26,6 +26,7 @@ const std = @import("std");
 const build_options = @import("zui_profile_options");
 const collector = @import("collector.zig");
 const configuration = @import("config.zig");
+const perf_events = @import("perf_events.zig");
 
 /// The trace's format, which `zui-profile` reads with the same definitions.
 pub const format = @import("trace_format.zig");
@@ -45,6 +46,7 @@ pub const Output = configuration.Output;
 pub const InitError = configuration.InitError;
 pub const Counter = configuration.Counter;
 pub const default_counters = configuration.default_counters;
+pub const suggested_counters = configuration.suggested_counters;
 
 const active = Collector(enabled);
 
@@ -87,10 +89,16 @@ pub const frameTimes = active.frameTimes;
 /// const bytes = try manifest.await(io); // a wait, with its call stack
 /// ```
 pub const Io = active.Io;
-/// What one of this run's zones costs, as `init` measured it.
+/// What one of this run's zones costs, as `init` measured it, without
+/// counters and with them.
 pub const ownCost = active.ownCost;
+/// Makes every event `perf_event_open` would open fail, or the counters
+/// be read by a system call in place of `rdpmc`, from the next `init`:
+/// for the collector's tests and the measure of its cost.
+pub const testing_hooks: *perf_events.Hooks = &perf_events.hooks;
 
 test {
     _ = @import("tests.zig");
     _ = @import("io_tests.zig");
+    _ = @import("counters_tests.zig");
 }
