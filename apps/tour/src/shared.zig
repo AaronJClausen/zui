@@ -34,10 +34,9 @@ pub const Sources = struct {
 /// draw what a screen needs is not offered it: `Kit.offered_screens`.
 pub const Screen = enum {
     schedule,
+    harbour_map,
     harbor,
     x_ray,
-    gesture_arena,
-    light_lab,
     manifest,
     photo_cull,
     voyage,
@@ -290,8 +289,8 @@ fn checkFontSystem(comptime FontSystem: type) void {
     }
 }
 
-/// Whether `Material` is a pattern between two colors, as the light lab
-/// describes one: `.pattern` from its `Pattern` enum, `.first` and
+/// Whether `Material` is a pattern between two colors, as the Harbour map
+/// draws one: `.pattern` from its `Pattern` enum, `.first` and
 /// `.second`, `.phase` in turns and `.scale` in layout units.
 pub fn offersPatterns(comptime Material: type) bool {
     if (@typeInfo(Material) != .@"struct" or !@hasDecl(Material, "Pattern") or @typeInfo(Material.Pattern) != .@"enum") return false;

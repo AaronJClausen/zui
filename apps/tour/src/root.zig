@@ -14,7 +14,7 @@
 //! The tour gives the font system Atkinson Hyperlegible, its bold and
 //! Liberation Mono from `zui_fonts`, and lays text out for the placement
 //! the renderer draws. A screen is offered only when the renderer draws
-//! what it needs: `clickable_chaos` needs `.transform`. The light lab
+//! what it needs: `clickable_chaos` needs `.transform`. The Harbour map
 //! draws a material only for a `MaterialHandle` of patterns, and frost
 //! only with `.backdrop_blur`; otherwise it shows what they lower to.
 

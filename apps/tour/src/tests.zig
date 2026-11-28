@@ -10,6 +10,7 @@ const tour = @import("zui_tour");
 test {
     _ = @import("port_feed_tests.zig");
     _ = @import("schedule_tests.zig");
+    _ = @import("harbour_map_tests.zig");
 }
 
 const testing = std.testing;
@@ -35,7 +36,7 @@ const PatternMaterial = struct {
 
 /// Draws nothing, and declares that it draws every optional command and
 /// corner shape, or none of them but round corners, in `placement`.
-fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyphs.Placement) type {
+pub fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyphs.Placement) type {
     return struct {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
         pub const zui_commands: zui.CommandSet = if (draws_every_command) .initFull() else .initEmpty();
@@ -315,7 +316,7 @@ test "every screen fits beneath the shell in the default window, and its height 
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenFitsBeneathTheShell();
 }
 
-fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_design.Finding) void {
+pub fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_design.Finding) void {
     switch (finding.measured) {
         .text_contrast => |text| std.debug.print("{t} {t}: element {?d}, text #{x:0>2}{x:0>2}{x:0>2} on #{x:0>2}{x:0>2}{x:0>2}, Lc {d:.1} and {d:.2}:1\n", .{
             theme,                            screen,              finding.element,
@@ -658,8 +659,6 @@ test "View options shows a screen's own toggles only on that screen, and they wo
         .{ .log_tail, .of("menu.log_tail.follow") },
         .{ .field_guide, .of("menu.field_guide.compact") },
         .{ .quiet_machine, .of("menu.quiet_machine.game_loop") },
-        .{ .gesture_arena, .of("menu.gesture_arena.lasso_tool") },
-        .{ .light_lab, .of("menu.light_lab.animate") },
         .{ .clickable_chaos, .of("menu.clickable_chaos.layout_boxes") },
     };
     for (kit.offered_screens) |screen| {
@@ -916,8 +915,8 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     }
     try testing.expectEqual(kit.offered_screens.len, listed);
     try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
-    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(.schedule)].shortcut);
-    try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(.bridge)].shortcut);
+    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(kit.offered_screens[0])].shortcut);
+    try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(kit.offered_screens[9])].shortcut);
     try testing.expectEqualStrings("Ctrl+,", rail.items[rail.rowOf(.settings)].shortcut);
     try testing.expectEqualStrings("", rail.items[rail.rowOf(.clickable_chaos)].shortcut);
 
@@ -928,22 +927,22 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     try testing.expectEqual(tour.Screen.schedule, harness.tour.current);
     const control: zui.Modifiers = .{ .control = true };
     harness.pressChord(.digit_7, control);
-    try testing.expectEqual(tour.Screen.photo_cull, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[6], harness.tour.current);
     harness.pressChord(.page_down, control);
-    try testing.expectEqual(tour.Screen.voyage, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[7], harness.tour.current);
     harness.pressChord(.digit_1, control);
     harness.pressChord(.page_up, control);
     try testing.expectEqual(tour.Screen.clickable_chaos, harness.tour.current);
     harness.pressChord(.comma, control);
     try testing.expectEqual(tour.Screen.settings, harness.tour.current);
-    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(.schedule)));
-    try testing.expectEqual(tour.Screen.schedule, harness.tour.current);
+    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(kit.offered_screens[1])));
+    try testing.expectEqual(kit.offered_screens[1], harness.tour.current);
     harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.harbor, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[2], harness.tour.current);
     harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.x_ray, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[3], harness.tour.current);
     harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.gesture_arena, harness.tour.current);
+    try testing.expectEqual(kit.offered_screens[4], harness.tour.current);
 }
 
 test "the rail's rows are the xs tier apart at every density, and every one a target of at least 24" {
@@ -969,7 +968,7 @@ test "the rail's rows are the xs tier apart at every density, and every one a ta
     }
 }
 
-fn textOf(frame: anytype, content: []const u8) bool {
+pub fn textOf(frame: anytype, content: []const u8) bool {
     for (frame.commands()) |command| {
         if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return true;
     }

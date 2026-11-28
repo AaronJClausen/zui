@@ -943,7 +943,7 @@ pub fn Using(comptime kit: type) type {
                 };
                 if (opened.item(ui, "Clear to approach…", .{ .disabled = !plannable })) page.planIn(ui, shell, vessel);
                 if (opened.item(ui, "Hold", .{ .disabled = vessel.phase != .cleared or vessel.pilot_aboard })) page.send(shell, .{ .hold = .{ .vessel = vessel.serial } });
-                if (opened.item(ui, "Open in Harbour", .{})) shell.requestScreen(.harbor);
+                if (opened.item(ui, "Open in Harbour", .{})) shell.requestScreen(.harbour_map);
                 opened.separator(ui);
                 if (opened.item(ui, "Message master", .{})) {
                     var message_bytes: [96]u8 = undefined;

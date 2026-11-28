@@ -165,9 +165,8 @@ pub fn Tour(comptime kit: type) type {
 
     const Screens = struct {
         schedule: ScreenOf(.schedule, "Schedule", @import("screens/schedule.zig")),
+        harbour_map: ScreenOf(.harbour_map, "HarbourMap", @import("screens/harbour_map.zig")),
         harbor: ScreenOf(.harbor, "Harbor", @import("screens/harbor.zig")),
-        gesture_arena: ScreenOf(.gesture_arena, "GestureArena", @import("screens/gesture_arena.zig")),
-        light_lab: ScreenOf(.light_lab, "LightLab", @import("screens/light_lab.zig")),
         manifest: ScreenOf(.manifest, "Manifest", @import("screens/manifest.zig")),
         photo_cull: ScreenOf(.photo_cull, "PhotoCull", @import("screens/photo_cull.zig")),
         voyage: ScreenOf(.voyage, "Voyage", @import("screens/voyage.zig")),

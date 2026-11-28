@@ -4247,8 +4247,25 @@ berth's bookings, deep water, high waters, fronts and now. Tour tests 37
 frames, 5 wakes, 0.18% of a core. The native cycle panics at frame 150
 on Manifest's `overflow_while_shrinkable` in the window Hyprland tiles
 it to, as it does on slice 1's commit: a core layout bug, not the
-Schedule's. Next: slice 3 (the Harbour map, replacing the Gesture Arena
-and the Light Lab), then the test across both pages.
+Schedule's. Slice 3 done: the Harbour map
+(`apps/tour/src/screens/harbour_map.zig`) draws the port from the
+model's snapshots: depth-graded sea, Hollis Bay's anchorage, the pilot
+station, the channel with a safe band the tide and the rules narrow and
+close, six berths, crane booms, yard and gate. Vessels are AIS triangles
+turned to their heading (eight-way glyphs without `.transform`, arrows
+in cells), gliding by a spring between snapshots. Click selection fills
+a side panel in a `splitPane` (readouts, speed sparkline, *Hold at
+anchor*, *Open schedule*); pen, Shift or chip lasso offers *Hold all at
+anchor*. The context menu's *Measure distance* works and its hazards are
+disabled until the model has them. Pan and zoom with momentum, double
+tap and a minimap; layer chips, Weather off pausing the telemetry; lit
+from the port clock, with *Map rendering* Full/Reduced/Flat in Settings
+› Appearance, Flat matching command by command what a renderer with no
+optional commands is given. The Gesture Arena and the Light Lab are
+gone. Tour tests 46 → 58. `--measure-idle` on Harbour draws every frame
+while a vessel moves (raylib 601 frames, 2.5 s of CPU in 10 s; native
+631, 3.1 s), so the rail keeps the Schedule, which idles at 6 frames,
+first. Next: the test across both pages.
 
 ## 11-polish:56-captain-portal — The captain portal
 
