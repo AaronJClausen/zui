@@ -2345,12 +2345,16 @@ with a toast.
 
 ### Feedback and media · *shipped*
 
-Banners, badges, spinners, skeletons, progress bars and empty states
-tell the user how things stand; avatars and async images show who and
-what. A banner spans the page in its tone's container with an icon, a
-title, one action and a close button, and is announced as it appears. A
-badge is a label or a count in a pill, past 99 shown as "99+", or a dot
-over a corner. A spinner turns, a skeleton shimmers where content will
+Banners, badges, readouts, spinners, skeletons, progress bars and empty
+states tell the user how things stand; avatars and async images show who
+and what. A banner spans the page in its tone's container with an icon,
+a title, one action and a close button, and is announced as it appears.
+A badge is a label or a count in a pill, past 99 shown as "99+", or a
+dot over a corner. A readout is a live value that never moves what is
+beside it: in a slot as wide as the widest text its format can make, in
+tabular figures, at the slot's end with its unit after it, showing a
+fixed overflow text for a value too wide, and changing at most four
+times a second. A spinner turns, a skeleton shimmers where content will
 be, and an indeterminate progress bar slides; under reduced motion each
 holds still and asks for no frame. An avatar without its picture shows
 the initials of a name on the container of the category the name falls
@@ -2370,6 +2374,7 @@ fn inbox(app: *App, ui: *Ui) void {
         if (shown.dismissed) app.offline = false;
     }
     widgets.badgeCount(ui, .of("unread"), app.unread, .{ .tone = .accent, .label = "Unread" });
+    widgets.readout(ui, .of("download_rate"), .{ .widest = "9999.9", .unit = "KB/s", .overflow = "9999+", .label = "Download rate" }, "{d:.1}", .{app.download_kilobytes_per_second});
     if (app.syncing) widgets.spinner(ui, .of("syncing"), .{ .size = .small, .label = "Syncing" });
     widgets.progressBar(ui, .of("upload"), app.upload_fraction, .{ .label = "Uploading" });
 
@@ -2388,7 +2393,9 @@ The tour's Kanban screen counts each list in a badge, puts each card's
 owner in an avatar and the team in a stack, says "No cards" in an empty
 list and warns of a full list in a banner; its Photo Culling screen
 shows a photo decoding with a progress bar and one waiting as a
-skeleton.
+skeleton. The tour's status bar ends in three readouts, the loop's
+state, the last frame's time and the frames of the last second, which
+open its performance panel.
 
 <a id="widget-data"></a>
 

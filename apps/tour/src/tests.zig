@@ -106,6 +106,12 @@ fn Harness(comptime kit: type) type {
             harness.ui.release(harness.frame(default_window));
         }
 
+        fn pressChord(harness: *Self, key: zui.Key, modifiers: zui.Modifiers) void {
+            const at: zui.Instant = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
+            harness.ui.release(harness.frameWith(default_window, &.{ .{ .key_down = .{ .key = key, .modifiers = modifiers, .at = at } }, .{ .key_up = .{ .key = key, .modifiers = modifiers, .at = at } } }));
+            harness.ui.release(harness.frame(default_window));
+        }
+
         fn pressKey(harness: *Self, key: zui.Key) void {
             const at: zui.Instant = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
             harness.ui.release(harness.frameWith(default_window, &.{ .{ .key_down = .{ .key = key, .at = at } }, .{ .key_up = .{ .key = key, .at = at } } }));
@@ -201,6 +207,85 @@ fn Harness(comptime kit: type) type {
             }
         }
 
+        /// Declares every screen over frames of timings whose texts differ
+        /// in width, half a second apart so each readout shows its newest,
+        /// and checks that the status bar, its readouts and the stage stay
+        /// where the first frame placed them.
+        fn expectTheStatusBarStill() !void {
+            var harness: Self = .{};
+            try harness.init();
+            defer harness.deinit();
+            const Timing = struct { total_us: f32, frames: u32, next: zui.NextFrame, shown: []const u8 };
+            const timings = [_]Timing{
+                .{ .total_us = 50, .frames = 1, .next = .on_event, .shown = "0.05" },
+                .{ .total_us = 12340, .frames = 120, .next = .{ .at = .zero }, .shown = "12.34" },
+                .{ .total_us = 1234567, .frames = 999, .next = .immediately, .shown = "999+" },
+                .{ .total_us = 420, .frames = 60, .next = .on_event, .shown = "0.42" },
+            };
+            const still = [_]zui.Id{ tour.status_bar_id, tour.performance_readout_id, tour.stage_id } ++ tour.performance_readout_ids;
+            for (kit.offered_screens) |screen| {
+                harness.ui.release(harness.settledFrame(screen, default_window));
+                var placed: [still.len]zui.Rect = undefined;
+                for (timings, 0..) |timing, index| {
+                    harness.tour.perf.record(.{ .declare_us = timing.total_us });
+                    harness.tour.perf.frames_last_second = timing.frames;
+                    harness.tour.perf.next_frame = timing.next;
+                    harness.frame_number += 30;
+                    const declared = harness.frame(default_window);
+                    defer harness.ui.release(declared);
+                    try testing.expect(textOf(declared, timing.shown));
+                    for (still, &placed) |element_id, *rect| {
+                        const now_placed = declared.rectOf(element_id).?;
+                        if (index == 0) rect.* = now_placed else try testing.expectEqual(rect.*, now_placed);
+                    }
+                }
+            }
+        }
+
+        /// A click on the readout, then Ctrl+I, opens the performance panel
+        /// on every screen, inside the window above the status bar; a
+        /// second click, Ctrl+I or Escape closes it, and it fits a small
+        /// window too.
+        fn expectThePerformancePanelFits() !void {
+            var harness: Self = .{};
+            try harness.init();
+            defer harness.deinit();
+            const panel_id = tour.performance_panel_id.child("panel");
+            for (kit.offered_screens) |screen| {
+                harness.ui.release(harness.settledFrame(screen, default_window));
+                for ([_]bool{ true, false }) |by_click| {
+                    if (by_click) try harness.click(tour.performance_readout_id) else harness.pressChord(.i, .{ .control = true });
+                    try testing.expect(harness.tour.performance_open);
+                    for (0..10) |_| harness.ui.release(harness.frame(default_window));
+                    const opened = harness.frame(default_window);
+                    defer harness.ui.release(opened);
+                    try testing.expect(opened.diagnostics.ok());
+                    const panel = opened.rectOf(panel_id).?;
+                    const status_bar = opened.rectOf(tour.status_bar_id).?;
+                    try testing.expect(panel.x >= 0 and panel.y >= 0 and panel.x + panel.width <= default_window[0] + 0.01);
+                    try testing.expect(panel.y + panel.height <= status_bar.y + 0.01);
+                    const counters = opened.rectOf(tour.performance_counters_id).?;
+                    try testing.expect(counters.y + counters.height <= panel.y + panel.height + 0.01);
+                    if (by_click) try harness.click(tour.performance_readout_id) else harness.pressChord(.i, .{ .control = true });
+                    try testing.expect(!harness.tour.performance_open);
+                    const closed = harness.frame(default_window);
+                    defer harness.ui.release(closed);
+                    try testing.expect(closed.rectOf(panel_id) == null);
+                }
+            }
+            try harness.click(tour.performance_readout_id);
+            try testing.expect(harness.tour.performance_open);
+            harness.pressKey(.escape);
+            try testing.expect(!harness.tour.performance_open);
+
+            harness.tour.performance_open = true;
+            harness.ui.release(harness.settledFrame(.overview, .{ 1100, 700 }));
+            const small = harness.frame(.{ 1100, 700 });
+            defer harness.ui.release(small);
+            const panel = small.rectOf(panel_id).?;
+            try testing.expect(panel.y >= 0 and panel.y + panel.height <= small.rectOf(tour.status_bar_id).?.y + 0.01);
+        }
+
         fn expectEveryScreenWithinLimits() !void {
             var harness: Self = .{};
             try harness.init();
@@ -258,6 +343,14 @@ fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_
         .target_size => |size| std.debug.print("{t} {t}: element {?d}, a target {d:.1} by {d:.1}, under {d}\n", .{ theme, screen, finding.element, size.size[0], size.size[1], size.floor }),
         else => std.debug.print("{t} {t}: {any}\n", .{ theme, screen, finding }),
     }
+}
+
+test "the status bar keeps its place and its readouts' width over frames of different timings, on every screen" {
+    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectTheStatusBarStill();
+}
+
+test "the status bar's readout and Ctrl+I open the performance panel inside the window above the status bar, and close it, in pixels and in cells" {
+    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectThePerformancePanelFits();
 }
 
 test "every screen audits clean, in light and dark, after Tab focuses a control" {
@@ -400,7 +493,7 @@ test "the keyboard opens the preferences menu, reaches and changes every setting
         .of("preferences.system_text"),
         .of("live"),
         .of("heartbeat"),
-        .of("inspector_toggle"),
+        .of("performance_toggle"),
     };
     for (settings) |setting| try testing.expect(try driven.tabReaches(setting, 40));
     try testing.expect(try driven.tabReaches(tour.preferences_pin_id, 40));
@@ -570,6 +663,13 @@ test "the rail's rows are the xs tier apart at every density, and every one a ta
             try testing.expect(placed.height >= 24);
         }
     }
+}
+
+fn textOf(frame: anytype, content: []const u8) bool {
+    for (frame.commands()) |command| {
+        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return true;
+    }
+    return false;
 }
 
 /// The text of the first line in `frame` that starts with `prefix`.

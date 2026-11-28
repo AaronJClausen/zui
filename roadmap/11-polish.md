@@ -65,7 +65,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started; waits on `17-draw:07-vocabulary` |
 | `11-polish:51-follow-the-system` Every preference can follow the system | not started |
 | `11-polish:52-port-model` The port the tour simulates | done |
-| `11-polish:53-readouts` Readouts that keep their width, and the status bar | not started |
+| `11-polish:53-readouts` Readouts that keep their width, and the status bar | done |
 | `11-polish:54-tour-shell` Berthline's shell and its settings | not started |
 | `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | not started |
 | `11-polish:56-captain-portal` The captain portal | not started |
@@ -4089,18 +4089,41 @@ strip and frame inspector together, pinned above it.
 
 **Done when.**
 
-- [ ] a `zui_widgets` test declares a readout beside siblings over
+- [x] a `zui_widgets` test declares a readout beside siblings over
   frames whose values change width, and no sibling's rectangle moves
-- [ ] the tour's test does the same for the status bar over frames of
+- [x] the tour's test does the same for the status bar over frames of
   different timings, on every screen
-- [ ] the readout passes the audit in every scheme and density, and is
+- [x] the readout passes the audit in every scheme and density, and is
   in `core/tests/instantiate.zig`
 
 **Waits for** nothing.
 
 **Spec.** §18.6, §19.2.
 
-**Status.** Not started.
+**Status.** Done. `zui_widgets.readout` formats its value into a fixed
+buffer of `readout_value_capacity` (32) bytes kept in its state slot,
+and declares it at the end of a slot as wide as `widest` measured in the
+new `readout` part, the `numeric` role, then its unit in `readout_unit`;
+a value wider than the slot, or past the buffer, shows the overflow
+text. Its text changes at most every `hold_seconds` (0.25 s), and while
+a newer value waits it asks for a frame at the instant it may show.
+`zui_widgets`' tests hold a readout's siblings still over 9.8, 12.4,
+1234.5 and 9.8, and check the hold, the frame it asks for, the overflow
+and the numeric role's font; `previews.Readout` is in
+`previews.feedback`, so it audits clean in every scheme and density. The
+tour's strip and floating inspector gave way to a
+`zui_widgets_data.statusBar` ending in three readouts (the loop's state,
+the last frame's time and the frames of the last second) that open the
+performance panel, a pinned `popover` above it holding the strip's
+counters as readouts and the inspector's contents, also on Ctrl+I. The
+tour's test holds the status bar, its readouts and the stage still on
+every screen for all four fake renderers over 0.05 ms to 1234.57 ms
+("999+"), 1 to 999 frames a second and every loop state, and opens and
+closes the panel by click, Ctrl+I and Escape, inside the window above
+the status bar. Core tests rose from 881 to 885 and the tour's from 33
+to 35. Idle, the raylib tour declared 23 frames in 10 s against 19 to 20
+before (0.86% of one core against 0.79% to 0.81%): a readout whose value
+changes twice within its hold asks for one frame to show the newest.
 
 ## 11-polish:54-tour-shell — Berthline's shell and its settings
 

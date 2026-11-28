@@ -140,24 +140,6 @@ pub fn Kit(comptime spec: Spec) type {
             };
         }
 
-        /// Moves `position` with the pointer while `handle` is pressed,
-        /// keeping the point that was grabbed under the pointer. Returns
-        /// whether it is dragging.
-        pub fn drag(ui: *Ui, handle: zui.Id, position: *[2]f32) bool {
-            const grip = ui.state(handle, shared.DragGrip);
-            if (!ui.pressed(handle)) {
-                grip.active = false;
-                return false;
-            }
-            const pointer = ui.primaryPointer() orelse return false;
-            if (!grip.active) {
-                grip.active = true;
-                grip.grab_offset = .{ pointer.position[0] - position[0], pointer.position[1] - position[1] };
-            }
-            position.* = .{ pointer.position[0] - grip.grab_offset[0], pointer.position[1] - grip.grab_offset[1] };
-            return true;
-        }
-
         pub const Tokens = zui.design.Tokens(Ui, void);
 
         /// The tokens the tour and its widgets are styled from, resolved

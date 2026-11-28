@@ -219,12 +219,6 @@ pub fn offersPatterns(comptime Material: type) bool {
     return @FieldType(Material, "pattern") == Material.Pattern;
 }
 
-/// Where a dragged handle grabbed what it moves, kept under the handle's id.
-pub const DragGrip = struct {
-    active: bool = false,
-    grab_offset: [2]f32 = .{ 0, 0 },
-};
-
 /// Each color role's color at rest, from the tokens the tour resolved:
 /// `colors.get(.on_surface)`.
 pub const Colors = std.EnumArray(zui.design.ColorRole, zui.Color);

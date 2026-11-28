@@ -41,6 +41,11 @@ pub const preferences_button_id = @import("tour.zig").preferences_button_id;
 pub const preferences_menu_id = @import("tour.zig").preferences_menu_id;
 pub const preferences_pin_id = @import("tour.zig").preferences_pin_id;
 pub const preferences_settings_id = @import("tour.zig").preferences_settings_id;
+pub const status_bar_id = @import("tour.zig").status_bar_id;
+pub const performance_readout_id = @import("tour.zig").performance_readout_id;
+pub const performance_readout_ids = @import("tour.zig").performance_readout_ids;
+pub const performance_panel_id = @import("tour.zig").performance_panel_id;
+pub const performance_counters_id = @import("tour.zig").performance_counters_id;
 pub const RailRows = @import("tour.zig").RailRows;
 
 /// What a target names: the tour's host, renderer and font system.

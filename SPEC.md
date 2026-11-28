@@ -3641,7 +3641,7 @@ color vision the tokens were resolved for.
 | `disclosure` | `*bool` | toggled |
 | `label`, `labelWith`, `labeledRow`, `labeledRowWith` | nothing | nothing |
 | `banner` | nothing | `.{ acted, dismissed }` |
-| `badge`, `badgeCount`, `spinner`, `skeleton`, `progressBar` | nothing | nothing |
+| `badge`, `badgeCount`, `readout`, `spinner`, `skeleton`, `progressBar` | nothing | nothing |
 | `emptyState` | nothing | its action chosen |
 | `avatar`, `avatarStack`, `asyncImage` | nothing | nothing |
 | `card` | nothing | clicked, when interactive |
@@ -3746,26 +3746,35 @@ tone's icon, a title, one action and a close button; it reports the
 `status` role, and its close button, Escape on one of its buttons and a
 `dismiss` action dismiss it. A badge is a label in a pill of its tone, a
 count in numerals that shows "99+" past 99, or, without text, a dot
-ringed in the surface beneath it. A spinner turns its arc once every 0.9
-s; a skeleton stands in as lines of text, the last at 60% of the width,
-a block at an aspect or a circle, a highlight sweeping across it every
-1.6 s; an indeterminate progress bar slides a fill of 30% of its track,
-and a determinate one eases to each value. Each asks for every frame
-while it moves; under reduced motion the spinner holds its arc at the
-top, the skeleton holds still and the indeterminate bar pulses at the
-middle, and only the bar asks for frames. Each reports the
-`progress_bar` role, with its value when it has one. An empty state
-centers an icon in a circle, a title, a message at most 40 characters
-wide and an action. An avatar shows its image, or the initials of its
-name on the container of `Category.of(name)` in `Tokens.categories`
-(§18.4), with a presence dot at its trailing bottom corner; a stack
-overlaps its avatars by a quarter of their side, ringed in the surface,
-and counts those past its `most` in a last circle. `asyncImage` takes
-its source as `anytype`: a tagged union with a `ready` field holding
-`Config.ImageHandle`, as `zui.Status` is, or a value whose `status()`
-returns one; it shimmers while `idle` or `running`, fades its image in
-once `ready`, and shows the broken image icon once `failed` or
-`canceled`. A source of another shape is a compile error, as
+ringed in the surface beneath it. A readout is a live value that never
+moves what is beside it: the value, formatted from a format and its
+arguments, in the `numeric` type role, aligned to the end of a slot as
+wide as the `widest` text its options name, then a static unit. A value
+wider than the slot, or longer than `readout_value_capacity` bytes,
+shows the `overflow` text, `widest` by default. Its text changes at most
+every `hold_seconds`, a quarter of a second by default; while a newer
+value waits it asks for a frame at the instant it may show, and
+otherwise for none. It reports the `label` role, its label and its value
+with the unit. A spinner turns its arc once every 0.9 s; a skeleton
+stands in as lines of text, the last at 60% of the width, a block at an
+aspect or a circle, a highlight sweeping across it every 1.6 s; an
+indeterminate progress bar slides a fill of 30% of its track, and a
+determinate one eases to each value. Each asks for every frame while it
+moves; under reduced motion the spinner holds its arc at the top, the
+skeleton holds still and the indeterminate bar pulses at the middle, and
+only the bar asks for frames. Each reports the `progress_bar` role, with
+its value when it has one. An empty state centers an icon in a circle, a
+title, a message at most 40 characters wide and an action. An avatar
+shows its image, or the initials of its name on the container of
+`Category.of(name)` in `Tokens.categories` (§18.4), with a presence dot
+at its trailing bottom corner; a stack overlaps its avatars by a quarter
+of their side, ringed in the surface, and counts those past its `most`
+in a last circle. `asyncImage` takes its source as `anytype`: a tagged
+union with a `ready` field holding `Config.ImageHandle`, as `zui.Status`
+is, or a value whose `status()` returns one; it shimmers while `idle` or
+`running`, fades its image in once `ready`, and shows the broken image
+icon once `failed` or `canceled`. A source of another shape is a compile
+error, as
 `` "zui_widgets: asyncImage needs a source with a status, a tagged union with a `ready` field or a value whose `status()` returns one, got u32" ``,
 and so is a status ready with another handle or with a tag outside
 `idle`, `running`, `ready`, `failed` and `canceled`. They declare their

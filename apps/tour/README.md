@@ -30,21 +30,31 @@ system:
 | the terminal | [renderers/terminal/](../../renderers/terminal/README.md) |
 | a browser, in a Web Worker | [hosts/web/](../../hosts/web/README.md) |
 
-A strip along the bottom times every zui frame: how many frames were
-declared, and in the last second; why each frame was declared (input, a
-resize, `requestFrame`, a `requestFrameAt` deadline, a source); what
-`nextFrame` asked for; the cost of `beginFrame`, declaration, layout and
-emission, and the renderer's drawing; element and command counts; and
-how many texts missed the measurement cache. **Ctrl+I** opens a
-draggable frame inspector with the last 120 frames, the frame's limits
-and diagnostics, and the environment. **F12** opens zui's own inspector,
-`zui_debug`, along the right edge: the frame's diagnostics, the
-fallbacks in effect (what the renderer lowers and the host lacks), each
-zone's time from its `ZoneTimer` tracer, the element tree, and the
-configs of the element under the pointer. `zui_app`'s `zuiObserve` hands
-it each frame. The tour sets the record's zoom and the environment
-changes it makes up, hands each frame to `zui_debug` while its panel is
-open, and times each step for the strip.
+A status bar along the bottom names the screen and whether the last
+frame's diagnostics were ok, and ends in a compact performance readout:
+a dot and a word for what the loop is doing (`idle` until input, `wait`
+for a `requestFrameAt` deadline, `live` while it declares every
+refresh), the last frame's time in milliseconds, and the frames of the
+last second. Each is a `zui_widgets` `readout`, a value in a slot as
+wide as the widest text its format makes, so nothing on the bar moves as
+the values change, and none changes more than four times a second. A
+click on it, or **Ctrl+I**, opens the performance panel, a pinned
+`popover` above the status bar that leaves the screen taking input: how
+many frames were declared, and in the last second; why the last frame
+was declared (input, a resize, `requestFrame`, a `requestFrameAt`
+deadline, a source); what `nextFrame` asked for; the cost of
+`beginFrame`, declaration, layout and emission, and the renderer's
+drawing; element and command counts; how many texts missed the
+measurement cache; the last 120 frames; the frame's limits and
+diagnostics; and the environment. A second click, Ctrl+I or Escape
+closes it. **F12** opens zui's own inspector, `zui_debug`, along the
+right edge: the frame's diagnostics, the fallbacks in effect (what the
+renderer lowers and the host lacks), each zone's time from its
+`ZoneTimer` tracer, the element tree, and the configs of the element
+under the pointer. `zui_app`'s `zuiObserve` hands it each frame. The
+tour sets the record's zoom and the environment changes it makes up,
+hands each frame to `zui_debug` while its panel is open, and times each
+step for the status bar.
 
 Each screen belongs to a lane. The rail is `zui_widgets`'
 `navigationList`, a section for each lane holding its screens, each row
@@ -76,7 +86,7 @@ Every setting the tour offers is in one menu, a `popover` that
 or dark theme; density, color vision, contrast and text size, chosen
 over what the environment reports and resolved by `zui_design` into new
 tokens only when one changes, which every screen follows; live mode, the
-1 Hz refresh and the frame inspector; and, while a screen that keeps
+1 Hz refresh and the performance panel; and, while a screen that keeps
 toggles of its own is open, a section of them (Harbor X-ray's outlines
 and timeline, Log Tail's following, the Field Guide's cards, the Quiet
 Machine's game loop, the Gesture Arena's lasso, the Light Lab's moving

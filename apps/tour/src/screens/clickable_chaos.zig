@@ -4,7 +4,7 @@ const zui = @import("zui");
 const wall_columns = 20;
 
 /// Effects the rest of the tour may declare beside the wall, such as the
-/// frame inspector's shadow.
+/// performance panel's shadow.
 const effects_left_for_the_shell = 16;
 
 /// The longest step the wave takes in one frame, so a frame after a long

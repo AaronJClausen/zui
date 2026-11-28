@@ -261,6 +261,108 @@ test "a count past 99 shows 99+, and its label names what is counted" {
 }
 
 // =============================================================
+// Readout
+// =============================================================
+
+const Gauges = struct {
+    const before: zui.Id = .of("gauge.before");
+    const reading: zui.Id = .of("gauge.reading");
+    const after: zui.Id = .of("gauge.after");
+
+    value: f32 = 9.8,
+    hold_seconds: f32 = 0,
+
+    fn declare(app: *Gauges, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .padding = .all(20), .child_gap = 8 } });
+        ui.box(.{ .id = before, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(10) } } });
+        widgets.readout(ui, reading, .{ .widest = "9999.9", .unit = "us", .overflow = "9999+", .hold_seconds = app.hold_seconds, .label = "Declare" }, "{d:.1}", .{app.value});
+        ui.box(.{ .id = after, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(10) } } });
+        ui.close();
+    }
+};
+
+fn expectFrameAt(ui: anytype, instant: zui.Instant) !void {
+    switch (ui.nextFrame()) {
+        .at => |due| try testing.expectEqual(instant.nanoseconds, due.nanoseconds),
+        else => |other| {
+            std.debug.print("expected a frame at an instant, got {any}\n", .{other});
+            return error.TestUnexpectedResult;
+        },
+    }
+}
+
+test "a readout keeps its siblings in place while its value changes width" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Gauges = .{};
+    const first = try fixture.driver.frame(&app, Gauges.declare, &.{});
+    const placed = [_]zui.Rect{ first.rectOf(Gauges.before).?, first.rectOf(Gauges.reading).?, first.rectOf(Gauges.after).? };
+    for ([_]f32{ 12.4, 1234.5, 9.8 }) |value| {
+        app.value = value;
+        const frame = try fixture.driver.frame(&app, Gauges.declare, &.{});
+        var text_bytes: [16]u8 = undefined;
+        try testing.expect(textCommand(frame, try std.fmt.bufPrint(&text_bytes, "{d:.1}", .{value})) != null);
+        for ([_]zui.Id{ Gauges.before, Gauges.reading, Gauges.after }, placed) |id, rect| {
+            try testing.expectEqual(rect, frame.rectOf(id).?);
+        }
+    }
+}
+
+test "a readout holds its text, then shows the newest value, asking for a frame when it may change" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Gauges = .{ .value = 1, .hold_seconds = 0.25 };
+    var frame = try driver.frame(&app, Gauges.declare, &.{});
+    const changed_at = driver.now;
+    try testing.expect(textCommand(frame, "1.0") != null);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    app.value = 2;
+    frame = try driver.frame(&app, Gauges.declare, &.{});
+    try testing.expect(textCommand(frame, "1.0") != null);
+    try testing.expect(textCommand(frame, "2.0") == null);
+    try expectFrameAt(&fixture.ui, changed_at.addSeconds(0.25));
+    app.value = 3;
+    frame = try waitFor(driver, &app, Gauges.declare, 0.25);
+    try testing.expect(textCommand(frame, "3.0") != null);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    const node = try nodeOf(frame, Gauges.reading);
+    try testing.expectEqualStrings("Declare", node.label);
+    try testing.expectEqualStrings("3.0 us", node.value.text);
+}
+
+test "a readout shows its overflow text for a value wider than its slot, and stays in the slot" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Gauges = .{};
+    const first = try fixture.driver.frame(&app, Gauges.declare, &.{});
+    const slot = first.rectOf(Gauges.reading).?;
+    for ([_]f32{ 123456.7, 1e30 }) |value| {
+        app.value = value;
+        const frame = try fixture.driver.frame(&app, Gauges.declare, &.{});
+        const overflow = textCommand(frame, "9999+").?;
+        try testing.expectEqual(slot, frame.rectOf(Gauges.reading).?);
+        try testing.expect(overflow.bounds.x >= slot.x and overflow.bounds.x + overflow.bounds.width <= slot.x + slot.width);
+    }
+}
+
+test "a readout's value is in the numeric role and its unit beside it, muted" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Gauges = .{};
+    const frame = try fixture.driver.frame(&app, Gauges.declare, &.{});
+    const value = textCommand(frame, "9.8").?;
+    try testing.expectEqual(tokens.text_styles.get(.numeric).font, value.payload.text.style.font);
+    const unit = textCommand(frame, "us").?;
+    try testing.expectEqual(widgets.skin.zuiStyle(.readout_unit, .idle, &.{}).text.color, unit.payload.text.style.color);
+    try testing.expect(unit.bounds.x >= value.bounds.x + value.bounds.width);
+}
+
+// =============================================================
 // Spinner
 // =============================================================
 
@@ -858,6 +960,7 @@ pub fn EveryFeedback(comptime SkinnedWidgets: type) type {
                 used.badge(ui, .of("feedback.dot." ++ @tagName(tone)), "", .{ .tone = tone, .label = "dot" });
             }
             used.badgeCount(ui, .of("feedback.count"), 3, .{});
+            used.readout(ui, .of("feedback.readout"), .{ .widest = "999.99", .unit = "ms" }, "{d:.2}", .{@as(f32, 1.5)});
             used.spinner(ui, .of("feedback.spinner"), .{});
             used.skeleton(ui, .of("feedback.lines"), .{ .shape = .{ .lines = 2 } });
             used.skeleton(ui, .of("feedback.block"), .{ .shape = .{ .block = 4 } });
