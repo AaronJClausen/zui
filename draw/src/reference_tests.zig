@@ -164,7 +164,7 @@ test "a gradient's color at each pixel is its colors mixed in OKLab" {
     }
 }
 
-test "an image is sampled bilinearly, clamped to its edges and multiplied by its tint, and a glyph on whole pixels samples each texel" {
+test "an image is sampled bilinearly, clamped to its edges and multiplied by its tint" {
     const texels = [_][4]u8{ .{ 255, 0, 0, 255 }, .{ 0, 0, 255, 255 } };
     const picture: Image = .{ .width = 2, .height = 1, .texels = &texels };
     var drawing = try drawnAlone(.sdr, &.{

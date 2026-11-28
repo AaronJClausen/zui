@@ -11,5 +11,5 @@
         .zui_test_card = .{ .path = "../apps/test_card" },
         .zui_tour = .{ .path = "../apps/tour" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "README.md" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "tools", "README.md" },
 }

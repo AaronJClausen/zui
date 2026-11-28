@@ -110,6 +110,16 @@ reserved or not `offscreen` is refused with an error. Its last frame's
 PNGs, filtered and compressed the same way on every machine, so the same
 pixels write the same bytes.
 
+**Exact on every target.** The reference's tests hold a scene of one of
+every kind to hashes, in both colors, both formats and scales of 1 to 2,
+and draw every scene of the test card and compare it with its approved
+image, `apps/test_card/snapshots/<scene>.reference.png`, pixel for
+pixel. They pass in every optimize mode and on x86-64, 32-bit x86, ARM64
+and `wasm32`; `zig build approve` writes the approved images again where
+a scene's pixels changed. `pow` is `std.math.pow`, as `zui.Color` mixes
+with, which reaches the platform's `expf` and `logf` when a C library is
+linked; the tests link none.
+
 ## What it reports
 
 `Scene.diagnostics` follows SPEC.md §17.2. Each capacity, by name
@@ -144,6 +154,9 @@ Run from `draw/`:
 |---|---|
 | `zig build test` | the builder's and the reference's own tests, the reference's pixels held to hashes, zui's renderer suite on `CpuRenderer`, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none; the frames fetch stb, for `zui_truetype` |
 | `zig build conformance` | zui's renderer suite alone, on `CpuRenderer`, read back from its own target |
+| `zig build test-exactness` | only the tests that hold the reference's pixels exactly, its hashes and the test card's approved images, for the target given: `-Dtarget=x86-linux`, or `-Dtarget=aarch64-linux -fqemu` with `qemu-aarch64` on the `PATH` |
+| `zig build test-wasm` | the same, built for `wasm32-wasi` and run in Node |
+| `zig build approve` | draws every scene of the test card with the reference and writes each whose pixels changed into `apps/test_card/snapshots/<scene>.reference.png` |
 | `zig build check` | compiles the tests, natively and the builder's own for `wasm32-freestanding` |
 | `zig build bench` | times building SPEC.md §20.2's frames into primitives, in ReleaseFast, failing on any allocation after `init`; `-- --check-targets` also fails on a missed budget or a frame of more than one batch, `-- --core <n>` pins it to one core, `-- --json <path>` saves each scenario's fastest build |
 | `zig build counts` | counts the same phase's instructions per frame under Callgrind (x86_64 Linux with Valgrind), with simulated cache and branch misses; `-- --json <path>` saves them, `-- --compare <path>` fails on more than 2% growth in instructions |

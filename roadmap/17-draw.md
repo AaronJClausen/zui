@@ -27,7 +27,7 @@ slices it then.
 |---|---|
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
 | `17-draw:02-scene-builder` The scene builder | in progress: the text wall's budget is missed in `zui_glyphs` |
-| `17-draw:03-cpu-reference` The CPU reference renderer | in progress: the executor and its renderer are done |
+| `17-draw:03-cpu-reference` The CPU reference renderer | in progress: its pixels are exact on every target; the tour frames' time remains |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | not started |
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
@@ -269,11 +269,19 @@ executes every kind of primitive into an SDR or a half-float target as
 §13.6.4 and §13.6.5 write it, and `zui_draw.CpuRenderer` draws
 `offscreen` surfaces on it and passes
 `zui_testing.expectRendererConforms` from `zig build test`, allocating
-nothing after `init`. A scene of one of every kind is held to five
-hashes, two colors into two formats at scales of 1 to 2, the same in
-Debug and ReleaseFast and on `x86-linux` and `aarch64-linux`. What
-remains: the exactness legs in CI and on `wasm32`, the test card's
-approved images, and the tour frames' time.
+nothing after `init`.
+
+Slice 2, exactness and the approved images, is done: a scene of one of
+every kind is held to five hashes, two colors into two formats at scales
+of 1 to 2, and every scene of the test card, drawn by the renderer at
+640 × 384, is compared pixel for pixel with
+`apps/test_card/snapshots/<scene>.reference.png`, about 40 KB each,
+which `zig build approve` from `draw/` writes again. Both pass in Debug,
+ReleaseSafe and ReleaseFast natively, in Debug and ReleaseFast on
+`x86-linux` and on `aarch64-linux` under qemu, and on `wasm32-wasi` in
+Node; CI runs them on 32-bit x86, an ARM64 runner and `wasm32`, beside
+the pure packages' three modes on x86-64. What remains: the tour frames'
+time.
 
 ## 17-draw:04-conformance-on-the-reference — Conformance against the reference
 

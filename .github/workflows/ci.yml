@@ -254,6 +254,32 @@ jobs:
           zig build counts -- --json counts.json "${compare[@]}" | tee counts.txt
           { echo '```'; cat counts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+  # The CPU reference's pixels are held to hashes and to the test card's
+  # approved images exactly, so those tests run on every architecture they
+  # must match on; x86-64's three modes run with the pure packages.
+  draw-exactness:
+    name: "draw: exact pixels (${{ matrix.leg }})"
+    needs: changes
+    if: needs.changes.outputs.draw == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: x86-linux, os: ubuntu-latest, run: zig build test-exactness -Dtarget=x86-linux && zig build test-exactness -Dtarget=x86-linux -Doptimize=ReleaseFast }
+          - { leg: aarch64-linux, os: ubuntu-24.04-arm, run: zig build test-exactness && zig build test-exactness -Doptimize=ReleaseFast }
+          - { leg: wasm32-wasi in Node, os: ubuntu-latest, run: zig build test-wasm && zig build test-wasm -Doptimize=ReleaseFast }
+    defaults:
+      run:
+        working-directory: draw
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          cache-key: draw-exactness ${{ matrix.leg }}
+      - run: ${{ matrix.run }}
+
   # These packages are pure Zig and compile for wasm32-freestanding, so their
   # tests run on Linux, and Windows and macOS are cross-checked.
   packages:

@@ -80,13 +80,48 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&failing_object.step);
     }
 
+    const exactness_step = b.step("test-exactness", "Run the tests that hold the reference's pixels exactly: its own and the builder's, and the test card's approved images");
+    exactness_step.dependOn(&b.addRunArtifact(unit_tests).step);
+    const wasm_step = b.step("test-wasm", "Run the tests that hold the reference's pixels exactly, built for wasm32-wasi, in Node");
+    const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const wasm_unit_tests = b.addTest(.{ .name = "zui-draw-wasm", .root_module = unitTestsModule(b, wasm_target, optimize, core_options) });
+    wasm_step.dependOn(&runInNode(b, wasm_unit_tests).step);
+
     // The frames of the test card and the tour measure with zui_truetype,
     // whose stb a package depending on zui_draw must not be made to fetch.
     if (b.pkg_hash.len != 0) return;
     const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
-    const frame_tests = b.addTest(.{ .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, truetype_dependency) });
+    const card = testCardModules(b, target, optimize, core_options, truetype_dependency);
+    const frame_tests = b.addTest(.{ .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, card) });
     test_step.dependOn(&b.addRunArtifact(frame_tests).step);
     check_step.dependOn(&frame_tests.step);
+
+    const approved_images_tests = b.addTest(.{ .name = "zui-draw-approved-images", .root_module = approvedImagesModule(b, card, draw_module, true) });
+    const run_approved_images = b.addRunArtifact(approved_images_tests);
+    test_step.dependOn(&run_approved_images.step);
+    exactness_step.dependOn(&run_approved_images.step);
+    check_step.dependOn(&approved_images_tests.step);
+
+    const approve_images = b.addExecutable(.{ .name = "approve-images", .root_module = approvedImagesModule(b, card, draw_module, false) });
+    const write_images = b.addRunArtifact(approve_images);
+    write_images.addDirectoryArg(card.snapshots);
+    b.step("approve", "Write each scene of the test card, drawn by the reference, into apps/test_card/snapshots/ as <scene>.reference.png, where its pixels changed").dependOn(&write_images.step);
+    check_step.dependOn(&approve_images.step);
+
+    const wasm_truetype = truetypeDeclaring(b, core_options.on(wasm_target, optimize)) orelse return;
+    const wasm_card = testCardModules(b, wasm_target, optimize, core_options, wasm_truetype);
+    const wasm_draw_module = b.createModule(drawModuleOptions(b, wasm_target, optimize, core_options));
+    const wasm_approved_images_tests = b.addTest(.{ .name = "zui-draw-approved-images-wasm", .root_module = approvedImagesModule(b, wasm_card, wasm_draw_module, true) });
+    wasm_step.dependOn(&runInNode(b, wasm_approved_images_tests).step);
+}
+
+/// Runs a test built for wasm32-wasi with Node's WASI, which prints each
+/// test and fails on any failure.
+fn runInNode(b: *std.Build, tests: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addSystemCommand(&.{ "node", "--no-warnings" });
+    run.addFileArg(b.path("tools/run_wasi.mjs"));
+    run.addArtifactArg(tests);
+    return run;
 }
 
 fn drawModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
@@ -115,7 +150,20 @@ fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
 }
 
-fn frameTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, draw_module: *std.Build.Module, truetype_dependency: *std.Build.Dependency) *std.Build.Module {
+/// The test card's modules for a target, its headless harness among
+/// them, and where its snapshots are.
+const TestCardModules = struct {
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    core_options: CoreOptions,
+    test_card: *std.Build.Module,
+    headless: *std.Build.Module,
+    glyphs: *std.Build.Module,
+    truetype: *std.Build.Module,
+    snapshots: std.Build.LazyPath,
+};
+
+fn testCardModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, truetype_dependency: *std.Build.Dependency) TestCardModules {
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
     const zui_glyphs = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs");
@@ -133,6 +181,19 @@ fn frameTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
             .{ .name = "zui_test_card", .module = test_card_module },
         },
     });
+    return .{
+        .target = target,
+        .optimize = optimize,
+        .core_options = core_options,
+        .test_card = test_card_module,
+        .headless = test_card_headless,
+        .glyphs = zui_glyphs,
+        .truetype = zui_truetype,
+        .snapshots = test_card_dependency.path("snapshots"),
+    };
+}
+
+fn frameTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, draw_module: *std.Build.Module, card: TestCardModules) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("src/frame_tests.zig"),
         .target = target,
@@ -140,13 +201,42 @@ fn frameTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
         .imports = &.{
             .{ .name = "zui_draw", .module = draw_module },
             .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
-            .{ .name = "zui_glyphs", .module = zui_glyphs },
-            .{ .name = "zui_truetype", .module = zui_truetype },
-            .{ .name = "zui_test_card", .module = test_card_module },
-            .{ .name = "test_card_headless", .module = test_card_headless },
+            .{ .name = "zui_glyphs", .module = card.glyphs },
+            .{ .name = "zui_truetype", .module = card.truetype },
+            .{ .name = "zui_test_card", .module = card.test_card },
+            .{ .name = "test_card_headless", .module = card.headless },
             .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") },
         },
     });
+}
+
+/// The test card drawn by the reference: its approved images' test, which
+/// embeds them from the card's snapshots, or the program that writes them.
+fn approvedImagesModule(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module, comptime is_test: bool) *std.Build.Module {
+    const module = b.createModule(.{
+        .root_source_file = b.path(if (is_test) "src/approved_images_tests.zig" else "src/approve_images.zig"),
+        .target = card.target,
+        .optimize = card.optimize,
+        .imports = &.{
+            .{ .name = "zui_draw", .module = draw_module },
+            .{ .name = "zui_test_card", .module = card.test_card },
+            .{ .name = "test_card_headless", .module = card.headless },
+        },
+    });
+    if (is_test) {
+        const approved_images = b.addWriteFiles();
+        _ = approved_images.addCopyDirectory(card.snapshots, "", .{ .include_extensions = &.{".reference.png"} });
+        const approved_root = approved_images.add("approved.zig",
+            \\/// The image `zig build approve` wrote of the test card's scene
+            \\/// named `scene`.
+            \\pub fn of(comptime scene: []const u8) []const u8 {
+            \\    return @embedFile(scene ++ ".reference.png");
+            \\}
+            \\
+        );
+        module.addImport("test_card_approved_images", b.createModule(.{ .root_source_file = approved_root }));
+    }
+    return module;
 }
 
 /// The benchmarks always measure ReleaseFast, on the core's own scenes.
