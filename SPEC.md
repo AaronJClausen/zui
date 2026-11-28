@@ -1,12 +1,15 @@
 # zui: specification
 
 zui is an immediate-mode UI engine for Zig 0.16. Each frame, the
-application declares its UI as nested function calls. zui lays it out,
-resolves interaction, and returns a frame of plain data: render
-commands, hit regions, semantics and requests to the host. Drawing,
-windowing, fonts, threads and the application's own work all belong to
-someone else, and zui reaches each of them only through a contract
-checked at compile time.
+application declares its UI as nested function calls. zui's core lays it
+out, resolves interaction, and returns a frame of plain data: render
+commands, hit regions, semantics and requests to the host. The core
+draws nothing and calls no OS. Beneath it, zui owns the rest of the path
+to the screen: its hosts, which own windows and input, its drawing
+stage, its GPU backends and its text. Each layer is reached only through
+a contract checked at compile time, so the application can replace any
+of them with its own. Threads and the application's own work stay the
+application's.
 
 The whole system fits in one line:
 
@@ -32,9 +35,14 @@ packages.
 
 ## 1. Principles
 
-1. **Layout and interaction, not rendering.** zui produces data that
-   describes what to draw and what was hit. It works with any renderer,
-   host or toolkit, including ones that do not exist yet.
+1. **The core produces data; zui's own layers draw it.** The core
+   returns data that describes what to draw and what was hit, and draws
+   nothing. zui owns everything beneath the frame: its windowing, its
+   GPU backends, its drawing and its text. Nothing third-party stands
+   between zui and the system. What remains outside is the system's own:
+   its kernel, its libraries and its GPU drivers. Because every layer is
+   a contract, a renderer, host or font system that does not exist yet
+   can still be written against the core.
 2. **One frame boundary.** Everything from outside a frame is applied at
    `beginFrame`, and everything leaving it is produced by `endFrame`.
    Declaration never sees data change under it, so any frame can be
@@ -61,8 +69,9 @@ packages.
 8. **Contracts, never implementations.** Every dependency on the outside
    world is a comptime contract defined in the core: text, renderers,
    hosts, sources, tracers. The core names no concrete backend. Every
-   default zui ships is a module built on the public API, replaceable by
-   the application's own.
+   default zui ships, from a module to a host or a GPU backend, is built
+   on the public API and the contracts, and is replaceable by the
+   application's own.
 9. **zui owns no application work.** It starts nothing, cancels nothing,
    and never runs application code on another thread. Outside data
    arrives through sources; what the UI wants goes out as demand.
@@ -72,13 +81,20 @@ packages.
 11. **Nothing is silent.** Exceeded limits, refused publishes, lowered
     commands and fallbacks in effect are all reported, by name, in terms
     of the `Config` field or contract declaration that changes them.
+12. **Every target at its best.** A feature a target can do is done
+    there natively. A fallback is the exception, is chosen in one place,
+    and is reported. Which backends a build has is decided at comptime,
+    and only those compile; which one starts, and what this device
+    cannot do, is found at run time.
 
 ### Non-goals
 
 | Not in zui | Why | Where it goes instead |
 |---|---|---|
-| rasterization, GPU, windows, OS services | platform-specific; owning them ties zui to one stack | renderers and hosts, behind contracts (§16) |
-| font loading, shaping, glyph rasterization | large, and every platform already has them | font systems behind the text contract (§9.4), in the `text/` packages: `zui_truetype` today, a shaper or another rasterizer beside it |
+| drawing, OS calls or threads of its own in the core | the core behaves the same on every target, and a frame stays data | hosts, the drawing stage, GPU backends and text, behind contracts (§3.1, §16) |
+| a third-party layer between zui and the system: a windowing, graphics or font library | each ties zui to its stack and its limits, and stands between a target and the best it can do | zui's own hosts, GPU backends, drawing stage and text (§3.1); sokol, raylib and stb_truetype leave by stages 17, 18 and 12 (§21) |
+| a Linux build without libc | the vendors' GPU drivers need its loader | libc stays; the rest of the system's libraries are loaded at run time |
+| a general-purpose graphics library | zui's GPU contract is only as wide as its drawing stage needs | applications that need more use the GPU contract's materials, or their own renderer |
 | a retained widget tree | immediate mode is the model | the keyed state table (§12) |
 | a style cascade | it costs time per element and hides where values come from | themes and skins as plain structs (§18) |
 | a task runner or scheduler | work belongs to the application and its `Io` | sources and demand (§14) |
@@ -114,27 +130,41 @@ packages.
 |---|---|---|
 | **Core** (`zui`) | layout, interaction, state, the frame boundary, sources and demand, the shared vocabulary, every contract and its checks | no OS calls, no drawing, no threads of its own beyond `Io` it is given; identical behavior on every target |
 | **Modules** (`zui_*`, in `core/`) | defaults built on the public API: async sources, widgets, data components, reflection, testing, tracing, the app runner, wire, debug, motion, color, icons, design | the public API only, enforced by the module boundary (§3.3) |
-| **Text** | font systems, typefaces, and the layout of a run that font systems and renderers share | implement the text contract; never import a renderer |
-| **Renderers** | drawing, images, materials, and text where its layout places it | implement the renderer contract, and may implement the text contract; never import a host |
-| **Hosts** | windows, the event loop, OS events and services, frame pacing | implement the host contract; never import a renderer |
+| **Draw** (`zui_draw`) *(planned: stage 17)* | a frame's commands turned into primitives and batches for every output that draws pixels, and the CPU reference renderer that executes them exactly | pure Zig, for every target the core builds for; memory fixed at `init`; one implementation, which every pixel output uses |
+| **GPU** (`zui_gpu`) *(planned: stage 18)* | devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back, and what this device can do; a backend for each API: Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal | implement the GPU contract; only the backends a build names compile, and the first that starts at run time is used; the system's drivers are loaded at run time |
+| **Text** | faces, shaping, rasterizing and the glyph atlas; typefaces; the layout of a run that font systems and renderers share | implement the text contract; never import a renderer. Today a per-codepoint pen and stb_truetype; zui's own face, runs and shaper replace them (stage 12) |
+| **Renderers** | one for each output family: GPU (`zui_draw` over a set of backends), CPU (the reference), the terminal's cells and the wire. Today one for each library: sokol, raylib, WebGL and the terminal, each drawing by itself | implement the renderer contract, and may implement the text contract; never import a host |
+| **Hosts** | windows and surfaces, the frame clock, the event loop, input and text input, OS events and services, the accessibility bridge: Windows, Wayland, X11, the terminal and the web; later macOS, Android and iOS | implement the host contract; never import a renderer; each speaks the system's own ABI or wire, with no adapter hosts once their libraries leave (stage 17) |
+| **Audio** *(planned: stage 25)* | an output device that asks for buffers on its own thread, and a mixer | implement the audio contract; nothing on the audio thread allocates or waits |
 | **Theme packs** | design languages as `zui.design.Design`s (§18) | data only; import only `zui` |
 
 ```
                           application
                                │
                     zui_app (optional runner)
-              ┌────────────────┼─────────────────┐
-            host               │              renderer
-   (native, adapter, wire)     │      (sokol, raylib, web, wire)
-              └───────┬────────┴────────┬────────┘
-                      │                 │
-        modules: async, widgets,     zui_wire
-        motion, debug, color, ...       │
-                      └────────┬────────┘
                                │
-                           zui core
-           (engine, vocabulary, contracts and their checks)
+        ┌───────── core: a record in, a frame out ─────────┐
+        │                                                  │
+      record                    commands     semantics   requests
+        ▲                          │             │           │
+        │                      zui_draw          │           │
+        │              ┌───────────┼────────┐    │           │
+        │          primitives    cells    wire   │           │
+        │          ┌───┴────┐      │             │           │
+        │       zui_gpu    CPU     │             │           │
+        │      backends  reference │             │           │
+        │          └───┬────┘      │             │           │
+        │           present        │             │           │
+        │              ▼           ▼             ▼           ▼
+   hosts: surfaces and the frame clock, input, text input, services,
+          the accessibility bridge
+          (Windows, Wayland, X11, terminal, web; later macOS, mobile)
 ```
+
+The diagram is the plan's (§21, stages 12 and 14 to 25). Today the
+drawing stage and the GPU layer do not exist: each renderer turns the
+commands into its library's calls by itself, and sokol_gfx, raylib and
+the page's JavaScript own the GPU.
 
 - **The core depends on nothing,** and owns the vocabulary every layer
   speaks: `FrameRecord`, `Event`, `RenderCommand`, `Color`, `Rect`,
@@ -147,18 +177,21 @@ packages.
 
 ### 3.2 The repository
 
-zui is one repository, `zui`, of packages:
+zui is one repository, `zui`, of packages. A directory marked *planned*
+does not exist yet; the stage that adds it is named.
 
 | Directory | Holds |
 |---|---|
 | the root | the package `zui`, which re-exports core's modules and those of `zui_glyphs`, `zui_fonts`, `zui_tour` and `zui_test_card` |
 | `core/` | the core, the contracts, and the modules, as the package `zui_core` |
-| `text/` | text, one package each: `glyphs/` (`zui_glyphs`, what font systems and renderers share), `truetype/` (`zui_truetype`, the default font system) and `fonts/` (`zui_fonts`, the bundled typefaces) |
+| `draw/` *(planned: `17-draw:02-scene-builder`)* | `zui_draw`: the primitive format, the coverage mathematics, the scene builder and the CPU reference |
+| `gpu/` *(planned: `18-gpu:01-contract`)* | `zui_gpu`: the GPU contract and its checks, and a backend in each directory: `direct3d/`, `gl/`, `vulkan/`, `webgpu/` and `metal/` |
+| `text/` | text, one package each: `glyphs/` (`zui_glyphs`, what font systems and renderers share), `truetype/` (`zui_truetype`, the default font system) and `fonts/` (`zui_fonts`, the bundled typefaces). zui's own face (`12-font-system:02-own-face`), shaper and atlas (`12-font-system:03-runs-and-atlas`) replace `truetype/`'s stb_truetype and `glyphs/`' pen |
 | `apps/` | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer and host runs |
 | `themes/` | the OS design languages as `Design`s (`zui_themes`) |
 | `examples/` | samples and the template project |
-| `renderers/` | renderers, one package each: `raylib/` (`zui_raylib`, which also holds an adapter host), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing) |
-| `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`) |
+| `renderers/` | renderers, one package each: today `raylib/` (`zui_raylib`, which also holds an adapter host), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: one for each output family, the GPU renderer and the CPU renderer beside the terminal's; `raylib/` leaves with `17-draw:05-renderers-on-zui-draw`, `sokol/` with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
+| `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-on-its-own-wire`, `21-windowing:05-x11-on-its-own-wire`), and the mobile hosts join it (stage 24) |
 
 ### 3.3 The module boundary
 
@@ -4016,20 +4049,50 @@ The order follows the dependencies of the design, not a calendar.
 | 9. Seeing the UI | `zui_debug`, semantics with accessibility actions, safety sweeps, the demo in a browser | the Windows host bridges semantics to UI Automation |
 | 10. Reach | Linux and web hosts; services; window decorations; many windows | each host passes its suite and runs the demo unchanged |
 | 11. Polish | `zui_motion` and exit ghosts; the design system: its vocabulary and appearance contract, `zui_design`, the type scale, corner shapes and nested corners, the system's accent, the default design, its components and `zui_widgets_data`, the audit, permutations and the review; full text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples and the template | each with `zui_testing` coverage; every widget meets §18.4 in every theme, contrast and density; IME on Windows |
+| 15. Charter *(wave 0)* | the scope, the layers and these stages in the spec; the plan's items in the roadmap; a module graph in place of the rule that a module imports only its own directory and `zui` | the spec, the architecture and the roadmap name every layer, stage and item; an import outside a module's declared graph fails the build |
+| 16. Defects *(wave 0)* | the limits the core does not yet keep; the Windows, Linux and terminal hosts' lost, stranded and doubled events and settings; the glyph atlas until stage 12 replaces it | a frame past `max_render_commands` sweeps clean; a pinch on a custom recognizer zooms once it declines; the terminal is restored after a signal or a panic; one oversize glyph costs only itself |
+| 17. Drawing *(waves 1, 2 and 6)* | `zui_draw`: the primitives and each shape's coverage in the spec, the scene builder, the CPU reference, conformance against the reference, every renderer on the stage; effects on it; a larger vocabulary: group opacity, rounded and rotated clips, more gradients, image source rectangles, paths | every pixel on every target comes through `zui_draw`; the reference's pixels are identical on every machine and optimize mode; the renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file calls sokol_gl, and raylib is gone |
+| 18. The GPU *(waves 2 and 3)* | `zui_gpu`: the contract, one set of shaders in every language a backend needs, and zui's own backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU; sokol retired | each backend passes the suite against the reference; a renderer built with two backends starts the second when the first fails; no sokol anywhere in the repository |
+| 19. Presentation *(waves 2 and 3)* | the present contract: a surface as an id, a pixel size, a scale, a format and a present path; a frame clock for each surface; `zui_app` running frames by it; every host keeping time and owning its commit; loss and resize as ordinary events; damage; a scale for each axis, so a terminal snaps to cells | an animation draws one frame for each display refresh on each host, two windows on displays of different rates each run at their own, and an idle application uses no CPU; a removed device is recovered with its state; a blinking caret redraws its own rectangle |
+| 20. Input *(wave 4; the second breaking change, made once)* | the larger vocabulary, designed once: modifiers and every button on a pointer, the wheel's unit and phase, composition, a text-input session, a physical key beside the logical one, gamepads, redraw, insets, window operations, popup surfaces, pointer lock, requests recorded in the frame, the semantics accessibility needs; the core, the modules, the wire and every host adopting it | the spec maps every event, request and semantic node to its facility on Windows, Wayland, X11, the web, Android and iOS; a recorded session replays to the same commands; text composed in an IME is shown at the caret on every desktop host and the web |
+| 21. Windowing *(waves 4 and 6)* | window operations, popup surfaces, touch and pen on native hosts, input for games; Wayland and X11 on zui's own wire, presenting their own buffers; nothing linked but libc on Linux; the terminal's cells: grapheme clusters, widths, attributes and color depths; data in and out beyond text | a menu at a window's edge extends past it; a pan, a pinch and a long press work on a touch screen on Windows and Wayland; the Linux host passes its suite with no libwayland-client, xcb or Xlib in the build, and cross-compiles with no sysroot |
+| 12. Text *(zui's own face in wave 1; the rest in wave 5)* | zui's own face, parsing and rasterizing in Zig; the text contract shaping once, its run carried by the command beside its bytes; an atlas with eviction and subpixel positions; shaping; bidirectional and complex scripts; fallback and the system's fonts | stb_truetype is gone; no renderer walks codepoints; kerned pairs and ligatures draw; Unicode's segmentation, line-breaking and bidirectional conformance files pass; a character an installed font has is never a missing-glyph box |
+| 22. The web *(wave 6)* | one way to run in a browser, the web host; a single-threaded build; text entry on the browser's own facility; an address and a document | the template project runs in a browser through `zui_web` as a dependency; the tour runs from a plain static server; a phone's keyboard types, corrects and deletes; back and forward move through an application's states |
+| 23. Accessibility *(wave 6)* | semantics that say enough, sent as changes; bridges on Linux and the web; the Windows bridge completed | every widget reports its true role; Orca, a browser's screen reader and Narrator each read and operate the accessibility example; unchanged semantics hand a host nothing |
+| 24. Mobile *(wave 6)* | Android and iOS hosts, pushed, on the contracts of stages 19 and 20 unchanged | the tour runs on each, survives the background with its state, and takes the system keyboard's typing |
+| 25. Audio *(any time after stage 15)* | an audio contract: an output device that asks for buffers on its own thread, a mixer as a module, and a backend on each platform's own audio API | a sample plays a sound in response to a click on Windows, Linux and the web; nothing on the audio thread allocates or waits |
+| 14. Metal *(wave 6)* | zui's own Metal backend, compiled and type-checked on CI's macOS runners from stage 18's shaders on | it passes the suite against the reference on a Mac, and the macOS host draws the tour through it |
 | Later | docking, a grid layout, layout islands, static subtrees, SIMD | only with a measured win or a demonstrated need |
-| Set aside | the macOS host, and macOS's counters, skin and IME; the contracts keep their macOS shapes (the `cocoa` surface, vibrancy) | not built until macOS is taken up |
+| Set aside | the macOS host, and macOS's counters, skin and IME; the contracts keep their macOS shapes (the `cocoa` surface, vibrancy), and the GPU contract is written with Metal's model in view | not built until macOS is taken up, but for stage 14's Metal backend, which CI compiles |
 
-Two rules hold throughout:
+Stages 12 and 14 to 25 are the platform plan, through which zui comes to
+own its windowing, its GPU backends, its drawing and its text. They are
+listed in the order of its waves, numbered from 0, and a stage's items
+may start when everything they depend on is done, so stages of one wave
+overlap. Stage 11 continues beside them, but its rich text and its text
+editing wait for stages 12 and 20, and its pixel hashes are redone on
+stage 17's reference.
 
-- **One breaking release.** Everything that changes the shape of the
-  record, the context's parameters or the contracts lands in stage 2 and
-  3, before any host or wire format freezes it.
+Three rules hold throughout:
+
+- **Two breaking changes, each made once.** The first set the shape of
+  the record, the context's parameters and the contracts in stages 2 and
+  3, before any host or wire format froze it. The second is stage 20:
+  everything that changes the record, the events, the host requests, the
+  semantics and the wire lands as one designed change
+  (`20-input:01-contract`), and nothing changes them piecemeal before
+  it.
 - **A module before core.** A feature that can be built on the public
   API is; the core gains only what a module proves it cannot do without.
+- **Bridge, then replace.** Every stage leaves every target running.
+  What a stage replaces stays until its replacement passes the same
+  checks, and then leaves in the same item, with its build steps, its CI
+  legs and its documents.
 
 ---
 
 ## 22. Open questions
 
-1. **Physical keys.** Planned: logical keys plus the opaque scancode; a
-   physical key enum only when a binding needs portable physical keys.
+None is open. A question that would change this document is listed here
+until it is settled, and its outcome is recorded in
+`roadmap/decisions.md`.

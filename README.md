@@ -1,10 +1,10 @@
 <h1><img src="assets/zui-social.svg" alt="zui"></h1>
 
-An immediate-mode UI layout library for Zig, in the spirit of
+An immediate-mode UI engine for Zig, in the spirit of
 [Clay](https://github.com/nicbarker/clay). Each frame, the application
-declares its UI as nested function calls. zui computes the layout and
-returns a flat list of render commands for the application's own
-renderer to draw.
+declares its UI as nested function calls. zui's core computes the layout
+and returns a frame of plain data, render commands among it, which a
+renderer draws: one of zui's, or the application's own.
 
 **Status:** pre-alpha. The design is specified in [SPEC.md](SPEC.md).
 Implemented so far:
@@ -36,17 +36,21 @@ Implemented so far:
   safety sweeps, and the tour in a browser.
 - **Stage 10:** the Linux host on Wayland and X11, the web host, host
   services, custom title bars, many windows, and who owns the loop.
+- **Planned, stages 12 and 14 to 25:** zui's own drawing stage, GPU
+  backends, presentation, input, windowing and text, in place of sokol,
+  raylib and stb_truetype; then the web, accessibility on every host,
+  mobile and audio.
 
 [docs/feature-tour.html](docs/feature-tour.html) walks through every
 shipped feature in the code a consumer writes, with semantic
 highlighting; open it in a browser, or read
 [docs/feature-tour.md](docs/feature-tour.md).
 
-Next, in the order of SPEC.md §21: the rest of the effects and of the
-inspector, more hosts, motion and text editing. [ROADMAP.md](ROADMAP.md)
-keeps the queue of work in order, with each item's plan in
-[`roadmap/`](roadmap/), and [ARCHITECTURE.md](ARCHITECTURE.md) shows how
-the pieces connect.
+Next, in the order of SPEC.md §21: the charter and standing defects,
+then the drawing stage and its CPU reference, while stage 11's
+components continue. [ROADMAP.md](ROADMAP.md) keeps the queue of work in
+order, with each item's plan in [`roadmap/`](roadmap/), and
+[ARCHITECTURE.md](ARCHITECTURE.md) shows how the pieces connect.
 
 The loop by hand, which `zui_app.run` runs for you (SPEC.md §6.1):
 
@@ -180,8 +184,8 @@ API, what it draws or reports, its limits, and its build steps.
 |---|---|---|
 | `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing` and `zui_tracy` |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system on stb_truetype, and the bundled typefaces |
-| `zui_raylib` | [renderers/raylib/](renderers/raylib/README.md) | a raylib renderer and adapter host, the reference backend |
-| `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors |
+| `zui_raylib` | [renderers/raylib/](renderers/raylib/README.md) | a raylib renderer and adapter host, until the drawing stage replaces them |
+| `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |
 | `zui_terminal` | [renderers/terminal/](renderers/terminal/README.md) | a renderer and host on the terminal, in 24-bit-color cells |
 | `zui_webgl` | [renderers/webgl/](renderers/webgl/README.md) | the browser's drawing of a frame through WebGL 2 |
 | `zui_host` | [hosts/native/](hosts/native/README.md) | the native hosts, for Windows and for Linux on Wayland or X11 |
