@@ -301,10 +301,29 @@ const Builder = struct {
         list.vertex_overflows += 1;
     }
 
+    /// A clip that scissors as the current batch does continues it, so a
+    /// run of clips the same in whole pixels, or a clip ending back into
+    /// the scissor it began in, takes no batch of its own.
     fn beginBatch(self: *Builder, clip: ?zui.Rect) void {
-        if (!self.beginBatchWith(self.scissorOf(clip orelse wholeViewport(self.viewport)), DrawList.no_material)) {
+        const scissor = self.scissorOf(clip orelse wholeViewport(self.viewport));
+        const list = self.list;
+        if (list.batch_count > 0) {
+            if (self.continues(list.batch_count - 1, scissor)) return;
+            const current = self.currentBatch();
+            const blur_runs_before_current = list.backdrop_blur_count > 0 and list.backdrop_blur_storage[list.backdrop_blur_count - 1].before_batch == list.batch_count - 1;
+            if (current.vertex_count == 0 and list.batch_count > 1 and !blur_runs_before_current and self.continues(list.batch_count - 2, scissor)) {
+                list.batch_count -= 1;
+                return;
+            }
+        }
+        if (!self.beginBatchWith(scissor, DrawList.no_material)) {
             self.list.batch_overflows += 1;
         }
+    }
+
+    fn continues(self: *const Builder, batch_index: u32, scissor: DrawList.Scissor) bool {
+        const batch = self.list.batch_storage[batch_index];
+        return batch.material == DrawList.no_material and std.meta.eql(batch.scissor, scissor);
     }
 
     /// A batch with nothing in it yet is taken over instead. False, starting
