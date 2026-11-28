@@ -11,6 +11,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const draw_module = b.addModule("zui_draw", drawModuleOptions(b, target, optimize, core_options));
@@ -22,11 +23,11 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Build primitives from commands of every kind, and every scene of the test card and screen of the tour on renderers that draw every command and none, and check the compile errors");
     const check_step = b.step("check", "Compile the tests, natively and for wasm32-freestanding, without running them");
 
-    const unit_tests = b.addTest(.{ .root_module = unitTestsModule(b, target, optimize, core_options) });
+    const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = unitTestsModule(b, target, optimize, core_options) });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     check_step.dependOn(&unit_tests.step);
 
-    const conformance_tests = b.addTest(.{ .name = "zui-draw-conformance", .root_module = conformanceModule(b, target, optimize, core_options, draw_module) });
+    const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-conformance", .root_module = conformanceModule(b, target, optimize, core_options, draw_module) });
     const run_conformance = b.addRunArtifact(conformance_tests);
     test_step.dependOn(&run_conformance.step);
     check_step.dependOn(&conformance_tests.step);
@@ -34,6 +35,7 @@ pub fn build(b: *std.Build) void {
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_tests = b.addTest(.{
+        .filters = test_filters,
         .name = "zui-draw-freestanding",
         .root_module = unitTestsModule(b, browser_target, optimize, core_options),
         .test_runner = .{ .path = b.path("src/freestanding_test_runner.zig"), .mode = .simple },
@@ -84,16 +86,16 @@ pub fn build(b: *std.Build) void {
     exactness_step.dependOn(&b.addRunArtifact(unit_tests).step);
     const wasm_step = b.step("test-wasm", "Run the tests that hold the reference's pixels exactly, built for wasm32-wasi, in Node");
     const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
-    const wasm_unit_tests = b.addTest(.{ .name = "zui-draw-wasm", .root_module = unitTestsModule(b, wasm_target, optimize, core_options) });
+    const wasm_unit_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-wasm", .root_module = unitTestsModule(b, wasm_target, optimize, core_options) });
     wasm_step.dependOn(&runInNode(b, wasm_unit_tests).step);
 
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const card = testCardModules(b, target, optimize, core_options, truetype_dependency);
-    const frame_tests = b.addTest(.{ .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, card) });
+    const frame_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, card) });
     test_step.dependOn(&b.addRunArtifact(frame_tests).step);
     check_step.dependOn(&frame_tests.step);
 
-    const approved_images_tests = b.addTest(.{ .name = "zui-draw-approved-images", .root_module = approvedImagesModule(b, card, draw_module, true) });
+    const approved_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-approved-images", .root_module = approvedImagesModule(b, card, draw_module, true) });
     const run_approved_images = b.addRunArtifact(approved_images_tests);
     test_step.dependOn(&run_approved_images.step);
     exactness_step.dependOn(&run_approved_images.step);
@@ -114,7 +116,7 @@ pub fn build(b: *std.Build) void {
     const wasm_truetype = b.dependency("zui_truetype", core_options.on(wasm_target, optimize));
     const wasm_card = testCardModules(b, wasm_target, optimize, core_options, wasm_truetype);
     const wasm_draw_module = b.createModule(drawModuleOptions(b, wasm_target, optimize, core_options));
-    const wasm_approved_images_tests = b.addTest(.{ .name = "zui-draw-approved-images-wasm", .root_module = approvedImagesModule(b, wasm_card, wasm_draw_module, true) });
+    const wasm_approved_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-approved-images-wasm", .root_module = approvedImagesModule(b, wasm_card, wasm_draw_module, true) });
     wasm_step.dependOn(&runInNode(b, wasm_approved_images_tests).step);
 }
 

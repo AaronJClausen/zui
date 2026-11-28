@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const core = b.dependency("zui_core", core_options.on(target, optimize));
@@ -14,7 +15,7 @@ pub fn build(b: *std.Build) void {
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
-    const sample_tests = b.addTest(.{ .root_module = b.createModule(.{
+    const sample_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{
         .root_source_file = b.path("samples/root.zig"),
         .target = target,
         .optimize = optimize,

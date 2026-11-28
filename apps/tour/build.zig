@@ -12,6 +12,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const tour_module = b.addModule("zui_tour", tourModuleOptions(b, target, optimize, core_options));
@@ -22,7 +23,7 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Declare every screen headlessly on renderers that draw every command and none, in pixels and in cells, and check the compile errors");
     const check_step = b.step("check", "Compile the tests natively, and the tour for wasm32-freestanding, without running them");
-    const port_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("src/port/tests.zig"), .target = target, .optimize = optimize }) });
+    const port_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{ .root_source_file = b.path("src/port/tests.zig"), .target = target, .optimize = optimize }) });
     test_step.dependOn(&b.addRunArtifact(port_tests).step);
     check_step.dependOn(&port_tests.step);
     const freestanding_port = b.addExecutable(.{
@@ -40,7 +41,7 @@ pub fn build(b: *std.Build) void {
 
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
 
-    const tests = b.addTest(.{ .root_module = b.createModule(.{
+    const tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
         .target = target,
         .optimize = optimize,

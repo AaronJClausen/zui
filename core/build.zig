@@ -277,6 +277,7 @@ const ModuleImportOutsideGraphFixture = module_graph.Modules(&.{
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
 
     const sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)") orelse false;
     const build_options = b.addOptions();
@@ -329,7 +330,7 @@ pub fn build(b: *std.Build) void {
         );
         unit_test_step.dependOn(shard_step);
         for (shard_modules) |tested_module| {
-            const module_tests = b.addTest(.{ .root_module = tested_module, .use_llvm = if (sanitize_thread) true else null });
+            const module_tests = b.addTest(.{ .filters = test_filters, .root_module = tested_module, .use_llvm = if (sanitize_thread) true else null });
             shard_step.dependOn(&b.addRunArtifact(module_tests).step);
         }
     }

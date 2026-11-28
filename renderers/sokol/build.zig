@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
     const force_opengl = b.option(bool, "gl", "Render with OpenGL instead of D3D11 or Metal") orelse false;
 
@@ -30,7 +31,7 @@ pub fn build(b: *std.Build) void {
     });
     addRendererOptions(b, backend_module, force_opengl);
 
-    const unit_tests = b.addTest(.{ .root_module = backend_module });
+    const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = backend_module });
     linkThroughLlvmOnLinux(unit_tests);
     b.step("test", "Run the backend's unit tests").dependOn(&b.addRunArtifact(unit_tests).step);
     check.dependOn(&unit_tests.step);

@@ -35,6 +35,7 @@ Run these from the root:
 | `zig build test` | run the unit, golden, randomized-invariant, widget and compile-error tests (add `-Doptimize=ReleaseSafe` or `ReleaseFast` to test other modes) |
 | `zig build test-unit`, `test-compile-errors` and `check-bench-tools` | the three parts of `test`: the unit tests, in the selected optimize mode; every compile error's message; and the benchmark tools, each built in its own fixed mode |
 | `zig build test-unit-1` and `test-unit-2` | the two shards of `test-unit`, which CI runs as jobs of their own in ReleaseSafe and ReleaseFast: each test binary compiles zui again, and a release build of all of them takes nine minutes on a macOS runner. The first holds zui's own tests, the longest to build, with the cheap ones |
+| `zig build test-unit -Dtest-filter=<text>` | compile and run only the tests whose names contain `<text>`; given more than once, those that contain any. Every package's test steps take it. After an edit in `core/src/`, `test-unit` takes about two and a half minutes, most of it compiling `zui_widgets`' tests, and under ten seconds filtered |
 | `zig build check` | compile one full frame, every widget, the default sources and the test driver without producing output; add `-Dtarget=wasm32-freestanding` to check another target |
 | `zig build test -Dzui-debug=true` | keep id names, so duplicate-id and unbalanced-tree panics name the element |
 | `zig build test -Dzui-tracy=true` | fetch Tracy and test `zui_tracy` with its client linked |
@@ -49,7 +50,7 @@ Run these from the root:
 | `zig build bench-install` | install the benchmark executable into `zig-out/bin`, as `bench-compare` does to run one scenario at a time; a base from before this step is compared one whole run at a time instead, which a scenario's position in the run can bias |
 | `zig build bench-compare -- --calibrate` | compare `HEAD` with itself and save each time's noise band for this machine's setup; run it once per machine, and again after changing the setup |
 | `zig build docs` | generate API documentation into `zig-out/docs` |
-| `zig build test-all` | run `zig build test` in every package's directory, each as a process of its own |
+| `zig build test-all` | run `zig build test` in every package's directory, each as a process of its own; `-Dtarget`, `-Doptimize`, `-Dtest-filter` and core's options are passed on |
 | `zig build check-all` | run `zig build check` in every package's directory; `-Dtarget` and `-Doptimize` are passed on |
 | `zig build fmt` | format every Zig source file |
 | `zig build fmt-check` | fail if any file is not formatted, as CI does |

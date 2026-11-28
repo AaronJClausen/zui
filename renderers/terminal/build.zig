@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "examples" };
@@ -35,11 +36,11 @@ pub fn build(b: *std.Build) void {
             .{ .name = "zui_testing", .module = zui_testing_module },
         },
     });
-    const unit_tests = b.addTest(.{ .root_module = test_module });
+    const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = test_module });
     const test_step = b.step("test", "Run the backend's unit tests and zui's renderer suite");
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
 
-    const conformance_tests = b.addTest(.{ .root_module = b.createModule(.{
+    const conformance_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{
         .root_source_file = b.path("src/conformance.zig"),
         .target = target,
         .optimize = optimize,

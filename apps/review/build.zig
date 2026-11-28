@@ -12,6 +12,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const review_module = b.addModule("zui_review", reviewModuleOptions(b, target, optimize, core_options));
@@ -26,7 +27,7 @@ pub fn build(b: *std.Build) void {
     const check_verdicts_step = b.step("check-verdicts", "Examine every zui_widgets, zui_widgets_data and zui_widgets_views permutation at glance against a verdict file (`-- <file> [--report <dir>]`), and fail on one stale, unanswered, flagged or failing the audit");
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
 
-    const tests = b.addTest(.{ .root_module = testsModule(b, "src/tests.zig", target, optimize, core_options, review_module, truetype_dependency) });
+    const tests = b.addTest(.{ .filters = test_filters, .root_module = testsModule(b, "src/tests.zig", target, optimize, core_options, review_module, truetype_dependency) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
     check_step.dependOn(&tests.step);
 
@@ -83,6 +84,7 @@ pub fn build(b: *std.Build) void {
     const browser_truetype_dependency = b.dependency("zui_truetype", core_options.on(browser_target, optimize));
     const browser_review_module = b.createModule(reviewModuleOptions(b, browser_target, optimize, core_options));
     const browser_tests = b.addTest(.{
+        .filters = test_filters,
         .name = "zui-review-freestanding",
         .root_module = testsModule(b, "src/tests.zig", browser_target, optimize, core_options, browser_review_module, browser_truetype_dependency),
         .test_runner = .{ .path = b.path("src/freestanding_test_runner.zig"), .mode = .simple },

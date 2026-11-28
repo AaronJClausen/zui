@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const zui_arguments = CoreOptions.declare(b).on(target, optimize);
 
     const run_step = b.step("run", "Open the app's window (`-- --frames 120` closes it after 120 frames)");
@@ -14,7 +15,7 @@ pub fn build(b: *std.Build) void {
 
     const zui = b.dependency("zui", zui_arguments);
 
-    const tests = b.addTest(.{ .root_module = b.createModule(.{
+    const tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
         .target = target,
         .optimize = optimize,

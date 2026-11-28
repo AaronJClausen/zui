@@ -7,6 +7,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "tests" };
@@ -14,7 +15,7 @@ pub fn build(b: *std.Build) void {
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
     const webgl_module = b.addModule("zui_webgl", webglModuleOptions(b, target, optimize, core_options));
-    const unit_tests = b.addTest(.{ .root_module = webgl_module });
+    const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = webgl_module });
     const test_step = b.step("test", "Run the unit tests, the renderer's conformance on a page that draws nothing, and the compile errors");
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     for (compile_error_cases) |case| {
@@ -32,6 +33,7 @@ pub fn build(b: *std.Build) void {
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_tests = b.addTest(.{
+        .filters = test_filters,
         .name = "zui-webgl-browser",
         .root_module = b.createModule(webglModuleOptions(b, browser_target, optimize, core_options)),
         .test_runner = .{ .path = b.path("src/freestanding_test_runner.zig"), .mode = .simple },

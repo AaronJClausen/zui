@@ -83,7 +83,14 @@ pub fn build(b: *std.Build) void {
         b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize, .@"zui-sanitize-thread" = sanitize_thread, .@"zui-debug" = debug, .@"zui-tracy" = tracy, .@"zui-profile" = profile }).module(name)) catch @panic("OOM");
     }
 
-    for ([_][]const u8{ "test", "test-unit", "test-unit-1", "test-unit-2", "test-compile-errors", "check-bench-tools", "check", "profile-zone-cost", "cldr" }) |name| forwardStep(b, core, name).dependOn(&core.builder.top_level_steps.get(name).?.step);
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any");
+    for ([_][]const u8{ "test", "test-unit", "test-unit-1", "test-unit-2", "test-compile-errors", "check-bench-tools", "check", "profile-zone-cost", "cldr" }) |name| {
+        // Core given a filter would be a second `zui` module beside the one
+        // the re-exports are checked with, so a filtered run is a process of its own.
+        const runs_tests = std.mem.eql(u8, name, "test") or std.mem.startsWith(u8, name, "test-unit");
+        const filtered = test_filters != null and runs_tests;
+        forwardStep(b, core, name).dependOn(if (filtered) &runInPackage(b, "core", name).step else &core.builder.top_level_steps.get(name).?.step);
+    }
     b.top_level_steps.get("check").?.step.dependOn(&reexportsCheck(b, target, optimize).step);
     forwardStep(b, core, "docs").dependOn(&b.addInstallDirectory(.{
         .source_dir = core.namedLazyPath("docs"),
@@ -161,18 +168,27 @@ fn forwardStep(b: *std.Build, core: *std.Build.Dependency, name: []const u8) *st
 /// of its own, so no package is fetched or configured until the step runs.
 fn addStepInEveryPackage(b: *std.Build, name: []const u8, package_step: []const u8, description: []const u8) void {
     const step = b.step(name, description);
-    for (packages) |package| {
-        const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", package_step });
-        const builds_on_core = for (packages_without_core) |without| {
-            if (std.mem.eql(u8, package, without)) break false;
-        } else true;
-        for ([_][]const u8{ "target", "cpu", "optimize" } ++ core_options) |option| {
-            if (!builds_on_core and std.mem.startsWith(u8, option, "zui-")) continue;
-            const given = b.user_input_options.get(option) orelse continue;
-            if (given.value == .scalar) run.addArg(b.fmt("-D{s}={s}", .{ option, given.value.scalar }));
+    for (packages) |package| step.dependOn(&runInPackage(b, package, package_step).step);
+}
+
+/// `zig build <package_step>` in `package`'s directory, with the target,
+/// the optimize mode, the test filter and core's options this build was
+/// given.
+fn runInPackage(b: *std.Build, package: []const u8, package_step: []const u8) *std.Build.Step.Run {
+    const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", package_step });
+    const builds_on_core = for (packages_without_core) |without| {
+        if (std.mem.eql(u8, package, without)) break false;
+    } else true;
+    for ([_][]const u8{ "target", "cpu", "optimize", "test-filter" } ++ core_options) |option| {
+        if (!builds_on_core and std.mem.startsWith(u8, option, "zui-")) continue;
+        const given = b.user_input_options.get(option) orelse continue;
+        switch (given.value) {
+            .scalar => |value| run.addArg(b.fmt("-D{s}={s}", .{ option, value })),
+            .list => |values| for (values.items) |value| run.addArg(b.fmt("-D{s}={s}", .{ option, value })),
+            else => {},
         }
-        run.setCwd(b.path(package));
-        run.setName(b.fmt("zig build {s} in {s}", .{ package_step, package }));
-        step.dependOn(&run.step);
     }
+    run.setCwd(b.path(package));
+    run.setName(b.fmt("zig build {s} in {s}", .{ package_step, package }));
+    return run;
 }

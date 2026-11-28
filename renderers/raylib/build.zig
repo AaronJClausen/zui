@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "examples" };
@@ -37,8 +38,8 @@ pub fn build(b: *std.Build) void {
 
     const check: Check = .{ .step = b.step("check", "Compile the backend, the targets and the renderer suite without producing output"), .links = target.query.isNative() };
 
-    b.step("test", "Run the backend's unit tests").dependOn(&b.addRunArtifact(addTest(b, backend_module)).step);
-    check.compile(addTest(b, backend_module));
+    b.step("test", "Run the backend's unit tests").dependOn(&b.addRunArtifact(addTest(b, backend_module, test_filters)).step);
+    check.compile(addTest(b, backend_module, test_filters));
 
     // Needs a display, which `test` does not: on Linux CI it runs under Xvfb.
     const conformance_module = b.createModule(.{
@@ -53,8 +54,8 @@ pub fn build(b: *std.Build) void {
             .{ .name = "zui_truetype", .module = zui_truetype_module },
         },
     });
-    b.step("conformance", "Run zui's renderer and host suites against the renderer and the host, in hidden windows").dependOn(&b.addRunArtifact(addTest(b, conformance_module)).step);
-    check.compile(addTest(b, conformance_module));
+    b.step("conformance", "Run zui's renderer and host suites against the renderer and the host, in hidden windows").dependOn(&b.addRunArtifact(addTest(b, conformance_module, test_filters)).step);
+    check.compile(addTest(b, conformance_module, test_filters));
 
     const tour_module = b.createModule(.{
         .root_source_file = b.path("examples/tour.zig"),
@@ -128,8 +129,8 @@ const Check = struct {
     }
 };
 
-fn addTest(b: *std.Build, module: *std.Build.Module) *std.Build.Step.Compile {
-    const tests = b.addTest(.{ .root_module = module });
+fn addTest(b: *std.Build, module: *std.Build.Module, test_filters: []const []const u8) *std.Build.Step.Compile {
+    const tests = b.addTest(.{ .filters = test_filters, .root_module = module });
     linkThroughLlvmOnLinux(tests);
     return tests;
 }

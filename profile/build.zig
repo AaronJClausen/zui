@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
     const core = b.dependency("zui_core", core_options.on(target, optimize));
     const zui_profile = core.module("zui_profile");
@@ -37,7 +38,7 @@ pub fn build(b: *std.Build) void {
     const fixture_options = b.addOptions();
     fixture_options.addOptionPath("injected_path", injected.getEmittedBin());
 
-    const unit_tests = b.addTest(.{ .root_module = b.createModule(.{
+    const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
         .target = target,
         .optimize = optimize,

@@ -12,6 +12,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
     const test_card_module = b.addModule("zui_test_card", testCardModuleOptions(b, target, optimize, core_options));
@@ -25,7 +26,7 @@ pub fn build(b: *std.Build) void {
     const approve_step = b.step("approve", "Write every scene's snapshot, in pixels and in cells, into snapshots/, as the tests now draw them");
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
 
-    const tests = b.addTest(.{ .root_module = testsModule(b, "src/tests.zig", target, optimize, core_options, test_card_module, truetype_dependency) });
+    const tests = b.addTest(.{ .filters = test_filters, .root_module = testsModule(b, "src/tests.zig", target, optimize, core_options, test_card_module, truetype_dependency) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
     check_step.dependOn(&tests.step);
 
@@ -58,6 +59,7 @@ pub fn build(b: *std.Build) void {
     const browser_truetype_dependency = b.dependency("zui_truetype", core_options.on(browser_target, optimize));
     const browser_test_card_module = b.createModule(testCardModuleOptions(b, browser_target, optimize, core_options));
     const browser_tests = b.addTest(.{
+        .filters = test_filters,
         .name = "zui-test-card-freestanding",
         .root_module = testsModule(b, "src/tests.zig", browser_target, optimize, core_options, browser_test_card_module, browser_truetype_dependency),
         .test_runner = .{ .path = b.path("src/freestanding_test_runner.zig"), .mode = .simple },

@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
     const windows = target.result.os.tag == .windows;
     const linux = target.result.os.tag == .linux;
@@ -25,12 +26,12 @@ pub fn build(b: *std.Build) void {
         for ([_][]const u8{ "wayland-client", "xkbcommon", "X11", "X11-xcb", "xcb", "xcb-xkb", "xcb-cursor", "xkbcommon-x11" }) |library| host_module.linkSystemLibrary(library, .{});
     }
 
-    const unit_tests = b.addTest(.{ .root_module = host_module });
+    const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = host_module });
     linkThroughLlvmOnLinux(unit_tests);
     const test_step = b.step("test", "Run the host's unit tests, and zui's host suite against a window the user never sees");
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
 
-    const conformance_tests = b.addTest(.{ .root_module = b.createModule(.{
+    const conformance_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{
         .root_source_file = b.path(if (linux) "linux/conformance.zig" else "windows/conformance.zig"),
         .target = target,
         .optimize = optimize,

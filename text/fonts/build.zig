@@ -3,13 +3,15 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
 
     const fonts_module = b.addModule("zui_fonts", .{ .root_source_file = b.path("zui_fonts.zig"), .target = target, .optimize = optimize });
-    const unit_tests = b.addTest(.{ .root_module = fonts_module });
+    const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = fonts_module });
     b.step("test", "Run the unit tests").dependOn(&b.addRunArtifact(unit_tests).step);
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_tests = b.addTest(.{
+        .filters = test_filters,
         .name = "zui-fonts-freestanding",
         .root_module = b.createModule(.{ .root_source_file = b.path("zui_fonts.zig"), .target = browser_target, .optimize = optimize }),
         .test_runner = .{ .path = b.path("freestanding_test_runner.zig"), .mode = .simple },
