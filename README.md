@@ -186,6 +186,7 @@ API, what it draws or reports, its limits, and its build steps.
 |---|---|---|
 | `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing` and `zui_tracy` |
 | `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; no renderer draws through it yet |
+| `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU; no real backend yet |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system on stb_truetype, and the bundled typefaces |
 | `zui_raylib` | [renderers/raylib/](renderers/raylib/README.md) | a raylib renderer and adapter host, until the drawing stage replaces them |
 | `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |

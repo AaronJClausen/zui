@@ -4085,6 +4085,29 @@ These names compile, but they don't do anything yet. This list is from
   for (scene.batches) |batch| myBackend.draw(scene, batch);
   ```
 
+- **The GPU contract, `zui_gpu`**: a backend for each graphics API is
+  checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and
+  keeps the first that starts at run time, reporting why each earlier
+  one failed; an image and a material are `zui_gpu`'s own handles, made
+  without naming any backend's types. Only the recording backend exists,
+  which draws nothing; zui's own Direct3D 12, OpenGL, WebGL 2, Vulkan,
+  WebGPU and Metal backends, and the renderer that drives them, are to
+  come.
+
+  ```zig
+  const zui_gpu = @import("zui_gpu");
+  const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
+
+  var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{}) }) = .{};
+  try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
+  defer gpu.stop();
+
+  const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
+  const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+  ui.image(.{ .handle = portrait });
+  ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
+  ```
+
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its
   design is saved), the inspector over the wire, and more hosts (Linux

@@ -11,7 +11,8 @@ Each backend is small because the stage has already done the work.
 renderer built with two backends starts the second when the first fails;
 no sokol anywhere in the repository.
 
-**Status.** Not started.
+**Status.** In progress: `18-gpu:01-contract` is done; the shaders and
+the backends are next.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -21,7 +22,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `18-gpu:01-contract` The GPU contract | not started |
+| `18-gpu:01-contract` The GPU contract | done |
 | `18-gpu:02-shaders` The shaders | not started |
 | `18-gpu:03-direct3d` Direct3D | not started |
 | `18-gpu:04-opengl` OpenGL and OpenGL ES | not started |
@@ -51,15 +52,15 @@ general-purpose graphics library would add.
   set up for 524,288 vertices and 16,384 commands
   (`renderers/sokol/src/renderer.zig:136`) and nothing reads its error,
   so the rest of a frame past either is not drawn. The glyph atlas is
-  `create(...) catch null` (`:139`), so text disappears if it fails.
-  Present and resize results are discarded
-  (`renderers/sokol/src/composition.zig:75`, `:105`). There is no path
-  for a lost device.
+  now reserved with `try` (`:135`), since `16-defects:05-glyph-atlas`,
+  where at `dbdf313` it was `create(...) catch null`. Present and resize
+  results are discarded (`renderers/sokol/src/composition.zig:75`,
+  `:105`). There is no path for a lost device.
 - **F-28: `zui_app` fixes the renderer in ways a choice at run time
   cannot use.** `contextConfig` copies one renderer type's declarations
   into the context (`core/zui_app/zui_app.zig:32`). A renderer's `init`
   takes a surface and optionally the text, with no allocator, `Io` or
-  preference (`:647`, `:1231`). `zui_render_thread` is a comptime
+  preference (`:647`, `:1232`). `zui_render_thread` is a comptime
   constant (`:750`). Lowering is decided at comptime alone (SPEC.md
   §13.3). A host holds four windows in fixed slots, the owner's choice
   over a comptime parameter (`roadmap/decisions.md`).
@@ -103,9 +104,31 @@ with today's Direct3D 11 code as the bridge until it passes.
 
 **Waits for** `17-draw:02-scene-builder`.
 
-**Spec.** §3.1, §16; the GPU contract is to be written by this item.
+**Spec.** §3.1, §13.6.2, §16.8.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §16.8 states the contract;
+`zui.checkGpu(Backend, zui_gpu)` checks it, the vocabulary passed in
+since the core cannot import `gpu/`, with twelve compile-error cases in
+core pinning its messages. The package `gpu/` holds `zui_gpu`: the
+vocabulary, `Gpu(backends)`, which keeps the first backend that starts
+and reports each attempt's API and outcome, hands out handles from
+tables reserved at start, refuses and counts what is past a capacity and
+remembers a lost device; `Image` and `Material` as zui's handles;
+`TextureRing`, `Shareable` and `SharedHandle` for content drawn
+elsewhere; the conformance suite `expectGpuConforms`; and `Recording`, a
+backend with no GPU that passes it. 16 tests pass in Debug, ReleaseSafe,
+ReleaseFast and on x86-linux, and `check` compiles them for
+`wasm32-freestanding` and `x86_64-windows`. *To settle* is settled on
+its default: Direct3D 12 is the Windows backend, the sokol renderer's
+Direct3D 11 its bridge. What remains for others: the scene builder makes
+a material a batch of its own and takes `zui_draw.Device.materials`, as
+§13.6.2 now says; and for F-28, `19-present:01-contract` and
+`19-present:02-the-app-loop` give `zui_app` a renderer whose `init`
+takes an allocator and its backends' options, whose render thread is
+known only once a backend starts (each backend's `zui_render_thread`),
+and whose `zui_draw.Device` comes from `Capabilities`, in place of
+`contextConfig` copying one renderer type's declarations and
+`zui_render_thread` being a comptime constant.
 
 ## 18-gpu:02-shaders — The shaders
 
