@@ -9,7 +9,7 @@ pub const sokol = @import("sokol");
 /// ```zig
 /// const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = zui_truetype.Text }));
 /// var text: zui_truetype.Text = .{};
-/// var renderer: zui_sokol.Renderer = .init(&text);
+/// var renderer: zui_sokol.Renderer = try .init(&text);
 /// ```
 pub const Renderer = @import("renderer.zig").Renderer;
 /// The renderer's `MaterialHandle`.
@@ -56,7 +56,7 @@ test "the renderer draws the base commands, images, gradients, shadows, backdrop
     ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
     const frame = ui.endFrame();
     defer ui.release(frame);
-    var renderer: Renderer = .{ .pipeline = .{} };
+    var renderer: Renderer = .{ .pipeline = .{}, .glyphs = undefined };
     try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, frame));
 }
 

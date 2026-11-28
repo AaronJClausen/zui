@@ -107,9 +107,8 @@ pub const Renderer = struct {
     shared_device: ?SharedDevice = null,
     /// `initForSurface` set sokol_gfx up, so `deinit` shuts it down.
     owns_gfx: bool = false,
-    /// Reserved by `init`; null only when that ran out of memory, and then
-    /// TrueType text is not drawn.
-    glyphs: ?*GlyphAtlas = null,
+    /// Reserved by `init`.
+    glyphs: *GlyphAtlas,
     glyph_image: sg.Image = .{},
     glyph_view: sg.View = .{},
     glyph_sampler: sg.Sampler = .{},
@@ -131,12 +130,13 @@ pub const Renderer = struct {
     /// Call after `sokol.gfx.setup`. `text` is the text contract frames
     /// are measured with, which must outlive the renderer: a
     /// `zui_truetype.Text`, or any text whose fonts `zui_glyphs.Fonts.of`
-    /// erases.
-    pub fn init(text: anytype) Renderer {
+    /// erases. Fails when the glyph atlas cannot be reserved.
+    pub fn init(text: anytype) error{OutOfMemory}!Renderer {
+        const glyphs = try GlyphAtlas.create(std.heap.page_allocator);
         sgl.setup(.{ .max_vertices = 1 << 19, .max_commands = 1 << 14, .logger = .{ .func = sokol.log.func } });
         return .{
             .fonts = zui_glyphs.Fonts.of(text),
-            .glyphs = GlyphAtlas.create(std.heap.page_allocator) catch null,
+            .glyphs = glyphs,
             .pipeline = sgl.makePipeline(destination.blendingPipeline()),
         };
     }
@@ -154,7 +154,8 @@ pub const Renderer = struct {
         errdefer context.deinit();
         sg.setup(.{ .environment = context.environment(), .logger = .{ .func = sokol.log.func } });
         if (!sg.isvalid()) return error.SokolGfxSetupFailed;
-        var renderer: Renderer = .init(text);
+        errdefer sg.shutdown();
+        var renderer: Renderer = try .init(text);
         renderer.native = context;
         renderer.owns_gfx = true;
         if (comptime draws_into_many_windows) renderer.shared_device = context.retainDevice();
@@ -172,7 +173,7 @@ pub const Renderer = struct {
         self.scrgb_present.deinit();
         self.destroyGlyphTexture();
         if (self.glyph_sampler.id != 0) sg.destroySampler(self.glyph_sampler);
-        if (self.glyphs) |atlas| atlas.destroy(std.heap.page_allocator);
+        self.glyphs.destroy(std.heap.page_allocator);
         sgl.destroyPipeline(self.pipeline);
         sgl.shutdown();
         if (comptime native_surfaces.count() > 0) if (self.owns_gfx) {
@@ -383,9 +384,9 @@ pub const Renderer = struct {
                     recorder.beginShapes();
                     strokeBorder(bounds, border.widths, .of(border), .of(border.color, format), tracing);
                 },
-                .text => |line| if (self.glyphs) |atlas| {
+                .text => |line| {
                     recorder.beginShapes();
-                    drawText(self.fonts, atlas, self.glyph_view, self.glyph_sampler, line.content, bounds, line.style, .of(line.style.color, format), pixels_per_unit);
+                    drawText(self.fonts, self.glyphs, self.glyph_view, self.glyph_sampler, line.content, bounds, line.style, .of(line.style.color, format), pixels_per_unit);
                 },
                 .image => |image| {
                     recorder.beginShapes();
@@ -480,19 +481,18 @@ pub const Renderer = struct {
         sg.applyScissorRectf(rect.x * dpi_scale, rect.y * dpi_scale, rect.width * dpi_scale, rect.height * dpi_scale, true);
     }
 
-    /// Times a frame needed more glyphs than the atlas holds, or a glyph
-    /// could not be rasterized; those were not drawn.
+    /// Times a frame needed more glyphs than the atlas holds, and glyphs
+    /// that could not be rasterized or were too large for it; those were
+    /// not drawn.
     pub fn glyphOverflows(self: *const Renderer) u32 {
-        const atlas = self.glyphs orelse return 0;
-        return atlas.overflows + atlas.raster_refusals;
+        return self.glyphs.overflows + self.glyphs.raster_refusals + self.glyphs.oversize_glyphs;
     }
 
     /// Rasterizes every glyph the frame's TrueType text needs before any is
     /// drawn, so the texture is made at most once per frame.
     fn prepareGlyphs(self: *Renderer, commands: anytype, pixels_per_unit: f32) void {
-        const atlas = self.glyphs orelse return;
-        atlas.addFrameGlyphs(self.fonts, commands, pixels_per_unit);
-        if (atlas.changed) self.uploadGlyphs(atlas);
+        self.glyphs.addFrameGlyphs(self.fonts, commands, pixels_per_unit);
+        if (self.glyphs.changed) self.uploadGlyphs(self.glyphs);
     }
 
     /// sokol_gfx images are immutable once made, so a changed atlas is a

@@ -157,6 +157,6 @@ fn glyphCoverage(gpa: std.mem.Allocator, fonts: zui_glyphs.Fonts, frame: anytype
     const atlas = try zui_glyphs.Atlas(.rg8).create(gpa);
     defer atlas.destroy(gpa);
     atlas.addFrameGlyphs(fonts, frame.commands(), frame.params.scale * frame.params.zoom);
-    if (atlas.overflows != 0 or atlas.raster_refusals != 0) return error.GlyphsLeftOut;
+    if (atlas.overflows != 0 or atlas.raster_refusals != 0 or atlas.oversize_glyphs != 0) return error.GlyphsLeftOut;
     return .{ .glyph_count = atlas.glyph_count, .hash = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(&atlas.texels)) };
 }

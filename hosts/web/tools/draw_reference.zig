@@ -61,6 +61,7 @@ const Harness = struct {
     draws_text: bool,
     text: kit.Text = undefined,
     renderer: zui_sokol.Renderer = undefined,
+    renderer_initialized: bool = false,
     outcome: anyerror!void = error.FrameNeverDrawn,
 
     fn from(userdata: ?*anyopaque) *Harness {
@@ -132,19 +133,25 @@ const Harness = struct {
 fn onInit(userdata: ?*anyopaque) callconv(.c) void {
     const harness: *Harness = .from(userdata);
     sg.setup(.{ .environment = sokol.glue.environment(), .logger = .{ .func = sokol.log.func } });
-    harness.renderer = .init(&harness.text);
+    harness.renderer = zui_sokol.Renderer.init(&harness.text) catch |err| {
+        harness.outcome = err;
+        sapp.requestQuit();
+        return;
+    };
+    harness.renderer_initialized = true;
     harness.renderer.offscreen_sample_count = harness.samples_per_pixel;
 }
 
 fn onFrame(userdata: ?*anyopaque) callconv(.c) void {
     const harness: *Harness = .from(userdata);
+    if (!harness.renderer_initialized) return;
     harness.outcome = harness.drawEveryFrameNamed();
     sapp.requestQuit();
 }
 
 fn onCleanup(userdata: ?*anyopaque) callconv(.c) void {
     const harness: *Harness = .from(userdata);
-    harness.renderer.deinit();
+    if (harness.renderer_initialized) harness.renderer.deinit();
     sg.shutdown();
 }
 

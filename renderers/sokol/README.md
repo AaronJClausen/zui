@@ -31,7 +31,7 @@ var text: zui_truetype.Text = .{};
 const bold_font = try text.addFont(zui_fonts.atkinson_hyperlegible_bold);
 
 // in sokol_app's init callback, after sg.setup:
-renderer = .init(&text);
+renderer = try .init(&text);
 renderer.clear_color = background;
 
 // in the frame callback, with the record your event callback built:
@@ -195,9 +195,11 @@ Current limits:
   the same width. The atlas is one 1024×1024 image, reserved by `init`
   and remade whenever a frame needs glyphs it lacks (sokol_gfx images
   cannot be updated once made); when a frame needs more than it holds,
-  it starts over, and `Renderer.glyphOverflows()` counts frames whose
-  glyphs still did not fit. Text larger than 160 physical pixels is
-  drawn from 160-pixel glyphs.
+  it starts over if it holds glyphs the frame does not use, and keeps
+  what fit otherwise. `Renderer.glyphOverflows()` counts frames whose
+  glyphs still did not fit, and glyphs too large for the atlas, which
+  are left out alone. Text larger than 160 physical pixels is drawn from
+  160-pixel glyphs.
 
 `zig build conformance` runs zui's renderer suite
 (`zui_testing.expectRendererConforms`) against the renderer, in the

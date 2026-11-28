@@ -822,7 +822,7 @@ it depends on, by group and number.
 - [ ] `16-defects:02-windows-host`
 - [ ] `16-defects:03-linux-host`
 - [x] `16-defects:04-terminal-host`
-- [ ] `16-defects:05-glyph-atlas`
+- [x] `16-defects:05-glyph-atlas`
 
 **Wave 1: the oracle**
 

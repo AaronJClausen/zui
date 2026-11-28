@@ -515,11 +515,12 @@ pub const Renderer = struct {
         self.* = .{};
     }
 
-    /// Times a frame needed more glyphs than the atlas holds, or a glyph
-    /// could not be rasterized; those were not drawn.
+    /// Times a frame needed more glyphs than the atlas holds, and glyphs
+    /// that could not be rasterized or were too large for it; those were
+    /// not drawn.
     pub fn glyphOverflows(self: *const Renderer) u32 {
         const atlas = self.glyphs orelse return 0;
-        return atlas.overflows + atlas.raster_refusals;
+        return atlas.overflows + atlas.raster_refusals + atlas.oversize_glyphs;
     }
 
     /// Draws every frame into a texture of the window's size instead of

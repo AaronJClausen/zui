@@ -54,6 +54,7 @@ const WindowHarness = struct {
     io: std.Io,
     text_contract: zui_truetype.Text = .{},
     drawn: zui_sokol.Renderer = undefined,
+    drawn_initialized: bool = false,
     target: Target = .swapchain,
     read_back: zui_testing.ReadBack(.sdr) = .{ .rows = .bottom_up },
     extended_read_back: zui_testing.ReadBack(.scrgb_fp16) = .{ .rows = .bottom_up },
@@ -125,13 +126,19 @@ const WindowHarness = struct {
 fn onInit(userdata: ?*anyopaque) callconv(.c) void {
     const harness: *WindowHarness = .from(userdata);
     sg.setup(.{ .environment = sokol.glue.environment(), .logger = .{ .func = sokol.log.func } });
-    harness.drawn = .init(&harness.text_contract);
+    harness.drawn = zui_sokol.Renderer.init(&harness.text_contract) catch |err| {
+        harness.outcome = err;
+        sapp.requestQuit();
+        return;
+    };
+    harness.drawn_initialized = true;
 }
 
 /// Stops at the first target the renderer does not conform in, leaving it
 /// in `harness.target`.
 fn onFrame(userdata: ?*anyopaque) callconv(.c) void {
     const harness: *WindowHarness = .from(userdata);
+    if (!harness.drawn_initialized) return;
     for (targets) |target| {
         harness.target = target;
         harness.outcome = zui_testing.findRendererViolation(zui_sokol.Renderer, harness, .{ .gpa = harness.gpa, .io = harness.io });
@@ -143,7 +150,7 @@ fn onFrame(userdata: ?*anyopaque) callconv(.c) void {
 
 fn onCleanup(userdata: ?*anyopaque) callconv(.c) void {
     const harness: *WindowHarness = .from(userdata);
-    harness.drawn.deinit();
+    if (harness.drawn_initialized) harness.drawn.deinit();
     sg.shutdown();
 }
 

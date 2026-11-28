@@ -81,9 +81,11 @@ pub fn RendererOn(comptime Page: type) type {
         }
 
         /// Since `init`, how often a frame left glyphs out because the atlas
-        /// was full, or a glyph could not be rasterized.
+        /// was full, and glyphs that could not be rasterized or were too
+        /// large for it.
         pub fn glyphOverflows(self: *const Self) u32 {
-            return self.draw_list.glyph_atlas.overflows + self.draw_list.glyph_atlas.raster_refusals;
+            const atlas = self.draw_list.glyph_atlas;
+            return atlas.overflows + atlas.raster_refusals + atlas.oversize_glyphs;
         }
 
         fn canvasOf(surface: zui.Surface) error{UnsupportedSurface}!u32 {
