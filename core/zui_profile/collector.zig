@@ -8,6 +8,7 @@ const configuration = @import("config.zig");
 const checks = @import("checks.zig");
 const wrapped_io = @import("wrapped_io.zig");
 const perf_events = @import("perf_events.zig");
+const modules = @import("modules.zig");
 
 const Config = configuration.Config;
 const Output = configuration.Output;
@@ -431,22 +432,34 @@ pub fn Collector(comptime enabled: bool) type {
         /// the batches `init` timed, as the analyzer takes it.
         pub const OwnCost = struct {
             ticks_per_zone: f64 = 0,
+            /// With the counters read at both boundaries; 0 when the run
+            /// reads none.
+            ticks_per_zone_with_counters: f64 = 0,
             ticks_per_nanosecond: f64 = 1,
             clock_source: format.ClockSource = .monotonic,
 
             pub fn nanosecondsPerZone(cost: OwnCost) f64 {
                 return cost.ticks_per_zone / cost.ticks_per_nanosecond;
             }
+
+            pub fn nanosecondsPerZoneWithCounters(cost: OwnCost) f64 {
+                return cost.ticks_per_zone_with_counters / cost.ticks_per_nanosecond;
+            }
         };
+
+        fn medianPerZone(batches: [cost_batches]u64) f64 {
+            var sorted = batches;
+            std.mem.sortUnstable(u64, &sorted, {}, std.sort.asc(u64));
+            return @as(f64, @floatFromInt(sorted[cost_batches / 2])) / zones_per_cost_batch;
+        }
 
         /// The running run's `OwnCost`, by the calibration so far; zero
         /// while no run is.
         pub fn ownCost() OwnCost {
             if (!enabled or !started.load(.acquire)) return .{};
-            var sorted = run.cost_batches;
-            std.mem.sortUnstable(u64, &sorted, {}, std.sort.asc(u64));
             return .{
-                .ticks_per_zone = @as(f64, @floatFromInt(sorted[cost_batches / 2])) / zones_per_cost_batch,
+                .ticks_per_zone = medianPerZone(run.cost_batches),
+                .ticks_per_zone_with_counters = if (run.cost_batches_with_counters) |with_counters| medianPerZone(with_counters) else 0,
                 .ticks_per_nanosecond = clock.ticksPerNanosecond(run.calibration_at_init, .{ .ticks = now(), .nanoseconds = clock.monotonicNanoseconds(run.io) }),
                 .clock_source = run.clock_source,
             };
@@ -455,6 +468,8 @@ pub fn Collector(comptime enabled: bool) type {
         const Ring = struct {
             records: []Record,
             mask: u32,
+            /// Whether each zone's boundaries read the thread's counters.
+            counting: bool = false,
             /// The calls of each id in the zone table on this ring's thread,
             /// which only it adds to, so a call costs no atomic operation.
             calls: []u64,
@@ -464,6 +479,9 @@ pub fn Collector(comptime enabled: bool) type {
             /// as it claims the ring and the writer reads.
             switches: ?perf_events.Stream = null,
             samples_switch_out: bool = false,
+            /// The thread's counters, and its cycles and loads sampled,
+            /// which it opens as it claims the ring.
+            events: perf_events.ThreadEvents = .{},
 
             const Producer = struct {
                 head: std.atomic.Value(u32) = .init(0),
@@ -476,7 +494,12 @@ pub fn Collector(comptime enabled: bool) type {
                 dropped: std.atomic.Value(usize) = .init(0),
                 thread_id: u64 = 0,
                 claimed: std.atomic.Value(bool) = .init(false),
+                /// Each recorded counter's high half as last written.
+                counter_highs: [perf_events.max_counters]u64 = @splat(unknown_high),
             };
+
+            /// A high half no counter has, so the next is written.
+            const unknown_high = std.math.maxInt(u64);
 
             const Consumer = struct {
                 tail: std.atomic.Value(u32) = .init(0),
@@ -514,6 +537,7 @@ pub fn Collector(comptime enabled: bool) type {
 
             fn gapOf(producer: *Producer) Record {
                 producer.dropped.store(producer.dropped.raw + producer.dropping, .monotonic);
+                producer.counter_highs = @splat(unknown_high);
                 defer producer.dropping = 0;
                 return .{ .ticks = producer.dropping_since, .zone = 0, .kind = .gap, .value = producer.dropping };
             }
@@ -531,6 +555,40 @@ pub fn Collector(comptime enabled: bool) type {
                 ring.producer.head.store(head, .release);
                 ring.producer.dropping = 0;
                 ring.producer.high_water = 0;
+                ring.producer.counter_highs = @splat(unknown_high);
+            }
+
+            /// Pushes a zone's begin or end, with the thread's counters
+            /// after it when it reads them.
+            inline fn pushBoundary(ring: *Ring, record: Record) void {
+                if (ring.counting) return ring.pushBoundaryWithCounters(record);
+                ring.push(record);
+            }
+
+            /// The counters are read after a begin is pushed and before an
+            /// end is, so neither push is counted in the zone; their records
+            /// follow the boundary's either way.
+            noinline fn pushBoundaryWithCounters(ring: *Ring, record: Record) void {
+                var values: perf_events.Counters.Values = undefined;
+                const counters = &ring.events.counters;
+                const read = if (record.kind == .begin) begun: {
+                    ring.push(record);
+                    break :begun counters.read(&values);
+                } else ending: {
+                    const read_before = counters.read(&values);
+                    ring.push(record);
+                    break :ending read_before;
+                };
+                if (!read) return;
+                const highs = &ring.producer.counter_highs;
+                for (counters.recordedCounters(), values[0..counters.recorded_count], highs[0..counters.recorded_count]) |counter, value, *last_high| {
+                    const high = value >> 32;
+                    if (last_high.* != high) {
+                        last_high.* = high;
+                        ring.push(.{ .ticks = record.ticks, .zone = record.zone, .kind = .counter_high, .detail = @intFromEnum(counter), .value = @truncate(high) });
+                    }
+                    ring.push(.{ .ticks = record.ticks, .zone = record.zone, .kind = .counter, .detail = @intFromEnum(counter), .value = @truncate(value) });
+                }
             }
         };
 
@@ -578,9 +636,30 @@ pub fn Collector(comptime enabled: bool) type {
             deepest_wait: std.atomic.Value(u8),
             switches_tried: std.atomic.Value(bool),
             switches_refusal: ?perf_events.Refusal,
-            switches_lost: u64,
-            switch_stacks_cut_short: u64,
-            deepest_switch_stack: u8,
+            samples_lost: u64,
+            sample_stacks_cut_short: u64,
+            deepest_sample_stack: u8,
+            /// What each thread opens as it claims its ring, as `init`
+            /// found the kernel and the processor allow.
+            event_plan: perf_events.Plan,
+            counters_missing: ?Missing,
+            sampling_missing: ?Missing,
+            loads_missing: ?Missing,
+            counters_read_by: format.CounterReading,
+            cost_batches_with_counters: ?[cost_batches]u64,
+            modules: modules.Table,
+        };
+
+        /// Why the run lacks its counters, its sampling or its precise
+        /// loads.
+        const Missing = union(enum) {
+            not_asked,
+            not_sampling,
+            not_on_linux,
+            no_load_event,
+            refused: perf_events.Refusal,
+            not_counted_at_once,
+            no_counter_left,
         };
 
         const ThisThread = struct {
@@ -628,7 +707,10 @@ pub fn Collector(comptime enabled: bool) type {
             if (index >= run.rings.len) return;
             const ring = &run.rings[index];
             ring.producer.thread_id = machine.threadId();
-            if (perf_events.supported) openSwitches(ring);
+            if (perf_events.supported) {
+                openSwitches(ring);
+                openEvents(ring);
+            }
             ring.producer.claimed.store(true, .release);
             this_thread.ring = ring;
         }
@@ -647,10 +729,18 @@ pub fn Collector(comptime enabled: bool) type {
             }
         }
 
-        fn closeSwitches() void {
+        fn openEvents(ring: *Ring) void {
+            var refusals: perf_events.Refusals = .{};
+            ring.events = perf_events.ThreadEvents.open(run.event_plan, &refusals);
+            ring.counting = ring.events.counters.recorded_count > 0;
+        }
+
+        fn closeEvents() void {
             for (run.rings) |*ring| {
+                ring.counting = false;
                 if (ring.switches) |*stream| stream.close();
                 ring.switches = null;
+                ring.events.close();
             }
         }
 
@@ -684,7 +774,7 @@ pub fn Collector(comptime enabled: bool) type {
                 return .{ .id = refused };
             }
             countCall(ring, id);
-            if (ring) |recording| recording.push(.{ .ticks = now(), .zone = id, .kind = .begin });
+            if (ring) |recording| recording.pushBoundary(.{ .ticks = now(), .zone = id, .kind = .begin });
             return .{ .id = id };
         }
 
@@ -697,7 +787,7 @@ pub fn Collector(comptime enabled: bool) type {
                 _ = run.records_of_sites_past_max.fetchAdd(1, .monotonic);
                 return;
             }
-            ring.push(.{ .ticks = now(), .zone = id, .kind = .end });
+            ring.pushBoundary(.{ .ticks = now(), .zone = id, .kind = .end });
         }
 
         fn recordSite(site: *Site, kind: format.Kind) void {
@@ -742,7 +832,7 @@ pub fn Collector(comptime enabled: bool) type {
             if (kind == .begin) countCall(ring, id);
             const recording = ring orelse return 0;
             const ticks = now();
-            recording.push(.{ .ticks = ticks, .zone = id, .kind = kind });
+            recording.pushBoundary(.{ .ticks = ticks, .zone = id, .kind = kind });
             return ticks;
         }
 
@@ -788,9 +878,16 @@ pub fn Collector(comptime enabled: bool) type {
                 .deepest_wait = .init(0),
                 .switches_tried = .init(false),
                 .switches_refusal = null,
-                .switches_lost = 0,
-                .switch_stacks_cut_short = 0,
-                .deepest_switch_stack = 0,
+                .samples_lost = 0,
+                .sample_stacks_cut_short = 0,
+                .deepest_sample_stack = 0,
+                .event_plan = .{},
+                .counters_missing = null,
+                .sampling_missing = null,
+                .loads_missing = null,
+                .counters_read_by = .none,
+                .cost_batches_with_counters = null,
+                .modules = undefined,
             };
             run.record_storage = try gpa.alloc(Record, @as(usize, config.max_threads) * config.records_per_ring);
             errdefer gpa.free(run.record_storage);
@@ -816,6 +913,8 @@ pub fn Collector(comptime enabled: bool) type {
             errdefer gpa.free(run.pending);
             @memset(run.pending, .{});
             run.pending_mask = run.pending.len - 1;
+            run.modules = try .init(gpa, config.max_modules);
+            errdefer run.modules.deinit(gpa);
             switch (output) {
                 .writer => |writer| run.output = writer,
                 .path => |path| {
@@ -830,13 +929,15 @@ pub fn Collector(comptime enabled: bool) type {
             }
             errdefer closeOutput();
 
+            decideEvents(io);
+            run.modules.read(io);
             run.calibration_at_init = clock.calibrate(run.clock_source, io);
             last_generation +%= 1;
             if (last_generation == 0) last_generation = 1;
             const generation: u32 = last_generation;
             generation_in_use.store(generation, .release);
             errdefer generation_in_use.store(0, .release);
-            errdefer closeSwitches();
+            errdefer closeEvents();
             measureCost(generation);
             const read_machine = machine.read(io);
 
@@ -850,21 +951,100 @@ pub fn Collector(comptime enabled: bool) type {
             };
         }
 
+        /// Decides what each thread opens as it claims its ring: what the
+        /// `Config` asks for, less what the kernel refuses the calling
+        /// thread, and the counters if the processor cannot count them all
+        /// at once.
+        fn decideEvents(io: std.Io) void {
+            const config = run.config;
+            const sampling = config.sampling;
+            run.counters_missing = if (config.counters.eql(.initEmpty())) .not_asked else if (!perf_events.supported) .not_on_linux else null;
+            run.sampling_missing = if (sampling.frequency_hz == 0) .not_asked else if (!perf_events.supported) .not_on_linux else null;
+            run.loads_missing = if (!sampling.precise_loads) .not_asked else if (sampling.frequency_hz == 0) .not_sampling else if (!perf_events.supported) .not_on_linux else null;
+            var load_event: ?perf_events.LoadEvent = null;
+            if (run.loads_missing == null) {
+                load_event = perf_events.readLoadEvent(io, sampling.load_latency_cycles);
+                if (load_event == null) run.loads_missing = .no_load_event;
+            }
+            const plan = &run.event_plan;
+            plan.* = .{
+                .counters = if (run.counters_missing == null) config.counters else .initEmpty(),
+                .sample_cycles = run.sampling_missing == null,
+                .frequency_hz = sampling.frequency_hz,
+                .stack_depth = sampling.stack_depth,
+                .ring_bytes = sampling.bytes_per_thread,
+                .loads = load_event,
+            };
+            if (!perf_events.supported) return;
+            if (!plan.sample_cycles and plan.loads == null and plan.counters.eql(.initEmpty())) return;
+
+            var refusals: perf_events.Refusals = .{};
+            var probed = perf_events.ThreadEvents.open(plan.*, &refusals);
+            defer probed.close();
+            // A switch off the processor and back brings each event's page
+            // up to date, and the spin after it gives each its time on the
+            // processor, or shows it got none.
+            io.sleep(.fromMilliseconds(1), .awake) catch {};
+            spin(io, std.time.ns_per_ms);
+            if (refusals.sampling) |refusal| {
+                run.sampling_missing = .{ .refused = refusal };
+                plan.sample_cycles = false;
+            }
+            if (refusals.counters) |refusal| {
+                run.counters_missing = .{ .refused = refusal };
+                plan.counters = .initEmpty();
+            } else if (refusals.counters_not_together) {
+                run.counters_missing = .not_counted_at_once;
+                plan.counters = .initEmpty();
+            } else if (!plan.counters.eql(.initEmpty())) {
+                if (probed.counters.countedThroughout()) {
+                    run.counters_read_by = if (probed.counters.readableByRdpmc()) .rdpmc else .group_read;
+                } else {
+                    run.counters_missing = .not_counted_at_once;
+                    plan.counters = .initEmpty();
+                }
+            }
+            if (refusals.loads) |refusal| {
+                run.loads_missing = .{ .refused = refusal };
+                plan.loads = null;
+            } else if (plan.loads != null and !probed.loadsRan()) {
+                run.loads_missing = .no_counter_left;
+                plan.loads = null;
+            }
+        }
+
+        fn spin(io: std.Io, nanoseconds: u64) void {
+            const began = clock.monotonicNanoseconds(io);
+            while (clock.monotonicNanoseconds(io) -| began < nanoseconds) std.atomic.spinLoopHint();
+        }
+
         fn measureCost(generation: u32) void {
             const ring = ringOf(generation) orelse return;
             const id = zone_ids.collector(.profile_calibration);
             calibration_site.state.store(generation << 16 | id, .release);
             const head = ring.producer.head.raw;
             const began = now();
-            for (&run.cost_batches) |*batch| {
+            const counting = ring.counting;
+            ring.counting = false;
+            timeCalibrationZones(ring, head, &run.cost_batches);
+            ring.counting = counting;
+            if (counting) {
+                var with_counters: [cost_batches]u64 = undefined;
+                timeCalibrationZones(ring, head, &with_counters);
+                run.cost_batches_with_counters = with_counters;
+            }
+            ring.calls[id] = 1;
+            ring.push(.{ .ticks = began, .zone = id, .kind = .begin });
+            ring.push(.{ .ticks = now(), .zone = id, .kind = .end });
+        }
+
+        fn timeCalibrationZones(ring: *Ring, head: u32, batches: *[cost_batches]u64) void {
+            for (batches) |*batch| {
                 const batch_began = now();
                 for (0..zones_per_cost_batch) |_| beginSite(&calibration_site).end();
                 batch.* = now() -% batch_began;
                 ring.rewind(head);
             }
-            ring.calls[id] = 1;
-            ring.push(.{ .ticks = began, .zone = id, .kind = .begin });
-            ring.push(.{ .ticks = now(), .zone = id, .kind = .end });
         }
 
         fn stop() void {
@@ -872,13 +1052,14 @@ pub fn Collector(comptime enabled: bool) type {
             stopWriter();
             copyRings();
             writeGapsOfDroppingRings();
-            closeSwitches();
+            closeEvents();
             writeClosing() catch {
                 run.output_failed = true;
             };
             flushOutput();
             closeOutput();
             const gpa = run.gpa;
+            run.modules.deinit(gpa);
             gpa.free(run.pending);
             gpa.free(run.sites);
             gpa.free(run.rings);
@@ -951,46 +1132,82 @@ pub fn Collector(comptime enabled: bool) type {
                     ring.consumer.tail.store(tail, .release);
                 }
                 if (perf_events.supported) {
-                    if (ring.switches) |*stream| attempt(writeSwitches(index, stream, ring.samples_switch_out));
+                    if (ring.switches) |*stream| attempt(writeSamples(index, stream, .{ .switches = .{ .samples_switch_out = ring.samples_switch_out } }));
+                    if (ring.events.cycles) |*stream| attempt(writeSamples(index, stream, .cycles));
+                    if (ring.events.loads) |*stream| attempt(writeSamples(index, stream, .loads));
                 }
             }
         }
 
-        /// What a record of the scheduler's switches is in `SAMP`, or null
-        /// for one it leaves out.
-        const SwitchSample = struct {
+        /// The kernel's stream a `SAMP` is copied from.
+        const SampleSource = union(enum) {
+            switches: struct { samples_switch_out: bool },
+            cycles,
+            loads,
+        };
+
+        /// What a record of a stream is in `SAMP`, or null for one it leaves
+        /// out.
+        const StreamSample = struct {
             kind: format.SampleKind,
             nanoseconds: u64,
+            /// The word of the record its call stack starts at.
+            stack_word: usize = 0,
             /// Return addresses in the record, context markers included.
             stack_entries: u64 = 0,
             user_frames: u64 = 0,
             depth: u8 = 0,
+            address: u64 = 0,
+            weight: u32 = 0,
+            data_source: u64 = 0,
 
-            fn of(record: perf_events.Record, samples_switch_out: bool, stack_depth: u8) ?SwitchSample {
+            /// A sample's words: its thread, its time, its address when it
+            /// is a load's, its stack's length and its stack, then a load's
+            /// weight and data source.
+            fn of(record: perf_events.Record, source: SampleSource, stack_depth: u8) ?StreamSample {
                 switch (record.kind) {
-                    perf_events.record_sample => {
-                        if (!samples_switch_out) return null;
-                        const entries = @min(record.word(2), record.words -| 4);
-                        var user_frames: u64 = 0;
-                        for (0..@intCast(entries)) |entry| {
-                            if (record.word(3 + entry) < perf_events.context_marker_least) user_frames += 1;
-                        }
-                        return .{ .kind = .switched_out, .nanoseconds = record.word(1), .stack_entries = entries, .user_frames = user_frames, .depth = @intCast(@min(user_frames, stack_depth)) };
+                    perf_events.record_sample => switch (source) {
+                        .switches => |switches| {
+                            if (!switches.samples_switch_out) return null;
+                            return stacked(record, .switched_out, 2, 0, stack_depth);
+                        },
+                        .cycles => return stacked(record, .cycles, 2, 0, stack_depth),
+                        .loads => {
+                            var sample = stacked(record, .load, 3, 2, stack_depth);
+                            const after_stack = sample.stack_word + @as(usize, @intCast(sample.stack_entries));
+                            sample.address = record.word(2);
+                            sample.weight = std.math.lossyCast(u32, record.word(after_stack));
+                            sample.data_source = record.word(after_stack + 1);
+                            return sample;
+                        },
                     },
-                    perf_events.record_switch => {
-                        const switched_out = record.misc & perf_events.misc_switch_out != 0;
-                        if (switched_out and samples_switch_out) return null;
-                        return .{ .kind = if (switched_out) .switched_out else .switched_in, .nanoseconds = record.word(1) };
+                    perf_events.record_switch => switch (source) {
+                        .switches => |switches| {
+                            const switched_out = record.misc & perf_events.misc_switch_out != 0;
+                            if (switched_out and switches.samples_switch_out) return null;
+                            return .{ .kind = if (switched_out) .switched_out else .switched_in, .nanoseconds = record.word(1) };
+                        },
+                        else => return null,
                     },
                     else => return null,
                 }
             }
 
-            fn addresses(sample: SwitchSample, record: perf_events.Record, out: *Writer) WriteError!void {
+            fn stacked(record: perf_events.Record, kind: format.SampleKind, length_word: usize, words_after_stack: usize, stack_depth: u8) StreamSample {
+                const stack_word = length_word + 1;
+                const entries = @min(record.word(length_word), (record.words -| 1) -| (stack_word + words_after_stack));
+                var user_frames: u64 = 0;
+                for (0..@intCast(entries)) |entry| {
+                    if (record.word(stack_word + entry) < perf_events.context_marker_least) user_frames += 1;
+                }
+                return .{ .kind = kind, .nanoseconds = record.word(1), .stack_word = stack_word, .stack_entries = entries, .user_frames = user_frames, .depth = @intCast(@min(user_frames, stack_depth)) };
+            }
+
+            fn addresses(sample: StreamSample, record: perf_events.Record, out: *Writer) WriteError!void {
                 var written: u8 = 0;
                 for (0..@intCast(sample.stack_entries)) |entry| {
                     if (written == sample.depth) return;
-                    const address = record.word(3 + entry);
+                    const address = record.word(sample.stack_word + entry);
                     if (address >= perf_events.context_marker_least) continue;
                     try out.writeInt(u64, address, .little);
                     written += 1;
@@ -998,9 +1215,9 @@ pub fn Collector(comptime enabled: bool) type {
             }
         };
 
-        /// Copies the switches the kernel wrote for ring `ring_index` into
-        /// a `SAMP`, their times in the clock's ticks.
-        fn writeSwitches(ring_index: usize, stream: *perf_events.Stream, samples_switch_out: bool) WriteError!void {
+        /// Copies what the kernel wrote to one of ring `ring_index`'s streams
+        /// into a `SAMP`, their times in the clock's ticks.
+        fn writeSamples(ring_index: usize, stream: *perf_events.Stream, source: SampleSource) WriteError!void {
             var records = stream.pending();
             defer stream.release(records);
             if (run.output_failed) return;
@@ -1008,15 +1225,22 @@ pub fn Collector(comptime enabled: bool) type {
             var count: u32 = 0;
             var length: u64 = 0;
             while (records.next()) |record| {
-                if (record.kind == perf_events.record_lost) {
-                    run.switches_lost +|= record.word(1);
-                    continue;
+                switch (record.kind) {
+                    perf_events.record_lost => {
+                        run.samples_lost +|= record.word(1);
+                        continue;
+                    },
+                    perf_events.record_lost_samples => {
+                        run.samples_lost +|= record.word(0);
+                        continue;
+                    },
+                    else => {},
                 }
-                const sample = SwitchSample.of(record, samples_switch_out, stack_depth) orelse continue;
+                const sample = StreamSample.of(record, source, stack_depth) orelse continue;
                 count += 1;
                 length += format.Sample.length(sample.depth);
-                run.deepest_switch_stack = @max(run.deepest_switch_stack, sample.depth);
-                if (sample.user_frames > sample.depth) run.switch_stacks_cut_short += 1;
+                run.deepest_sample_stack = @max(run.deepest_sample_stack, sample.depth);
+                if (sample.user_frames > sample.depth) run.sample_stacks_cut_short += 1;
             }
             if (count == 0) return;
             const out = run.output;
@@ -1025,8 +1249,8 @@ pub fn Collector(comptime enabled: bool) type {
             try format.writeSamplesHeader(out, @intCast(ring_index), count, length);
             records.rewind();
             while (records.next()) |record| {
-                const sample = SwitchSample.of(record, samples_switch_out, stack_depth) orelse continue;
-                const head: format.Sample = .{ .ticks = ticksAt(sample.nanoseconds, at, rate), .kind = sample.kind, .depth = sample.depth, .weight = 0, .address = 0, .data_source = 0, .addresses = &.{} };
+                const sample = StreamSample.of(record, source, stack_depth) orelse continue;
+                const head: format.Sample = .{ .ticks = ticksAt(sample.nanoseconds, at, rate), .kind = sample.kind, .depth = sample.depth, .weight = sample.weight, .address = sample.address, .data_source = sample.data_source, .addresses = &.{} };
                 try head.writeHead(out);
                 try sample.addresses(record, out);
             }
@@ -1117,17 +1341,34 @@ pub fn Collector(comptime enabled: bool) type {
 
             try writeCalibration(.calibration_at_init, run.calibration_at_init);
 
-            const cost_length: u64 = 2 + 2 + cost_batches * 8 + 2 + 2;
+            const counted_batches: u64 = if (run.cost_batches_with_counters != null) cost_batches else 0;
+            const cost_length: u64 = 2 + 2 + cost_batches * 8 + 2 + 2 + counted_batches * 8;
             try format.writeSectionHeader(out, .cost, cost_length);
-            try out.writeInt(u16, cost_batches, .little);
-            try out.writeInt(u16, zones_per_cost_batch, .little);
-            for (run.cost_batches) |ticks| try out.writeInt(u64, ticks, .little);
-            try out.writeInt(u16, 0, .little);
-            try out.writeInt(u16, 0, .little);
+            try writeCostBatches(out, &run.cost_batches);
+            if (run.cost_batches_with_counters) |*with_counters| {
+                try writeCostBatches(out, with_counters);
+            } else {
+                try out.writeInt(u16, 0, .little);
+                try out.writeInt(u16, 0, .little);
+            }
             try format.writePadding(out, cost_length);
 
-            try format.writeSectionHeader(out, .modules, 0);
+            try writeModules();
             try out.flush();
+        }
+
+        fn writeCostBatches(out: *Writer, batches: *const [cost_batches]u64) WriteError!void {
+            try out.writeInt(u16, cost_batches, .little);
+            try out.writeInt(u16, zones_per_cost_batch, .little);
+            for (batches) |ticks| try out.writeInt(u64, ticks, .little);
+        }
+
+        fn writeModules() WriteError!void {
+            const out = run.output;
+            const length = run.modules.payloadLength();
+            try format.writeSectionHeader(out, .modules, length);
+            try run.modules.write(out);
+            try format.writePadding(out, length);
         }
 
         const Lacking = struct { capability: format.Capability, reason: []const u8 };
@@ -1139,16 +1380,26 @@ pub fn Collector(comptime enabled: bool) type {
             if (read_machine.state_known) had.insert(.machine_state);
             if (run.config.max_wrapped_ios > 0) had.insert(.io_wrapped);
             if (perf_events.supported and run.switches_refusal == null and run.switches_tried.load(.monotonic)) had.insert(.scheduler_switches);
+            if (run.counters_missing == null) had.insert(.counters);
+            if (run.sampling_missing == null) {
+                had.insert(.sampling);
+                had.insert(.call_stacks);
+            }
+            if (run.loads_missing == null) had.insert(.precise_loads);
             var switches_reason_buffer: [160]u8 = undefined;
             const switches_reason = switchesReason(&switches_reason_buffer);
+            var reason_buffers: [4][192]u8 = undefined;
+            const off_linux = "read only on Linux";
+            const sampling_off_linux = if (builtin.os.tag == .windows) "an ETW session is not built yet" else off_linux;
+            const not_sampling = "Config.sampling.frequency_hz is 0";
             const reasons = [_]Lacking{
                 .{ .capability = .timestamp_counter, .reason = if (builtin.cpu.arch == .x86 or builtin.cpu.arch == .x86_64) "the timestamp counter: cpuid does not report it invariant" else "the timestamp counter: the monotonic clock is read on this processor" },
                 .{ .capability = .writer, .reason = "the writer: the Io runs no work concurrently" },
-                .{ .capability = .counters, .reason = "counters: zui_profile reads none yet" },
-                .{ .capability = .sampling, .reason = "sampling: zui_profile samples nothing yet" },
-                .{ .capability = .call_stacks, .reason = "call stacks: zui_profile samples nothing yet" },
+                .{ .capability = .counters, .reason = missingReason(&reason_buffers[0], .{ .name = "counters", .not_asked = "Config.counters is empty", .off_linux = off_linux }, run.counters_missing) },
+                .{ .capability = .sampling, .reason = missingReason(&reason_buffers[1], .{ .name = "sampling", .not_asked = not_sampling, .off_linux = sampling_off_linux }, run.sampling_missing) },
+                .{ .capability = .call_stacks, .reason = missingReason(&reason_buffers[2], .{ .name = "call stacks", .not_asked = not_sampling, .off_linux = sampling_off_linux }, run.sampling_missing) },
                 .{ .capability = .scheduler_switches, .reason = switches_reason },
-                .{ .capability = .precise_loads, .reason = "precise loads: zui_profile samples nothing yet" },
+                .{ .capability = .precise_loads, .reason = missingReason(&reason_buffers[3], .{ .name = "precise loads", .not_asked = "Config.sampling.precise_loads is false", .off_linux = off_linux }, run.loads_missing) },
                 .{ .capability = .machine_state, .reason = if (builtin.os.tag == .linux) "the machine's state: /sys could not be read" else "the machine's state: read only on Linux" },
                 .{ .capability = .io_wrapped, .reason = "an Io wrapped: Config.max_wrapped_ios is 0" },
                 .{ .capability = .debug_information, .reason = "the executable's debug information: not looked for yet" },
@@ -1163,7 +1414,7 @@ pub fn Collector(comptime enabled: bool) type {
             var had_iterator = had.iterator();
             while (had_iterator.next()) |capability| bits |= @as(u32, 1) << @intFromEnum(capability);
             try out.writeInt(u32, bits, .little);
-            try out.writeByte(@intFromEnum(format.CounterReading.none));
+            try out.writeByte(@intFromEnum(if (run.counters_missing == null) run.counters_read_by else format.CounterReading.none));
             for (reasons) |lacking| {
                 if (had.contains(lacking.capability)) continue;
                 try out.writeByte(@intFromEnum(lacking.capability));
@@ -1176,12 +1427,55 @@ pub fn Collector(comptime enabled: bool) type {
             if (!perf_events.supported) return "the scheduler's switches: read only on Linux";
             const refusal = run.switches_refusal orelse return "the scheduler's switches: no thread claimed a ring";
             var paranoid_contents: [16]u8 = undefined;
-            const paranoid = std.Io.Dir.cwd().readFile(run.io, "/proc/sys/kernel/perf_event_paranoid", &paranoid_contents) catch "";
             return std.fmt.bufPrint(buffer, "the scheduler's switches: {s} failed with {s}; /proc/sys/kernel/perf_event_paranoid is {s}", .{
                 refusal.call,
                 refusal.errno,
-                if (paranoid.len == 0) "unreadable" else std.mem.trim(u8, paranoid, " \n"),
+                paranoidSetting(&paranoid_contents),
             }) catch "the scheduler's switches: perf_event_open failed";
+        }
+
+        fn paranoidSetting(buffer: []u8) []const u8 {
+            if (!perf_events.supported) return "unreadable";
+            const paranoid = std.Io.Dir.cwd().readFile(run.io, "/proc/sys/kernel/perf_event_paranoid", buffer) catch "";
+            return if (paranoid.len == 0) "unreadable" else std.mem.trim(u8, paranoid, " \n");
+        }
+
+        const MissingWords = struct {
+            name: []const u8,
+            not_asked: []const u8,
+            off_linux: []const u8,
+        };
+
+        /// Why the run lacks what `words` names, in `CAPS`; empty for what it had.
+        fn missingReason(buffer: []u8, words: MissingWords, missing: ?Missing) []const u8 {
+            var said: Writer = .fixed(buffer);
+            sayMissing(&said, words, missing orelse return "") catch {};
+            return said.buffered();
+        }
+
+        fn sayMissing(out: *Writer, words: MissingWords, missing: Missing) WriteError!void {
+            try out.print("{s}: ", .{words.name});
+            switch (missing) {
+                .not_asked => try out.writeAll(words.not_asked),
+                .not_sampling => try out.writeAll("Config.sampling.frequency_hz is 0"),
+                .not_on_linux => try out.writeAll(words.off_linux),
+                .no_load_event => try out.writeAll("the processor lists no mem-loads event"),
+                .refused => |refusal| {
+                    var paranoid_contents: [16]u8 = undefined;
+                    try out.print("{s} failed with {s}; /proc/sys/kernel/perf_event_paranoid is {s}", .{ refusal.call, refusal.errno, paranoidSetting(&paranoid_contents) });
+                },
+                .not_counted_at_once => {
+                    try out.writeAll("the processor cannot count ");
+                    var listed: usize = 0;
+                    var asked = run.config.counters.iterator();
+                    while (asked.next()) |counter| : (listed += 1) {
+                        if (listed > 0) try out.writeAll(", ");
+                        try out.writeAll(@tagName(counter));
+                    }
+                    try out.writeAll(" at once");
+                },
+                .no_counter_left => try out.writeAll("no counter of the processor is left beside Config.counters"),
+            }
         }
 
         fn writeCalibration(tag: format.Tag, pair: clock.Pair) WriteError!void {
@@ -1194,7 +1488,8 @@ pub fn Collector(comptime enabled: bool) type {
         fn writeClosing() WriteError!void {
             if (run.output_failed) return;
             const out = run.output;
-            try format.writeSectionHeader(out, .modules, 0);
+            run.modules.read(run.io);
+            try writeModules();
             try writeZoneTable();
             try writeCalibration(.calibration_at_deinit, clock.calibrate(run.clock_source, run.io));
             try writeLimits();
@@ -1276,10 +1571,10 @@ pub fn Collector(comptime enabled: bool) type {
                 .{ .row = .max_zones, .high_water = run.sites_assigned.load(.monotonic), .dropped = run.records_of_sites_past_max.load(.monotonic) },
                 .{ .row = .max_wrapped_ios, .high_water = run.ios_wrapped, .dropped = run.wraps_past_max },
                 .{ .row = .wait_frames, .high_water = run.deepest_wait.load(.monotonic), .dropped = run.waits_cut_short.load(.monotonic) },
-                .{ .row = .max_modules },
+                .{ .row = .max_modules, .high_water = run.modules.most_found, .dropped = run.modules.most_left_out },
                 .{ .row = .max_regions, .high_water = run.regions_labelled.load(.monotonic), .dropped = run.regions_past_max.load(.monotonic) },
-                .{ .row = .sampling_bytes_per_thread, .dropped = run.switches_lost },
-                .{ .row = .sampling_stack_depth, .high_water = run.deepest_switch_stack, .dropped = run.switch_stacks_cut_short },
+                .{ .row = .sampling_bytes_per_thread, .dropped = run.samples_lost },
+                .{ .row = .sampling_stack_depth, .high_water = run.deepest_sample_stack, .dropped = run.sample_stacks_cut_short },
                 .{ .row = .max_pending_tasks, .high_water = run.pending_high_water.load(.monotonic), .dropped = run.awaits_without_task.load(.monotonic) + run.tasks_unfollowed.load(.monotonic) },
             };
             const row_bytes = 2 + 2 + 3 * 8;

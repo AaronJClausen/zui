@@ -3,8 +3,18 @@ const format = @import("trace_format.zig");
 
 pub const Counter = format.Counter;
 
-/// The counters Intel's and AMD's processors count at once.
-pub const default_counters: std.EnumSet(Counter) = .initMany(&.{ .cycles, .instructions, .l1d_read_misses, .llc_misses, .branch_misses });
+/// None: each counter read by `rdpmc` adds about 32 ns to a zone, and a
+/// processor counter left free samples the precise loads.
+pub const default_counters: std.EnumSet(Counter) = .initEmpty();
+
+/// The counters Intel's and AMD's processors count at once, for an
+/// application that asks for them: a zone then costs about 170 ns by
+/// `rdpmc` on an i9-10900K, against about 14 ns without.
+///
+/// ```zig
+/// pub const profile: zui_profile.Config = .{ .counters = zui_profile.suggested_counters };
+/// ```
+pub const suggested_counters: std.EnumSet(Counter) = .initMany(&.{ .cycles, .instructions, .l1d_read_misses, .llc_misses, .branch_misses });
 
 /// A run's capacities and what it reads. Every capacity is fixed at `init`.
 pub const Config = struct {
@@ -32,7 +42,7 @@ pub const Config = struct {
     max_modules: u16 = 256,
     /// Labelled ranges of memory; 0 to 4096.
     max_regions: u16 = 256,
-    /// `.initEmpty()` reads none.
+    /// None by default; `suggested_counters` reads five.
     counters: std.EnumSet(Counter) = default_counters,
     sampling: Sampling = .{},
     /// The display's frame interval, until the frame clock gives it.

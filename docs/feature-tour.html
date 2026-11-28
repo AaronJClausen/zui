@@ -3118,6 +3118,17 @@ fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
 }
 </script>
         <p><code class="z">zui_profile.Io(init.io)</code> records each of the <code class="z">Io</code>'s operations, the tasks it starts and every await, with the call stack it waited at, so a frame that blocks on a read is in the trace however asynchronous the code meant to be; on Linux the scheduler's switches join them. Build with <code>-Dzui-profile=true</code>. An application on <code class="z">zui_app</code> writes <code>zui-profile.trace</code> with no code of its own, and <code class="z">zui_profile.format</code> reads a trace back.</p>
+        <p>On Linux, each zone's begin and end also read the hardware counters an application asks for in <code class="z">Config.counters</code>, by <code>rdpmc</code> where the kernel allows it, so each zone has its instructions per cycle and its cache misses; each thread's cycles are sampled with their call stacks, so code no zone marks is in the trace too; and on Intel, loads that miss are sampled with the address they read, which <code class="z">region</code> names. The trace says what the run could not have, and why.</p>
+<script type="text/x-zig" data-file="src/thumbnails.zig">
+pub const profile: zui_profile.Config = .{
+    .counters = .initMany(&.{ .instructions, .llc_misses }),
+    .sampling = .{ .frequency_hz = 2000 },
+};
+
+fn fillCache(cache: *ThumbnailCache) void {
+    zui_profile.region("thumbnail cache", cache.bytes());
+}
+</script>
       </article>
     </section>
 
@@ -3127,7 +3138,7 @@ fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
       <ul class="gap-list">
         <li><b>The pseudo-locales</b><span><code class="z">zui_locale</code>'s <code class="z">pseudo = true</code> is a compile error until <code class="z">en-XA</code> and <code class="z">ar-XB</code> come.</span></li>
         <li><b>A host that runs its own loop</b><span><code class="z">zuiRun</code> and the <code class="z">zui.Driver</code> it is handed, with <code class="z">suspendSurfaces</code> and <code class="z">resumeSurfaces</code> for a surface the platform takes away, compile and pass <code class="z">zui_app</code>'s tests against a scripted host, but no shipped host declares <code class="z">zuiRun</code> yet; macOS, iOS and Android's are to come.</span></li>
-        <li><b>The profiler's analysis</b><span><code class="z">Config.counters</code> and <code class="z">Config.sampling</code> are accepted and read nothing, and <code>zui-profile</code>, which turns a trace into reports, is to come.</span></li>
+        <li><b>The profiler's analysis</b><span>The trace holds the counters, the samples and the loads, and <code>zui-profile</code>, which turns a trace into reports, is to come; on Windows, nothing is sampled yet.</span></li>
         <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (the workbench, a component's permutations restyled as its design is saved), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
       </ul>
     </section>

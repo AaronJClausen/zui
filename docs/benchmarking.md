@@ -288,10 +288,15 @@ budget for it is 0% CPU. Run from `renderers/raylib/` or
 the collector on, starts a run into memory, and prints the clock it
 reads, its ticks per nanosecond, and what one zone costs, its begin and
 end recorded: the median of the ten batches of a hundred empty zones
-that `init` times, which the analyzer subtracts from every zone. SPEC.md
-§20.2 holds it under 20 ns in benchmarking mode, so put the machine in
-it first (*Quieting the machine*, below): Turbo Boost off and the
-`performance` governor on every core. Then:
+that `init` times, which the analyzer subtracts from every zone. It
+prints the same with no counters and no sampling, and, where the
+counters can be read, with `suggested_counters`, with each counter
+alone, and with `suggested_counters` read by a system call in place of
+`rdpmc`, from the second thousand zones `init` times. SPEC.md §20.2
+holds a zone without counters under 20 ns; a zone with counters has no
+budget, and both reports state its cost in benchmarking mode, so put the
+machine in it first (*Quieting the machine*, below): Turbo Boost off and
+the `performance` governor on every core. Then:
 
 ```sh
 cat /sys/devices/system/cpu/intel_pstate/no_turbo            # 1: Turbo Boost is off
@@ -300,7 +305,10 @@ zig build profile-zone-cost
 ```
 
 On an i9-10900K in normal mode, a zone costs about 51 ticks of the
-timestamp counter, which counts at 3.7 GHz: 13.7 ns.
+timestamp counter, which counts at 3.7 GHz: 13.8 ns. With
+`suggested_counters` read by `rdpmc` it costs about 600 ticks, 162 ns;
+with one counter alone, about 45 ns; and with `suggested_counters` read
+by a system call, about 750 ns.
 
 ### Measuring a change
 

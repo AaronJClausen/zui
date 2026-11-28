@@ -331,7 +331,7 @@ test "on Linux, a thread that sleeps is switched off the processor and back" {
             switch (sample.kind) {
                 .switched_out => switched_out += 1,
                 .switched_in => switched_in += 1,
-                else => {},
+                else => continue,
             }
             try testing.expect(sample.ticks >= previous_ticks);
             previous_ticks = sample.ticks;

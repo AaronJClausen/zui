@@ -81,7 +81,12 @@ pub const Kind = enum(u8) {
     begin = 0,
     end = 1,
     mark = 2,
+    /// A counter read at the `begin` or `end` it follows, with the other
+    /// counters read there: its number in `detail`, its low half in
+    /// `value`.
     counter = 3,
+    /// The high half of the `counter` after it, written when it changed
+    /// since the thread's last; after a `gap`, written again.
     counter_high = 4,
     io_begin = 5,
     io_end = 6,
@@ -398,6 +403,56 @@ pub const Thread = struct {
     pub fn parse(payload_bytes: []const u8) ?Thread {
         var payload: Payload = .{ .bytes = payload_bytes };
         return .{ .ring = payload.int(u16) orelse return null, .os_id = payload.int(u64) orelse return null };
+    }
+};
+
+/// One module of `MODS`: an executable or library loaded. Its base is the
+/// lowest address its file is mapped at, where the file's first page is,
+/// and its size reaches the end of its last mapping.
+pub const Module = struct {
+    base: u64,
+    size: u64,
+    build_id: []const u8,
+    path: []const u8,
+
+    pub fn length(module: Module) u64 {
+        return 8 + 8 + 1 + @as(u64, @min(module.build_id.len, std.math.maxInt(u8))) + stringLength(module.path);
+    }
+
+    pub fn write(module: Module, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        const build_id = module.build_id[0..@min(module.build_id.len, std.math.maxInt(u8))];
+        try writer.writeInt(u64, module.base, .little);
+        try writer.writeInt(u64, module.size, .little);
+        try writer.writeByte(@intCast(build_id.len));
+        try writer.writeAll(build_id);
+        try writeString(writer, module.path);
+    }
+
+    /// Whether `address` falls in the module's mappings.
+    pub fn holds(module: Module, address: u64) bool {
+        return address >= module.base and address - module.base < module.size;
+    }
+};
+
+/// Iterates the modules of a `MODS` section.
+pub const Modules = struct {
+    payload: Payload,
+
+    pub fn parse(payload_bytes: []const u8) Modules {
+        return .{ .payload = .{ .bytes = payload_bytes } };
+    }
+
+    pub fn next(modules: *Modules) ?Module {
+        const payload = &modules.payload;
+        const base = payload.int(u64) orelse return null;
+        const size = payload.int(u64) orelse return null;
+        const build_id_length = payload.int(u8) orelse return null;
+        return .{
+            .base = base,
+            .size = size,
+            .build_id = payload.bytesOf(build_id_length) orelse return null,
+            .path = payload.string() orelse return null,
+        };
     }
 };
 

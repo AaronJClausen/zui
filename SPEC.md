@@ -4573,7 +4573,7 @@ pub const Config = struct {
     max_pending_tasks: u16 = 1024,          // tasks started and not yet awaited whose awaits find their ids; 1 to 65535
     max_modules: u16 = 256,                 // loaded executables and libraries named in the trace
     max_regions: u16 = 256,                 // labelled ranges of memory
-    counters: std.EnumSet(Counter) = default_counters, // §19.12.6; .initEmpty() reads none
+    counters: std.EnumSet(Counter) = default_counters, // §19.12.6; empty, and suggested_counters reads five
     sampling: Sampling = .{},               // §19.12.6
     frame_interval_ns: u64 = 16_666_667,    // the display's frame interval, until the frame clock gives it
 };
@@ -4754,7 +4754,8 @@ total for every zone recorded inside it, so a zone's time is its code's
 and not the collector's. Both reports state the cost per zone, and §20.2
 holds it under 20 ns. Counters read at a zone's boundaries (§19.12.6)
 are measured the same way, in a second thousand zones, and reported
-apart. The calibration's zones are recorded as the zone
+apart: both reports state the cost of a zone with counters, which has no
+budget. The calibration's zones are recorded as the zone
 `profile_calibration` and are no part of the application's time.
 
 #### 19.12.5 The raw trace
@@ -4830,22 +4831,25 @@ that ran in series though nothing made it depend on the work before it.
 A task started in a `Group` is followed the same way, and `groupAwait`
 and `groupCancel` are awaits of task 0.
 
-**Counters** *(planned: `26-profile:04-counters-and-sampling`)*. Each
-zone's begin and end read the counters of `Config.counters`, a set of
-`Counter`: `cycles` (0), `instructions` (1), `l1d_reads` (2),
-`l1d_read_misses` (3), `llc_references` (4), `llc_misses` (5) and
-`branch_misses` (6), the number in `counter`'s `detail`. The default,
-`default_counters`, is `cycles`, `instructions`, `l1d_read_misses`,
-`llc_misses` and `branch_misses`, which Intel's and AMD's processors
-count at once. They are opened on Linux as one group, in user mode only,
-when a thread claims its ring, and read by `rdpmc` where the kernel
-allows it, or otherwise by a read of the group, a system call at each
-boundary that the report states. A set the processor cannot count at
-once is refused at `init`, never multiplexed, and the capability is
-reported missing with the reason. So each zone has instructions per
-cycle and misses per thousand instructions.
+**Counters.** Each zone's begin and end read the counters of
+`Config.counters`, a set of `Counter`: `cycles` (0), `instructions` (1),
+`l1d_reads` (2), `l1d_read_misses` (3), `llc_references` (4),
+`llc_misses` (5) and `branch_misses` (6), the number in `counter`'s
+`detail`. Counters are asked for: the default, `default_counters`, is
+empty, since a zone costs about 14 ns without them and about 32 ns more
+for each counter read by `rdpmc`, and a processor counter left free
+samples the precise loads. `suggested_counters` is `cycles`,
+`instructions`, `l1d_read_misses`, `llc_misses` and `branch_misses`,
+which Intel's and AMD's processors count at once. They are opened on
+Linux as one group, in user mode only, when a thread claims its ring,
+and read by `rdpmc` where the kernel allows it, or otherwise by a read
+of the group, a system call at each boundary that the report states. A
+set the processor cannot count at once is refused at `init`, never
+multiplexed, and the capability is reported missing with the reason. So
+each zone has instructions per cycle and misses per thousand
+instructions.
 
-**Sampling** *(planned: `26-profile:04-counters-and-sampling`)*.
+**Sampling.**
 
 ```zig
 pub const Sampling = struct {
@@ -4922,8 +4926,10 @@ was missing, with each reason. Then, in order:
    missed in.
 6. **Limits:** each `zui.Limit`'s high-water mark against its value, and
    each of the collector's capacities' (§19.12.10).
-7. **The collector:** its cost per zone, subtracted, the clock and its
-   rate, and the records, threads and zones it dropped.
+7. **The collector:** its cost per zone, subtracted, and with counters
+   its cost with them (`zone_cost_with_counters_ns`, `null` without),
+   the clock and its rate, and the records, threads and zones it
+   dropped.
 
 Startup and closing follow the limits *(planned:
 `26-profile:08-startup-and-close`)*, and a guided run's steps follow the
@@ -5718,7 +5724,7 @@ same clock as every comparison:
 | a frame with one atlas page and no image, material, backdrop blur or custom command | one batch |
 | 133 pointer moves in one frame | one hover hit test per pointer |
 | a frame with 10 idle sources | no more instructions than with none |
-| a zone of `zui_profile`, its begin and end recorded | < 20 ns |
+| a zone of `zui_profile` without counters, its begin and end recorded | < 20 ns |
 | an idle application | 0% CPU |
 | allocations after `init` | 0 |
 

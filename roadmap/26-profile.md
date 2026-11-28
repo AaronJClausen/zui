@@ -27,7 +27,7 @@ findings.
 | `26-profile:01-profiler-in-spec` The profiler, in the spec | done |
 | `26-profile:02-collector` The collector and the raw trace | in progress |
 | `26-profile:03-io-and-waits` I/O and waits | built; its report waiting on `26-profile:05-analyzer` |
-| `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | not started |
+| `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | built; its report waiting on `26-profile:05-analyzer` |
 | `26-profile:05-analyzer` The analyzer and its two reports | not started |
 | `26-profile:06-machine-setup` A steady machine, and back | built; waiting on a run with sudo, on Windows and on `26-profile:05-analyzer` |
 | `26-profile:07-viewer` The viewer | not started |
@@ -289,17 +289,55 @@ inside, a fixed stride).
 
 - [ ] a loop that strides across a large array is reported with its miss
   rate and the array it reads, and the same loop over a packed array is
-  not
+  not (trace: done; report: waiting on `26-profile:05-analyzer`)
 - [ ] a function the application never marked appears with its share of
-  time, its callers and its source location
+  time, its callers and its source location (trace: done; report:
+  waiting on `26-profile:05-analyzer`)
 - [ ] where the platform gives no counters or sampling, the report says
-  so and the rest of it stands
+  so and the rest of it stands (trace: done; the report's part is
+  `26-profile:05-analyzer`'s)
 
 **Waits for** `26-profile:02-collector`.
 
 **Spec.** The profiler's section of §19.
 
-**Status.** Not started.
+**Status.** Built; its report waits on `26-profile:05-analyzer`.
+Counters are asked for: on the owner's decision of 2026-11-28,
+`default_counters` is empty and `suggested_counters` names the five
+Intel's and AMD's processors count at once, and SPEC.md §20.2's budget
+is a zone's without counters, the cost with them stated in both reports
+with no budget. On Linux, each thread opens `Config.counters` as one
+pinned group in user mode as it claims its ring, led by its sampled
+cycles when it samples, and reads it by `rdpmc` under each event's
+sequence lock, or by a read of the group where the kernel does not allow
+`rdpmc`, which `CAPS` states. A set the processor cannot count at once
+is refused at `init`, never multiplexed: "counters: the processor cannot
+count cycles, …, branch_misses at once". Each zone's begin and end write
+a `counter` record for each counter after the boundary's own record,
+with a `counter_high` before one whose high half changed. Each thread's
+cycles are sampled at `sampling.frequency_hz` with their user call
+stacks; on Intel, `mem-loads`, read from
+`/sys/bus/event_source/devices/cpu`, samples loads of
+`load_latency_cycles` or more with their address, latency and data
+source wherever the pinned group leaves a counter free, which with the
+default `Config` it does here; the writer copies both into `SAMP`,
+counting lost samples and stacks cut short. `MODS` names each file
+mapped executable in `/proc/self/maps` with its ELF build id, at `init`
+and at `deinit`. `CAPS` gives the reason for each capability missing, on
+Windows that an ETW session is not built yet. `COST` times a second
+thousand zones with the counters. Measured on the i9-10900K in normal
+mode, medians of five runs of `zig build profile-zone-cost`: a zone with
+the default `Config` 13.8 ns (13.5 to 15.2), with `suggested_counters`
+by `rdpmc` 162 ns (159 to 163), with one counter alone about 45 ns, and
+with `suggested_counters` by a read of the group 754 ns (735 to 771);
+`zig build counts` +0.00% with the profiler off. Of *Done when*, the
+trace holds what the first two need, in `counters_tests.zig`: the
+strided loop's misses per thousand instructions far above the packed
+loop's, with its sampled loads in its region, and the unmarked
+function's samples beneath its caller; their report waits on
+`26-profile:05-analyzer`. The third's reasons are in `CAPS`, and the
+report that says them is `26-profile:05-analyzer`'s, so it stays
+unticked too.
 
 ## 26-profile:05-analyzer — The analyzer and its two reports
 
