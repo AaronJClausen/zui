@@ -12,13 +12,13 @@ missing or mismatched message is a compile error with an exact message;
 plurals, numbers and dates follow the locale; and nothing is allocated
 after `init`.
 
-**Status.** Not started.
+**Status.** In progress: 01 done.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `27-locale:01-localization-in-spec` Localization, in the spec | not started |
+| `27-locale:01-localization-in-spec` Localization, in the spec | done |
 | `27-locale:02-catalogs` Message catalogs | not started |
 | `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | not started |
 | `27-locale:04-pseudo-locale` A pseudo-locale | not started |
@@ -31,12 +31,12 @@ after `init`.
 SPEC.md states `zui_locale`: its catalogs, its formatting and how an
 application chooses a locale.
 
-**Grounding** (at `9647de6`). SPEC.md §1's non-goals list "localization
-(numbers, dates, plurals)" as "a library of its own", for "the
-application", and ARCHITECTURE.md §6 lists number, date and plural
-formatting as out of scope. `Environment.locale` is a BCP 47 tag of up
-to 23 bytes that zui only reports (SPEC.md §7.2), and the Windows and
-web hosts report it (`hosts/native/windows/host.zig:785`,
+**Grounding** (at `bba1378`). SPEC.md §1's non-goals no longer list
+localization (`SPEC.md:90`): stage 15 removed the row, and
+ARCHITECTURE.md §6 already gives number, date and plural formatting to
+`zui_locale`, stage 27. `Environment.locale` is a BCP 47 tag of up to 23
+bytes that zui only reports (SPEC.md §7.2), and the Windows and web
+hosts report it (`hosts/native/windows/host.zig:785`,
 `hosts/web/src/host.zig:1164`); `ReadingDirection` mirrors the root.
 SPEC.md §19 leaves formatting a picker's date for a locale to the
 application, which passes its month and weekday names as `DateNames`
@@ -58,9 +58,9 @@ direction follows the language.
 
 **Done when.**
 
-- [ ] SPEC.md has the section, with every API and each compile error's
-  message, and §1 no longer lists localization as a non-goal
-- [ ] ARCHITECTURE.md §6 names where it lives
+- [x] SPEC.md has the section, with every API and each compile error's
+  message, and §1 lists no non-goal that excludes localization
+- [x] ARCHITECTURE.md §6 names where it lives
 
 **To settle.** Whether to take CLDR's data whole for the declared
 locales or a subset; default: plural rules, decimal and grouping
@@ -68,10 +68,13 @@ symbols, and the short and medium date and time patterns.
 
 **Waits for** nothing.
 
-**Spec.** §1, §7.2, §19; the localization section is to be written by
-this item.
+**Spec.** §1, §7.2, §19.2.1, §19.13.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.13 specifies `zui_locale`: catalogs, typed
+placeholders and their compile errors, the fallback chain, run-time
+catalogs and `zui_locale.Diagnostics`, CLDR's plurals, numbers and dates
+and the pseudo-locales; the *To settle* took its default, recorded in
+`roadmap/decisions.md`.
 
 ## 27-locale:02-catalogs — Message catalogs
 

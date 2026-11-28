@@ -690,7 +690,7 @@ pub const Environment = struct {
     reduced_motion: bool = false,
     reduced_transparency: bool = false,
     text_scale: f32 = 1,            // the user's text size preference, e.g. 1.25; applied by skins, not by layout
-    locale: Locale = .default,      // a BCP 47 tag of up to 23 bytes, e.g. "fr-CA"; zui only reports it
+    locale: Locale = .default,      // a BCP 47 tag of up to 23 bytes, e.g. "fr-CA"; zui_locale reads it (§19.13)
     direction: ReadingDirection = .left_to_right,   // the language's, which the root's `mirrored = .inherit` follows
     hdr_headroom: f32 = 1,          // display peak over SDR white, e.g. 4; 1 is an SDR display
     power: Power = .plugged,                        // enum { plugged, battery, saver }
@@ -713,7 +713,9 @@ the change applies before the declaration of the frame that carries it.
 Skins, motion and widgets read it, which is how a theme follows the
 system's dark mode and an animation honors reduced motion.
 `ReadingDirection` holds only left to right and right to left, so it is
-not `Layout`'s `Direction`, which also flows top to bottom.
+not `Layout`'s `Direction`, which also flows top to bottom. An
+application on `zui_locale` declares its root's `mirrored` from the
+language it shows, which need not be the system's (§19.13.5).
 
 ### 7.3 Host requests
 
@@ -3886,10 +3888,10 @@ The pickers edit plain values the module defines: a `Date`, a day of the
 Gregorian calendar with no time of day or zone, which counts its days,
 adds days and months and reads and writes itself as ISO 8601 does; a
 `DateRange` of the days between two dates; and a `Time` of hours and
-minutes on a 24-hour clock. Formatting them for a locale is the
-application's: a calendar takes its month and weekday names, its first
-weekday and its buttons' labels from `DateNames`, in English when none
-are given.
+minutes on a 24-hour clock. A calendar takes its month and weekday
+names, its first weekday and its buttons' labels from `DateNames`, in
+English when none are given, which an application fills from
+`zui_locale`'s names for its locale and its own messages (§19.13.6).
 
 A color picker sets lightness up and chroma across a field of 240 by 160
 units in OKLCh at the chosen hue, the colors `zui_color` makes, with a
@@ -5162,6 +5164,480 @@ what the run had.
   are left out of the analysis. Each step is a window of the trace
   between two marks, analyzed by itself and against the run's idle
   stretches, and repeated steps are compared by their spread.
+
+### 19.13 `zui_locale`
+
+Localization on the public API, so that adding a language to an
+application, or reaching a new region, is adding a file. `zui_locale`
+holds an application's messages in catalogs, one per language, checked
+at comptime; formats their numbers, dates and plurals as Unicode's CLDR
+says each locale writes them; resolves a fallback chain from the most
+specific locale to the base language; loads catalogs at run time into
+memory made at `init`; and adds two pseudo-locales that show where a
+layout fails a longer or a right-to-left language. It imports only `zui`
+and the CLDR tables in its own directory, and compiles for
+`wasm32-freestanding`: it opens no file, so a catalog loaded at run time
+arrives as bytes the application read through its own `Io`.
+
+Its results are UTF-8 text for the text contract (§9). A script that
+needs shaping or bidirectional text, such as Arabic or Devanagari, is
+checked, formatted and looked up like any other, and is drawn correctly
+once stage 12's shaping and fallback fonts exist (§21); until then it is
+drawn as the text contract draws any run.
+
+#### 19.13.1 Catalogs
+
+A catalog is a ZON file of one language's messages. A message is a
+string, or a plural message: a struct naming the placeholder that
+chooses its form, by `.plural` for cardinal forms ("3 files") or
+`.ordinal` for ordinal ones ("3rd"), and a string for each form, among
+`zero`, `one`, `two`, `few`, `many` and `other`, CLDR's categories.
+
+```zig
+// locales/en.zon
+.{
+    .window_title = "Harbor",
+    .greeting = "Welcome back, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} unread message",
+        .other = "{count:int} unread messages",
+    },
+    .finished = .{
+        .ordinal = "place",
+        .one = "Finished {place:int}st",
+        .two = "Finished {place:int}nd",
+        .few = "Finished {place:int}rd",
+        .other = "Finished {place:int}th",
+    },
+    .last_sync = "Last synced {when:datetime}",
+    .storage_used = "{share:percent} of storage used",
+    .previous_month = "Previous month",
+    .next_month = "Next month",
+    .choose_date = "Choose a date",
+}
+```
+
+```zig
+// locales/fr.zon
+.{
+    .window_title = "Port",
+    .greeting = "Bon retour, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} message non lu",
+        .many = "{count:int} de messages non lus",
+        .other = "{count:int} messages non lus",
+    },
+    .finished = .{ .ordinal = "place", .one = "Arrivé {place:int}er", .other = "Arrivé {place:int}e" },
+    .last_sync = "Dernière synchronisation : {when:datetime}",
+    .storage_used = "{share:percent} de l’espace utilisé",
+    .previous_month = "Mois précédent",
+    .next_month = "Mois suivant",
+    .choose_date = "Choisir une date",
+}
+```
+
+```zig
+// locales/fr-CA.zon: only what differs from fr
+.{
+    .last_sync = "Dernière synchro : {when:datetime}",
+}
+```
+
+`Catalog` makes the type an application holds, from its catalogs, each
+named by its BCP 47 tag:
+
+```zig
+pub fn Catalog(comptime config: anytype) type
+
+const Messages = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{
+        .en = @import("locales/en.zon"),
+        .fr = @import("locales/fr.zon"),
+        .@"fr-CA" = @import("locales/fr-CA.zon"),
+        .ar = @import("locales/ar.zon"),
+    },
+    .pseudo = true,                                         // adds en-XA and ar-XB (§19.13.9)
+    .runtime = .{ .locales = .{ .de, .ja }, .bytes_per_locale = 32 * 1024 }, // §19.13.7
+});
+```
+
+| Field | Holds | Default |
+|---|---|---|
+| `base` | the tag of the language every chain ends in, one of `languages` | required |
+| `languages` | a struct of catalogs, each field named by its tag | required |
+| `pseudo` | whether `en-XA` and `ar-XB` are declared | `false` |
+| `runtime.locales` | the tags whose catalogs may be loaded at run time | none |
+| `runtime.bytes_per_locale` | the room each of them has | 32 KiB |
+| `runtime.length_factor` | how many times its longest compiled result a loaded message may be | 2 |
+
+The base language's fields, in their order, become `Messages.Key`, an
+enum made at comptime, so a key is checked where it is used and a
+misspelled one is Zig's own error. Every other catalog has the same
+keys, with two exceptions: a catalog may leave a message out when a
+catalog between it and the base in its chain (§19.13.4) has it, as
+`fr-CA` does above, and a catalog loaded at run time may leave any out.
+Every other difference is a compile error (§19.13.11). A tag is CLDR's,
+and CLDR must have data for it, since its plurals, numbers and dates
+come from there.
+
+#### 19.13.2 Placeholders
+
+A placeholder is `{name:type}` or `{name:type.option}`. Its name is a
+Zig identifier of lowercase letters, digits and underscores; `{{` and
+`}}` write a brace. The same placeholder may appear more than once in a
+message, and in several of a plural message's forms.
+
+| Type | Takes | Option | Written as |
+|---|---|---|---|
+| `text` | `[]const u8` | its most bytes, 1 to 4096; 64 when left out | the bytes as given |
+| `int` | any integer type whose values fit in `i64` | none | digits and grouping in the locale's symbols |
+| `number` | any integer or float type | fraction digits, 0 to 6; 0 when left out | the same, with the locale's decimal symbol, rounded half to even |
+| `percent` | any integer or float type, 1 meaning 100% | fraction digits, 0 to 6; 0 when left out | the locale's percent pattern, as `42 %` in French |
+| `date` | `zui_locale.Date` | `short` or `medium`; `short` when left out | the locale's pattern, as `11/28/26` or `Nov 28, 2026` in English |
+| `time` | `zui_locale.Time` | `short` or `medium`, which adds seconds | on a 12- or 24-hour clock as the locale says |
+| `datetime` | `zui_locale.DateTime` | `short` or `medium` | the locale's pattern joining the two |
+
+A message's placeholders are those of all its forms. Each catalog's
+message has the same placeholders as the base's, by name and type, and
+the same option for `text`, so an argument is cut the same way in every
+language; a `number`'s, `percent`'s, `date`'s or `time`'s option may
+differ, since a language writes them its own way. A plural message's
+chooser is one of its `int` placeholders.
+
+```zig
+pub const Date = struct { year: u16, month: u8, day: u8 };   // the Gregorian calendar, years 1 to 9999
+pub const Time = struct { hour: u8, minute: u8, second: u8 = 0 };
+pub const DateTime = struct { date: Date, time: Time };      // no time zone: the application converts first
+```
+
+#### 19.13.3 Looking a message up
+
+```zig
+pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Messages
+pub fn deinit(self: *Messages, gpa: std.mem.Allocator) void
+pub fn text(self: *Messages, comptime key: Key, args: anytype) []const u8
+pub fn format(self: *const Messages, comptime key: Key, args: anytype, buffer: *[capacity(key)]u8) []const u8
+pub fn capacity(comptime key: Key) usize
+```
+
+```zig
+var messages = try Messages.init(gpa);
+defer messages.deinit(gpa);
+
+ui.text(messages.text(.window_title, .{}), title_style);
+ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
+ui.text(messages.text(.last_sync, .{ .when = sync.finished }), caption_style);
+```
+
+- **`init`** allocates, once, a result buffer for each key, the room of
+  the run-time catalogs, and the table the chain resolves into, and
+  selects the base language. Nothing is allocated after it.
+- **`text`** checks `args` at comptime against the key's placeholders:
+  each one given, by name, in a type its placeholder takes, and nothing
+  else. A message with no placeholders returns its catalog's bytes, at
+  the cost of one index into the resolved table; one with placeholders
+  is written into the key's own buffer, so its result is valid until the
+  next `text` of the same key, the next `load` of the catalog it came
+  from, or `deinit`. `ui.text` copies what it is given (§9.1), and
+  results of different keys can be held together, as a dialog's title
+  and buttons are.
+- **`format`** writes into the caller's buffer, for two results of one
+  key held at once.
+- **`capacity(key)`** is the longest result the key can have in any
+  language the catalog declares, computed at comptime: its literal bytes
+  and each placeholder's longest rendering in that language (a `text`'s
+  bytes; the lowest `i64` with the locale's grouping and minus sign; the
+  longest month and weekday names in a date's pattern), the longest of
+  its forms, the pseudo-locales' lengthening included. A result never
+  needs more, so formatting never allocates and never cuts but for a
+  `text` argument longer than its placeholder (§19.13.10).
+
+`Messages` is not thread-safe; it is used on the thread that declares,
+as a context is.
+
+#### 19.13.4 The fallback chain
+
+A tag's chain is the catalogs declared for it and for each tag made by
+dropping its last subtag, then the base: `fr-CA`, `fr`, `en`;
+`zh-Hant-TW`, `zh-Hant`, `zh`, `en`. A tag none of whose prefixes is
+declared has the base alone; `fr-BE` with `fr` declared has `fr`, `en`.
+Tags match without regard to case, and `_` reads as `-`, so a host's
+`fr_CA` finds `fr-CA`.
+
+The chain is resolved once per change of locale, not per message:
+selecting a locale writes, for each key, the message of the most
+specific catalog in the chain that has it into a table of one entry a
+key, which `text` reads. A chain is never longer than the declared
+catalogs that are prefixes of one another, which comptime knows, so its
+room is fixed and it has no limit of its own. Its plurals, numbers and
+dates are the most specific locale's that CLDR has, `fr-CA`'s for
+`fr-CA`, whichever catalog each message came from.
+
+#### 19.13.5 Choosing a locale
+
+```zig
+pub fn follow(self: *Messages, environment: *const zui.Environment) void
+pub fn select(self: *Messages, tag: []const u8) void
+pub fn choose(self: *Messages, comptime tag: @TypeOf(.enum_literal)) void
+pub fn selected(self: *const Messages) []const u8
+pub fn direction(self: *const Messages) zui.ReadingDirection
+pub fn mirrored(self: *const Messages) zui.Mirrored
+```
+
+- **`follow`** selects `environment.locale` when it differs from the one
+  it followed last, so an application that calls it at the start of each
+  declaration follows the system, and pays one comparison of 23 bytes in
+  a frame where nothing changed. A host that reports no locale
+  (`Locale.default`) leaves the base.
+- **`select`** takes a tag known only at run time, as from the
+  application's preferences, and resolves its chain. A tag with no
+  catalog of its own falls back as §19.13.4 says, and is reported
+  (§19.13.8); it is never an error.
+- **`choose`** takes a tag the catalog declares, checked at comptime:
+  `messages.choose(.@"fr-CA")`.
+- **`selected`** is the tag of the most specific catalog in effect.
+
+The reading direction follows the language shown, not the system's. A
+language's direction is CLDR's character order, so `ar` and `ar-XB` are
+right to left. The root's `mirrored = .inherit` takes the environment's
+`direction` (§7.2), which a system in Arabic reports even when the
+application shows its English catalog, so an application on `zui_locale`
+declares its root with the language's:
+
+```zig
+messages.follow(ui.environment());
+ui.open(.{ .layout = .{ .mirrored = messages.mirrored() } });   // .yes or .no, never .inherit
+```
+
+#### 19.13.6 Plurals, numbers and dates
+
+The locale's data comes from CLDR, generated into Zig tables in
+`core/zui_locale/cldr/`, one file per locale, by `zig build cldr` from a
+release pinned by version and hash as a lazy dependency, and committed
+as the shaders are; no other step fetches CLDR. Comptime analyzes only
+the tables of the locales a catalog declares, so the rest cost nothing.
+Of CLDR, zui takes only:
+
+- the plural rules, cardinal and ordinal;
+- the default numbering system's digits, and the decimal, grouping,
+  minus and percent symbols and the percent pattern;
+- the short and medium date and time patterns, and the pattern that
+  joins a date and a time, whose hour field says whether the locale's
+  clock has 12 or 24 hours;
+- the month names, wide and abbreviated, the weekday names, wide and
+  short, and the day periods (`AM`, `PM`) those patterns use;
+- the first day of the week, and the character order.
+
+```zig
+pub const Category = enum { zero, one, two, few, many, other };
+pub fn cardinal(self: *const Messages, count: i64) Category
+pub fn ordinal(self: *const Messages, place: i64) Category
+
+pub fn number(self: *const Messages, value: anytype, comptime fraction_digits: u3, buffer: *[number_capacity]u8) []const u8
+pub fn percent(self: *const Messages, value: anytype, comptime fraction_digits: u3, buffer: *[number_capacity]u8) []const u8
+pub fn date(self: *const Messages, value: Date, comptime length: Length, buffer: *[date_capacity]u8) []const u8
+pub fn time(self: *const Messages, value: Time, comptime length: Length, buffer: *[date_capacity]u8) []const u8
+pub fn dateTime(self: *const Messages, value: DateTime, comptime length: Length, buffer: *[date_capacity]u8) []const u8
+pub const Length = enum { short, medium };
+```
+
+A plural message takes the form its language's rules give its chooser;
+the rules are evaluated for integers only, since a chooser is an `int`.
+A language needs the forms CLDR's integer samples for its rules show,
+and no others: English's cardinal `one` and `other`, French's `one`,
+`many` (1,000,000) and `other`, Arabic's all six, Japanese's `other`
+alone, for which a plain string serves. `number_capacity` and
+`date_capacity` are the longest results across the declared locales, as
+`capacity` is for a key; the functions serve text outside a message,
+such as a table's cells.
+
+The pickers' `DateNames` (§19.2.1) come from the locale. `zui_locale`
+does not import `zui_widgets_data`, so it gives the names as plain data,
+with its weekdays in the same order, from Monday, and the application
+passes them field for field, with its own messages for the buttons:
+
+```zig
+pub const DateNames = struct {
+    months: [12][]const u8,          // stand-alone and wide, as a calendar's title shows them
+    months_abbreviated: [12][]const u8,
+    weekdays: [7][]const u8,         // from Monday
+    weekdays_short: [7][]const u8,   // above a calendar's columns
+    first_weekday: Weekday,
+};
+pub const Weekday = enum { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
+pub fn dateNames(self: *const Messages) DateNames
+
+fn calendarNames(messages: *Messages) zui_widgets_data.DateNames {
+    const names = messages.dateNames();
+    return .{
+        .months = names.months,
+        .weekdays_short = names.weekdays_short,
+        .weekdays = names.weekdays,
+        .first_weekday = @enumFromInt(@intFromEnum(names.first_weekday)),
+        .previous_month = messages.text(.previous_month, .{}),
+        .next_month = messages.text(.next_month, .{}),
+        .choose_date = messages.text(.choose_date, .{}),
+    };
+}
+```
+
+The names are static and outlive any change of locale. The first weekday
+and the clock are the locale's; a system whose user set them otherwise
+reports it through the environment once the record carries it
+(`20-input:05-system-settings`), and the application passes that in
+place of the locale's.
+
+#### 19.13.7 Catalogs loaded at run time
+
+```zig
+pub fn load(self: *Messages, comptime tag: @TypeOf(.enum_literal), bytes: []const u8) LoadError!void
+pub const LoadError = error{ Malformed, Mismatch, NoRoom };
+```
+
+A catalog for one of `runtime.locales` may be loaded between frames,
+from bytes in the same ZON as a compiled catalog: a translation
+downloaded after release, or an updated one replacing what was compiled
+in. A tag in `runtime.locales` must have CLDR data, which is compiled in
+for it, so its plurals, numbers and dates work as a compiled language's
+do.
+
+`load` checks the whole catalog before it writes anything, by the rules
+and in the words of the compile-time check (§19.13.11), and then writes
+it into the tag's room, made at `init`:
+
+- **A catalog that fails is refused whole** and the one it would have
+  replaced is kept: ZON it cannot read is `error.Malformed`; an extra
+  key, a malformed placeholder, a placeholder whose name or type differs
+  from the base's, or a plural form missing, `error.Mismatch`; more than
+  `bytes_per_locale`, `error.NoRoom`. Each is reported (§19.13.8).
+- **A key it lacks falls back** along the chain for that key alone, and
+  is reported.
+- **A message longer than its bound,** its longest result past
+  `runtime.length_factor` times `capacity(key)`, is refused alone: its
+  key falls back as a missing one does, and it is reported. Its result
+  buffer was sized at comptime, so a longer message is never written.
+
+A catalog loaded for a tag in the current chain takes effect at once,
+since `load` resolves the chain again.
+
+#### 19.13.8 Diagnostics
+
+`zui_locale` is a module on the public API, so it cannot add fields to
+`frame.diagnostics`. It keeps its own, which the application reads, and
+fails as §17.2 says: what fits is kept, the rest is counted here, and
+nothing is corrupted.
+
+```zig
+pub fn diagnostics(self: *const Messages) *const Diagnostics
+
+pub const Diagnostics = struct {
+    unmatched_locale: bool = false,     // the selected tag has no catalog of its own, so a less specific one is shown
+    fallbacks: u32 = 0,                 // keys of the current chain that a loaded catalog lacked or refused
+    refused_catalogs: u32 = 0,          // since init
+    messages_too_long: u32 = 0,         // since init
+    cut_arguments: u32 = 0,             // text arguments longer than their placeholder, since init
+    out_of_range: u32 = 0,              // numbers and dates it could not write as given, since init
+    first_refusal: ?Refusal = null,
+
+    pub const Refusal = struct {
+        tag: zui.Locale,
+        reason: [160]u8,                // the compile-time check's message, cut to fit
+        reason_len: u8,
+    };
+
+    pub fn check(self: *const Diagnostics) error{ CatalogRefused, CapacityExceeded }!void
+};
+```
+
+`check` returns `error.CatalogRefused` when a catalog or a message was
+refused, `error.CapacityExceeded` when an argument was cut or a value
+was out of range, for an application that wants to stop, as
+`frame.diagnostics.check()` does.
+
+#### 19.13.9 The pseudo-locales
+
+With `pseudo = true`, the catalog declares two locales made at comptime
+from the base, which show where a layout fails before any translation
+exists:
+
+- **`en-XA`** replaces each ASCII letter with an accented one of the
+  same letter, lengthens each message by 40% of its codepoints, rounded
+  up, with `~`, and brackets it, so `"Save"` reads `"[Šåvé~~]"`. Text
+  cut short loses its closing bracket, and text built by joining
+  messages shows brackets inside it. Placeholders' results are written
+  as the base's, unaccented, inside the brackets.
+- **`ar-XB`** has `en-XA`'s text and a right-to-left direction, so the
+  layout mirrors and every assumption of left to right shows.
+
+Both take the base's plurals, numbers and dates, and `capacity` counts
+their lengthening. Without `pseudo`, neither is analyzed.
+
+#### 19.13.10 Limits
+
+Every capacity is fixed at comptime or at `init`, and fails as §17.2
+says.
+
+| Capacity | Set by | Past it |
+|---|---|---|
+| a run-time catalog's bytes | `runtime.bytes_per_locale`, 32 KiB | refused whole, the catalog it would replace kept; `refused_catalogs` |
+| a run-time message's result | `runtime.length_factor` times `capacity(key)` | refused, its key falling back; `messages_too_long`, `fallbacks` |
+| a `text` argument | its placeholder's option, 64 bytes | cut at the last whole codepoint that fits; `cut_arguments` |
+| a `number` or `percent` | 15 integer digits, finite | the largest value of 15 digits with its sign, or `NaN` or `∞`; `out_of_range` |
+| a `date` | years 1 to 9999 and the month's days | the nearest date in range; `out_of_range` |
+| keys | 65,535 a catalog | a compile error |
+| the chain | the declared catalogs | none: comptime sizes it |
+
+#### 19.13.11 Compile errors
+
+Each names the language, the key and what differs. A catalog loaded at
+run time is refused with the same text in `Diagnostics.first_refusal`.
+
+- A key missing from a language:
+  `"zui_locale: fr has no message unread_messages, which en has"`.
+- An extra key:
+  `"zui_locale: fr has a message unread_mesages, which en does not"`.
+- A placeholder whose name or type differs from the base language's:
+  `"zui_locale: fr's greeting has the placeholder {nom:text.32}, which en's does not"`;
+  `"zui_locale: fr's greeting lacks the placeholder {name:text.32}, which en's has"`;
+  `"zui_locale: fr's last_sync has {when:date}, where en's has {when:datetime}"`.
+- A call with a missing, mistyped or extra argument:
+  `"zui_locale: unread_messages needs the argument count, an int"`;
+  `"zui_locale: unread_messages takes count as an int, an integer that fits in i64, got u64"`;
+  `"zui_locale: unread_messages has no placeholder cuont; it has count"`.
+- An undeclared locale:
+  `"zui_locale: choose names nl, which the catalog does not declare; it declares en, fr, fr-CA, ar, en-XA, ar-XB, de, ja"`,
+  and the same with `load` and `runtime.locales`;
+  `"zui_locale: the base de is not one of the languages en, fr, fr-CA, ar"`;
+  `"zui_locale: CLDR has no data for the locale tlh"`.
+- A malformed placeholder:
+  `"zui_locale: en's storage_used has a malformed placeholder {share:percentage}; a type is text, int, number, percent, date, time or datetime"`;
+  `"zui_locale: en's greeting has a { with no } at byte 14; write {{ for a brace"`;
+  `"zui_locale: en's depth has {depth:number.9}; a number takes 0 to 6 fraction digits"`,
+  and in the same words for `percent` and for `text` (1 to 4096 bytes).
+- A plural message lacking a form its language's rules need:
+  `"zui_locale: fr's unread_messages lacks the form many, which fr's cardinal rules choose for 1000000"`;
+  one with a form they never choose:
+  `"zui_locale: en's unread_messages has the form few, which en's cardinal rules never choose"`;
+  and one whose chooser is not an `int`:
+  `"zui_locale: en's unread_messages chooses its form by count, which is not one of its int placeholders"`.
+- A message neither a string nor a plural message:
+  `"zui_locale: en's window_title must be a string or a plural message, got comptime_int"`.
+- A capacity out of its range:
+  `"zui_locale: runtime.bytes_per_locale must be from 1024 to 16777216, got 100"`,
+  and in the same words for `runtime.length_factor` (1 to 8).
+
+#### 19.13.12 What it costs
+
+An application that declares no catalog pays nothing: nothing imports
+`zui_locale`, and no CLDR table is analyzed. One that does pays, at
+`init`, a result buffer for each key with placeholders, the resolved
+table of one entry a key, and the run-time catalogs' room; in a frame,
+one index for a message without placeholders and a pass over its bytes
+for one with them; and, at each change of locale, one pass over the keys
+of the chain.
 
 ---
 

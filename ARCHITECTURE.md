@@ -274,7 +274,7 @@ The stage is the one in SPEC.md §21 that builds it.
 | content drawn elsewhere: a texture shared on one device, GPU memory shared between processes, a layer the system composites | the element and the placement report in the core; the stream's ring and fences in `zui_gpu` and its backends; layers as child surfaces in the present contract and each host | 28 |
 | one layout for measuring and drawing, the placement a renderer declares, the glyph atlas | `zui_glyphs` in `text/glyphs/` | — |
 | fonts, shaping, bidirectional text, today | behind the text contract: `zui_truetype` in `text/truetype/` on stb_truetype, `zui_fonts`' typefaces in `text/fonts/`; zui's own face and shaper replace it in stage 12 | — |
-| message catalogs; number, date and plural formatting; a pseudo-locale | `zui_locale`, a module on the public API, from the locale the host reports or the application chooses | 27 |
+| message catalogs; number, date and plural formatting; a pseudo-locale | `zui_locale` in `core/zui_locale/`, a module on the public API, from the locale the host reports or the application chooses, with CLDR's tables generated into `core/zui_locale/cldr/` | 27 |
 | the tour, on any host, renderer and font system; the screens a renderer is offered by the commands it draws | `zui_tour` in `apps/tour/` | — |
 | the test card, on any host, renderer and font system: seven regions in six scenes, each a pure function of its state | `zui_test_card` in `apps/test_card/` | — |
 
@@ -423,6 +423,7 @@ roadmap item named:
 | there are no mobile hosts | Android and iOS hosts on the contracts of stages 19 and 20 (SPEC.md §3.1, §21 stage 24) | `hosts/` | `24-mobile:01-android`, `24-mobile:02-ios` |
 | there is no audio | an audio contract with a backend on each platform (SPEC.md §3.1, §21 stage 25) | — | `25-audio:01-audio` |
 | there is no profiler: `zui_profile` and `zui-profile` are specified but not built, and an application's code has no zones of its own | `zui_profile`, a tracer that records zui's zones and the application's into per-thread rings, with I/O, waits, counters and samples, into a versioned raw trace; `zui-profile`, which analyzes it into `report.md`, `report.json` and queries, and sets the machine steady and back (SPEC.md §19.12) | `core/zui_profile/`, `profile/` | `26-profile:02-collector` to `26-profile:06-machine-setup` |
+| there is no localization: `zui_locale` is specified but not built, and an application's text, numbers and dates are its own | `zui_locale`, catalogs checked at comptime with typed placeholders, a fallback chain, catalogs loaded at run time, CLDR's plurals, numbers and dates, and two pseudo-locales (SPEC.md §19.13) | `core/zui_locale/` | `27-locale:02-catalogs` to `27-locale:04-pseudo-locale` |
 
 Unchanged in shape: element storage in pre-order structure-of-arrays,
 the layout passes, the segment cache, ids, the state table, the frame
