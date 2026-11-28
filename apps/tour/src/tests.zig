@@ -11,6 +11,7 @@ test {
     _ = @import("port_feed_tests.zig");
     _ = @import("schedule_tests.zig");
     _ = @import("harbour_map_tests.zig");
+    _ = @import("schedule_and_harbour_tests.zig");
 }
 
 const testing = std.testing;
