@@ -226,28 +226,36 @@ pub fn Harness(comptime kit: type) type {
             try harness.init();
             defer harness.deinit();
             const panel_id = tour.performance_panel_id.child("panel");
-            for (kit.offered_screens) |screen| {
-                harness.ui.release(harness.settledFrame(screen, default_window));
-                for ([_]bool{ true, false }) |by_click| {
-                    if (by_click) try harness.click(tour.performance_readout_id) else harness.pressChord(.i, .{ .control = true });
-                    try testing.expect(harness.tour.performance_open);
-                    for (0..10) |_| harness.ui.release(harness.frame(default_window));
-                    const opened = harness.frame(default_window);
-                    defer harness.ui.release(opened);
-                    try testing.expect(opened.diagnostics.ok());
-                    const panel = opened.rectOf(panel_id).?;
-                    const status_bar = opened.rectOf(tour.status_bar_id).?;
-                    try testing.expect(panel.x >= 0 and panel.y >= 0 and panel.x + panel.width <= default_window[0] + 0.01);
-                    try testing.expect(panel.y + panel.height <= status_bar.y + 0.01);
-                    const counters = opened.rectOf(tour.performance_counters_id).?;
-                    try testing.expect(counters.y + counters.height <= panel.y + panel.height + 0.01);
-                    if (by_click) try harness.click(tour.performance_readout_id) else harness.pressChord(.i, .{ .control = true });
-                    try testing.expect(!harness.tour.performance_open);
-                    const closed = harness.frame(default_window);
-                    defer harness.ui.release(closed);
-                    try testing.expect(closed.rectOf(panel_id) == null);
-                }
+            harness.ui.release(harness.settledFrame(kit.offered_screens[0], default_window));
+            for ([_]bool{ true, false }) |by_click| {
+                if (by_click) try harness.click(tour.performance_readout_id) else harness.pressChord(.i, .{ .control = true });
+                try testing.expect(harness.tour.performance_open);
+                for (0..10) |_| harness.ui.release(harness.frame(default_window));
+                const opened = harness.frame(default_window);
+                harness.ui.release(opened);
+                if (by_click) try harness.click(tour.performance_readout_id) else harness.pressChord(.i, .{ .control = true });
+                try testing.expect(!harness.tour.performance_open);
+                const closed = harness.frame(default_window);
+                defer harness.ui.release(closed);
+                try testing.expect(closed.rectOf(panel_id) == null);
             }
+
+            harness.pressChord(.i, .{ .control = true });
+            for (kit.offered_screens) |screen| {
+                const opened = harness.settledFrame(screen, default_window);
+                defer harness.ui.release(opened);
+                try testing.expect(harness.tour.performance_open);
+                try testing.expect(opened.diagnostics.ok());
+                const panel = opened.rectOf(panel_id).?;
+                const status_bar = opened.rectOf(tour.status_bar_id).?;
+                try testing.expect(panel.x >= 0 and panel.y >= 0 and panel.x + panel.width <= default_window[0] + 0.01);
+                try testing.expect(panel.y + panel.height <= status_bar.y + 0.01);
+                const counters = opened.rectOf(tour.performance_counters_id).?;
+                try testing.expect(counters.y + counters.height <= panel.y + panel.height + 0.01);
+            }
+            harness.pressChord(.i, .{ .control = true });
+            try testing.expect(!harness.tour.performance_open);
+
             try harness.click(tour.performance_readout_id);
             try testing.expect(harness.tour.performance_open);
             harness.pressKey(.escape);
