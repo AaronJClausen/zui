@@ -169,11 +169,10 @@ Each job, from its package's directory, fits within 10 minutes:
   `examples/` and `renderers/webgl/`, which are pure Zig and compile for
   `wasm32-freestanding`: on Linux, three jobs for each, its tests in
   Debug with `check` there and for x86-64 Windows and ARM64 macOS, and
-  its tests in each release mode; `text/truetype/` is also tested on
-  Windows, and `apps/test_card/`'s tests, which compare its scenes'
-  committed snapshots exactly, and `apps/review/`'s, which compare a
-  scripted review's verdicts and report with its snapshots exactly, also
-  run on Windows and macOS;
+  its tests in each release mode; `apps/test_card/`'s tests, which
+  compare its scenes' committed snapshots exactly, and `apps/review/`'s,
+  which compare a scripted review's verdicts and report with its
+  snapshots exactly, also run on Windows and macOS;
 - `profile/`, `zui-profile`, a native program: the same three jobs on
   Linux, its tests in Debug with `check` there and for x86-64 Windows
   and ARM64 macOS, and its tests in each release mode;

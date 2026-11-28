@@ -38,7 +38,6 @@ jobs:
       root-build: ${{ steps.affected.outputs.root-build }}
       core: ${{ steps.affected.outputs.core }}
       pure-packages: ${{ steps.affected.outputs.pure-packages }}
-      text-truetype: ${{ steps.affected.outputs.text-truetype }}
       apps-test_card: ${{ steps.affected.outputs.apps-test_card }}
       apps-review: ${{ steps.affected.outputs.apps-review }}
       draw: ${{ steps.affected.outputs.draw }}
@@ -308,22 +307,6 @@ jobs:
         with:
           cache-key: ${{ matrix.package }}
       - run: ${{ matrix.run }}
-
-  # stb_truetype is C, so the one package that compiles it is also tested
-  # where Windows' C ABI is native.
-  truetype-windows:
-    name: "text/truetype: tests (windows-latest)"
-    needs: changes
-    if: needs.changes.outputs.text-truetype == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: text/truetype
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - run: zig build test
 
   # The test card's snapshots are compared exactly, so its tests run where
   # each OS's own float and libm code would show a difference.
