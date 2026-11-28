@@ -114,6 +114,20 @@ pub const checkHost = contracts.checkHost;
 /// ```
 pub const checkHostAndRenderer = contracts.checkHostAndRenderer;
 
+/// Fails to compile, with a message naming the declaration, unless
+/// `Backend` implements the GPU contract: `zui_api`, `zui_surfaces` and
+/// every call from `zuiStart` to `zuiReadTexture`, each of exactly its
+/// type in `gpu`'s vocabulary; and optionally `zui_render_thread` and
+/// `zui_sharing`, with the fence calls exactly when it includes
+/// `.within_device` and `zuiExport` and `zuiImport` exactly when it
+/// includes `.across_processes`. `gpu` is `zui_gpu`, which the core
+/// cannot import:
+///
+/// ```zig
+/// comptime zui.checkGpu(VulkanBackend, zui_gpu);
+/// ```
+pub const checkGpu = contracts.checkGpu;
+
 pub const Waker = sources.Waker;
 pub const Wake = sources.Wake;
 pub const EndFrameInfo = sources.EndFrameInfo;

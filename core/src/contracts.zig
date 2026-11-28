@@ -16,7 +16,7 @@ const WidgetState = @import("interaction.zig").WidgetState;
 /// Every `zui`-prefixed declaration of every contract. One that is not
 /// here belongs to no contract, which is almost always a misspelling.
 const known_declarations = text_declarations ++ source_declarations ++ renderer_declarations ++
-    host_declarations ++ tracer_declarations ++ skin_declarations ++ wire_declarations ++ app_declarations ++ design_declarations;
+    host_declarations ++ tracer_declarations ++ skin_declarations ++ wire_declarations ++ app_declarations ++ design_declarations ++ gpu_declarations;
 
 const text_declarations = [_][]const u8{ "zuiMeasure", "zuiSegment", "zui_thread_safe", "zuiFingerprint" };
 const source_declarations = [_][]const u8{ "zuiSwap", "zuiView", "zuiDelivery", "zuiInject", "zuiPending", "zuiEndFrame", "zuiRefusedCount" };
@@ -41,6 +41,27 @@ const app_declarations = [_][]const u8{ "zuiDeclare", "zuiLoader" };
 /// Declared by a component that `zui.design.Tokens` styles, and by an
 /// application's extra roles.
 const design_declarations = [_][]const u8{ "zuiAppearance", "zuiDistinguish", "zuiPairs", "zuiPreviews" };
+/// A GPU backend's, besides `zui_surfaces` and `zui_render_thread`, which
+/// mean for it what they mean for a renderer.
+const gpu_declarations = [_][]const u8{"zui_api"} ++ gpu_required_calls ++ [_][]const u8{"zui_sharing"} ++ gpu_fence_calls ++ gpu_process_calls;
+const gpu_required_calls = [_][]const u8{
+    "zuiStart",            "zuiStop",          "zuiCapabilities",    "zuiCreatePipeline",
+    "zuiCreateTexture",    "zuiWriteTexture",  "zuiDestroyTexture",  "zuiCreateBuffer",
+    "zuiWriteBuffer",      "zuiDestroyBuffer", "zuiCreateSwapchain", "zuiResizeSwapchain",
+    "zuiDestroySwapchain", "zuiExecute",       "zuiPresent",         "zuiReadTexture",
+};
+/// Declared exactly when `zui_sharing` includes `.within_device`.
+const gpu_fence_calls = [_][]const u8{ "zuiCreateFence", "zuiDestroyFence", "zuiFenceCompleted" };
+/// Declared exactly when `zui_sharing` includes `.across_processes`.
+const gpu_process_calls = [_][]const u8{ "zuiExport", "zuiImport" };
+/// What `checkGpu` reads from the vocabulary it is given.
+const gpu_vocabulary_declarations = [_][]const u8{
+    "Api",           "StartOptions",      "StartError",         "Capabilities",         "Pipeline",       "PipelineDescription",
+    "PipelineError", "Texture",           "TextureDescription", "PixelRegion",          "ResourceError",  "WriteError",
+    "Buffer",        "BufferDescription", "Swapchain",          "SwapchainDescription", "SwapchainError", "Pass",
+    "ExecuteError",  "PresentError",      "ReadError",          "SharingKinds",         "Fence",          "Shareable",
+    "SharedHandle",  "ShareError",
+};
 
 pub fn checkText(comptime Text: type, comptime FontId: type) void {
     if (@typeInfo(Text) != .@"struct") @compileError("zui: Text must be a struct type, got " ++ @typeName(Text));
@@ -352,6 +373,90 @@ fn rendererType(comptime Renderer: type, comptime declaration: []const u8, compt
 fn expectDeclarationType(comptime Implementer: type, comptime declaration: []const u8, comptime Expected: type, comptime expected_name: []const u8) void {
     const Found = @TypeOf(@field(Implementer, declaration));
     if (Found != Expected) @compileError("zui: " ++ @typeName(Implementer) ++ "." ++ declaration ++ " must be a " ++ expected_name ++ ", found " ++ @typeName(Found));
+}
+
+/// The GPU contract. The core cannot import `zui_gpu`, which names the
+/// core, so the caller passes it as `gpu` and each signature is compared
+/// with its types.
+pub fn checkGpu(comptime Backend: type, comptime gpu: type) void {
+    if (@typeInfo(Backend) != .@"struct") @compileError("zui: a GPU backend must be a struct type, got " ++ @typeName(Backend));
+    const is_vocabulary = @typeInfo(gpu) == .@"struct" and for (gpu_vocabulary_declarations) |declaration| {
+        if (!@hasDecl(gpu, declaration)) break false;
+    } else true;
+    if (!is_vocabulary) @compileError("zui: checkGpu takes the GPU contract's vocabulary, zui_gpu, as its second argument, got " ++ @typeName(gpu));
+    const name = @typeName(Backend);
+    checkKnownDeclarations(Backend);
+    for ([_][]const u8{ "zui_api", "zui_surfaces" } ++ gpu_required_calls) |required| {
+        if (!@hasDecl(Backend, required)) @compileError("zui: " ++ name ++ " does not implement zui.Gpu: missing `" ++ required ++ "`");
+    }
+    expectDeclarationType(Backend, "zui_api", gpu.Api, "zui_gpu.Api");
+    expectDeclarationType(Backend, "zui_surfaces", surface.SurfaceKinds, "zui.SurfaceKinds");
+    if (Backend.zui_surfaces.count() == 0) @compileError("zui: " ++ name ++ ".zui_surfaces names no surface kind, so it can make no swapchain");
+    if (@hasDecl(Backend, "zui_render_thread")) expectDeclarationType(Backend, "zui_render_thread", bool, "bool");
+    inline for (gpuCalls(Backend, gpu)) |call| {
+        if (@hasDecl(Backend, call.declaration)) expectHostCall(Backend, call.declaration, call.Expected, call.expected_name);
+    }
+    checkGpuSharing(Backend, gpu);
+}
+
+fn checkGpuSharing(comptime Backend: type, comptime gpu: type) void {
+    const name = @typeName(Backend);
+    const sharing = if (@hasDecl(Backend, "zui_sharing")) sharing: {
+        expectDeclarationType(Backend, "zui_sharing", gpu.SharingKinds, "zui_gpu.SharingKinds");
+        break :sharing Backend.zui_sharing;
+    } else gpu.SharingKinds.initEmpty();
+    if (sharing.contains(.across_processes) and !sharing.contains(.within_device)) {
+        @compileError("zui: " ++ name ++ ".zui_sharing includes .across_processes but not .within_device, whose fences it shares");
+    }
+    const kinds = .{ .{ "within_device", gpu_fence_calls }, .{ "across_processes", gpu_process_calls } };
+    inline for (kinds) |kind| {
+        const shares = sharing.contains(@field(@TypeOf(sharing).Key, kind[0]));
+        inline for (kind[1]) |declaration| {
+            const declared = @hasDecl(Backend, declaration);
+            if (shares and !declared) {
+                const call = gpuCallNamed(Backend, gpu, declaration);
+                @compileError("zui: " ++ name ++ ".zui_sharing includes ." ++ kind[0] ++ " but " ++ name ++ " does not declare `" ++ declaration ++ "`, which must be " ++ call.expected_name);
+            }
+            if (!shares and declared) @compileError("zui: " ++ name ++ " declares `" ++ declaration ++ "`, but its zui_sharing does not include ." ++ kind[0]);
+        }
+    }
+}
+
+fn gpuCallNamed(comptime Backend: type, comptime gpu: type, comptime declaration: []const u8) HostCall {
+    for (gpuCalls(Backend, gpu)) |call| {
+        if (std.mem.eql(u8, call.declaration, declaration)) return call;
+    }
+    unreachable;
+}
+
+/// Every call of the GPU contract, required and optional, as the backend
+/// must declare it.
+fn gpuCalls(comptime Backend: type, comptime gpu: type) []const HostCall {
+    const self = "*" ++ @typeName(Backend);
+    const const_self = "*const " ++ @typeName(Backend);
+    return &.{
+        .{ .declaration = "zuiStart", .Expected = fn (*Backend, std.mem.Allocator, *const gpu.StartOptions) gpu.StartError!void, .expected_name = "fn (" ++ self ++ ", std.mem.Allocator, *const zui_gpu.StartOptions) zui_gpu.StartError!void" },
+        .{ .declaration = "zuiStop", .Expected = fn (*Backend) void, .expected_name = "fn (" ++ self ++ ") void" },
+        .{ .declaration = "zuiCapabilities", .Expected = fn (*const Backend) gpu.Capabilities, .expected_name = "fn (" ++ const_self ++ ") zui_gpu.Capabilities" },
+        .{ .declaration = "zuiCreatePipeline", .Expected = fn (*Backend, gpu.Pipeline, *const gpu.PipelineDescription) gpu.PipelineError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Pipeline, *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void" },
+        .{ .declaration = "zuiCreateTexture", .Expected = fn (*Backend, gpu.Texture, gpu.TextureDescription) gpu.ResourceError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Texture, zui_gpu.TextureDescription) zui_gpu.ResourceError!void" },
+        .{ .declaration = "zuiWriteTexture", .Expected = fn (*Backend, gpu.Texture, gpu.PixelRegion, []const u8) gpu.WriteError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Texture, zui_gpu.PixelRegion, []const u8) zui_gpu.WriteError!void" },
+        .{ .declaration = "zuiDestroyTexture", .Expected = fn (*Backend, gpu.Texture) void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Texture) void" },
+        .{ .declaration = "zuiCreateBuffer", .Expected = fn (*Backend, gpu.Buffer, gpu.BufferDescription) gpu.ResourceError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Buffer, zui_gpu.BufferDescription) zui_gpu.ResourceError!void" },
+        .{ .declaration = "zuiWriteBuffer", .Expected = fn (*Backend, gpu.Buffer, u32, []const u8) gpu.WriteError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Buffer, u32, []const u8) zui_gpu.WriteError!void" },
+        .{ .declaration = "zuiDestroyBuffer", .Expected = fn (*Backend, gpu.Buffer) void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Buffer) void" },
+        .{ .declaration = "zuiCreateSwapchain", .Expected = fn (*Backend, gpu.Swapchain, surface.Surface, gpu.SwapchainDescription) gpu.SwapchainError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Swapchain, zui.Surface, zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void" },
+        .{ .declaration = "zuiResizeSwapchain", .Expected = fn (*Backend, gpu.Swapchain, [2]u32) gpu.SwapchainError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Swapchain, [2]u32) zui_gpu.SwapchainError!void" },
+        .{ .declaration = "zuiDestroySwapchain", .Expected = fn (*Backend, gpu.Swapchain) void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Swapchain) void" },
+        .{ .declaration = "zuiExecute", .Expected = fn (*Backend, []const gpu.Pass) gpu.ExecuteError!void, .expected_name = "fn (" ++ self ++ ", []const zui_gpu.Pass) zui_gpu.ExecuteError!void" },
+        .{ .declaration = "zuiPresent", .Expected = fn (*Backend, gpu.Swapchain) gpu.PresentError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Swapchain) zui_gpu.PresentError!void" },
+        .{ .declaration = "zuiReadTexture", .Expected = fn (*Backend, gpu.Texture, gpu.PixelRegion, []u8) gpu.ReadError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Texture, zui_gpu.PixelRegion, []u8) zui_gpu.ReadError!void" },
+        .{ .declaration = "zuiCreateFence", .Expected = fn (*Backend, gpu.Fence) gpu.ResourceError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) zui_gpu.ResourceError!void" },
+        .{ .declaration = "zuiDestroyFence", .Expected = fn (*Backend, gpu.Fence) void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) void" },
+        .{ .declaration = "zuiFenceCompleted", .Expected = fn (*Backend, gpu.Fence) u64, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) u64" },
+        .{ .declaration = "zuiExport", .Expected = fn (*Backend, gpu.Shareable) gpu.ShareError!gpu.SharedHandle, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable) zui_gpu.ShareError!zui_gpu.SharedHandle" },
+        .{ .declaration = "zuiImport", .Expected = fn (*Backend, gpu.Shareable, gpu.SharedHandle) gpu.ShareError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable, zui_gpu.SharedHandle) zui_gpu.ShareError!void" },
+    };
 }
 
 pub fn checkSources(comptime Sources: type) void {
