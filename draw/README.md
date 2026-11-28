@@ -113,6 +113,28 @@ is allocated after it. A surface larger than the limit, of a format not
 reserved or not `offscreen` is refused with an error. Its last frame's
 `diagnostics` are the scene builder's.
 
+`zui_draw.ConformanceReference` is the reference as zui's renderer suite
+takes it from a harness (SPEC.md §19.4): a `CpuRenderer` of both formats
+that draws each frame the backend drew, and says what drew each pixel,
+which `reference.markKinds` records in a `reference.KindMap` by running
+the same executor with marks in place of blending. The suite then
+compares the backend's pixels with it at scales of 1 to 2, within
+`zui_testing.reference_tolerances` for each kind. Its frames' images are
+`reference.Image`s.
+
+```zig
+pub fn reference(harness: *OffscreenHarness) *zui_draw.ConformanceReference {
+    return &harness.cpu_reference;
+}
+try harness.cpu_reference.init(gpa, &fonts, zui_testing.largest_reference_target);
+```
+
+`reference.drawSceneWith(scene, target, images, .{ .mutation = … })` and
+`zui_draw.testing.MutatedCpuRenderer(mutation)` draw with one kind's
+drawing deliberately wrong, a `reference.Mutation`, for a test that
+shows the suite names that kind; `.none`, which `drawScene` and
+`CpuRenderer` use, is the reference itself and costs nothing.
+
 `zui_draw.png` writes and reads the reference's snapshots: 8-bit RGBA
 PNGs, filtered and compressed the same way on every machine, so the same
 pixels write the same bytes.
@@ -160,7 +182,7 @@ Run from `draw/`:
 | Command | What it does |
 |---|---|
 | `zig build test` | the builder's and the reference's own tests, the reference's pixels held to hashes, zui's renderer suite on `CpuRenderer`, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none; the frames fetch stb, for `zui_truetype` |
-| `zig build conformance` | zui's renderer suite alone, on `CpuRenderer`, read back from its own target |
+| `zig build conformance` | zui's renderer suite alone, on `CpuRenderer` compared with `ConformanceReference` at every scale, in SDR and half floats, and on each `reference.Mutation`, which must fail naming its kind |
 | `zig build test-exactness` | only the tests that hold the reference's pixels exactly, its hashes and the test card's approved images, for the target given: `-Dtarget=x86-linux`, or `-Dtarget=aarch64-linux -fqemu` with `qemu-aarch64` on the `PATH` |
 | `zig build test-wasm` | the same, built for `wasm32-wasi` and run in Node |
 | `zig build approve` | draws every scene of the test card with the reference and writes each whose pixels changed into `apps/test_card/snapshots/<scene>.reference.png` |

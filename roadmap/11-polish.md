@@ -53,7 +53,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:38-test-card` The test card | done |
 | `11-polish:39-frame-snapshots` Frame snapshots | done |
 | `11-polish:40-terminal-snapshots` Terminal snapshots | done |
-| `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started; redone on `17-draw:03-cpu-reference` |
+| `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started; waits for `17-draw:05-renderers-on-zui-draw` |
 | `11-polish:42-scripted-input` Scripted input on the test card | done |
 | `11-polish:43-test-card-review` The test card's review mode | not started; redone on `17-draw:03-cpu-reference` |
 | `11-polish:44-test-card-on-the-web` The test card in the web checks | retired: folded into `18-gpu:05-webgl2` |
@@ -3433,57 +3433,54 @@ commit on a mismatch; D-15 (*Approved images*, `roadmap/decisions.md`)
 replaces that plan, since the reference's pixels are exact on every
 machine.
 
-**Grounding** (at `cddd4a1`). GPUs and llvmpipe round blends
-differently, so `hosts/web/web/check_draw.mjs:30` and `:36` allow 2
-levels a channel and 5. Nothing pins Mesa: CI installs `ubuntu-latest`'s
-(`.github/workflows/ci.yml:310`) and `tools/ci/Dockerfile` builds from
-`ubuntu:26.04`. `ReadBack` (`core/zui_testing/harness.zig:26`) reads a
-renderer's frame back. `bench-compare` builds a commit in a worktree of
-its own (`core/bench/compare.zig:214`). `test-draw` writes failing
-frames to `ZUI_WEB_DRAW_FAILURES`, which CI uploads.
+**Grounding** (at `cddd4a1`; confirmed at `b04c6c0`, and changed by
+`17-draw:04-conformance-on-the-reference`). GPUs and llvmpipe round
+blends differently, so `hosts/web/web/check_draw.mjs:30` and `:36`
+allowed 2 levels a channel and 5; that allowance is gone, and
+`test-draw` compares with the CPU reference. `ReadBack`
+(`core/zui_testing/harness.zig:26`) reads a renderer's frame back, at
+`renderer_viewport`'s size alone. `zui_testing.reference_tolerances`
+(`core/zui_testing/reference_comparison.zig`) is the tolerance for each
+kind of primitive, and `zui_draw.reference.markKinds` says what drew
+each pixel. `test-draw` writes failing frames to
+`ZUI_WEB_DRAW_FAILURES`, which CI uploads.
 
-**Plan,** as it stood before the platform plan, kept for what it found
-to report on a mismatch: `apps/test_card/pixels.zon`: per scene,
-renderer and rasterizer (`GL_RENDERER` and its version), the SHA-256 of
-the RGBA8 read-back and the commit it was approved at. raylib's and the
-native host's `test-card -- --check` compare; a rasterizer with no entry
-is reported and passes. On a mismatch: the drawn image, the approved one
-taken from the reference cache or rebuilt at its commit in a worktree,
-and a diff image, to `ZUI_TEST_CARD_FAILURES`; each differing region
-named with its count, largest difference and bounds, and whether it is
-within `check_draw`'s tolerance. CI's pixel jobs in an image pinned by
-digest with Mesa at fixed versions, which `zig build ci` uses too, their
-failures uploaded. The reference cache, `apps/test_card/.references/`
-and ignored by git: each image named by its hash and checked against it
-when read, filled by `zig build test-card-references`, which builds each
-approved commit once and draws every scene approved at it.
+**Plan.** The approved image of each scene is the one
+`17-draw:03-cpu-reference` draws and commits,
+`apps/test_card/snapshots/<scene>.reference.png`, compared exactly with
+the reference's own drawing. Each renderer's `test-card -- --check`
+reads its frame back, has the reference draw the same frame with
+`zui_draw.reference.markKinds`, or reads the approved image and a kind
+map written beside it by `zig build approve`, and compares each pixel
+within `zui_testing.reference_tolerances` for the kinds that drew it, at
+the scales of `zui_testing.reference_scales`, as the renderer suite
+does. On a mismatch: the drawn image, the approved one and a diff image,
+to `ZUI_TEST_CARD_FAILURES`, with each differing region named, its kind,
+count, largest difference and bounds; CI uploads them. No table of
+rasterizers, no reference cache and no worktree builds of an approved
+commit: a new GPU or Mesa needs no approval.
 
-**Plan,** on the reference. The approved image of each scene is the one
-`17-draw:03-cpu-reference` draws and commits, compared exactly with the
-reference's own drawing. Each renderer's `test-card -- --check` reads
-its frame back and compares it with that image within
-`17-draw:04-conformance-on-the-reference`'s stated tolerance for each
-kind of primitive, at the scales that suite uses. On a mismatch: the
-drawn image, the approved one and a diff image, to
-`ZUI_TEST_CARD_FAILURES`, with each differing region named, its count,
-largest difference and bounds; CI uploads them. No table of rasterizers,
-no reference cache and no worktree builds of an approved commit: a new
-GPU or Mesa needs no approval, and `test-draw`'s llvmpipe allowance goes
-with `17-draw:04-conformance-on-the-reference`.
-
-**Done when.** Every renderer's check passes against the reference's
-images, here and in CI; a one-pixel change to the reference's corner
-fails its exact check naming `geometry`; a change to a GPU renderer's
-corner past the tolerance fails naming `geometry` and writes the three
-images.
+**Done when.** Every renderer's `test-card -- --check` passes against
+the reference's images within `reference_tolerances`, here and in CI; a
+one-pixel change to the reference's corner fails its exact check; a
+change to a GPU renderer's corner past the tolerance fails naming a
+rectangle's edge and writes the three images.
 
 **Waits for** `11-polish:39-frame-snapshots`,
-`17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`.
+`17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`,
+and, for the GPU renderers to pass, `17-draw:05-renderers-on-zui-draw`.
 
 **Spec.** §20.1.
 
-**Status.** Not started; held for
-`17-draw:04-conformance-on-the-reference`.
+**Status.** Not started. `17-draw:04-conformance-on-the-reference` built
+what it compares with: the per-kind tolerances and scales in
+`zui_testing`, the reference's kind map in `zui_draw`, and `test-draw`
+on the reference. What remains is the test card's `--check` in each
+renderer and host target, a kind map for each approved image or the
+reference drawn beside the renderer, the diff images, and CI. Until
+`17-draw:05-renderers-on-zui-draw`, the GPU renderers differ from the
+reference by far more than the tolerances at edges, borders, gradients
+and shadows (`17-draw:04`'s Status), so this item waits for it.
 
 ## 11-polish:42-scripted-input — Scripted input on the test card
 
