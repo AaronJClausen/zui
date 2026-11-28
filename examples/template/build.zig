@@ -13,7 +13,6 @@ pub fn build(b: *std.Build) void {
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
     const zui = b.dependency("zui", zui_arguments);
-    const zui_truetype = declaring(zui.builder.dependency("zui_truetype", zui_arguments), "zui_truetype") orelse return;
 
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
@@ -25,7 +24,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "zui_design", .module = zui.module("zui_design") },
             .{ .name = "zui_widgets", .module = zui.module("zui_widgets") },
             .{ .name = "zui_fonts", .module = zui.module("zui_fonts") },
-            .{ .name = "zui_truetype", .module = zui_truetype.module("zui_truetype") },
+            .{ .name = "zui_truetype", .module = zui.module("zui_truetype") },
         },
     }) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
@@ -53,7 +52,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zui_design", .module = zui.module("zui_design") },
                 .{ .name = "zui_widgets", .module = zui.module("zui_widgets") },
                 .{ .name = "zui_fonts", .module = zui.module("zui_fonts") },
-                .{ .name = "zui_truetype", .module = zui_truetype.module("zui_truetype") },
+                .{ .name = "zui_truetype", .module = zui.module("zui_truetype") },
                 .{ .name = "zui_sokol", .module = zui_sokol.module("zui_sokol") },
                 .{ .name = "zui_host", .module = zui_host.module("zui_host") },
             },

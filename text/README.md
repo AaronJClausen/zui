@@ -5,7 +5,7 @@ Three packages hold zui's text:
 | Package | Holds |
 |---|---|
 | [`glyphs/`](glyphs/), `zui_glyphs` | what font systems and renderers share, so text is drawn where it was measured: the one layout that places a run's glyphs, the placement a renderer declares (a pixel grid, or the terminal's cells), the handle a renderer draws a text's fonts through, and the glyph atlas. Pure Zig; the root re-exports it |
-| [`truetype/`](truetype/), `zui_truetype` | the default font system, `zui_truetype.Text`, on its own TrueType reader and rasterizer in Zig, which checks every read against the font's bytes and loads every face of a collection; it fetches nothing and builds no C. It is reached through `zui.builder.dependency("zui_truetype", …)`, never re-exported |
+| [`truetype/`](truetype/), `zui_truetype` | the default font system, `zui_truetype.Text`, on its own TrueType reader and rasterizer in Zig, which checks every read against the font's bytes and loads every face of a collection; it fetches nothing and builds no C. The root re-exports it as `zui.module("zui_truetype")` |
 | [`fonts/`](fonts/), `zui_fonts` | Atkinson Hyperlegible Regular, Bold, Italic and Bold Italic, Liberation Mono, and the 51 glyphs of Tabler Icons that `zui_icons` names, each a `pub const` of its bytes, with their licences. The root re-exports it |
 
 zui measures text through the text contract the application names, and

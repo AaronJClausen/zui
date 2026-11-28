@@ -731,12 +731,12 @@ on the pixel grid or one per terminal cell, and the text lays out for
 it; a renderer has no fonts of its own, so the same typefaces draw on
 raylib, sokol, the browser and the terminal, and text in a font the text
 lacks is not drawn. Its fingerprint covers its fonts and placement, so a
-remote renderer with other fonts refuses your stream. Reach it through
-the `zui` dependency: `zui.builder.dependency("zui_truetype", .{})`.
-Every face of a collection loads: `Face.countIn(bytes)` says how many a
-`.ttc` holds and `text.addFontInCollection(bytes, 1)` adds its second.
-Bytes that are not a font are refused with `error.InvalidFont`, and a
-malformed glyph is drawn blank, never read past the font's end.
+remote renderer with other fonts refuses your stream. The `zui`
+dependency re-exports it: `zui.module("zui_truetype")`. Every face of a
+collection loads: `Face.countIn(bytes)` says how many a `.ttc` holds and
+`text.addFontInCollection(bytes, 1)` adds its second. Bytes that are not
+a font are refused with `error.InvalidFont`, and a malformed glyph is
+drawn blank, never read past the font's end.
 
 `src/typefaces.zig`
 
