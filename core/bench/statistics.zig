@@ -20,11 +20,50 @@ pub const Interval = struct {
 pub const resamples = 10_000;
 pub const seed = 0x5eed_2b0b;
 
-/// The median of `values`, which it sorts.
+/// The median of `values`, which it reorders.
 pub fn median(values: []f64) f64 {
-    std.mem.sortUnstable(f64, values, {}, std.sort.asc(f64));
     const middle = values.len / 2;
-    return if (values.len % 2 == 1) values[middle] else (values[middle - 1] + values[middle]) / 2;
+    const upper_middle = selectNth(values, middle);
+    if (values.len % 2 == 1) return upper_middle;
+    var lower_middle = values[0];
+    for (values[1..middle]) |value| lower_middle = @max(lower_middle, value);
+    return (lower_middle + upper_middle) / 2;
+}
+
+/// Reorders `values` so that the one at `nth` is the one sorting would put
+/// there, none before it larger and none after it smaller, and returns it.
+fn selectNth(values: []f64, nth: usize) f64 {
+    const target: isize = @intCast(nth);
+    var low: isize = 0;
+    var high: isize = @intCast(values.len - 1);
+    while (low < high) {
+        const pivot = medianOfThree(at(values, low), at(values, low + @divFloor(high - low, 2)), at(values, high));
+        var left = low;
+        var right = high;
+        while (left <= right) {
+            while (at(values, left) < pivot) left += 1;
+            while (at(values, right) > pivot) right -= 1;
+            if (left <= right) {
+                std.mem.swap(f64, &values[@intCast(left)], &values[@intCast(right)]);
+                left += 1;
+                right -= 1;
+            }
+        }
+        if (target <= right) {
+            high = right;
+        } else if (target >= left) {
+            low = left;
+        } else break;
+    }
+    return values[nth];
+}
+
+fn at(values: []const f64, index: isize) f64 {
+    return values[@intCast(index)];
+}
+
+fn medianOfThree(first: f64, second: f64, third: f64) f64 {
+    return @max(@min(first, second), @min(@max(first, second), third));
 }
 
 /// The bootstrap 95% confidence interval of the median of every value in
@@ -131,6 +170,24 @@ fn smallestStep(sorted: []const u64) u64 {
 
 fn interquartileRange(sorted: []const u64) u64 {
     return sorted[sorted.len - 1 - sorted.len / 4] - sorted[sorted.len / 4];
+}
+
+test "the median is the middle of the sorted values, or the mean of the two middle ones" {
+    var random: std.Random.DefaultPrng = .init(seed);
+    const rng = random.random();
+    var values: [41]f64 = undefined;
+    var sorted: [41]f64 = undefined;
+    for (1..values.len + 1) |len| {
+        for (0..20) |_| {
+            const distinct_values = rng.intRangeAtMost(u32, 1, 8);
+            for (values[0..len]) |*value| value.* = @floatFromInt(rng.uintLessThan(u32, distinct_values));
+            @memcpy(sorted[0..len], values[0..len]);
+            std.mem.sortUnstable(f64, sorted[0..len], {}, std.sort.asc(f64));
+            const middle = len / 2;
+            const expected = if (len % 2 == 1) sorted[middle] else (sorted[middle - 1] + sorted[middle]) / 2;
+            try std.testing.expectEqual(expected, median(values[0..len]));
+        }
+    }
 }
 
 test "the interval of identical ratios is that ratio" {
