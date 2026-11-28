@@ -187,7 +187,7 @@ where the counts allow.
 
 - [x] an import outside a module's declared graph fails the build,
   pinned by a test
-- [ ] `zui_design` takes its color math from `zui_color`
+- [x] `zui_design` takes its color math from `zui_color`
 - [ ] `zui_widgets_data` names the `Widgets` type it draws through
 - [ ] motion, the design vocabulary and the icon names are each moved
   out of the core, or their staying is recorded with its instruction
@@ -197,13 +197,18 @@ where the counts allow.
 
 **Spec.** §3.3, which this item amends; §19.2.1.
 
-**Status.** In progress. Slices 1 and 2 are done: `ZuiModules` in
+**Status.** In progress. Slices 1 to 3 are done: `ZuiModules` in
 `core/build.zig` declares each module's imports and its tests' as a
 graph, which `core/module_graph.zig` refuses at comptime when it has a
 cycle, a name declared twice or an import of a module it does not
 declare, and builds every module from, giving each only the imports it
 names; the compile-error case `module_import_outside_graph` pins that a
 module importing a declared module outside its edges fails to compile.
-SPEC.md §3.3 and CLAUDE.md's module row say so. Next: `zui_design` on
-`zui_color`, then `zui_widgets_data` on `zui_widgets`, then motion, the
-design vocabulary and the icon names.
+SPEC.md §3.3 and CLAUDE.md's module row say so. `zui_design` takes its
+OKLab conversions from `zui_color`, which gained
+`Oklch.toLinearInGamut`, `colorOfLinear`, `isInGamut` and
+`linear_of_byte`, and its own were removed; every resolved color is
+unchanged, `zig build check` took a median of 16.2 s against 16.0 s
+before, within the noise, and the instruction counts did not change.
+Next: `zui_widgets_data` on `zui_widgets`, then motion, the design
+vocabulary and the icon names.

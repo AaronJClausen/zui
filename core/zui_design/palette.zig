@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const zui = @import("zui");
+const zui_color = @import("zui_color");
 const oklab = @import("oklab.zig");
 
 const ColorRole = zui.design.ColorRole;
@@ -66,7 +67,7 @@ pub const Shade = struct {
     pub fn encoded(self: Shade, comptime Color: type) Color {
         const linear = oklab.gamutMappedLinear(self.color);
         if (Color == zui.ExtendedColor) return .linear(linear[0], linear[1], linear[2], self.alpha);
-        return oklab.colorOfLinear(linear, self.alpha);
+        return zui_color.colorOfLinear(linear, self.alpha);
     }
 };
 
@@ -263,8 +264,7 @@ pub fn awayFrom(own: Oklch, partner: Oklch) Oklch {
 
 /// `own` moved `amount` of the way to `partner` in OKLab.
 pub fn layered(own: Shade, partner: Oklch, amount: f32) Shade {
-    const mixed = oklab.Oklab.fromOklch(own.color).mix(.fromOklch(partner), amount).toOklch();
-    return .{ .color = mixed, .alpha = own.alpha };
+    return .{ .color = oklab.mix(own.color, partner, amount), .alpha = own.alpha };
 }
 
 fn disabled(own: Shade) Shade {

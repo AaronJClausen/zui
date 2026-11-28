@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zui_color = @import("zui_color");
 const oklab = @import("oklab.zig");
 const palette = @import("palette.zig");
 const contrast = @import("contrast.zig");
@@ -141,11 +142,11 @@ fn nearestOfLinear(first: [3]f32, second: [3]f32) Nearest {
 }
 
 fn lightnessOfLinear(linear: [3]f32) f32 {
-    return oklab.Oklab.fromLinear(linear).lightness;
+    return zui_color.Oklab.fromLinear(linear, 1).lightness;
 }
 
 fn linearOfColor(color: zui.Color) [3]f32 {
-    const linear = oklab.linear_of_byte;
+    const linear = zui_color.linear_of_byte;
     return .{ linear[color.r], linear[color.g], linear[color.b] };
 }
 
@@ -270,7 +271,7 @@ fn isApart(first: Seen, second: Seen, least: f32) bool {
 }
 
 fn encoded(color: Oklch) zui.Color {
-    return oklab.colorOfLinear(oklab.gamutMappedLinear(color), 1);
+    return zui_color.colorOfLinear(oklab.gamutMappedLinear(color), 1);
 }
 
 fn tierOfPartner(fill: ColorRole) contrast.Tier {

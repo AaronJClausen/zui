@@ -179,7 +179,7 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_async", .root_source_file = "zui_async/zui_async.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_app", .root_source_file = "zui_app/zui_app.zig", .imports = &.{"zui"} },
     .{ .name = "zui_color", .root_source_file = "zui_color/zui_color.zig", .imports = &.{"zui"} },
-    .{ .name = "zui_design", .root_source_file = "zui_design/zui_design.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_design", .root_source_file = "zui_design/zui_design.zig", .imports = &.{ "zui", "zui_color" } },
     .{ .name = "zui_icons", .root_source_file = "zui_icons/zui_icons.zig", .imports = &.{"zui"} },
     .{ .name = "zui_motion", .root_source_file = "zui_motion/zui_motion.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },

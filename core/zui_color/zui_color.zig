@@ -121,6 +121,17 @@ pub const Oklch = struct {
         return self.toOklab().toExtendedColor();
     }
 
+    /// In linear sRGB, its chroma reduced until sRGB can show it, keeping
+    /// its lightness and hue, each channel from 0 to 1: what `toColor`
+    /// encodes, before it is rounded to bytes.
+    pub fn toLinearInGamut(self: Oklch) [3]f32 {
+        if (self.lightness >= 1) return .{ 1, 1, 1 };
+        if (self.lightness <= 0) return .{ 0, 0, 0 };
+        const unmapped = self.toOklab().toLinear();
+        if (isInGamut(unmapped)) return clampedToGamut(unmapped);
+        return clampedToGamut(chromaReducedLinear(self));
+    }
+
     pub fn toOklab(self: Oklch) Oklab {
         const hue_radians = std.math.degreesToRadians(self.hue_degrees);
         return .{
@@ -311,8 +322,10 @@ fn gamutMappedLinear(color: Oklab) [3]f32 {
     if (color.lightness <= 0) return .{ 0, 0, 0 };
     const unmapped = color.toLinear();
     if (isInGamut(unmapped)) return unmapped;
+    return chromaReducedLinear(color.toOklch());
+}
 
-    const polar = color.toOklch();
+fn chromaReducedLinear(polar: Oklch) [3]f32 {
     var shown_chroma: f32 = 0;
     var hidden_chroma: f32 = polar.chroma;
     inline for (0..gamut_search_steps) |_| {
@@ -326,24 +339,32 @@ fn gamutMappedLinear(color: Oklab) [3]f32 {
     return mapped.toOklab().toLinear();
 }
 
-fn isInGamut(rgb: [3]f32) bool {
+/// Whether sRGB can show `rgb`, a linear color, within float error.
+pub fn isInGamut(rgb: [3]f32) bool {
     const channels: @Vector(3, f32) = rgb;
     return @reduce(.And, channels >= @as(@Vector(3, f32), @splat(-gamut_tolerance))) and
         @reduce(.And, channels <= @as(@Vector(3, f32), @splat(1 + gamut_tolerance)));
+}
+
+fn clampedToGamut(rgb: [3]f32) [3]f32 {
+    return @min(@max(@as(@Vector(3, f32), rgb), @as(@Vector(3, f32), @splat(0))), @as(@Vector(3, f32), @splat(1)));
 }
 
 fn linearOf(color: Color) [3]f32 {
     return .{ linear_of_byte[color.r], linear_of_byte[color.g], linear_of_byte[color.b] };
 }
 
-fn colorOfLinear(rgb: [3]f32, alpha: f32) Color {
+/// `rgb`, a linear color, encoded to sRGB bytes with a straight `alpha`
+/// from 0 to 1; a channel outside 0 to 1 is clamped.
+pub fn colorOfLinear(rgb: [3]f32, alpha: f32) Color {
     return .{ .r = byteOfLinear(rgb[0]), .g = byteOfLinear(rgb[1]), .b = byteOfLinear(rgb[2]), .a = byteOfEncoded(alpha) };
 }
 
 // `std.math.pow` at comptime spends hundreds of backward branches a call,
 // so a few conversions in one comptime block would exhaust the default
 // quota. The transfer function is paid once here instead, for every byte.
-const linear_of_byte: [256]f32 = transferTable(0);
+/// Each encoded sRGB byte's linear value.
+pub const linear_of_byte: [256]f32 = transferTable(0);
 const linear_rounding_up_to_byte: [256]f32 = transferTable(0.5);
 
 fn transferTable(comptime offset_in_bytes: f32) [256]f32 {

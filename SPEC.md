@@ -207,9 +207,10 @@ Which modules a module may import is declared in `core/build.zig` as a
 graph: each module names the modules its code imports, and those only
 its tests import. The build gives a module only the imports the graph
 names, so an `@import` of any other module fails to compile, and it
-refuses a graph with a cycle or a name it does not declare. A module may
-also import its own build options (`zui_tracy_options`) and a
-third-party library it binds, never another part of zui.
+refuses a graph with a cycle or a name it does not declare. So
+`zui_design` takes its color math from `zui_color`. A module may also
+import its own build options (`zui_tracy_options`) and a third-party
+library it binds, never another part of zui.
 
 ### 3.4 Build options
 
@@ -3827,7 +3828,11 @@ in another process. An application on `zui_app` hands it each frame from
 ### 19.8 `zui_color`, `zui_icons`
 
 OKLab, OKLCH and HSL conversion, mixing and palettes, all usable at
-comptime; icon names to codepoints in an icon font, drawn as text.
+comptime; icon names to codepoints in an icon font, drawn as text. For
+work in linear light, as `zui_design`'s, `Oklch.toLinearInGamut()` gives
+a color's channels brought into sRGB by reducing its chroma,
+`colorOfLinear` encodes linear channels to a `zui.Color`, `isInGamut`
+tests them, and `linear_of_byte` is each sRGB byte's linear value.
 
 `zui_icons` names the icons of Tabler Icons (MIT) that `zui_fonts`
 bundles as `tabler_icons`, a subset of at most 64 glyphs: the

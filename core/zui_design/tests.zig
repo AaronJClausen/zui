@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zui_color = @import("zui_color");
 const zui_design = @import("zui_design.zig");
 const oklab = @import("oklab.zig");
 const contrast_solver = @import("contrast.zig");
@@ -471,13 +472,13 @@ test "resolve runs at comptime in every theme and contrast" {
 test "OKLab round-trips sRGB and keeps a mapped color in gamut" {
     for ([_]zui.Color{ .rgb(0x000000), .rgb(0xffffff), .rgb(0x3366ff), .rgb(0xff8800), .rgb(0x10a050) }) |color| {
         const linear = oklab.gamutMappedLinear(oklab.oklchOfColor(color));
-        const back = oklab.colorOfLinear(linear, 1);
+        const back = zui_color.colorOfLinear(linear, 1);
         inline for (.{ "r", "g", "b" }) |channel| {
             try testing.expect(@abs(@as(i16, @field(color, channel)) - @as(i16, @field(back, channel))) <= 1);
         }
     }
     const too_vivid: design.Oklch = .{ .lightness = 0.9, .chroma = 0.4, .hue = 264 };
-    try testing.expect(oklab.isInGamut(oklab.gamutMappedLinear(too_vivid)));
+    try testing.expect(zui_color.isInGamut(oklab.gamutMappedLinear(too_vivid)));
 }
 
 const Roles = enum {
@@ -876,9 +877,9 @@ test "status fills no lightness can part while keeping their contrast are report
 }
 
 fn simulatedChromaticDistance(first: zui.Color, second: zui.Color, deficiency: zui_design.Deficiency) f32 {
-    const linear = oklab.linear_of_byte;
-    const first_seen = oklab.Oklab.fromLinear(color_vision.simulatedLinear(.{ linear[first.r], linear[first.g], linear[first.b] }, deficiency));
-    const second_seen = oklab.Oklab.fromLinear(color_vision.simulatedLinear(.{ linear[second.r], linear[second.g], linear[second.b] }, deficiency));
+    const linear = zui_color.linear_of_byte;
+    const first_seen = zui_color.Oklab.fromLinear(color_vision.simulatedLinear(.{ linear[first.r], linear[first.g], linear[first.b] }, deficiency), 1);
+    const second_seen = zui_color.Oklab.fromLinear(color_vision.simulatedLinear(.{ linear[second.r], linear[second.g], linear[second.b] }, deficiency), 1);
     const green_red = first_seen.green_red - second_seen.green_red;
     const blue_yellow = first_seen.blue_yellow - second_seen.blue_yellow;
     return @sqrt(green_red * green_red + blue_yellow * blue_yellow);

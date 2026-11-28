@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zui_color = @import("zui_color");
 const oklab = @import("oklab.zig");
 const palette = @import("palette.zig");
 const repairs_file = @import("repairs.zig");
@@ -311,7 +312,7 @@ fn farthestLightness(moving: Oklch, fixed: Oklch) f32 {
 }
 
 fn encoded(color: Oklch) zui.Color {
-    return oklab.colorOfLinear(oklab.gamutMappedLinear(color), 1);
+    return zui_color.colorOfLinear(oklab.gamutMappedLinear(color), 1);
 }
 
 /// WCAG 2's contrast ratio of two colors, from 1 to 21, either way round.
@@ -323,7 +324,7 @@ pub fn wcagRatio(first: zui.Color, second: zui.Color) f32 {
 
 /// WCAG 2's relative luminance, from 0 for black to 1 for white.
 pub fn relativeLuminanceOf(color: zui.Color) f32 {
-    const linear = oklab.linear_of_byte;
+    const linear = zui_color.linear_of_byte;
     return 0.2126 * linear[color.r] + 0.7152 * linear[color.g] + 0.0722 * linear[color.b];
 }
 
