@@ -71,8 +71,10 @@ itself keeps no count, since one cost `endFrame` up to 2.56%. Break It
 loads past the limit. A declined pointer and its partner start a zoom
 with all the motion since each press. Instruction counts against
 `c2ab306`: every `endFrame` +2 instructions a frame (+0.00% to +0.01%),
-every `declare` within ±2 instructions, `read` unchanged. Its
-`bench-compare` is still to be run in benchmarking mode.
+every `declare` within ±2 instructions, `read` unchanged. Against
+`c2986de`, `bench-compare` in benchmarking mode (100 rounds, 3 layouts)
+called no change: every scenario's median within −0.4% to +0.4%, every
+interval inside the 2% band.
 
 ## 16-defects:02-windows-host — The Windows host
 
