@@ -97,21 +97,23 @@ test "the producer steps the model on the Io's clock, wakes the frame, and resta
     defer fixture.destroy();
     var counter: WakeCounter = .{};
     fixture.feed.setSpeed(.one_twenty);
+    fixture.feed.viewOf(fixture.latest(), 0).followMotion();
     fixture.feed.keepStepping(counter.waker(), .zero);
     if (fixture.feed.stepper != .producer) return error.SkipZigTest;
     const started_at = port.scenarios.spring_tides.starts_at;
     var waited: u32 = 0;
-    while (fixture.latest().now < started_at + 60 and waited < 100) : (waited += 1) try testing.io.sleep(.fromMilliseconds(50), .awake);
-    try testing.expect(fixture.latest().now >= started_at + 60);
+    while (fixture.latest().now < started_at + port.tick_seconds and waited < 500) : (waited += 1) try testing.io.sleep(.fromMilliseconds(10), .awake);
+    try testing.expect(fixture.latest().now >= started_at + port.tick_seconds);
     try testing.expect(counter.wakes.load(.monotonic) > 0);
 
     fixture.feed.restart(3);
     const restarted = fixture.latest();
     try testing.expectEqualStrings("Quiet Sunday", restarted.scenario().name);
     try testing.expectEqual(port.scenarios.quiet_sunday.starts_at, restarted.now);
+    fixture.feed.viewOf(restarted, 0).followMotion();
     fixture.feed.keepStepping(counter.waker(), .zero);
     waited = 0;
-    while (fixture.latest().now == port.scenarios.quiet_sunday.starts_at and waited < 100) : (waited += 1) try testing.io.sleep(.fromMilliseconds(50), .awake);
+    while (fixture.latest().now == port.scenarios.quiet_sunday.starts_at and waited < 500) : (waited += 1) try testing.io.sleep(.fromMilliseconds(10), .awake);
     try testing.expect(fixture.latest().now > port.scenarios.quiet_sunday.starts_at);
 }
 
