@@ -369,13 +369,16 @@ On Windows, from an administrator prompt:
 
 ```bat
 powercfg /setactive SCHEME_MIN
-powercfg /setacvalueindex scheme_current sub_processor PROCTHROTTLEMAX 99
+powercfg /setacvalueindex scheme_current sub_processor PERFBOOSTMODE 0
+powercfg /setacvalueindex scheme_current sub_processor PROCTHROTTLEMAX 100
 powercfg /setactive scheme_current
 ```
 
-The first line picks the High Performance plan. A maximum processor
-state of 99% keeps the clock at or below its base frequency, which turns
-Turbo Boost off. `PROCTHROTTLEMAX 100` turns it back on.
+The first line picks the High Performance plan. A boost mode of 0 turns
+Turbo Boost off, and a maximum processor state of 100% leaves the clock
+free to reach its base frequency, which a lower cap would hold it under.
+This is the change `zui-profile setup` makes, and `zui-profile restore`
+puts back what it found.
 
 On Linux:
 
