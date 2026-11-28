@@ -91,10 +91,10 @@ await send("Emulation.setTouchEmulationEnabled", { enabled: true });
 await takeRecord("the page opened");
 await expectNoRecord("nothing happened");
 
-await mouse("mouseMoved", 50, 266);
+await mouse("mouseMoved", 50, 284);
 await takeRecord("the mouse moved onto the rail");
-await mouse("mousePressed", 50, 266, { button: "left", buttons: 1, clickCount: 1 });
-await mouse("mouseReleased", 50, 266, { button: "left", buttons: 0, clickCount: 1 });
+await mouse("mousePressed", 50, 284, { button: "left", buttons: 1, clickCount: 1 });
+await mouse("mouseReleased", 50, 284, { button: "left", buttons: 0, clickCount: 1 });
 await takeRecord("a click on the rail");
 await expectNoRecord("the click was sent");
 

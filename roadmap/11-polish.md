@@ -69,7 +69,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:54-tour-shell` Berthline's shell and its settings | done |
 | `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | done |
 | `11-polish:56-captain-portal` The captain portal | done |
-| `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | not started |
+| `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | in progress |
 | `11-polish:58-telemetry` Telemetry and the grid's balance | not started |
 | `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | not started |
 | `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | not started |
@@ -4330,7 +4330,29 @@ depart; each in a `Driver` test.
 
 **Spec.** §14, §19.2.1, §19.2.2.
 
-**Status.** Not started.
+**Status.** In progress. Half 1 is done: the Dashboard (§5.1) is the
+first page of Operations and the tour opens on it. It reads only
+`shell.port`: KPI cards with readouts and six-hour sparklines kept from
+snapshots, *Needs you* (forecast wind banner, waiting requests to the
+Schedule, the furthest-behind vessel to Vessels), the tide today with a
+13 m draft's windows from `nextTideWindow`, the berths (a row opens her
+on the Harbour map through `HarbourMap.showVessel`), an activity feed
+declared as a virtual list that keeps events from other pages, and
+*Export shift report* as a `Task` with a `progressBar`. Vessels (§5.4)
+is the 12,400-vessel regional register made row by row, with the model's
+vessels and their Δ against the booked ETA, in a sortable, resizable,
+multi-select `table` with search and filter chips, and a vessel's page
+with Voyage, Ship link (Bridge's log and a fuel chart), Papers
+(`KeyedLoads` behind skeletons) and History. Harbor and Harbor X-ray are
+retired with their sources. Tour tests went from 79 to 93.
+`--measure-idle` on the Dashboard: 6 frames, 0.77% of a core over 10 s;
+headlessly it declares at most 3 frames a port minute. *Copy* and
+*Export* only toast, because the tour has no path to the host's
+clipboard and file dialogs yet (a follow-up through `zuiLoader` and
+`ServicesOf(Host)`); `zui_widgets_views.sparkline`'s flat span of 1e-6
+is lost in f32 above about 8 and makes NaN geometry, worked around with
+`.baseline = 0`, and needs an item of its own. Half 2 (Manifests,
+Inspections, Cargo flow) is next.
 
 ## 11-polish:58-telemetry — Telemetry and the grid's balance
 

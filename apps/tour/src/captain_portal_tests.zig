@@ -188,9 +188,11 @@ test "a request the captain files by pointer and keyboard waits in the harbourma
         try fixture.harness.click(parts.role_strip_switch_id);
         fixture.harness.ui.release(fixture.harness.frame(window));
         try testing.expectEqual(tour.Role.harbourmaster, app.settings.profile.role);
-        try testing.expectEqual(tour.Screen.schedule, app.current);
+        try testing.expectEqual(tour.Screen.dashboard, app.current);
         try testing.expect(fixture.shows("Operations") and !fixture.shows("Voyage plan"));
         try testing.expect(app.unseenRequests() >= 1);
+        app.show(.schedule);
+        fixture.harness.ui.release(fixture.harness.frame(window));
         try testing.expect(fixture.cardIn(aster, .requested));
         app.notifications_open = true;
         try testing.expect(fixture.shows("Request: MV Aster Meridian"));

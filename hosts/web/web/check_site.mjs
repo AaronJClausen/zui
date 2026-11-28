@@ -185,7 +185,7 @@ async function showPage(title) {
   await waitUntil(async () => (await inWorker("canvasDigest()")) !== paletteDigest, `the canvas did not change after the command palette chose ${title}`);
 }
 
-// The tour opens on Harbor, which runs live; the Overview waits for its user.
+// The tour opens on the Dashboard; the Overview waits for its user.
 await showPage("Overview");
 const overviewIdle = await idleFrames("the Overview");
 

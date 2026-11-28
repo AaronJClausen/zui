@@ -20,7 +20,7 @@ import { Inbox, startWorker } from "./worker_port.mjs";
 const watchdogMilliseconds = 300_000;
 // Found by title, wherever the rail lists them. Manifest's tree is not
 // among them: its rows' ids differ between wasm32 and a 64-bit native build.
-const walked = ["Overview", "Harbor", "Harbor X-ray", "Photo Culling", "Log Tail", "Schedule", "Settings Form", "Field Guide", "Quiet Machine", "Time Machine", "Break It", "Harbour", "Request a berth"];
+const walked = ["Overview", "Dashboard", "Vessels", "Photo Culling", "Log Tail", "Schedule", "Settings Form", "Field Guide", "Quiet Machine", "Time Machine", "Break It", "Harbour", "Request a berth"];
 const screens = walked.length;
 const framesPerScreen = 24;
 const canvas = [1440, 900];

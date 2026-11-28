@@ -164,9 +164,10 @@ pub fn Tour(comptime kit: type) type {
     const Command = zui_widgets_data.Command;
 
     const Screens = struct {
+        dashboard: ScreenOf(.dashboard, "Dashboard", @import("screens/dashboard.zig")),
         schedule: ScreenOf(.schedule, "Schedule", @import("screens/schedule.zig")),
         harbour_map: ScreenOf(.harbour_map, "HarbourMap", @import("screens/harbour_map.zig")),
-        harbor: ScreenOf(.harbor, "Harbor", @import("screens/harbor.zig")),
+        vessels: ScreenOf(.vessels, "Vessels", @import("screens/vessels.zig")),
         manifest: ScreenOf(.manifest, "Manifest", @import("screens/manifest.zig")),
         photo_cull: ScreenOf(.photo_cull, "PhotoCull", @import("screens/photo_cull.zig")),
         bridge: ScreenOf(.bridge, "Bridge", @import("screens/bridge.zig")),
@@ -448,7 +449,8 @@ pub fn Tour(comptime kit: type) type {
 
         fn declareScreen(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             switch (tour.current) {
-                .x_ray => tour.screens.harbor.declareXray(ui, frame_shell),
+                .dashboard => tour.screens.dashboard.declare(ui, frame_shell, tour),
+                .vessels => tour.screens.vessels.declare(ui, frame_shell, tour),
                 .settings => tour.screens.settings.declare(ui, frame_shell, tour),
                 .request_berth => tour.screens.captain_portal.declareRequest(ui, frame_shell),
                 .voyage_plan => tour.screens.captain_portal.declareVoyagePlan(ui, frame_shell),
@@ -670,7 +672,6 @@ pub fn Tour(comptime kit: type) type {
         /// The open screen's own toggles, from its `declareMenuToggles`.
         fn declareScreenMenuToggles(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             switch (tour.current) {
-                .x_ray => tour.screens.harbor.declareXrayMenuToggles(ui, frame_shell),
                 .request_berth, .voyage_plan => {},
                 inline else => |screen| if (comptime hasHook(@FieldType(Screens, @tagName(screen)), "declareMenuToggles")) {
                     @field(tour.screens, @tagName(screen)).declareMenuToggles(ui, frame_shell);
@@ -680,7 +681,6 @@ pub fn Tour(comptime kit: type) type {
 
         fn screenHasMenuToggles(screen: Screen) bool {
             return switch (screen) {
-                .x_ray => true,
                 .request_berth, .voyage_plan => false,
                 inline else => |named| comptime hasHook(@FieldType(Screens, @tagName(named)), "declareMenuToggles"),
             };

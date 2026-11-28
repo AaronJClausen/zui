@@ -5,7 +5,7 @@
 //! zig build tour                                 # in this terminal; Ctrl+C or Ctrl+Q quits
 //! zig build tour -- --screen break_it            # start on one screen
 //! zig build tour -- --frames 300 --cycle 30      # visit every screen, 30 frames each, then quit
-//! zig build tour -- --dump --screen harbor   # print a screen's glyphs, with no terminal
+//! zig build tour -- --dump --screen schedule      # print a screen's glyphs, with no terminal
 //! zig build tour -- --dump --every-screen        # print every offered screen's, failing on text cut short
 //! ```
 

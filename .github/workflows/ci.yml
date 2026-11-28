@@ -370,7 +370,7 @@ jobs:
           grep "diagnostics ok: true" cycle.log
       - name: Screenshot the tour's screens without crashing
         run: |
-          for screen in overview harbor x_ray log_tail light_lab; do
+          for screen in overview dashboard schedule harbour_map vessels log_tail; do
             xvfb-run --auto-servernum zig build tour -- --screenshot "$PWD/tour-$screen.png" --screen $screen
           done
       # Xvfb draws through software OpenGL on a shared runner, so the CPU it

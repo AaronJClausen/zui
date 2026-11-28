@@ -10,15 +10,16 @@ pub const zui_widgets_data = @import("zui_widgets_data");
 pub const zui_reflect = @import("zui_reflect");
 pub const zui_async = @import("zui_async");
 pub const Perf = @import("perf.zig").Perf;
-const harbor = @import("screens/harbor.zig");
+const dashboard = @import("screens/dashboard.zig");
+const vessels = @import("screens/vessels.zig");
 const photo_cull = @import("screens/photo_cull.zig");
 const log_tail = @import("screens/log_tail.zig");
 const quiet_machine = @import("screens/quiet_machine.zig");
 const port_feed = @import("port_feed.zig");
 
 pub const Sources = struct {
-    harbor_metrics: harbor.MetricsSource = .{},
-    harbor_events: harbor.EventSource = .{},
+    shift_report: dashboard.ShiftReportTask = .{},
+    vessel_papers: vessels.PaperLoads = .{},
     photos: photo_cull.PhotoLoads = .{},
     photo_outcomes: photo_cull.PhotoOutcomesSource = .{},
     log_rate: log_tail.RateSource = .{},
@@ -33,10 +34,10 @@ pub const Sources = struct {
 /// Ctrl+1 to Ctrl+0 and Ctrl+PgUp/PgDn follow. A renderer that does not
 /// draw what a screen needs is not offered it: `Kit.offered_screens`.
 pub const Screen = enum {
+    dashboard,
     schedule,
     harbour_map,
-    harbor,
-    x_ray,
+    vessels,
     manifest,
     photo_cull,
     bridge,

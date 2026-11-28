@@ -125,10 +125,10 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub fn info(screen: Screen) Screen.Info {
             return switch (screen) {
+                .dashboard => .{ .title = "Dashboard", .tagline = "What the shift needs to know right now", .section = .operations, .features = &.{ "card", "sparkline", "Task" } },
                 .schedule => .{ .title = "Schedule", .tagline = "Which ship comes in next, where and when, then watching it happen", .section = .operations, .features = &.{ "drag and drop", "dialog", "timeline" } },
                 .harbour_map => .{ .title = "Harbour", .tagline = "Seeing the port: where every vessel is, what the water is doing, what is moving", .section = .operations, .features = &.{ "Gestures", "Effects", "minimap" } },
-                .harbor => .{ .title = "Harbor", .tagline = "An operations console built on zui", .section = .operations, .features = &.{ "sources", "virtual scroll", "floating", "focus" } },
-                .x_ray => .{ .title = "Harbor X-ray", .tagline = "The same console, with every feature pointed out", .section = .operations, .features = &.{ "rectOf", "attach_to", "live counts" } },
+                .vessels => .{ .title = "Vessels", .tagline = "Looking a vessel up, and everything known about one", .section = .operations, .features = &.{ "table", "tabs", "KeyedLoads" } },
                 .manifest => .{ .title = "Manifest", .tagline = "A million containers in a table, a tree of holds, a toolbar and a command palette", .section = .cargo, .features = &.{ "table", "tree", "commandPalette" } },
                 .photo_cull => .{ .title = "Photo Culling", .tagline = "Thousands of photos, loaded only when seen", .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
                 .bridge => .{ .title = "Bridge", .tagline = "A ship's log, gauges, cargo, sonar and routing, each a view", .section = .cargo, .features = &.{ "codeView", "chart", "nodeGraph" } },
