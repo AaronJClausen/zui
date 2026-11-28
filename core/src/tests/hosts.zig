@@ -84,6 +84,11 @@ const TestHost = struct {
         self.zuiWaker().wakeIf(self.file_sink.?.publish(change));
     }
 
+    fn closeWindow(self: *TestHost) void {
+        self.window_open = false;
+        self.zuiWaker().wake();
+    }
+
     fn queue(self: *TestHost, event: zui.Event) void {
         self.queued[self.queued_count] = event;
         self.queued_count += 1;
@@ -152,7 +157,7 @@ test "the loop runs on a host: its record in, its surface drawn, its requests ap
                 host.queued_text = "ok";
                 host.zuiWaker().wake();
             },
-            1 => host.window_open = false,
+            1 => host.closeWindow(),
             else => unreachable,
         }
         host.zuiWait(ui.nextFrame());
