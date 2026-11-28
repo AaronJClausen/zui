@@ -1,0 +1,171 @@
+# zui_draw
+
+The drawing stage (SPEC.md §13.6): a frame's commands built into
+primitives, in paint order and cut into batches, with the clip,
+transform and texture tables they index. It is the one consumer of a
+frame's commands for every output that draws pixels: a GPU backend
+executes the primitives through the GPU contract, and the CPU reference
+on the processor. Pure Zig, importing only `zui` and `zui_glyphs`, for
+every target the core builds for, `wasm32-freestanding` among them. The
+scene builder and the CPU reference, with its renderer for `offscreen`
+surfaces, are here; the GPU contract comes next (`18-gpu:01-contract`),
+and no window's renderer draws through it yet.
+
+```zig
+const zui_draw = @import("zui_draw");
+
+var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
+defer builder.deinit(gpa);
+
+// Each frame, with what this device cannot draw:
+builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round), .extended_range = false });
+const scene = builder.scene();
+if (scene.glyph_atlas.changed) upload(&scene.glyph_atlas.texels);
+for (scene.batches) |batch| {
+    bind(scene.textures, batch.textures());
+    const pipeline = if (batch.material_command) |index| materialPipeline(frame.commands()[index]) else drawing_pipeline;
+    draw(pipeline, scene.primitives[batch.first_primitive..][0..batch.primitive_count], scene.clips, scene.transforms);
+    switch (batch.then) {
+        .none => {},
+        .custom => |custom| drawCustom(frame.commands()[custom.command], scene.clips[custom.clip], scene.transforms[custom.transform]),
+    }
+}
+```
+
+## The scene
+
+`SceneBuilder(Ui.RenderCommand).scene()` is read without copying, and
+holds until the next `build`:
+
+| Field | Holds |
+|---|---|
+| `primitives` | one record per shape, 64 bytes, or 72 with `zui.ExtendedColor`: a `rectangle` (a fill and its border, or a linear gradient), a `glyph`, an `image` or a `shadow`, each with its clip and transform as indices; every byte a kind does not name is zero |
+| `clips` | each `[4]f32` in device pixels, entry 0 the whole target |
+| `transforms` | `to_device` and `to_local`, each an affine `[6]f32`, entry 0 the identity |
+| `textures` | the glyph atlas's page and each image handle, in the order first drawn |
+| `batches` | runs of primitives one draw executes, each binding up to 8 textures, and `then`, a custom command to hand to the renderer before the next; a batch whose `material_command` is set holds one solid rectangle and binds no texture, and that command's material pipeline draws it in place of its fallback |
+| `glyph_atlas` | the `zui_glyphs.Atlas(.rg8)` the glyphs sample, kept between frames; whoever uploads it clears its `changed` |
+| `diagnostics` | what was left out, culled and lowered |
+
+Each command becomes primitives as SPEC.md §13.6.2's table says. The
+builder guarantees what an executor then checks none of: every `f32` is
+finite and within ±2²⁴, a radius is at most half its bounds' shorter
+side, nothing has no area, every index names its table's entry, and a
+primitive that touches no pixel or is transparent is not made.
+`Scene.touchedPixels` gives the pixels a primitive may cover, the same
+for every executor. `zui_draw.testing.expectGuarantees` checks a scene.
+
+A frame with one atlas page and no image, material, backdrop blur or
+custom command is one batch. A batch ends only where a primitive needs a
+ninth texture, at a custom command, or at a material, whose rectangle is
+a batch alone; a clip, a transform, a kind or a color never ends one.
+
+`zui_draw.Device` says what the device a scene is built for draws, known
+only once it has started: its `corner_shapes`, whether its target has
+`extended_range`, and whether it has `materials`, pipelines of the
+application's own. The defaults draw everything; the CPU reference
+builds with `materials` false.
+
+## The CPU reference
+
+`zui_draw.reference` executes a scene's primitives on the processor,
+computing each pixel exactly as SPEC.md §13.6.4 and §13.6.5 write it:
+IEEE binary32 in the order written, never fused, so its pixels are the
+same on every machine and in every optimize mode, and are what every
+other drawing is compared with.
+
+```zig
+var texels: [640 * 384][4]u8 = undefined;
+const target: zui_draw.reference.SdrTarget = .{ .texels = &texels, .width = 640, .height = 384 };
+zui_draw.reference.clear(target, zui.Color.black);
+zui_draw.reference.drawScene(builder.scene(), target, {});
+```
+
+| Part | What it is |
+|---|---|
+| `reference.SdrTarget`, `reference.HalfFloatTarget` | pixels the caller owns, the top row first: 8 bits a channel, or `f16` for `.scrgb_fp16`, each a working color (sRGB's encoding, extended past SDR white) premultiplied by its alpha |
+| `reference.drawScene(scene, target, images)` | every primitive over what the target holds, only over its touched pixels; a custom command is not drawn. `images` is `{}` when the scene's image handles are `reference.Image`s, and otherwise has `fn imageOf(images, handle) reference.Image` |
+| `reference.clear(target, color)` | every pixel set to a `zui.Color` or `zui.ExtendedColor` |
+| `reference.Image` | an image's width, height and sRGB texels with straight alpha, made with no GPU |
+| `reference.texelHash(target)` | a hash of every texel, for a test that holds pixels to a constant |
+| `reference.encode`, `reference.decode` | sRGB's encoding extended by sign, and back: what an `ExtendedColor` becomes in a target, and what a display shows of it |
+
+`zui_draw.CpuRenderer` is a renderer of the contract (SPEC.md §16.2) for
+`offscreen` surfaces, on the reference. It declares gradients, shadows,
+transforms, every corner shape and `zui_extended_color`, draws `.sdr`
+and `.scrgb_fp16` targets, places text on the pixel grid, and its
+`ImageHandle` is a `reference.Image`. A backdrop blur is drawn as its
+tint, until `17-draw:06-effects`; it declares no `MaterialHandle`.
+
+```zig
+const Ui = zui.Context(zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = MyText }));
+var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 640, 384 } });
+defer renderer.deinit(gpa);
+renderer.clear_color = background;
+try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 640, 384 } } }, frame);
+const drawn = renderer.sdrTarget(); // or renderer.pixel(x, y)
+```
+
+`init` reserves its targets (`target_size_limit`, by default 1440 × 900,
+in the `output_formats` asked for, `.sdr` alone by default), the scene
+builder's memory for frames of either color and the glyph atlas; nothing
+is allocated after it. A surface larger than the limit, of a format not
+reserved or not `offscreen` is refused with an error. Its last frame's
+`diagnostics` are the scene builder's.
+
+`zui_draw.png` writes and reads the reference's snapshots: 8-bit RGBA
+PNGs, filtered and compressed the same way on every machine, so the same
+pixels write the same bytes.
+
+**Exact on every target.** The reference's tests hold a scene of one of
+every kind to hashes, in both colors, both formats and scales of 1 to 2,
+and draw every scene of the test card and compare it with its approved
+image, `apps/test_card/snapshots/<scene>.reference.png`, pixel for
+pixel. They pass in every optimize mode and on x86-64, 32-bit x86, ARM64
+and `wasm32`; `zig build approve` writes the approved images again where
+a scene's pixels changed. `pow` is `std.math.pow`, as `zui.Color` mixes
+with, which reaches the platform's `expf` and `logf` when a C library is
+linked; the tests link none.
+
+## What it reports
+
+`Scene.diagnostics` follows SPEC.md §17.2. Each capacity, by name
+(`primitives`, `clips`, `transforms`, `textures`, `batches`), has the
+commands it left out, what the frame asked of it and the id of the first
+command left out; `check()` returns `error.CapacityExceeded` when any
+was. A full glyph atlas is a failure too. `lowered` counts, by name,
+what was drawn another way: a `backdrop_blur` as a rectangle in its
+tint, always, until its item; and, for what `zui_draw.Device` says this
+device cannot draw at run time, a `material` as a rectangle in its
+fallback among the others, a `corner_shape` drawn round and an
+`extended_color` clamped to 0 and 1. `culled`, `texts_without_font` and
+`commands_consumed` are counts, not failures.
+
+## Limits
+
+`init` reserves everything, `zui_draw.Capacities`: by default 65,536
+primitives (4 MiB), 4,096 clips, 1,024 transforms, 256 textures and
+1,024 batches, and the 1,024 × 1,024 glyph atlas; nothing is allocated
+after it. A command whose primitives do not all fit is left out whole, a
+line of text with all its glyphs, and the commands after it are still
+built if they fit; a clip or transform that does not fit leaves out
+everything inside it. A target is at most 16,384 pixels on a side. Text
+is laid out on the pixel grid alone; the terminal's cells are not
+pixels.
+
+## Development
+
+Run from `draw/`:
+
+| Command | What it does |
+|---|---|
+| `zig build test` | the builder's and the reference's own tests, the reference's pixels held to hashes, zui's renderer suite on `CpuRenderer`, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none; the frames fetch stb, for `zui_truetype` |
+| `zig build conformance` | zui's renderer suite alone, on `CpuRenderer`, read back from its own target |
+| `zig build test-exactness` | only the tests that hold the reference's pixels exactly, its hashes and the test card's approved images, for the target given: `-Dtarget=x86-linux`, or `-Dtarget=aarch64-linux -fqemu` with `qemu-aarch64` on the `PATH` |
+| `zig build test-wasm` | the same, built for `wasm32-wasi` and run in Node |
+| `zig build approve` | draws every scene of the test card with the reference and writes each whose pixels changed into `apps/test_card/snapshots/<scene>.reference.png` |
+| `zig build bench-reference` | times the CPU reference drawing every screen of the tour at 1440 × 900, building and executing, in ReleaseFast, failing on any allocation after `init`; `-- --frames <n>` draws each screen n times |
+| `zig build check` | compiles the tests, natively and the builder's own for `wasm32-freestanding` |
+| `zig build bench` | times building SPEC.md §20.2's frames into primitives, in ReleaseFast, failing on any allocation after `init`; `-- --check-targets` also fails on a missed budget or a frame of more than one batch, `-- --core <n>` pins it to one core, `-- --json <path>` saves each scenario's fastest build |
+| `zig build counts` | counts the same phase's instructions per frame under Callgrind (x86_64 Linux with Valgrind), with simulated cache and branch misses; `-- --json <path>` saves them, `-- --compare <path>` fails on more than 2% growth in instructions |
+| `zig build fmt` | formats the package |

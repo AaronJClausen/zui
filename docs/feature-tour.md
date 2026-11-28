@@ -3827,6 +3827,43 @@ test "the settings screen draws its approved cells" {
 }
 ```
 
+### Pixels the same on every machine: the CPU reference · *shipped*
+
+`zui_draw.CpuRenderer` draws a frame on the processor into pixels of its
+own, for an `offscreen` surface: no GPU, no window and no display. It
+computes every pixel as the spec writes it, in the same order on every
+machine, so its pixels are identical in every optimize mode and on
+x86-64, 32-bit x86, ARM64 and WebAssembly, and a test compares them
+exactly, as the test card's approved images are. It draws gradients,
+shadows, transforms, every corner shape, and colors past SDR white into
+a half-float target; its images are `zui_draw.reference.Image`s, texels
+you hand it. `zui_draw.png` writes and reads its pixels as a PNG to
+commit.
+
+`tests/settings_pixels.zig`
+
+```zig
+test "the settings screen draws its approved pixels" {
+    const gpa = std.testing.allocator;
+    var text: zui_truetype.Text = .{};
+    var ui: Ui = try .init(gpa, std.testing.io, &text); // zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = zui_truetype.Text })
+    defer ui.deinit(gpa);
+    var driver: zui_testing.Driver(Ui) = .{ .ui = &ui };
+    var app: App = .{};
+    const frame = try driver.frame(&app, App.declareSettings, &.{});
+
+    var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 800, 600 } });
+    defer renderer.deinit(gpa);
+    renderer.clear_color = app.background;
+    try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
+    const drawn = renderer.sdrTarget();
+
+    const approved = try zui_draw.png.read(gpa, @embedFile("snapshots/settings.png"));
+    defer approved.deinit(gpa);
+    try std.testing.expectEqualSlices([4]u8, approved.texels, drawn.texels);
+}
+```
+
 <a id="replay"></a>
 
 ### Record and replay · *shipped*
@@ -4071,6 +4108,51 @@ These names compile, but they don't do anything yet. This list is from
   platform takes away, compile and pass `zui_app`'s tests against a
   scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
   and Android's are to come.
+
+- **The drawing stage, `zui_draw`**: `SceneBuilder` builds any frame's
+  commands into 64-byte primitives in batches, with clip, transform and
+  texture tables, in memory fixed at `init`, and reports what it left
+  out and what it lowered for the device in its own `Diagnostics`. The
+  CPU reference executes its scenes on the processor (above), but no
+  window's renderer draws through it yet, and no GPU backend executes
+  its scenes yet.
+
+  ```zig
+  const zui_draw = @import("zui_draw");
+
+  var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
+  defer builder.deinit(gpa);
+
+  const frame = ui.endFrame();
+  builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
+  const scene = builder.scene();
+  try scene.diagnostics.check();
+  for (scene.batches) |batch| myBackend.draw(scene, batch);
+  ```
+
+- **The GPU contract, `zui_gpu`**: a backend for each graphics API is
+  checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and
+  keeps the first that starts at run time, reporting why each earlier
+  one failed; an image and a material are `zui_gpu`'s own handles, made
+  without naming any backend's types. Only the recording backend exists,
+  which draws nothing; zui's own Direct3D 12, OpenGL, WebGL 2, Vulkan,
+  WebGPU and Metal backends, and the renderer that drives them, are to
+  come.
+
+  ```zig
+  const zui_gpu = @import("zui_gpu");
+  const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
+
+  var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{}) }) = .{};
+  try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
+  defer gpu.stop();
+
+  const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
+  const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+  ui.image(.{ .handle = portrait });
+  ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
+  ```
+
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its
   design is saved), the inspector over the wire, and more hosts (Linux

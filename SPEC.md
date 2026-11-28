@@ -130,7 +130,7 @@ packages.
 | **Core** (`zui`) | layout, interaction, state, the frame boundary, sources and demand, the shared vocabulary, every contract and its checks | no OS calls, no drawing, no threads of its own beyond `Io` it is given; identical behavior on every target |
 | **Modules** (`zui_*`, in `core/`) | defaults built on the public API: async sources, widgets, data components, views, reflection, testing, tracing, the app runner, wire, debug, motion, color, icons, design | the public API only, enforced by the module boundary (§3.3) |
 | **Draw** (`zui_draw`) *(planned: stage 17)* | a frame's commands turned into primitives and batches for every output that draws pixels, and the CPU reference renderer that executes them exactly (§13.6) | pure Zig, for every target the core builds for; memory fixed at `init`; one implementation, which every pixel output uses |
-| **GPU** (`zui_gpu`) *(planned: stage 18)* | devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back, and what this device can do; a backend for each API: Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal | implement the GPU contract; only the backends a build names compile, and the first that starts at run time is used; the system's drivers are loaded at run time |
+| **GPU** (`zui_gpu`) | the GPU contract (§16.8): devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back, and what this device can do; images and materials as zui's handles; a recording backend with no GPU; *(planned: stage 18)* a backend for each API: Direct3D 12, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal | implement the GPU contract; only the backends a build names compile, and the first that starts at run time is used; the system's drivers are loaded at run time |
 | **Text** | faces, shaping, rasterizing and the glyph atlas; typefaces; the layout of a run that font systems and renderers share | implement the text contract; never import a renderer. Today zui's own face and a per-codepoint pen; zui's runs and shaper replace the pen (stage 12) |
 | **Renderers** | one for each output family: GPU (`zui_draw` over a set of backends), CPU (the reference), the terminal's cells and the wire. Today one for each library: sokol, raylib, WebGL and the terminal, each drawing by itself | implement the renderer contract, and may implement the text contract; never import a host |
 | **Hosts** | windows and surfaces, the frame clock, the event loop, input and text input, OS events and services, the accessibility bridge: Windows, Wayland, X11, the terminal and the web; later macOS, Android and iOS | implement the host contract; never import a renderer; each speaks the system's own ABI or wire, with no adapter hosts once their libraries leave (stage 17) |
@@ -161,9 +161,10 @@ packages.
 ```
 
 The diagram is the plan's (§21, stages 12 and 14 to 25). Today the
-drawing stage and the GPU layer do not exist: each renderer turns the
-commands into its library's calls by itself, and sokol_gfx, raylib and
-the page's JavaScript own the GPU.
+drawing stage builds primitives and the GPU contract is written, but no
+renderer draws through either and no backend but the recording one
+exists: each renderer turns the commands into its library's calls by
+itself, and sokol_gfx, raylib and the page's JavaScript own the GPU.
 
 - **The core depends on nothing,** and owns the vocabulary every layer
   speaks: `FrameRecord`, `Event`, `RenderCommand`, `Color`, `Rect`,
@@ -1838,7 +1839,7 @@ drawn.
 | `clip_begin`, `clip_end` | none: the clip stack; an entry is the device bounding box of the clip through its transforms, intersected with the enclosing entry |
 | `transform_begin`, `transform_end` | none: the transform stack; an entry composes the scale, the enclosing transforms and this one |
 | `backdrop_blur` | until `17-draw:06-effects`, a solid rectangle in its tint, listed as lowered; then a batch boundary that blurs, beneath the tint |
-| `material` | until `18-gpu:01-contract`, a solid rectangle in its fallback, listed as lowered; then a batch boundary for the material's pipeline |
+| `material` | a batch of its own: one solid rectangle, its fallback first, its corners, clip and transform, which the material's pipeline draws in its place (§16.8); on a device whose `zui_draw.Device.materials` is false, the same rectangle among the others, listed as lowered |
 | `custom` | a batch boundary that hands the command to the renderer in its place |
 
 **Limits.** The builder's memory is fixed at `init`: its primitives,
@@ -1860,7 +1861,9 @@ outside its clip.
   if drawn alone and in order.
 - **What ends a batch:** a primitive that needs a texture when the
   batch's 8 texture slots are full of others; a batch boundary (a
-  backdrop blur, a material, a custom command); and nothing else.
+  backdrop blur, a custom command); a material, whose rectangle is a
+  batch alone, binding no texture and naming its command; and nothing
+  else.
 - **A clip is carried by each primitive,** as its index, so a clip never
   ends a batch; nor does a transform, a kind, a corner shape or a color.
   A batch's clip would end it at every clip the frame begins and ends,
@@ -2113,15 +2116,15 @@ coverage, quantized to 8 bits, moves by at most 1/510.
 
 #### 13.6.6 Where effects attach
 
-Until their items, a backdrop blur and a material are drawn as their
-tint and their fallback (§13.6.2). Then each is a batch boundary:
-`17-draw:06-effects` blurs a reduced copy of what lies beneath it, and
-`18-gpu:01-contract` gives a material its pipeline, each covering its
-shape with the same `shapeCoverage` and clip as any rectangle.
-`17-draw:07-vocabulary` adds group opacity, rounded and rotated clips,
-more gradient stops, radial gradients and image source rectangles, which
-`Image.source` already carries, and paths, each as a field, a fill or a
-kind with its own coverage written here first.
+Until its item, a backdrop blur is drawn as its tint (§13.6.2); then it
+is a batch boundary, and `17-draw:06-effects` blurs a reduced copy of
+what lies beneath it. A material is a batch of its own, whose one
+rectangle its pipeline draws (§16.8). Each covers its shape with the
+same `shapeCoverage` and clip as any rectangle. `17-draw:07-vocabulary`
+adds group opacity, rounded and rotated clips, more gradient stops,
+radial gradients and image source rectangles, which `Image.source`
+already carries, and paths, each as a field, a fill or a kind with its
+own coverage written here first.
 
 ---
 
@@ -2881,6 +2884,268 @@ The messages: `"zui_widgets: a skin must be a struct type, got u32"`;
 `"zui_widgets: demo.Skin.zuiStyle must be fn (*const demo.Skin, zui_widgets.Part, zui.WidgetState, *const zui.Environment) zui_widgets.Style(Ui), found …"`;
 `"zui_widgets: demo.Skin.zuiIcon must be fn (*const demo.Skin, zui.design.Icon) ?zui.design.IconGlyph, found …"`;
 `` "zui_widgets: demo.Skin declares unknown `zuiStlye`" ``.
+
+### 16.8 GPU
+
+A **GPU backend** executes the drawing stage's work (§13.6) through one
+graphics API: it starts a device, keeps the textures, buffers,
+swapchains and pipelines it is told to make, and runs passes of draws.
+It holds no drawing of its own: the scene builder has already made the
+primitives, and the shaders (`18-gpu:02-shaders`) compute their pixels.
+The GPU renderer (`17-draw:05-renderers-on-zui-draw`) drives a set of
+backends through `zui_gpu.Gpu`, below. Nothing is here that the drawing
+stage does not need.
+
+The contract's vocabulary is the module `zui_gpu` (`gpu/`), and its
+check is the core's: `zui.checkGpu(Backend, zui_gpu)`. The core never
+imports `gpu/`, since a package the core named could not name the core
+back, so the check takes the vocabulary as its second argument and
+compares each signature with that vocabulary's types; it names them as
+`zui_gpu.…` in its messages. `zui_gpu.check(Backend)` passes its own.
+
+```zig
+const VulkanBackend = struct {
+    pub const zui_api: zui_gpu.Api = .vulkan;
+    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .win32, .wayland, .x11 }); // what it makes swapchains for
+    pub const zui_render_thread = true;                                                // optional: any one thread at a time
+    pub const zui_sharing: zui_gpu.SharingKinds = .initEmpty();                         // optional: content drawn elsewhere
+
+    pub fn zuiStart(self: *VulkanBackend, gpa: std.mem.Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void { ... }
+    pub fn zuiStop(self: *VulkanBackend) void { ... }
+    pub fn zuiCapabilities(self: *const VulkanBackend) zui_gpu.Capabilities { ... }
+    pub fn zuiCreatePipeline(self: *VulkanBackend, pipeline: zui_gpu.Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void { ... }
+    pub fn zuiCreateTexture(self: *VulkanBackend, texture: zui_gpu.Texture, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!void { ... }
+    pub fn zuiWriteTexture(self: *VulkanBackend, texture: zui_gpu.Texture, region: zui_gpu.PixelRegion, texels: []const u8) zui_gpu.WriteError!void { ... }
+    pub fn zuiDestroyTexture(self: *VulkanBackend, texture: zui_gpu.Texture) void { ... }
+    pub fn zuiCreateBuffer(self: *VulkanBackend, buffer: zui_gpu.Buffer, description: zui_gpu.BufferDescription) zui_gpu.ResourceError!void { ... }
+    pub fn zuiWriteBuffer(self: *VulkanBackend, buffer: zui_gpu.Buffer, offset: u32, bytes: []const u8) zui_gpu.WriteError!void { ... }
+    pub fn zuiDestroyBuffer(self: *VulkanBackend, buffer: zui_gpu.Buffer) void { ... }
+    pub fn zuiCreateSwapchain(self: *VulkanBackend, swapchain: zui_gpu.Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void { ... }
+    pub fn zuiResizeSwapchain(self: *VulkanBackend, swapchain: zui_gpu.Swapchain, size: [2]u32) zui_gpu.SwapchainError!void { ... }
+    pub fn zuiDestroySwapchain(self: *VulkanBackend, swapchain: zui_gpu.Swapchain) void { ... }
+    pub fn zuiExecute(self: *VulkanBackend, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void { ... }
+    pub fn zuiPresent(self: *VulkanBackend, swapchain: zui_gpu.Swapchain) zui_gpu.PresentError!void { ... }
+    pub fn zuiReadTexture(self: *VulkanBackend, texture: zui_gpu.Texture, region: zui_gpu.PixelRegion, into: []u8) zui_gpu.ReadError!void { ... }
+};
+```
+
+Every declaration above but `zui_render_thread` and `zui_sharing` is
+required. Each function's type is exactly the one shown, its error set
+the vocabulary's own, so a backend never returns an error the front end
+does not handle. A backend's fields all have defaults: `Gpu` makes it
+with `.{}` and starts it.
+
+- **Starting.** `zuiStart` finds a driver, an adapter and a device, and
+  reserves everything the backend will need from `gpa`:
+  `options.capacities` bounds the textures, buffers, pipelines,
+  swapchains and fences by handle, the passes and draws of one
+  `zuiExecute`, the bytes written between two (`staging_bytes`) and the
+  executes in flight. Nothing is allocated after it, and `zuiStop` frees
+  it all; a backend may be started again after it stops. A failure is
+  one of `StartError`: `DriverMissing` (the system's library is not
+  there or not loadable), `NoSuitableAdapter`, `FeatureMissing` (the
+  device lacks something the contract needs), `OutOfMemory` and
+  `DeviceLost`. An API that starts asynchronously, as WebGPU's
+  `requestDevice` does, is started by its page before `zuiStart`, which
+  then takes the device it was given.
+- **Handles.** `Texture`, `Buffer`, `Pipeline`, `Swapchain` and `Fence`
+  are indices below their capacity, chosen by the caller, which never
+  makes one that exists or names one that does not; the backend keeps a
+  table of each, fixed at `zuiStart`. So a handle means the same on
+  every backend, and an image or a material can be named before it is
+  known which backend started.
+- **Pipelines** are a fixed list made right after `zuiStart`: the
+  drawing stage's, then each material's (below). None is made, and no
+  shader is compiled, while frames are drawn, and they last until
+  `zuiStop`. A `PipelineDescription` holds its shader in each language
+  (`hlsl`, `spirv`, `msl`, `wgsl`, `glsl` and `glsl_es`, each a vertex
+  and a fragment stage, as source or bytecode as the language has it),
+  the format of the target it draws into, the stride of one instance (a
+  primitive's 64 or 72 bytes) and its blending: `premultiplied_over`
+  (§13.6.5) or `replace`. Every pipeline has the same bindings, so one
+  layout serves them all: up to 16 textures, read by texel or through
+  the one sampler, bilinear and clamped to the edge; up to 4 ranges of
+  uniforms, each at a multiple of 256 bytes and at most 16,384 long; and
+  the instances. No vertex buffer: each draw is a triangle strip of
+  `vertex_count` vertices for each instance, made in the vertex shader
+  from the vertex and instance indices. `PipelineError` is
+  `ShaderMissing` (no code in this backend's language),
+  `PipelineRejected` (the driver refused it), `OutOfMemory` or
+  `DeviceLost`.
+- **Textures** are `rgba8_unorm`, holding sRGB-encoded values with no
+  conversion by the GPU, `rg8_unorm` (the glyph atlas), `rgba16_float`
+  (an HDR target) or `rgba32_float` (tables), and are sampled, drawn
+  into, read back, or any of those, as `TextureDescription.uses` says.
+  `zuiWriteTexture` updates a region in part, its texels in rows from
+  the top, packed. A texture past `Capabilities.max_texture_side`, or in
+  a format or use the device lacks, is refused with `error.Unsupported`.
+- **Buffers** hold `instances` or `uniforms`. Tables (§13.6.2's clips
+  and transforms) are textures, since OpenGL ES 3 and WebGL 2 have no
+  storage buffers.
+- **Writes** are seen by every `zuiExecute` after them and by none
+  before, so the frame being drawn is never changed under the GPU; the
+  backend stages them in memory reserved at `zuiStart`, and a write that
+  does not fit returns `error.StagingFull`, which the caller reports and
+  does not ignore.
+- **Passes.** `zuiExecute` runs its passes in order. A `Pass` has a
+  `target`, a texture made to be drawn into or a swapchain's next image,
+  its `load` (`keep` or `clear` to a premultiplied working color) and
+  its draws; a texture drawn into in one pass and sampled in a later one
+  is read as it was left, the backend placing whatever barrier its API
+  needs, so a pass never samples its own target. A `Draw` names its
+  pipeline, its instances, its uniforms, its textures by slot and an
+  optional `scissor` in pixels. A swapchain's image is acquired by the
+  first pass that targets it in an execute. Executes in flight past
+  `capacities.frames_in_flight` wait for the oldest.
+- **Swapchains.** `zuiCreateSwapchain` makes one for a surface of a kind
+  in `zui_surfaces`, at a size in pixels, in the surface's output format
+  (an `scrgb_fp16` swapchain holds linear scRGB, which §13.6.5's present
+  pass writes) and `transparent` or opaque, as the surface says (§16.4).
+  `zuiResizeSwapchain` changes its size, and `zuiPresent` shows what was
+  drawn into it, waiting for the display no longer than the API's own
+  present does. A swapchain that no longer matches its window is
+  `error.OutOfDate`, to be resized, and one whose window is gone is
+  `error.SurfaceLost`; neither result is ever discarded. When frames are
+  shown, and how they are paced, are the present contract's
+  (`19-present:01-contract`).
+- **Read-back.** `zuiReadTexture` waits for every execute before it and
+  copies a region of a texture made with `.read_back` into `into`, as
+  `zuiWriteTexture` takes it. It is for conformance and screenshots, not
+  frames. A device that cannot wait for the GPU, as WebGPU in a page
+  cannot, reports `Capabilities.read_back` false and returns
+  `error.Unsupported`.
+- **What this device can do,** `zuiCapabilities`, once started and the
+  same until stopped: its `api` and adapter's name, `max_texture_side`
+  (at least 2,048), the formats it samples and draws into, the output
+  formats its swapchains present, the corner shapes its drawing
+  pipelines draw, `read_back` and its `sharing`. The renderer makes it
+  the scene builder's `zui_draw.Device` (§13.6): `corner_shapes` as
+  given, `extended_range` when it draws into `rgba16_float`, and
+  `materials` when the materials' pipelines were made, so what this
+  device cannot draw is lowered at run time and listed in `Diagnostics`
+  (D-04).
+- **A lost device.** Every call that can fail has `DeviceLost` in its
+  error set. Once a backend returns it, every later call returns it too
+  and the calls that return nothing do nothing, until `zuiStop`; the
+  backend never crashes, waits forever or carries on silently. Getting
+  the device back, by stopping, starting again and making everything
+  again, is `19-present:04-loss-and-resize`'s.
+- **Threads.** A backend is called on one thread at a time. Without
+  `zui_render_thread` (default `false`), only on the thread that started
+  it, as an OpenGL context requires; with it, on any.
+
+**Failures follow §17.2.** A backend refuses what does not fit, by the
+error its call returns, and never draws part of a frame silently: no
+call's result is dropped by `Gpu` or the renderer, each counted in
+`zui_gpu.Diagnostics` by its capacity's name with the peak it needed.
+
+**A set of backends, chosen at run time.** A renderer names its backends
+at comptime, in order, and only those compile:
+
+```zig
+var gpu: zui_gpu.Gpu(.{ zui_gpu.Vulkan, zui_gpu.OpenGl }) = .{};
+try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &app_materials });
+const report = gpu.report(); // .started: which; .attempts: each tried, started or why it failed
+```
+
+`Gpu.start` starts each backend in turn, making its pipelines, and keeps
+the first that starts; one that fails, or refuses a drawing pipeline, is
+stopped and the next is tried. `report()` lists every attempt with its
+API and its outcome, `started` or the error, and which one started; with
+none, `start` returns `error.NoBackendStarted` and the renderer turns to
+the CPU reference, saying why. `Gpu` hands out the handles, so a
+texture, buffer, swapchain or fence past its capacity is refused with
+`error.CapacityExceeded` and counted, and it remembers a lost device:
+`gpu.lost()`.
+
+**Images and materials are zui's handles.** A context drawing through
+`zui_gpu` sets `Config.ImageHandle = zui_gpu.Image` and
+`Config.MaterialHandle = zui_gpu.Material`, so an application names no
+backend's types:
+
+```zig
+const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels }); // sRGB, straight alpha
+const aurora: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+ui.image(.{ .handle = portrait });
+ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = aurora } });
+```
+
+An `Image` is its texture and size, made from pixels and updated in part
+with `gpu.updateImage`. A `Material` names one of the
+`MaterialDescription`s given to `start`, each a pipeline description of
+the application's own, and carries 8 `f32` parameters that its shader
+reads from its uniforms. A material's command is a batch of its own
+(§13.6.2): one rectangle, its fallback as its fill, which the material's
+pipeline draws in its place with the same `shapeCoverage`, clip and
+blending as any rectangle, so its shader computes only a color. A
+material whose pipeline this device could not make is not an error:
+`gpu.materialPipeline` is null for it, and the renderer draws its
+batch's rectangle, the fallback, with the drawing pipeline, counting it
+in `zui_gpu.Diagnostics.lowered_materials`. An executor with no material
+pipelines at all, as the CPU reference, builds with
+`zui_draw.Device.materials` false, and the scene builder lowers every
+material as before.
+
+**Content drawn elsewhere** (`28-embed:01-embedding-in-spec`) is
+expressed in the contract and implemented by no backend yet. A backend
+that declares `zui_sharing` with `.within_device` also declares
+`zuiCreateFence(self, Fence) ResourceError!void`,
+`zuiDestroyFence(self, Fence) void` and
+`zuiFenceCompleted(self, Fence) u64`, the highest value the GPU has
+reached; a `Pass` then `waits` for and `signals` `FenceValue`s, so a
+producer on another thread draws into a `zui_gpu.TextureRing` and
+signals each texture finished, and the renderer samples the newest
+finished one without waiting. With `.across_processes`, which needs
+`.within_device`, it also declares
+`zuiExport(self, Shareable) ShareError!SharedHandle` and
+`zuiImport(self, Shareable, SharedHandle) ShareError!void`, a
+`Shareable` being a texture with its description or a fence, and a
+`SharedHandle` a Windows `HANDLE` (DXGI's shared handles and shared
+fences), a file descriptor with a dma-buf's modifier, stride and offset
+or a sync file (Vulkan's external memory and semaphores, and OpenGL's
+`EXT_memory_object` and `EXT_semaphore`), or an `IOSurface` and a Mach
+port (Metal). Without `zui_sharing` none of these is declared.
+
+**Each API's model,** side by side, so that none is bent to fit:
+
+| The contract | Direct3D 12 | Vulkan | Metal | WebGPU | OpenGL 3.3, OpenGL ES 3, WebGL 2 |
+|---|---|---|---|---|---|
+| `zuiStart` | a DXGI factory and adapter, a device and a direct queue | an instance, a physical device, a device and a graphics queue, loaded at run time | the system's device and a command queue | the device the page was given | an EGL display and context, or the canvas's context |
+| a texture | a committed resource and its views | an image, its memory and its view | a texture | a texture | a texture, and a framebuffer to draw into it |
+| a buffer | a resource in the upload heap | a buffer and host-visible memory | a buffer | a buffer | a buffer object |
+| the fixed list of pipelines | one root signature; a pipeline state for each | one pipeline layout; a pipeline for each | a render pipeline state for each | one bind group layout; a render pipeline for each | a program for each, with one vertex array |
+| a pass | a command list's render targets, with resource barriers between passes | a render pass, with image barriers between passes | a render command encoder | a render pass encoder | a framebuffer bound and cleared |
+| a draw's textures and uniforms | a descriptor table and root constant buffer views | a descriptor set, or push descriptors | argument indices | a bind group | texture units and uniform blocks |
+| `scissor` | `RSSetScissorRects` | `vkCmdSetScissor` | `setScissorRect` | `setScissorRect` | `glScissor` |
+| a swapchain | a flip-model swapchain, for a window or composition | a swapchain for a surface | a `CAMetalLayer`'s drawables | the canvas's configured context | an EGL window surface, or the canvas |
+| read-back | a copy into the readback heap, and a fence waited on | a copy into host-visible memory, and a fence waited on | a blit into a shared buffer, and `waitUntilCompleted` | a copy into a mappable buffer, waited on only outside a page | `glReadPixels` |
+| a lost device | `DXGI_ERROR_DEVICE_REMOVED` | `VK_ERROR_DEVICE_LOST` | a command buffer's `DeviceRemoved` error | `device.lost` | a lost context, and `webglcontextlost` |
+| a fence | a fence, shared by handle | a timeline semaphore, exported as a sync file or a handle | a shared event | none: the queue's order | a sync object, and `EXT_semaphore` |
+| a shared texture | a shared handle | external memory, a dma-buf on Linux | an `IOSurface` | none | `EXT_memory_object` |
+
+Direct3D 12 is the Windows backend (`18-gpu:03-direct3d`); the sokol
+renderer's Direct3D 11 stays as the bridge until it passes, and leaves
+with sokol (`18-gpu:08-retire-sokol`). `zui_gpu.Recording` is a backend
+with no GPU: it records each call, keeps textures, buffers and swapchain
+images in memory reserved at start, answers read-back from what was
+written and cleared (it rasterizes nothing), and can be made to fail at
+start, to refuse a pipeline by name or to lose its device. It passes
+`zui_gpu.expectGpuConforms`, the contract's conformance suite, which
+every backend runs.
+
+The messages: `"zui: a GPU backend must be a struct type, got u8"`;
+`"zui: checkGpu takes the GPU contract's vocabulary, zui_gpu, as its second argument, got u8"`;
+`` "zui: VulkanBackend does not implement zui.Gpu: missing `zuiStart`" ``;
+`"zui: VulkanBackend.zuiStart must be fn (*VulkanBackend, std.mem.Allocator, *const zui_gpu.StartOptions) zui_gpu.StartError!void, found fn (*VulkanBackend) void"`,
+and so for every function;
+`"zui: VulkanBackend.zui_api must be a zui_gpu.Api, found @EnumLiteral()"`;
+`"zui: VulkanBackend.zui_surfaces names no surface kind, so it can make no swapchain"`;
+`` "zui: VulkanBackend declares unknown `zuiExecuet`" ``;
+`` "zui: VulkanBackend.zui_sharing includes .within_device but VulkanBackend does not declare `zuiCreateFence`, which must be fn (*VulkanBackend, zui_gpu.Fence) zui_gpu.ResourceError!void" ``,
+and so for each call `.within_device` and `.across_processes` need;
+`"zui: VulkanBackend.zui_sharing includes .across_processes but not .within_device, whose fences it shares"`;
+`` "zui: VulkanBackend declares `zuiCreateFence`, but its zui_sharing does not include .within_device" ``,
+and so for each.
 
 ---
 

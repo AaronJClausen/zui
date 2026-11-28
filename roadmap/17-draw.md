@@ -14,7 +14,9 @@ reference's pixels are identical on every machine and optimize mode; the
 renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file
 calls sokol_gl, and raylib is gone.
 
-**Status.** In progress: `17-draw:01-primitives-in-spec` is done.
+**Status.** In progress: `17-draw:01-primitives-in-spec` and
+`17-draw:03-cpu-reference` are done, and `17-draw:02-scene-builder` has
+its package and builder.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -25,8 +27,8 @@ slices it then.
 | Item | Status |
 |---|---|
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
-| `17-draw:02-scene-builder` The scene builder | not started |
-| `17-draw:03-cpu-reference` The CPU reference renderer | not started |
+| `17-draw:02-scene-builder` The scene builder | in progress: the text wall's budget is missed in `zui_glyphs` |
+| `17-draw:03-cpu-reference` The CPU reference renderer | done |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | not started |
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
@@ -168,7 +170,54 @@ lowers for it, and reports each lowering.
 **Spec.** §3.1, §13.3, §17.2; the primitives as
 `17-draw:01-primitives-in-spec` writes them.
 
-**Status.** Not started.
+**Status.** In progress: everything is built, and one budget is missed
+by code this item did not write. The Grounding's citations hold at
+`d2450e6`: `renderers/webgl/src/draw_list.zig` imports no backend, and
+`contextConfig` is at `core/zui_app/zui_app.zig:32`.
+
+Slice 1, the package and the builder, is done: `draw/` and its module
+`zui_draw`, re-exported by the root. `SceneBuilder(Ui.RenderCommand)`
+reserves its primitives, tables, batches and glyph atlas at `init` and
+builds every command through an exhaustive `switch` over all thirteen,
+as §13.6.2's table says, with its guarantees, culling, limits and
+batches of 8 texture slots; `zui_draw.Device` lowers corner shapes and
+extended colors at run time, and backdrop blurs and materials are always
+lowered, each counted by name in `zui_draw.Diagnostics`, beside each
+capacity's commands left out, what the frame needed and the first id
+left out. 28 tests of its own (each command, the guarantees, culling,
+each overflow, batching, each lowering, unnamed bytes zero, no
+allocation after `init`, and one hash of a frame's primitives the same
+in Debug, ReleaseSafe and ReleaseFast and on 32-bit x86) and 3 of
+frames: every scene of the test card and every screen of the tour, on
+renderers that draw every optional command and none, are built with
+nothing left out and every command consumed; each was one batch.
+
+Slice 2, the benchmark, the counts and CI, is done: from `draw/`,
+`zig build bench` and `zig build counts` build the core's box tree and
+warm text wall, timing and counting only the builder's phase, and CI
+runs both in a job of its own, comparing the counts with the base, and
+`draw/` with the pure packages. Measured on the i9-10900K in its normal
+mode (Turbo Boost on, `powersave`), not benchmarking mode, with other
+work on the machine, so the times are indicative:
+
+| Scenario | Primitives | Fastest build | Instructions per frame | Budget |
+|---|---|---|---|---|
+| 4,096 boxes, depth 8 | 1,280 rectangles, 1 batch | 16.0 µs, 12.5 ns each | 263,877, 206 each | < 25 µs: met here |
+| 1,000 texts, warm caches | 34,497 glyphs, 1 batch | 1,857 µs, 53.8 ns each | 16,495,697, 478 each | < 150 µs: missed, 12× over |
+
+A primitive is 64 bytes, 72 with `ExtendedColor`, and nothing is
+allocated after `init`. The box tree's frame holds 1,280 rectangles of
+the 1,536 backgrounds §20.2 counts, in a viewport tall enough for the
+whole tree. The text wall's cost lands in `zui_glyphs`: about 10.4 M of
+its 16.5 M instructions are the atlas's `addFrameGlyphs` and
+`glyphQuads`, each of which lays every run out again (UTF-8 decoding, an
+advance through the erased fonts, a hash of each glyph's atlas key), so
+a warm glyph costs about 300 instructions before the builder writes it,
+where the budget allows about 16. Meeting it needs each text's
+positioned glyphs kept between frames, an item for `text/glyphs/`, which
+the owner is asked to queue; the builder's own share, about 180
+instructions a glyph, is the next to cut once it lands. What remains:
+the text wall's budget, and both times measured in benchmarking mode.
 
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 
@@ -199,19 +248,54 @@ depends on it.
 
 **Done when.**
 
-- [ ] it passes the renderer conformance suite
-- [ ] its pixels are identical in every optimize mode and on x86-64,
+- [x] it passes the renderer conformance suite
+- [x] its pixels are identical in every optimize mode and on x86-64,
   aarch64, 32-bit x86 and `wasm32`, checked in CI
-- [ ] the test card's scenes have committed pixel snapshots from it,
+- [x] the test card's scenes have committed pixel snapshots from it,
   compared exactly
-- [ ] its time for the tour's frames is recorded
+- [x] its time for the tour's frames is recorded
 
 **Waits for** `17-draw:02-scene-builder`.
 
 **Spec.** §3.1, §16.2, §20.1; the coverage as
 `17-draw:01-primitives-in-spec` writes it.
 
-**Status.** Not started.
+**Status.** Done. The Grounding's citations hold at `4e2fb0a`: the
+suite's tolerance of 32 is at
+`core/zui_testing/renderer_conformance.zig:9`, its viewport at `:17`,
+and its check of text by presence at `:620`.
+
+`zui_draw.reference` executes every kind of primitive into an SDR or a
+half-float target as §13.6.4 and §13.6.5 write it, in binary32 in the
+order written and never fused, with `pow` as `zui.Color` mixes with
+(`std.math.pow`). `zui_draw.CpuRenderer` draws `offscreen` surfaces on
+it, declaring gradients, shadows, transforms, every corner shape and
+extended color, its images `reference.Image`s made with no GPU, and
+passes `zui_testing.expectRendererConforms` from `zig build test`; a
+test shows it allocates nothing after `init` drawing frames of either
+color into either target. `zui_draw.png` writes and reads the snapshots,
+the same bytes for the same pixels.
+
+A scene of one of every kind is held to five hashes, two colors into two
+formats at scales of 1 to 2, and every scene of the test card, drawn at
+640 × 384, is compared pixel for pixel with
+`apps/test_card/snapshots/<scene>.reference.png`, about 40 KB each,
+which `zig build approve` from `draw/` writes again where pixels
+changed. Both pass in Debug, ReleaseSafe and ReleaseFast natively, in
+Debug and ReleaseFast on `x86-linux`, on `aarch64-linux` under qemu and
+on `wasm32-wasi` in Node; quantizing with +0.4 in place of +0.5 fails
+every scene and hash. CI runs them on 32-bit x86, an ARM64 runner and
+`wasm32`, beside the pure packages' three modes on x86-64.
+
+Its time for the tour's frames, `zig build bench-reference` from
+`draw/`, building and executing each screen offered at 1440 × 900 and a
+scale of 1 in ReleaseFast, the fastest of five, measured on the
+i9-10900K in its normal mode (Turbo Boost on, `powersave`), not
+benchmarking mode, with three other lanes' builds running (load average
+15), so indicative: 90 ms (`voyage`, 1,183 primitives) to 289 ms
+(`one_declaration`, 1,837), most screens 120 to 230 ms, `break_it` 181
+ms for 4,709 primitives, and 3.4 s for all 20 screens. It is written for
+exactness; no target depends on its speed yet.
 
 ## 17-draw:04-conformance-on-the-reference — Conformance against the reference
 

@@ -1,0 +1,297 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_gpu = @import("root.zig");
+
+const testing = std.testing;
+
+const wgsl_code: zui_gpu.ShaderCode = .{
+    .vertex = .{ .code = "@vertex fn vertex_main() {}", .entry = "vertex_main" },
+    .fragment = .{ .code = "@fragment fn fragment_main() {}", .entry = "fragment_main" },
+};
+
+const primitives_pipeline: zui_gpu.PipelineDescription = .{
+    .name = "primitives",
+    .shaders = .{ .wgsl = wgsl_code },
+    .target_format = .rgba8_unorm,
+    .instance_stride = 64,
+};
+
+const drawing_pipelines = [_]zui_gpu.PipelineDescription{primitives_pipeline};
+
+const aurora: zui_gpu.MaterialDescription = .{ .name = "aurora", .shaders = .{ .wgsl = wgsl_code } };
+const sheen: zui_gpu.MaterialDescription = .{ .name = "sheen", .shaders = .{ .wgsl = wgsl_code } };
+
+const failing_vulkan = zui_gpu.Recording(.{ .api = .vulkan, .fail_at_start = error.DriverMissing });
+const opengl = zui_gpu.Recording(.{ .api = .opengl });
+
+test "the recording backend keeps the GPU contract" {
+    try zui_gpu.expectGpuConforms(zui_gpu.Recording(.{}), testing.allocator, .{
+        .pipeline = primitives_pipeline,
+        .surface = .{ .offscreen = .{ .size = .{ 16, 16 } } },
+    });
+}
+
+test "the recording backend checks as a backend of the contract" {
+    comptime zui_gpu.check(zui_gpu.Recording(.{}));
+    comptime zui.checkGpu(zui_gpu.Recording(.{}), zui_gpu);
+}
+
+test "a renderer built with two backends starts the second when the first fails, and says why" {
+    var gpu: zui_gpu.Gpu(.{ failing_vulkan, opengl }) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines });
+    defer gpu.stop();
+    const report = gpu.report();
+    try testing.expectEqual(1, report.started);
+    try testing.expectEqual(zui_gpu.Api.opengl, report.startedApi());
+    try testing.expectEqual(zui_gpu.Api.vulkan, report.attempts[0].api);
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.DriverMissing }, report.attempts[0].outcome);
+    try testing.expectEqual(zui_gpu.Outcome.started, report.attempts[1].outcome);
+    try testing.expectEqual(zui_gpu.Api.opengl, gpu.capabilities().api);
+    try testing.expect(gpu.backendAt(0) == null);
+    try testing.expect(gpu.backendAt(1) != null);
+}
+
+test "a backend that refuses a drawing pipeline is stopped and the next one started" {
+    const refusing = zui_gpu.Recording(.{ .api = .direct3d12, .reject_pipeline = "primitives" });
+    var gpu: zui_gpu.Gpu(.{ refusing, opengl }) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines });
+    defer gpu.stop();
+    const report = gpu.report();
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.PipelineRejected }, report.attempts[0].outcome);
+    try testing.expectEqual(zui_gpu.Api.opengl, report.startedApi());
+}
+
+test "with every backend failing, start says none started and why each failed" {
+    const no_adapter = zui_gpu.Recording(.{ .api = .webgpu, .fail_at_start = error.NoSuitableAdapter });
+    var gpu: zui_gpu.Gpu(.{ failing_vulkan, no_adapter }) = .{};
+    try testing.expectError(error.NoBackendStarted, gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines }));
+    defer gpu.stop();
+    const report = gpu.report();
+    try testing.expectEqual(null, report.started);
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.DriverMissing }, report.attempts[0].outcome);
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.NoSuitableAdapter }, report.attempts[1].outcome);
+    try testing.expect(!gpu.isStarted());
+}
+
+test "a lost device is reported by every call after it, and by the set of backends" {
+    var gpu: zui_gpu.Gpu(.{opengl}) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines });
+    defer gpu.stop();
+    const target = try gpu.createTexture(.{ .size = .{ 4, 4 }, .format = .rgba8_unorm, .uses = .initOne(.render_target) });
+    try gpu.execute(&.{.{ .target = .{ .texture = target }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
+    try testing.expect(!gpu.lost());
+
+    gpu.backendAt(0).?.loseDevice();
+    try testing.expectError(error.DeviceLost, gpu.execute(&.{.{ .target = .{ .texture = target } }}));
+    try testing.expect(gpu.lost());
+    try testing.expectError(error.DeviceLost, gpu.createTexture(.{ .size = .{ 4, 4 }, .format = .rgba8_unorm }));
+    try testing.expectError(error.DeviceLost, gpu.writeTexture(target, .whole(.{ 4, 4 }), &@as([64]u8, @splat(0))));
+    gpu.destroyTexture(target);
+
+    gpu.stop();
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines });
+    try testing.expect(!gpu.lost());
+    _ = try gpu.createTexture(.{ .size = .{ 4, 4 }, .format = .rgba8_unorm });
+}
+
+/// An application's own code: it names `zui_gpu`'s handles and no
+/// backend's types, so the backend that started may be any.
+fn makePortraitAndAurora(gpu: anytype, phase: f32) !struct { zui_gpu.Image, zui_gpu.Material } {
+    var pixels: [2 * 2 * 4]u8 = undefined;
+    for (&pixels, 0..) |*byte, index| byte.* = @intCast(index * 16);
+    const portrait = try gpu.makeImage(.{ .size = .{ 2, 2 }, .rgba = &pixels });
+    const material: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+    return .{ portrait, material };
+}
+
+const Ui = zui.Context(.{
+    .commands = .initOne(.material),
+    .ImageHandle = zui_gpu.Image,
+    .MaterialHandle = zui_gpu.Material,
+});
+
+test "an application makes an image and a material without naming a backend's types" {
+    var gpu: zui_gpu.Gpu(.{ failing_vulkan, opengl }) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
+    defer gpu.stop();
+    const portrait, const material = try makePortraitAndAurora(&gpu, 0.25);
+    defer gpu.destroyImage(portrait);
+
+    const commands = [_]Ui.RenderCommand{
+        .{ .bounds = .{ .width = 2, .height = 2 }, .id = 1, .payload = .{ .image = .{ .handle = portrait } } },
+        .{ .bounds = .{ .width = 8, .height = 8 }, .id = 2, .payload = .{ .material = .{ .handle = material, .fallback = .rgb(0x10304a) } } },
+    };
+    try testing.expectEqual(portrait, commands[0].payload.image.handle);
+    try testing.expectEqual(@as(zui_gpu.Pipeline, @enumFromInt(drawing_pipelines.len)), gpu.materialPipeline(commands[1].payload.material.handle));
+
+    var updated: [4]u8 = .{ 1, 2, 3, 4 };
+    try gpu.updateImage(portrait, .{ .x = 1, .y = 1, .width = 1, .height = 1 }, &updated);
+    const backend = gpu.backendAt(1).?;
+    try testing.expectEqual(zui_gpu.Call{ .write_texture = .{ .texture = portrait.texture, .region = .{ .x = 1, .y = 1, .width = 1, .height = 1 } } }, backend.calls()[backend.calls().len - 1]);
+}
+
+test "a material whose pipeline the device did not make is drawn as its fallback and counted" {
+    const refusing_sheen = zui_gpu.Recording(.{ .reject_pipeline = "sheen" });
+    var gpu: zui_gpu.Gpu(.{refusing_sheen}) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines, .materials = &.{ aurora, sheen } });
+    defer gpu.stop();
+    try testing.expectEqual(1, gpu.report().materials_unavailable);
+    try testing.expect(gpu.materialPipeline(.{ .description = 0 }) != null);
+    try testing.expectEqual(null, gpu.materialPipeline(.{ .description = 1 }));
+    try testing.expectEqual(1, gpu.diagnostics.lowered_materials);
+}
+
+test "a texture past its capacity is refused and counted with the peak it needed" {
+    var gpu: zui_gpu.Gpu(.{opengl}) = .{};
+    try gpu.start(testing.allocator, .{ .start = .{ .capacities = .{ .textures = 2 } }, .pipelines = &drawing_pipelines });
+    defer gpu.stop();
+    const description: zui_gpu.TextureDescription = .{ .size = .{ 1, 1 }, .format = .rgba8_unorm };
+    const first = try gpu.createTexture(description);
+    _ = try gpu.createTexture(description);
+    try testing.expectError(error.CapacityExceeded, gpu.createTexture(description));
+    try testing.expectEqual(1, gpu.diagnostics.refused.get(.textures));
+    try testing.expectEqual(3, gpu.diagnostics.peak.get(.textures));
+    try testing.expectError(error.CapacityExceeded, gpu.diagnostics.check());
+    gpu.destroyTexture(first);
+    try testing.expectEqual(first, try gpu.createTexture(description));
+}
+
+test "more pipelines than the capacity is refused before any backend starts" {
+    var gpu: zui_gpu.Gpu(.{opengl}) = .{};
+    try testing.expectError(error.CapacityExceeded, gpu.start(testing.allocator, .{
+        .start = .{ .capacities = .{ .pipelines = 1 } },
+        .pipelines = &drawing_pipelines,
+        .materials = &.{aurora},
+    }));
+    try testing.expectEqual(zui_gpu.Outcome.not_tried, gpu.report().attempts[0].outcome);
+}
+
+test "an execute of more draws than its capacity is refused whole" {
+    var gpu: zui_gpu.Gpu(.{opengl}) = .{};
+    try gpu.start(testing.allocator, .{ .start = .{ .capacities = .{ .draws = 1 } }, .pipelines = &drawing_pipelines });
+    defer gpu.stop();
+    const target = try gpu.createTexture(.{ .size = .{ 4, 4 }, .format = .rgba8_unorm, .uses = .initOne(.render_target) });
+    const draw: zui_gpu.Draw = .{ .pipeline = @enumFromInt(0), .instance_count = 0 };
+    try gpu.execute(&.{.{ .target = .{ .texture = target }, .draws = &.{draw} }});
+    try testing.expectError(error.CapacityExceeded, gpu.execute(&.{.{ .target = .{ .texture = target }, .draws = &.{ draw, draw } }}));
+    try testing.expectEqual(2, gpu.diagnostics.peak.get(.draws));
+}
+
+test "nothing is allocated after start" {
+    var counting: std.testing.FailingAllocator = .init(testing.allocator, .{});
+    var gpu: zui_gpu.Gpu(.{ failing_vulkan, opengl }) = .{};
+    try gpu.start(counting.allocator(), .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
+    const allocations = counting.allocations;
+    for (0..3) |_| {
+        const target = try gpu.createTexture(.{ .size = .{ 8, 8 }, .format = .rgba8_unorm, .uses = .initMany(&.{ .render_target, .read_back }) });
+        const swapchain = try gpu.createSwapchain(.{ .offscreen = .{ .size = .{ 8, 8 } } }, .{ .size = .{ 8, 8 } });
+        try gpu.execute(&.{
+            .{ .target = .{ .texture = target }, .load = .{ .clear = .{ 1, 0, 0, 1 } } },
+            .{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 1, 0, 1 } } },
+        });
+        try gpu.present(swapchain);
+        var read: [8 * 8 * 4]u8 = undefined;
+        try gpu.readTexture(target, .whole(.{ 8, 8 }), &read);
+        gpu.destroySwapchain(swapchain);
+        gpu.destroyTexture(target);
+    }
+    try testing.expectEqual(allocations, counting.allocations);
+    gpu.stop();
+    try testing.expectEqual(counting.allocations, counting.deallocations);
+}
+
+test "a swapchain is drawn into, presented, and resized" {
+    var gpu: zui_gpu.Gpu(.{opengl}) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines });
+    defer gpu.stop();
+    const surface: zui.Surface = .{ .offscreen = .{ .size = .{ 2, 1 } } };
+    const swapchain = try gpu.createSwapchain(surface, .of(surface, .{ 2, 1 }));
+    try gpu.execute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0.2, 0.4, 0.6, 1 } } }});
+    try gpu.present(swapchain);
+    const backend = gpu.backendAt(0).?;
+    try testing.expectEqualSlices(u8, &.{ 51, 102, 153, 255, 51, 102, 153, 255 }, backend.swapchainTexels(swapchain));
+    try gpu.resizeSwapchain(swapchain, .{ 3, 3 });
+    try testing.expectEqual(3 * 3 * 4, backend.swapchainTexels(swapchain).len);
+    try testing.expectEqual(1, backend.presentedCount(swapchain));
+    try testing.expectError(error.SurfaceUnsupported, gpu.createSwapchain(.{ .web = .{ .canvas = 1 } }, .{ .size = .{ 2, 2 } }));
+}
+
+test "a stream's ring of textures and its fence: the newest finished texture is shown" {
+    var ring: zui_gpu.TextureRing(3) = .init(.{ @enumFromInt(10), @enumFromInt(11), @enumFromInt(12) }, @enumFromInt(0));
+    try testing.expectEqual(null, ring.newestFinished(0));
+    const first = ring.acquire();
+    const second = ring.acquire();
+    try testing.expectEqual(zui_gpu.FenceValue{ .fence = @enumFromInt(0), .value = 1 }, first.signal);
+    try testing.expectEqual(null, ring.newestFinished(0));
+    try testing.expectEqual(first.texture, ring.newestFinished(1).?);
+    try testing.expectEqual(second.texture, ring.newestFinished(2).?);
+    const third = ring.acquire();
+    const fourth = ring.acquire();
+    try testing.expectEqual(first.texture, fourth.texture);
+    try testing.expectEqual(second.texture, ring.newestFinished(2).?);
+    try testing.expectEqual(third.texture, ring.newestFinished(3).?);
+
+    const pass: zui_gpu.Pass = .{ .target = .{ .texture = fourth.texture }, .waits = &.{first.signal}, .signals = &.{fourth.signal} };
+    try testing.expectEqual(4, pass.signals[0].value);
+}
+
+/// Declares what content drawn in another process needs, implemented by
+/// nothing: the contract can express it before any backend does.
+const SharingBackend = struct {
+    pub const zui_api: zui_gpu.Api = .vulkan;
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.wayland);
+    pub const zui_sharing: zui_gpu.SharingKinds = .initFull();
+
+    pub fn zuiStart(_: *SharingBackend, _: std.mem.Allocator, _: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
+        return error.DriverMissing;
+    }
+    pub fn zuiStop(_: *SharingBackend) void {}
+    pub fn zuiCapabilities(_: *const SharingBackend) zui_gpu.Capabilities {
+        unreachable;
+    }
+    pub fn zuiCreatePipeline(_: *SharingBackend, _: zui_gpu.Pipeline, _: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {}
+    pub fn zuiCreateTexture(_: *SharingBackend, _: zui_gpu.Texture, _: zui_gpu.TextureDescription) zui_gpu.ResourceError!void {}
+    pub fn zuiWriteTexture(_: *SharingBackend, _: zui_gpu.Texture, _: zui_gpu.PixelRegion, _: []const u8) zui_gpu.WriteError!void {}
+    pub fn zuiDestroyTexture(_: *SharingBackend, _: zui_gpu.Texture) void {}
+    pub fn zuiCreateBuffer(_: *SharingBackend, _: zui_gpu.Buffer, _: zui_gpu.BufferDescription) zui_gpu.ResourceError!void {}
+    pub fn zuiWriteBuffer(_: *SharingBackend, _: zui_gpu.Buffer, _: u32, _: []const u8) zui_gpu.WriteError!void {}
+    pub fn zuiDestroyBuffer(_: *SharingBackend, _: zui_gpu.Buffer) void {}
+    pub fn zuiCreateSwapchain(_: *SharingBackend, _: zui_gpu.Swapchain, _: zui.Surface, _: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {}
+    pub fn zuiResizeSwapchain(_: *SharingBackend, _: zui_gpu.Swapchain, _: [2]u32) zui_gpu.SwapchainError!void {}
+    pub fn zuiDestroySwapchain(_: *SharingBackend, _: zui_gpu.Swapchain) void {}
+    pub fn zuiExecute(_: *SharingBackend, _: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {}
+    pub fn zuiPresent(_: *SharingBackend, _: zui_gpu.Swapchain) zui_gpu.PresentError!void {}
+    pub fn zuiReadTexture(_: *SharingBackend, _: zui_gpu.Texture, _: zui_gpu.PixelRegion, _: []u8) zui_gpu.ReadError!void {}
+    pub fn zuiCreateFence(_: *SharingBackend, _: zui_gpu.Fence) zui_gpu.ResourceError!void {}
+    pub fn zuiDestroyFence(_: *SharingBackend, _: zui_gpu.Fence) void {}
+    pub fn zuiFenceCompleted(_: *SharingBackend, _: zui_gpu.Fence) u64 {
+        return 0;
+    }
+    pub fn zuiExport(_: *SharingBackend, _: zui_gpu.Shareable) zui_gpu.ShareError!zui_gpu.SharedHandle {
+        return error.Unsupported;
+    }
+    pub fn zuiImport(_: *SharingBackend, _: zui_gpu.Shareable, _: zui_gpu.SharedHandle) zui_gpu.ShareError!void {
+        return error.Unsupported;
+    }
+};
+
+test "a texture and a fence shared with another process are expressible in the contract" {
+    comptime zui_gpu.check(SharingBackend);
+    const description: zui_gpu.TextureDescription = .{ .size = .{ 256, 256 }, .format = .rgba8_unorm, .uses = .initMany(&.{ .sampled, .render_target }) };
+    const minimap: zui_gpu.Shareable = .{ .texture = .{ .texture = @enumFromInt(3), .description = description } };
+    const finished: zui_gpu.Shareable = .{ .fence = @enumFromInt(1) };
+    const handles = [_]zui_gpu.SharedHandle{
+        .{ .windows_handle = 0x1234 },
+        .{ .dma_buf = .{ .file_descriptor = 7, .modifier = 0x0100000000000001, .stride = 1024 } },
+        .{ .sync_file = 8 },
+        .{ .io_surface = 42 },
+        .{ .mach_port = 9 },
+    };
+    var backend: SharingBackend = .{};
+    try testing.expectError(error.Unsupported, backend.zuiImport(minimap, handles[1]));
+    try testing.expectError(error.Unsupported, backend.zuiExport(finished));
+    try testing.expectEqual(5, handles.len);
+
+    var gpu: zui_gpu.Gpu(.{SharingBackend}) = .{};
+    try testing.expectError(error.NoBackendStarted, gpu.start(testing.allocator, .{}));
+}

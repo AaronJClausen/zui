@@ -1,0 +1,15 @@
+.{
+    .name = .zui_draw,
+    .version = "0.1.0",
+    .fingerprint = 0x22ecc926520fbf76, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .zui_core = .{ .path = "../core" },
+        .zui_glyphs = .{ .path = "../text/glyphs" },
+        .zui_fonts = .{ .path = "../text/fonts" },
+        .zui_truetype = .{ .path = "../text/truetype" },
+        .zui_test_card = .{ .path = "../apps/test_card" },
+        .zui_tour = .{ .path = "../apps/tour" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "tools", "README.md" },
+}

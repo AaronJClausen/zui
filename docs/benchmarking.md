@@ -305,6 +305,27 @@ each scenario's change against the machine's noise, and
 can move. [development.md](development.md#the-roots-steps) lists their
 flags, and the sections below how to trust their numbers.
 
+The drawing stage is measured from its own package, since the core never
+names it: from `draw/`, `zig build bench` times only the scene builder's
+phase of the core's box tree and warm text wall, each frame declared and
+laid out first and untimed, and prints each one's primitives, batches,
+fastest, median and 95th-percentile build and the SPEC.md §20.2 budget
+it is held to (`-- --check-targets` fails on a miss, `-- --core <n>`
+pins it, `-- --json <path>` saves the fastest times); `zig build counts`
+counts the same phase's instructions per frame under Callgrind, with
+`-- --json` and `-- --compare` as core's. The box tree is drawn in a
+viewport tall enough to hold it, and the text wall at a scale of 0.25 in
+one 65,536 units tall, so every text is on the target.
+
+`zig build bench-reference`, from `draw/`, times the CPU reference
+drawing every screen of the tour it is offered at the tour's window of
+1440 × 900 and a scale of 1: `CpuRenderer.zuiSubmit`, which builds the
+frame's scene, clears the target and executes every primitive, each
+screen declared and laid out first and untimed. It prints each screen's
+primitives and its fastest and median of five frames (`-- --frames <n>`
+sets how many), and fails on any allocation after `init`. The reference
+is written for exactness, not speed, and has no budget.
+
 ## Quieting the machine
 
 A CPU that boosts its clock with its temperature times the same code

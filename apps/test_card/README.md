@@ -194,6 +194,19 @@ target reads and writes them at run time, in the directory its build
 step passes, so a missing or stale one fails the check rather than the
 build.
 
+And `<scene>.reference.png` is each scene's approved image: the scene
+held until it settles and drawn by the CPU reference
+(`zui_draw.CpuRenderer`,
+[draw/](../../draw/README.md#the-cpu-reference)) at 640×384 and a scale
+of 1, cleared to the card's background, as an 8-bit RGBA PNG. The
+reference's pixels are the same on every machine, so `draw/`'s tests
+compare each scene with its image exactly, pixel for pixel, on x86-64 in
+every optimize mode, 32-bit x86, ARM64 and `wasm32`, naming the pixels
+that differ and the first of them. Every other drawing of the card is
+compared with these. The card never names `draw/`, so the comparison and
+its step live there: `zig build approve`, run from `draw/`, writes each
+scene whose pixels changed and leaves the rest untouched.
+
 ## Development
 
 Run from `apps/test_card/`; the first build fetches stb, since the tests
