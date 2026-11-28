@@ -1,5 +1,10 @@
 # The tour
 
+The tour is being rebuilt as Berthline, a harbour management platform on
+a simulated port: [STORYBOARD.md](STORYBOARD.md) is the plan, and
+`11-polish:52-port-model` to `11-polish:60-rules-that-spread` its items.
+What follows describes the tour as it stands.
+
 `zui_tour` shows what zui does today, four ways, for any host, renderer
 and font system: a product built on it, the same product with each
 feature pointed out, real problems solved plainly, and pages built to

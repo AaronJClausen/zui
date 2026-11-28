@@ -64,6 +64,15 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:49-more-designs-from-tokens` More designs from tokens | not started |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started; waits on `17-draw:07-vocabulary` |
 | `11-polish:51-follow-the-system` Every preference can follow the system | not started |
+| `11-polish:52-port-model` The port the tour simulates | not started |
+| `11-polish:53-readouts` Readouts that keep their width, and the status bar | not started |
+| `11-polish:54-tour-shell` Berthline's shell and its settings | not started |
+| `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | not started |
+| `11-polish:56-captain-portal` The captain portal | not started |
+| `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | not started |
+| `11-polish:58-telemetry` Telemetry and the grid's balance | not started |
+| `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | not started |
+| `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | not started |
 
 ### The design system
 
@@ -3830,11 +3839,12 @@ preferences are a popover on its top bar
 §18.3).
 
 **Plan.** `zui_themes` joins the tour's imports; `PreferenceChoices`
-gains the design, a dropdown in the popover listing the default and
-every design of `zui_themes`, grouped by kind (applications, games,
-websites) as more arrive; a change resolves the tokens again in the
-frame that makes it. The tour's headless test declares every screen in
-every design. The web host's tour offers the same.
+gains the design, a dropdown in the tour's preferences (the popover, or
+the Settings page once `11-polish:54-tour-shell` has landed) listing the
+default and every design of `zui_themes`, grouped by kind (applications,
+games, websites) as more arrive; a change resolves the tokens again in
+the frame that makes it. The tour's headless test declares every screen
+in every design. The web host's tour offers the same.
 
 **Done when.**
 
@@ -3980,5 +3990,228 @@ it, and its theme switch becomes the theme's choice.
 **Waits for** nothing.
 
 **Spec.** §7.2, §18.3.
+
+**Status.** Not started.
+
+## 11-polish:52-port-model — The port the tour simulates
+
+The model every page of the rebuilt tour reads: the Port of Saltmere's
+tide, weather, vessels, berths, tugs, cranes, reefers and grid, stepped
+by simulated time, deterministic, with no zui in it.
+
+**Grounding** (at `34442b3`). Each screen makes up its own world: Harbor
+publishes invented fleet metrics (`apps/tour/src/screens/harbor.zig:8`),
+Kanban keeps its own cards, Log Tail its own lines, and Time Machine a
+world of balls that is a pure function of its input log
+(`apps/tour/src/screens/time_machine.zig`). Nothing one screen does is
+seen by another. The tour compiles for `wasm32-freestanding`
+(`apps/tour/src/freestanding.zig`), so the model may use no threads,
+files or OS calls. `apps/tour/STORYBOARD.md` §2 is the model's design.
+
+**Plan.** `apps/tour/src/port/`, importing only `std`: the tide, a
+12.4-hour cycle; weather fronts; a traffic generator whose deep-draft
+arrivals bunch around high water; vessels with length, draft, cargo,
+position, heading, phase and ETA; six berths; tugs and pilots; cranes;
+reefer stacks and a shore-power grid whose controller defers reefers
+when crane load passes the soft cap; the port's rules (under-keel
+clearance, wind limits, tugs by wind, grid cap); commands (accept,
+queue, clear to approach, hold, release for discharge, customs hold,
+reassign a crane, report a delay); and the events and telemetry the
+pages read. `Port.step` advances by simulated seconds from a seed, a
+scenario and the commands given, into storage fixed at `init`, and
+`checksum` hashes the state. Four scenarios: *Spring tides*, *Night
+gale* with its recorded allision at berth 4, *Peak season* and *Quiet
+Sunday*. Its tests are `apps/tour/src/port/tests.zig`, imported from the
+tour's.
+
+**Done when.**
+
+- [ ] a scenario stepped twice from one seed and one list of commands
+  ends at the same checksum, in all three optimize modes and in the
+  tour's `wasm32-freestanding` check
+- [ ] in *Spring tides*, most deep-draft arrivals fall within the tide
+  windows around high water, and the grid's load, once over its soft
+  cap, is brought back under it by deferring reefers
+- [ ] *Night gale* stepped as recorded reaches contact at berth 4, and
+  the same run with two tugs does not
+- [ ] nothing is allocated after `init`, and a command or vessel past
+  the model's capacity is refused and counted
+
+**Waits for** nothing.
+
+**Spec.** §6.8, §17.2.
+
+**Status.** Not started.
+
+## 11-polish:53-readouts — Readouts that keep their width, and the status bar
+
+Live values that never move what is around them, and the tour's
+performance strip replaced by a readout in a status bar.
+
+**Grounding** (at `34442b3`). The tour's strip
+(`apps/tour/src/tour.zig:449`) prints each `stat` (`:602`) in
+proportional type into a box sized by its text, in rows whose siblings
+follow it, so a value that grows a digit moves every stat after it, and
+"on input (sleeping)" becoming "in 0.43 s" shifts its whole row. A text
+can be measured while declaring (`ui.measureText`,
+`core/src/context.zig:1278`), and the `numeric` role sets tabular
+figures (SPEC.md §18.6). `zui_widgets_data` has a `statusBar`
+(`core/zui_widgets_data/zui_widgets_data.zig:910`).
+
+**Plan.** `zui_widgets.readout`: a value in the `numeric` role, in a
+slot as wide as the widest text its options name, aligned to its end,
+with a static unit after it, clamped to the slot, and changing at most
+every `hold_seconds` (a quarter of a second by default) while the frames
+between keep its last text; its `zuiPreviews`, its row in SPEC.md §19.2
+and the feature tour. The tour's strip gives way to a compact readout at
+the trailing end of a status bar (the loop's state, the last frame's
+time and frames a second) that opens the performance panel, today's
+strip and frame inspector together, pinned above it.
+
+**Done when.**
+
+- [ ] a `zui_widgets` test declares a readout beside siblings over
+  frames whose values change width, and no sibling's rectangle moves
+- [ ] the tour's test does the same for the status bar over frames of
+  different timings, on every screen
+- [ ] the readout passes the audit in every scheme and density, and is
+  in `core/tests/instantiate.zig`
+
+**Waits for** nothing.
+
+**Spec.** §18.6, §19.2.
+
+**Status.** Not started.
+
+## 11-polish:54-tour-shell — Berthline's shell and its settings
+
+**Grounding** (at `34442b3`). The tour's frame is a header, a rail of
+screens in lanes and the strip (`apps/tour/src/tour.zig:76`); its
+settings are a popover on the top bar
+(`apps/tour/src/preferences_menu.zig`); its `Kit` turns on semantics but
+not `chrome_regions` (`apps/tour/src/kit.zig:56`).
+
+**Plan.** `apps/tour/STORYBOARD.md` §3 and §5.12: the title bar (custom
+where the host allows), the rail in three sections, the training banner,
+the status bar of `11-polish:53-readouts`, the avatar menu with the role
+switch, and one Settings page with Profile, Appearance, Notifications,
+Units and time, Performance and Accessibility. The preferences popover
+goes; the design dropdown of `11-polish:47-design-switcher`, if it has
+landed, moves to Appearance. Today's screens stay reachable from the
+rail until their replacements land.
+
+**Done when.** Every setting of the popover is on the Settings page and
+reached by keyboard in the tour's test; every screen fits beneath the
+shell in pixels and in cells; the cycle and `--measure-idle` pass.
+
+**Waits for** `11-polish:53-readouts`.
+
+**Spec.** §13.4, §18.3, §19.2.
+
+**Status.** Not started.
+
+## 11-polish:55-schedule-and-harbour — The schedule and the harbour map on the port
+
+**Plan.** `apps/tour/STORYBOARD.md` §5.2 and §5.3 on the model of
+`11-polish:52-port-model`: the model stepped by a producer through the
+tour's sources (in `zuiLoader` where there are no threads), commands
+back through a ring the tour owns; the Schedule's planning half taking
+drags with the conflict check, the reporting half moved by the ships;
+the Harbour map with its layers, lighting and `Map rendering`. Kanban,
+the Gesture Arena and the Light Lab go.
+
+**Done when.** A `zui_testing.Driver` test drags a vessel to the
+approach queue, clears it, and sees it reach *Working cargo* on the
+board and its berth on the map; a refused drop says why; every page
+declares in pixels and in cells.
+
+**Waits for** `11-polish:52-port-model`, `11-polish:54-tour-shell`.
+
+**Spec.** §11.4, §11.5, §14, §19.2.
+
+**Status.** Not started.
+
+## 11-polish:56-captain-portal — The captain portal
+
+**Plan.** `apps/tour/STORYBOARD.md` §5.8 and §5.9, behind the role
+switch on every host: *Request a berth* and *Voyage plan*, whose
+submissions reach the harbourmaster's Schedule. Cabin Booking and Voyage
+go.
+
+**Done when.** A `Driver` test submits a request as the captain, finds
+it in *Requested* as the harbourmaster, confirms it, and sees the
+confirmation back in the portal.
+
+**Waits for** `11-polish:55-schedule-and-harbour`.
+
+**Spec.** §19.2.1.
+
+**Status.** Not started.
+
+## 11-polish:57-operations-pages — Dashboard, vessels, manifests, inspections and cargo flow
+
+**Plan.** `apps/tour/STORYBOARD.md` §5.1 and §5.4 to §5.7, each on the
+model. Harbor, Harbor X-ray, Manifest, Photo Culling and Bridge go.
+
+**Done when.** Releasing a vessel's containers for discharge moves its
+Schedule card's progress; a customs hold cleared in Inspections lets it
+depart; each in a `Driver` test.
+
+**Waits for** `11-polish:55-schedule-and-harbour`.
+
+**Spec.** §14, §19.2.1, §19.2.2.
+
+**Status.** Not started.
+
+## 11-polish:58-telemetry — Telemetry and the grid's balance
+
+**Plan.** `apps/tour/STORYBOARD.md` §5.10: the model's feeds through a
+`Stream`, in waves the tide and the grid make, and controls that change
+the system they report on. Log Tail goes.
+
+**Done when.** Pausing the crane shift lowers the grid's load and stalls
+discharge, in a test; a burst past the stream's capacity is refused and
+counted on the page.
+
+**Waits for** `11-polish:52-port-model`, `11-polish:54-tour-shell`.
+
+**Spec.** §14.
+
+**Status.** Not started.
+
+## 11-polish:59-incidents-and-stress — Incidents, stress scenarios and the watch window
+
+**Plan.** `apps/tour/STORYBOARD.md` §5.11, §5.13 and §5.14: *Night
+gale*'s allision replayed with a checksum and branched; stress scenarios
+that push the map past its limits; the watch window, a window where the
+host opens one and a pinned popover elsewhere. Time Machine, Break It
+and Quiet Machine go.
+
+**Done when.** The replay's checksum matches the recording; two tugs in
+the branch avoid contact; the stress scenario's frames keep within their
+limits and report what they dropped; the watch window idles.
+
+**Waits for** `11-polish:55-schedule-and-harbour`.
+
+**Spec.** §6.6, §6.8, §17.2.
+
+**Status.** Not started.
+
+## 11-polish:60-rules-that-spread — Port rules that spread, the handbook, About zui and the easter egg
+
+**Plan.** `apps/tour/STORYBOARD.md` §4.2, §5.12's Port rules and
+Simulation, §5.15 to §5.17, and the vessel's *Papers* in six views (§6).
+The Overview, Tokens, Field Guide, Settings Form and One Declaration go,
+and `apps/tour/README.md` describes Berthline.
+
+**Done when.** Raising the under-keel clearance withdraws tide windows
+in the Schedule, the map and the portal, in a test; no screen of the old
+tour is left; the terminal's dump of every page passes.
+
+**Waits for** `11-polish:56-captain-portal`,
+`11-polish:57-operations-pages`, `11-polish:58-telemetry`,
+`11-polish:59-incidents-and-stress`.
+
+**Spec.** §18, §19.
 
 **Status.** Not started.

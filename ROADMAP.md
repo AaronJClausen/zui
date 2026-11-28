@@ -135,6 +135,15 @@ is in the file its group names.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
+| `11-polish:52-port-model` | `apps/tour/src/port/` | | next |
+| `11-polish:53-readouts` | `core/zui_widgets/`, `apps/tour/` | | |
+| `11-polish:54-tour-shell` | `apps/tour/` | `11-polish:53-readouts` | |
+| `11-polish:55-schedule-and-harbour` | `apps/tour/` | `11-polish:52-port-model`, `11-polish:54-tour-shell` | |
+| `11-polish:56-captain-portal` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
+| `11-polish:57-operations-pages` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
+| `11-polish:58-telemetry` | `apps/tour/` | `11-polish:52-port-model`, `11-polish:54-tour-shell` | |
+| `11-polish:59-incidents-and-stress` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
+| `11-polish:60-rules-that-spread` | `apps/tour/` | `11-polish:56-captain-portal`, `11-polish:57-operations-pages`, `11-polish:58-telemetry`, `11-polish:59-incidents-and-stress` | |
 | `16-defects:06-environment-on-linux-and-web` | `hosts/native/linux/`, `hosts/web/` | | |
 | `11-polish:23-design-workbench` | `apps/review/` | `11-polish:22-appearance-review` | |
 | `11-polish:47-design-switcher` | `apps/tour/` | | |
@@ -226,6 +235,10 @@ The queue is in the platform plan's waves
 `15-charter:02-enter-the-roadmap` ordered it, with the audit's §8
 applied to stage 11's rows, D-16 under *Made* in `roadmap/decisions.md`:
 
+- **The tour, rebuilt, first:** at the owner's request of 2026-11-27,
+  `11-polish:52-port-model` to `11-polish:60-rules-that-spread` build
+  the tour again as Berthline, a harbour management platform, from
+  `apps/tour/STORYBOARD.md`, ahead of everything else.
 - **Wave 0, ground:** `15-charter` and `16-defects`.
 - **Stage 11's rows that continue,** on the public API, come next:
   `11-polish:33-pickers`, `11-polish:34-zui-widgets-views`,
