@@ -42,6 +42,7 @@ pub fn config(comptime checked: Config) void {
     inRange("max_threads", checked.max_threads, 1, 1024);
     inRange("max_zones", checked.max_zones, 1, 60000);
     inRange("wait_frames", checked.wait_frames, 0, 32);
+    inRange("max_pending_tasks", checked.max_pending_tasks, 1, 65535);
     inRange("max_modules", checked.max_modules, 1, 4096);
     inRange("max_regions", checked.max_regions, 0, 4096);
     inRange("sampling.stack_depth", checked.sampling.stack_depth, 1, 127);

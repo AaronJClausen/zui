@@ -4077,7 +4077,7 @@ pub const Ui = zui.Context(.{
 pub fn main(init: std.process.Init) !void {
     try zui_profile.init(init.gpa, init.io, .{ .path = "harbor.trace" }, .{ .name = "harbor" });
     defer zui_profile.deinit();
-    try run(init.gpa, init.io);
+    try run(init.gpa, zui_profile.Io(init.io));
 }
 
 fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
@@ -4087,7 +4087,11 @@ fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
 }
 ```
 
-Build with `-Dzui-profile=true`. An application on `zui_app` writes
+`zui_profile.Io(init.io)` records each of the `Io`'s operations, the
+tasks it starts and every await, with the call stack it waited at, so a
+frame that blocks on a read is in the trace however asynchronous the
+code meant to be; on Linux the scheduler's switches join them. Build
+with `-Dzui-profile=true`. An application on `zui_app` writes
 `zui-profile.trace` with no code of its own, and `zui_profile.format`
 reads a trace back.
 
@@ -4103,10 +4107,9 @@ These names compile, but they don't do anything yet. This list is from
   platform takes away, compile and pass `zui_app`'s tests against a
   scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
   and Android's are to come.
-- **The profiler's analysis**: `zui_profile.Io(inner)` returns `inner`
-  unrecorded, `Config.counters` and `Config.sampling` are accepted and
-  read nothing, and `zui-profile`, which turns a trace into reports, is
-  to come.
+- **The profiler's analysis**: `Config.counters` and `Config.sampling`
+  are accepted and read nothing, and `zui-profile`, which turns a trace
+  into reports, is to come.
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its
   design is saved), the inspector over the wire, and more hosts (Linux

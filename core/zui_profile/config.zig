@@ -25,6 +25,9 @@ pub const Config = struct {
     max_wrapped_ios: u8 = 4,
     /// Return addresses kept with each wait; 0 to 32.
     wait_frames: u8 = 8,
+    /// Tasks started by `async` or `concurrent` and not yet awaited
+    /// whose ids an await can find; 1 to 65535.
+    max_pending_tasks: u16 = 1024,
     /// Loaded executables and libraries named in the trace; 1 to 4096.
     max_modules: u16 = 256,
     /// Labelled ranges of memory; 0 to 4096.

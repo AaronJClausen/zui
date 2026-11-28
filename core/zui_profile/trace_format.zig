@@ -109,6 +109,9 @@ pub const Record = extern struct {
 pub const region_start: u8 = 0;
 pub const region_end: u8 = 1;
 
+/// An `io_end` record's `detail`.
+pub const IoOutcome = enum(u8) { done = 0, failed = 1, canceled = 2, _ };
+
 pub const ClockSource = enum(u8) { rdtsc = 0, cntvct_el0 = 1, monotonic = 2 };
 
 pub const BuildMode = enum(u8) {
@@ -179,7 +182,11 @@ pub const CapacityRow = enum(u16) {
     max_regions = 6,
     sampling_bytes_per_thread = 7,
     sampling_stack_depth = 8,
+    max_pending_tasks = 9,
 };
+
+/// The capacities `RUN` lists, each a `u32`, and `LIMS` reports.
+pub const capacity_count = std.meta.fields(CapacityRow).len;
 
 /// A `LIMS` row's ring index when the row covers the whole run.
 pub const whole_run: u16 = 0xFFFF;
@@ -297,6 +304,91 @@ pub const Chunk = struct {
         return recordFrom(chunk.records[index * @sizeOf(Record) ..][0..@sizeOf(Record)]);
     }
 };
+
+/// What a sample in `SAMP` is.
+pub const SampleKind = enum(u8) {
+    cycles = 0,
+    switched_out = 1,
+    switched_in = 2,
+    load = 3,
+    _,
+};
+
+/// One sample of `SAMP`, its return addresses read with `address`.
+pub const Sample = struct {
+    ticks: u64,
+    kind: SampleKind,
+    depth: u8,
+    weight: u32,
+    address: u64,
+    data_source: u64,
+    addresses: []const u8,
+
+    /// The bytes a sample of `depth` return addresses takes.
+    pub fn length(depth: u8) u64 {
+        return 8 + 1 + 1 + 2 + 4 + 8 + 8 + @as(u64, depth) * 8;
+    }
+
+    /// The `index`th return address, the first the sampled instruction.
+    pub fn returnAddress(sample: Sample, index: usize) u64 {
+        return std.mem.readInt(u64, sample.addresses[index * 8 ..][0..8], .little);
+    }
+
+    /// Writes the sample's fixed part; its `depth` return addresses follow.
+    pub fn writeHead(sample: Sample, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.writeInt(u64, sample.ticks, .little);
+        try writer.writeByte(@intFromEnum(sample.kind));
+        try writer.writeByte(sample.depth);
+        try writer.writeInt(u16, 0, .little);
+        try writer.writeInt(u32, sample.weight, .little);
+        try writer.writeInt(u64, sample.address, .little);
+        try writer.writeInt(u64, sample.data_source, .little);
+    }
+};
+
+/// A `SAMP`: one ring's samples, in the order the kernel wrote them.
+pub const Samples = struct {
+    ring: u16,
+    count: u32,
+    payload: Payload,
+    read: u32 = 0,
+
+    pub fn parse(payload_bytes: []const u8) ?Samples {
+        var payload: Payload = .{ .bytes = payload_bytes };
+        const ring = payload.int(u16) orelse return null;
+        _ = payload.int(u16) orelse return null;
+        const count = payload.int(u32) orelse return null;
+        return .{ .ring = ring, .count = count, .payload = payload };
+    }
+
+    pub fn next(samples: *Samples) ?Sample {
+        if (samples.read == samples.count) return null;
+        samples.read += 1;
+        const payload = &samples.payload;
+        const ticks = payload.int(u64) orelse return null;
+        const kind: SampleKind = @enumFromInt(payload.int(u8) orelse return null);
+        const depth = payload.int(u8) orelse return null;
+        _ = payload.int(u16) orelse return null;
+        return .{
+            .ticks = ticks,
+            .kind = kind,
+            .depth = depth,
+            .weight = payload.int(u32) orelse return null,
+            .address = payload.int(u64) orelse return null,
+            .data_source = payload.int(u64) orelse return null,
+            .addresses = payload.bytesOf(@as(usize, depth) * 8) orelse return null,
+        };
+    }
+};
+
+/// Writes a `SAMP` section's header and the start of its payload, for
+/// `count` samples whose bytes, by `Sample.length`, sum to `samples_length`.
+pub fn writeSamplesHeader(writer: *std.Io.Writer, ring: u16, count: u32, samples_length: u64) std.Io.Writer.Error!void {
+    try writeSectionHeader(writer, .samples, 8 + samples_length);
+    try writer.writeInt(u16, ring, .little);
+    try writer.writeInt(u16, 0, .little);
+    try writer.writeInt(u32, count, .little);
+}
 
 /// A `THRD`: a ring the writer first saw claimed, and its thread.
 pub const Thread = struct {

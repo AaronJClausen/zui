@@ -189,6 +189,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "profile_config_records_per_ring", .expected_error = "zui_profile: Config.records_per_ring must be a power of two from 64 to 16777216, got 1000" },
     .{ .name = "profile_config_chunk_records", .expected_error = "zui_profile: Config.chunk_records must be a power of two no larger than records_per_ring, got 8192 with records_per_ring 4096" },
     .{ .name = "profile_config_bytes_per_thread", .expected_error = "zui_profile: Config.sampling.bytes_per_thread must be a power of two of at least 4096, got 100000" },
+    .{ .name = "profile_config_max_pending_tasks", .expected_error = "zui_profile: Config.max_pending_tasks must be from 1 to 65535, got 0" },
 };
 
 const module_graph = @import("module_graph.zig");

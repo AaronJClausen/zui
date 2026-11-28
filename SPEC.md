@@ -4570,6 +4570,7 @@ pub const Config = struct {
     max_zones: u16 = 4096,                  // the application's zones and marks; 1 to 60000
     max_wrapped_ios: u8 = 4,                // Ios wrapped by Io(inner); 0 wraps none
     wait_frames: u8 = 8,                    // return addresses kept with each wait; 0 to 32
+    max_pending_tasks: u16 = 1024,          // tasks started and not yet awaited whose awaits find their ids; 1 to 65535
     max_modules: u16 = 256,                 // loaded executables and libraries named in the trace
     max_regions: u16 = 256,                 // labelled ranges of memory
     counters: std.EnumSet(Counter) = default_counters, // §19.12.6; .initEmpty() reads none
@@ -4802,7 +4803,7 @@ zui_profile.deinit: the trace holds what was written until then".
 
 #### 19.12.6 I/O, waits, counters and sampling
 
-**I/O and waits** *(planned: `26-profile:03-io-and-waits`)*.
+**I/O and waits.**
 
 ```zig
 pub fn Io(inner: anytype) std.Io
@@ -4820,11 +4821,14 @@ stack read by walking frame pointers; an await whose task ended after it
 began is a wait, so blocking is shown however asynchronous the code
 meant to be. Up to `max_wrapped_ios` `Io`s are wrapped; past it, `Io`
 returns `inner` and counts it. On Linux, the scheduler's switches
-(`perf_event_open`'s `context-switches`, with call stacks) give the time
-each thread spent off the processor and where it stopped, as `SAMP`
-records of kinds 1 and 2. The analyzer joins them: each frame's waits on
-the UI thread, the I/O each frame waited for, and work that ran in
-series though nothing made it depend on the work before it.
+(`perf_event_open`'s `context-switches`, with call stacks where the
+kernel allows samples in its own mode, `perf_event_paranoid` 1 or less)
+give the time each thread spent off the processor and where it stopped,
+as `SAMP` records of kinds 1 and 2. The analyzer joins them: each
+frame's waits on the UI thread, the I/O each frame waited for, and work
+that ran in series though nothing made it depend on the work before it.
+A task started in a `Group` is followed the same way, and `groupAwait`
+and `groupCancel` are awaits of task 0.
 
 **Counters** *(planned: `26-profile:04-counters-and-sampling`)*. Each
 zone's begin and end read the counters of `Config.counters`, a set of
@@ -5087,6 +5091,12 @@ finding.
 | 6 | `max_regions` | 256 | the region is not labelled, and counted |
 | 7 | `sampling.bytes_per_thread` | 256 KiB | the kernel's lost samples are counted |
 | 8 | `sampling.stack_depth` | 64 | a sample keeps its innermost frames; the samples cut short are counted |
+| 9 | `max_pending_tasks` | 1,024 | the await records task 0 and is counted |
+
+Row 9 also counts each task whose arguments `Io(inner)` could not copy
+behind its own header, being larger than 1 MiB or aligned to more than
+64 bytes: it runs as the application started it, without its
+`task_begin` and `task_end`.
 
 A run with the defaults allocates 1 MiB of rings for each of 16 threads
 at `init`, and nothing after it.
@@ -5110,14 +5120,14 @@ Each check runs with the profiler off too:
   zui.Context type, got demo.App".
 - A capacity out of its range: "zui_profile: Config.max_threads must be
   from 1 to 1024, got 0", and in the same words for `max_zones` (1 to
-  60000), `wait_frames` (0 to 32), `max_modules` (1 to 4096),
-  `max_regions` (0 to 4096), `sampling.stack_depth` (1 to 127) and
-  `sampling.frequency_hz` (0 to 10000); "zui_profile:
-  Config.records_per_ring must be a power of two from 64 to 16777216,
-  got 1000"; "zui_profile: Config.chunk_records must be a power of two
-  no larger than records_per_ring, got 8192 with records_per_ring 4096";
-  "zui_profile: Config.sampling.bytes_per_thread must be a power of two
-  of at least 4096, got 100000".
+  60000), `wait_frames` (0 to 32), `max_pending_tasks` (1 to 65535),
+  `max_modules` (1 to 4096), `max_regions` (0 to 4096),
+  `sampling.stack_depth` (1 to 127) and `sampling.frequency_hz` (0 to
+  10000); "zui_profile: Config.records_per_ring must be a power of two
+  from 64 to 16777216, got 1000"; "zui_profile: Config.chunk_records
+  must be a power of two no larger than records_per_ring, got 8192 with
+  records_per_ring 4096"; "zui_profile: Config.sampling.bytes_per_thread
+  must be a power of two of at least 4096, got 100000".
 
 #### 19.12.12 What each platform gives
 

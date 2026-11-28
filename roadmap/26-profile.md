@@ -26,7 +26,7 @@ findings.
 |---|---|
 | `26-profile:01-profiler-in-spec` The profiler, in the spec | done |
 | `26-profile:02-collector` The collector and the raw trace | in progress |
-| `26-profile:03-io-and-waits` I/O and waits | not started |
+| `26-profile:03-io-and-waits` I/O and waits | built; its report waiting on `26-profile:05-analyzer` |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | not started |
 | `26-profile:05-analyzer` The analyzer and its two reports | not started |
 | `26-profile:06-machine-setup` A steady machine, and back | built; waiting on a run with sudo, on Windows and on `26-profile:05-analyzer` |
@@ -179,12 +179,11 @@ owner chose to prove the first *Done when* with a test application in
 `core/zui_profile/tests.zig`, whose trace the reader parses with zui's
 zones and its own by name and source location, and to check the tour
 once `26-profile:05-analyzer` reads traces, without editing
-`apps/tour/`. `Io(inner)` returns `inner` until
-`26-profile:03-io-and-waits`; `Config.counters` and `Config.sampling`
-are accepted and read nothing until
-`26-profile:04-counters-and-sampling`; `MODS` names no module and `RUN`
-no instant the process was created. The owner set aside the inspector's
-reading of `frameTimes()`, which `zui_profile` gives.
+`apps/tour/`. `Io(inner)` records from `26-profile:03-io-and-waits` on;
+`Config.counters` and `Config.sampling` are accepted and read nothing
+until `26-profile:04-counters-and-sampling`; `MODS` names no module and
+`RUN` no instant the process was created. The owner set aside the
+inspector's reading of `frameTimes()`, which `zui_profile` gives.
 
 ## 26-profile:03-io-and-waits — I/O and waits
 
@@ -213,15 +212,53 @@ though nothing made it depend on the work before.
 
 - [ ] a test application whose frame awaits a slow read shows the wait,
   its call site and the read in the trace, and the report names it
+  (trace: done; report: waiting on `26-profile:05-analyzer`)
 - [ ] two reads started one after the other with no dependency are
-  reported as able to overlap
-- [ ] with the wrapper, an application's results are unchanged
+  reported as able to overlap (trace: done; report: waiting on
+  `26-profile:05-analyzer`)
+- [x] with the wrapper, an application's results are unchanged
 
 **Waits for** `26-profile:02-collector`.
 
 **Spec.** The profiler's section of §19, §14.
 
-**Status.** Not started.
+**Status.** Built; the report's two checks wait on
+`26-profile:05-analyzer`. `zui_profile.Io(inner)` wraps up to
+`max_wrapped_ios` `Io`s, each a slot holding the inner `Io` behind one
+static `std.Io.VTable`, and records every field of it, named by the
+field, as `io_begin` and `io_end` with the task, the result and the
+bytes; the same `inner` wrapped again, as `zui_app` does each frame,
+gives the same `Io`. `async`, `concurrent`, `groupAsync` and
+`groupConcurrent` record a `spawn` and copy the task's arguments behind
+a header into a stack buffer of the nearest of eight sizes, 64 bytes to
+1 MiB, so the task records `task_begin` and `task_end` where it runs. An
+await finds its task in a table from the inner `Io`'s future to the task
+id, added to the spec with this item as `Config.max_pending_tasks`, row
+9 of §19.12.10, since `await` and `cancel` are given nothing else to
+name it by; `groupAwait` and `groupCancel` are awaits of task 0. Each
+await keeps up to `wait_frames` return addresses from a walk of frame
+pointers, which Zig 0.16 keeps on x86-64 Linux in Debug, ReleaseSafe and
+ReleaseFast alike, so the tests find the awaiting function's call site
+in all three. On Linux each thread opens `perf_event_open`'s software
+`context-switches` with switch records as it claims its ring
+(`core/zui_profile/perf_events.zig`), and the writer copies them into
+`SAMP` sections of kinds 1 and 2, their times converted to the clock's
+ticks. With `perf_event_paranoid` at 2 the kernel refuses a sample in
+the kernel, so a switch off the processor has no call stack there; at 1
+or below it is a sample with the thread's user stack. Eight tests in
+`core/zui_profile/io_tests.zig` read the trace back: the wait on a slow
+read with its spawn, task, read and call site; two reads in series on
+one thread with no task or await between; the same bytes and errors
+through the wrapper; `max_wrapped_ios` and `max_pending_tasks` counted;
+a group followed; `Io(inner)` is `inner` without a run and without the
+profiler; and a sleeping thread's switches. `zig build test` went from
+895 to 903 tests. `zig build counts` is unchanged, every one of its 175
+rows +0.00%. With the switches open on the calibrating thread, a zone
+measured 13.8 ns in most runs of `zig build profile-zone-cost` and 15.1
+to 17.7 ns in the rest, against 13.7 ns in every run before (normal
+mode); opening the event and closing it again before calibrating
+measured 13.8 ns every time, so the cost comes with the event open, and
+the calibration, taken with it open, is the one the run pays.
 
 ## 26-profile:04-counters-and-sampling — Hardware counters, sampling and hot paths
 

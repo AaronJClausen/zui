@@ -78,11 +78,19 @@ pub const flush = active.flush;
 /// What the calling thread's frame spent in each of the core's zones, in
 /// nanoseconds.
 pub const frameTimes = active.frameTimes;
-/// `inner`, to pass where the application passed its own `Io`.
+/// An `Io` that records `inner`'s operations, tasks and waits, to pass
+/// where the application passed `inner`; `inner` itself when not enabled.
+///
+/// ```zig
+/// const io = zui_profile.Io(init.io);
+/// var manifest = try io.concurrent(loadManifest, .{ io, dir });
+/// const bytes = try manifest.await(io); // a wait, with its call stack
+/// ```
 pub const Io = active.Io;
 /// What one of this run's zones costs, as `init` measured it.
 pub const ownCost = active.ownCost;
 
 test {
     _ = @import("tests.zig");
+    _ = @import("io_tests.zig");
 }

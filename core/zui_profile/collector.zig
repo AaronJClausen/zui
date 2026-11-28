@@ -6,6 +6,8 @@ const clock = @import("clock.zig");
 const machine = @import("machine.zig");
 const configuration = @import("config.zig");
 const checks = @import("checks.zig");
+const wrapped_io = @import("wrapped_io.zig");
+const perf_events = @import("perf_events.zig");
 
 const Config = configuration.Config;
 const Output = configuration.Output;
@@ -36,7 +38,16 @@ pub const zone_ids = struct {
     pub fn limit(of: zui.Limit) u16 {
         return @intCast(first_limit + @intFromEnum(of));
     }
+
+    /// The id of the `std.Io.VTable` field `field`, or of `task`.
+    pub fn io(comptime field: []const u8) u16 {
+        const index = if (std.mem.eql(u8, field, "task")) io_names.len - 1 else std.meta.fieldIndex(std.Io.VTable, field).?;
+        return @intCast(first_io + index);
+    }
 };
+
+/// The most `Io`s `Io(inner)` wraps in a process, over every run.
+const most_wrapped_ios = std.math.maxInt(u8);
 
 const assigning: u16 = 0xFFFD;
 const refused: u16 = 0xFFFE;
@@ -170,12 +181,205 @@ pub fn Collector(comptime enabled: bool) type {
         /// `TracerOver(void)`.
         pub const Tracer = TracerOver(void);
 
-        /// `inner`, for the application to pass where it passed its own.
-        /// Its operations are not recorded yet, so it is `inner` itself.
+        /// An `Io` that records each of `inner`'s operations, its tasks and
+        /// its awaits, for the application to pass where it passed `inner`.
+        /// `inner` itself when not enabled, while no run is going, or past
+        /// `max_wrapped_ios`; wrapping the same `inner` again gives the
+        /// same `Io`.
         pub fn Io(inner: anytype) std.Io {
             comptime checks.io(@TypeOf(inner));
-            return inner;
+            if (!enabled) return inner;
+            return wrap(inner);
         }
+
+        const Wrapper = wrapped_io.Wrapper(IoRecorder);
+
+        const WrappedSlot = struct {
+            slot: wrapped_io.Slot,
+            /// The generation of the last run it was counted in.
+            counted_in: u32 = 0,
+        };
+
+        var wrapped_slots: [most_wrapped_ios]WrappedSlot = undefined;
+        var wrapped_slots_used: usize = 0;
+        var wrapping: std.atomic.Value(bool) = .init(false);
+
+        fn wrap(inner: std.Io) std.Io {
+            if (Wrapper.isWrapped(inner)) return inner;
+            const generation = generation_in_use.load(.acquire);
+            if (generation == 0) return inner;
+            while (wrapping.cmpxchgWeak(false, true, .acquire, .monotonic) != null) std.atomic.spinLoopHint();
+            defer wrapping.store(false, .release);
+            const wrapped = slotFor(inner) orelse {
+                run.wraps_past_max += 1;
+                return inner;
+            };
+            if (wrapped.counted_in != generation) {
+                if (run.ios_wrapped >= run.config.max_wrapped_ios) {
+                    run.wraps_past_max += 1;
+                    return inner;
+                }
+                run.ios_wrapped += 1;
+                wrapped.counted_in = generation;
+            }
+            return .{ .userdata = &wrapped.slot, .vtable = &Wrapper.vtable };
+        }
+
+        fn slotFor(inner: std.Io) ?*WrappedSlot {
+            for (wrapped_slots[0..wrapped_slots_used]) |*wrapped| {
+                if (wrapped.slot.inner.userdata == inner.userdata and wrapped.slot.inner.vtable == inner.vtable) return wrapped;
+            }
+            if (wrapped_slots_used == wrapped_slots.len) return null;
+            const wrapped = &wrapped_slots[wrapped_slots_used];
+            wrapped.* = .{ .slot = .{ .inner = inner } };
+            wrapped_slots_used += 1;
+            return wrapped;
+        }
+
+        /// The task the calling thread runs, 0 for none.
+        threadlocal var current_task: u32 = 0;
+
+        const can_walk_frames = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) {
+            .x86, .x86_64, .aarch64 => true,
+            else => false,
+        };
+        /// A frame further than this from the one inside it is taken for
+        /// the end of the stack.
+        const most_frame_bytes = 1 << 20;
+
+        const PendingTask = struct {
+            future: std.atomic.Value(usize) = .init(no_future),
+            task: std.atomic.Value(u32) = .init(0),
+        };
+        const no_future: usize = 0;
+        const taken_future: usize = 1;
+
+        /// What `Io(inner)` records, into the calling thread's ring.
+        const IoRecorder = struct {
+            pub fn operationId(comptime field: []const u8) u16 {
+                return zone_ids.io(field);
+            }
+
+            inline fn record(id: u16, kind: format.Kind, detail: u8, value: u32, counted: bool) ?*Ring {
+                const generation = generation_in_use.load(.acquire);
+                if (generation == 0) return null;
+                const ring = ringOf(generation);
+                if (counted) countCall(ring, id);
+                const recording = ring orelse return null;
+                recording.push(.{ .ticks = now(), .zone = id, .kind = kind, .detail = detail, .value = value });
+                return recording;
+            }
+
+            pub fn beginOperation(id: u16) void {
+                _ = record(id, .io_begin, 0, current_task, true);
+            }
+
+            pub fn endOperation(id: u16, outcome: format.IoOutcome, bytes: u64) void {
+                _ = record(id, .io_end, @intFromEnum(outcome), std.math.lossyCast(u32, bytes), false);
+            }
+
+            pub fn spawn(id: u16) u32 {
+                if (generation_in_use.load(.acquire) == 0) return 0;
+                var task = run.next_task.fetchAdd(1, .monotonic);
+                if (task == 0) task = run.next_task.fetchAdd(1, .monotonic);
+                _ = record(id, .spawn, 0, task, true);
+                return task;
+            }
+
+            pub fn beginTask(task: u32) u32 {
+                const previous = current_task;
+                current_task = task;
+                _ = record(zone_ids.io("task"), .task_begin, 0, task, true);
+                return previous;
+            }
+
+            pub fn endTask(task: u32, previous: u32) void {
+                _ = record(zone_ids.io("task"), .task_end, 0, task, false);
+                current_task = previous;
+            }
+
+            pub fn taskUnfollowed() void {
+                if (generation_in_use.load(.acquire) == 0) return;
+                _ = run.tasks_unfollowed.fetchAdd(1, .monotonic);
+            }
+
+            fn firstSlot(future: usize) usize {
+                const mixed = @as(u64, future) *% 0x9E37_79B9_7F4A_7C15;
+                return @intCast((mixed >> 32) & run.pending_mask);
+            }
+
+            pub fn rememberPending(future: usize, task: u32) void {
+                if (generation_in_use.load(.acquire) == 0) return;
+                const pending = run.pending_count.fetchAdd(1, .monotonic);
+                if (pending >= run.config.max_pending_tasks) {
+                    _ = run.pending_count.fetchSub(1, .monotonic);
+                    return;
+                }
+                _ = run.pending_high_water.fetchMax(pending + 1, .monotonic);
+                const first = firstSlot(future);
+                for (0..run.pending.len) |probe| {
+                    const slot = &run.pending[(first + probe) & run.pending_mask];
+                    const seen = slot.future.load(.monotonic);
+                    if (seen != no_future and seen != taken_future) continue;
+                    if (slot.future.cmpxchgStrong(seen, future, .acquire, .monotonic) != null) continue;
+                    slot.task.store(task, .release);
+                    return;
+                }
+                _ = run.pending_count.fetchSub(1, .monotonic);
+            }
+
+            pub fn takePending(future: usize) u32 {
+                if (generation_in_use.load(.acquire) == 0) return 0;
+                const first = firstSlot(future);
+                for (0..run.pending.len) |probe| {
+                    const slot = &run.pending[(first + probe) & run.pending_mask];
+                    const seen = slot.future.load(.acquire);
+                    if (seen == no_future) break;
+                    if (seen != future) continue;
+                    const task = slot.task.load(.acquire);
+                    slot.future.store(taken_future, .release);
+                    _ = run.pending_count.fetchSub(1, .monotonic);
+                    return task;
+                }
+                _ = run.awaits_without_task.fetchAdd(1, .monotonic);
+                return 0;
+            }
+
+            pub fn beginAwait(id: u16, task: u32, frame_address: usize) void {
+                const ring = record(id, .await_begin, 0, task, true) orelse return;
+                recordCallStack(ring, id, frame_address);
+            }
+
+            pub fn endAwait(id: u16, task: u32) void {
+                _ = record(id, .await_end, 0, task, false);
+            }
+
+            fn recordCallStack(ring: *Ring, id: u16, frame_address: usize) void {
+                const wanted = run.config.wait_frames;
+                if (wanted == 0) return;
+                if (!can_walk_frames) {
+                    _ = run.waits_cut_short.fetchAdd(1, .monotonic);
+                    return;
+                }
+                var frame = frame_address;
+                var kept: u8 = 0;
+                while (frame != 0 and std.mem.isAligned(frame, @alignOf(usize))) {
+                    const words: *const [2]usize = @ptrFromInt(frame);
+                    const return_address = words[1];
+                    if (return_address <= 1) break;
+                    if (kept == wanted) {
+                        _ = run.waits_cut_short.fetchAdd(1, .monotonic);
+                        break;
+                    }
+                    ring.push(.{ .ticks = return_address, .zone = id, .kind = .address, .detail = kept });
+                    kept += 1;
+                    const outer = words[0];
+                    if (outer <= frame or outer - frame > most_frame_bytes) break;
+                    frame = outer;
+                }
+                _ = run.deepest_wait.fetchMax(kept, .monotonic);
+            }
+        };
 
         /// Starts a run: allocates every ring and table from `gpa`, once,
         /// calibrates the clock, measures its own cost, reads the machine,
@@ -256,6 +460,10 @@ pub fn Collector(comptime enabled: bool) type {
             calls: []u64,
             producer: Producer align(std.atomic.cache_line) = .{},
             consumer: Consumer align(std.atomic.cache_line) = .{},
+            /// The scheduler's switches of the ring's thread, which it opens
+            /// as it claims the ring and the writer reads.
+            switches: ?perf_events.Stream = null,
+            samples_switch_out: bool = false,
 
             const Producer = struct {
                 head: std.atomic.Value(u32) = .init(0),
@@ -355,6 +563,24 @@ pub fn Collector(comptime enabled: bool) type {
             regions_past_max: std.atomic.Value(usize),
             limit_needed: [limit_count]std.atomic.Value(u32),
             limit_values: [limit_count]std.atomic.Value(usize),
+            ios_wrapped: u32,
+            wraps_past_max: usize,
+            next_task: std.atomic.Value(u32),
+            /// From the inner `Io`'s future to the task it runs, open
+            /// addressed in twice `max_pending_tasks` slots or more.
+            pending: []PendingTask,
+            pending_mask: usize,
+            pending_count: std.atomic.Value(u32),
+            pending_high_water: std.atomic.Value(u32),
+            awaits_without_task: std.atomic.Value(usize),
+            tasks_unfollowed: std.atomic.Value(usize),
+            waits_cut_short: std.atomic.Value(usize),
+            deepest_wait: std.atomic.Value(u8),
+            switches_tried: std.atomic.Value(bool),
+            switches_refusal: ?perf_events.Refusal,
+            switches_lost: u64,
+            switch_stacks_cut_short: u64,
+            deepest_switch_stack: u8,
         };
 
         const ThisThread = struct {
@@ -402,8 +628,30 @@ pub fn Collector(comptime enabled: bool) type {
             if (index >= run.rings.len) return;
             const ring = &run.rings[index];
             ring.producer.thread_id = machine.threadId();
+            if (perf_events.supported) openSwitches(ring);
             ring.producer.claimed.store(true, .release);
             this_thread.ring = ring;
+        }
+
+        fn openSwitches(ring: *Ring) void {
+            const switches = perf_events.openContextSwitches(run.config.sampling.bytes_per_thread, run.config.sampling.stack_depth);
+            const first = run.switches_tried.cmpxchgStrong(false, true, .monotonic, .monotonic) == null;
+            switch (switches.opened) {
+                .stream => |stream| {
+                    ring.switches = stream;
+                    ring.samples_switch_out = switches.samples_switch_out;
+                },
+                .refused => |refusal| if (first) {
+                    run.switches_refusal = refusal;
+                },
+            }
+        }
+
+        fn closeSwitches() void {
+            for (run.rings) |*ring| {
+                if (ring.switches) |*stream| stream.close();
+                ring.switches = null;
+            }
         }
 
         inline fn siteId(site: *Site, generation: u32) u16 {
@@ -527,6 +775,22 @@ pub fn Collector(comptime enabled: bool) type {
                 .regions_past_max = .init(0),
                 .limit_needed = @splat(.init(0)),
                 .limit_values = @splat(.init(0)),
+                .ios_wrapped = 0,
+                .wraps_past_max = 0,
+                .next_task = .init(1),
+                .pending = &.{},
+                .pending_mask = 0,
+                .pending_count = .init(0),
+                .pending_high_water = .init(0),
+                .awaits_without_task = .init(0),
+                .tasks_unfollowed = .init(0),
+                .waits_cut_short = .init(0),
+                .deepest_wait = .init(0),
+                .switches_tried = .init(false),
+                .switches_refusal = null,
+                .switches_lost = 0,
+                .switch_stacks_cut_short = 0,
+                .deepest_switch_stack = 0,
             };
             run.record_storage = try gpa.alloc(Record, @as(usize, config.max_threads) * config.records_per_ring);
             errdefer gpa.free(run.record_storage);
@@ -548,6 +812,10 @@ pub fn Collector(comptime enabled: bool) type {
             }
             run.sites = try gpa.alloc(*Site, config.max_zones);
             errdefer gpa.free(run.sites);
+            run.pending = try gpa.alloc(PendingTask, std.math.ceilPowerOfTwoAssert(usize, 2 * @as(usize, config.max_pending_tasks)));
+            errdefer gpa.free(run.pending);
+            @memset(run.pending, .{});
+            run.pending_mask = run.pending.len - 1;
             switch (output) {
                 .writer => |writer| run.output = writer,
                 .path => |path| {
@@ -568,6 +836,7 @@ pub fn Collector(comptime enabled: bool) type {
             const generation: u32 = last_generation;
             generation_in_use.store(generation, .release);
             errdefer generation_in_use.store(0, .release);
+            errdefer closeSwitches();
             measureCost(generation);
             const read_machine = machine.read(io);
 
@@ -603,12 +872,14 @@ pub fn Collector(comptime enabled: bool) type {
             stopWriter();
             copyRings();
             writeGapsOfDroppingRings();
+            closeSwitches();
             writeClosing() catch {
                 run.output_failed = true;
             };
             flushOutput();
             closeOutput();
             const gpa = run.gpa;
+            gpa.free(run.pending);
             gpa.free(run.sites);
             gpa.free(run.rings);
             gpa.free(run.calls_without_ring);
@@ -679,7 +950,94 @@ pub fn Collector(comptime enabled: bool) type {
                     tail +%= count;
                     ring.consumer.tail.store(tail, .release);
                 }
+                if (perf_events.supported) {
+                    if (ring.switches) |*stream| attempt(writeSwitches(index, stream, ring.samples_switch_out));
+                }
             }
+        }
+
+        /// What a record of the scheduler's switches is in `SAMP`, or null
+        /// for one it leaves out.
+        const SwitchSample = struct {
+            kind: format.SampleKind,
+            nanoseconds: u64,
+            /// Return addresses in the record, context markers included.
+            stack_entries: u64 = 0,
+            user_frames: u64 = 0,
+            depth: u8 = 0,
+
+            fn of(record: perf_events.Record, samples_switch_out: bool, stack_depth: u8) ?SwitchSample {
+                switch (record.kind) {
+                    perf_events.record_sample => {
+                        if (!samples_switch_out) return null;
+                        const entries = @min(record.word(2), record.words -| 4);
+                        var user_frames: u64 = 0;
+                        for (0..@intCast(entries)) |entry| {
+                            if (record.word(3 + entry) < perf_events.context_marker_least) user_frames += 1;
+                        }
+                        return .{ .kind = .switched_out, .nanoseconds = record.word(1), .stack_entries = entries, .user_frames = user_frames, .depth = @intCast(@min(user_frames, stack_depth)) };
+                    },
+                    perf_events.record_switch => {
+                        const switched_out = record.misc & perf_events.misc_switch_out != 0;
+                        if (switched_out and samples_switch_out) return null;
+                        return .{ .kind = if (switched_out) .switched_out else .switched_in, .nanoseconds = record.word(1) };
+                    },
+                    else => return null,
+                }
+            }
+
+            fn addresses(sample: SwitchSample, record: perf_events.Record, out: *Writer) WriteError!void {
+                var written: u8 = 0;
+                for (0..@intCast(sample.stack_entries)) |entry| {
+                    if (written == sample.depth) return;
+                    const address = record.word(3 + entry);
+                    if (address >= perf_events.context_marker_least) continue;
+                    try out.writeInt(u64, address, .little);
+                    written += 1;
+                }
+            }
+        };
+
+        /// Copies the switches the kernel wrote for ring `ring_index` into
+        /// a `SAMP`, their times in the clock's ticks.
+        fn writeSwitches(ring_index: usize, stream: *perf_events.Stream, samples_switch_out: bool) WriteError!void {
+            var records = stream.pending();
+            defer stream.release(records);
+            if (run.output_failed) return;
+            const stack_depth = run.config.sampling.stack_depth;
+            var count: u32 = 0;
+            var length: u64 = 0;
+            while (records.next()) |record| {
+                if (record.kind == perf_events.record_lost) {
+                    run.switches_lost +|= record.word(1);
+                    continue;
+                }
+                const sample = SwitchSample.of(record, samples_switch_out, stack_depth) orelse continue;
+                count += 1;
+                length += format.Sample.length(sample.depth);
+                run.deepest_switch_stack = @max(run.deepest_switch_stack, sample.depth);
+                if (sample.user_frames > sample.depth) run.switch_stacks_cut_short += 1;
+            }
+            if (count == 0) return;
+            const out = run.output;
+            const at = clock.Pair{ .ticks = now(), .nanoseconds = clock.monotonicNanoseconds(run.io) };
+            const rate = clock.ticksPerNanosecond(run.calibration_at_init, at);
+            try format.writeSamplesHeader(out, @intCast(ring_index), count, length);
+            records.rewind();
+            while (records.next()) |record| {
+                const sample = SwitchSample.of(record, samples_switch_out, stack_depth) orelse continue;
+                const head: format.Sample = .{ .ticks = ticksAt(sample.nanoseconds, at, rate), .kind = sample.kind, .depth = sample.depth, .weight = 0, .address = 0, .data_source = 0, .addresses = &.{} };
+                try head.writeHead(out);
+                try sample.addresses(record, out);
+            }
+            try format.writePadding(out, 8 + length);
+        }
+
+        /// The clock's reading at `nanoseconds` of the monotonic clock.
+        fn ticksAt(nanoseconds: u64, at: clock.Pair, rate: f64) u64 {
+            if (run.clock_source == .monotonic) return nanoseconds;
+            const offset: f64 = (@as(f64, @floatFromInt(nanoseconds)) - @as(f64, @floatFromInt(at.nanoseconds))) * rate;
+            return std.math.lossyCast(u64, @as(f64, @floatFromInt(at.ticks)) + offset);
         }
 
         fn writeGapsOfDroppingRings() void {
@@ -724,8 +1082,8 @@ pub fn Collector(comptime enabled: bool) type {
 
         const target_triple = @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag) ++ "-" ++ @tagName(builtin.abi);
 
-        fn capacityValues(config: Config) [9]u32 {
-            return .{ config.max_threads, config.records_per_ring, config.max_zones, config.max_wrapped_ios, config.wait_frames, config.max_modules, config.max_regions, config.sampling.bytes_per_thread, config.sampling.stack_depth };
+        fn capacityValues(config: Config) [format.capacity_count]u32 {
+            return .{ config.max_threads, config.records_per_ring, config.max_zones, config.max_wrapped_ios, config.wait_frames, config.max_modules, config.max_regions, config.sampling.bytes_per_thread, config.sampling.stack_depth, config.max_pending_tasks };
         }
 
         fn writeOpening(read_machine: *const machine.Machine) WriteError!void {
@@ -738,7 +1096,7 @@ pub fn Collector(comptime enabled: bool) type {
             var path_buffer: [1024]u8 = undefined;
             const executable_path: []const u8 = if (builtin.os.tag == .freestanding) "" else path_buffer[0 .. std.process.executablePath(io, &path_buffer) catch 0];
             const strings = [_][]const u8{ run.config.name, run.config.commit, target_triple, operating_system, executable_path };
-            var run_length: u64 = 8 + 4 + 8 + 1 + 1 + 9 * 4;
+            var run_length: u64 = 8 + 4 + 8 + 1 + 1 + format.capacity_count * 4;
             for (strings) |text| run_length += format.stringLength(text);
             try format.writeSectionHeader(out, .run, run_length);
             try out.writeInt(i64, clock.wallClockNanoseconds(io), .little);
@@ -779,16 +1137,20 @@ pub fn Collector(comptime enabled: bool) type {
             if (run.clock_source != .monotonic) had.insert(.timestamp_counter);
             if (run.writer_task != null) had.insert(.writer);
             if (read_machine.state_known) had.insert(.machine_state);
+            if (run.config.max_wrapped_ios > 0) had.insert(.io_wrapped);
+            if (perf_events.supported and run.switches_refusal == null and run.switches_tried.load(.monotonic)) had.insert(.scheduler_switches);
+            var switches_reason_buffer: [160]u8 = undefined;
+            const switches_reason = switchesReason(&switches_reason_buffer);
             const reasons = [_]Lacking{
                 .{ .capability = .timestamp_counter, .reason = if (builtin.cpu.arch == .x86 or builtin.cpu.arch == .x86_64) "the timestamp counter: cpuid does not report it invariant" else "the timestamp counter: the monotonic clock is read on this processor" },
                 .{ .capability = .writer, .reason = "the writer: the Io runs no work concurrently" },
                 .{ .capability = .counters, .reason = "counters: zui_profile reads none yet" },
                 .{ .capability = .sampling, .reason = "sampling: zui_profile samples nothing yet" },
                 .{ .capability = .call_stacks, .reason = "call stacks: zui_profile samples nothing yet" },
-                .{ .capability = .scheduler_switches, .reason = "the scheduler's switches: zui_profile records none yet" },
+                .{ .capability = .scheduler_switches, .reason = switches_reason },
                 .{ .capability = .precise_loads, .reason = "precise loads: zui_profile samples nothing yet" },
                 .{ .capability = .machine_state, .reason = if (builtin.os.tag == .linux) "the machine's state: /sys could not be read" else "the machine's state: read only on Linux" },
-                .{ .capability = .io_wrapped, .reason = "an Io wrapped: Io(inner) records nothing yet" },
+                .{ .capability = .io_wrapped, .reason = "an Io wrapped: Config.max_wrapped_ios is 0" },
                 .{ .capability = .debug_information, .reason = "the executable's debug information: not looked for yet" },
             };
             var length: u64 = 4 + 1;
@@ -808,6 +1170,18 @@ pub fn Collector(comptime enabled: bool) type {
                 try format.writeString(out, lacking.reason);
             }
             try format.writePadding(out, length);
+        }
+
+        fn switchesReason(buffer: []u8) []const u8 {
+            if (!perf_events.supported) return "the scheduler's switches: read only on Linux";
+            const refusal = run.switches_refusal orelse return "the scheduler's switches: no thread claimed a ring";
+            var paranoid_contents: [16]u8 = undefined;
+            const paranoid = std.Io.Dir.cwd().readFile(run.io, "/proc/sys/kernel/perf_event_paranoid", &paranoid_contents) catch "";
+            return std.fmt.bufPrint(buffer, "the scheduler's switches: {s} failed with {s}; /proc/sys/kernel/perf_event_paranoid is {s}", .{
+                refusal.call,
+                refusal.errno,
+                if (paranoid.len == 0) "unreadable" else std.mem.trim(u8, paranoid, " \n"),
+            }) catch "the scheduler's switches: perf_event_open failed";
         }
 
         fn writeCalibration(tag: format.Tag, pair: clock.Pair) WriteError!void {
@@ -900,12 +1274,13 @@ pub fn Collector(comptime enabled: bool) type {
             const whole_run_rows = [_]LimitRow{
                 .{ .row = .max_threads, .high_water = run.rings_claimed.load(.monotonic), .dropped = run.records_of_threads_past_max.load(.monotonic) },
                 .{ .row = .max_zones, .high_water = run.sites_assigned.load(.monotonic), .dropped = run.records_of_sites_past_max.load(.monotonic) },
-                .{ .row = .max_wrapped_ios },
-                .{ .row = .wait_frames },
+                .{ .row = .max_wrapped_ios, .high_water = run.ios_wrapped, .dropped = run.wraps_past_max },
+                .{ .row = .wait_frames, .high_water = run.deepest_wait.load(.monotonic), .dropped = run.waits_cut_short.load(.monotonic) },
                 .{ .row = .max_modules },
                 .{ .row = .max_regions, .high_water = run.regions_labelled.load(.monotonic), .dropped = run.regions_past_max.load(.monotonic) },
-                .{ .row = .sampling_bytes_per_thread },
-                .{ .row = .sampling_stack_depth },
+                .{ .row = .sampling_bytes_per_thread, .dropped = run.switches_lost },
+                .{ .row = .sampling_stack_depth, .high_water = run.deepest_switch_stack, .dropped = run.switch_stacks_cut_short },
+                .{ .row = .max_pending_tasks, .high_water = run.pending_high_water.load(.monotonic), .dropped = run.awaits_without_task.load(.monotonic) + run.tasks_unfollowed.load(.monotonic) },
             };
             const row_bytes = 2 + 2 + 3 * 8;
             const length: u64 = (whole_run_rows.len + claimed) * row_bytes;

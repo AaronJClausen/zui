@@ -34,11 +34,11 @@ fn runFrames(ui: *Ui, count: usize) void {
 }
 
 /// A trace read back: its sections in order.
-const Trace = struct {
+pub const Trace = struct {
     sections: [512]format.Section = undefined,
     count: usize = 0,
 
-    fn read(bytes: []const u8) !Trace {
+    pub fn read(bytes: []const u8) !Trace {
         var reader = try format.open(bytes);
         var trace: Trace = .{};
         while (reader.next()) |section| {
@@ -49,22 +49,22 @@ const Trace = struct {
         return trace;
     }
 
-    fn all(trace: *const Trace) []const format.Section {
+    pub fn all(trace: *const Trace) []const format.Section {
         return trace.sections[0..trace.count];
     }
 
-    fn first(trace: *const Trace, tag: format.Tag) ?format.Section {
+    pub fn first(trace: *const Trace, tag: format.Tag) ?format.Section {
         for (trace.all()) |section| if (section.known() == tag) return section;
         return null;
     }
 
-    fn zoneNamed(trace: *const Trace, name: []const u8) ?format.ZoneEntry {
+    pub fn zoneNamed(trace: *const Trace, name: []const u8) ?format.ZoneEntry {
         var table = format.ZoneTable.parse((trace.first(.zone_table) orelse return null).payload) orelse return null;
         while (table.next()) |entry| if (std.mem.eql(u8, entry.name, name)) return entry;
         return null;
     }
 
-    fn countRecords(trace: *const Trace, kind: format.Kind, zone: u16) usize {
+    pub fn countRecords(trace: *const Trace, kind: format.Kind, zone: u16) usize {
         var found: usize = 0;
         for (trace.all()) |section| {
             if (section.known() != .chunk) continue;
@@ -90,20 +90,20 @@ const Trace = struct {
         return dropped;
     }
 
-    fn limitRow(trace: *const Trace, row: format.CapacityRow, ring: u16) ?format.LimitRow {
+    pub fn limitRow(trace: *const Trace, row: format.CapacityRow, ring: u16) ?format.LimitRow {
         var rows = format.LimitRows.parse((trace.first(.limits) orelse return null).payload);
         while (rows.next()) |found| if (found.row == row and found.ring == ring) return found;
         return null;
     }
 
-    fn capabilities(trace: *const Trace) u32 {
+    pub fn capabilities(trace: *const Trace) u32 {
         var payload: format.Payload = .{ .bytes = trace.first(.capabilities).?.payload };
         return payload.int(u32).?;
     }
 };
 
 /// An `Io` like the tests' own that runs no work concurrently.
-fn ioWithoutConcurrency(vtable: *std.Io.VTable) std.Io {
+pub fn ioWithoutConcurrency(vtable: *std.Io.VTable) std.Io {
     vtable.* = testing.io.vtable.*;
     vtable.concurrent = std.Io.failingConcurrent;
     return .{ .userdata = testing.io.userdata, .vtable = vtable };
@@ -138,7 +138,9 @@ test "without the profiler, its types are empty and its tracer is void" {
     Off.deinit();
     try testing.expectEqual(@as(u64, 0), Off.frameTimes().get(.end_frame));
     const io = Off.Io(testing.io);
+    comptime std.debug.assert(@TypeOf(io) == std.Io);
     try testing.expectEqual(testing.io.vtable, io.vtable);
+    try testing.expectEqual(testing.io.userdata, io.userdata);
     try testing.expectEqual(zui_profile.enabled, zui_profile.Tracer != void);
 }
 
@@ -164,7 +166,7 @@ test "an application's frames write a trace the reader parses, with zui's zones 
     }
 
     var run_payload: format.Payload = .{ .bytes = trace.first(.run).?.payload };
-    _ = run_payload.bytesOf(8 + 4 + 8 + 1 + 1 + 9 * 4).?;
+    _ = run_payload.bytesOf(8 + 4 + 8 + 1 + 1 + format.capacity_count * 4).?;
     try testing.expectEqualStrings("harbor", run_payload.string().?);
     try testing.expectEqualStrings("abc123", run_payload.string().?);
 
