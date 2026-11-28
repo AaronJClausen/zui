@@ -18,13 +18,13 @@ their source location, at the top of the report and of the JSON; and a
 scripted run and a guided run of the tour each produce the same kinds of
 findings.
 
-**Status.** Not started.
+**Status.** In progress: 01 done.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `26-profile:01-profiler-in-spec` The profiler, in the spec | not started |
+| `26-profile:01-profiler-in-spec` The profiler, in the spec | done |
 | `26-profile:02-collector` The collector and the raw trace | not started |
 | `26-profile:03-io-and-waits` I/O and waits | not started |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | not started |
@@ -91,10 +91,10 @@ where it is missing. Add the stage to ARCHITECTURE.md §6's layers and
 
 **Done when.**
 
-- [ ] SPEC.md has the section, with every API, the format and the JSON
+- [x] SPEC.md has the section, with every API, the format and the JSON
   schema, and each limit failing as SPEC.md §17.2 says
-- [ ] the collector's cost per zone has a budget in SPEC.md §20.2
-- [ ] ARCHITECTURE.md §6 names where each part lives
+- [x] the collector's cost per zone has a budget in SPEC.md §20.2
+- [x] ARCHITECTURE.md §6 names where each part lives
 
 **To settle.** Whether `zui_profile` replaces `zui_debug.ZoneTimer` as
 the inspector's source of zone times; default: the inspector reads
@@ -105,7 +105,17 @@ the inspector's source of zone times; default: the inspector reads
 **Spec.** §16.5, §19, §20.2; the profiler's section is to be written by
 this item.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.12 states `zui_profile`'s build option
+(`-Dzui-profile`, in §3.4), its API with signatures, the 16-byte record
+and the ring that drops and counts, the clock and its calibration, the
+self-measured cost, the raw trace's sections, I/O and waits, counters
+and sampling, the analyzer's commands, both reports, the JSON schema
+(version 1) and the queries, the machine's setup, every capacity and its
+failure, the compile errors' messages, and what each platform gives.
+§20.2 has the budget, under 20 ns a zone with its begin and end
+recorded. The *To settle* took its default: the inspector reads
+`zui_profile` when it is on and `ZoneTimer` otherwise
+(`roadmap/decisions.md`).
 
 ## 26-profile:02-collector — The collector and the raw trace
 

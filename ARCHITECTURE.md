@@ -270,7 +270,7 @@ The stage is the one in SPEC.md §21 that builds it.
 | semantics sent as changes, with the roles, text and live regions controls need; bridges on Linux, the web and Windows | core semantics; each host's bridge | 23 |
 | Android and iOS hosts | `hosts/`, pushed hosts on the existing contracts | 24 |
 | audio: an output device, a mixer, a backend per platform | an audio contract in the core; the mixer a module; backends beside the hosts | 25 |
-| profiling: zones from zui and the application, I/O and waits, counters and sampling, startup and closing, scripted and guided runs; the raw trace, its analysis and its viewer | `zui_profile`, a module and a tracer of the tracer contract, collecting into fixed per-thread buffers and wrapping the application's `Io`; the analyzer `zui-profile` in `profile/`; the viewer `apps/profile/`, an app on zui | 26 |
+| profiling: zones from zui and the application, I/O and waits, counters and sampling, startup and closing, scripted and guided runs; the raw trace, its analysis and its viewer | `zui_profile` in `core/zui_profile/`, a module and a tracer of the tracer contract, collecting into fixed per-thread buffers and wrapping the application's `Io`; the analyzer `zui-profile` in `profile/`; the viewer `apps/profile/`, an app on zui | 26 |
 | content drawn elsewhere: a texture shared on one device, GPU memory shared between processes, a layer the system composites | the element and the placement report in the core; the stream's ring and fences in `zui_gpu` and its backends; layers as child surfaces in the present contract and each host | 28 |
 | one layout for measuring and drawing, the placement a renderer declares, the glyph atlas | `zui_glyphs` in `text/glyphs/` | — |
 | fonts, shaping, bidirectional text, today | behind the text contract: `zui_truetype` in `text/truetype/` on stb_truetype, `zui_fonts`' typefaces in `text/fonts/`; zui's own face and shaper replace it in stage 12 | — |
@@ -422,6 +422,7 @@ roadmap item named:
 | the raylib renderer and its adapter host, and the `library` surface, exist | no adapter hosts; renderers by output family on `zui_draw` (SPEC.md §1, §3.2) | `renderers/raylib/`, `core/src/surface.zig` | `17-draw:05-renderers-on-zui-draw`, `18-gpu:08-retire-sokol` |
 | there are no mobile hosts | Android and iOS hosts on the contracts of stages 19 and 20 (SPEC.md §3.1, §21 stage 24) | `hosts/` | `24-mobile:01-android`, `24-mobile:02-ios` |
 | there is no audio | an audio contract with a backend on each platform (SPEC.md §3.1, §21 stage 25) | — | `25-audio:01-audio` |
+| there is no profiler: `zui_profile` and `zui-profile` are specified but not built, and an application's code has no zones of its own | `zui_profile`, a tracer that records zui's zones and the application's into per-thread rings, with I/O, waits, counters and samples, into a versioned raw trace; `zui-profile`, which analyzes it into `report.md`, `report.json` and queries, and sets the machine steady and back (SPEC.md §19.12) | `core/zui_profile/`, `profile/` | `26-profile:02-collector` to `26-profile:06-machine-setup` |
 
 Unchanged in shape: element storage in pre-order structure-of-arrays,
 the layout passes, the segment cache, ids, the state table, the frame
