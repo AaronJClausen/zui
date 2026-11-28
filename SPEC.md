@@ -5432,13 +5432,17 @@ the tables of the locales a catalog declares, so the rest cost nothing.
 Of CLDR, zui takes only:
 
 - the plural rules, cardinal and ordinal;
-- the default numbering system's digits, and the decimal, grouping,
-  minus and percent symbols and the percent pattern;
+- the default numbering system's digits; the decimal, grouping, minus
+  and percent symbols; the group sizes of the decimal and percent
+  patterns and the fewest digits that are grouped, so that `hi` writes
+  `12,34,567` and `es` writes `1234`; and the percent pattern;
 - the short and medium date and time patterns, and the pattern that
   joins a date and a time, whose hour field says whether the locale's
   clock has 12 or 24 hours;
 - the month names, wide and abbreviated, the weekday names, wide and
-  short, and the day periods (`AM`, `PM`) those patterns use;
+  short, and the day periods those patterns use: `AM` and `PM`, and, for
+  a pattern's `B`, as `zh-Hant`'s, the flexible periods and the hours
+  CLDR's rules give them;
 - the first day of the week, and the character order.
 
 ```zig
@@ -5459,7 +5463,9 @@ the rules are evaluated for integers only, since a chooser is an `int`.
 A language needs the forms CLDR's integer samples for its rules show,
 and no others: English's cardinal `one` and `other`, French's `one`,
 `many` (1,000,000) and `other`, Arabic's all six, Japanese's `other`
-alone, for which a plain string serves. `number_capacity` and
+alone, for which a plain string serves. `other` may always be given,
+since every rule set has it, though Russian's, Polish's, Ukrainian's and
+Belarusian's choose it for no integer. `number_capacity` and
 `date_capacity` are the longest results across the declared locales, as
 `capacity` is for a key; the functions serve text outside a message,
 such as a table's cells.

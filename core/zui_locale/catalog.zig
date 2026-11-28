@@ -184,8 +184,41 @@ fn formsOf(comptime context: Context, comptime value: anytype) Forms {
         } else fail(context, .{ .unknown_form = field });
     }
     if (choosers != 1) fail(context, .not_one_chooser);
-    if (forms.sources[other_form] == null) fail(context, .{ .lacks_other_form = forms.rule });
     return forms;
+}
+
+/// Fails on a form that `data`'s rules choose for an integer and `present`
+/// lacks, or one they never choose but `other`, which every rule set has.
+fn checkForms(present: [category_count]bool, rule: Problem.Rule, data: *const LocaleData, problem: *Problem) template.Rejected!void {
+    const first_samples = if (rule == .cardinal) data.cardinal_first_samples else data.ordinal_first_samples;
+    if (!present[other_form]) {
+        if (first_samples[other_form]) |sample| return template.reject(problem, .{ .lacks_form = .{ .form = .other, .rule = rule, .sample = sample } });
+    }
+    for (present, first_samples, 0..) |given, first_sample, index| {
+        const form: Category = @enumFromInt(index);
+        if (first_sample) |sample| {
+            if (!given) return template.reject(problem, .{ .lacks_form = .{ .form = form, .rule = rule, .sample = sample } });
+        } else if (given and form != .other) return template.reject(problem, .{ .never_chosen_form = .{ .form = form, .rule = rule } });
+    }
+}
+
+/// The form a count takes when its category has none of its own: `other`,
+/// or, in a language whose rules never choose `other` for an integer, the
+/// first given.
+fn fallbackForm(forms: [category_count]?[]const u8) []const u8 {
+    if (forms[other_form]) |other| return other;
+    for (forms) |form| {
+        if (form) |text| return text;
+    }
+    unreachable; // checkForms leaves a form that the rules choose.
+}
+
+fn checkFormsOf(comptime context: Context, comptime forms: Forms, comptime data: *const LocaleData) void {
+    if (forms.chooser == null) return;
+    var present: [category_count]bool = undefined;
+    for (&present, forms.sources) |*given, source| given.* = source != null;
+    var problem: Problem = undefined;
+    checkForms(present, forms.rule, data, &problem) catch fail(context, problem);
 }
 
 fn checkUtf8(comptime context: Context, comptime forms: Forms) void {
@@ -227,13 +260,13 @@ fn encodeMessage(comptime context: Context, comptime forms: Forms, comptime expe
         if (expected[index].kind != .int) fail(context, .{ .chooser_not_int = name });
         chooser = .{ .rule = if (forms.rule == .cardinal) .cardinal else .ordinal, .placeholder = index };
     }
-    const other = encoded[other_form].?;
-    if (!pluralizable) return .{ .string = other, .plural = null };
-    var entry: PluralEntry = .{ .forms = @splat(other), .chooser = chooser };
+    const fallback = fallbackForm(encoded);
+    if (!pluralizable) return .{ .string = fallback, .plural = null };
+    var entry: PluralEntry = .{ .forms = @splat(fallback), .chooser = chooser };
     for (encoded, &entry.forms) |form, *slot| {
         if (form) |text| slot.* = text;
     }
-    return .{ .string = other, .plural = entry };
+    return .{ .string = fallback, .plural = entry };
 }
 
 /// Whether a catalog between `language` and the base in its chain has
@@ -374,7 +407,7 @@ pub fn Catalog(comptime config: anytype) type {
     };
     var compiled: [settings.languages.len]CompiledSource = undefined;
     var compiled_capacity_of_key: [key_count]usize = @splat(0);
-    for (settings.languages, &compiled) |language, *source| {
+    for (settings.languages, &compiled, 0..) |language, *source, language_index| {
         const catalog = @field(languages, language);
         const Messages = @TypeOf(catalog);
         for (fieldNames(Messages)) |name| {
@@ -388,7 +421,9 @@ pub fn Catalog(comptime config: anytype) type {
                 if (!anIntermediateHas(settings, languages, language, key)) fail(context, .missing_key);
                 continue;
             }
-            const encoded = encodeMessage(context, formsOf(context, @field(catalog, key)), placeholders_of_key[key_index], plural_slot_of_key[key_index] != null);
+            const forms = formsOf(context, @field(catalog, key));
+            checkFormsOf(context, forms, &data_of_tag[language_index]);
+            const encoded = encodeMessage(context, forms, placeholders_of_key[key_index], plural_slot_of_key[key_index] != null);
             source.strings[key_index] = encoded.string;
             var longest = template.resultCapacity(encoded.string, placeholders_of_key[key_index], &most_capacities);
             if (plural_slot_of_key[key_index]) |slot| {
@@ -605,7 +640,7 @@ pub fn Catalog(comptime config: anytype) type {
             inline for (placeholders, 0..) |placeholder, index| {
                 if (placeholder.kind == .int and chooser.placeholder == index) count = @field(arguments, placeholder.name);
             }
-            return if (chooser.rule == .cardinal) self.data.cardinal(count) else self.data.ordinal(count);
+            return if (chooser.rule == .cardinal) self.data.cardinal(@abs(count)) else self.data.ordinal(@abs(count));
         }
 
         fn writeArgument(self: *const Self, out: *Output, comptime placeholder: Placeholder, value: anytype, option: u8) void {
@@ -695,7 +730,7 @@ pub fn Catalog(comptime config: anytype) type {
             } else base_index;
             var fallbacks: u32 = 0;
             for (0..key_count) |key| {
-                const plural_slot = final_key_infos[key].plural_slot;
+                const plural_slot = if (final_plural_count == 0) null else final_key_infos[key].plural_slot;
                 var lacked_by_a_loaded_catalog = false;
                 for (self.chain[0..self.chain_len]) |tag| {
                     if (final_slot_of_tag[tag]) |slot| {
@@ -773,7 +808,7 @@ pub fn Catalog(comptime config: anytype) type {
             const tag = final_tag_of_slot[slot];
             var problem: Problem = undefined;
             var key: ?usize = null;
-            const parsed = parseInto(&self.spare, &final_capacities_of_tag[tag], bytes, &problem, &key) catch {
+            const parsed = parseInto(&self.spare, &final_data_of_tag[tag], &final_capacities_of_tag[tag], bytes, &problem, &key) catch {
                 self.diagnostics_state.refused_catalogs +|= 1;
                 self.recordRefusal(tag, key, problem);
                 return problem.loadError();
@@ -810,7 +845,7 @@ pub fn Catalog(comptime config: anytype) type {
 
         /// Checks `bytes` whole and writes them into `into`, which no
         /// selected chain reads.
-        fn parseInto(into: *Loaded, capacities: *const Capacities, bytes: []const u8, problem: *Problem, key: *?usize) template.Rejected!Parsed {
+        fn parseInto(into: *Loaded, data: *const LocaleData, capacities: *const Capacities, bytes: []const u8, problem: *Problem, key: *?usize) template.Rejected!Parsed {
             if (bytes.len > into.room.len) return template.reject(problem, .{ .catalog_too_large = .{ .bytes = bytes.len, .room = into.room.len } });
             if (!std.unicode.utf8ValidateSlice(bytes)) return template.reject(problem, .catalog_not_utf8);
             @memset(into.strings, null);
@@ -826,7 +861,7 @@ pub fn Catalog(comptime config: anytype) type {
                 if (seen_keys.isSet(index)) return malformedAt(problem, &reader);
                 seen_keys.set(index);
                 key.* = index;
-                const message = try parseMessage(&reader, index, into.room, &cursor, capacities, problem);
+                const message = try parseMessage(&reader, index, into.room, &cursor, data, capacities, problem);
                 const info = final_key_infos[index];
                 const bound = length_factor * info.compiled_capacity;
                 if (message.longest > bound) {
@@ -844,7 +879,7 @@ pub fn Catalog(comptime config: anytype) type {
 
         const ParsedMessage = struct { string: []const u8, plural: ?PluralEntry, longest: usize };
 
-        fn parseMessage(reader: *zon_reader.Reader, key: usize, room: []u8, cursor: *usize, capacities: *const Capacities, problem: *Problem) template.Rejected!ParsedMessage {
+        fn parseMessage(reader: *zon_reader.Reader, key: usize, room: []u8, cursor: *usize, data: *const LocaleData, capacities: *const Capacities, problem: *Problem) template.Rejected!ParsedMessage {
             const info = final_key_infos[key];
             const expected = info.placeholders;
             var seen: template.Seen = .initEmpty();
@@ -879,18 +914,21 @@ pub fn Catalog(comptime config: anytype) type {
                 } else return template.reject(problem, .{ .unknown_form = field });
             }
             if (choosers != 1) return template.reject(problem, .not_one_chooser);
-            const other = forms[other_form] orelse return template.reject(problem, .{ .lacks_other_form = rule });
             try template.checkSeen(expected, &seen, problem);
             const chooser = template.indexOf(expected, chooser_name) orelse return template.reject(problem, .{ .chooser_not_int = chooser_name });
             if (expected[chooser].kind != .int) return template.reject(problem, .{ .chooser_not_int = chooser_name });
-            var entry: PluralEntry = .{ .forms = @splat(other), .chooser = .{ .rule = if (rule == .cardinal) .cardinal else .ordinal, .placeholder = @intCast(chooser) } };
+            var present: [category_count]bool = undefined;
+            for (&present, forms) |*given, form| given.* = form != null;
+            try checkForms(present, rule, data, problem);
+            const fallback = fallbackForm(forms);
+            var entry: PluralEntry = .{ .forms = @splat(fallback), .chooser = .{ .rule = if (rule == .cardinal) .cardinal else .ordinal, .placeholder = @intCast(chooser) } };
             var longest: usize = 0;
             for (forms, &entry.forms) |form, *slot| {
                 const text_of_form = form orelse continue;
                 slot.* = text_of_form;
                 longest = @max(longest, template.resultCapacity(text_of_form, expected, capacities));
             }
-            return .{ .string = other, .plural = entry, .longest = longest };
+            return .{ .string = fallback, .plural = entry, .longest = longest };
         }
 
         /// Decodes a string into `room` at `cursor` and encodes it where it
@@ -908,11 +946,11 @@ pub fn Catalog(comptime config: anytype) type {
 
         /// The plural category the selected locale's rules give `count`.
         pub fn cardinal(self: *const Self, count: i64) Category {
-            return self.data.cardinal(count);
+            return self.data.cardinal(@abs(count));
         }
 
         pub fn ordinal(self: *const Self, place: i64) Category {
-            return self.data.ordinal(place);
+            return self.data.ordinal(@abs(place));
         }
 
         /// `value`, an integer or a float, in the selected locale's digits

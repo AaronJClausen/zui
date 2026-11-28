@@ -1,4 +1,5 @@
 const formatting = @import("formatting.zig");
+const Category = @import("locale_data.zig").Category;
 const Kind = @import("template.zig").Kind;
 const Output = formatting.Output;
 
@@ -17,7 +18,8 @@ pub const Problem = union(enum) {
     lacking_placeholder: []const u8,
     placeholder_differs: struct { written: []const u8, expected: []const u8 },
     chooser_not_int: []const u8,
-    lacks_other_form: Rule,
+    lacks_form: struct { form: Category, rule: Rule, sample: u32 },
+    never_chosen_form: struct { form: Category, rule: Rule },
     unknown_form: []const u8,
     not_one_chooser,
     form_not_string: struct { form: []const u8, type_name: []const u8 },
@@ -144,12 +146,24 @@ pub fn describe(out: *Output, context: Context, problem: Problem) void {
             out.write(chooser);
             out.write(", which is not one of its int placeholders");
         },
-        .lacks_other_form => |rule| {
-            out.write(" lacks the form other, which ");
+        .lacks_form => |lack| {
+            out.write(" lacks the form ");
+            out.write(@tagName(lack.form));
+            out.write(", which ");
             out.write(context.language);
             out.write("'s ");
-            out.write(@tagName(rule));
-            out.write(" rules choose for 0");
+            out.write(@tagName(lack.rule));
+            out.write(" rules choose for ");
+            out.writeDecimal(lack.sample);
+        },
+        .never_chosen_form => |extra| {
+            out.write(" has the form ");
+            out.write(@tagName(extra.form));
+            out.write(", which ");
+            out.write(context.language);
+            out.write("'s ");
+            out.write(@tagName(extra.rule));
+            out.write(" rules never choose");
         },
         .unknown_form => |field| {
             out.write(" has the field ");

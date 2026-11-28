@@ -4,6 +4,7 @@ const zui = @import("zui");
 const zui_locale = @import("zui_locale.zig");
 const formatting = @import("formatting.zig");
 const locale_data = @import("locale_data.zig");
+const locales = @import("cldr/locales.zig");
 const zon_reader = @import("zon_reader.zig");
 
 const languages = .{
@@ -36,10 +37,10 @@ test "the base's messages are looked up by key, written with their arguments" {
     try testing.expectEqualStrings("Welcome back, Ada", messages.text(.greeting, .{ .name = "Ada" }));
     try testing.expectEqualStrings("1 unread message", messages.text(.unread_messages, .{ .count = 1 }));
     try testing.expectEqualStrings("3 unread messages", messages.text(.unread_messages, .{ .count = @as(u32, 3) }));
-    try testing.expectEqualStrings("Last synced 2026-11-28 14:05", messages.text(.last_sync, .{ .when = sync_finished }));
+    try testing.expectEqualStrings("Last synced 11/28/26, 2:05\u{202f}PM", messages.text(.last_sync, .{ .when = sync_finished }));
     try testing.expectEqualStrings("42% of storage used", messages.text(.storage_used, .{ .share = 0.42 }));
     try testing.expectEqualStrings("12.5 m below the surface", messages.text(.depth, .{ .depth = @as(f32, 12.5) }));
-    try testing.expectEqualStrings("Opens 2026 Nov 28 at 14:05", messages.text(.opens, .{ .day = sync_finished.date, .hour = sync_finished.time }));
+    try testing.expectEqualStrings("Opens Nov 28, 2026 at 2:05\u{202f}PM", messages.text(.opens, .{ .day = sync_finished.date, .hour = sync_finished.time }));
     try testing.expectEqualStrings("{7}", messages.text(.braces, .{ .count = 7 }));
     try testing.expectEqualStrings("Finished 1st", messages.text(.finished, .{ .place = 1 }));
     try testing.expectEqualStrings("Finished 4th", messages.text(.finished, .{ .place = 4 }));
@@ -69,7 +70,7 @@ test "the lowest i64 fits the capacity of an int" {
     var messages = try initMessages(Messages);
     defer messages.deinit(testing.allocator);
     const written = messages.text(.unread_messages, .{ .count = std.math.minInt(i64) });
-    try testing.expectEqualStrings("-9223372036854775808 unread messages", written);
+    try testing.expectEqualStrings("-9,223,372,036,854,775,808 unread messages", written);
     try testing.expect(written.len <= Messages.capacity(.unread_messages));
 }
 
@@ -87,12 +88,13 @@ test "a language shows its own messages, and one that leaves a message out takes
     try testing.expectEqualStrings("fr", messages.selected());
     try testing.expectEqualStrings("Port", messages.text(.window_title, .{}));
     try testing.expectEqualStrings("3 messages non lus", messages.text(.unread_messages, .{ .count = 3 }));
-    try testing.expectEqualStrings("Dernière synchronisation : 2026 Nov 28 14:05:09", messages.text(.last_sync, .{ .when = sync_finished }));
-    try testing.expectEqualStrings("42.0% de l’espace utilisé", messages.text(.storage_used, .{ .share = 0.42 }));
+    try testing.expectEqualStrings("Dernière synchronisation : 28 nov. 2026, 14:05:09", messages.text(.last_sync, .{ .when = sync_finished }));
+    try testing.expectEqualStrings("42,0\u{a0}% de l’espace utilisé", messages.text(.storage_used, .{ .share = 0.42 }));
+    try testing.expectEqualStrings("1\u{202f}000\u{202f}000 de messages non lus", messages.text(.unread_messages, .{ .count = 1_000_000 }));
 
     messages.choose(.@"fr-CA");
     try testing.expectEqualStrings("fr-CA", messages.selected());
-    try testing.expectEqualStrings("Dernière synchro : 2026-11-28 14:05", messages.text(.last_sync, .{ .when = sync_finished }));
+    try testing.expectEqualStrings("Dernière synchro : 2026-11-28 14 h 05", messages.text(.last_sync, .{ .when = sync_finished }));
     try testing.expectEqualStrings("Port", messages.text(.window_title, .{}));
     try testing.expect(!messages.diagnostics().unmatched_locale);
 }
@@ -124,7 +126,9 @@ test "the reading direction is the language's, so Arabic mirrors the root" {
     try testing.expectEqual(zui.ReadingDirection.right_to_left, messages.direction());
     try testing.expectEqual(zui.Mirrored.yes, messages.mirrored());
     try testing.expectEqualStrings("الميناء", messages.text(.window_title, .{}));
-    try testing.expectEqualStrings("3 رسالة غير مقروءة", messages.text(.unread_messages, .{ .count = 3 }));
+    try testing.expectEqualStrings("3 رسائل غير مقروءة", messages.text(.unread_messages, .{ .count = 3 }));
+    try testing.expectEqualStrings("11 رسالة غير مقروءة", messages.text(.unread_messages, .{ .count = 11 }));
+    try testing.expectEqualStrings("رسالتان غير مقروءتين", messages.text(.unread_messages, .{ .count = 2 }));
 }
 
 test "follow selects the environment's locale only when it changes" {
@@ -159,12 +163,12 @@ test "numbers are rounded half to even, and past 15 digits are the largest of 15
     var buffer: [Messages.number_capacity]u8 = undefined;
     try testing.expectEqualStrings("2", messages.number(2.5, 0, &buffer));
     try testing.expectEqualStrings("4", messages.number(3.5, 0, &buffer));
-    try testing.expectEqualStrings("1234.50", messages.number(1234.5, 2, &buffer));
+    try testing.expectEqualStrings("1,234.50", messages.number(1234.5, 2, &buffer));
     try testing.expectEqualStrings("-7", messages.number(@as(i8, -7), 0, &buffer));
     try testing.expectEqualStrings("12.5%", messages.percent(0.125, 1, &buffer));
     try testing.expectEqual(@as(u32, 0), messages.diagnostics().out_of_range);
-    try testing.expectEqualStrings("999999999999999", messages.number(1e20, 0, &buffer));
-    try testing.expectEqualStrings("-999999999999999.9", messages.number(@as(i64, std.math.minInt(i64)), 1, &buffer));
+    try testing.expectEqualStrings("999,999,999,999,999", messages.number(1e20, 0, &buffer));
+    try testing.expectEqualStrings("-999,999,999,999,999.9", messages.number(@as(i64, std.math.minInt(i64)), 1, &buffer));
     try testing.expectEqualStrings("NaN", messages.number(std.math.nan(f64), 0, &buffer));
     try testing.expectEqualStrings("-∞", messages.number(-std.math.inf(f32), 3, &buffer));
     try testing.expectEqual(@as(u32, 4), messages.diagnostics().out_of_range);
@@ -174,15 +178,15 @@ test "dates are written in the locale's patterns, and one out of range as the ne
     var messages = try initMessages(Messages);
     defer messages.deinit(testing.allocator);
     var buffer: [Messages.date_capacity]u8 = undefined;
-    try testing.expectEqualStrings("2026-11-28", messages.date(sync_finished.date, .short, &buffer));
-    try testing.expectEqualStrings("2026 Nov 28", messages.date(sync_finished.date, .medium, &buffer));
-    try testing.expectEqualStrings("14:05", messages.time(sync_finished.time, .short, &buffer));
-    try testing.expectEqualStrings("14:05:09", messages.time(sync_finished.time, .medium, &buffer));
-    try testing.expectEqualStrings("2026-11-28 14:05", messages.dateTime(sync_finished, .short, &buffer));
+    try testing.expectEqualStrings("11/28/26", messages.date(sync_finished.date, .short, &buffer));
+    try testing.expectEqualStrings("Nov 28, 2026", messages.date(sync_finished.date, .medium, &buffer));
+    try testing.expectEqualStrings("2:05\u{202f}PM", messages.time(sync_finished.time, .short, &buffer));
+    try testing.expectEqualStrings("2:05:09\u{202f}PM", messages.time(sync_finished.time, .medium, &buffer));
+    try testing.expectEqualStrings("11/28/26, 2:05\u{202f}PM", messages.dateTime(sync_finished, .short, &buffer));
     try testing.expectEqual(@as(u32, 0), messages.diagnostics().out_of_range);
-    try testing.expectEqualStrings("2025-02-28", messages.date(.{ .year = 2025, .month = 2, .day = 30 }, .short, &buffer));
-    try testing.expectEqualStrings("9999-12-31", messages.date(.{ .year = 12000, .month = 13, .day = 40 }, .short, &buffer));
-    try testing.expectEqualStrings("23:59", messages.time(.{ .hour = 25, .minute = 70 }, .short, &buffer));
+    try testing.expectEqualStrings("2/28/25", messages.date(.{ .year = 2025, .month = 2, .day = 30 }, .short, &buffer));
+    try testing.expectEqualStrings("12/31/99", messages.date(.{ .year = 12000, .month = 13, .day = 40 }, .short, &buffer));
+    try testing.expectEqualStrings("11:59\u{202f}PM", messages.time(.{ .hour = 25, .minute = 70 }, .short, &buffer));
     try testing.expectEqual(@as(u32, 3), messages.diagnostics().out_of_range);
 }
 
@@ -194,15 +198,7 @@ test "date names come from the locale, from Monday" {
     try testing.expectEqualStrings("Dec", names.months_abbreviated[11]);
     try testing.expectEqualStrings("Monday", names.weekdays[0]);
     try testing.expectEqualStrings("Su", names.weekdays_short[6]);
-    try testing.expectEqual(zui_locale.Weekday.monday, names.first_weekday);
-}
-
-test "the root rules choose one for 1 and other otherwise" {
-    var messages = try initMessages(Messages);
-    defer messages.deinit(testing.allocator);
-    try testing.expectEqual(zui_locale.Category.one, messages.cardinal(1));
-    try testing.expectEqual(zui_locale.Category.other, messages.cardinal(0));
-    try testing.expectEqual(zui_locale.Category.other, messages.ordinal(2));
+    try testing.expectEqual(zui_locale.Weekday.sunday, names.first_weekday);
 }
 
 test "a loaded catalog shows at once, and a key it lacks falls back and is reported" {
@@ -247,7 +243,7 @@ test "a catalog loaded over a compiled one takes precedence for the keys it has"
     try testing.expectEqualStrings("Havre", messages.text(.window_title, .{}));
     try testing.expectEqualStrings("Mois\nprécédent", messages.text(.previous_month, .{}));
     try testing.expectEqualStrings("Mois suivant", messages.text(.next_month, .{}));
-    try testing.expectEqualStrings("Dernière synchro : 2026-11-28 14:05", messages.text(.last_sync, .{ .when = sync_finished }));
+    try testing.expectEqualStrings("Dernière synchro : 2026-11-28 14 h 05", messages.text(.last_sync, .{ .when = sync_finished }));
 }
 
 test "a plain string serves a plural message in a language with one form" {
@@ -280,6 +276,9 @@ test "a catalog that fails the check is refused whole, in the compile-time check
         .{ error.Mismatch, "zui_locale: de's greeting has a { with no } at byte 6; write {{ for a brace", ".{ .greeting = \"Hallo {name:text.32\" }" },
         .{ error.Mismatch, "zui_locale: de's depth has {depth:number.9}; a number takes 0 to 6 fraction digits", ".{ .depth = \"{depth:number.9}\" }" },
         .{ error.Mismatch, "zui_locale: de's unread_messages lacks the form other, which de's cardinal rules choose for 0", ".{ .unread_messages = .{ .plural = \"count\", .one = \"{count:int}\" } }" },
+        .{ error.Mismatch, "zui_locale: de's unread_messages lacks the form one, which de's cardinal rules choose for 1", ".{ .unread_messages = .{ .plural = \"count\", .other = \"{count:int}\" } }" },
+        .{ error.Mismatch, "zui_locale: de's unread_messages has the form few, which de's cardinal rules never choose", ".{ .unread_messages = .{ .plural = \"count\", .one = \"{count:int}\", .few = \"{count:int}\", .other = \"{count:int}\" } }" },
+        .{ error.Mismatch, "zui_locale: de's finished has the form two, which de's ordinal rules never choose", ".{ .finished = .{ .ordinal = \"place\", .two = \"{place:int}.\", .other = \"{place:int}.\" } }" },
         .{ error.Mismatch, "zui_locale: de's unread_messages chooses its form by place, which is not one of its int placeholders", ".{ .unread_messages = .{ .plural = \"place\", .other = \"{count:int}\" } }" },
         .{ error.Mismatch, "zui_locale: de's unread_messages has the field lots; a plural message has plural or ordinal, and the forms zero, one, two, few, many and other", ".{ .unread_messages = .{ .plural = \"count\", .lots = \"{count:int}\" } }" },
         .{ error.NoRoom, "zui_locale: de's catalog is 1099 bytes, more than runtime.bytes_per_locale, 1024", ".{ .window_title = \"" ++ "a" ** 1076 ++ "\" }" },
@@ -326,6 +325,13 @@ test "nothing is allocated after init, and deinit frees what init allocated" {
     var environment: zui.Environment = .{ .locale = try .parse("ar") };
     messages.follow(&environment);
     _ = messages.text(.last_sync, .{ .when = sync_finished });
+    var number_buffer: [Loadable.number_capacity]u8 = undefined;
+    var date_buffer: [Loadable.date_capacity]u8 = undefined;
+    _ = messages.number(1234567.891, 2, &number_buffer);
+    _ = messages.percent(0.256, 1, &number_buffer);
+    _ = messages.dateTime(sync_finished, .medium, &date_buffer);
+    _ = messages.dateNames();
+    _ = messages.cardinal(1_000_000);
 
     try testing.expectEqual(allocations, counting.allocations);
     messages.deinit(gpa);
@@ -349,30 +355,42 @@ test "the weekday of a date" {
     try testing.expectEqual(@as(usize, 2), formatting.weekdayOf(.{ .year = 2000, .month = 3, .day = 1 }));
 }
 
-test "a tag's reading direction is its script's, or its language's" {
-    try testing.expectEqual(zui.ReadingDirection.right_to_left, locale_data.directionOf("ar"));
-    try testing.expectEqual(zui.ReadingDirection.right_to_left, locale_data.directionOf("he-IL"));
-    try testing.expectEqual(zui.ReadingDirection.left_to_right, locale_data.directionOf("fr-CA"));
-    try testing.expectEqual(zui.ReadingDirection.left_to_right, locale_data.directionOf("az-Latn"));
-    try testing.expectEqual(zui.ReadingDirection.right_to_left, locale_data.directionOf("az-Arab-IR"));
+test "a tag's reading direction is CLDR's character order" {
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, locale_data.forTag("ar").direction);
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, locale_data.forTag("he").direction);
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, locale_data.forTag("ur-IN").direction);
+    try testing.expectEqual(zui.ReadingDirection.left_to_right, locale_data.forTag("fr-CA").direction);
+    try testing.expectEqual(zui.ReadingDirection.left_to_right, locale_data.forTag("az-Latn").direction);
+    try testing.expectEqual(zui.ReadingDirection.left_to_right, locale_data.forTag("kk-Cyrl").direction);
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, locale_data.forTag("kk-Arab").direction);
 }
 
-test "grouped digits follow the locale's group sizes" {
-    var data = locale_data.root;
-    data.primary_grouping = 3;
-    data.secondary_grouping = 2;
+fn writtenInt(comptime tag: []const u8, value: i64, buffer: []u8) []const u8 {
+    var out: formatting.Output = .{ .buffer = buffer };
+    formatting.writeInt(&out, &comptime locale_data.forTag(tag), value);
+    return out.written();
+}
+
+test "grouped digits follow the locale's group sizes and fewest grouped digits" {
     var buffer: [64]u8 = undefined;
-    var out: formatting.Output = .{ .buffer = &buffer };
-    formatting.writeInt(&out, &data, -1234567);
-    try testing.expectEqualStrings("-12,34,567", out.written());
-    data.secondary_grouping = 0;
-    out = .{ .buffer = &buffer };
-    formatting.writeInt(&out, &data, 1234567);
-    try testing.expectEqualStrings("1,234,567", out.written());
+    try testing.expectEqualStrings("-12,34,567", writtenInt("hi", -1234567, &buffer));
+    try testing.expectEqualStrings("12,34,567", writtenInt("en-IN", 1234567, &buffer));
+    try testing.expectEqualStrings("1,234,567", writtenInt("en", 1234567, &buffer));
+    try testing.expectEqualStrings("1234", writtenInt("es", 1234, &buffer));
+    try testing.expectEqualStrings("12.345", writtenInt("es", 12345, &buffer));
+    try testing.expectEqualStrings("1.234", writtenInt("de", 1234, &buffer));
+}
+
+test "a tag CLDR lacks takes its nearest parent's data" {
+    try testing.expectEqualStrings("es-419", locales.tags[locale_data.tableIndex("es-JP")]);
+    try testing.expectEqualStrings("fr", locales.tags[locale_data.tableIndex("fr-AQ")]);
+    try testing.expectEqualStrings("fr-CA", locales.tags[locale_data.tableIndex("FR_ca")]);
+    try testing.expectEqualStrings("zh-Hant", locales.tags[locale_data.tableIndex("zh-Hant-TW")]);
+    try testing.expectEqualStrings("sr-Latn", locales.tags[locale_data.tableIndex("sr-Latn-RS")]);
 }
 
 test "a quoted literal in a date pattern is written as it is" {
-    var data = locale_data.root;
+    var data = locale_data.forTag("en");
     data.date_patterns[0] = "EEEE d 'de' MMMM 'o''clock' y";
     var buffer: [64]u8 = undefined;
     var out: formatting.Output = .{ .buffer = &buffer };
@@ -390,4 +408,229 @@ test "the reader reads ZON's strings, names and comments" {
     try testing.expectEqualStrings("a\tbé\"", out[0..len]);
     try testing.expectEqual(@as(?[]const u8, null), try reader.nextField(false));
     try testing.expect(reader.atEnd());
+}
+
+fn expectSamples(tag: []const u8, rule: []const u8, choose: *const fn (u64) zui_locale.Category, samples: locale_data.SampleRanges) !void {
+    for (samples, 0..) |ranges, index| {
+        const category: zui_locale.Category = @enumFromInt(index);
+        for (ranges) |range| {
+            for (range[0]..range[1] + 1) |count| {
+                const chosen = choose(count);
+                if (chosen != category) {
+                    std.log.err("{s}'s {s} rules choose {t} for {d}, where CLDR's samples say {t}", .{ tag, rule, chosen, count, category });
+                    return error.TestUnexpectedCategory;
+                }
+            }
+        }
+    }
+}
+
+test "CLDR's integer samples choose their category in every generated locale" {
+    inline for (locales.tags, 0..) |tag, index| {
+        const rules = locales.table(index).rules;
+        try expectSamples(tag, "cardinal", rules.cardinal, rules.cardinal_samples);
+        try expectSamples(tag, "ordinal", rules.ordinal, rules.ordinal_samples);
+    }
+}
+
+const World = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{ .en = .{ .window_title = "Harbor" } },
+    .runtime = .{ .locales = .{ .de, .fr, .ar, .ja, .he, .@"ar-EG" }, .bytes_per_locale = 1024 },
+});
+
+const in_march: zui_locale.DateTime = .{ .date = .{ .year = 2026, .month = 3, .day = 7 }, .time = .{ .hour = 14, .minute = 5, .second = 9 } };
+
+const Written = struct {
+    tag: []const u8,
+    number: []const u8,
+    negative: []const u8,
+    percent: []const u8,
+    dates: [2][]const u8,
+    times: [2][]const u8,
+    date_times: [2][]const u8,
+};
+
+const five_locales = [_]Written{
+    .{
+        .tag = "en",
+        .number = "1,234,567.89",
+        .negative = "-0.5",
+        .percent = "25.6%",
+        .dates = .{ "3/7/26", "Mar 7, 2026" },
+        .times = .{ "2:05\u{202f}PM", "2:05:09\u{202f}PM" },
+        .date_times = .{ "3/7/26, 2:05\u{202f}PM", "Mar 7, 2026, 2:05:09\u{202f}PM" },
+    },
+    .{
+        .tag = "de",
+        .number = "1.234.567,89",
+        .negative = "-0,5",
+        .percent = "25,6\u{a0}%",
+        .dates = .{ "07.03.26", "07.03.2026" },
+        .times = .{ "14:05", "14:05:09" },
+        .date_times = .{ "07.03.26, 14:05", "07.03.2026, 14:05:09" },
+    },
+    .{
+        .tag = "fr",
+        .number = "1\u{202f}234\u{202f}567,89",
+        .negative = "-0,5",
+        .percent = "25,6\u{a0}%",
+        .dates = .{ "07/03/2026", "7 mars 2026" },
+        .times = .{ "14:05", "14:05:09" },
+        .date_times = .{ "07/03/2026 14:05", "7 mars 2026, 14:05:09" },
+    },
+    .{
+        .tag = "ar",
+        .number = "1,234,567.89",
+        .negative = "\u{200e}-0.5",
+        .percent = "25.6\u{200e}%\u{200e}",
+        .dates = .{ "7\u{200f}/3\u{200f}/2026", "07\u{200f}/03\u{200f}/2026" },
+        .times = .{ "2:05 م", "2:05:09 م" },
+        .date_times = .{ "7\u{200f}/3\u{200f}/2026، 2:05 م", "07\u{200f}/03\u{200f}/2026، 2:05:09 م" },
+    },
+    .{
+        .tag = "ja",
+        .number = "1,234,567.89",
+        .negative = "-0.5",
+        .percent = "25.6%",
+        .dates = .{ "2026/03/07", "2026/03/07" },
+        .times = .{ "14:05", "14:05:09" },
+        .date_times = .{ "2026/03/07 14:05", "2026/03/07 14:05:09" },
+    },
+};
+
+test "the same number, date and time read as CLDR writes them in English, German, French, Arabic and Japanese" {
+    var messages = try initMessages(World);
+    defer messages.deinit(testing.allocator);
+    var number_buffer: [World.number_capacity]u8 = undefined;
+    var date_buffer: [World.date_capacity]u8 = undefined;
+    for (five_locales) |expected| {
+        messages.select(expected.tag);
+        try testing.expectEqualStrings(expected.number, messages.number(1234567.891, 2, &number_buffer));
+        try testing.expectEqualStrings(expected.negative, messages.number(-0.5, 1, &number_buffer));
+        try testing.expectEqualStrings(expected.percent, messages.percent(0.256, 1, &number_buffer));
+        inline for (.{ .short, .medium }, 0..) |length, index| {
+            try testing.expectEqualStrings(expected.dates[index], messages.date(in_march.date, length, &date_buffer));
+            try testing.expectEqualStrings(expected.times[index], messages.time(in_march.time, length, &date_buffer));
+            try testing.expectEqualStrings(expected.date_times[index], messages.dateTime(in_march, length, &date_buffer));
+        }
+    }
+    try messages.diagnostics().check();
+}
+
+test "a locale whose default numbering system is Arabic's writes Arabic-Indic digits" {
+    var messages = try initMessages(World);
+    defer messages.deinit(testing.allocator);
+    var buffer: [World.number_capacity]u8 = undefined;
+    messages.select("ar-EG");
+    try testing.expectEqualStrings("١٬٢٣٤٬٥٦٧٫٨٩", messages.number(1234567.891, 2, &buffer));
+    try testing.expectEqualStrings("\u{61c}-٠٫٥", messages.number(-0.5, 1, &buffer));
+    try testing.expectEqualStrings("٢٥٫٦٪\u{61c}", messages.percent(0.256, 1, &buffer));
+}
+
+test "a pattern's B writes the period of the day CLDR names" {
+    const data = locale_data.forTag("zh-Hant");
+    var buffer: [64]u8 = undefined;
+    const cases = [_]struct { zui_locale.Time, []const u8 }{
+        .{ .{ .hour = 0, .minute = 0 }, "午夜12:00" },
+        .{ .{ .hour = 0, .minute = 30 }, "凌晨12:30" },
+        .{ .{ .hour = 7, .minute = 15 }, "清晨7:15" },
+        .{ .{ .hour = 12, .minute = 30 }, "中午12:30" },
+        .{ .{ .hour = 14, .minute = 5 }, "下午2:05" },
+        .{ .{ .hour = 21, .minute = 0 }, "晚上9:00" },
+    };
+    for (cases) |case| {
+        var out: formatting.Output = .{ .buffer = &buffer };
+        formatting.writeDatePattern(&out, &data, data.time_patterns[0], null, case[0]);
+        try testing.expectEqualStrings(case[1], out.written());
+    }
+}
+
+test "date names come from each locale" {
+    var messages = try initMessages(World);
+    defer messages.deinit(testing.allocator);
+    const expected = [_]struct { []const u8, [4][]const u8, zui_locale.Weekday }{
+        .{ "en", .{ "January", "Mar", "Monday", "Su" }, .sunday },
+        .{ "de", .{ "Januar", "März", "Montag", "So." }, .monday },
+        .{ "fr", .{ "janvier", "mars", "lundi", "di" }, .monday },
+        .{ "ar", .{ "يناير", "مارس", "الاثنين", "أحد" }, .saturday },
+        .{ "ja", .{ "1月", "3月", "月曜日", "日" }, .sunday },
+    };
+    for (expected) |locale| {
+        messages.select(locale[0]);
+        const names = messages.dateNames();
+        try testing.expectEqualStrings(locale[1][0], names.months[0]);
+        try testing.expectEqualStrings(locale[1][1], names.months_abbreviated[2]);
+        try testing.expectEqualStrings(locale[1][2], names.weekdays[0]);
+        try testing.expectEqualStrings(locale[1][3], names.weekdays_short[6]);
+        try testing.expectEqual(locale[2], names.first_weekday);
+    }
+}
+
+test "a plural message's category is its language's" {
+    var messages = try initMessages(World);
+    defer messages.deinit(testing.allocator);
+    const Category = zui_locale.Category;
+    try testing.expectEqual(Category.one, messages.cardinal(1));
+    try testing.expectEqual(Category.one, messages.cardinal(-1));
+    try testing.expectEqual(Category.other, messages.cardinal(0));
+    try testing.expectEqual(Category.two, messages.ordinal(22));
+    try testing.expectEqual(Category.few, messages.ordinal(3));
+    try testing.expectEqual(Category.other, messages.ordinal(13));
+    messages.select("fr");
+    try testing.expectEqual(Category.one, messages.cardinal(0));
+    try testing.expectEqual(Category.many, messages.cardinal(2_000_000));
+    try testing.expectEqual(Category.other, messages.cardinal(1_000_001));
+    messages.select("ar");
+    for ([_]struct { i64, Category }{ .{ 0, .zero }, .{ 1, .one }, .{ 2, .two }, .{ 3, .few }, .{ 11, .many }, .{ 100, .other } }) |case| {
+        try testing.expectEqual(case[1], messages.cardinal(case[0]));
+    }
+    messages.select("ja");
+    try testing.expectEqual(Category.other, messages.cardinal(1));
+}
+
+test "every result fits its capacity, and the longest number fills it exactly" {
+    var messages = try initMessages(World);
+    defer messages.deinit(testing.allocator);
+    var number_buffer: [World.number_capacity]u8 = undefined;
+    var date_buffer: [World.date_capacity]u8 = undefined;
+    var uncut_buffer: [512]u8 = undefined;
+    var longest_number: usize = 0;
+    inline for (.{ "en", "de", "fr", "ar", "ja", "he", "ar-EG" }) |tag| {
+        messages.select(tag);
+        const data = comptime locale_data.forTag(tag);
+        const lowest: formatting.Decimal = .{ .negative = true, .scaled = 999_999_999_999_999_999_999 };
+        var uncut: formatting.Output = .{ .buffer = &uncut_buffer };
+        formatting.writePercent(&uncut, &data, lowest, 6);
+        const written = messages.percent(-999_999_999_999_999.999999, 6, &number_buffer);
+        try testing.expectEqualStrings(uncut.written(), written);
+        longest_number = @max(longest_number, written.len, messages.number(-999_999_999_999_999.999999, 6, &number_buffer).len);
+        for (1..13) |month| {
+            for ([_]u8{ 0, 11, 12, 23 }) |hour| {
+                const when: zui_locale.DateTime = .{ .date = .{ .year = 9999, .month = @intCast(month), .day = 28 }, .time = .{ .hour = hour, .minute = 59, .second = 59 } };
+                inline for (.{ .short, .medium }) |length| {
+                    const date_time = messages.dateTime(when, length, &date_buffer);
+                    uncut = .{ .buffer = &uncut_buffer };
+                    const index = @intFromEnum(@as(zui_locale.Length, length));
+                    formatting.writeDateTimePattern(&uncut, &data, data.date_time_patterns[index], data.date_patterns[index], data.time_patterns[index], when);
+                    try testing.expectEqualStrings(uncut.written(), date_time);
+                }
+            }
+        }
+    }
+    try testing.expectEqual(World.number_capacity, longest_number);
+}
+
+test "a loaded Hebrew catalog mirrors the root, as Arabic does" {
+    var messages = try initMessages(World);
+    defer messages.deinit(testing.allocator);
+    try messages.load(.he, ".{ .window_title = \"נמל\" }");
+    try messages.load(.ar, ".{ .window_title = \"الميناء\" }");
+    messages.select("he");
+    try testing.expectEqualStrings("he", messages.selected());
+    try testing.expectEqual(zui.Mirrored.yes, messages.mirrored());
+    messages.select("ar");
+    try testing.expectEqual(zui.Mirrored.yes, messages.mirrored());
+    messages.select("ja");
+    try testing.expectEqual(zui.Mirrored.no, messages.mirrored());
 }

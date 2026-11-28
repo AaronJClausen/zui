@@ -1,7 +1,7 @@
 const std = @import("std");
 const locale_data = @import("locale_data.zig");
 const LocaleData = locale_data.LocaleData;
-const Length = locale_data.Length;
+const Grouping = locale_data.Grouping;
 
 /// A day of the Gregorian calendar, years 1 to 9999.
 pub const Date = struct { year: u16, month: u8, day: u8 };
@@ -52,15 +52,14 @@ pub const Output = struct {
     }
 };
 
-fn separatesGroupAt(data: *const LocaleData, digits_to_the_right: usize) bool {
-    const primary = data.primary_grouping;
-    if (primary == 0 or digits_to_the_right < primary) return false;
-    if (digits_to_the_right == primary) return true;
-    const secondary = if (data.secondary_grouping == 0) primary else data.secondary_grouping;
-    return (digits_to_the_right - primary) % secondary == 0;
+const ungrouped: Grouping = .{ .primary = 0, .secondary = 0 };
+
+fn separatesGroupAt(grouping: Grouping, digits_to_the_right: usize) bool {
+    if (digits_to_the_right < grouping.primary) return false;
+    return (digits_to_the_right - grouping.primary) % grouping.secondary == 0;
 }
 
-fn writeDigits(out: *Output, data: *const LocaleData, magnitude: u128, minimum_digits: usize, grouped: bool) void {
+fn writeDigits(out: *Output, data: *const LocaleData, magnitude: u128, minimum_digits: usize, grouping: Grouping) void {
     var reversed: [40]u8 = undefined;
     var count: usize = 0;
     var rest = magnitude;
@@ -74,17 +73,18 @@ fn writeDigits(out: *Output, data: *const LocaleData, magnitude: u128, minimum_d
         reversed[count] = @intCast(narrow % 10);
         narrow /= 10;
     }
+    const grouped = grouping.primary != 0 and count >= @as(usize, grouping.primary) + data.minimum_grouping_digits;
     var remaining = count;
     while (remaining > 0) {
         remaining -= 1;
         out.write(data.digits[reversed[remaining]]);
-        if (grouped and remaining > 0 and separatesGroupAt(data, remaining)) out.write(data.group);
+        if (grouped and remaining > 0 and separatesGroupAt(grouping, remaining)) out.write(data.group);
     }
 }
 
 pub fn writeInt(out: *Output, data: *const LocaleData, value: i64) void {
     if (value < 0) out.write(data.minus);
-    writeDigits(out, data, @abs(value), 1, true);
+    writeDigits(out, data, @abs(value), 1, data.decimal_grouping);
 }
 
 /// A number as it is written: its value times ten to its fraction digits,
@@ -143,14 +143,14 @@ pub fn decimalOf(value: anytype, fraction_digits: u3, per_hundred: bool) Decimal
 }
 
 pub fn writeNumber(out: *Output, data: *const LocaleData, decimal: Decimal, fraction_digits: u3) void {
-    writeDecimalBetween(out, data, decimal, fraction_digits, "", "");
+    writeDecimalBetween(out, data, decimal, fraction_digits, data.decimal_grouping, "", "");
 }
 
 pub fn writePercent(out: *Output, data: *const LocaleData, decimal: Decimal, fraction_digits: u3) void {
-    writeDecimalBetween(out, data, decimal, fraction_digits, data.percent_prefix, data.percent_suffix);
+    writeDecimalBetween(out, data, decimal, fraction_digits, data.percent_grouping, data.percent_prefix, data.percent_suffix);
 }
 
-fn writeDecimalBetween(out: *Output, data: *const LocaleData, decimal: Decimal, fraction_digits: u3, prefix: []const u8, suffix: []const u8) void {
+fn writeDecimalBetween(out: *Output, data: *const LocaleData, decimal: Decimal, fraction_digits: u3, grouping: Grouping, prefix: []const u8, suffix: []const u8) void {
     switch (decimal.form) {
         .not_a_number => return out.write(data.not_a_number),
         .infinite => if (decimal.negative) out.write(data.minus),
@@ -161,10 +161,10 @@ fn writeDecimalBetween(out: *Output, data: *const LocaleData, decimal: Decimal, 
         out.write(data.infinity);
     } else {
         const fraction_scale = powerOfTen(fraction_digits);
-        writeDigits(out, data, decimal.scaled / fraction_scale, 1, true);
+        writeDigits(out, data, decimal.scaled / fraction_scale, 1, grouping);
         if (fraction_digits > 0) {
             out.write(data.decimal);
-            writeDigits(out, data, decimal.scaled % fraction_scale, fraction_digits, false);
+            writeDigits(out, data, decimal.scaled % fraction_scale, fraction_digits, ungrouped);
         }
     }
     out.write(suffix);
@@ -265,13 +265,13 @@ fn writeField(out: *Output, data: *const LocaleData, letter: u8, count: usize, t
         'y', 'M', 'L', 'd', 'E' => {
             const day = date orelse return;
             switch (letter) {
-                'y' => if (count == 2) writeDigits(out, data, day.year % 100, 2, false) else writeDigits(out, data, day.year, count, false),
+                'y' => if (count == 2) writeDigits(out, data, day.year % 100, 2, ungrouped) else writeDigits(out, data, day.year, count, ungrouped),
                 'M', 'L' => switch (count) {
-                    1, 2 => writeDigits(out, data, day.month, count, false),
+                    1, 2 => writeDigits(out, data, day.month, count, ungrouped),
                     4 => out.write(data.months_wide[day.month - 1]),
                     else => out.write(data.months_abbreviated[day.month - 1]),
                 },
-                'd' => writeDigits(out, data, day.day, count, false),
+                'd' => writeDigits(out, data, day.day, count, ungrouped),
                 'E' => switch (count) {
                     1, 2, 3 => out.write(data.weekdays_abbreviated[weekdayOf(day)]),
                     4 => out.write(data.weekdays_wide[weekdayOf(day)]),
@@ -280,21 +280,35 @@ fn writeField(out: *Output, data: *const LocaleData, letter: u8, count: usize, t
                 else => unreachable,
             }
         },
-        'H', 'k', 'h', 'K', 'm', 's', 'a' => {
+        'H', 'k', 'h', 'K', 'm', 's', 'a', 'B' => {
             const clock = time orelse return;
             switch (letter) {
-                'H' => writeDigits(out, data, clock.hour, count, false),
-                'k' => writeDigits(out, data, if (clock.hour == 0) 24 else clock.hour, count, false),
-                'h' => writeDigits(out, data, if (clock.hour % 12 == 0) 12 else clock.hour % 12, count, false),
-                'K' => writeDigits(out, data, clock.hour % 12, count, false),
-                'm' => writeDigits(out, data, clock.minute, count, false),
-                's' => writeDigits(out, data, clock.second, count, false),
+                'H' => writeDigits(out, data, clock.hour, count, ungrouped),
+                'k' => writeDigits(out, data, if (clock.hour == 0) 24 else clock.hour, count, ungrouped),
+                'h' => writeDigits(out, data, if (clock.hour % 12 == 0) 12 else clock.hour % 12, count, ungrouped),
+                'K' => writeDigits(out, data, clock.hour % 12, count, ungrouped),
+                'm' => writeDigits(out, data, clock.minute, count, ungrouped),
+                's' => writeDigits(out, data, clock.second, count, ungrouped),
                 'a' => out.write(data.day_periods[@intFromBool(clock.hour >= 12)]),
+                'B' => out.write(flexibleDayPeriod(data, clock)),
                 else => unreachable,
             }
         },
         else => out.write(text),
     }
+}
+
+/// A period of the day as `B` writes it: one named for the minute alone,
+/// such as midnight, at that minute's start, or the period the minute is in.
+fn flexibleDayPeriod(data: *const LocaleData, clock: Time) []const u8 {
+    const minute = @as(u16, clock.hour) * 60 + clock.minute;
+    for (data.flexible_day_periods) |period| {
+        if (period.from == period.before and period.from == minute and clock.second == 0) return period.name;
+    }
+    for (data.flexible_day_periods) |period| {
+        if (period.from <= minute and minute < period.before) return period.name;
+    }
+    return data.day_periods[@intFromBool(clock.hour >= 12)];
 }
 
 /// Writes `join`, a CLDR pattern whose `{1}` is `date_pattern` and whose
@@ -351,6 +365,12 @@ fn longest(names: []const []const u8) usize {
     return most;
 }
 
+fn longestDayPeriod(periods: []const locale_data.DayPeriod) usize {
+    var most: usize = 0;
+    for (periods) |period| most = @max(most, period.name.len);
+    return most;
+}
+
 fn fieldCapacity(data: *const LocaleData, letter: u8, count: usize) usize {
     const digit = longest(&data.digits);
     return switch (letter) {
@@ -367,6 +387,7 @@ fn fieldCapacity(data: *const LocaleData, letter: u8, count: usize) usize {
         },
         'd', 'H', 'k', 'h', 'K', 'm', 's' => digit * @max(count, 2),
         'a' => longest(&data.day_periods),
+        'B' => @max(longest(&data.day_periods), longestDayPeriod(data.flexible_day_periods)),
         else => count,
     };
 }

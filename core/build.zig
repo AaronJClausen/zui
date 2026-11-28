@@ -226,6 +226,9 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "locale_config_field", .expected_error = "zui_locale: the catalog's configuration has no field runtim; it takes base, languages, pseudo and runtime" },
     .{ .name = "locale_runtime_field", .expected_error = "zui_locale: runtime has no field bytes; it takes locales, bytes_per_locale and length_factor" },
     .{ .name = "locale_pseudo", .expected_error = "zui_locale: pseudo-locales are not available yet" },
+    .{ .name = "locale_lacks_form", .expected_error = "zui_locale: fr's unread_messages lacks the form many, which fr's cardinal rules choose for 1000000" },
+    .{ .name = "locale_never_chosen_form", .expected_error = "zui_locale: en's unread_messages has the form few, which en's cardinal rules never choose" },
+    .{ .name = "locale_no_cldr_data", .expected_error = "zui_locale: CLDR has no data for the locale tlh" },
 };
 
 const module_graph = @import("module_graph.zig");
@@ -462,6 +465,8 @@ pub fn build(b: *std.Build) void {
     });
     b.step("profile-zone-cost", "Print what a zone of zui_profile costs, its begin and end recorded, in ReleaseFast with the collector built").dependOn(&b.addRunArtifact(zone_cost_executable).step);
 
+    addCldrStep(b);
+
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
@@ -500,6 +505,35 @@ fn releaseFastLocale(b: *std.Build, target: std.Build.ResolvedTarget, zui_module
         .optimize = .ReleaseFast,
         .imports = &.{.{ .name = "zui", .module = zui_module }},
     });
+}
+
+/// CLDR is a lazy dependency that only `zig build cldr` fetches: a build
+/// cannot tell which steps it was asked for, so the step builds core again
+/// with the option that asks for CLDR.
+fn addCldrStep(b: *std.Build) void {
+    const cldr_step = b.step("cldr", "Generate zui_locale's tables in zui_locale/cldr from the pinned CLDR release, which only this step fetches");
+    if (!(b.option(bool, "zui-locale-fetch-cldr", "Fetch CLDR and generate zui_locale's tables, which zig build cldr sets") orelse false)) {
+        const again = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "cldr", "-Dzui-locale-fetch-cldr" });
+        again.addArgs(&.{ "--build-file", b.pathFromRoot("build.zig") });
+        again.addArgs(&.{ "--cache-dir", b.cache_root.path orelse "." });
+        again.addArgs(&.{ "--global-cache-dir", b.graph.global_cache_root.path orelse "." });
+        cldr_step.dependOn(&again.step);
+        return;
+    }
+    const cldr = b.lazyDependency("cldr", .{}) orelse return;
+    const generator = b.addExecutable(.{
+        .name = "zui-locale-cldr",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("zui_locale/cldr/generate.zig"),
+            .target = b.graph.host,
+            .optimize = .ReleaseSafe,
+        }),
+    });
+    const generate = b.addRunArtifact(generator);
+    generate.addDirectoryArg(cldr.path("."));
+    generate.addArg(b.pathFromRoot("zui_locale/cldr"));
+    generate.has_side_effects = true;
+    cldr_step.dependOn(&generate.step);
 }
 
 /// Tracy is a lazy dependency, fetched only by a build that asks for it.

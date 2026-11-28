@@ -1596,7 +1596,7 @@ const CheckMessages = zui_locale.Catalog(.{
         .ar = .{
             .title = "الميناء",
             .greeting = "مرحبًا بعودتك، {name:text.32}",
-            .unread = .{ .plural = "count", .zero = "لا رسائل", .other = "{count:int} رسالة" },
+            .unread = .{ .plural = "count", .zero = "لا رسائل", .one = "رسالة واحدة", .two = "رسالتان", .few = "{count:int} رسائل", .many = "{count:int} رسالة", .other = "{count:int} رسالة" },
             .opens = "{day:date} {hour:time.medium} {share:percent} {depth:number} {when:datetime}",
         },
     },

@@ -1267,6 +1267,17 @@ read: one that fails the check is refused whole and reported in
 `messages.diagnostics()`, and a key it lacks falls back alone. The root
 takes its `mirrored` from the language shown.
 
+Plurals, numbers and dates are CLDR's, generated into a table for each
+locale of its modern coverage, of which only the declared ones are
+compiled. A plural message takes the form its language's cardinal or
+ordinal rules give its `int`, and one lacking a form they choose, or
+having one they never choose, is a compile error naming the count that
+needs it. `number`, `percent`, `date`, `time` and `dateTime` write a
+value in the locale's digits, symbols and patterns, as `1 234 567,89`
+and `7 mars 2026` in French, into a buffer whose size comptime knows,
+and `dateNames` gives a date picker the locale's month and weekday names
+and its first weekday.
+
 `src/ui/messages.zig`
 
 ```zig
@@ -1295,6 +1306,13 @@ pub fn declareInbox(ui: *Ui, messages: *Messages, inbox: *const Inbox) void {
 
 pub fn installTranslation(messages: *Messages, downloaded: []const u8) void {
     messages.load(.de, downloaded) catch |err| std.log.warn("German catalog refused: {t}", .{err});
+}
+
+pub fn declareStorageRow(ui: *Ui, messages: *const Messages, share: f64, checked: zui_locale.DateTime) void {
+    var share_text: [Messages.number_capacity]u8 = undefined;
+    var checked_text: [Messages.date_capacity]u8 = undefined;
+    ui.text(messages.percent(share, 1, &share_text), cell_style);
+    ui.text(messages.dateTime(checked, .medium, &checked_text), cell_style);
 }
 ```
 
@@ -4153,10 +4171,8 @@ reads a trace back.
 These names compile, but they don't do anything yet. This list is from
 `ARCHITECTURE.md` §7 and the roadmap.
 
-- **A locale's own numbers, dates and plurals**: until CLDR's tables are
-  generated, every `zui_locale` catalog writes numbers and dates as
-  CLDR's root locale does and chooses a plural message's form by `one`
-  for 1 and `other` otherwise, and its pseudo-locales are to come.
+- **The pseudo-locales**: `zui_locale`'s `pseudo = true` is a compile
+  error until `en-XA` and `ar-XB` come.
 - **A host that runs its own loop**: `zuiRun` and the `zui.Driver` it is
   handed, with `suspendSurfaces` and `resumeSurfaces` for a surface the
   platform takes away, compile and pass `zui_app`'s tests against a
