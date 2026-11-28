@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_async = @import("zui_async");
+const zui_locale = @import("zui_locale");
 
 /// Text measurement with the cost profile of a bitmap font: one table
 /// lookup per byte.
@@ -648,3 +649,50 @@ pub const DeepTreeWithIdleAsyncSources = struct {
         self.tree.declare(ui, frame_index);
     }
 };
+
+const LookedUpMessages = zui_locale.Catalog(.{ .base = .en, .languages = .{ .en = .{
+    .open = "Open",
+    .save = "Save",
+    .save_as = "Save as",
+    .close = "Close",
+    .undo = "Undo",
+    .redo = "Redo",
+    .cut = "Cut",
+    .copy = "Copy",
+    .paste = "Paste",
+    .settings = "Settings",
+    .unread = "{count:int} unread messages",
+} } });
+
+const lookups_per_frame = 1000;
+
+/// 1,000 messages looked up in a frame, of ten keys without placeholders
+/// or, `with_an_int`, of one key with an `int`, beside one element: what
+/// a lookup costs.
+pub fn MessageLookups(comptime with_an_int: bool) type {
+    return struct {
+        const Self = @This();
+
+        pub const name = if (with_an_int) "1000 message lookups with an int" else "1000 message lookups";
+        pub const limits: zui.Limits = .{ .max_elements = 8 };
+
+        messages: ?LookedUpMessages = null,
+
+        pub fn declare(self: *Self, ui: anytype, _: usize) void {
+            const messages = if (self.messages) |*made| made else made: {
+                self.messages = LookedUpMessages.init(std.heap.page_allocator) catch @panic("out of memory");
+                break :made &self.messages.?;
+            };
+            if (with_an_int) {
+                for (0..lookups_per_frame) |count| std.mem.doNotOptimizeAway(messages.text(.unread, .{ .count = @as(u32, @intCast(count)) }));
+            } else {
+                const keys = .{ .open, .save, .save_as, .close, .undo, .redo, .cut, .copy, .paste, .settings };
+                for (0..lookups_per_frame / keys.len) |_| {
+                    inline for (keys) |key| std.mem.doNotOptimizeAway(messages.text(key, .{}));
+                }
+            }
+            ui.open(.{});
+            ui.close();
+        }
+    };
+}

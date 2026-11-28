@@ -25,6 +25,7 @@
         "zui_reflect",
         "zui_tracy",
         "zui_profile",
+        "zui_locale",
         "zui_app",
         "zui_wire",
         "zui_debug",

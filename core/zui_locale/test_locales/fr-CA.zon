@@ -1,0 +1,4 @@
+// Only what differs from fr.
+.{
+    .last_sync = "Dernière synchro : {when:datetime}",
+}

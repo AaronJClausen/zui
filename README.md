@@ -149,6 +149,8 @@ tests.root_module.addImport("zui_testing", zui.module("zui_testing"));
 exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
 // zui's own profiler; `.@"zui-profile" = true` in the options above collects.
 exe.root_module.addImport("zui_profile", zui.module("zui_profile"));
+// Message catalogs, one per language, checked at comptime.
+exe.root_module.addImport("zui_locale", zui.module("zui_locale"));
 // Text: what font systems and renderers share, and the bundled typefaces.
 exe.root_module.addImport("zui_glyphs", zui.module("zui_glyphs"));
 exe.root_module.addImport("zui_fonts", zui.module("zui_fonts"));
@@ -186,7 +188,7 @@ API, what it draws or reports, its limits, and its build steps.
 
 | Package | Directory | What it is |
 |---|---|---|
-| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing`, `zui_tracy` and `zui_profile` |
+| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing`, `zui_tracy`, `zui_profile` and `zui_locale` |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system on stb_truetype, and the bundled typefaces |
 | `zui_raylib` | [renderers/raylib/](renderers/raylib/README.md) | a raylib renderer and adapter host, until the drawing stage replaces them |
 | `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |

@@ -1247,6 +1247,57 @@ fn shouldAnimate(ui: *const Ui) bool {
 }
 ```
 
+<a id="locale"></a>
+
+### Message catalogs: `zui_locale` · *shipped*
+
+`zui_locale` holds an application's messages in catalogs, one ZON file
+per language, and checks them at comptime: a key missing from a
+language, an extra one, or a placeholder whose name or type differs from
+the base language's is a compile error naming the language, the key and
+what differs. Placeholders are typed (`text`, `int`, `number`,
+`percent`, `date`, `time` and `datetime`), so a call's arguments are
+checked where it is written, and a plural message names the `int` that
+chooses its form. Selecting a locale resolves its fallback chain
+(`fr-CA`, `fr`, then the base) once, so a message without placeholders
+is one index; one with them is written into its key's own buffer, sized
+at comptime for the longest result in any language. A catalog for one of
+`runtime.locales` is loaded between frames from bytes the application
+read: one that fails the check is refused whole and reported in
+`messages.diagnostics()`, and a key it lacks falls back alone. The root
+takes its `mirrored` from the language shown.
+
+`src/ui/messages.zig`
+
+```zig
+const std = @import("std");
+const zui_locale = @import("zui_locale");
+
+pub const Messages = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{
+        .en = @import("locales/en.zon"),
+        .fr = @import("locales/fr.zon"),
+        .@"fr-CA" = @import("locales/fr-CA.zon"),
+        .ar = @import("locales/ar.zon"),
+    },
+    .runtime = .{ .locales = .{.de} },
+});
+
+pub fn declareInbox(ui: *Ui, messages: *Messages, inbox: *const Inbox) void {
+    messages.follow(ui.environment());
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .mirrored = messages.mirrored() } });
+    defer ui.close();
+    ui.text(messages.text(.window_title, .{}), title_style);
+    ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
+    ui.text(messages.text(.last_sync, .{ .when = inbox.synced }), caption_style);
+}
+
+pub fn installTranslation(messages: *Messages, downloaded: []const u8) void {
+    messages.load(.de, downloaded) catch |err| std.log.warn("German catalog refused: {t}", .{err});
+}
+```
+
 <a id="drops"></a>
 
 ### Dropped files and lifecycle events · *shipped*
@@ -4102,6 +4153,10 @@ reads a trace back.
 These names compile, but they don't do anything yet. This list is from
 `ARCHITECTURE.md` §7 and the roadmap.
 
+- **A locale's own numbers, dates and plurals**: until CLDR's tables are
+  generated, every `zui_locale` catalog writes numbers and dates as
+  CLDR's root locale does and chooses a plural message's form by `one`
+  for 1 and `other` otherwise, and its pseudo-locales are to come.
 - **A host that runs its own loop**: `zuiRun` and the `zui.Driver` it is
   handed, with `suspendSurfaces` and `resumeSurfaces` for a surface the
   platform takes away, compile and pass `zui_app`'s tests against a

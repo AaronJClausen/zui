@@ -1,0 +1,19 @@
+.{
+    .window_title = "Port",
+    .greeting = "Bon retour, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} message non lu",
+        .many = "{count:int} de messages non lus",
+        .other = "{count:int} messages non lus",
+    },
+    .finished = .{ .ordinal = "place", .one = "Arrivé {place:int}er", .other = "Arrivé {place:int}e" },
+    .last_sync = "Dernière synchronisation : {when:datetime.medium}",
+    .storage_used = "{share:percent.1} de l’espace utilisé",
+    .depth = "{depth:number.2} m sous la surface",
+    .opens = "Ouvre le {day:date} à {hour:time}",
+    .braces = "{{{count:int}}}",
+    .previous_month = "Mois précédent",
+    .next_month = "Mois suivant",
+    .choose_date = "Choisir une date",
+}

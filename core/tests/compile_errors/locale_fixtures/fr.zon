@@ -1,0 +1,11 @@
+.{
+    .window_title = "Port",
+    .greeting = "Bon retour, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} message non lu",
+        .many = "{count:int} de messages non lus",
+        .other = "{count:int} messages non lus",
+    },
+    .last_sync = "Dernière synchronisation : {when:datetime}",
+}

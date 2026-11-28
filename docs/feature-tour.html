@@ -1212,6 +1212,39 @@ fn shouldAnimate(ui: *const Ui) bool {
 </script>
       </article>
 
+      <article class="feature" id="locale" data-title="Message catalogs">
+        <div class="feature-head"><h3>Message catalogs: <code>zui_locale</code></h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_locale</code> holds an application's messages in catalogs, one ZON file per language, and checks them at comptime: a key missing from a language, an extra one, or a placeholder whose name or type differs from the base language's is a compile error naming the language, the key and what differs. Placeholders are typed (<code class="z">text</code>, <code class="z">int</code>, <code class="z">number</code>, <code class="z">percent</code>, <code class="z">date</code>, <code class="z">time</code> and <code class="z">datetime</code>), so a call's arguments are checked where it is written, and a plural message names the <code class="z">int</code> that chooses its form. Selecting a locale resolves its fallback chain (<code class="z">fr-CA</code>, <code class="z">fr</code>, then the base) once, so a message without placeholders is one index; one with them is written into its key's own buffer, sized at comptime for the longest result in any language. A catalog for one of <code class="z">runtime.locales</code> is loaded between frames from bytes the application read: one that fails the check is refused whole and reported in <code class="z">messages.diagnostics()</code>, and a key it lacks falls back alone. The root takes its <code class="z">mirrored</code> from the language shown.</p>
+<script type="text/x-zig" data-file="src/ui/messages.zig">
+const std = @import("std");
+const zui_locale = @import("zui_locale");
+
+pub const Messages = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{
+        .en = @import("locales/en.zon"),
+        .fr = @import("locales/fr.zon"),
+        .@"fr-CA" = @import("locales/fr-CA.zon"),
+        .ar = @import("locales/ar.zon"),
+    },
+    .runtime = .{ .locales = .{.de} },
+});
+
+pub fn declareInbox(ui: *Ui, messages: *Messages, inbox: *const Inbox) void {
+    messages.follow(ui.environment());
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .mirrored = messages.mirrored() } });
+    defer ui.close();
+    ui.text(messages.text(.window_title, .{}), title_style);
+    ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
+    ui.text(messages.text(.last_sync, .{ .when = inbox.synced }), caption_style);
+}
+
+pub fn installTranslation(messages: *Messages, downloaded: []const u8) void {
+    messages.load(.de, downloaded) catch |err| std.log.warn("German catalog refused: {t}", .{err});
+}
+</script>
+      </article>
+
       <article class="feature" id="drops" data-title="Dropped files and lifecycle">
         <div class="feature-head"><h3>Dropped files and lifecycle events</h3><span class="pill shipped">Shipped</span></div>
         <p>Files dropped onto the window arrive with their drop position and paths. Lifecycle events cover suspend, resume, a termination request (Ctrl+C, a closing console, the session ending) and low memory. the native Windows host reports all of them; the native Linux host reports dropped files, SIGINT, SIGTERM and SIGHUP as termination requests, and the system sleeping and waking as suspend and resume; the terminal host reports Ctrl+C as the key and then a termination request, and puts the terminal back on SIGTERM, SIGHUP, SIGINT, SIGQUIT and, with <code>pub const panic = zui_terminal.panic;</code>, a panic; the web host reports the page hidden as suspend, and draws nothing until it is shown again, as resume.</p>
@@ -3084,6 +3117,7 @@ fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
       <div class="group-head"><span class="group-index">08</span><h2>Declared but not working yet</h2></div>
       <p class="group-intro">These names compile, but they don't do anything yet. This list is from <code>ARCHITECTURE.md</code> §7 and the roadmap.</p>
       <ul class="gap-list">
+        <li><b>A locale's own numbers, dates and plurals</b><span>until CLDR's tables are generated, every <code class="z">zui_locale</code> catalog writes numbers and dates as CLDR's root locale does and chooses a plural message's form by <code class="z">one</code> for 1 and <code class="z">other</code> otherwise, and its pseudo-locales are to come.</span></li>
         <li><b>A host that runs its own loop</b><span><code class="z">zuiRun</code> and the <code class="z">zui.Driver</code> it is handed, with <code class="z">suspendSurfaces</code> and <code class="z">resumeSurfaces</code> for a surface the platform takes away, compile and pass <code class="z">zui_app</code>'s tests against a scripted host, but no shipped host declares <code class="z">zuiRun</code> yet; macOS, iOS and Android's are to come.</span></li>
         <li><b>The profiler's analysis</b><span><code class="z">Config.counters</code> and <code class="z">Config.sampling</code> are accepted and read nothing, and <code>zui-profile</code>, which turns a trace into reports, is to come.</span></li>
         <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (the workbench, a component's permutations restyled as its design is saved), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>

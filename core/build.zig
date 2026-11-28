@@ -190,6 +190,42 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "profile_config_chunk_records", .expected_error = "zui_profile: Config.chunk_records must be a power of two no larger than records_per_ring, got 8192 with records_per_ring 4096" },
     .{ .name = "profile_config_bytes_per_thread", .expected_error = "zui_profile: Config.sampling.bytes_per_thread must be a power of two of at least 4096, got 100000" },
     .{ .name = "profile_config_max_pending_tasks", .expected_error = "zui_profile: Config.max_pending_tasks must be from 1 to 65535, got 0" },
+
+    .{ .name = "locale_missing_key", .expected_error = "zui_locale: fr has no message unread_messages, which en has" },
+    .{ .name = "locale_extra_key", .expected_error = "zui_locale: fr has a message unread_mesages, which en does not" },
+    .{ .name = "locale_extra_placeholder", .expected_error = "zui_locale: fr's greeting has the placeholder {nom:text.32}, which en's does not" },
+    .{ .name = "locale_lacking_placeholder", .expected_error = "zui_locale: fr's greeting lacks the placeholder {name:text.32}, which en's has" },
+    .{ .name = "locale_placeholder_type", .expected_error = "zui_locale: fr's last_sync has {when:date}, where en's has {when:datetime}" },
+    .{ .name = "locale_placeholder_text_bytes", .expected_error = "zui_locale: fr's greeting has {name:text.16}, where en's has {name:text.32}" },
+    .{ .name = "locale_placeholder_inconsistent", .expected_error = "zui_locale: en's greeting has {name:int}, where en's has {name:text}" },
+    .{ .name = "locale_argument_missing", .expected_error = "zui_locale: unread_messages needs the argument count, an int" },
+    .{ .name = "locale_argument_mistyped", .expected_error = "zui_locale: unread_messages takes count as an int, an integer that fits in i64, got u64" },
+    .{ .name = "locale_argument_extra", .expected_error = "zui_locale: unread_messages has no placeholder cuont; it has count" },
+    .{ .name = "locale_arguments_not_struct", .expected_error = "zui_locale: window_title takes its arguments as a struct, got comptime_int" },
+    .{ .name = "locale_choose_undeclared", .expected_error = "zui_locale: choose names nl, which the catalog does not declare; it declares en, fr, de, ja" },
+    .{ .name = "locale_load_undeclared", .expected_error = "zui_locale: load names nl, which runtime.locales does not declare; it declares de, ja" },
+    .{ .name = "locale_base_not_language", .expected_error = "zui_locale: the base de is not one of the languages en, fr" },
+    .{ .name = "locale_malformed_placeholder", .expected_error = "zui_locale: en's storage_used has a malformed placeholder {share:percentage}; a type is text, int, number, percent, date, time or datetime" },
+    .{ .name = "locale_unclosed_brace", .expected_error = "zui_locale: en's greeting has a { with no } at byte 14; write {{ for a brace" },
+    .{ .name = "locale_unopened_brace", .expected_error = "zui_locale: en's greeting has a } with no { at byte 12; write }} for a brace" },
+    .{ .name = "locale_number_option", .expected_error = "zui_locale: en's depth has {depth:number.9}; a number takes 0 to 6 fraction digits" },
+    .{ .name = "locale_percent_option", .expected_error = "zui_locale: en's storage_used has {share:percent.7}; a percent takes 0 to 6 fraction digits" },
+    .{ .name = "locale_text_option", .expected_error = "zui_locale: en's greeting has {name:text.5000}; a text takes 1 to 4096 bytes" },
+    .{ .name = "locale_date_option", .expected_error = "zui_locale: en's opens has {day:date.long}; a date takes short or medium" },
+    .{ .name = "locale_int_option", .expected_error = "zui_locale: en's unread_messages has {count:int.2}; an int takes no option" },
+    .{ .name = "locale_too_many_placeholders", .expected_error = "zui_locale: en's crowded has more than 255 placeholders" },
+    .{ .name = "locale_chooser_not_int", .expected_error = "zui_locale: en's unread_messages chooses its form by count, which is not one of its int placeholders" },
+    .{ .name = "locale_lacks_other_form", .expected_error = "zui_locale: en's finished lacks the form other, which en's ordinal rules choose for 0" },
+    .{ .name = "locale_unknown_form", .expected_error = "zui_locale: en's unread_messages has the field lots; a plural message has plural or ordinal, and the forms zero, one, two, few, many and other" },
+    .{ .name = "locale_not_one_chooser", .expected_error = "zui_locale: en's unread_messages must name one chooser, by plural or ordinal" },
+    .{ .name = "locale_form_not_string", .expected_error = "zui_locale: en's unread_messages has the form one, which must be a string, got comptime_int" },
+    .{ .name = "locale_not_a_message", .expected_error = "zui_locale: en's window_title must be a string or a plural message, got comptime_int" },
+    .{ .name = "locale_not_utf8", .expected_error = "zui_locale: en's window_title is not UTF-8" },
+    .{ .name = "locale_bytes_per_locale", .expected_error = "zui_locale: runtime.bytes_per_locale must be from 1024 to 16777216, got 100" },
+    .{ .name = "locale_length_factor", .expected_error = "zui_locale: runtime.length_factor must be from 1 to 8, got 9" },
+    .{ .name = "locale_config_field", .expected_error = "zui_locale: the catalog's configuration has no field runtim; it takes base, languages, pseudo and runtime" },
+    .{ .name = "locale_runtime_field", .expected_error = "zui_locale: runtime has no field bytes; it takes locales, bytes_per_locale and length_factor" },
+    .{ .name = "locale_pseudo", .expected_error = "zui_locale: pseudo-locales are not available yet" },
 };
 
 const module_graph = @import("module_graph.zig");
@@ -207,12 +243,13 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_motion", .root_source_file = "zui_motion/zui_motion.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_profile", .root_source_file = "zui_profile/zui_profile.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
+    .{ .name = "zui_locale", .root_source_file = "zui_locale/zui_locale.zig", .imports = &.{"zui"} },
     .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_widgets_data", .root_source_file = "zui_widgets_data/zui_widgets_data.zig", .imports = &.{ "zui", "zui_widgets", "zui_color" }, .test_imports = &.{ "zui_testing", "zui_design", "zui_color" } },
     .{ .name = "zui_widgets_views", .root_source_file = "zui_widgets_views/zui_widgets_views.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_reflect", .root_source_file = "zui_reflect/zui_reflect.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_wire", .root_source_file = "zui_wire/zui_wire.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_async", "zui_app" } },
-    .{ .name = "zui_bench_scenes", .root_source_file = "bench/scenes.zig", .imports = &.{ "zui", "zui_async" }, .exposed = false },
+    .{ .name = "zui_bench_scenes", .root_source_file = "bench/scenes.zig", .imports = &.{ "zui", "zui_async", "zui_locale" }, .exposed = false },
     .{ .name = "zui_debug", .root_source_file = "zui_debug/zui_debug.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_async", "zui_bench_scenes" } },
 });
 
@@ -267,7 +304,7 @@ pub fn build(b: *std.Build) void {
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const *std.Build.Module{
-        &.{ zui_module, bench_statistics_module, module_graph_tests_module, modules.get("zui_color"), modules.get("zui_design"), modules.get("zui_icons"), modules.get("zui_motion"), tracy_module, profile_module, modules.get("zui_reflect") },
+        &.{ zui_module, bench_statistics_module, module_graph_tests_module, modules.get("zui_color"), modules.get("zui_design"), modules.get("zui_icons"), modules.get("zui_motion"), tracy_module, profile_module, modules.get("zui_locale"), modules.get("zui_reflect") },
         &.{ modules.get("zui_testing"), modules.get("zui_app"), modules.get("zui_debug"), modules.get("zui_async"), modules.get("zui_widgets"), modules.get("zui_widgets_data"), modules.get("zui_widgets_views"), modules.get("zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
@@ -336,6 +373,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "zui", .module = bench_zui },
                 .{ .name = "zui_async", .module = releaseFastAsync(b, target, bench_zui) },
+                .{ .name = "zui_locale", .module = releaseFastLocale(b, target, bench_zui) },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),
@@ -365,6 +403,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "zui", .module = counts_zui },
                 .{ .name = "zui_async", .module = releaseFastAsync(b, counts_target, counts_zui) },
+                .{ .name = "zui_locale", .module = releaseFastLocale(b, counts_target, counts_zui) },
             },
         }),
     });
@@ -423,7 +462,7 @@ pub fn build(b: *std.Build) void {
     });
     b.step("profile-zone-cost", "Print what a zone of zui_profile costs, its begin and end recorded, in ReleaseFast with the collector built").dependOn(&b.addRunArtifact(zone_cost_executable).step);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }
@@ -448,6 +487,15 @@ fn releaseFastZui(b: *std.Build, target: std.Build.ResolvedTarget, build_options
 fn releaseFastAsync(b: *std.Build, target: std.Build.ResolvedTarget, zui_module: *std.Build.Module) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("zui_async/zui_async.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{.{ .name = "zui", .module = zui_module }},
+    });
+}
+
+fn releaseFastLocale(b: *std.Build, target: std.Build.ResolvedTarget, zui_module: *std.Build.Module) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("zui_locale/zui_locale.zig"),
         .target = target,
         .optimize = .ReleaseFast,
         .imports = &.{.{ .name = "zui", .module = zui_module }},
