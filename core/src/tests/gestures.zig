@@ -666,6 +666,42 @@ test "a custom recognizer holds the list off until it declines, and nothing move
     try testing.expectEqual([2]f32{ 0, 60 }, ui.scrollOffset(list));
 }
 
+const board: zui.Id = .of("board");
+
+/// A 400×400 board that zooms and has its own recognizer, which waits on
+/// every pointer until `decision` says otherwise.
+fn pinchFrame(harness: *Harness, events: []const zui.Event, decision: Decision) !*Ui {
+    const ui = harness.beginEvents(events);
+    var recognized = ui.pointerEvents(board);
+    while (recognized.next()) |event| switch (event) {
+        .pointer_move => |moved| switch (decision) {
+            .wait => {},
+            .claim => ui.claim(moved.pointer.id),
+            .decline => ui.decline(moved.pointer.id),
+        },
+        else => {},
+    };
+    ui.box(.{ .id = board, .gestures = .{ .zoom = true, .custom = true }, .layout = fixed(400, 400) });
+    _ = try harness.end();
+    return ui;
+}
+
+test "a pinch on an element with its own recognizer zooms once the recognizer declines, with all its motion" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try pinchFrame(&harness, &.{}, .wait);
+    var ui = try pinchFrame(&harness, &.{ down(1, .{ 150, 200 }), down(2, .{ 250, 200 }) }, .wait);
+    ui = try pinchFrame(&harness, &.{ move(1, .{ 100, 200 }), move(2, .{ 300, 200 }) }, .decline);
+    try testing.expectEqual(@as(?zui.Manipulation, null), ui.manipulation(board));
+    ui = try pinchFrame(&harness, &.{}, .wait);
+    try expectManipulation(.{ .translation = .{ 0, 0 }, .scale = 2, .pivot = .{ 200, 200 } }, ui.manipulation(board));
+    ui = try pinchFrame(&harness, &.{move(2, .{ 500, 200 })}, .wait);
+    try expectManipulation(.{ .translation = .{ 100, 0 }, .scale = 2, .pivot = .{ 300, 200 } }, ui.manipulation(board));
+    _ = try pinchFrame(&harness, &.{ up(1, .{ 100, 200 }), up(2, .{ 500, 200 }) }, .wait);
+}
+
 test "a claimed pointer is the recognizer's alone, and one released undecided is a tap" {
     var harness: Harness = .{};
     try harness.init();

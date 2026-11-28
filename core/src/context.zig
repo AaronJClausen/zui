@@ -1826,7 +1826,8 @@ pub fn Context(comptime config: Config) type {
             }
 
             if (features.gestures and input_state.coasting_count != 0) self.coast();
-            if (features.gestures and input_state.decisions_pending) self.applyRecognitions();
+            // Inlined, its loops moved this function's registers and cost every frame's declare 3%.
+            if (features.gestures and input_state.decisions_pending) @call(.never_inline, applyRecognitions, .{self});
             if (features.gestures and input_state.drags_active) self.keepDragPayloads();
 
             const kept = @min(events.len, limits.max_events_per_frame);
@@ -2234,10 +2235,14 @@ pub fn Context(comptime config: Config) type {
         /// What recognizers decided last frame. A claimed pointer is the
         /// recognizer's alone: whatever else it pressed loses the press. A
         /// declined one is arbitrated as if it had never been held, over
-        /// all its motion since the press.
+        /// all its motion since the press. Every decision is taken before
+        /// any declined pointer moves anything, so two pointers declined
+        /// together find each other for a zoom.
         fn applyRecognitions(self: *Self) void {
+            const contacts = &self.memory.input.contacts;
             self.memory.input.decisions_pending = false;
-            for (&self.memory.input.contacts) |*slot| {
+            var declined: std.StaticBitSet(limits.max_input_contacts) = .initEmpty();
+            for (contacts, 0..) |*slot, index| {
                 const contact = &(slot.* orelse continue);
                 const gesture = &contact.gesture;
                 if (gesture.decided == .undecided) continue;
@@ -2248,9 +2253,16 @@ pub fn Context(comptime config: Config) type {
                         if (contact.press_target != gesture.recognizer) contact.press_target = 0;
                         gesture.long_press_owner = 0;
                     },
-                    .declined => if (contact.buttons.contains(.primary)) self.pan(contact),
+                    .declined => declined.set(index),
                     .undecided => unreachable,
                 }
+            }
+            var declined_indices = declined.iterator(.{});
+            while (declined_indices.next()) |index| {
+                const contact = &(contacts[index].?);
+                if (!contact.buttons.contains(.primary)) continue;
+                self.startZoomOnceDeclined(contact);
+                self.pan(contact);
             }
         }
 
@@ -2311,24 +2323,57 @@ pub fn Context(comptime config: Config) type {
         /// element that accepts zoom, makes the two zoom the innermost such
         /// element, taking both from whatever else they pressed or panned.
         fn startZoom(self: *Self, contact: *InputState.Slot, topmost: ?u32) void {
-            const results = &self.memory.results;
             if (contact.gesture.held()) return;
-            const partner = for (&self.memory.input.contacts) |*slot| {
-                if (slot.*) |*other| if (other != contact and other.buttons.contains(.primary) and !other.gesture.zooming and !other.gesture.held() and other.gesture.drag_source == 0) break other;
-            } else return;
-            const position = contact.pointer.position;
-            var region_index = topmost orelse return;
-            const owner = while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+            const partner = self.freePartner(contact) orelse return;
+            const owner = self.zoomOwner(topmost, contact.pointer.position, partner.pointer.position) orelse return;
+            zoomTogether(contact, partner, owner.hash);
+        }
+
+        /// A declined pointer and another pointer down, both within an
+        /// element that accepts zoom around where the declined one was
+        /// pressed, zoom it. The motion of each that nothing has taken yet,
+        /// since its `panned_to`, zooms at once.
+        fn startZoomOnceDeclined(self: *Self, contact: *InputState.Slot) void {
+            if (contact.gesture.zooming) return;
+            const partner = self.freePartner(contact) orelse return;
+            const contact_from = contact.gesture.panned_to;
+            const partner_from = partner.gesture.panned_to;
+            const owner = self.zoomOwner(self.topmostAt(contact.gesture.press_position), contact_from, partner_from) orelse return;
+            zoomTogether(contact, partner, owner.hash);
+            self.zoomBy(owner.hash, contact_from, contact.pointer.position, partner_from);
+            self.zoomBy(owner.hash, partner_from, partner.pointer.position, contact.pointer.position);
+        }
+
+        /// Another primary pointer down that is not zooming, held or dragging.
+        /// It and the zoom's other helpers are inline because, called out of
+        /// line, they moved the input loop's registers and cost declare 3%.
+        inline fn freePartner(self: *Self, contact: *const InputState.Slot) ?*InputState.Slot {
+            for (&self.memory.input.contacts) |*slot| {
+                if (slot.*) |*other| if (other != contact and other.buttons.contains(.primary) and !other.gesture.zooming and !other.gesture.held() and other.gesture.drag_source == 0) return other;
+            }
+            return null;
+        }
+
+        /// The innermost region at or around `topmost` that zooms and holds
+        /// both positions.
+        inline fn zoomOwner(self: *Self, topmost: ?u32, position: [2]f32, partner_position: [2]f32) ?*const Results.Region {
+            const results = &self.memory.results;
+            var region_index = topmost orelse return null;
+            while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
                 const region = &results.regions[region_index];
-                if (region.zooms() and results.hits(region, position) and results.hits(region, partner.pointer.position)) break region;
-            } else return;
+                if (region.zooms() and results.hits(region, position) and results.hits(region, partner_position)) return region;
+            }
+            return null;
+        }
+
+        inline fn zoomTogether(contact: *InputState.Slot, partner: *InputState.Slot, owner_hash: u64) void {
             for ([_]*InputState.Slot{ contact, partner }) |zooming| {
-                zooming.gesture.pan_owner = owner.hash;
+                zooming.gesture.pan_owner = owner_hash;
                 zooming.gesture.zooming = true;
                 zooming.gesture.past_slop = true;
                 zooming.gesture.long_press_owner = 0;
                 zooming.gesture.panned_to = zooming.pointer.position;
-                if (zooming.press_target != owner.hash) zooming.press_target = 0;
+                if (zooming.press_target != owner_hash) zooming.press_target = 0;
             }
         }
 
@@ -2355,9 +2400,13 @@ pub fn Context(comptime config: Config) type {
         /// centroid, their distance and their angle.
         fn applyZoom(self: *Self, contact: *InputState.Slot, partner: *const InputState.Slot) void {
             const before = contact.gesture.panned_to;
-            const after = contact.pointer.position;
-            const other = partner.pointer.position;
-            contact.gesture.panned_to = after;
+            contact.gesture.panned_to = contact.pointer.position;
+            self.zoomBy(contact.gesture.pan_owner, before, contact.pointer.position, partner.pointer.position);
+        }
+
+        /// One pointer moving from `before` to `after` while the other
+        /// stays at `other`.
+        inline fn zoomBy(self: *Self, owner_hash: u64, before: [2]f32, after: [2]f32, other: [2]f32) void {
             const centroid_before: [2]f32 = .{ (before[0] + other[0]) / 2, (before[1] + other[1]) / 2 };
             const centroid_after: [2]f32 = .{ (after[0] + other[0]) / 2, (after[1] + other[1]) / 2 };
             const span_before: [2]f32 = .{ before[0] - other[0], before[1] - other[1] };
@@ -2365,7 +2414,7 @@ pub fn Context(comptime config: Config) type {
             const distance_before = @sqrt(span_before[0] * span_before[0] + span_before[1] * span_before[1]);
             const distance_after = @sqrt(span_after[0] * span_after[0] + span_after[1] * span_after[1]);
 
-            const manipulated = self.memory.input.manipulate(contact.gesture.pan_owner);
+            const manipulated = self.memory.input.manipulate(owner_hash);
             manipulated.translation[0] += centroid_after[0] - centroid_before[0];
             manipulated.translation[1] += centroid_after[1] - centroid_before[1];
             manipulated.pivot = centroid_after;

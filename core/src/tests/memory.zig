@@ -173,6 +173,149 @@ test "commands past max_render_commands are dropped and reported" {
     try testing.expectEqual(@as(usize, 4), frame.commands().len);
 }
 
+fn CommandLimitedUi(comptime max_render_commands: u32) type {
+    return zui.Context(.{
+        .limits = .{ .max_elements = 16, .max_depth = 8, .max_render_commands = max_render_commands, .exit_ghost_commands = 16 },
+        .commands = .initOne(.transform),
+        .features = .{ .safety_sweeps = true },
+    });
+}
+
+fn expectEveryOpeningCloses(frame: anytype) !void {
+    try testing.expectEqual(null, frame.sweep());
+    try testing.expect(frame.diagnostics.exceeded.contains(.max_render_commands));
+    var open_clips: u32 = 0;
+    var open_transforms: u32 = 0;
+    for (frame.commands()) |command| switch (command.payload) {
+        .clip_begin => open_clips += 1,
+        .clip_end => open_clips -= 1,
+        .transform_begin => open_transforms += 1,
+        .transform_end => open_transforms -= 1,
+        else => {},
+    };
+    try testing.expectEqual(0, open_clips);
+    try testing.expectEqual(0, open_transforms);
+}
+
+const clipped_square: zui.Element = .{ .clip = .both, .decoration = .{ .background = .white }, .layout = .{ .sizing = .{ .width = .fixed(20), .height = .fixed(20) } } };
+
+test "past max_render_commands, the last commands kept make way for the end of every clip still open" {
+    const Ui = CommandLimitedUi(4);
+    var ui: Ui = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    ui.open(clipped_square);
+    ui.open(clipped_square);
+    ui.box(clipped_square);
+    ui.close();
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+
+    try expectEveryOpeningCloses(frame);
+    try testing.expectEqual(@as(u32, 9), frame.diagnostics.needed.get(.max_render_commands));
+    const commands = frame.commands();
+    try testing.expectEqual(@as(usize, 4), commands.len);
+    try testing.expect(commands[0].payload == .rectangle);
+    try testing.expect(commands[1].payload == .clip_begin);
+    try testing.expect(commands[2].payload == .rectangle);
+    try testing.expect(commands[3].payload == .clip_end);
+}
+
+test "past max_render_commands, a floating element's clip ends wherever it began" {
+    const Ui = CommandLimitedUi(4);
+    var ui: Ui = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    ui.open(clipped_square);
+    ui.open(.{ .floating = .{ .offset = .{ 10, 0 }, .clip = .target }, .decoration = .{ .background = .black }, .layout = .{ .sizing = .{ .width = .fixed(20), .height = .fixed(20) } } });
+    ui.box(clipped_square);
+    ui.close();
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+
+    try expectEveryOpeningCloses(frame);
+    try testing.expectEqual(@as(usize, 3), frame.commands().len);
+}
+
+test "past max_render_commands, a transform ends wherever it began" {
+    const Ui = CommandLimitedUi(3);
+    var ui: Ui = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const nudge: zui.Effects = .{ .transform = .{ .translation = .{ 5, 0 } } };
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    ui.open(.{ .effects = &nudge, .decoration = .{ .background = .white } });
+    ui.open(.{ .effects = &nudge, .decoration = .{ .background = .white } });
+    ui.box(clipped_square);
+    ui.close();
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+
+    try expectEveryOpeningCloses(frame);
+    try testing.expectEqual(@as(usize, 3), frame.commands().len);
+}
+
+fn declareClippedControl(ui: anytype, control: zui.Id) void {
+    ui.open(.{ .clip = .both, .layout = .{ .padding = .all(10) } });
+    ui.box(.{
+        .id = control,
+        .focusable = true,
+        .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(20) } },
+        .decoration = .{ .background = .white, .border = .{ .color = .black, .widths = .all(2), .offset = 2 } },
+    });
+    ui.close();
+}
+
+test "past max_render_commands, the clip a focus ring is drawn in again ends" {
+    const Ui = CommandLimitedUi(5);
+    var ui: Ui = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const control: zui.Id = .of("control");
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    declareClippedControl(&ui, control);
+    ui.requestFocus(control);
+    ui.release(ui.endFrame());
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    try testing.expect(ui.focused(control));
+    declareClippedControl(&ui, control);
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+
+    try expectEveryOpeningCloses(frame);
+    try testing.expectEqual(@as(u32, 6), frame.diagnostics.needed.get(.max_render_commands));
+    try testing.expectEqual(@as(usize, 5), frame.commands().len);
+}
+
+test "past max_render_commands, the clip an exit ghost is drawn in ends" {
+    const Ui = CommandLimitedUi(6);
+    var ui: Ui = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const toast: zui.Id = .of("toast");
+    const square: zui.Layout = .{ .sizing = .{ .width = .fixed(20), .height = .fixed(20) } };
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    ui.open(clipped_square);
+    ui.box(.{ .id = toast, .layout = square, .decoration = .{ .background = .black }, .exit = .{ .seconds = 1 } });
+    ui.close();
+    ui.release(ui.endFrame());
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    ui.open(clipped_square);
+    ui.box(.{ .layout = square, .decoration = .{ .background = .white } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+
+    try expectEveryOpeningCloses(frame);
+    try testing.expectEqual(@as(u32, 7), frame.diagnostics.needed.get(.max_render_commands));
+    try testing.expectEqual(@as(usize, 6), frame.commands().len);
+}
+
 test "a full frame keeps the commands that fit from every layer, and reports the first one dropped" {
     var text_contract: support.FixedMetricsText = .{};
     var ui = try tinyUi(&text_contract);

@@ -2482,7 +2482,9 @@ way:
 
 1. The part that fits is kept. Overflowing elements are dropped, their
    subtrees skipped cheaply with depth still tracked, so `close` pairs
-   up.
+   up. Past the command limit, the last commands kept make way for the
+   end of every clip and transform still open, so each one that begins
+   ends.
 2. `frame.diagnostics` records which limit, by how much, the peak
    needed, and the id where it first happened.
 3. `frame.diagnostics.check()` returns `error.CapacityExceeded` for

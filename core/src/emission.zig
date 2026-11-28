@@ -172,6 +172,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
     }
     if (ui.emit_kept_ring.command != null) emitter.emitKeptRing(&ui.emit_kept_ring, viewport);
     if (Ui.keeps_exit_ghosts) emitGhosts(Ui, ui, &emitter);
+    if (emitter.attempted_commands != frame.command_count) @call(.never_inline, endOpenNestings, .{ Ui, &emitter });
     frame.diagnostics.needed.set(.max_render_commands, emitter.attempted_commands);
     emitting.end();
 
@@ -230,6 +231,73 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
     }
     emitter.switchLayer(0);
     if (fading) ui.requestFrame();
+}
+
+/// Past `max_render_commands` the commands kept are the frame's first
+/// ones, which can leave clips and transforms begun and never ended. The
+/// last of them make way for those ends, each appended innermost first in
+/// the layer its beginning is in, and the layers are sorted again from
+/// scratch, since the appended ends belong to no layered run. Only a frame
+/// that dropped commands comes here, so the walk itself keeps no count of
+/// what is open.
+fn endOpenNestings(comptime Ui: type, emitter: *Emitter(Ui)) void {
+    const frame = emitter.frame;
+    const commands = &frame.render_commands;
+    var kept = frame.command_count;
+    var open: u32 = 0;
+    for (commands[0..kept]) |command| switch (nestingOf(Ui.RenderCommand, command.payload)) {
+        .begins => open += 1,
+        .ends => open -= 1,
+        .contained => {},
+    };
+    if (open == 0) return;
+    while (kept + open > commands.len) {
+        kept -= 1;
+        switch (nestingOf(Ui.RenderCommand, commands[kept].payload)) {
+            .begins => open -= 1,
+            .ends => open += 1,
+            .contained => {},
+        }
+    }
+    if (kept != frame.command_count) frame.diagnostics.first_dropped_id = commands[kept].id;
+    var appended = kept;
+    var index = kept;
+    var ends_after: u32 = 0;
+    while (open != 0) {
+        index -= 1;
+        switch (nestingOf(Ui.RenderCommand, commands[index].payload)) {
+            .ends => ends_after += 1,
+            .begins => if (ends_after == 0) {
+                commands[appended] = endOf(Ui.RenderCommand, commands[index]);
+                appended += 1;
+                open -= 1;
+            } else {
+                ends_after -= 1;
+            },
+            .contained => {},
+        }
+    }
+    frame.command_count = appended;
+    emitter.layered_runs_overflowed = true;
+}
+
+const Nesting = enum { contained, begins, ends };
+
+fn nestingOf(comptime RenderCommand: type, payload: RenderCommand.Payload) Nesting {
+    return switch (payload) {
+        .clip_begin => .begins,
+        .clip_end => .ends,
+        inline else => |_, tag| comptime if (std.mem.eql(u8, @tagName(tag), "transform_begin")) .begins else if (std.mem.eql(u8, @tagName(tag), "transform_end")) .ends else .contained,
+    };
+}
+
+fn endOf(comptime RenderCommand: type, beginning: RenderCommand) RenderCommand {
+    var end = beginning;
+    end.payload = switch (beginning.payload) {
+        .clip_begin => .clip_end,
+        inline else => |_, tag| if (comptime std.mem.eql(u8, @tagName(tag), "transform_begin")) @unionInit(RenderCommand.Payload, "transform_end", {}) else unreachable,
+    };
+    return end;
 }
 
 fn lowerLayer(comptime Ui: type) fn (void, Ui.RenderCommand, Ui.RenderCommand) bool {

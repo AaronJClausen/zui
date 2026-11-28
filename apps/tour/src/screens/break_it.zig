@@ -90,15 +90,8 @@ pub fn Using(comptime kit: type) type {
         /// Steps of `load` that take it to half again its limit, past it
         /// whatever the rest of the frame needs.
         fn maximumSteps(load: Load) u32 {
-            if (load == .render_commands) return render_command_blocks_maximum;
             return limitValue(load.limit()) * 3 / 2 / load.perStep() + 1;
         }
-
-        /// Past `max_render_commands`, emission drops the end of a clip
-        /// whose beginning it kept, and the frame's safety sweep panics on
-        /// the unbalanced clip, so this load stays under the limit, with room
-        /// for everything else the page and the tour draw.
-        const render_command_blocks_maximum = limitValue(.max_render_commands) * 2 / 3 / lines_per_block;
 
         const Amounts = std.EnumArray(Load, u32);
 

@@ -11,9 +11,8 @@ is small enough for one sitting.
 on a custom recognizer zooms once it declines; the terminal is restored
 after a signal or a panic; one oversize glyph costs only itself.
 
-**Status.** In progress: `16-defects:04-terminal-host` and
-`16-defects:05-glyph-atlas` are done; `16-defects:01-core-limits` is
-being built.
+**Status.** In progress: `16-defects:01-core-limits`,
+`16-defects:04-terminal-host` and `16-defects:05-glyph-atlas` are done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -23,7 +22,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `16-defects:01-core-limits` The limits the core does not yet keep | in progress |
+| `16-defects:01-core-limits` The limits the core does not yet keep | done |
 | `16-defects:02-windows-host` The Windows host | not started |
 | `16-defects:03-linux-host` The Linux host | not started |
 | `16-defects:04-terminal-host` The terminal host | done |
@@ -62,7 +61,16 @@ Arbitrate a declined pointer for zoom as it is for a pan.
 
 **Spec.** §11.4, §13.2, §17.2.
 
-**Status.** In progress.
+**Status.** Done (`00c2c96`, landed with its roadmap status). Past
+`max_render_commands`, a frame that dropped commands ends every clip and
+transform still open: the last commands kept make way for the ends,
+appended in their beginnings' layers, so the sweep stays clean; the walk
+itself keeps no count, since one cost `endFrame` up to 2.56%. Break It
+loads past the limit. A declined pointer and its partner start a zoom
+with all the motion since each press. Instruction counts against
+`c2ab306`: every `endFrame` +2 instructions a frame (+0.00% to +0.01%),
+every `declare` within ±2 instructions, `read` unchanged. Its
+`bench-compare` is still to be run in benchmarking mode.
 
 ## 16-defects:02-windows-host — The Windows host
 

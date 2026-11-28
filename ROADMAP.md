@@ -130,7 +130,6 @@ is in the file its group names.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `15-charter:03-module-graph` | `core/build.zig`, `core/zui_design/`, `core/zui_widgets_data/`, `SPEC.md` | `15-charter:01-scope-in-spec` | |
-| `16-defects:01-core-limits` | `core/src/`, `apps/tour/` | | in progress |
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | |
 | `16-defects:03-linux-host` | `hosts/native/linux/` | | |
 | `11-polish:33-pickers` | `core/zui_widgets_data/` | `11-polish:32-zui-widgets-data` | |
