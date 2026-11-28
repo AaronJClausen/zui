@@ -12,6 +12,7 @@ test {
     _ = @import("schedule_tests.zig");
     _ = @import("harbour_map_tests.zig");
     _ = @import("schedule_and_harbour_tests.zig");
+    _ = @import("captain_portal_tests.zig");
 }
 
 const testing = std.testing;
@@ -900,6 +901,7 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
 test "the rail lists Operations, Cargo, Systems and More in order, each with its screens, and Ctrl+digits, Ctrl+PgUp/PgDn, a click and Down follow it" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     const rail = tour.RailRows(kit);
+    const captain_pages = 2;
     var headings: [4][]const u8 = undefined;
     var heading_count: usize = 0;
     var listed: usize = 0;
@@ -914,7 +916,7 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
         try testing.expectEqualStrings(kit.info(screen).title, item.label);
         listed += 1;
     }
-    try testing.expectEqual(kit.offered_screens.len, listed);
+    try testing.expectEqual(kit.offered_screens.len - captain_pages, listed);
     try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
     try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(kit.offered_screens[0])].shortcut);
     try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(kit.offered_screens[9])].shortcut);
@@ -933,7 +935,7 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     try testing.expectEqual(kit.offered_screens[7], harness.tour.current);
     harness.pressChord(.digit_1, control);
     harness.pressChord(.page_up, control);
-    try testing.expectEqual(tour.Screen.clickable_chaos, harness.tour.current);
+    try testing.expectEqual(tour.Screen.voyage_plan, harness.tour.current);
     harness.pressChord(.comma, control);
     try testing.expectEqual(tour.Screen.settings, harness.tour.current);
     try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(kit.offered_screens[1])));

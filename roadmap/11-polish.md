@@ -68,7 +68,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:53-readouts` Readouts that keep their width, and the status bar | done |
 | `11-polish:54-tour-shell` Berthline's shell and its settings | done |
 | `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | done |
-| `11-polish:56-captain-portal` The captain portal | not started |
+| `11-polish:56-captain-portal` The captain portal | done |
 | `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | not started |
 | `11-polish:58-telemetry` Telemetry and the grid's balance | not started |
 | `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | not started |
@@ -4291,7 +4291,31 @@ confirmation back in the portal.
 
 **Spec.** §19.2.1.
 
-**Status.** Not started.
+**Status.** Done. The captain portal is
+`apps/tour/src/screens/captain_portal.zig`: *Request a berth* (vessel,
+arrival date and time with the nearest tide window from
+`snapshot.nextTideWindow`, cargo, pilot, tugs held to `minimumTugsAt`
+with the reason, fresh water, shore power, dangerous goods with a drop
+zone for their manifest, contact, notes as a `textField` since zui has
+no `textArea`, the tariff with its link; *Submit* only when valid; *Save
+draft*; *My requests* following each request to "Berth N confirmed,
+HH:MM" with a tide chart) and *Voyage plan* (route, a calendar range for
+the passage, planned speed, progress from the model with a progress bar,
+*Report a delay* saying whether she keeps her tide window, planned
+against sailed speed in a chart, and the operator's line color for the
+Harbour map). The rail follows the role, a strip under the title bar
+shows the captain's role with a way back, and the bell counts requests
+filed since the harbourmaster last opened it. Cabin Booking and Voyage
+are gone. Tour tests rose to 67 (79 with the port's) in all three modes:
+a request filed as the captain by pointer and keyboard is confirmed in
+the Schedule's *Requested* and shows as confirmed in the portal, in
+pixels and cells; validation; drafts; kept and lost tide windows after a
+delay; the port keeps running across switches and the bell counts; both
+pages fit, declare within limits and audit clean in light and dark.
+Raylib cycle: `diagnostics ok: true`. Idle in 10 s: Request a berth 6
+frames and 49.7 ms of CPU, Voyage plan 25 frames and 133.7 ms, about 19
+of them the progress bar's first ease. The native cycle still panics at
+frame 150 on Manifest's `overflow_while_shrinkable`, as before.
 
 ## 11-polish:57-operations-pages — Dashboard, vessels, manifests, inspections and cargo flow
 

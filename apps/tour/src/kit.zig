@@ -131,8 +131,6 @@ pub fn Kit(comptime spec: Spec) type {
                 .x_ray => .{ .title = "Harbor X-ray", .tagline = "The same console, with every feature pointed out", .section = .operations, .features = &.{ "rectOf", "attach_to", "live counts" } },
                 .manifest => .{ .title = "Manifest", .tagline = "A million containers in a table, a tree of holds, a toolbar and a command palette", .section = .cargo, .features = &.{ "table", "tree", "commandPalette" } },
                 .photo_cull => .{ .title = "Photo Culling", .tagline = "Thousands of photos, loaded only when seen", .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
-                .voyage => .{ .title = "Voyage", .tagline = "A voyage's dates, departure, livery and papers, each from a picker", .section = .cargo, .features = &.{ "calendar", "colorPicker", "dropZone" } },
-                .cabin_booking => .{ .title = "Cabin Booking", .tagline = "A booking form of steppers, switches, chips, a dialog and toasts", .section = .cargo, .features = &.{ "numberStepper", "dialog", "toasts" } },
                 .bridge => .{ .title = "Bridge", .tagline = "A ship's log, gauges, cargo, sonar and routing, each a view", .section = .cargo, .features = &.{ "codeView", "chart", "nodeGraph" } },
                 .log_tail => .{ .title = "Log Tail", .tagline = "Follow a busy service's log without stalling", .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
                 .time_machine => .{ .title = "Time Machine", .tagline = "Scrub a session back and forth, frame by frame", .section = .systems, .features = &.{ "determinism", "replay", "scrubbing" } },
@@ -145,6 +143,8 @@ pub fn Kit(comptime spec: Spec) type {
                 .settings_form => .{ .title = "Settings Form", .tagline = "A form that holds up at any size and direction", .section = .more, .features = &.{ "textField", "validation", "right-to-left" } },
                 .one_declaration => .{ .title = "One Declaration", .tagline = "The same UI in every theme, size and direction", .section = .more, .features = &.{ "Environment", "right-to-left", "contrast" } },
                 .clickable_chaos => .{ .title = "Clickable Chaos", .tagline = "Hundreds of turning cards, each hit where drawn", .section = .more, .features = &.{ "Transform", "hit inversion" } },
+                .request_berth => .{ .title = "Request a berth", .tagline = "A master asks Saltmere for a berth, a tide window and her tugs", .section = .captain, .features = &.{ "datePicker", "numberStepper", "dropZone" } },
+                .voyage_plan => .{ .title = "Voyage plan", .tagline = "Her passage as the model sails it, and a delay reported", .section = .captain, .features = &.{ "calendar", "chart", "colorPicker" } },
             };
         }
 

@@ -39,8 +39,6 @@ pub const Screen = enum {
     x_ray,
     manifest,
     photo_cull,
-    voyage,
-    cabin_booking,
     bridge,
     log_tail,
     time_machine,
@@ -53,6 +51,8 @@ pub const Screen = enum {
     settings_form,
     one_declaration,
     clickable_chaos,
+    request_berth,
+    voyage_plan,
 
     pub const Info = struct {
         title: []const u8,
@@ -68,6 +68,9 @@ pub const Section = enum {
     cargo,
     systems,
     more,
+    /// The captain portal's pages, which the rail shows alone, with More,
+    /// while a ship's master uses Berthline.
+    captain,
 
     pub fn name(section: Section) []const u8 {
         return switch (section) {
@@ -75,6 +78,7 @@ pub const Section = enum {
             .cargo => "Cargo",
             .systems => "Systems",
             .more => "More",
+            .captain => "Captain portal",
         };
     }
 };

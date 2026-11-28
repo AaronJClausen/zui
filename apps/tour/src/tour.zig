@@ -9,6 +9,7 @@ const zui_widgets_data = @import("zui_widgets_data");
 const shared = @import("shared.zig");
 const port_feed = @import("port_feed.zig");
 const port_model = port_feed.port;
+const captain_portal = @import("screens/captain_portal.zig");
 const Screen = shared.Screen;
 const Perf = shared.Perf;
 const FrameReason = @import("perf.zig").FrameReason;
@@ -158,7 +159,6 @@ pub fn ShortcutOf(comptime kit: type) type {
 pub fn Tour(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
-    const rail_rows = RailRows(kit);
     const shortcut = ShortcutOf(kit);
     const SettingsSection = @import("screens/settings.zig").Using(kit).Section;
     const Command = zui_widgets_data.Command;
@@ -169,8 +169,6 @@ pub fn Tour(comptime kit: type) type {
         harbor: ScreenOf(.harbor, "Harbor", @import("screens/harbor.zig")),
         manifest: ScreenOf(.manifest, "Manifest", @import("screens/manifest.zig")),
         photo_cull: ScreenOf(.photo_cull, "PhotoCull", @import("screens/photo_cull.zig")),
-        voyage: ScreenOf(.voyage, "Voyage", @import("screens/voyage.zig")),
-        cabin_booking: ScreenOf(.cabin_booking, "CabinBooking", @import("screens/cabin_booking.zig")),
         bridge: ScreenOf(.bridge, "Bridge", @import("screens/bridge.zig")),
         log_tail: ScreenOf(.log_tail, "LogTail", @import("screens/log_tail.zig")),
         time_machine: ScreenOf(.time_machine, "TimeMachine", @import("screens/time_machine.zig")),
@@ -183,6 +181,8 @@ pub fn Tour(comptime kit: type) type {
         settings_form: ScreenOf(.settings_form, "SettingsForm", @import("screens/settings_form.zig")),
         one_declaration: ScreenOf(.one_declaration, "OneDeclaration", @import("screens/one_declaration.zig")),
         clickable_chaos: ScreenOf(.clickable_chaos, "ClickableChaos", @import("screens/clickable_chaos.zig")),
+        /// Both of the captain portal's pages, which share her vessel and her draft.
+        captain_portal: ScreenOf(.request_berth, "CaptainPortal", @import("screens/captain_portal.zig")),
 
         /// `void` for a screen the renderer is not offered, so it costs nothing.
         fn ScreenOf(comptime screen: Screen, comptime name: []const u8, comptime file: type) type {
@@ -237,6 +237,14 @@ pub fn Tour(comptime kit: type) type {
         appearance: kit.Appearance = .{},
         preference_choices: kit.PreferenceChoices = .{},
         settings: shared.Settings = .{},
+        /// The role the rail last showed the pages of.
+        shown_role: shared.Role = .harbourmaster,
+        /// Berth requests filed this session, and how many of them the
+        /// harbourmaster had when the notifications were last open.
+        requests_filed: u32 = 0,
+        requests_seen: u32 = 0,
+        /// The serial of the vessel whose request was filed last, or 0.
+        latest_request: u32 = 0,
 
         zoom: f32 = 1,
         /// Refreshes the status bar once a second through `requestFrameAt`,
@@ -340,10 +348,13 @@ pub fn Tour(comptime kit: type) type {
         pub fn declare(tour: *Self, ui: *Ui) void {
             tour.readPort(ui);
             var frame_shell = tour.shell(ui);
+            tour.followRole();
+            tour.countRequests(&frame_shell);
             tour.handleShortcuts(ui);
 
             ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both }, .decoration = .{ .background = frame_shell.colors.get(.background) } });
             tour.titleBar(ui, &frame_shell);
+            tour.roleStrip(ui, &frame_shell);
             tour.trainingBanner(ui, &frame_shell);
             {
                 ui.open(.{ .layout = .{ .sizing = .grow_both } });
@@ -439,6 +450,8 @@ pub fn Tour(comptime kit: type) type {
             switch (tour.current) {
                 .x_ray => tour.screens.harbor.declareXray(ui, frame_shell),
                 .settings => tour.screens.settings.declare(ui, frame_shell, tour),
+                .request_berth => tour.screens.captain_portal.declareRequest(ui, frame_shell),
+                .voyage_plan => tour.screens.captain_portal.declareVoyagePlan(ui, frame_shell),
                 inline else => |screen| if (comptime kit.offers(screen)) @field(tour.screens, @tagName(screen)).declare(ui, frame_shell) else unreachable,
             }
         }
@@ -525,12 +538,19 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
             defer ui.close();
             _ = widgets.button(ui, ids.notifications, "Alerts", .{ .variant = .tertiary, .size = .small });
-            widgets.badgeCount(ui, ids.@"notifications.count", 0, .{ .label = "Notifications" });
+            widgets.badgeCount(ui, ids.@"notifications.count", tour.unseenRequests(), .{ .label = "Notifications" });
             if (widgets.popover(ui, ids.@"notifications.panel", ids.notifications, &tour.notifications_open, .{ .label = "Notifications" })) |panel| {
                 widgets.labelWith(ui, "Notifications", .{ .role = .title });
-                frame_shell.label(ui, .body, "Nothing new.");
+                tour.requestNotice(ui, frame_shell);
                 panel.end(ui);
             }
+            if (tour.notifications_open and tour.settings.profile.role == .harbourmaster) tour.requests_seen = tour.requests_filed;
+        }
+
+        fn requestNotice(tour: *const Self, ui: *Ui, frame_shell: *const Shell) void {
+            const vessel = frame_shell.port.snapshot.vesselBySerial(tour.latest_request) orelse return frame_shell.label(ui, .body, "Nothing new.");
+            frame_shell.print(ui, .body, "Request: MV {f}", .{vessel.name});
+            frame_shell.print(ui, .caption, "{d} new since you last looked, {d} this session", .{ tour.unseenRequests(), tour.requests_filed });
         }
 
         /// The user's initials, opening a menu of their profile, the role,
@@ -651,6 +671,7 @@ pub fn Tour(comptime kit: type) type {
         fn declareScreenMenuToggles(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             switch (tour.current) {
                 .x_ray => tour.screens.harbor.declareXrayMenuToggles(ui, frame_shell),
+                .request_berth, .voyage_plan => {},
                 inline else => |screen| if (comptime hasHook(@FieldType(Screens, @tagName(screen)), "declareMenuToggles")) {
                     @field(tour.screens, @tagName(screen)).declareMenuToggles(ui, frame_shell);
                 },
@@ -660,6 +681,7 @@ pub fn Tour(comptime kit: type) type {
         fn screenHasMenuToggles(screen: Screen) bool {
             return switch (screen) {
                 .x_ray => true,
+                .request_berth, .voyage_plan => false,
                 inline else => |named| comptime hasHook(@FieldType(Screens, @tagName(named)), "declareMenuToggles"),
             };
         }
@@ -675,10 +697,63 @@ pub fn Tour(comptime kit: type) type {
             const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = "Pages" });
             defer area.end(ui);
 
-            var selected = rail_rows.rowOf(tour.current);
-            if (frame_shell.widgets.navigationList(ui, rail_screens_id, &rail_rows.items, &selected, .{ .label = "Pages" })) {
-                tour.requested_screen = rail_rows.screens[selected];
+            switch (tour.settings.profile.role) {
+                inline else => |role| tour.railList(ui, frame_shell, RailRowsFor(kit, role)),
             }
+        }
+
+        fn railList(tour: *Self, ui: *Ui, frame_shell: *const Shell, comptime rows: type) void {
+            var selected = rows.findRow(tour.current) orelse rows.items.len;
+            if (frame_shell.widgets.navigationList(ui, rail_screens_id, &rows.items, &selected, .{ .label = "Pages" })) {
+                tour.requested_screen = rows.screens[selected];
+            }
+        }
+
+        /// Opens the first page of a role switched to, unless the new
+        /// role's rail lists the page shown.
+        fn followRole(tour: *Self) void {
+            const role = tour.settings.profile.role;
+            if (role == tour.shown_role) return;
+            tour.shown_role = role;
+            switch (role) {
+                inline else => |switched| {
+                    const rows = RailRowsFor(kit, switched);
+                    if (rows.findRow(tour.current) == null) tour.requested_screen = rows.screens[0];
+                },
+            }
+        }
+
+        /// While the captain's portal shows: which role and vessel, and the
+        /// way back to the harbourmaster's pages.
+        fn roleStrip(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            if (tour.settings.profile.role != .captain) return;
+            const colors = frame_shell.colors;
+            ui.open(.{
+                .id = captain_portal.role_strip_id,
+                .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 2), .child_gap = 10, .child_alignment = .{ .y = .center } },
+                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = 1 } } },
+            });
+            defer ui.close();
+            ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(16) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(1.5) } });
+            if (captain_portal.captainVessel(frame_shell.port.snapshot)) |vessel| {
+                frame_shell.print(ui, .body, "Captain portal · MV {f}", .{vessel.name});
+            } else frame_shell.label(ui, .body, "Captain portal");
+            if (frame_shell.widgets.button(ui, captain_portal.role_strip_switch_id, "Switch to harbourmaster", .{ .variant = .tertiary, .size = .small })) tour.settings.profile.role = .harbourmaster;
+        }
+
+        /// Counts this frame's berth requests for the notifications bell.
+        fn countRequests(tour: *Self, frame_shell: *const Shell) void {
+            for (frame_shell.port.events) |event| {
+                if (event.kind != .request_filed) continue;
+                tour.requests_filed += 1;
+                tour.latest_request = event.vessel;
+            }
+        }
+
+        /// The berth requests filed since the harbourmaster last opened the
+        /// notifications, which the bell counts.
+        pub fn unseenRequests(tour: *const Self) u32 {
+            return tour.requests_filed - tour.requests_seen;
         }
 
         /// The performance panel's sparkline and the last frame's costs,
@@ -1031,13 +1106,30 @@ pub fn Tour(comptime kit: type) type {
     };
 }
 
-/// The rail's rows for `kit`'s screens: a heading for each section, then
-/// that section's screens in the order Ctrl+PgDn steps through them, each
-/// showing the shortcut that reaches it.
+/// The rail's rows for `kit`'s screens while the harbourmaster uses
+/// Berthline.
 pub fn RailRows(comptime kit: type) type {
+    return RailRowsFor(kit, .harbourmaster);
+}
+
+/// The rail's rows for `kit`'s screens while `role` uses Berthline: a
+/// heading for each of the role's sections, then that section's screens in
+/// the order Ctrl+PgDn steps through them, each showing the shortcut that
+/// reaches it. The captain sees the portal and More; the harbourmaster
+/// every section but the portal.
+pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
     const NavigationItem = kit.zui_widgets.NavigationItem;
-    const sections = std.enums.values(shared.Section);
-    const row_count = kit.offered_screens.len + sections.len;
+    const sections: []const shared.Section = switch (role) {
+        .harbourmaster => &.{ .operations, .cargo, .systems, .more },
+        .captain => &.{ .captain, .more },
+    };
+    const row_count = count: {
+        var count = sections.len;
+        for (kit.offered_screens) |screen| {
+            if (std.mem.indexOfScalar(shared.Section, sections, kit.info(screen).section) != null) count += 1;
+        }
+        break :count count;
+    };
     const shortcut = ShortcutOf(kit);
     return struct {
         pub const items: [row_count]NavigationItem = rows.items;
@@ -1073,6 +1165,14 @@ pub fn RailRows(comptime kit: type) type {
                 if (listed == screen and !item.heading) return row;
             }
             unreachable;
+        }
+
+        /// The row that shows `screen`, or null when this rail lists it not.
+        pub fn findRow(screen: Screen) ?usize {
+            for (screens, items, 0..) |listed, item, row| {
+                if (listed == screen and !item.heading) return row;
+            }
+            return null;
         }
     };
 }

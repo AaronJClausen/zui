@@ -65,6 +65,7 @@ pub fn Using(comptime kit: type) type {
                 .cargo => "What the vessels carry, and the papers that go with it.",
                 .systems => "The feeds, the replays and the limits behind the port.",
                 .more => "Settings, the handbook and the pages of zui itself.",
+                .captain => "A ship's master's request for a berth, and her voyage plan.",
             };
         }
 
