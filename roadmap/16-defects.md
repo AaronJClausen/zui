@@ -14,7 +14,9 @@ after a signal or a panic; one oversize glyph costs only itself.
 **Status.** In progress: `16-defects:01-core-limits`,
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
 `16-defects:05-glyph-atlas` are done; `16-defects:02-windows-host` is
-built and cross-checked on Linux, and waits on Windows for its tests.
+built and cross-checked on Linux, and waits on Windows for its tests;
+`16-defects:06-environment-on-linux-and-web`, added on 2026-11-27, is
+not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -29,6 +31,7 @@ slices it then.
 | `16-defects:03-linux-host` The Linux host | done |
 | `16-defects:04-terminal-host` The terminal host | done |
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
+| `16-defects:06-environment-on-linux-and-web` The environment the Linux and web hosts leave out | not started |
 
 ---
 
@@ -323,3 +326,42 @@ nine of twelve 300-pixel glyphs kept, no rasterizing in the next frame).
 atlas that cannot be made fails at `init`; every renderer's
 `glyphOverflows()` and the test card's diagnostics count oversize
 glyphs.
+
+## 16-defects:06-environment-on-linux-and-web — The environment the Linux and web hosts leave out
+
+The Linux and web hosts report every setting of the environment their
+platform gives them, as the Windows host does.
+
+**Grounding** (at `9647de6`). The Linux host reports the theme,
+contrast, reduced motion, reduced transparency, the accent and power
+from the desktop's settings portal, UPower and power-profiles-daemon
+(`hosts/native/linux/desktop_bus.zig:305` to `:348`), but never
+`text_scale`, `locale` or `direction`: the locale is read only for its
+compose table (`hosts/native/linux/keyboard.zig:128`). The web host
+reports the theme, contrast, reduced motion and transparency, the
+locale, the direction, focus and the accent
+(`hosts/web/src/host.zig:1160` to `:1167`), but not `text_scale` or
+`power`. The Windows host reports all three
+(`16-defects:02-windows-host`).
+
+**Plan.** On Linux, `text_scale` from the settings portal's
+`org.gnome.desktop.interface` `text-scaling-factor` where the desktop
+has it, and `locale` from `LC_ALL`, `LC_MESSAGES` or `LANG` turned into
+a BCP 47 tag, with `direction` from the language; each followed as it
+changes where the portal signals it. On the web, `text_scale` from the
+page's root font size against the browser's default, and `power` from
+the battery where the browser gives it. A setting a platform does not
+give stays at its default, and the host's `README.md` lists which.
+
+**Done when.**
+
+- [ ] the Linux host's tests report a text scale and a locale set on a
+  test session bus, and follow a change of each
+- [ ] the web host's tests report the page's text scale and follow its
+  change
+
+**Waits for** nothing.
+
+**Spec.** §7.2, §16.3.
+
+**Status.** Not started.

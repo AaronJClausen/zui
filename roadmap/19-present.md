@@ -83,7 +83,9 @@ frame was shown and when the next one can be, the record carries the
 instant its frame is expected on screen, and `NextFrame` gains "at the
 next display frame". A redraw request is an event. A resize is
 acknowledged by the frame drawn for it. The swapchain half is written
-with `18-gpu:01-contract`.
+with `18-gpu:01-contract`. A surface may be a child of a window's,
+placed in it and committed with it, so that a host can composite a layer
+of `28-embed:01-embedding-in-spec`'s.
 
 **Done when.**
 
@@ -93,6 +95,8 @@ with `18-gpu:01-contract`.
   their messages and compile-error cases
 - [ ] the host suites have checks for pacing, written to fail on today's
   hosts
+- [ ] the surface can be a child of a window's, as
+  `28-embed:04-compositor-layers` needs, though no host makes one yet
 
 **To settle.** Whether motion reads the predicted instant in place of
 `now` or beside it; default: animation reads the predicted instant,

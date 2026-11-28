@@ -270,9 +270,11 @@ The stage is the one in SPEC.md §21 that builds it.
 | semantics sent as changes, with the roles, text and live regions controls need; bridges on Linux, the web and Windows | core semantics; each host's bridge | 23 |
 | Android and iOS hosts | `hosts/`, pushed hosts on the existing contracts | 24 |
 | audio: an output device, a mixer, a backend per platform | an audio contract in the core; the mixer a module; backends beside the hosts | 25 |
+| profiling: zones from zui and the application, I/O and waits, counters and sampling, startup and closing, scripted and guided runs; the raw trace, its analysis and its viewer | `zui_profile`, a module and a tracer of the tracer contract, collecting into fixed per-thread buffers and wrapping the application's `Io`; the analyzer `zui-profile` in `profile/`; the viewer `apps/profile/`, an app on zui | 26 |
+| content drawn elsewhere: a texture shared on one device, GPU memory shared between processes, a layer the system composites | the element and the placement report in the core; the stream's ring and fences in `zui_gpu` and its backends; layers as child surfaces in the present contract and each host | 28 |
 | one layout for measuring and drawing, the placement a renderer declares, the glyph atlas | `zui_glyphs` in `text/glyphs/` | — |
 | fonts, shaping, bidirectional text, today | behind the text contract: `zui_truetype` in `text/truetype/` on stb_truetype, `zui_fonts`' typefaces in `text/fonts/`; zui's own face and shaper replace it in stage 12 | — |
-| number, date and plural formatting | out of scope: a localization library | — |
+| message catalogs; number, date and plural formatting; a pseudo-locale | `zui_locale`, a module on the public API, from the locale the host reports or the application chooses | 27 |
 | the tour, on any host, renderer and font system; the screens a renderer is offered by the commands it draws | `zui_tour` in `apps/tour/` | — |
 | the test card, on any host, renderer and font system: seven regions in six scenes, each a pure function of its state | `zui_test_card` in `apps/test_card/` | — |
 

@@ -1,0 +1,185 @@
+# 27-locale: Localization
+
+Stage 27 of SPEC.md §21, added after the platform plan at the owner's
+request of 2026-11-27: `zui_locale`, a module that makes adding a
+language to an application, and reaching a new region, a matter of
+adding a file. It replaces the non-goal that left localization to a
+library of the application's choosing (SPEC.md §1).
+
+**Done when:** the tour is shown in English, a pseudo-locale, a
+right-to-left language and a complex script, chosen at run time; a
+missing or mismatched message is a compile error with an exact message;
+plurals, numbers and dates follow the locale; and nothing is allocated
+after `init`.
+
+**Status.** Not started.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `27-locale:01-localization-in-spec` Localization, in the spec | not started |
+| `27-locale:02-catalogs` Message catalogs | not started |
+| `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | not started |
+| `27-locale:04-pseudo-locale` A pseudo-locale | not started |
+| `27-locale:05-every-script` The tour in every script | not started |
+
+---
+
+## 27-locale:01-localization-in-spec — Localization, in the spec
+
+SPEC.md states `zui_locale`: its catalogs, its formatting and how an
+application chooses a locale.
+
+**Grounding** (at `9647de6`). SPEC.md §1's non-goals list "localization
+(numbers, dates, plurals)" as "a library of its own", for "the
+application", and ARCHITECTURE.md §6 lists number, date and plural
+formatting as out of scope. `Environment.locale` is a BCP 47 tag of up
+to 23 bytes that zui only reports (SPEC.md §7.2), and the Windows and
+web hosts report it (`hosts/native/windows/host.zig:785`,
+`hosts/web/src/host.zig:1164`); `ReadingDirection` mirrors the root.
+SPEC.md §19 leaves formatting a picker's date for a locale to the
+application, which passes its month and weekday names as `DateNames`
+(`SPEC.md:3884`).
+
+**Plan.** Remove the non-goal and write SPEC.md §19's section for
+`zui_locale`, a module on the public API: a catalog per language as a
+ZON file, its keys an enum made at comptime from the base language's;
+placeholders typed, so a message's arguments are checked where it is
+used; a fallback chain from the most specific tag to the base language
+(`fr-CA`, `fr`, `en`); catalogs compiled in, or loaded at run time into
+a fixed buffer and checked as they load; the plural rules and the number
+and date patterns of Unicode's CLDR, generated into tables at build time
+for the locales an application declares; formatting into the frame's
+text, with each message's longest result across its languages known at
+comptime. The pickers' `DateNames` come from the locale. An application
+follows `Environment.locale` or chooses its own, and the reading
+direction follows the language.
+
+**Done when.**
+
+- [ ] SPEC.md has the section, with every API and each compile error's
+  message, and §1 no longer lists localization as a non-goal
+- [ ] ARCHITECTURE.md §6 names where it lives
+
+**To settle.** Whether to take CLDR's data whole for the declared
+locales or a subset; default: plural rules, decimal and grouping
+symbols, and the short and medium date and time patterns.
+
+**Waits for** nothing.
+
+**Spec.** §1, §7.2, §19; the localization section is to be written by
+this item.
+
+**Status.** Not started.
+
+## 27-locale:02-catalogs — Message catalogs
+
+An application's text comes from catalogs, one per language, checked at
+comptime.
+
+**Grounding** (at `9647de6`). As `27-locale:01-localization-in-spec`'s.
+Contract mistakes are compile errors pinned by a case each
+(`core/tests/compile_errors/`, `compile_error_cases` in
+`core/build.zig`).
+
+**Plan.** `core/zui_locale/`: the catalog type, keys and typed
+placeholders; a missing key, an extra key, or a placeholder whose name
+or type differs from the base language's is a `@compileError` naming the
+language, the key and what differs; run-time catalogs are checked the
+same way as they load, and one that fails is refused whole and reported.
+The fallback chain is resolved once per locale change, not per message.
+
+**Done when.**
+
+- [ ] each compile error has its case, with its complete message
+- [ ] a run-time catalog with a missing key falls back for that key and
+  is reported in `Diagnostics`
+- [ ] looking a message up costs no more than an array index, shown by
+  `zig build counts`
+
+**Waits for** `27-locale:01-localization-in-spec`.
+
+**Spec.** The localization section of §19.
+
+**Status.** Not started.
+
+## 27-locale:03-plurals-and-formatting — Plurals, numbers and dates
+
+A message's plural form, and its numbers and dates, follow the locale.
+
+**Grounding** (at `9647de6`). Nothing in zui formats a number or a date
+for a locale.
+
+**Plan.** CLDR's plural rules, cardinal and ordinal, generated for the
+declared locales; numbers with the locale's decimal and grouping
+symbols, percentages and a fixed number of fraction digits; dates and
+times in the locale's short and medium patterns, on a 12- or 24-hour
+clock as the locale says. Each writes into a buffer whose size is known
+at comptime, so formatting never allocates or cuts.
+
+**Done when.**
+
+- [ ] CLDR's plural test data passes for every generated locale
+- [ ] the same number and date read correctly in English, German,
+  French, Arabic and Japanese, against CLDR's examples
+
+**Waits for** `27-locale:02-catalogs`.
+
+**Spec.** The localization section of §19.
+
+**Status.** Not started.
+
+## 27-locale:04-pseudo-locale — A pseudo-locale
+
+A made-up locale shows, before any translation exists, where an
+application's layout fails a longer or stranger language.
+
+**Grounding** (at `9647de6`). The terminal's
+`zig build tour -- --dump --every-screen` fails when a screen cuts text
+short, and `zui_design.audit` reports text cut short in a frame
+(ARCHITECTURE.md §6).
+
+**Plan.** `zui_locale`'s pseudo-locale lengthens every message by 40%,
+replaces letters with accented ones, and brackets each message so that
+text cut short or built by concatenation shows; a right-to-left variant
+mirrors the layout. The tour gains it as a language, and its checks run
+every screen in it.
+
+**Done when.**
+
+- [ ] every screen of the tour passes its checks in the pseudo-locale
+  and its right-to-left variant, in pixels and in cells
+
+**Waits for** `27-locale:02-catalogs`.
+
+**Spec.** The localization section of §19.
+
+**Status.** Not started.
+
+## 27-locale:05-every-script — The tour in every script
+
+The tour is translated into a right-to-left language and a complex
+script, and reads correctly in both.
+
+**Grounding** (at `9647de6`). Shaping, bidirectional text and fallback
+fonts are stage 12's (`12-font-system:04-shaping` to
+`12-font-system:06-fallback-and-system-fonts`); until then Arabic or
+Devanagari cannot be drawn correctly.
+
+**Plan.** Catalogs for the tour in Arabic and in Hindi, and in one CJK
+language, with their fonts found through stage 12's fallback; the locale
+chosen in the tour's preferences, or followed from the environment.
+
+**Done when.**
+
+- [ ] the tour's every screen passes its checks in each language, and
+  its text is reviewed by a reader of each
+
+**Waits for** `27-locale:04-pseudo-locale`,
+`12-font-system:05-bidirectional-and-complex`,
+`12-font-system:06-fallback-and-system-fonts`.
+
+**Spec.** The localization section of §19, §9.
+
+**Status.** Not started.

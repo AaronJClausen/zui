@@ -99,7 +99,6 @@ packages.
 | a style cascade | it costs time per element and hides where values come from | themes and skins as plain structs (§18) |
 | a task runner or scheduler | work belongs to the application and its `Io` | sources and demand (§14) |
 | reactive data flow | operators and derived streams hide when values change | sources deliver plain values to a frame (§14) |
-| localization (numbers, dates, plurals) | a library of its own | the application |
 
 ---
 
@@ -4581,6 +4580,9 @@ The order follows the dependencies of the design, not a calendar.
 | 24. Mobile *(wave 6)* | Android and iOS hosts, pushed, on the contracts of stages 19 and 20 unchanged | the tour runs on each, survives the background with its state, and takes the system keyboard's typing |
 | 25. Audio *(any time after stage 15)* | an audio contract: an output device that asks for buffers on its own thread, a mixer as a module, and a backend on each platform's own audio API | a sample plays a sound in response to a click on Windows, Linux and the web; nothing on the audio thread allocates or waits |
 | 14. Metal *(wave 6)* | zui's own Metal backend, compiled and type-checked on CI's macOS runners from stage 18's shaders on | it passes the suite against the reference on a Mac, and the macOS host draws the tour through it |
+| 26. Profiling *(added after the plan; its collector after wave 1)* | `zui_profile`: zones from zui and the application into fixed per-thread buffers, I/O and waits through a wrapping `Io`, hardware counters and sampling; a raw trace kept, analyzed after the run into a report for a person and a JSON report and queries for an agent; a steady machine and its restoring; a viewer on zui; startup and closing; scripted and guided runs | an injected slow function, a blocking read on the UI thread, a cache-hostile loop and a slow close each lead both reports with their source location; the collector's cost per zone is within its budget and stated in the report |
+| 27. Localization *(added after the plan)* | `zui_locale`: catalogs checked at comptime, plurals, numbers and dates by the locale, a pseudo-locale, the tour in a right-to-left language and a complex script | a missing or mismatched message is a compile error; the tour passes its checks in each language; nothing is allocated after `init` |
+| 28. Content drawn elsewhere *(added after the plan; beside stages 18, 19 and 21)* | an element whose pixels another thread, process or GPU queue draws, composited by a texture shared on one device, GPU memory shared between processes, or a layer the system composites, the path chosen by what the platform offers and reported | a minimap from another thread and another process draws in a layout over a game's frame through each path its platform has, and a stalled producer leaves the UI's frame times unchanged |
 | Later | docking, a grid layout, layout islands, static subtrees, SIMD | only with a measured win or a demonstrated need |
 | Set aside | the macOS host, and macOS's counters, skin and IME; the contracts keep their macOS shapes (the `cocoa` surface, vibrancy), and the GPU contract is written with Metal's model in view | not built until macOS is taken up, but for stage 14's Metal backend, which CI compiles |
 
@@ -4590,7 +4592,8 @@ listed in the order of its waves, numbered from 0, and a stage's items
 may start when everything they depend on is done, so stages of one wave
 overlap. Stage 11 continues beside them, but its rich text and its text
 editing wait for stages 12 and 20, and its pixel hashes are redone on
-stage 17's reference.
+stage 17's reference. Stages 26 to 28 were added after the plan, each
+starting when what it builds on is done.
 
 Three rules hold throughout:
 

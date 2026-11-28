@@ -59,6 +59,11 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:44-test-card-on-the-web` The test card in the web checks | retired: folded into `18-gpu:05-webgl2` |
 | `11-polish:45-focus-ring-done-right` A focus ring that sits evenly, above its neighbours, only for navigation without a pointer | done |
 | `11-polish:46-dropdown-above-its-overlay` A dropdown's list above the overlay it opens in | done |
+| `11-polish:47-design-switcher` The tour switches between designs | not started |
+| `11-polish:48-designs-for-kinds-of-application` Six designs from tokens | not started |
+| `11-polish:49-more-designs-from-tokens` More designs from tokens | not started |
+| `11-polish:50-decorated-designs` Designs that need more than tokens | not started; waits on `17-draw:07-vocabulary` |
+| `11-polish:51-follow-the-system` Every preference can follow the system | not started |
 
 ### The design system
 
@@ -3760,3 +3765,172 @@ menu from the command line, so no screenshot shows it. `counts` was not
 run, since `core/src/` is unchanged. A scroll area's `layer` option is
 still the application's to set inside an overlay, as the tour's
 preferences menu sets it.
+
+## 11-polish:47-design-switcher — The tour switches between designs
+
+The owner's request of 2026-11-27: the tour's preferences offer every
+design zui ships, and switching restyles the running tour at once.
+
+**Grounding** (at `9647de6`). The tour resolves only
+`zui_design.default` (`apps/tour/src/kit.zig:205`), with its fonts set
+in `designWith` (`:209`), and does not import `zui_themes`
+(`apps/tour/build.zig:90`). `zui_themes` has `fluent`, `libadwaita` and
+`breeze` (`themes/src/root.zig:33`, `:35`, `:37`). The tour's
+preferences are a popover on its top bar
+(`11-polish:37-tour-preferences-menu`), its choices `PreferenceChoices`
+(`apps/tour/src/kit.zig:182`). `resolve` allocates nothing (SPEC.md
+§18.3).
+
+**Plan.** `zui_themes` joins the tour's imports; `PreferenceChoices`
+gains the design, a dropdown in the popover listing the default and
+every design of `zui_themes`, grouped by kind (applications, games,
+websites) as more arrive; a change resolves the tokens again in the
+frame that makes it. The tour's headless test declares every screen in
+every design. The web host's tour offers the same.
+
+**Done when.**
+
+- [ ] the dropdown switches between the four designs while the tour
+  runs, and the next frame is in the new design
+- [ ] the tour's test declares every screen in every design, in pixels
+  and in cells, with the audit clean
+- [ ] `zig build tour -- --dump --every-screen` passes in each design
+
+**Waits for** nothing.
+
+**Spec.** §18.3, §19.9.
+
+**Status.** Not started.
+
+## 11-polish:48-designs-for-kinds-of-application — Six designs from tokens
+
+Six designs that each push a different part of the design vocabulary,
+made from seeds, type and shape alone.
+
+**Grounding** (at `9647de6`). A design is data, a `zui.design.Design` of
+seeds, type, corners, density and motion (SPEC.md §18; `themes/src/`),
+checked by `themes/src/design_checks.zig`. Every widget must meet §18.4
+in every theme, contrast and density (SPEC.md §21, stage 11's *Done
+when*), so each design is a cost kept for good. The bundled typefaces
+are Atkinson Hyperlegible, Liberation Mono and Tabler Icons
+(`text/fonts/zui_fonts.zig:14` to `:42`).
+
+**Plan.** In `themes/`, each with its tests: **professional** (compact,
+neutral, a restrained accent), **tooling** (compact, square corners,
+monospace for data), **colourful** (high chroma, several accents across
+roles), **for children** (roomy, round corners, large targets, a
+friendly face), **nerdy** (monospace throughout, terminal-like tones),
+and **social** (round avatars and chips, a bright accent). A typeface a
+design needs is bundled in `text/fonts/` under a licence that allows it.
+Each joins the tour's switcher and `apps/review`.
+
+**Done when.**
+
+- [ ] each design passes `design_checks.zig` and the audit in light,
+  dark, high contrast, every color vision and every density
+- [ ] each is in the tour's switcher, and the review passes every
+  component's `glance` permutations in it
+
+**Waits for** `11-polish:47-design-switcher`.
+
+**Spec.** §18, §19.9.
+
+**Status.** Not started.
+
+## 11-polish:49-more-designs-from-tokens — More designs from tokens
+
+The rest of the owner's list of 2026-11-27 that seeds, type and shape
+can express.
+
+**Grounding** (at `9647de6`). As
+`11-polish:48-designs-for-kinds-of-application`'s.
+
+**Plan.** As `11-polish:48-designs-for-kinds-of-application`'s, for:
+**angular**, **fun**, **maximalist**, **boring**, **hobby** and
+**niche** for applications and websites; **futuristic**, **dystopian**
+and **alien** for games, as far as color, type and shape carry them. A
+design that turns out to need drawing the vocabulary lacks moves to
+`11-polish:50-decorated-designs`.
+
+**Done when.** As `11-polish:48-designs-for-kinds-of-application`'s, for
+each.
+
+**Waits for** `11-polish:48-designs-for-kinds-of-application`.
+
+**Spec.** §18, §19.9.
+
+**Status.** Not started.
+
+## 11-polish:50-decorated-designs — Designs that need more than tokens
+
+Designs whose look is in their drawing: bevels, textures, ornaments and
+pixels.
+
+**Grounding** (at `9647de6`). A border has one color, an image has no
+source rectangle, and there are no paths (`17-draw:07-vocabulary`'s
+Grounding, `core/src/commands.zig:61-133`); `17-draw:07-vocabulary` adds
+image source rectangles, more gradients and paths, not a border's color
+per side. A design cannot name images of its own (SPEC.md §18).
+
+**Plan.** What the designs need, each as an optional command or field
+with its lowering: a border's color per side, for bevels; images cut in
+nine by a source rectangle, for frames; a repeated texture, for paper,
+stone or grime; and snapping to a coarse pixel grid with nearest
+sampling, for pixel art. A design may then carry images and a typeface
+of its own. Then the designs: **retro**, **pixelated**, **fantasy**,
+**ancient times**, **cartoon**, **dirty**, **wild nature**, **cute** for
+games; **flourished**, **showy** and **over the top** for applications;
+a **classic bevelled** design and a **glossy** one in the manner of the
+desktop of the late 1990s and early 2000s, drawn from scratch with no
+vendor's assets; and **the unstyled web page** and **the 1990s message
+board** for websites. Each typeface and image is original or under a
+licence that allows it, with its licence beside it.
+
+**Done when.**
+
+- [ ] each addition is in SPEC.md with its lowering, drawn by the
+  reference and every backend
+- [ ] each design passes the checks and the review as
+  `11-polish:48-designs-for-kinds-of-application`'s do, and is in the
+  tour's switcher
+
+**Waits for** `11-polish:49-more-designs-from-tokens`,
+`17-draw:07-vocabulary`.
+
+**Spec.** §13.1, §13.3, §18.
+
+**Status.** Not started.
+
+## 11-polish:51-follow-the-system — Every preference can follow the system
+
+Each preference the OS reports can be the system's, or fixed by the
+user, and set back to the system's.
+
+**Grounding** (at `9647de6`). `zui_design.Preferences.from` takes the
+environment and the user's choices of density and color vision alone
+(SPEC.md §18.3, `apps/tour/src/kit.zig:195`). The tour's
+`PreferenceChoices` follows the system for contrast and text scale by
+leaving them `null` (`apps/tour/src/kit.zig:182`), but its light and
+dark switch pushes an environment change
+(`11-polish:37-tour-preferences-menu`'s Grounding), so once used the
+theme no longer follows the system's.
+
+**Plan.** `zui_design`'s choices hold every preference the environment
+reports (theme, contrast, text scale, reduced motion, reduced
+transparency, the accent) as either the system's or a value of the
+user's, and `Preferences.from` applies them; a field the environment
+gains later (`20-input:05-system-settings`) joins it. The tour shows
+"System" as the first option of each, with what the system says beside
+it, and its theme switch becomes the theme's choice.
+
+**Done when.**
+
+- [ ] a theme fixed by the user and set back to the system's follows the
+  next change of the system's theme, in a `zui_testing` test
+- [ ] every preference in the tour has its "System" option
+
+**Waits for** nothing.
+
+**Spec.** §7.2, §18.3.
+
+**Status.** Not started.

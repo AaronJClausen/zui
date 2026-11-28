@@ -1,0 +1,451 @@
+# 26-profile: Profiling
+
+Stage 26 of SPEC.md §21, added after the platform plan at the owner's
+request of 2026-11-27: a profiler any application on zui runs with one
+build option, which measures the application's code and zui's with as
+little disturbance as can be had, keeps the raw trace, analyzes it after
+the run into a report for a person and one for an agent, and opens a zui
+window to explore it. It covers frames, hot code, cache behavior, I/O
+and waits, startup and closing, in scripted runs and in real use, and
+helps put the machine into a steady state for measuring and back.
+
+**Done when:** an application built with `-Dzui-profile=true` and run as
+usual writes a raw trace, a report and a JSON report, and opens the
+viewer when it exits; the collector's own cost per zone is measured and
+stated in the report; an injected slow function, a blocking read on the
+UI thread, a cache-hostile loop and a slow close are each named, with
+their source location, at the top of the report and of the JSON; and a
+scripted run and a guided run of the tour each produce the same kinds of
+findings.
+
+**Status.** Not started.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `26-profile:01-profiler-in-spec` The profiler, in the spec | not started |
+| `26-profile:02-collector` The collector and the raw trace | not started |
+| `26-profile:03-io-and-waits` I/O and waits | not started |
+| `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | not started |
+| `26-profile:05-analyzer` The analyzer and its two reports | not started |
+| `26-profile:06-machine-setup` A steady machine, and back | not started |
+| `26-profile:07-viewer` The viewer | not started |
+| `26-profile:08-startup-and-close` Startup and closing | not started |
+| `26-profile:09-scripted-runs` Scripted runs | not started |
+| `26-profile:10-guided-runs` Guided runs | not started |
+
+How the pieces divide:
+
+- **`zui_profile`,** a module on the public API, collects: zones, I/O,
+  waits and counters, into fixed buffers made at `init`. It is a tracer
+  of the tracer contract, so zui's own zones arrive through it, and it
+  offers the application zones of its own. Off, it is `void` and
+  generates no code, as every tracer is.
+- **The analyzer,** `zui-profile`, a native program in `profile/`, a
+  package of its own, reads a raw trace and writes the reports, and
+  answers queries over the trace.
+- **The viewer,** `apps/profile/`, is an application on zui like the
+  tour, generic over host, renderer and font system, that reads a trace
+  and its analysis.
+
+---
+
+## 26-profile:01-profiler-in-spec — The profiler, in the spec
+
+SPEC.md states what the profiler collects, what it costs, what it writes
+and how an application turns it on.
+
+**Grounding** (at `9647de6`).
+
+- The tracer contract is `zuiBegin(comptime zone)` and `zuiEnd(span)`
+  (SPEC.md §16.5; `core/src/trace.zig:3`, `TraceZone`;
+  `core/src/contracts.zig:388`, `checkTracer`). Its zones are the core's
+  alone: `TraceZone` is a closed enum of `beginFrame`'s and `endFrame`'s
+  steps, so an application's code has no zone.
+- `zui_tracy` has no API for an application's own zones, so the
+  profiling guide declares Tracy's C API itself (`roadmap/11-polish.md`,
+  `11-polish:11-profiling-guide`'s Status).
+- `zui_debug.ZoneTimer` times zones with
+  `std.Io.Timestamp.now(io, .awake)`
+  (`core/zui_debug/zui_debug.zig:65`), a system call per timestamp where
+  the virtual DSO cannot answer it, and keeps only the last frame's
+  totals.
+- `core/bench/` already measures with care: `machine.zig` reads Turbo
+  Boost and the governor (`:302`, `:307`), `counters.zig` opens hardware
+  counters (`:95`), `statistics.zig` gives intervals. None of it is
+  reachable by an application.
+
+**Plan.** Write SPEC.md §19's section for `zui_profile`: the build
+option and what it compiles; the zone API for an application
+(`zui_profile.zone(@src())`, its name and source location fixed at
+comptime); the collector's budget per zone and how its cost is measured
+and subtracted; the raw trace's format, versioned and self-describing,
+recording the machine, the commit, the build mode and the machine's
+state; the two reports' contents and the JSON's schema, versioned; the
+analyzer's queries; how a run starts and stops at run time; and which of
+it each platform can give (counters and sampling on Linux first, ETW on
+Windows, timers alone in a browser), each said plainly in the report
+where it is missing. Add the stage to ARCHITECTURE.md §6's layers and
+`zui_profile` to the module graph.
+
+**Done when.**
+
+- [ ] SPEC.md has the section, with every API, the format and the JSON
+  schema, and each limit failing as SPEC.md §17.2 says
+- [ ] the collector's cost per zone has a budget in SPEC.md §20.2
+- [ ] ARCHITECTURE.md §6 names where each part lives
+
+**To settle.** Whether `zui_profile` replaces `zui_debug.ZoneTimer` as
+the inspector's source of zone times; default: the inspector reads
+`zui_profile` when it is on and `ZoneTimer` otherwise.
+
+**Waits for** nothing.
+
+**Spec.** §16.5, §19, §20.2; the profiler's section is to be written by
+this item.
+
+**Status.** Not started.
+
+## 26-profile:02-collector — The collector and the raw trace
+
+`zui_profile` records zones from zui and from the application, and
+writes them to a raw trace without disturbing the frames it measures.
+
+**Grounding** (at `9647de6`). As `26-profile:01-profiler-in-spec`'s.
+`std.Io` is an interface whose calls go through `vtable` (Zig 0.16's
+`lib/std/Io.zig:26`), so a background writer needs no OS code of
+`zui_profile`'s own.
+
+**Plan.** A ring buffer for each thread, made at `init`, of 16-byte
+records: the zone, the kind (begin, end, mark, counter), and a reading
+of the processor's timestamp counter (`rdtsc` on x86, `cntvct_el0` on
+ARM, the monotonic clock elsewhere), calibrated against the monotonic
+clock once at start and once at the end. Recording takes no lock, makes
+no system call and formats nothing; a writer thread copies full rings to
+the trace through the application's `Io`, and a ring the writer has not
+emptied in time counts the records it drops rather than waiting. The
+application's zones come from `zui_profile.zone(@src())`, each a static
+entry naming its function, file and line, with a count of calls kept
+beside it. `zui_profile.Tracer` passes the core's zones through the same
+rings. At start the collector times a thousand empty zones and records
+their cost, which the analyzer subtracts and the report states. Marks
+(`zui_profile.mark("opened settings")`) let an application or a script
+label an instant.
+
+**Done when.**
+
+- [ ] a run of the tour with the profiler writes a trace the analyzer
+  reads, with zui's zones and the tour's own
+- [ ] an empty zone costs within the budget of SPEC.md §20.2, measured
+  in benchmarking mode
+- [ ] `zig build counts` without the profiler is unchanged, and nothing
+  is allocated after `init` with it
+- [ ] a writer held back by a test drops records and counts them, and
+  the frame never waits
+
+**Waits for** `26-profile:01-profiler-in-spec`.
+
+**Spec.** The profiler's section of §19, §16.5.
+
+**Status.** Not started.
+
+## 26-profile:03-io-and-waits — I/O and waits
+
+Every read, write, sleep and wait an application makes is in the trace,
+and so is every moment the UI thread stood still waiting for work that
+was meant to be asynchronous.
+
+**Grounding** (at `9647de6`). `std.Io`'s calls all go through its
+`vtable` (Zig 0.16's `lib/std/Io.zig:26`, `:51`), so an `Io` that wraps
+another sees each operation. zui's sources and `zui_async` deliver
+outside work to a frame (SPEC.md §14); `beginFrame`'s `wait_for_frame`
+zone is the only wait the core makes (SPEC.md §16.5).
+
+**Plan.** `zui_profile.Io(inner)`, an `Io` the application passes where
+it passed its own, records each operation's kind, its bytes, the thread
+and task it ran on, and when it began and ended. An await that finds its
+future unfinished records a wait on the thread that awaited, with the
+call site, so blocking is shown however asynchronous the code meant to
+be. On Linux the scheduler's switches (`perf_event_open`'s
+`context-switches` with call stacks) add the time a thread spent off the
+processor and why. The analyzer joins them: each frame's waits on the UI
+thread, the I/O each frame waited for, and work that ran in series
+though nothing made it depend on the work before.
+
+**Done when.**
+
+- [ ] a test application whose frame awaits a slow read shows the wait,
+  its call site and the read in the trace, and the report names it
+- [ ] two reads started one after the other with no dependency are
+  reported as able to overlap
+- [ ] with the wrapper, an application's results are unchanged
+
+**Waits for** `26-profile:02-collector`.
+
+**Spec.** The profiler's section of §19, §14.
+
+**Status.** Not started.
+
+## 26-profile:04-counters-and-sampling — Hardware counters, sampling and hot paths
+
+The trace says where time went in code nobody marked, which code runs
+most often, and which code misses the caches.
+
+**Grounding** (at `9647de6`). `core/bench/counters.zig` opens a group of
+hardware counters with `perf_event_open`, in user mode only (`:88`,
+`:95`); `zig build counts` simulates cache misses under Valgrind
+(`01-measure:10-simulated-misses`). Neither is reachable by an
+application, nor tied to a zone.
+
+**Plan.** Counters read at zone boundaries, through `rdpmc` where the
+kernel allows it and a read of the group otherwise: instructions,
+cycles, cache references and misses at L1 and the last level, and branch
+misses, so each zone has misses per thousand instructions and
+instructions per cycle. Sampling with call stacks for the code no zone
+covers, on Linux by `perf_event_open`'s sampling into its ring and on
+Windows by ETW where the user may start a session, with symbols read
+from the executable's debug information after the run. On Intel, precise
+sampling of loads that miss gives the address they read, which the
+analyzer maps to the allocation or the array it falls in. Call counts
+come from zones; a function sampled often and called often is reported
+as a hot path, with whether its loop is a candidate for SIMD (no call
+inside, a fixed stride).
+
+**Done when.**
+
+- [ ] a loop that strides across a large array is reported with its miss
+  rate and the array it reads, and the same loop over a packed array is
+  not
+- [ ] a function the application never marked appears with its share of
+  time, its callers and its source location
+- [ ] where the platform gives no counters or sampling, the report says
+  so and the rest of it stands
+
+**Waits for** `26-profile:02-collector`.
+
+**Spec.** The profiler's section of §19.
+
+**Status.** Not started.
+
+## 26-profile:05-analyzer — The analyzer and its two reports
+
+After a run, `zui-profile` turns the raw trace into findings a person
+can act on and an agent can use without writing a script.
+
+**Grounding** (at `9647de6`). `core/bench/statistics.zig` and
+`report.zig` give intervals and a report for benchmarks; nothing
+analyzes an application's run. `Diagnostics` counts what did not fit in
+each limit (SPEC.md §17.2), but nothing records how near a run came to a
+limit.
+
+**Plan.** The raw trace is kept beside its analysis. `report.md` leads
+with the findings ranked by their cost to the user: time on the UI
+thread's path to a frame, times how often, against the display's frame
+budget, with the evidence behind each and an estimate of what fixing it
+would save; then frame times as a distribution (median, 95th and 99th
+percentiles, and frames that missed their display frame), zones and
+functions by total and by count, I/O and waits, cache behavior, and the
+limits' high-water marks (`max_elements`, `max_text_bytes`,
+`max_render_commands` and the rest, each against its value). Every
+finding names its source location and the frames it happened in.
+`report.json` holds the same, in a versioned schema, each finding with a
+stable id, its evidence and its location, small enough to read whole.
+`zui-profile query` answers what an agent would otherwise script:
+`--top time|count|misses|io|waits`, `--zone <name>`,
+`--frames <from>-<to>`, `--explain-frame <n>` (everything that frame
+did, in order), `--compare <trace>` (another run's, by the statistics of
+`bench-compare`), each as text or JSON.
+
+**Done when.**
+
+- [ ] the four injected problems of the stage's *Done when* lead both
+  reports
+- [ ] an agent's questions in the item's test list (the slowest frame
+  and why, the busiest function, the waits on the UI thread) are each
+  one query
+- [ ] two runs of the same build compared call nothing, and a run with
+  an injected slowdown is called
+
+**Waits for** `26-profile:03-io-and-waits`,
+`26-profile:04-counters-and-sampling`.
+
+**Spec.** The profiler's section of §19.
+
+**Status.** Not started.
+
+## 26-profile:06-machine-setup — A steady machine, and back
+
+`zui-profile setup` puts the machine in a state where measurements
+repeat, and `zui-profile restore` puts it back as it was.
+
+**Grounding** (at `9647de6`). `core/bench/machine.zig` reads Turbo Boost
+from `intel_pstate/no_turbo` or `cpufreq/boost` and the governor
+(`:302`, `:307`), and on Windows `PERFBOOSTMODE` and the processor's cap
+(`:405`, `:409`); `docs/benchmarking.md` gives the commands that change
+them. On this machine the owner switches with a command of their own,
+`turbo`, which needs sudo.
+
+**Plan.** `setup` reads the state, says what it would change and why
+(Turbo Boost, the governor on every core, the power plan, on a laptop
+whether it runs on battery), writes the values it found to a restore
+file, and changes them only when the user confirms, through `sudo` or an
+elevated prompt it names; it never changes anything silently. `restore`
+writes the saved values back, and `setup` refuses to run twice over an
+unrestored file. A run records the state it ran in, and the report says
+when it was not steady. It also lists what it cannot fix and should be
+closed or paused: other heavy processes, a compositor's effects, thermal
+limits reached during the run.
+
+**Done when.**
+
+- [ ] on Linux and Windows, `setup` then `restore` leaves every value as
+  it was, checked by reading each before and after
+- [ ] a run in an unsteady state is flagged in both reports
+
+**Waits for** `26-profile:01-profiler-in-spec`.
+
+**Spec.** The profiler's section of §19.
+
+**Status.** Not started.
+
+## 26-profile:07-viewer — The viewer
+
+A zui application opens when a profiled run ends, and lets the developer
+see and drill into the run.
+
+**Grounding** (at `9647de6`). `zui_widgets_data` has tables, trees,
+split panes and a property grid; `zui_widgets_views`
+(`11-polish:34-zui-widgets-views`, not started) is to have charts, a
+timeline, a sparkline and a minimap (ARCHITECTURE.md §6). The tour is
+the model of an application generic over host, renderer and font system
+(`apps/tour/`).
+
+**Plan.** `apps/profile/`: the findings first, as the report ranks them;
+a timeline of frames and threads with zones nested as a flame chart, I/O
+and waits on their threads, and marks; tables of zones and functions,
+sortable by time, count and misses; a frame's detail, what
+`--explain-frame` says, drawn; the distribution of frame times against
+the display's budget; and the limits' high-water marks. A finding links
+to its source location. `zui_profile` starts it with the trace when the
+application exits, or the developer opens one with `zui-profile view`.
+It never runs inside the measured application.
+
+**Done when.**
+
+- [ ] the viewer opens after a profiled run of the tour and shows each
+  of its parts, with every screen's diagnostics ok
+- [ ] a trace of ten minutes opens within a second, with nothing
+  allocated after `init`
+
+**Waits for** `26-profile:05-analyzer`,
+`11-polish:34-zui-widgets-views`.
+
+**Spec.** The profiler's section of §19.
+
+**Status.** Not started.
+
+## 26-profile:08-startup-and-close — Startup and closing
+
+The report shows how long the application took to show its first frame
+and to go away, and what of it could be done later or sooner.
+
+**Grounding** (at `9647de6`). `01-measure:02-startup-benchmarks`
+measures the core's `init`; stage 3 timed the demo's first frame at 288
+ms after the process started (ROADMAP.md, *Where we are*). The record
+carries no instant a frame is shown until D-10
+(`19-present:01-contract`), and a host keeps time only from
+`19-present:03-hosts-keep-time`. Closing is the `Lifecycle` terminate
+request (`core/src/input.zig:267`).
+
+**Plan.** Startup from the process's creation (`/proc/self/stat`,
+`GetProcessTimes`) to the instant the first frame is shown, in phases:
+before `main`, the host and renderer's `init`, the application's `init`,
+the first record, the first frame, and its presentation. Work on the UI
+thread before the first frame that the first frame does not read (a load
+whose result is first delivered later) is reported as a candidate for
+after the window opens or for the background, and work the first frame
+waits on as what to start earliest. The application may name phases of
+its own. Closing from the close request to the process's end: the last
+frame, each `deinit`, flushes, and I/O, with what could be done after
+the window is hidden, and what should be done before the user asks to
+close.
+
+**Done when.**
+
+- [ ] a test application that loads a file it shows only later has the
+  load reported as able to wait, and its startup time with and without
+  it compared
+- [ ] a test application that writes a large file at close is reported
+  with the time after its window could have been hidden
+
+**Waits for** `26-profile:05-analyzer`, `19-present:03-hosts-keep-time`.
+
+**Spec.** The profiler's section of §19, §6.2, §7.1.
+
+**Status.** Not started.
+
+## 26-profile:09-scripted-runs — Scripted runs
+
+A run can be the same every time: a recorded or written session replayed
+through the application, its results compared between builds.
+
+**Grounding** (at `9647de6`). `zui_testing.Recording` records a session
+and `Driver.replay` replays a record
+(`core/zui_testing/zui_testing.zig:338`, `:364`); the test card makes
+its own input (`11-polish:42-scripted-input`). The record's shape and
+the wire's version change once in `20-input:02-core-and-modules-adopt`,
+so a session recorded before it would not replay after it.
+
+**Plan.** `zui-profile record` saves a session from a real run;
+`zui-profile run --script <session>` replays it in the real host and
+renderer at its recorded times, or as fast as frames come, with the
+collector on; a script may also be written as a list of steps. Each run
+is named by its commit, so `--compare` judges a change by the same
+session on both.
+
+**Done when.**
+
+- [ ] a recorded session of the tour replays under the profiler to the
+  same commands, and two replays compared call nothing
+- [ ] a replay on a build with an injected slowdown is called
+
+**Waits for** `26-profile:05-analyzer`,
+`20-input:02-core-and-modules-adopt`.
+
+**Spec.** The profiler's section of §19, §19.6.
+
+**Status.** Not started.
+
+## 26-profile:10-guided-runs — Guided runs
+
+An optional overlay asks the developer to do one thing at a time with
+their own devices, and the analysis looks at each of those moments apart
+from the rest.
+
+**Grounding** (at `9647de6`). zui draws floating layers above an
+application (SPEC.md §8), and the inspector is such an overlay
+(`core/zui_debug/zui_debug.zig:470`). Nothing marks a stretch of a run
+as a task.
+
+**Plan.** A guide is a list of steps (`"Open the settings panel"`,
+`"Scroll the list to its end"`), each with how it ends: a key the
+developer presses, a mark the application records, or a time. The
+overlay is a small floating layer, its own zones tagged so the analysis
+leaves them out, showing the step and its countdown. Each step is a
+window of the trace with its start and end marked, analyzed by itself
+and against the run's idle stretches, and repeated steps are compared by
+their spread. The guide's file is the application's, kept beside its
+code.
+
+**Done when.**
+
+- [ ] a guided run of the tour with three steps gives each step's
+  findings apart, and the overlay's own cost is reported and left out
+- [ ] a step repeated five times reports its spread
+
+**Waits for** `26-profile:07-viewer`, `20-input:04-hosts-adopt`.
+
+**Spec.** The profiler's section of §19, §8.
+
+**Status.** Not started.

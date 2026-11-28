@@ -26,6 +26,9 @@ queue, and how items are labelled and judged. Everything else is in
 | [`roadmap/23-accessibility.md`](roadmap/23-accessibility.md) | stage 23, accessibility: semantics that say enough, and bridges on Linux, the web and Windows |
 | [`roadmap/24-mobile.md`](roadmap/24-mobile.md) | stage 24, mobile: Android and iOS hosts |
 | [`roadmap/25-audio.md`](roadmap/25-audio.md) | stage 25, audio: an audio contract and its backends |
+| [`roadmap/26-profile.md`](roadmap/26-profile.md) | stage 26, profiling: `zui_profile`'s collector, I/O and waits, counters and sampling, the analyzer's reports, a steady machine, the viewer, startup and closing, scripted and guided runs |
+| [`roadmap/27-locale.md`](roadmap/27-locale.md) | stage 27, localization: `zui_locale`'s catalogs, plurals, numbers and dates, a pseudo-locale, the tour in every script |
+| [`roadmap/28-embed.md`](roadmap/28-embed.md) | stage 28, content drawn elsewhere: an element another thread, process or GPU queue draws, by a shared texture, shared GPU memory or a layer the system composites |
 | [`roadmap/decisions.md`](roadmap/decisions.md) | the decisions made, and those still open |
 | [`roadmap/former-ids.md`](roadmap/former-ids.md) | the letter IDs items had before, for commit messages and older reports |
 
@@ -52,7 +55,8 @@ An item is named `{group}:{item}`, each part a number and a name:
 - **The group** is a stage of SPEC.md §21 under its number there: `01`
   to `11`, the stages built first; `12-font-system`, and `14-macos` to
   `25-audio`, the platform plan's stages, which §21 lists in the order
-  of the plan's waves, so their numbers are not their order; and
+  of the plan's waves, so their numbers are not their order;
+  `26-profile` to `28-embed`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
   aside. Its items live in `roadmap/<group>.md`.
 - **The item's number** is its place in the group's planned order when
@@ -90,6 +94,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [10, reach](roadmap/10-reach.md) | Linux and web hosts; services; window decorations; many windows; hosts whose platform owns the loop | done: the Linux host passes the conformance suites on Wayland and X11, the tour runs on it unchanged and idles at 0% CPU, and the theme example restyles on a file change; the web host, services, window decorations, many windows and the platform-owned loop are done |
 | [11, polish](roadmap/11-polish.md) | `zui_motion` and exit ghosts; the design system (SPEC.md §18); text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples, the template and a profiling guide | in progress: `zui_motion`, exit animations, `zui_color`, the skin contract, the profiling guide, the design system's resolver, `zui_design`, the default design, motion in the core, the focus ring outside its control, the tour's 24-unit targets and italics are done |
 | [the platform plan](PLATFORM-AUDIT-2026-11-27-dbdf313.md), stages 12 and 14 to 25 | zui owning its windowing, GPU backends, drawing and text, in seven waves: [15, the charter](roadmap/15-charter.md) and [16, defects](roadmap/16-defects.md) (wave 0); [17, drawing](roadmap/17-draw.md), [18, the GPU](roadmap/18-gpu.md), [19, presentation](roadmap/19-present.md), [20, input](roadmap/20-input.md), [21, windowing](roadmap/21-windowing.md), [12, text](roadmap/12-font-system.md), [22, the web](roadmap/22-web.md), [23, accessibility](roadmap/23-accessibility.md), [24, mobile](roadmap/24-mobile.md), [25, audio](roadmap/25-audio.md) and [14, Metal](roadmap/14-macos.md) | in progress, wave 0: the scope is in the spec (`15-charter:01-scope-in-spec`), the plan in the roadmap (`15-charter:02-enter-the-roadmap`), and modules build on the modules beneath them in a graph the build checks (`15-charter:03-module-graph`) |
+| [26, profiling](roadmap/26-profile.md), [27, localization](roadmap/27-locale.md), [28, content drawn elsewhere](roadmap/28-embed.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | not started |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -130,8 +135,13 @@ is in the file its group names.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
+| `16-defects:06-environment-on-linux-and-web` | `hosts/native/linux/`, `hosts/web/` | | |
 | `11-polish:34-zui-widgets-views` | `core/zui_widgets_views/` | `11-polish:30-feedback-and-media` | |
 | `11-polish:23-design-workbench` | `apps/review/` | `11-polish:22-appearance-review` | |
+| `11-polish:47-design-switcher` | `apps/tour/` | | |
+| `11-polish:51-follow-the-system` | `core/zui_design/`, `apps/tour/` | | |
+| `11-polish:48-designs-for-kinds-of-application` | `themes/`, `text/fonts/` | `11-polish:47-design-switcher` | |
+| `11-polish:49-more-designs-from-tokens` | `themes/`, `text/fonts/` | `11-polish:48-designs-for-kinds-of-application` | |
 | `17-draw:02-scene-builder` | `draw/` | `17-draw:01-primitives-in-spec` | |
 | `17-draw:03-cpu-reference` | `draw/`, `apps/test_card/` | `17-draw:02-scene-builder` | |
 | `17-draw:04-conformance-on-the-reference` | `core/zui_testing/`, `hosts/web/` | `17-draw:03-cpu-reference` | |
@@ -139,27 +149,45 @@ is in the file its group names.
 | `12-font-system:02-own-face` | `text/truetype/` | | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference` | waiting on `17-draw:04-conformance-on-the-reference` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
+| `26-profile:01-profiler-in-spec` | `SPEC.md` | | |
+| `26-profile:02-collector` | `core/zui_profile/` | `26-profile:01-profiler-in-spec` | |
+| `26-profile:03-io-and-waits` | `core/zui_profile/` | `26-profile:02-collector` | |
+| `26-profile:04-counters-and-sampling` | `core/zui_profile/` | `26-profile:02-collector` | |
+| `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | |
+| `26-profile:06-machine-setup` | `profile/` | `26-profile:01-profiler-in-spec` | |
+| `26-profile:07-viewer` | `apps/profile/` | `26-profile:05-analyzer`, `11-polish:34-zui-widgets-views` | |
 | `18-gpu:01-contract` | `SPEC.md`, `gpu/`, `core/src/contracts.zig` | `17-draw:02-scene-builder` | |
 | `19-present:01-contract` | `SPEC.md`, `core/src/`, `core/zui_testing/` | `18-gpu:01-contract` | |
+| `28-embed:01-embedding-in-spec` | `SPEC.md` | `18-gpu:01-contract`, `19-present:01-contract` | |
 | `18-gpu:02-shaders` | `gpu/` | `18-gpu:01-contract`, `17-draw:03-cpu-reference` | |
 | `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-zui-draw`, `18-gpu:01-contract` | |
 | `18-gpu:03-direct3d` | `gpu/direct3d/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | |
 | `18-gpu:04-opengl` | `gpu/gl/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | |
+| `28-embed:02-shared-textures` | `gpu/`, `renderers/` | `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `18-gpu:05-webgl2` | `gpu/`, `renderers/webgl/`, `hosts/web/`, `apps/test_card/` | `18-gpu:04-opengl` | |
 | `19-present:02-the-app-loop` | `core/zui_app/` | `19-present:01-contract` | |
 | `18-gpu:08-retire-sokol` | `renderers/sokol/`, `core/src/surface.zig`, `.github/` | `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2`, `19-present:01-contract` | |
 | `11-polish:10-samples` | `examples/` | `11-polish:09-template-project`, `18-gpu:08-retire-sokol` | waiting on `18-gpu:08-retire-sokol` |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | waiting on `18-gpu:08-retire-sokol` |
 | `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
+| `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
 | `19-present:05-damage` | `draw/`, `gpu/` | `19-present:03-hosts-keep-time` | |
 | `19-present:06-units-for-cells` | `core/src/`, `renderers/terminal/` | `19-present:01-contract` | |
 | `18-gpu:06-vulkan` | `gpu/vulkan/` | `18-gpu:03-direct3d`, `19-present:02-the-app-loop` | |
+| `28-embed:03-across-processes` | `gpu/`, `renderers/` | `28-embed:02-shared-textures`, `18-gpu:06-vulkan` | |
 | `18-gpu:07-webgpu` | `gpu/webgpu/`, `hosts/web/` | `18-gpu:05-webgl2` | |
+| `27-locale:01-localization-in-spec` | `SPEC.md` | | |
+| `27-locale:02-catalogs` | `core/zui_locale/` | `27-locale:01-localization-in-spec` | |
+| `27-locale:03-plurals-and-formatting` | `core/zui_locale/` | `27-locale:02-catalogs` | |
+| `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | |
 | `20-input:01-contract` | `SPEC.md` | `19-present:01-contract` | |
 | `20-input:02-core-and-modules-adopt` | `core/` | `20-input:01-contract` | |
 | `20-input:03-requests-in-the-frame` | `core/src/`, `core/zui_app/` | `20-input:02-core-and-modules-adopt` | |
 | `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-and-modules-adopt` | |
+| `20-input:05-system-settings` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
+| `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-and-modules-adopt` | |
+| `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
 | `21-windowing:01-window-operations` | `core/src/`, `hosts/native/` | `20-input:04-hosts-adopt` | |
 | `21-windowing:02-popup-surfaces` | `core/src/`, `hosts/native/` | `21-windowing:01-window-operations`, `19-present:03-hosts-keep-time` | |
 | `21-windowing:03-native-touch-and-pen` | `hosts/native/` | `20-input:04-hosts-adopt` | |
@@ -169,10 +197,14 @@ is in the file its group names.
 | `12-font-system:04-shaping` | `text/` | `12-font-system:03-runs-and-atlas` | |
 | `12-font-system:05-bidirectional-and-complex` | `text/` | `12-font-system:04-shaping` | |
 | `12-font-system:06-fallback-and-system-fonts` | `text/`, `hosts/` | `12-font-system:03-runs-and-atlas` | |
+| `27-locale:05-every-script` | `apps/tour/`, `core/zui_locale/` | `27-locale:04-pseudo-locale`, `12-font-system:05-bidirectional-and-complex`, `12-font-system:06-fallback-and-system-fonts` | |
 | `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` | waiting on `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` |
 | `11-polish:31-rich-text-and-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |
 | `17-draw:07-vocabulary` | `core/src/`, `draw/`, `gpu/` | `17-draw:06-effects`, `18-gpu:08-retire-sokol` | |
+| `11-polish:50-decorated-designs` | `core/src/`, `draw/`, `themes/`, `text/fonts/` | `11-polish:49-more-designs-from-tokens`, `17-draw:07-vocabulary` | |
 | `21-windowing:04-wayland-on-its-own-wire` | `hosts/native/linux/` | `17-draw:03-cpu-reference`, `19-present:03-hosts-keep-time`, `18-gpu:06-vulkan` | |
+| `28-embed:04-compositor-layers` | `hosts/`, `gpu/` | `28-embed:01-embedding-in-spec`, `21-windowing:02-popup-surfaces`, `21-windowing:04-wayland-on-its-own-wire`, `18-gpu:03-direct3d` | |
+| `28-embed:05-minimap-sample` | `examples/samples/` | `28-embed:03-across-processes`, `28-embed:04-compositor-layers`, `11-polish:10-samples` | |
 | `21-windowing:05-x11-on-its-own-wire` | `hosts/native/linux/` | `21-windowing:04-wayland-on-its-own-wire` | |
 | `21-windowing:06-link-nothing` | `hosts/native/build.zig`, `gpu/` | `21-windowing:05-x11-on-its-own-wire`, `18-gpu:04-opengl`, `18-gpu:06-vulkan` | |
 | `21-windowing:07-terminal-cells` | `renderers/terminal/`, `text/` | `19-present:06-units-for-cells`, `12-font-system:04-shaping`, `16-defects:04-terminal-host` | |
@@ -215,6 +247,18 @@ applied to stage 11's rows, D-16 under *Made* in `roadmap/decisions.md`:
   `11-polish:31-rich-text-and-reordering` resume.
 - **Wave 6, the wire and the reach,** ending with the two rows that wait
   on macOS hardware.
+- **Added on 2026-11-27,** at the owner's request, each where what it
+  waits for is done: `16-defects:06-environment-on-linux-and-web` in
+  wave 0; the tour's design switcher, following the system and the
+  designs from tokens with stage 11's rows that continue, the decorated
+  designs after `17-draw:07-vocabulary`; `26-profile`'s collector,
+  analyzer and viewer after wave 1, so wave 2's backends are measured
+  with it, and its startup, scripted and guided runs after the present
+  and input contracts they need; `27-locale` after the GPU backends, its
+  scripts after stage 12; `28-embed` beside the GPU, present and
+  windowing items it builds on, whose contracts leave room for it; and
+  `20-input:05-system-settings` after the hosts adopt the second
+  breaking change, whose contract carries its fields.
 
 A row whose prerequisites come earlier in the queue has an empty status;
 a row the plan holds says `waiting on` the item it waits for, and the

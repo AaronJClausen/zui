@@ -78,7 +78,11 @@ what this device can do; a signal that the device was lost. A renderer
 names a set of backends at comptime, only those compile, and the first
 that starts at run time is used. Images and materials become zui's
 handles. The contract is written with Metal's and WebGPU's models beside
-Direct3D's and Vulkan's, so none has to be bent to fit later.
+Direct3D's and Vulkan's, so none has to be bent to fit later. It leaves
+room for the content streams of `28-embed:01-embedding-in-spec`: a ring
+of textures another thread draws into, fences that say when each is
+finished, and textures and fences exported to and imported from another
+process by handle.
 
 **Done when.**
 
@@ -90,6 +94,9 @@ Direct3D's and Vulkan's, so none has to be bent to fit later.
   first fails, shown by a test
 - [ ] an application makes an image and a material without naming any
   backend's types
+- [ ] the contract can express a texture drawn on another thread or in
+  another process and a fence for it, as `28-embed:01-embedding-in-spec`
+  needs, though no backend implements them yet
 
 **To settle.** Direct3D 11 or 12 as the Windows backend; default: 12,
 with today's Direct3D 11 code as the bridge until it passes.
