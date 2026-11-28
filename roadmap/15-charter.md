@@ -11,9 +11,8 @@ the contract and today it rules this work out.
 layer, stage and item; an import outside a module's declared graph fails
 the build.
 
-**Status.** In progress: `15-charter:01-scope-in-spec` and
-`15-charter:02-enter-the-roadmap` are done; `15-charter:03-module-graph`
-is next.
+**Status.** Done: `15-charter:01-scope-in-spec`,
+`15-charter:02-enter-the-roadmap` and `15-charter:03-module-graph`.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -25,7 +24,7 @@ slices it then.
 |---|---|
 | `15-charter:01-scope-in-spec` The new scope, in the spec | done |
 | `15-charter:02-enter-the-roadmap` This plan, in the roadmap | done |
-| `15-charter:03-module-graph` Modules that may build on modules | in progress |
+| `15-charter:03-module-graph` Modules that may build on modules | done |
 
 ---
 
@@ -189,7 +188,7 @@ where the counts allow.
   pinned by a test
 - [x] `zui_design` takes its color math from `zui_color`
 - [x] `zui_widgets_data` names the `Widgets` type it draws through
-- [ ] motion, the design vocabulary and the icon names are each moved
+- [x] motion, the design vocabulary and the icon names are each moved
   out of the core, or their staying is recorded with its instruction
   counts
 
@@ -197,20 +196,24 @@ where the counts allow.
 
 **Spec.** §3.3, which this item amends; §19.2.1.
 
-**Status.** In progress. Slices 1 to 4 are done: `ZuiModules` in
-`core/build.zig` declares each module's imports and its tests' as a
-graph, which `core/module_graph.zig` refuses at comptime when it has a
-cycle, a name declared twice or an import of a module it does not
-declare, and builds every module from, giving each only the imports it
-names; the compile-error case `module_import_outside_graph` pins that a
-module importing a declared module outside its edges fails to compile.
-SPEC.md §3.3 and CLAUDE.md's module row say so. `zui_design` takes its
-OKLab conversions from `zui_color`, which gained
-`Oklch.toLinearInGamut`, `colorOfLinear`, `isInGamut` and
-`linear_of_byte`, and its own were removed; every resolved color is
-unchanged, `zig build check` took a median of 16.2 s against 16.0 s
-before, within the noise, and the instruction counts did not change.
-`zui_widgets_data` imports `zui_widgets`: `Data(Ui, Skin)` draws through
-the `zui_widgets.Widgets(Ui, Skin)` it names, `of(widgets)` refuses a
-value that is not one, and its tests are part of the module again. Next:
-motion, the design vocabulary and the icon names.
+**Status.** Done, in four commits. `ZuiModules` in `core/build.zig`
+declares each module's imports and its tests' as a graph, which
+`core/module_graph.zig` refuses at comptime when it has a cycle, a name
+declared twice or an import of a module it does not declare, and builds
+every module from, giving each only the imports it names; the
+compile-error case `module_import_outside_graph` pins that a module
+importing a declared module outside its edges fails to compile. SPEC.md
+§3.3 and CLAUDE.md's module row say so. `zui_design` takes its OKLab
+conversions from `zui_color`, which gained `Oklch.toLinearInGamut`,
+`colorOfLinear`, `isInGamut` and `linear_of_byte`, and its own were
+removed; every resolved color is unchanged, `zig build check` took a
+median of 16.2 s against 16.0 s before, within the noise, and the
+instruction counts did not change. `zui_widgets_data` imports
+`zui_widgets`: `Data(Ui, Skin)` draws through the
+`zui_widgets.Widgets(Ui, Skin)` it names, `of(widgets)` refuses a value
+that is not one, and its tests are part of the module again. Motion, the
+design vocabulary and the icon names stay in the core, recorded in
+`roadmap/decisions.md` ("What stays in the core under the module graph")
+with their counts: no frame of `zig build counts` reaches them, every
+scenario was +0.00% across the item, and moving them would touch every
+package that names `zui.design`, a follow-up of its own.

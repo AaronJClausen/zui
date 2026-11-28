@@ -1644,9 +1644,12 @@ colors from one to the other, both ends included.
 move a color's OKLCH lightness for a hovered or pressed shade, and
 `lightnessScale(steps, color, darkest, lightest)` gives a tonal scale of
 its hue. A color sRGB cannot show is brought in by reducing its chroma,
-keeping its lightness and hue, rather than by clipping each channel.
-`Hsl` follows CSS's `hsl()`. A ramp or scale of fewer than two steps is
-a compile error.
+keeping its lightness and hue, rather than by clipping each channel;
+`Oklch.toLinearInGamut` does it in linear light, `isInGamut` says
+whether linear sRGB needs it, `colorOfLinear` encodes linear sRGB as a
+`zui.Color`, and `linear_of_byte` decodes a channel's byte. `zui_design`
+takes its color math from these. `Hsl` follows CSS's `hsl()`. A ramp or
+scale of fewer than two steps is a compile error.
 
 `src/theme/palette.zig`
 

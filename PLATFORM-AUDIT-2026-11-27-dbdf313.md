@@ -817,7 +817,7 @@ it depends on, by group and number.
 
 - [x] `15-charter:01-scope-in-spec`
 - [x] `15-charter:02-enter-the-roadmap`, after `15-charter:01`
-- [ ] `15-charter:03-module-graph`, after `15-charter:01`
+- [x] `15-charter:03-module-graph`, after `15-charter:01`
 - [x] `16-defects:01-core-limits`
 - [ ] `16-defects:02-windows-host`
 - [x] `16-defects:03-linux-host`

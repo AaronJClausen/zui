@@ -3867,27 +3867,28 @@ draws none and counts it in `Diagnostics`.
 ### 19.9 `zui_motion`
 
 `Easing`, `TweenOptions`, `SpringOptions`, `tween` and `spring` live in
-the core as `zui.motion`, so a widget reaches them through `zui` alone
-(§3.3); `zui_motion` re-exports them under its own name. They are tweens
-and springs over `state(id, T)` and `dt()`, which ask for the next frame
-while they move, for a frame at the instant a delayed one starts, and
-for none at rest, and finish instantly under `reduced_motion`. Exit
-animations use the core's ghost buffer: an element with an `exit` keeps
-emitting its last commands for `exit.seconds` after it is last declared,
-taking no space and receiving no hits, from `limits.exit_ghost_commands`
-(0 compiles it out). The commands are those its subtree emitted in that
-frame, inside the clip and transforms around it, drawn at the end of
-their layers, a newer ghost over an older one; they do not follow a
-container that scrolls afterwards. A fade multiplies the alpha of every
-color they draw by an opacity from 1 to 0, linear or cubic as
-`zui_motion`'s easings; `.none` holds them unchanged and asks only for a
-frame at the instant it ends, and a fade asks for the next frame while
-it lasts. The fade is chosen once per ghost per frame, so `.none` runs
-no alpha code and `.linear` no easing, and no set of fades is declared.
-An element inside another that leaves with it is drawn only in the outer
-one's ghost. A ghost is dropped when its element is declared again, and
-every ghost at once under `reduced_motion`. A ghost whose commands or
-text do not fit is not kept, and reported as `exit_ghost_commands`.
+the core as `zui.motion`, since `zui.design.Tokens` carries the design's
+motion as their options; `zui_motion` re-exports them under its own
+name. They are tweens and springs over `state(id, T)` and `dt()`, which
+ask for the next frame while they move, for a frame at the instant a
+delayed one starts, and for none at rest, and finish instantly under
+`reduced_motion`. Exit animations use the core's ghost buffer: an
+element with an `exit` keeps emitting its last commands for
+`exit.seconds` after it is last declared, taking no space and receiving
+no hits, from `limits.exit_ghost_commands` (0 compiles it out). The
+commands are those its subtree emitted in that frame, inside the clip
+and transforms around it, drawn at the end of their layers, a newer
+ghost over an older one; they do not follow a container that scrolls
+afterwards. A fade multiplies the alpha of every color they draw by an
+opacity from 1 to 0, linear or cubic as `zui_motion`'s easings; `.none`
+holds them unchanged and asks only for a frame at the instant it ends,
+and a fade asks for the next frame while it lasts. The fade is chosen
+once per ghost per frame, so `.none` runs no alpha code and `.linear` no
+easing, and no set of fades is declared. An element inside another that
+leaves with it is drawn only in the outer one's ghost. A ghost is
+dropped when its element is declared again, and every ghost at once
+under `reduced_motion`. A ghost whose commands or text do not fit is not
+kept, and reported as `exit_ghost_commands`.
 
 ### 19.10 `zui_tracy`
 
