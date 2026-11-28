@@ -317,6 +317,15 @@ counts the same phase's instructions per frame under Callgrind, with
 viewport tall enough to hold it, and the text wall at a scale of 0.25 in
 one 65,536 units tall, so every text is on the target.
 
+`zig build bench-reference`, from `draw/`, times the CPU reference
+drawing every screen of the tour it is offered at the tour's window of
+1440 × 900 and a scale of 1: `CpuRenderer.zuiSubmit`, which builds the
+frame's scene, clears the target and executes every primitive, each
+screen declared and laid out first and untimed. It prints each screen's
+primitives and its fastest and median of five frames (`-- --frames <n>`
+sets how many), and fails on any allocation after `init`. The reference
+is written for exactness, not speed, and has no budget.
+
 ## Quieting the machine
 
 A CPU that boosts its clock with its temperature times the same code

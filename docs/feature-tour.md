@@ -3820,6 +3820,43 @@ test "the settings screen draws its approved cells" {
 }
 ```
 
+### Pixels the same on every machine: the CPU reference · *shipped*
+
+`zui_draw.CpuRenderer` draws a frame on the processor into pixels of its
+own, for an `offscreen` surface: no GPU, no window and no display. It
+computes every pixel as the spec writes it, in the same order on every
+machine, so its pixels are identical in every optimize mode and on
+x86-64, 32-bit x86, ARM64 and WebAssembly, and a test compares them
+exactly, as the test card's approved images are. It draws gradients,
+shadows, transforms, every corner shape, and colors past SDR white into
+a half-float target; its images are `zui_draw.reference.Image`s, texels
+you hand it. `zui_draw.png` writes and reads its pixels as a PNG to
+commit.
+
+`tests/settings_pixels.zig`
+
+```zig
+test "the settings screen draws its approved pixels" {
+    const gpa = std.testing.allocator;
+    var text: zui_truetype.Text = .{};
+    var ui: Ui = try .init(gpa, std.testing.io, &text); // zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = zui_truetype.Text })
+    defer ui.deinit(gpa);
+    var driver: zui_testing.Driver(Ui) = .{ .ui = &ui };
+    var app: App = .{};
+    const frame = try driver.frame(&app, App.declareSettings, &.{});
+
+    var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 800, 600 } });
+    defer renderer.deinit(gpa);
+    renderer.clear_color = app.background;
+    try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
+    const drawn = renderer.sdrTarget();
+
+    const approved = try zui_draw.png.read(gpa, @embedFile("snapshots/settings.png"));
+    defer approved.deinit(gpa);
+    try std.testing.expectEqualSlices([4]u8, approved.texels, drawn.texels);
+}
+```
+
 <a id="replay"></a>
 
 ### Record and replay · *shipped*
@@ -4068,9 +4105,10 @@ These names compile, but they don't do anything yet. This list is from
 - **The drawing stage, `zui_draw`**: `SceneBuilder` builds any frame's
   commands into 64-byte primitives in batches, with clip, transform and
   texture tables, in memory fixed at `init`, and reports what it left
-  out and what it lowered for the device in its own `Diagnostics`; no
-  renderer draws through it yet, and the CPU reference and the GPU
-  contract that will execute its scenes are to come.
+  out and what it lowered for the device in its own `Diagnostics`. The
+  CPU reference executes its scenes on the processor (above), but no
+  window's renderer draws through it yet, and no GPU backend executes
+  its scenes yet.
 
   ```zig
   const zui_draw = @import("zui_draw");

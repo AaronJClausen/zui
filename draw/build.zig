@@ -108,6 +108,12 @@ pub fn build(b: *std.Build) void {
     b.step("approve", "Write each scene of the test card, drawn by the reference, into apps/test_card/snapshots/ as <scene>.reference.png, where its pixels changed").dependOn(&write_images.step);
     check_step.dependOn(&approve_images.step);
 
+    const release_truetype = truetypeDeclaring(b, core_options.on(target, .ReleaseFast)) orelse return;
+    const reference_bench = b.addExecutable(.{ .name = "zui-draw-reference-bench", .root_module = referenceBenchModule(b, target, core_options, release_truetype) });
+    const run_reference_bench = b.addRunArtifact(reference_bench);
+    if (b.args) |arguments| run_reference_bench.addArgs(arguments);
+    b.step("bench-reference", "Time the CPU reference drawing every screen of the tour at 1440x900, building and executing, in ReleaseFast: -- [--frames <count>]").dependOn(&run_reference_bench.step);
+
     const wasm_truetype = truetypeDeclaring(b, core_options.on(wasm_target, optimize)) orelse return;
     const wasm_card = testCardModules(b, wasm_target, optimize, core_options, wasm_truetype);
     const wasm_draw_module = b.createModule(drawModuleOptions(b, wasm_target, optimize, core_options));
@@ -262,6 +268,21 @@ fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
             .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = .ReleaseFast }).module("zui_glyphs") },
             .{ .name = "zui_bench_scenes", .module = scenes },
             .{ .name = "zui_bench_machine", .module = machine },
+        },
+    });
+}
+
+/// The tour on the CPU reference's renderer, always in ReleaseFast.
+fn referenceBenchModule(b: *std.Build, target: std.Build.ResolvedTarget, core_options: CoreOptions, truetype_dependency: *std.Build.Dependency) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("bench/reference.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{
+            .{ .name = "zui", .module = coreModule(b, target, .ReleaseFast, core_options, "zui") },
+            .{ .name = "zui_draw", .module = b.createModule(drawModuleOptions(b, target, .ReleaseFast, core_options)) },
+            .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
+            .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, .ReleaseFast)).module("zui_tour") },
         },
     });
 }

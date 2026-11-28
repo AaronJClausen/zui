@@ -157,6 +157,7 @@ Run from `draw/`:
 | `zig build test-exactness` | only the tests that hold the reference's pixels exactly, its hashes and the test card's approved images, for the target given: `-Dtarget=x86-linux`, or `-Dtarget=aarch64-linux -fqemu` with `qemu-aarch64` on the `PATH` |
 | `zig build test-wasm` | the same, built for `wasm32-wasi` and run in Node |
 | `zig build approve` | draws every scene of the test card with the reference and writes each whose pixels changed into `apps/test_card/snapshots/<scene>.reference.png` |
+| `zig build bench-reference` | times the CPU reference drawing every screen of the tour at 1440 × 900, building and executing, in ReleaseFast, failing on any allocation after `init`; `-- --frames <n>` draws each screen n times |
 | `zig build check` | compiles the tests, natively and the builder's own for `wasm32-freestanding` |
 | `zig build bench` | times building SPEC.md §20.2's frames into primitives, in ReleaseFast, failing on any allocation after `init`; `-- --check-targets` also fails on a missed budget or a frame of more than one batch, `-- --core <n>` pins it to one core, `-- --json <path>` saves each scenario's fastest build |
 | `zig build counts` | counts the same phase's instructions per frame under Callgrind (x86_64 Linux with Valgrind), with simulated cache and branch misses; `-- --json <path>` saves them, `-- --compare <path>` fails on more than 2% growth in instructions |

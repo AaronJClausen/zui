@@ -2886,6 +2886,32 @@ test "the settings screen draws its approved cells" {
 </script>
       </article>
 
+      <article class="feature" id="cpu-reference" data-title="The CPU reference">
+        <div class="feature-head"><h3>Pixels the same on every machine: the CPU reference</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_draw.CpuRenderer</code> draws a frame on the processor into pixels of its own, for an <code class="z">offscreen</code> surface: no GPU, no window and no display. It computes every pixel as the spec writes it, in the same order on every machine, so its pixels are identical in every optimize mode and on x86-64, 32-bit x86, ARM64 and WebAssembly, and a test compares them exactly, as the test card's approved images are. It draws gradients, shadows, transforms, every corner shape, and colors past SDR white into a half-float target; its images are <code class="z">zui_draw.reference.Image</code>s, texels you hand it. <code class="z">zui_draw.png</code> writes and reads its pixels as a PNG to commit.</p>
+<script type="text/x-zig" data-file="tests/settings_pixels.zig">
+test "the settings screen draws its approved pixels" {
+    const gpa = std.testing.allocator;
+    var text: zui_truetype.Text = .{};
+    var ui: Ui = try .init(gpa, std.testing.io, &text); // zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = zui_truetype.Text })
+    defer ui.deinit(gpa);
+    var driver: zui_testing.Driver(Ui) = .{ .ui = &ui };
+    var app: App = .{};
+    const frame = try driver.frame(&app, App.declareSettings, &.{});
+
+    var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 800, 600 } });
+    defer renderer.deinit(gpa);
+    renderer.clear_color = app.background;
+    try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
+    const drawn = renderer.sdrTarget();
+
+    const approved = try zui_draw.png.read(gpa, @embedFile("snapshots/settings.png"));
+    defer approved.deinit(gpa);
+    try std.testing.expectEqualSlices([4]u8, approved.texels, drawn.texels);
+}
+</script>
+      </article>
+
       <article class="feature" id="replay" data-title="Record and replay">
         <div class="feature-head"><h3>Record and replay</h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">ui.relayTo(listener)</code> hands a listener each record as it is applied, together with what each source delivered. <code class="z">Recording</code> keeps them, and <code class="z">driver.replay</code> runs them again with no loader. A recorded session of the sokol renderer's tour replays to identical commands without starting any work. This makes a bug report a file you can step through.</p>
@@ -3059,7 +3085,7 @@ fn present(renderer: *Renderer, surface: zui.Surface, frame: *const Ui.Frame) !v
       <p class="group-intro">These names compile, but they don't do anything yet. This list is from <code>ARCHITECTURE.md</code> §7 and the roadmap.</p>
       <ul class="gap-list">
         <li><b>A host that runs its own loop</b><span><code class="z">zuiRun</code> and the <code class="z">zui.Driver</code> it is handed, with <code class="z">suspendSurfaces</code> and <code class="z">resumeSurfaces</code> for a surface the platform takes away, compile and pass <code class="z">zui_app</code>'s tests against a scripted host, but no shipped host declares <code class="z">zuiRun</code> yet; macOS, iOS and Android's are to come.</span></li>
-        <li><b>The drawing stage, <code class="z">zui_draw</code></b><span><code class="z">SceneBuilder</code> builds any frame's commands into 64-byte primitives in batches, with clip, transform and texture tables, in memory fixed at <code class="z">init</code>, and reports what it left out and what it lowered for the device in its own <code class="z">Diagnostics</code>; no renderer draws through it yet, and the CPU reference and the GPU contract that will execute its scenes are to come.</span></li>
+        <li><b>The drawing stage, <code class="z">zui_draw</code></b><span><code class="z">SceneBuilder</code> builds any frame's commands into 64-byte primitives in batches, with clip, transform and texture tables, in memory fixed at <code class="z">init</code>, and reports what it left out and what it lowered for the device in its own <code class="z">Diagnostics</code>. The CPU reference executes its scenes on the processor (above), but no window's renderer draws through it yet, and no GPU backend executes them yet.</span></li>
         <li><b>The GPU contract, <code class="z">zui_gpu</code></b><span>a backend for each graphics API is checked by <code class="z">zui.checkGpu</code>; <code class="z">Gpu(.{ ... })</code> names a set of them and keeps the first that starts at run time, reporting why each earlier one failed; an image and a material are <code class="z">zui_gpu</code>'s own handles, made without naming any backend's types. Only the recording backend exists, which draws nothing; zui's own Direct3D 12, OpenGL, WebGL 2, Vulkan, WebGPU and Metal backends, and the renderer that drives them, are to come.</span></li>
         <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (the workbench, a component's permutations restyled as its design is saved), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
       </ul>
