@@ -23,7 +23,8 @@ const scene = builder.scene();
 if (scene.glyph_atlas.changed) upload(&scene.glyph_atlas.texels);
 for (scene.batches) |batch| {
     bind(scene.textures, batch.textures());
-    draw(scene.primitives[batch.first_primitive..][0..batch.primitive_count], scene.clips, scene.transforms);
+    const pipeline = if (batch.material_command) |index| materialPipeline(frame.commands()[index]) else drawing_pipeline;
+    draw(pipeline, scene.primitives[batch.first_primitive..][0..batch.primitive_count], scene.clips, scene.transforms);
     switch (batch.then) {
         .none => {},
         .custom => |custom| drawCustom(frame.commands()[custom.command], scene.clips[custom.clip], scene.transforms[custom.transform]),
@@ -42,7 +43,7 @@ holds until the next `build`:
 | `clips` | each `[4]f32` in device pixels, entry 0 the whole target |
 | `transforms` | `to_device` and `to_local`, each an affine `[6]f32`, entry 0 the identity |
 | `textures` | the glyph atlas's page and each image handle, in the order first drawn |
-| `batches` | runs of primitives one draw executes, each binding up to 8 textures, and `then`, a custom command to hand to the renderer before the next |
+| `batches` | runs of primitives one draw executes, each binding up to 8 textures, and `then`, a custom command to hand to the renderer before the next; a batch whose `material_command` is set holds one solid rectangle and binds no texture, and that command's material pipeline draws it in place of its fallback |
 | `glyph_atlas` | the `zui_glyphs.Atlas(.rg8)` the glyphs sample, kept between frames; whoever uploads it clears its `changed` |
 | `diagnostics` | what was left out, culled and lowered |
 
@@ -56,8 +57,14 @@ for every executor. `zui_draw.testing.expectGuarantees` checks a scene.
 
 A frame with one atlas page and no image, material, backdrop blur or
 custom command is one batch. A batch ends only where a primitive needs a
-ninth texture or at a custom command; a clip, a transform, a kind or a
-color never ends one.
+ninth texture, at a custom command, or at a material, whose rectangle is
+a batch alone; a clip, a transform, a kind or a color never ends one.
+
+`zui_draw.Device` says what the device a scene is built for draws, known
+only once it has started: its `corner_shapes`, whether its target has
+`extended_range`, and whether it has `materials`, pipelines of the
+application's own. The defaults draw everything; the CPU reference
+builds with `materials` false.
 
 ## The CPU reference
 
@@ -127,12 +134,12 @@ linked; the tests link none.
 commands it left out, what the frame asked of it and the id of the first
 command left out; `check()` returns `error.CapacityExceeded` when any
 was. A full glyph atlas is a failure too. `lowered` counts, by name,
-what was drawn another way: a `backdrop_blur` as a rectangle in its tint
-and a `material` as one in its fallback, always, until their items; and,
-for what `zui_draw.Device` says this device cannot draw at run time, a
-`corner_shape` drawn round and an `extended_color` clamped to 0 and 1.
-`culled`, `texts_without_font` and `commands_consumed` are counts, not
-failures.
+what was drawn another way: a `backdrop_blur` as a rectangle in its
+tint, always, until its item; and, for what `zui_draw.Device` says this
+device cannot draw at run time, a `material` as a rectangle in its
+fallback among the others, a `corner_shape` drawn round and an
+`extended_color` clamped to 0 and 1. `culled`, `texts_without_font` and
+`commands_consumed` are counts, not failures.
 
 ## Limits
 

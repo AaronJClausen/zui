@@ -8,7 +8,8 @@ pub const Capacity = enum { primitives, clips, transforms, textures, batches };
 pub const Lowering = enum {
     /// A backdrop blur, drawn as a rectangle in its tint.
     backdrop_blur,
-    /// A material, drawn as a rectangle in its fallback.
+    /// A material on a device without material pipelines, drawn as a
+    /// rectangle in its fallback.
     material,
     /// A corner shape the device does not draw, drawn round.
     corner_shape,

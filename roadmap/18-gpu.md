@@ -120,9 +120,11 @@ backend with no GPU that passes it. 16 tests pass in Debug, ReleaseSafe,
 ReleaseFast and on x86-linux, and `check` compiles them for
 `wasm32-freestanding` and `x86_64-windows`. *To settle* is settled on
 its default: Direct3D 12 is the Windows backend, the sokol renderer's
-Direct3D 11 its bridge. What remains for others: the scene builder makes
-a material a batch of its own and takes `zui_draw.Device.materials`, as
-§13.6.2 now says; and for F-28, `19-present:01-contract` and
+Direct3D 11 its bridge. The scene builder now makes a material a batch
+of its own on a device with `zui_draw.Device.materials`, as §13.6.2
+says, naming its command in `Batch.material_command`, and lowers it on
+the CPU reference, whose hashes and approved images are unchanged. What
+remains for others: for F-28, `19-present:01-contract` and
 `19-present:02-the-app-loop` give `zui_app` a renderer whose `init`
 takes an allocator and its backends' options, whose render thread is
 known only once a backend starts (each backend's `zui_render_thread`),

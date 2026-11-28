@@ -93,7 +93,7 @@ pub const CpuRenderer = struct {
         const RenderCommand = @typeInfo(@TypeOf(commands)).pointer.child;
         const Builder = scene_builder.SceneBuilder(RenderCommand);
         var builder = self.storage.builder(Builder);
-        builder.build(commands, frame.params, &self.fonts, .{ .extended_range = offscreen.format == .scrgb_fp16 });
+        builder.build(commands, frame.params, &self.fonts, .{ .extended_range = offscreen.format == .scrgb_fp16, .materials = false });
         const scene = builder.scene();
         self.diagnostics = scene.diagnostics;
         switch (offscreen.format) {

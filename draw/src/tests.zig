@@ -248,12 +248,16 @@ test "a transform's entry maps the primitive's own pixels to the device's, and b
     for (scene.primitives, [_]u16{ 1, 1, 0 }) |*primitive, index| try testing.expectEqual(index, primitive.header.transform);
 }
 
-test "a backdrop blur and a material are drawn as solid rectangles in their tint and fallback, and listed as lowered" {
+fn material(id: u64, bounds: zui.Rect) Command {
+    return command(id, bounds, .{ .material = .{ .handle = 1, .fallback = blue, .corner_radius = .all(2) } });
+}
+
+test "a backdrop blur, and a material on a device without material pipelines, are drawn as solid rectangles in their tint and fallback, and listed as lowered" {
     const builder = try sharedBuilder();
     const scene = built(builder, &.{
         command(1, rect(0, 0, 10, 10), .{ .backdrop_blur = .{ .radius = 8, .tint = red } }),
-        command(2, rect(0, 0, 10, 10), .{ .material = .{ .handle = 1, .fallback = blue, .corner_radius = .all(2) } }),
-    }, .{});
+        material(2, rect(0, 0, 10, 10)),
+    }, .{ .materials = false });
     try testing.expectEqual(2, scene.primitives.len);
     try testing.expectEqual(red, scene.primitives[0].rectangle.first);
     try testing.expectEqual(blue, scene.primitives[1].rectangle.first);
@@ -262,6 +266,77 @@ test "a backdrop blur and a material are drawn as solid rectangles in their tint
     try testing.expectEqual(1, scene.diagnostics.lowered.get(.material));
     try scene.diagnostics.check();
     try testing.expectEqual(1, scene.batches.len);
+}
+
+test "a material is a batch of its own, one rectangle in its fallback that names its command, and is not lowered" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        filled(1, rect(0, 0, 10, 10), red),
+        material(2, rect(0, 0, 10, 10)),
+        material(3, rect(20, 0, 10, 10)),
+        filled(4, rect(0, 0, 10, 10), red),
+        command(5, rect(0, 0, 10, 10), .{ .custom = 9 }),
+        material(6, rect(0, 0, 10, 10)),
+    }, .{});
+    try testing.expectEqual(5, scene.primitives.len);
+    try testing.expectEqual(5, scene.batches.len);
+    const material_commands = [_]?u32{ null, 1, 2, null, 5 };
+    for (scene.batches, material_commands) |batch, material_command| try testing.expectEqual(material_command, batch.material_command);
+    for (scene.batches) |batch| try testing.expectEqual(1, batch.primitive_count);
+    try testing.expectEqual(zui_draw.Boundary{ .custom = .{ .command = 4, .clip = 0, .transform = 0 } }, scene.batches[3].then);
+    const rectangle = scene.primitives[1].rectangle;
+    try testing.expectEqual(blue, rectangle.first);
+    try testing.expectEqual([4]f32{ 4, 4, 4, 4 }, rectangle.radii);
+    try testing.expectEqual(0, scene.diagnostics.loweredCount());
+    try scene.diagnostics.check();
+}
+
+test "a material that touches no pixel is culled and ends no batch" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        filled(1, rect(0, 0, 10, 10), red),
+        material(2, rect(500, 10, 10, 10)),
+        filled(3, rect(0, 0, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(1, scene.batches.len);
+    try testing.expectEqual(2, scene.primitives.len);
+    try testing.expectEqual(1, scene.diagnostics.culled);
+}
+
+test "a material whose batch, or the batch after it, does not fit is left out whole under batches" {
+    var builder: Builder = try .init(testing.allocator, .{ .batches = 2 });
+    defer builder.deinit(testing.allocator);
+    const scene = built(&builder, &.{
+        filled(1, rect(0, 0, 10, 10), red),
+        material(2, rect(0, 0, 10, 10)),
+        filled(3, rect(0, 0, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(1, scene.batches.len);
+    try testing.expectEqual(2, scene.batches[0].primitive_count);
+    try testing.expectEqual(null, scene.batches[0].material_command);
+    try testing.expectEqual(1, scene.diagnostics.left_out.get(.batches));
+    try testing.expectEqual(2, scene.diagnostics.first_left_out_id.get(.batches));
+    try testing.expectEqual(3, scene.diagnostics.needed.get(.batches));
+}
+
+test "a material's batch holding more than its one rectangle, or binding a texture, breaks the guarantees" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        material(1, rect(0, 0, 10, 10)),
+        line(2, rect(0, 20, 100, 16), "Hi"),
+    }, .{});
+    try testing.expect(scene.batches[0].material_command != null);
+    var batches: [2]zui_draw.Batch = scene.batches[0..2].*;
+    var broken = scene;
+    broken.batches = &batches;
+    batches[0].primitive_count += 1;
+    batches[1].first_primitive += 1;
+    batches[1].primitive_count -= 1;
+    try testing.expectError(error.TestUnexpectedResult, zui_draw.testing.expectGuarantees(broken));
+    batches = scene.batches[0..2].*;
+    batches[0].texture_slots[0] = 0;
+    batches[0].texture_slot_count = 1;
+    try testing.expectError(error.TestUnexpectedResult, zui_draw.testing.expectGuarantees(broken));
 }
 
 test "a custom command ends its batch and hands the command over in its place, under its clip and transform" {

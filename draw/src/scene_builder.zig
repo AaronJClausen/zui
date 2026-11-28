@@ -21,6 +21,10 @@ pub const Device = struct {
     /// a half-float target does. Without, each `ExtendedColor` is clamped
     /// to 0 and 1.
     extended_range: bool = true,
+    /// It has material pipelines, so each material is a batch of its own
+    /// that its pipeline draws. Without, as on the processor, a material
+    /// is a rectangle in its fallback among the others.
+    materials: bool = true,
 };
 
 /// How much a scene builder reserves at `init`, and so the most a scene
@@ -256,6 +260,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
         const Full = error{Full};
 
+        /// Where a rectangle goes: in the open batch, or alone in a batch
+        /// the material of the command at that index draws.
+        const Placement = union(enum) {
+            among_others,
+            material_batch: u32,
+        };
+
         /// A region of the frame drawn as nothing: the commands from a clip
         /// or transform to its end.
         const Skip = struct {
@@ -315,7 +326,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                         },
                         .transform_begin => pass.beginTransform(payload.affine(bounds), command.id),
                         .transform_end => pass.endTransform(),
-                        .material => {
+                        .material => if (pass.device.materials) {
+                            try pass.fillRectangleAs(.{ .material_batch = index }, bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.fallback);
+                        } else {
                             pass.builder.diagnostics.lower(.material);
                             try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.fallback);
                         },
@@ -433,11 +446,18 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             fn fillRectangle(pass: *Pass, rect: zui.Rect, corner_radius: zui.CornerRadius, corner_shape: zui.CornerShape, color: anytype) Full!void {
+                return pass.fillRectangleAs(.among_others, rect, corner_radius, corner_shape, color);
+            }
+
+            fn fillRectangleAs(pass: *Pass, placement: Placement, rect: zui.Rect, corner_radius: zui.CornerRadius, corner_shape: zui.CornerShape, color: anytype) Full!void {
                 const bounds = pass.pixelBounds(rect) orelse return pass.cull();
                 if (isTransparent(color)) return pass.cull();
                 var clamped = false;
                 const radii = pass.pixelRadii(corner_radius, bounds);
-                const record = try pass.addPrimitive(bounds) orelse return;
+                const record = switch (placement) {
+                    .among_others => try pass.addPrimitive(bounds),
+                    .material_batch => |command_index| try pass.addMaterialPrimitive(bounds, command_index),
+                } orelse return;
                 record.rectangle = .{
                     .header = pass.header(.rectangle, pass.cornerShape(corner_shape, radii), .solid),
                     .bounds = bounds,
@@ -637,6 +657,22 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 return pass.appendTo(batch);
             }
 
+            /// A record alone in a batch the material of the command at
+            /// `command_index` draws, with a batch opened after it so nothing
+            /// joins it; null when it would touch no pixel. Its bytes are what
+            /// they were: the caller writes all of them.
+            fn addMaterialPrimitive(pass: *Pass, painted_area: [4]f32, command_index: u32) Full!?*Primitive {
+                if (!pass.touchesAnyPixel(painted_area)) {
+                    pass.cull();
+                    return null;
+                }
+                const material_batch = try pass.openEmptyBatch();
+                const record = try pass.appendTo(material_batch);
+                _ = try pass.openNewBatch();
+                material_batch.material_command = command_index;
+                return record;
+            }
+
             /// A record at the end of a batch that binds `texture`, the open
             /// one unless its slots are full of others. Its bytes are what
             /// they were: the caller writes all of them.
@@ -661,12 +697,22 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             /// The batch a primitive is added to: the last, unless it ends
-            /// in a boundary.
+            /// in a boundary or a material draws it.
             fn openBatch(pass: *Pass) Full!*Batch {
                 const builder = pass.builder;
                 if (builder.batch_count > 0) {
                     const last = &builder.batch_storage[builder.batch_count - 1];
-                    if (last.then == .none) return last;
+                    if (last.then == .none and last.material_command == null) return last;
+                }
+                return pass.openNewBatch();
+            }
+
+            /// The last batch when it holds nothing yet, or a new one.
+            fn openEmptyBatch(pass: *Pass) Full!*Batch {
+                const builder = pass.builder;
+                if (builder.batch_count > 0) {
+                    const last = &builder.batch_storage[builder.batch_count - 1];
+                    if (last.primitive_count == 0 and last.then == .none and last.material_command == null) return last;
                 }
                 return pass.openNewBatch();
             }

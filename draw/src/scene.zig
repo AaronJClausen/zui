@@ -24,6 +24,9 @@ pub const Batch = struct {
     texture_slot_count: u8 = 0,
     /// What runs after its primitives, before the next batch's.
     then: Boundary = .none,
+    /// Into the commands the scene was built from: the material command
+    /// whose pipeline draws this batch's one rectangle in its place.
+    material_command: ?u32 = null,
 
     pub fn textures(batch: *const Batch) []const u16 {
         return batch.texture_slots[0..batch.texture_slot_count];
@@ -81,7 +84,8 @@ pub const PixelBox = struct {
 /// if (scene.glyph_atlas.changed) upload(&scene.glyph_atlas.texels);
 /// for (scene.batches) |batch| {
 ///     bind(scene.textures, batch.textures());
-///     draw(scene.primitives[batch.first_primitive..][0..batch.primitive_count], scene.clips, scene.transforms);
+///     const pipeline = if (batch.material_command) |index| materialPipeline(commands[index]) else drawing_pipeline;
+///     draw(pipeline, scene.primitives[batch.first_primitive..][0..batch.primitive_count], scene.clips, scene.transforms);
 ///     switch (batch.then) {
 ///         .none => {},
 ///         .custom => |custom| drawCustom(commands[custom.command], scene.clips[custom.clip], scene.transforms[custom.transform]),

@@ -18,6 +18,11 @@ pub fn expectGuarantees(scene: anytype) !void {
         next_primitive += batch.primitive_count;
         try testing.expect(batch.texture_slot_count <= scene_.max_texture_slots);
         for (batch.textures()) |texture| try testing.expect(texture < scene.textures.len);
+        if (batch.material_command != null) {
+            try testing.expect(batch.primitive_count == 1 and batch.texture_slot_count == 0);
+            const header = scene.primitives[batch.first_primitive].header;
+            try testing.expect(header.kind == .rectangle and header.fill == .solid);
+        }
         for (scene.primitives[batch.first_primitive..][0..batch.primitive_count]) |*primitive| {
             switch (primitive.header.kind) {
                 .glyph => try testing.expect(batch.slotOf(primitive.glyph.page) != null),
