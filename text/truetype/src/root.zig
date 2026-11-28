@@ -1,6 +1,6 @@
-//! zui's default font system: the text contract on stb_truetype, laying
-//! text out through `zui_glyphs`, so a renderer draws each glyph where it
-//! was measured.
+//! zui's default font system: the text contract on its own TrueType
+//! reader and rasterizer, laying text out through `zui_glyphs`, so a
+//! renderer draws each glyph where it was measured.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -41,8 +41,14 @@ pub const Text = struct {
     /// must outlive the `Text`: an `@embedFile`, such as one of
     /// `zui_fonts`', or memory reserved for fonts that arrive at run time.
     pub fn addFont(self: *Text, data: []const u8) error{ InvalidFont, TooManyFonts }!FontId {
+        return self.addFontInCollection(data, 0);
+    }
+
+    /// As `addFont`, for the font numbered `face_index` of the collection
+    /// `data` holds; `Face.countIn(data)` says how many it holds.
+    pub fn addFontInCollection(self: *Text, data: []const u8, face_index: u32) error{ InvalidFont, TooManyFonts }!FontId {
         if (self.face_count == max_fonts) return error.TooManyFonts;
-        self.faces[self.face_count] = try .init(data);
+        self.faces[self.face_count] = try .initInCollection(data, face_index);
         self.face_count += 1;
         return self.face_count - 1;
     }
@@ -116,6 +122,14 @@ fn defaultFace() *const Face {
         default_face_state.store(.ready, .release);
     } else while (default_face_state.load(.acquire) != .ready) std.atomic.spinLoopHint();
     return &default_face;
+}
+
+test {
+    _ = @import("face.zig");
+    _ = @import("sfnt.zig");
+    _ = @import("outline.zig");
+    _ = @import("raster.zig");
+    _ = @import("stb_comparison.zig");
 }
 
 fn measure(text: *Text, run: []const u8, font: FontId, letter_spacing: f32) [2]f32 {
