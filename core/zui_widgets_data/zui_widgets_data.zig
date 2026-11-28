@@ -2266,8 +2266,8 @@ pub const DateRange = struct {
 };
 
 /// The words a calendar shows, which the application gives in its
-/// language; English when it gives none. Formatting dates for a locale is
-/// the application's.
+/// language; English when it gives none. `zui_locale` formats dates for a
+/// locale.
 ///
 /// ```zig
 /// const french: zui_widgets_data.DateNames = .{
