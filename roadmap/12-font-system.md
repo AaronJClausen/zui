@@ -41,9 +41,9 @@ atlas that grows, which the renderer backend uploads):
 | Layer | Turns | into | Implementations, now or later |
 |---|---|---|---|
 | source | a name, a file, embedded bytes, a system font | font bytes | `zui_fonts`; a host's system fonts (DirectWrite, fontconfig, CoreText), as a host service |
-| face | font bytes | metrics, glyph ids, outlines or bitmaps | `zui_truetype` (stb); FreeType; DirectWrite and CoreText faces; bitmap faces |
+| face | font bytes | metrics, glyph ids, outlines or bitmaps | `zui_truetype`, zui's own; FreeType; DirectWrite and CoreText faces; bitmap faces |
 | layout | a run and a `MeasureKey` | positioned glyphs and their extent | one per-glyph pen in `zui_glyphs`, additive as SPEC.md §9.4 requires; a shaper (HarfBuzz) and font fallback later |
-| raster | a glyph at a size | coverage, SDF, color, or nothing | stb, FreeType, platform rasterizers; nothing for a renderer that draws cells or outlines |
+| raster | a glyph at a size | coverage, SDF, color, or nothing | `zui_truetype`'s, FreeType, platform rasterizers; nothing for a renderer that draws cells or outlines |
 | atlas | rasters | texels in a cache with dirty rectangles | `zui_glyphs`, in the texel layout each renderer asks for |
 | draw | positioned glyphs and an atlas | pixels or cells | each renderer |
 

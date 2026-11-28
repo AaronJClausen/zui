@@ -41,8 +41,8 @@ The examples below are each drawn by the sokol renderer.
 
 ## Development
 
-Run from `hosts/native/`; the examples fetch sokol-zig and stb for the
-sokol renderer that draws them, and on Linux the build needs
+Run from `hosts/native/`; the examples fetch sokol-zig for the sokol
+renderer that draws them, and on Linux the build needs
 `libwayland-dev libxkbcommon-dev libegl-dev`, X11's
 `libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libxkbcommon-x11-dev`,
 and for the examples sokol's

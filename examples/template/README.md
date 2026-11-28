@@ -47,8 +47,8 @@ through the `zui` dependency, the renderer and the host as
 
 ## Build and run
 
-Zig 0.16.0. The first build fetches sokol and stb_truetype and compiles
-them, which takes a minute or two. On Linux the host needs
+Zig 0.16.0. The first build fetches sokol and compiles it, which takes a
+minute or two. On Linux the host needs
 `libwayland-dev libxkbcommon-dev libegl-dev` and
 `libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libxkbcommon-x11-dev`,
 and the sokol renderer

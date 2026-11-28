@@ -76,10 +76,10 @@ only the GPU's last step is held to a rasterizer:
    ("the `text` region's third run moved 1 unit down") with no image at
    all.
 2. **What the glyphs became**: the hash of each glyph's coverage in the
-   atlas, in the same header. stb_truetype's math is zui's own Zig
-   (`text/truetype/src/stb_truetype.c:19`–`28`), not each OS's libm, so
-   coverage is the same everywhere; a change of font or of stb shows as
-   one line ("fonts' fingerprint changed"), not two hundred.
+   atlas, in the same header. `zui_truetype`'s rasterizer is zui's own
+   Zig and calls no libm, so coverage is the same everywhere; a change
+   of font or of the rasterizer shows as one line ("fonts' fingerprint
+   changed"), not two hundred.
 3. **What the terminal drew** (T3): the cells are the image, so the dump
    is committed and compared exactly, on every OS.
 4. **What the GPU drew** (T4): the owner's hash, keyed by the
@@ -143,7 +143,7 @@ come out everywhere. Where that may fail:
 |---|---|
 | a float rounds differently on another target or optimize mode | positions to 1/64 unit in the snapshot; T2's Done when is the same file on Linux, Windows and macOS in all three modes, and a position that still differs is a bug found |
 | x87 on 32-bit x86 rounds at 80 bits | Zig's 32-bit x86 target computes floats in SSE2, not x87: T2's snapshots matched there, so they are compared there too |
-| a font, stb or `zui_glyphs` changes on purpose | one header line changes; every scene is approved again in one step |
+| a font, the rasterizer or `zui_glyphs` changes on purpose | one header line changes; every scene is approved again in one step |
 | a user's own fonts | out of scope: the card checks zui, not the user's application |
 
 ## Approval

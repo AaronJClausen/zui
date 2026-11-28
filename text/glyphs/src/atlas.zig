@@ -30,8 +30,8 @@ pub const TexelLayout = enum {
 
 /// Glyphs rasterized on first use and packed into rows of one square
 /// image, `side` texels wide, in the texels the renderer's texture takes.
-/// Every byte it uses, stb_truetype's or another rasterizer's scratch
-/// among them, is reserved by `create`. When a frame's glyphs do not fit
+/// Every byte it uses, the rasterizer's scratch among them, is reserved by
+/// `create`. When a frame's glyphs do not fit
 /// beside glyphs it no longer uses, it starts over with only that frame's;
 /// when they would not fit even then, it keeps what fit.
 ///

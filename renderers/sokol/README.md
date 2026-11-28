@@ -7,10 +7,8 @@ with sokol_gl and shaders of its own, on D3D11 (Windows), Metal (macOS)
 or OpenGL (Linux), its text in the fonts of the text contract it is
 given, from a `zui_glyphs` atlas where `zui_glyphs` laid it out. It
 draws every optional command, gradients, shadows, backdrop blurs,
-transforms and materials, and extended colors. sokol-zig, and
-stb_truetype (from [stb](https://github.com/nothings/stb)) for the
-conformance harness's `zui_truetype`, are fetched the first time it is
-built; on Linux it needs
+transforms and materials, and extended colors. sokol-zig is fetched the
+first time it is built; on Linux it needs
 `libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev libegl-dev libwayland-dev`.
 
 ```zig
@@ -222,8 +220,8 @@ on Linux under `xvfb-run`, and it passes on Windows.
 
 ## Development
 
-Run from `renderers/sokol/`; the first build fetches sokol-zig and stb,
-and on Linux needs
+Run from `renderers/sokol/`; the first build fetches sokol-zig, and on
+Linux needs
 `libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev libegl-dev libwayland-dev`:
 
 | Command | What it does |

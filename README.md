@@ -37,9 +37,9 @@ Implemented so far:
 - **Stage 10:** the Linux host on Wayland and X11, the web host, host
   services, custom title bars, many windows, and who owns the loop.
 - **Planned, stages 12 and 14 to 25:** zui's own drawing stage, GPU
-  backends, presentation, input, windowing and text, in place of sokol,
-  raylib and stb_truetype; then the web, accessibility on every host,
-  mobile and audio.
+  backends, presentation, input, windowing and text, in place of sokol
+  and raylib; then the web, accessibility on every host, mobile and
+  audio.
 
 [docs/feature-tour.html](docs/feature-tour.html) walks through every
 shipped feature in the code a consumer writes, with semantic
@@ -151,16 +151,14 @@ exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
 exe.root_module.addImport("zui_profile", zui.module("zui_profile"));
 // Message catalogs, one per language, checked at comptime.
 exe.root_module.addImport("zui_locale", zui.module("zui_locale"));
-// Text: what font systems and renderers share, and the bundled typefaces.
+// Text: what font systems and renderers share, the bundled typefaces, and the default font system.
 exe.root_module.addImport("zui_glyphs", zui.module("zui_glyphs"));
 exe.root_module.addImport("zui_fonts", zui.module("zui_fonts"));
+exe.root_module.addImport("zui_truetype", zui.module("zui_truetype"));
 // The tour and the test card, which a renderer's or a host's `tour` and `test-card` targets run, and the appearance review.
 exe.root_module.addImport("zui_tour", zui.module("zui_tour"));
 exe.root_module.addImport("zui_test_card", zui.module("zui_test_card"));
 exe.root_module.addImport("zui_review", zui.module("zui_review"));
-// The default font system, a package of its own, which the root does not re-export.
-const zui_truetype = zui.builder.dependency("zui_truetype", .{ .target = target, .optimize = optimize });
-exe.root_module.addImport("zui_truetype", zui_truetype.module("zui_truetype"));
 ```
 
 ```zig

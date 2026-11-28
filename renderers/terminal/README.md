@@ -219,8 +219,8 @@ own, or of one scene, as `matchesApprovedSnapshot` in
 
 ## Development
 
-Run from `renderers/terminal/`; the targets fetch stb for
-`zui_truetype`, whose fonts they lay out one glyph per cell:
+Run from `renderers/terminal/`; the targets lay `zui_truetype`'s fonts
+out one glyph per cell:
 
 | Command | What it does |
 |---|---|

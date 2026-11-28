@@ -154,8 +154,7 @@ Its flags, which `zui_review.Options.parse` reads:
 
 ## Development
 
-Run from `apps/review/`; the first build fetches stb, since the tests
-measure with `zui_truetype`:
+Run from `apps/review/`; the tests measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
