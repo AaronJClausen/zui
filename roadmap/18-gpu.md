@@ -1,0 +1,408 @@
+# 18-gpu: The GPU
+
+Stage 18 of SPEC.md §21, in waves 2 and 3 of the platform plan
+(`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.6): `zui_gpu`: the contract,
+one set of shaders in every language a backend needs, and zui's own
+backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU;
+sokol retired. The contract is only as wide as the drawing stage needs.
+Each backend is small because the stage has already done the work.
+
+**Done when:** each backend passes the suite against the reference; a
+renderer built with two backends starts the second when the first fails;
+no sokol anywhere in the repository.
+
+**Status.** Not started.
+
+Each item's Grounding is the audit's, at `dbdf313`; the session that
+takes an item confirms it, as CLAUDE.md says, and researches, plans and
+slices it then.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `18-gpu:01-contract` The GPU contract | not started |
+| `18-gpu:02-shaders` The shaders | not started |
+| `18-gpu:03-direct3d` Direct3D | not started |
+| `18-gpu:04-opengl` OpenGL and OpenGL ES | not started |
+| `18-gpu:05-webgl2` WebGL 2 | not started |
+| `18-gpu:06-vulkan` Vulkan | not started |
+| `18-gpu:07-webgpu` WebGPU | not started |
+| `18-gpu:08-retire-sokol` sokol, retired | not started |
+
+---
+
+## 18-gpu:01-contract — The GPU contract
+
+`zui_gpu`: what a backend provides, checked at comptime, with nothing a
+general-purpose graphics library would add.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-01: One call owns the device, the swapchain, presentation and the
+  drawing.** The renderer contract is `zuiSubmit(surface, frame)` and
+  `zui_surfaces` (SPEC.md §16.2). `renderers/sokol/src/renderer.zig` is
+  one struct that makes the device, keeps a swapchain per window,
+  tessellates, draws text and presents. An image handle is a sokol id,
+  so an application calls sokol_gfx to make one
+  (`renderers/sokol/src/root.zig:21`).
+- **F-04: Overflow and failure in the renderer are silent.** sokol_gl is
+  set up for 524,288 vertices and 16,384 commands
+  (`renderers/sokol/src/renderer.zig:136`) and nothing reads its error,
+  so the rest of a frame past either is not drawn. The glyph atlas is
+  `create(...) catch null` (`:139`), so text disappears if it fails.
+  Present and resize results are discarded
+  (`renderers/sokol/src/composition.zig:75`, `:105`). There is no path
+  for a lost device.
+- **F-28: `zui_app` fixes the renderer in ways a choice at run time
+  cannot use.** `contextConfig` copies one renderer type's declarations
+  into the context (`core/zui_app/zui_app.zig:32`). A renderer's `init`
+  takes a surface and optionally the text, with no allocator, `Io` or
+  preference (`:647`, `:1231`). `zui_render_thread` is a comptime
+  constant (`:750`). Lowering is decided at comptime alone (SPEC.md
+  §13.3). A host holds four windows in fixed slots, the owner's choice
+  over a comptime parameter (`roadmap/decisions.md`).
+- **F-32: Scope that does not exist yet.** There is no audio anywhere.
+  There are no mobile hosts. macOS is set aside for want of hardware
+  (`roadmap/14-macos.md`), and Metal with it. None of this was audited,
+  since there is no code.
+
+It carries D-03 (*One drawing stage*), D-04 (*Lowering at run time too*)
+and D-17 (*macOS and Metal*), under *Made* in `roadmap/decisions.md`.
+
+**Plan.** A device; a swapchain for each surface; buffers; textures that
+update in part and can be drawn into; a fixed list of pipelines made at
+`init`; passes; scissor; read-back, which conformance needs; a report of
+what this device can do; a signal that the device was lost. A renderer
+names a set of backends at comptime, only those compile, and the first
+that starts at run time is used. Images and materials become zui's
+handles. The contract is written with Metal's and WebGPU's models beside
+Direct3D's and Vulkan's, so none has to be bent to fit later.
+
+**Done when.**
+
+- [ ] the contract is in SPEC.md §16, with `zui.checkGpu`, exact
+  messages and a compile-error case for each
+- [ ] a recording backend passes a conformance suite for the contract,
+  with no GPU
+- [ ] a renderer built with two backends starts the second when the
+  first fails, shown by a test
+- [ ] an application makes an image and a material without naming any
+  backend's types
+
+**To settle.** Direct3D 11 or 12 as the Windows backend; default: 12,
+with today's Direct3D 11 code as the bridge until it passes.
+
+**Waits for** `17-draw:02-scene-builder`.
+
+**Spec.** §3.1, §16; the GPU contract is to be written by this item.
+
+**Status.** Not started.
+
+## 18-gpu:02-shaders — The shaders
+
+One small set of shaders, in every language a backend needs, known to
+agree.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-05: Effects are costly and blend two ways.** One backdrop blur is
+  up to 516 blended draws over its region at full resolution, into two
+  full-frame RGBA32F targets
+  (`renderers/sokol/src/backdrop_blur.zig:21`, `:114-160`). A shadow is
+  a caster and six rings of fading triangles, not a blur. An SDR target
+  blends in sRGB encoding and an FP16 target in linear light
+  (`renderers/sokol/src/destination.zig:128`, `:146`). Linux needs
+  OpenGL 4.3 core (`renderers/sokol/src/egl.zig:157`).
+
+**Plan.** The set is fixed by `17-draw:01-primitives-in-spec`: the
+primitives, the blur's passes, the material hook, the present. Each
+language's version is checked against the reference's pixels, so
+agreement is tested, not assumed. Nothing is compiled while frames are
+drawn.
+
+**Done when.**
+
+- [ ] every shader exists for HLSL, GLSL and GLSL ES, SPIR-V, WGSL and
+  Metal's language
+- [ ] each is checked against the reference by the backend that uses it,
+  and the ones with no backend yet are at least compiled in CI
+- [ ] sokol-shdc and its generated files are gone
+
+**To settle.** How each language is produced; default: written by hand
+from the spec's mathematics, since the set is small. Alternatives to
+weigh: generating them from one description at comptime, and Zig's own
+SPIR-V backend.
+
+**Waits for** `18-gpu:01-contract`, `17-draw:03-cpu-reference`.
+
+**Spec.** the shader set, to be written by
+`17-draw:01-primitives-in-spec` and `18-gpu:01-contract`.
+
+**Status.** Not started.
+
+## 18-gpu:03-direct3d — Direct3D
+
+Windows draws through zui's own backend.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-01: One call owns the device, the swapchain, presentation and the
+  drawing.** The renderer contract is `zuiSubmit(surface, frame)` and
+  `zui_surfaces` (SPEC.md §16.2). `renderers/sokol/src/renderer.zig` is
+  one struct that makes the device, keeps a swapchain per window,
+  tessellates, draws text and presents. An image handle is a sokol id,
+  so an application calls sokol_gfx to make one
+  (`renderers/sokol/src/root.zig:21`).
+- **F-04: Overflow and failure in the renderer are silent.** sokol_gl is
+  set up for 524,288 vertices and 16,384 commands
+  (`renderers/sokol/src/renderer.zig:136`) and nothing reads its error,
+  so the rest of a frame past either is not drawn. The glyph atlas is
+  `create(...) catch null` (`:139`), so text disappears if it fails.
+  Present and resize results are discarded
+  (`renderers/sokol/src/composition.zig:75`, `:105`). There is no path
+  for a lost device.
+
+**Plan.** Port `renderers/sokol/src/composition.c` into Zig as the
+backend's swapchain: composition with alpha for system materials, and
+scRGB for HDR. Handle a failed resize and a removed device as the
+contract says.
+
+**Done when.**
+
+- [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
+  suite, in SDR and in scRGB
+- [ ] the tour and the test card run on the Windows host with no sokol
+  in the build
+- [ ] `composition.c` is gone, and the repository's only C is what
+  `12-font-system:02-own-face` removes
+
+**Waits for** `18-gpu:02-shaders`,
+`17-draw:04-conformance-on-the-reference`.
+
+**Spec.** §16.4; the GPU contract, to be written by
+`18-gpu:01-contract`.
+
+**Status.** Not started.
+
+## 18-gpu:04-opengl — OpenGL and OpenGL ES
+
+The floor: a backend that runs wherever a GPU does.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-05: Effects are costly and blend two ways.** One backdrop blur is
+  up to 516 blended draws over its region at full resolution, into two
+  full-frame RGBA32F targets
+  (`renderers/sokol/src/backdrop_blur.zig:21`, `:114-160`). A shadow is
+  a caster and six rings of fading triangles, not a blur. An SDR target
+  blends in sRGB encoding and an FP16 target in linear light
+  (`renderers/sokol/src/destination.zig:128`, `:146`). Linux needs
+  OpenGL 4.3 core (`renderers/sokol/src/egl.zig:157`).
+- **F-10: Linux windowing is tied to link-time libraries.**
+  `hosts/native/build.zig:24` links libc and eight libraries:
+  wayland-client, xkbcommon, X11, X11-xcb, xcb, xcb-xkb, xcb-cursor and
+  xkbcommon-x11. The renderer adds EGL, wayland-egl and X11
+  (`renderers/sokol/build.zig:117`). EGL and Vulkan's window integration
+  take libwayland's or Xlib's own objects, which is why `Surface`
+  carries them.
+
+**Plan.** OpenGL 3.3 and OpenGL ES 3, through EGL loaded at run time. It
+is what Linux uses until Vulkan passes, and what a machine falls back to
+when Vulkan does not start.
+
+**Done when.**
+
+- [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
+  suite on Wayland and X11
+- [ ] it starts on OpenGL 3.3 and on OpenGL ES 3, each checked
+- [ ] a machine without EGL starts the CPU renderer and says so
+
+**Waits for** `18-gpu:02-shaders`,
+`17-draw:04-conformance-on-the-reference`.
+
+**Spec.** §16.4; the GPU contract, to be written by
+`18-gpu:01-contract`.
+
+**Status.** Not started.
+
+## 18-gpu:05-webgl2 — WebGL 2
+
+The page executes the same primitives with the same shaders as OpenGL
+ES.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-03: The drawing code exists three times.**
+  `renderers/webgl/src/draw_list.zig:496-895` copies
+  `renderers/sokol/src/renderer.zig:588-988`: the outline tracer, the
+  subpixel grid, the clip and transform stacks, the gradient, the shadow
+  and the border. The blur's taps are copied too
+  (`renderers/webgl/src/backdrop_blur.zig:6` and
+  `renderers/sokol/src/backdrop_blur.zig:345`).
+  `renderers/raylib/src/root.zig:699` has a third tracer. The WebGL copy
+  is bent to match sokol_gl: tap weights split for 8-bit vertex colors,
+  gradients in bands.
+- **F-26: The web path.** The host needs cross-origin isolation and
+  throws without it (`hosts/web/web/host_page.mjs:30`), though its
+  workers take turns one at a time (`hosts/web/src/stepped_io.zig:128`);
+  there is no single-threaded build. Every `keydown` on the canvas is
+  cancelled (`hosts/web/web/input_recorder.mjs:136`), which traps Tab
+  and the browser's shortcuts. Two ways of running exist, a thin client
+  over `zui_wire` and the host in a worker, and only the second is
+  published (`hosts/web/build.zig:259`). The client is fixed to one
+  context's shape (`hosts/web/src/browser.zig:9`), the package exports
+  no module (`hosts/web/build.zig:160`), and the drawer's constants are
+  copied by hand between Zig and JavaScript
+  (`renderers/webgl/web/frame_drawer.mjs:1`). There is no URL, history,
+  file dialog or fullscreen, and text entry on a phone is unproven.
+
+**Plan.** The page's JavaScript becomes a thin executor of batches. The
+layout of every record it reads is generated from Zig, not copied by
+hand. It draws images. It takes in `11-polish:44-test-card-on-the-web`,
+retired into it: the test card's scenes are among what the page draws
+and is compared on.
+
+**Done when.**
+
+- [ ] the page's drawer passes
+  `17-draw:04-conformance-on-the-reference`'s suite in a browser
+- [ ] no constant is written twice, in Zig and in JavaScript
+- [ ] an image declared in a frame is drawn on the page
+- [ ] the test card's scenes are drawn on the page and compared with the
+  reference's, a failing pixel named by the card's region that holds it,
+  as `11-polish:44-test-card-on-the-web` planned
+- [ ] `test-demo` declares the test card's scenes in the worker and
+  checks each against the scene the native build lays out, frame for
+  frame
+
+**Waits for** `18-gpu:04-opengl`.
+
+**Spec.** §16.4, §20.1; the GPU contract, to be written by
+`18-gpu:01-contract`.
+
+**Status.** Not started.
+
+## 18-gpu:06-vulkan — Vulkan
+
+The first choice on Linux and Android, and a choice on Windows.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-10: Linux windowing is tied to link-time libraries.**
+  `hosts/native/build.zig:24` links libc and eight libraries:
+  wayland-client, xkbcommon, X11, X11-xcb, xcb, xcb-xkb, xcb-cursor and
+  xkbcommon-x11. The renderer adds EGL, wayland-egl and X11
+  (`renderers/sokol/build.zig:117`). EGL and Vulkan's window integration
+  take libwayland's or Xlib's own objects, which is why `Surface`
+  carries them.
+
+**Plan.** Loaded at run time. Its swapchain is the window system's where
+zui still uses one, and images zui allocates and hands to the host once
+`21-windowing:04-wayland-on-its-own-wire` lands.
+
+**Done when.**
+
+- [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
+  suite on Linux and Windows
+- [ ] with Vulkan made to fail, the same binary starts OpenGL, and with
+  both, the CPU renderer
+- [ ] a lost device is recovered through `19-present:04-loss-and-resize`
+
+**Waits for** `18-gpu:03-direct3d`, `19-present:02-the-app-loop`.
+
+**Spec.** §16.4; the GPU contract, to be written by
+`18-gpu:01-contract`.
+
+**Status.** Not started.
+
+## 18-gpu:07-webgpu — WebGPU
+
+The page uses WebGPU where the browser has it.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-26: The web path.** The host needs cross-origin isolation and
+  throws without it (`hosts/web/web/host_page.mjs:30`), though its
+  workers take turns one at a time (`hosts/web/src/stepped_io.zig:128`);
+  there is no single-threaded build. Every `keydown` on the canvas is
+  cancelled (`hosts/web/web/input_recorder.mjs:136`), which traps Tab
+  and the browser's shortcuts. Two ways of running exist, a thin client
+  over `zui_wire` and the host in a worker, and only the second is
+  published (`hosts/web/build.zig:259`). The client is fixed to one
+  context's shape (`hosts/web/src/browser.zig:9`), the package exports
+  no module (`hosts/web/build.zig:160`), and the drawer's constants are
+  copied by hand between Zig and JavaScript
+  (`renderers/webgl/web/frame_drawer.mjs:1`). There is no URL, history,
+  file dialog or fullscreen, and text entry on a phone is unproven.
+
+**Plan.** A second executor on the page, chosen at run time, with WebGL
+2 as its fallback.
+
+**Done when.**
+
+- [ ] the page passes `17-draw:04-conformance-on-the-reference`'s suite
+  through WebGPU
+- [ ] a browser without WebGPU draws through WebGL 2 with no change to
+  the application
+
+**Waits for** `18-gpu:05-webgl2`.
+
+**Spec.** §16.4; the GPU contract, to be written by
+`18-gpu:01-contract`.
+
+**Status.** Not started.
+
+## 18-gpu:08-retire-sokol — sokol, retired
+
+No sokol anywhere in the repository.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-01: One call owns the device, the swapchain, presentation and the
+  drawing.** The renderer contract is `zuiSubmit(surface, frame)` and
+  `zui_surfaces` (SPEC.md §16.2). `renderers/sokol/src/renderer.zig` is
+  one struct that makes the device, keeps a swapchain per window,
+  tessellates, draws text and presents. An image handle is a sokol id,
+  so an application calls sokol_gfx to make one
+  (`renderers/sokol/src/root.zig:21`).
+- **F-09: `Surface` is a union of native handles.** `zui.Surface` is a
+  closed union in the core: `win32`, `cocoa`, `wayland` (libwayland's
+  display and surface), `x11` (an Xlib display), `web`, `offscreen`,
+  `terminal`, `wire`, and `library` for a window raylib or sokol_app
+  owns (`core/src/surface.zig:45`). The renderer is given no pixel size,
+  which it derives as `round(viewport × scale × zoom)`
+  (`renderers/sokol/src/renderer.zig:669`), and no window id, so it
+  matches windows by raw handle.
+
+It carries D-05 (*What a surface is*), under *Made* in
+`roadmap/decisions.md`.
+
+**Plan.** Remove `renderers/sokol/`, its dependency, its CI legs and its
+documents, and the `library` surface with the last harness that used it.
+Look again at the Linux link workaround, LLVM and LLD for the system's
+`crt1.o`, in each package that carried it for sokol.
+
+**Done when.**
+
+- [ ] `renderers/sokol/` and every mention of sokol in a `build.zig.zon`
+  are gone
+- [ ] `zui.Surface` has no `library`
+- [ ] an empty-cache build of every package fetches nothing of sokol's
+- [ ] README.md, ARCHITECTURE.md §8 and `docs/development.md` describe
+  the renderers that exist
+
+**Waits for** `18-gpu:03-direct3d`, `18-gpu:04-opengl`,
+`18-gpu:05-webgl2`, `19-present:01-contract`.
+
+**Spec.** §3.2, §16.4.
+
+**Status.** Not started.

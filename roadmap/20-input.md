@@ -1,0 +1,268 @@
+# 20-input: Input
+
+Stage 20 of SPEC.md §21, in wave 4, the second breaking change, made
+once of the platform plan (`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.8):
+the larger vocabulary, designed once: modifiers and every button on a
+pointer, the wheel's unit and phase, composition, a text-input session,
+a physical key beside the logical one, gamepads, redraw, insets, window
+operations, popup surfaces, pointer lock, requests recorded in the
+frame, the semantics accessibility needs; the core, the modules, the
+wire and every host adopting it. Everything that changes the record, the
+events, the requests and the wire, designed once and landed together.
+
+**Done when:** the spec maps every event, request and semantic node to
+its facility on Windows, Wayland, X11, the web, Android and iOS; a
+recorded session replays to the same commands; text composed in an IME
+is shown at the caret on every desktop host and the web.
+
+**Status.** Not started.
+
+Each item's Grounding is the audit's, at `dbdf313`; the session that
+takes an item confirms it, as CLAUDE.md says, and researches, plans and
+slices it then.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `20-input:01-contract` The larger vocabulary, in the spec | not started |
+| `20-input:02-core-and-modules-adopt` The core, the modules and the wire adopt it | not started |
+| `20-input:03-requests-in-the-frame` Requests declaration can make | not started |
+| `20-input:04-hosts-adopt` The hosts report it | not started |
+
+---
+
+## 20-input:01-contract — The larger vocabulary, in the spec
+
+SPEC.md §7 and §13 describe every input a host can report and everything
+a frame can ask of a host, for desktop, web, mobile and games.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-15: IME composition is specified and absent.** SPEC.md §7.1 lists
+  a `composition` event and an `os_gesture` event, and §11.1 a
+  `ui.composition()` query. `core/src/input.zig:224`'s `Event` has
+  neither, and ARCHITECTURE.md §7 does not list the difference. The
+  Linux host keeps the preedit text and cannot report it, though it
+  tells IBus that the client draws it
+  (`hosts/native/linux/text_input.zig:10`,
+  `hosts/native/linux/ibus.zig:25`). The Windows host handles no
+  `WM_IME_*` message. The web host sends only committed text
+  (`hosts/web/web/page_text_field.mjs:28`). No host is told the text
+  around the caret or what a field is for.
+- **F-16: Pointer, wheel and key events carry too little.** A pointer
+  event has no modifiers and three buttons (`core/src/input.zig:14`,
+  `:27`), so a table cannot add to a selection with a click
+  (ARCHITECTURE.md §7). `Wheel` is a position and a delta: no unit, no
+  phase, no modifiers (`:94`), though SPEC.md §7.1 says "precise or in
+  lines". A key is a logical key and an opaque scancode (`:203`), with
+  no keypad, media or keys past F12; physical keys are open question 1
+  (SPEC.md §22). There are no gamepad events, no relative pointer motion
+  and no pointer lock.
+- **F-18: A frame can ask the host for a cursor and a caret, and nothing
+  else.** `HostRequests` is `cursor` and `text_input.caret`
+  (`core/src/record.zig:250`). A window's title, size and state are
+  fixed when it opens (`core/src/host.zig:35`). No host makes a popup:
+  every window is top-level, at most four of them
+  (`hosts/native/windows/host.zig:53`,
+  `hosts/native/linux/x11_host.zig:99`), and the Wayland host binds no
+  popup: the positioner request sits in its tables, untyped and unused
+  (`hosts/native/linux/wayland.zig:150`).
+- **F-19: Lifecycle and environment stop short of mobile.** `Lifecycle`
+  is sleep, wake, a terminate request and low memory
+  (`core/src/input.zig:267`). The environment has no safe-area insets,
+  no keyboard occlusion, and no word for whether the pointer is coarse
+  or can hover. A renderer's `init` needs a surface, so an application
+  cannot start before its first surface exists
+  (`core/src/host.zig:202`). Dialogs, drops and file watching speak
+  paths, not grants (`core/src/services.zig:57`). The Windows host never
+  reports `text_scale`, `locale` or `direction`.
+- **F-20: Accessibility is bridged on one host.** Only the Windows host
+  declares `zuiSemantics`. It copies every node and its text each frame,
+  client or no client (`hosts/native/windows/accessibility.zig:79`),
+  finds an element by a linear scan under a lock (`:250`), and has no
+  text, grid, table or tree pattern, no live regions and refuses
+  `SetValue` (`:1133`). `zui.SemanticRole` has no tab, grid, row, tree
+  or spin button (`core/src/semantics.zig:6`), so widgets report the
+  nearest wrong role (ARCHITECTURE.md §7). The Linux host has no bridge,
+  and the web page is one canvas (`hosts/web/web/index.html:12`).
+
+It carries D-06 (*A second breaking change*) and D-12 (*Physical keys*),
+under *Made* in `roadmap/decisions.md`.
+
+**Plan.** One design, reviewed whole. Events: modifiers and every button
+on a pointer; the wheel's unit, phase and modifiers; composition; a
+text-input session in which the application publishes the text around
+the caret and what the field is for, and the host sends edits; a
+physical key beside the logical one; gamepads; redraw; foreground and
+background. Environment: insets, what the on-screen keyboard covers, how
+the user points. Requests: window operations, popup surfaces, pointer
+lock, the text-input session. Semantics: the roles, text and live
+regions `23-accessibility` needs, sent as changes. The wire's version
+changes once.
+
+**Done when.**
+
+- [ ] SPEC.md states every event, environment field, request and
+  semantic node, each with the platform facility it maps to on Windows,
+  Wayland, X11, the web, Android and iOS
+- [ ] nothing in the design needs a later change to the record's shape
+  for mobile or games
+- [ ] the notes say what an application and a host change to move to it
+
+**Waits for** `19-present:01-contract`.
+
+**Spec.** §7, §13, §19.6, which this item rewrites.
+
+**Status.** Not started.
+
+## 20-input:02-core-and-modules-adopt — The core, the modules and the wire adopt it
+
+The engine applies and answers the new record; the modules use it.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-15: IME composition is specified and absent.** SPEC.md §7.1 lists
+  a `composition` event and an `os_gesture` event, and §11.1 a
+  `ui.composition()` query. `core/src/input.zig:224`'s `Event` has
+  neither, and ARCHITECTURE.md §7 does not list the difference. The
+  Linux host keeps the preedit text and cannot report it, though it
+  tells IBus that the client draws it
+  (`hosts/native/linux/text_input.zig:10`,
+  `hosts/native/linux/ibus.zig:25`). The Windows host handles no
+  `WM_IME_*` message. The web host sends only committed text
+  (`hosts/web/web/page_text_field.mjs:28`). No host is told the text
+  around the caret or what a field is for.
+- **F-16: Pointer, wheel and key events carry too little.** A pointer
+  event has no modifiers and three buttons (`core/src/input.zig:14`,
+  `:27`), so a table cannot add to a selection with a click
+  (ARCHITECTURE.md §7). `Wheel` is a position and a delta: no unit, no
+  phase, no modifiers (`:94`), though SPEC.md §7.1 says "precise or in
+  lines". A key is a logical key and an opaque scancode (`:203`), with
+  no keypad, media or keys past F12; physical keys are open question 1
+  (SPEC.md §22). There are no gamepad events, no relative pointer motion
+  and no pointer lock.
+
+**Plan.** The core applies the new events and emits the new requests.
+`zui_wire` encodes them, `zui_testing`'s driver makes them, and the
+widgets use what was missing: a click with a modifier, text shown while
+it is composed, a text field's session. Since the wire's version changes
+once, the chrome regions join it here, which ARCHITECTURE.md §7 lists as
+a difference.
+
+**Done when.**
+
+- [ ] every suite passes on the new record, and a recorded session
+  replays to the same commands
+- [ ] a table adds to its selection with a modified click, and selects a
+  range
+- [ ] a text field draws the text being composed
+- [ ] the instruction counts of a frame without the new events do not
+  grow past CI's gate
+- [ ] a frame on the wire carries its chrome regions, and the wire host
+  declares `zuiChromeRegions`, so a remote window can draw its own title
+  bar
+
+**Waits for** `20-input:01-contract`.
+
+**Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
+them.
+
+**Status.** Not started.
+
+## 20-input:03-requests-in-the-frame — Requests declaration can make
+
+Declaration can ask for a service without doing work, and tell two
+requests apart.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-30: Declaration cannot ask the host for anything.** A service is
+  called only between frames, so a click sets a flag for `zuiLoader` to
+  act on (`core/zui_app/zui_app.zig:189`). A request is named at
+  comptime, so two instances of one request cannot be told apart, and a
+  full sink drops its answer silently (`core/src/services.zig:12`,
+  `:174`).
+
+It carries D-09 (*Requests from declaration*), under *Made* in
+`roadmap/decisions.md`.
+
+**Plan.** A request recorded in the frame, as demand already is, which
+the host carries out after the frame. Its id is made at run time. Its
+answer still arrives through a sink, so a replay sees the answer and
+repeats no work.
+
+**Done when.**
+
+- [ ] a button copies text and opens a link from declaration, with no
+  loader
+- [ ] two requests of one kind in flight get their own answers
+- [ ] a replayed session carries out no request
+- [ ] an answer a full sink refuses is reported
+
+**Waits for** `20-input:02-core-and-modules-adopt`.
+
+**Spec.** §7.3, §14; requests in the frame are to be written by
+`20-input:01-contract`.
+
+**Status.** Not started.
+
+## 20-input:04-hosts-adopt — The hosts report it
+
+Each existing host sends everything of the new vocabulary its platform
+already gives it.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-15: IME composition is specified and absent.** SPEC.md §7.1 lists
+  a `composition` event and an `os_gesture` event, and §11.1 a
+  `ui.composition()` query. `core/src/input.zig:224`'s `Event` has
+  neither, and ARCHITECTURE.md §7 does not list the difference. The
+  Linux host keeps the preedit text and cannot report it, though it
+  tells IBus that the client draws it
+  (`hosts/native/linux/text_input.zig:10`,
+  `hosts/native/linux/ibus.zig:25`). The Windows host handles no
+  `WM_IME_*` message. The web host sends only committed text
+  (`hosts/web/web/page_text_field.mjs:28`). No host is told the text
+  around the caret or what a field is for.
+- **F-16: Pointer, wheel and key events carry too little.** A pointer
+  event has no modifiers and three buttons (`core/src/input.zig:14`,
+  `:27`), so a table cannot add to a selection with a click
+  (ARCHITECTURE.md §7). `Wheel` is a position and a delta: no unit, no
+  phase, no modifiers (`:94`), though SPEC.md §7.1 says "precise or in
+  lines". A key is a logical key and an opaque scancode (`:203`), with
+  no keypad, media or keys past F12; physical keys are open question 1
+  (SPEC.md §22). There are no gamepad events, no relative pointer motion
+  and no pointer lock.
+- **F-19: Lifecycle and environment stop short of mobile.** `Lifecycle`
+  is sleep, wake, a terminate request and low memory
+  (`core/src/input.zig:267`). The environment has no safe-area insets,
+  no keyboard occlusion, and no word for whether the pointer is coarse
+  or can hover. A renderer's `init` needs a surface, so an application
+  cannot start before its first surface exists
+  (`core/src/host.zig:202`). Dialogs, drops and file watching speak
+  paths, not grants (`core/src/services.zig:57`). The Windows host never
+  reports `text_scale`, `locale` or `direction`.
+
+**Plan.** Modifiers, buttons, the wheel's unit and phase, physical keys,
+composition and the text-input session, on Windows, Wayland, X11, the
+web and the terminal. What needs a new protocol or device, touch and
+gamepads, is `21-windowing`'s. It takes IME composition on Linux from
+`10-reach:01-linux-host`'s remainder.
+
+**Done when.**
+
+- [ ] each host's conformance checks every event it can report
+- [ ] text composed in an IME is shown at the caret on Windows, Wayland,
+  X11 and the web
+- [ ] `11-polish:06-text-editing` can resume
+
+**Waits for** `20-input:02-core-and-modules-adopt`.
+
+**Spec.** §7, §16.3, as `20-input:01-contract` writes them.
+
+**Status.** Not started.

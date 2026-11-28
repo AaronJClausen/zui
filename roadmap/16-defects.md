@@ -1,0 +1,230 @@
+# 16-defects: Defects
+
+Stage 16 of SPEC.md §21, in wave 0 of the platform plan
+(`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.4): the limits the core does
+not yet keep; the Windows, Linux and terminal hosts' lost, stranded and
+doubled events and settings; the glyph atlas until stage 12 replaces it.
+Wrong today whatever else is decided. None depends on anything, and each
+is small enough for one sitting.
+
+**Done when:** a frame past `max_render_commands` sweeps clean; a pinch
+on a custom recognizer zooms once it declines; the terminal is restored
+after a signal or a panic; one oversize glyph costs only itself.
+
+**Status.** In progress: `16-defects:01-core-limits`,
+`16-defects:04-terminal-host` and `16-defects:05-glyph-atlas` are being
+built.
+
+Each item's Grounding is the audit's, at `dbdf313`; the session that
+takes an item confirms it, as CLAUDE.md says, and researches, plans and
+slices it then.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `16-defects:01-core-limits` The limits the core does not yet keep | in progress |
+| `16-defects:02-windows-host` The Windows host | not started |
+| `16-defects:03-linux-host` The Linux host | not started |
+| `16-defects:04-terminal-host` The terminal host | in progress |
+| `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | in progress |
+
+---
+
+## 16-defects:01-core-limits — The limits the core does not yet keep
+
+Every limit keeps what fits and never corrupts, as SPEC.md §17.2 says.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-25: Differences the core already knows and has not queued.**
+  ARCHITECTURE.md §7 lists two with "not yet queued": past
+  `max_render_commands` the emitter drops a `clip_end` whose
+  `clip_begin` it kept, so the sweep panics (`core/src/emission.zig`),
+  and the tour's Break It caps its load below the limit; a pinch that
+  begins on an element with a custom recognizer never zooms, since
+  `startZoom` runs only on `pointer_down` and a declined pointer only
+  pans (`core/src/context.zig`).
+
+**Plan.** Keep room in the command buffer for the clip ends still open.
+Arbitrate a declined pointer for zoom as it is for a pan.
+
+**Done when.**
+
+- [ ] a frame past `max_render_commands` sweeps clean, and the tour's
+  Break It no longer caps its load
+- [ ] a pinch that starts on an element with a custom recognizer zooms
+  once the recognizer declines
+- [ ] both rows leave ARCHITECTURE.md §7
+
+**Waits for** nothing.
+
+**Spec.** §11.4, §13.2, §17.2.
+
+**Status.** In progress.
+
+## 16-defects:02-windows-host — The Windows host
+
+No event is stranded, lost or doubled, and the host reports every
+setting the OS has.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-19: Lifecycle and environment stop short of mobile.** The Windows
+  host never reports `text_scale`, `locale` or `direction`.
+- **F-22: The Windows host.** `zuiPoll` resets the one `input_arrived`
+  event for whichever window is polled
+  (`hosts/native/windows/host.zig:936`), so with two windows an event
+  for the first that arrives before the second is polled is stranded
+  until another arrives. No `WM_CAPTURECHANGED` is handled, so a release
+  lost to another window leaves the capture stuck. A full inbox drops
+  the newest event, a release included, and moves are not coalesced
+  (`:272`). `WM_SYSCHAR` is unhandled, and the session's end can outrun
+  the record that reports it (`:570`).
+
+**Plan.** Give input arrival a meaning that survives polling one window
+at a time. Follow capture as the OS moves it. Coalesce moves in the
+inbox and never drop a release. Handle system-key characters and the end
+of a session in order. Report text scale, locale and reading direction.
+
+**Done when.**
+
+- [ ] the host suite posts an event to one window between the polls of
+  two, and the next wait ends
+- [ ] a release lost to another window arrives as `pointer_cancel`, and
+  the next press captures
+- [ ] a flood of moves past the inbox's size keeps every press and
+  release
+- [ ] `text_scale`, `locale` and `direction` arrive in the environment
+  and follow a change
+
+**Waits for** nothing.
+
+**Spec.** §7.1, §7.2, §16.3.
+
+**Status.** Not started. Its host suite runs only on Windows, so a slice
+built on Linux is cross-checked here and then waits on a Windows machine
+for its checks.
+
+## 16-defects:03-linux-host — The Linux host
+
+A window is usable on every compositor the host connects to.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-23: The Linux host.** A decoration is asked for only when the
+  compositor offers xdg-decoration
+  (`hosts/native/linux/wayland_host.zig:646`), so by the code a
+  native-title-bar window has none on a compositor that leaves
+  decorations to the client, as GNOME's does; this was not run. A cursor
+  shows only with cursor-shape-v1 (`:1257`). The result of dispatching
+  pending events is ignored (`:848`). Wheel deltas are not converted to
+  layout units (`hosts/native/linux/inbox.zig:88`). The inbox drops as
+  Windows' does.
+
+**Plan.** Where the compositor decorates nothing, give a
+native-title-bar window a title bar of the host's or the application's
+drawing through the chrome regions that exist. Show a cursor without the
+cursor-shape protocol. End a window on a protocol error. Convert wheel
+deltas as positions are. Keep presses and releases as
+`16-defects:02-windows-host` does. It takes the title bar from
+`10-reach:01-linux-host`'s remainder.
+
+**Done when.**
+
+- [ ] a `.native` window on a compositor without xdg-decoration can be
+  moved, resized and closed, checked on one that behaves so
+- [ ] the pointer shows a cursor on a compositor without cursor-shape-v1
+- [ ] a protocol error closes the window and does not spin
+- [ ] the wheel scrolls the same distance at any zoom
+
+**Waits for** nothing.
+
+**Spec.** §7.1, §13.4, §16.3.
+
+**Status.** Not started.
+
+## 16-defects:04-terminal-host — The terminal host
+
+The terminal is left as it was found however the process ends, and its
+keys are the application's.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-24: The terminal host.** No signal handler or panic hook restores
+  the terminal: raw mode, the alternate screen and mouse tracking are
+  left on (`renderers/terminal/src/terminal.zig:38`). Ctrl+C and Ctrl+Q
+  end the run inside the decoder
+  (`renderers/terminal/src/input.zig:80`), so an application cannot bind
+  them. A resize is found by reading the size every 250 ms
+  (`renderers/terminal/src/terminal.zig:96`). Paste is not bracketed, so
+  pasted newlines press Enter. C1 control characters are written through
+  (`renderers/terminal/src/cells.zig:213`). Mouse buttons past the third
+  decode as the first three (`renderers/terminal/src/input.zig:188`).
+
+**Plan.** Restore the terminal from a signal handler and a panic hook.
+Deliver a resize through the wake the host already has. Report Ctrl+C as
+a key and a terminate request, and let the application decide. Bracket
+paste. Filter C1 controls. Decode every mouse button.
+
+**Done when.**
+
+- [ ] after `SIGTERM`, `SIGHUP` or a panic the terminal echoes, wraps
+  and shows its cursor, checked under `script`
+- [ ] an idle terminal application makes no periodic wake, and a resize
+  redraws at once
+- [ ] an application receives Ctrl+C and Ctrl+Q as keys
+- [ ] pasted text arrives as text, newlines included
+
+**Waits for** nothing.
+
+**Spec.** §7.1, §16.3.
+
+**Status.** In progress.
+
+## 16-defects:05-glyph-atlas — The glyph atlas, until it is replaced
+
+One glyph that cannot be placed costs only itself.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-04: Overflow and failure in the renderer are silent.** The glyph
+  atlas is `create(...) catch null`
+  (`renderers/sokol/src/renderer.zig:139`), so text disappears if it
+  fails.
+- **F-13: The glyph atlas thrashes and wastes.** The atlas is 1024 ×
+  1024, fixed at comptime, keyed by font, whole pixel size and
+  codepoint, with no eviction (`text/glyphs/src/atlas.zig:44-95`).
+  `addGlyphs` returns at the first `error.Full`, which a single glyph
+  box over 320 pixels also raises (`:133`); the retry after `reset`
+  fails at the same glyph, so the atlas is wiped, rasterized again and
+  uploaded again every frame, and the glyphs after it never appear
+  (`:156-176`). Any new glyph uploads the whole image, and sokol makes a
+  new 4 MiB texture for it (`renderers/sokol/src/renderer.zig:500`). The
+  RGBA layout spends four bytes on one byte of coverage. Each glyph's
+  origin is rounded to a whole pixel by itself
+  (`text/glyphs/src/pixel_grid.zig:60`).
+
+**Plan.** Skip and count a glyph too large for the atlas. Stop wiping
+the atlas when the retry cannot succeed. Make a failed atlas an error at
+`init`. `12-font-system:03-runs-and-atlas` replaces the atlas; this is
+the fix until then.
+
+**Done when.**
+
+- [ ] a frame with one oversize glyph draws every other glyph and
+  rasterizes nothing again in the next frame
+- [ ] a frame needing more glyphs than fit reports it once and keeps
+  what fit
+- [ ] a renderer whose atlas cannot be made fails at `init`
+
+**Waits for** nothing.
+
+**Spec.** §17.2.
+
+**Status.** In progress.

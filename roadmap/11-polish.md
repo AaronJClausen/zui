@@ -18,13 +18,13 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:03-zui-color` `zui_color` | done |
 | `11-polish:04-skin-contract` The skin contract | done |
 | `11-polish:05-default-skin` The default skin | retired: merged into `11-polish:19-default-design` |
-| `11-polish:06-text-editing` Text editing | not started |
+| `11-polish:06-text-editing` Text editing | not started; waits on `20-input:04-hosts-adopt` and `12-font-system:03-runs-and-atlas` |
 | `11-polish:07-zui-icons` `zui_icons` | done |
 | `11-polish:08-zui-themes` `zui_themes` | done |
 | `11-polish:09-template-project` The template project | done |
-| `11-polish:10-samples` Samples | not started |
+| `11-polish:10-samples` Samples | not started; waits on `18-gpu:08-retire-sokol` |
 | `11-polish:11-profiling-guide` A profiling guide | done |
-| `11-polish:12-developer-experience-audit` A developer-experience audit | not started |
+| `11-polish:12-developer-experience-audit` A developer-experience audit | not started; waits on `18-gpu:08-retire-sokol` |
 | `11-polish:13-design-vocabulary` The design vocabulary and the appearance contract | done |
 | `11-polish:14-zui-design` `zui_design`: tokens from seeds and preferences | done |
 | `11-polish:15-type-scale` The type scale | done |
@@ -43,7 +43,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:28-containers-and-navigation` Containers and navigation | done |
 | `11-polish:29-overlays` Overlays | done |
 | `11-polish:30-feedback-and-media` Feedback and media | done |
-| `11-polish:31-rich-text-and-reordering` Rich text and the reorderable list | not started |
+| `11-polish:31-rich-text-and-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` |
 | `11-polish:32-zui-widgets-data` `zui_widgets_data` | done |
 | `11-polish:33-pickers` Pickers | not started |
 | `11-polish:34-zui-widgets-views` `zui_widgets_views` | not started |
@@ -53,10 +53,10 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:38-test-card` The test card | done |
 | `11-polish:39-frame-snapshots` Frame snapshots | done |
 | `11-polish:40-terminal-snapshots` Terminal snapshots | done |
-| `11-polish:41-pixel-hashes` Pixel hashes per rasterizer | not started |
+| `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started; redone on `17-draw:03-cpu-reference` |
 | `11-polish:42-scripted-input` Scripted input on the test card | not started |
-| `11-polish:43-test-card-review` The test card's review mode | not started |
-| `11-polish:44-test-card-on-the-web` The test card in the web checks | not started |
+| `11-polish:43-test-card-review` The test card's review mode | not started; redone on `17-draw:03-cpu-reference` |
+| `11-polish:44-test-card-on-the-web` The test card in the web checks | retired: folded into `18-gpu:05-webgl2` |
 | `11-polish:45-focus-ring-done-right` A focus ring that sits evenly, above its neighbours, only for navigation without a pointer | done |
 | `11-polish:46-dropdown-above-its-overlay` A dropdown's list above the overlay it opens in | done |
 
@@ -632,6 +632,20 @@ lines from `min_lines` to `max_lines` and then scrolls, with a caption
 counter at its bottom trailing corner; and the text field's `selection`
 part, `selection` behind `on_selection` text.
 
+The platform plan changes its ground: composition and a text-input
+session, in which the application publishes the text around the caret
+and what the field is for, come with `20-input:01-contract` in place of
+the IME area in `HostRequests`, and carets and hit tests become
+questions asked of a shaped run (`12-font-system:01-contract`).
+
+**Waits for** `20-input:04-hosts-adopt`, for composition and the
+text-input session on every host, and
+`12-font-system:03-runs-and-atlas`, for carets asked of a run (the
+platform audit's §8).
+
+**Status.** Not started; held for `20-input:04-hosts-adopt` and
+`12-font-system:03-runs-and-atlas`.
+
 ## 11-polish:07-zui-icons — `zui_icons`
 
 The default design's components need, at `icon_sizes` of each
@@ -898,6 +912,12 @@ One sample can show one app in two designs: the plan's personalities,
 (`docs/plans/default-ui-designs/personalities/`), each a `Design`
 fragment with its preferences and skin choices.
 
+**Waits for** `11-polish:09-template-project`, and
+`18-gpu:08-retire-sokol`, the end of the platform plan's wave 2, so that
+a sample names the renderers and hosts that will remain.
+
+**Status.** Not started; held for `18-gpu:08-retire-sokol`.
+
 ## 11-polish:11-profiling-guide — A profiling guide
 
 Over `01-measure:04-tracer-contract`'s tracer.
@@ -939,6 +959,11 @@ from Tracy's documentation, not run here, since neither is installed.
 
 A new user builds each sample from the docs alone, and every place they
 get stuck becomes an item.
+
+**Waits for** `11-polish:09-template-project`, `11-polish:10-samples`
+and `18-gpu:08-retire-sokol`.
+
+**Status.** Not started; held for `18-gpu:08-retire-sokol`.
 
 ## 11-polish:13-design-vocabulary — The design vocabulary and the appearance contract
 
@@ -1986,6 +2011,12 @@ golden; the raylib and web builds open it.
 
 **Spec.** §18.8.
 
+**Status.** Not started. It continues as planned; its report's image of
+each permutation comes from `17-draw:03-cpu-reference` once that exists,
+and the raylib build it opens in leaves with
+`17-draw:05-renderers-on-zui-draw`, so it opens on the renderers that
+remain.
+
 ## 11-polish:23-design-workbench — The design workbench
 
 One component, live, in a grid of its glance permutations, restyled as
@@ -2007,6 +2038,10 @@ check shows its badge in the same frame.
 **Waits for** `11-polish:22-appearance-review`.
 
 **Spec.** §18.8.
+
+**Status.** Not started. It continues as planned, its images from
+`17-draw:03-cpu-reference` once that exists, as
+`11-polish:22-appearance-review`'s are.
 
 ## 11-polish:24-the-tour — The tour, redone
 
@@ -2661,11 +2696,13 @@ since the owner chose to bundle italics.
 
 **Waits for** `11-polish:28-containers-and-navigation`,
 `11-polish:35-italics`, `11-polish:36-motion-in-core`;
-`11-polish:06-text-editing` for selection in rich text.
+`11-polish:06-text-editing` for selection in rich text; and
+`12-font-system:03-runs-and-atlas`, since rich text draws styled runs,
+which the text contract is about to define (the platform audit's §8).
 
 **Spec.** §18.6, §19.2.
 
-**Status.** Not started.
+**Status.** Not started; held for `12-font-system:03-runs-and-atlas`.
 
 ## 11-polish:32-zui-widgets-data — `zui_widgets_data`
 
@@ -3220,11 +3257,15 @@ every scene, naming columns 41 and 42 of row 5 in `swatches`, `#777777`
 approved and `#777778` drawn. CI's terminal job runs `--dump --check` on
 Linux, Windows and macOS, and it passed on all three at `ac99650`.
 
-## 11-polish:41-pixel-hashes — Pixel hashes per rasterizer
+## 11-polish:41-pixel-hashes — The test card's pixels against the reference
 
-T4 of `docs/plans/test-card.md`: each scene's pixels hashed per
-rasterizer, with the approved image rebuilt from its commit on a
-mismatch, so no image is committed.
+T4 of `docs/plans/test-card.md`, redone on the CPU reference: each
+scene's pixels compared with the reference's, so nothing is approved for
+each rasterizer. It was *Pixel hashes per rasterizer*, each scene's
+pixels hashed per rasterizer, with the approved image rebuilt from its
+commit on a mismatch; D-15 (*Approved images*, `roadmap/decisions.md`)
+replaces that plan, since the reference's pixels are exact on every
+machine.
 
 **Grounding** (at `cddd4a1`). GPUs and llvmpipe round blends
 differently, so `hosts/web/web/check_draw.mjs:30` and `:36` allow 2
@@ -3235,11 +3276,12 @@ renderer's frame back. `bench-compare` builds a commit in a worktree of
 its own (`core/bench/compare.zig:214`). `test-draw` writes failing
 frames to `ZUI_WEB_DRAW_FAILURES`, which CI uploads.
 
-**Plan.** `apps/test_card/pixels.zon`: per scene, renderer and
-rasterizer (`GL_RENDERER` and its version), the SHA-256 of the RGBA8
-read-back and the commit it was approved at. raylib's and the native
-host's `test-card -- --check` compare; a rasterizer with no entry is
-reported and passes. On a mismatch: the drawn image, the approved one
+**Plan,** as it stood before the platform plan, kept for what it found
+to report on a mismatch: `apps/test_card/pixels.zon`: per scene,
+renderer and rasterizer (`GL_RENDERER` and its version), the SHA-256 of
+the RGBA8 read-back and the commit it was approved at. raylib's and the
+native host's `test-card -- --check` compare; a rasterizer with no entry
+is reported and passes. On a mismatch: the drawn image, the approved one
 taken from the reference cache or rebuilt at its commit in a worktree,
 and a diff image, to `ZUI_TEST_CARD_FAILURES`; each differing region
 named with its count, largest difference and bounds, and whether it is
@@ -3250,17 +3292,32 @@ and ignored by git: each image named by its hash and checked against it
 when read, filled by `zig build test-card-references`, which builds each
 approved commit once and draws every scene approved at it.
 
-**Done when.** CI's entries pass in that image here and in CI; a
-one-pixel change to a renderer's corner fails naming `geometry` and
-writes the three images; a second mismatch takes the approved image from
-the cache without building; an unknown rasterizer passes with its
-notice.
+**Plan,** on the reference. The approved image of each scene is the one
+`17-draw:03-cpu-reference` draws and commits, compared exactly with the
+reference's own drawing. Each renderer's `test-card -- --check` reads
+its frame back and compares it with that image within
+`17-draw:04-conformance-on-the-reference`'s stated tolerance for each
+kind of primitive, at the scales that suite uses. On a mismatch: the
+drawn image, the approved one and a diff image, to
+`ZUI_TEST_CARD_FAILURES`, with each differing region named, its count,
+largest difference and bounds; CI uploads them. No table of rasterizers,
+no reference cache and no worktree builds of an approved commit: a new
+GPU or Mesa needs no approval, and `test-draw`'s llvmpipe allowance goes
+with `17-draw:04-conformance-on-the-reference`.
 
-**Waits for** `11-polish:39-frame-snapshots`.
+**Done when.** Every renderer's check passes against the reference's
+images, here and in CI; a one-pixel change to the reference's corner
+fails its exact check naming `geometry`; a change to a GPU renderer's
+corner past the tolerance fails naming `geometry` and writes the three
+images.
+
+**Waits for** `11-polish:39-frame-snapshots`,
+`17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`.
 
 **Spec.** §20.1.
 
-**Status.** Not started.
+**Status.** Not started; held for
+`17-draw:04-conformance-on-the-reference`.
 
 ## 11-polish:42-scripted-input — Scripted input on the test card
 
@@ -3286,7 +3343,11 @@ host, and a widget that ignores its press fails it at that step.
 
 **Spec.** §19.4, §20.1.
 
-**Status.** Not started.
+**Status.** Not started. It continues as planned, and follows
+`20-input:02-core-and-modules-adopt` when that changes the record its
+scripts are made of; raylib's `Host.script` leaves with
+`17-draw:05-renderers-on-zui-draw`, after which the script runs on the
+terminal and the native hosts.
 
 ## 11-polish:43-test-card-review — The test card's review mode
 
@@ -3297,19 +3358,22 @@ the card itself.
 snapshots, dumps and hashes, and the images go to
 `ZUI_TEST_CARD_FAILURES` for any viewer.
 
-**Plan.** `--review` shows each scene that differs: the drawn frame and
-the approved one side by side, the diff over them, and the snapshot's
-text diff; a key approves it, rewriting its files. Built on the card's
-own renderer and host, so it runs wherever the card does.
+**Plan,** redone on the reference (D-15). `--review` shows each scene
+that differs: the frame the reference draws now and the approved image
+it drew before, side by side, the diff over them, and the snapshot's
+text diff; a key approves it, rewriting the scene's reference image and
+snapshots. Approval is of the reference's drawing alone, since every
+other renderer is compared with it by `11-polish:41-pixel-hashes`. Built
+on the card's own renderer and host, so it runs wherever the card does.
 
 **Done when.** Changing a region, reviewing and approving it leaves
 every check green, the files changed only for that scene.
 
-**Waits for** `11-polish:41-pixel-hashes`.
+**Waits for** `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference`.
 
 **Spec.** §20.1.
 
-**Status.** Not started.
+**Status.** Not started; held for `11-polish:41-pixel-hashes`.
 
 ## 11-polish:44-test-card-on-the-web — The test card in the web checks
 
@@ -3342,7 +3406,11 @@ fails `test-draw` naming that region.
 
 **Spec.** §20.1.
 
-**Status.** Not started.
+**Status.** Retired: folded into `18-gpu:05-webgl2`, where the page's
+drawer is checked against the CPU reference and the test card's scenes
+are among what it draws (D-15, D-16; the platform audit's §8). The
+WebAssembly half, the card laid out by the worker as natively, goes with
+`test-demo` into `18-gpu:05-webgl2` as well.
 
 ## 11-polish:45-focus-ring-done-right — A focus ring that sits evenly, above its neighbours, only for navigation without a pointer
 

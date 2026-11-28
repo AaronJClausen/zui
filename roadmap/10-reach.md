@@ -938,6 +938,17 @@ a surface without a role for Mesa's swaps at interval 0 not to wait for
 one; the owner's own workspace switch, which moves the workspace rather
 than the window.
 
+Its remainder, as the platform plan splits it
+(`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §8): a `.native` window on a
+compositor that decorates nothing gets a title bar, and a cursor shows
+without cursor-shape-v1, in `16-defects:03-linux-host`; IME composition
+is reported, which the host keeps and cannot yet send, in
+`20-input:04-hosts-adopt`; the semantics reach a screen reader in
+`23-accessibility:02-linux`. The X11 host's `PRIMARY` selection is
+`21-windowing:08-data-transfer`'s. Low memory, reduced transparency and
+text scale stay unreported: no portal setting or unprivileged
+notification carries them.
+
 Decided here:
 
 - **libwayland-client, linked,** as sokol-zig links it, since the

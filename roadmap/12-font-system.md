@@ -7,10 +7,27 @@ systems and renderers share is `zui_glyphs` (`text/glyphs/`), the
 default font system is `zui_truetype` (`text/truetype/`), and the
 bundled typefaces are `zui_fonts` (`text/fonts/`), so the font system
 moves nothing. Measuring and drawing already take their glyphs from one
-layout, so it inherits no two loops that must agree. It is not a stage
-of SPEC.md §21 and has no items yet; they are numbered here, and given
-their Grounding, Plan and Done when, as the owner orders them into the
-queue.
+layout, so it inherits no two loops that must agree. It is stage 12 of
+SPEC.md §21, zui's own face in wave 1 of the platform plan and the rest
+in wave 5 (`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.10): zui's own
+face, parsing and rasterizing in Zig; the text contract shaping once,
+its run carried by the command beside its bytes; an atlas with eviction
+and subpixel positions; shaping; bidirectional and complex scripts;
+fallback and the system's fonts.
+
+**What the platform plan changes.** D-02 (*Text that is shaped*, under
+*Made* in `roadmap/decisions.md`) replaces the first rule below, that
+commands carry the text and its style, not glyphs: a command carries its
+shaped run beside its bytes, which cells, semantics and the wire still
+read, and measurement is additive at break opportunities only, no longer
+glyph by glyph. D-01 (*The scope*) makes the face, the shaper and the
+rasterizer zui's own, so the "later" implementations the layers' table
+names (FreeType, HarfBuzz, the platforms' faces) are no longer the plan:
+zui's own face (`12-font-system:02-own-face`) replaces stb_truetype, and
+its runs, atlas and shaper (`12-font-system:03-runs-and-atlas`,
+`12-font-system:04-shaping`) replace `zui_glyphs`' pen. The layers and
+rules below are as they stood before the plan;
+`12-font-system:01-contract` rewrites them.
 
 **The layers.** Every mature text stack splits text into the same parts:
 Skia (typeface, font, shaper, text blob), cosmic-text (fontdb for
@@ -32,12 +49,13 @@ atlas that grows, which the renderer backend uploads):
 
 **The rules it keeps:**
 
-- **One layout, two readers.** A text's `zuiMeasure` and its drawing
-  take their glyph positions from the same function, in `zui_glyphs`. A
-  renderer places what the layout gives it and advances no pen of its
-  own. Commands carry the text and its style, not glyphs, so frames and
-  the wire stay as they are; a remote renderer runs the same layout,
-  which the text contract's `zuiFingerprint` guards.
+- **One layout, two readers** *(replaced by D-02)*. A text's
+  `zuiMeasure` and its drawing take their glyph positions from the same
+  function, in `zui_glyphs`. A renderer places what the layout gives it
+  and advances no pen of its own. Commands carry the text and its style,
+  not glyphs, so frames and the wire stay as they are; a remote renderer
+  runs the same layout, which the text contract's `zuiFingerprint`
+  guards.
 - **The renderer declares what it draws, the font system provides it.**
   As a renderer declares `zui_commands` and `zui_output_formats`, it
   declares the glyph placement it can draw (`glyph_placement`): on a
@@ -82,3 +100,284 @@ of it:
   `TexelLayout` the renderer asks for (sokol's and raylib's RGBA, the
   browser's RG8);
 - `expectFontsConform`, the font systems' conformance suite.
+
+**Done when:** stb_truetype is gone; no renderer walks codepoints;
+kerned pairs and ligatures draw; Unicode's segmentation, line-breaking
+and bidirectional conformance files pass; a character an installed font
+has is never a missing-glyph box.
+
+**Status.** Not started.
+
+Each item's Grounding is the audit's, at `dbdf313`; the session that
+takes an item confirms it, as CLAUDE.md says, and researches, plans and
+slices it then.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `12-font-system:01-contract` The text contract | not started |
+| `12-font-system:02-own-face` zui's own face | not started |
+| `12-font-system:03-runs-and-atlas` Runs in the command, and a new atlas | not started |
+| `12-font-system:04-shaping` Shaping | not started |
+| `12-font-system:05-bidirectional-and-complex` Bidirectional and complex scripts | not started |
+| `12-font-system:06-fallback-and-system-fonts` Fallback and the system's fonts | not started |
+
+---
+
+## 12-font-system:01-contract — The text contract
+
+SPEC.md §9 lets text be shaped once and drawn from the result.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-11: A text command carries bytes, so every line is laid out again
+  each frame.** The `text` payload is the line's UTF-8, its style and a
+  line index (`core/src/commands.zig:107`). Each renderer walks every
+  text command's codepoints to fill the atlas
+  (`text/glyphs/src/atlas.zig:156`) and again to place quads
+  (`text/glyphs/src/pixel_grid.zig:94`), with two atlas probes and two
+  indirect calls for each glyph. The core's caches spare measuring, but
+  only the atlas survives a frame in a renderer. The caches are keyed by
+  size × zoom, so an animated size misses everything
+  (`core/src/text.zig:370`), and the widgets find a caret by measuring
+  every prefix (`core/zui_widgets/zui_widgets.zig:3257`).
+- **F-12: The text rules forbid shaping.** `zui_glyphs.layOut` is a pen
+  that adds one advance per codepoint in one font
+  (`text/glyphs/src/layout.zig:53`). A renderer reaches fonts through
+  `Fonts.advance(font, codepoint)` (`text/glyphs/src/fonts.zig:59`), and
+  the font systems' conformance suite fails a glyph whose advance
+  depends on its neighbours (`text/glyphs/src/conformance.zig:50`).
+  `roadmap/12-font-system.md` records "commands carry the text and its
+  style, not glyphs". `zui_truetype` declares no `zuiSegment`.
+
+It carries D-02 (*Text that is shaped*), under *Made* in
+`roadmap/decisions.md`.
+
+**Plan.** The contract measures as now and also shapes: a run of glyphs
+with their faces, positions and the bytes each came from. The core
+caches the run beside the string it already caches, and the command
+carries it with its bytes, which cells, semantics and the wire still
+read. Measurement stays additive between break opportunities and nowhere
+else. Carets and hit tests are questions asked of a run. The suite's
+rules that forbid shaping are replaced by ones that hold measuring and
+drawing to the same run.
+
+**Done when.**
+
+- [ ] SPEC.md §9.4 and §13.1 state the contract, the run and what the
+  command carries
+- [ ] `roadmap/12-font-system.md`'s rules are rewritten to match
+- [ ] the font systems' conformance suite is rewritten on the new rules,
+  to fail on today's pen
+
+**To settle.** Whether the wire sends runs or bytes; default: bytes,
+shaped again where they are drawn, guarded by the fingerprint as now.
+
+**Waits for** `17-draw:02-scene-builder`, `20-input:01-contract`.
+
+**Spec.** §9.4, §13.1, which this item rewrites.
+
+**Status.** Not started.
+
+## 12-font-system:02-own-face — zui's own face
+
+Font files are parsed and rasterized in Zig, and no input can read out
+of bounds.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-14: The font parser is C that trusts its input.**
+  `text/truetype/src/face.zig` binds stb_truetype, which checks no
+  bounds; the web host loads fonts that arrive at run time and says so
+  (`hosts/web/src/text.zig:31`). A collection's tables are read at
+  offsets relative to the wrong start (`text/truetype/src/face.zig:81`,
+  `:179`), and only its first face loads. A `Text` holds eight fonts
+  (`text/truetype/src/root.zig:33`). Rasterizing is unhinted coverage
+  with no subpixel offset (`text/truetype/src/face.zig:130`).
+
+**Plan.** A parser for the tables in use and a rasterizer that fills
+outlines by exact coverage, behind the five methods
+`text/truetype/src/face.zig` already gives. It depends on nothing else
+here, so it can start at once.
+
+**Done when.**
+
+- [ ] the bundled faces measure and rasterize as before, within a stated
+  tolerance
+- [ ] a corpus of malformed fonts is refused without a fault, under a
+  fuzzer in CI
+- [ ] every face of a collection loads
+- [ ] stb_truetype and the repository's last C file are gone
+
+**Waits for** nothing.
+
+**Spec.** §9.4.
+
+**Status.** Not started.
+
+## 12-font-system:03-runs-and-atlas — Runs in the command, and a new atlas
+
+A line is laid out once, when it is measured, and drawn from that.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-11: A text command carries bytes, so every line is laid out again
+  each frame.** The `text` payload is the line's UTF-8, its style and a
+  line index (`core/src/commands.zig:107`). Each renderer walks every
+  text command's codepoints to fill the atlas
+  (`text/glyphs/src/atlas.zig:156`) and again to place quads
+  (`text/glyphs/src/pixel_grid.zig:94`), with two atlas probes and two
+  indirect calls for each glyph. The core's caches spare measuring, but
+  only the atlas survives a frame in a renderer. The caches are keyed by
+  size × zoom, so an animated size misses everything
+  (`core/src/text.zig:370`), and the widgets find a caret by measuring
+  every prefix (`core/zui_widgets/zui_widgets.zig:3257`).
+- **F-13: The glyph atlas thrashes and wastes.** The atlas is 1024 ×
+  1024, fixed at comptime, keyed by font, whole pixel size and
+  codepoint, with no eviction (`text/glyphs/src/atlas.zig:44-95`).
+  `addGlyphs` returns at the first `error.Full`, which a single glyph
+  box over 320 pixels also raises (`:133`); the retry after `reset`
+  fails at the same glyph, so the atlas is wiped, rasterized again and
+  uploaded again every frame, and the glyphs after it never appear
+  (`:156-176`). Any new glyph uploads the whole image, and sokol makes a
+  new 4 MiB texture for it (`renderers/sokol/src/renderer.zig:500`). The
+  RGBA layout spends four bytes on one byte of coverage. Each glyph's
+  origin is rounded to a whole pixel by itself
+  (`text/glyphs/src/pixel_grid.zig:60`).
+
+**Plan.** The run cache, and commands that carry runs. An atlas keyed by
+face, glyph, size and a fraction of a pixel, with eviction, uploads of
+only what changed, one byte for a texel of coverage and a page for
+color. Renderers place glyphs and lay nothing out.
+
+**Done when.**
+
+- [ ] no renderer walks codepoints, and warm text draws with no call
+  into the text contract
+- [ ] glyphs sit at fractions of a pixel, and spacing at a scale of 1 is
+  even, in the reference's snapshots
+- [ ] a full atlas evicts what is least used and never wipes
+- [ ] the renderer's cost for 1,000 warm lines is measured against
+  today's
+
+**Waits for** `12-font-system:01-contract`,
+`12-font-system:02-own-face`, `17-draw:05-renderers-on-zui-draw`.
+
+**Spec.** §9.3, §13.1, as `12-font-system:01-contract` writes them.
+
+**Status.** Not started.
+
+## 12-font-system:04-shaping — Shaping
+
+Text in Latin, Greek and Cyrillic is set as its fonts intend, and every
+script breaks into lines.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-12: The text rules forbid shaping.** `zui_glyphs.layOut` is a pen
+  that adds one advance per codepoint in one font
+  (`text/glyphs/src/layout.zig:53`). A renderer reaches fonts through
+  `Fonts.advance(font, codepoint)` (`text/glyphs/src/fonts.zig:59`), and
+  the font systems' conformance suite fails a glyph whose advance
+  depends on its neighbours (`text/glyphs/src/conformance.zig:50`).
+  `roadmap/12-font-system.md` records "commands carry the text and its
+  style, not glyphs". `zui_truetype` declares no `zuiSegment`.
+
+**Plan.** Kerning, ligatures and mark placement from the fonts' own
+tables. Grapheme clusters and line-break opportunities from Unicode's
+rules, as the default segmentation.
+
+**Done when.**
+
+- [ ] kerned pairs and ligatures are drawn, in the reference's snapshots
+- [ ] a caret moves by grapheme cluster
+- [ ] CJK and Thai text wraps
+- [ ] Unicode's conformance files for segmentation and line breaking
+  pass
+
+**Waits for** `12-font-system:03-runs-and-atlas`.
+
+**Spec.** §9.2, §9.4.
+
+**Status.** Not started.
+
+## 12-font-system:05-bidirectional-and-complex — Bidirectional and complex scripts
+
+Arabic, Hebrew and the Indic scripts are shaped and ordered correctly.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-12: The text rules forbid shaping.** `zui_glyphs.layOut` is a pen
+  that adds one advance per codepoint in one font
+  (`text/glyphs/src/layout.zig:53`). A renderer reaches fonts through
+  `Fonts.advance(font, codepoint)` (`text/glyphs/src/fonts.zig:59`), and
+  the font systems' conformance suite fails a glyph whose advance
+  depends on its neighbours (`text/glyphs/src/conformance.zig:50`).
+  `roadmap/12-font-system.md` records "commands carry the text and its
+  style, not glyphs". `zui_truetype` declares no `zuiSegment`.
+
+**Plan.** Unicode's bidirectional algorithm, giving runs in visual order
+for each line, and the shaping the complex scripts' tables ask for.
+
+**Done when.**
+
+- [ ] Unicode's bidirectional conformance file passes
+- [ ] mixed Arabic and Latin lines draw, wrap, select and place a caret
+  correctly
+- [ ] shaping agrees with a reference shaper over a corpus for each
+  script claimed
+
+**Waits for** `12-font-system:04-shaping`.
+
+**Spec.** §8.1, §9.2, §9.4.
+
+**Status.** Not started.
+
+## 12-font-system:06-fallback-and-system-fonts — Fallback and the system's fonts
+
+A character no named font has is still drawn, and an application can use
+what is installed.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-12: The text rules forbid shaping.** `zui_glyphs.layOut` is a pen
+  that adds one advance per codepoint in one font
+  (`text/glyphs/src/layout.zig:53`). A renderer reaches fonts through
+  `Fonts.advance(font, codepoint)` (`text/glyphs/src/fonts.zig:59`), and
+  the font systems' conformance suite fails a glyph whose advance
+  depends on its neighbours (`text/glyphs/src/conformance.zig:50`).
+  `roadmap/12-font-system.md` records "commands carry the text and its
+  style, not glyphs". `zui_truetype` declares no `zuiSegment`.
+- **F-14: The font parser is C that trusts its input.**
+  `text/truetype/src/face.zig` binds stb_truetype, which checks no
+  bounds; the web host loads fonts that arrive at run time and says so
+  (`hosts/web/src/text.zig:31`). A collection's tables are read at
+  offsets relative to the wrong start (`text/truetype/src/face.zig:81`,
+  `:179`), and only its first face loads. A `Text` holds eight fonts
+  (`text/truetype/src/root.zig:33`). Rasterizing is unhinted coverage
+  with no subpixel offset (`text/truetype/src/face.zig:130`).
+
+**Plan.** A chain of faces for each style, tried for each cluster. The
+system's fonts found by the host, as a service. Color glyphs. No fixed
+count of fonts.
+
+**Done when.**
+
+- [ ] text mixing scripts and emoji draws with no missing-glyph box
+  where any installed font has the glyph
+- [ ] an application lists and loads the system's fonts on Windows and
+  Linux
+- [ ] color emoji are drawn by every backend and the reference
+
+**Waits for** `12-font-system:03-runs-and-atlas`.
+
+**Spec.** §9.4, §16.3.
+
+**Status.** Not started.

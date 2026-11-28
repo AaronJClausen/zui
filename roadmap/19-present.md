@@ -1,0 +1,331 @@
+# 19-present: Presentation
+
+Stage 19 of SPEC.md §21, in waves 2 and 3 of the platform plan
+(`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.7): the present contract: a
+surface as an id, a pixel size, a scale, a format and a present path; a
+frame clock for each surface; `zui_app` running frames by it; every host
+keeping time and owning its commit; loss and resize as ordinary events;
+damage; a scale for each axis, so a terminal snaps to cells. Who shows a
+frame, when, and what happens when the surface changes under it.
+
+**Done when:** an animation draws one frame for each display refresh on
+each host, two windows on displays of different rates each run at their
+own, and an idle application uses no CPU; a removed device is recovered
+with its state; a blinking caret redraws its own rectangle.
+
+**Status.** Not started.
+
+Each item's Grounding is the audit's, at `dbdf313`; the session that
+takes an item confirms it, as CLAUDE.md says, and researches, plans and
+slices it then.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `19-present:01-contract` The present contract | not started |
+| `19-present:02-the-app-loop` The application loop | not started |
+| `19-present:03-hosts-keep-time` Every host keeps time | not started |
+| `19-present:04-loss-and-resize` Loss and resize | not started |
+| `19-present:05-damage` Damage | not started |
+| `19-present:06-units-for-cells` Units a terminal can snap to | not started |
+
+---
+
+## 19-present:01-contract — The present contract
+
+SPEC.md says what a surface is, who commits a frame to it, and how a
+frame is timed.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-07: The contract has no display timing.** `NextFrame` is
+  `immediately`, `at` or `on_event`, and `FrameParams` is `now`,
+  viewport, scale and zoom (`core/src/record.zig:40`, `:257`). `now` is
+  read when the host is polled. Each host then improvises: Windows and
+  X11 return at once from `.immediately`
+  (`hosts/native/windows/host.zig:1005`,
+  `hosts/native/linux/x11_host.zig:754`), so the rate is however long
+  the swap blocks; Wayland holds for its frame callback inside
+  `zuiWait`, for all windows together
+  (`hosts/native/linux/wayland_host.zig:787`); the terminal does not
+  pace at all (`renderers/terminal/src/terminal.zig:87`).
+- **F-08: Commit, resize and loss have no owner.** On Wayland the host
+  sets the viewport, the scale and the frame callback, and the renderer
+  commits through `eglSwapBuffers`. The host learns that a frame was
+  drawn from `zuiApply` (`hosts/native/linux/wayland_host.zig:898`),
+  which `zui_app` calls before a render thread's submit
+  (`core/zui_app/zui_app.zig:921`). Nothing synchronizes a resize with
+  the frame drawn for it on any host. There is no damage, and no redraw
+  event; a single pulled window redeclares after every wait to make up
+  for it (`core/zui_app/zui_app.zig:783`). A renderer's error ends the
+  run. Attaching, detaching and stopping wait on the render thread
+  without a bound (`:994`, `:1007`, `:1021`).
+- **F-09: `Surface` is a union of native handles.** `zui.Surface` is a
+  closed union in the core: `win32`, `cocoa`, `wayland` (libwayland's
+  display and surface), `x11` (an Xlib display), `web`, `offscreen`,
+  `terminal`, `wire`, and `library` for a window raylib or sokol_app
+  owns (`core/src/surface.zig:45`). The renderer is given no pixel size,
+  which it derives as `round(viewport × scale × zoom)`
+  (`renderers/sokol/src/renderer.zig:669`), and no window id, so it
+  matches windows by raw handle.
+
+It carries D-05 (*What a surface is*), D-10 (*The instant a frame is
+shown*) and D-11 (*A frame clock*), under *Made* in
+`roadmap/decisions.md`.
+
+**Plan.** A surface is a window's id, its size in pixels, its scale, its
+format and a present path: a handle for the GPU's own window
+integration, buffers the host presents, cells, the wire, or an
+embedder's target. Each surface has a frame clock: the host says when a
+frame was shown and when the next one can be, the record carries the
+instant its frame is expected on screen, and `NextFrame` gains "at the
+next display frame". A redraw request is an event. A resize is
+acknowledged by the frame drawn for it. The swapchain half is written
+with `18-gpu:01-contract`.
+
+**Done when.**
+
+- [ ] SPEC.md §6.2, §6.6 and §16.3 to §16.4 state the surface, the frame
+  clock, the predicted instant, redraw and resize
+- [ ] `checkHost` and `checkHostAndRenderer` check present paths, with
+  their messages and compile-error cases
+- [ ] the host suites have checks for pacing, written to fail on today's
+  hosts
+
+**To settle.** Whether motion reads the predicted instant in place of
+`now` or beside it; default: animation reads the predicted instant,
+timers and gestures keep `now`.
+
+**Waits for** `18-gpu:01-contract`.
+
+**Spec.** §6.2, §6.6, §16.3, §16.4, which this item rewrites.
+
+**Status.** Not started.
+
+## 19-present:02-the-app-loop — The application loop
+
+`zui_app` runs frames by the clock, per surface, and survives what a
+renderer reports.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-08: Commit, resize and loss have no owner.** On Wayland the host
+  sets the viewport, the scale and the frame callback, and the renderer
+  commits through `eglSwapBuffers`. The host learns that a frame was
+  drawn from `zuiApply` (`hosts/native/linux/wayland_host.zig:898`),
+  which `zui_app` calls before a render thread's submit
+  (`core/zui_app/zui_app.zig:921`). Nothing synchronizes a resize with
+  the frame drawn for it on any host. There is no damage, and no redraw
+  event; a single pulled window redeclares after every wait to make up
+  for it (`core/zui_app/zui_app.zig:783`). A renderer's error ends the
+  run. Attaching, detaching and stopping wait on the render thread
+  without a bound (`:994`, `:1007`, `:1021`).
+- **F-28: `zui_app` fixes the renderer in ways a choice at run time
+  cannot use.** `contextConfig` copies one renderer type's declarations
+  into the context (`core/zui_app/zui_app.zig:32`). A renderer's `init`
+  takes a surface and optionally the text, with no allocator, `Io` or
+  preference (`:647`, `:1231`). `zui_render_thread` is a comptime
+  constant (`:750`). Lowering is decided at comptime alone (SPEC.md
+  §13.3). A host holds four windows in fixed slots, the owner's choice
+  over a comptime parameter (`roadmap/decisions.md`).
+
+**Plan.** A step asks each surface's clock whether a frame is due. The
+host is told a frame was shown when it was, not before it is submitted.
+A renderer is started with an allocator, an `Io` and its preferences, is
+told which window it draws, and can start before any surface exists.
+Waits on a render thread are bounded. A renderer's error suspends its
+surfaces and is retried; it does not end the run.
+
+**Done when.**
+
+- [ ] `zui_app`'s tests cover a frame clock for each window, on a
+  scripted host
+- [ ] with a render thread, the host learns of a frame after it is
+  presented
+- [ ] a renderer that fails a frame is restarted and the application
+  lives on
+- [ ] no wait on the render thread is unbounded
+
+**Waits for** `19-present:01-contract`.
+
+**Spec.** §6.1, §19.5.
+
+**Status.** Not started.
+
+## 19-present:03-hosts-keep-time — Every host keeps time
+
+Each host implements the frame clock with the best its platform has, and
+owns its commit.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-07: The contract has no display timing.** `NextFrame` is
+  `immediately`, `at` or `on_event`, and `FrameParams` is `now`,
+  viewport, scale and zoom (`core/src/record.zig:40`, `:257`). `now` is
+  read when the host is polled. Each host then improvises: Windows and
+  X11 return at once from `.immediately`
+  (`hosts/native/windows/host.zig:1005`,
+  `hosts/native/linux/x11_host.zig:754`), so the rate is however long
+  the swap blocks; Wayland holds for its frame callback inside
+  `zuiWait`, for all windows together
+  (`hosts/native/linux/wayland_host.zig:787`); the terminal does not
+  pace at all (`renderers/terminal/src/terminal.zig:87`).
+- **F-08: Commit, resize and loss have no owner.** On Wayland the host
+  sets the viewport, the scale and the frame callback, and the renderer
+  commits through `eglSwapBuffers`. The host learns that a frame was
+  drawn from `zuiApply` (`hosts/native/linux/wayland_host.zig:898`),
+  which `zui_app` calls before a render thread's submit
+  (`core/zui_app/zui_app.zig:921`). Nothing synchronizes a resize with
+  the frame drawn for it on any host. There is no damage, and no redraw
+  event; a single pulled window redeclares after every wait to make up
+  for it (`core/zui_app/zui_app.zig:783`). A renderer's error ends the
+  run. Attaching, detaching and stopping wait on the render thread
+  without a bound (`:994`, `:1007`, `:1021`).
+
+**Plan.** Windows from the compositor's own clock or a waitable
+swapchain; Wayland from frame callbacks and presentation feedback, for
+each surface; X11 from the Present extension; the web from the animation
+frame's timestamp; the terminal at a fixed rate inside synchronized
+output.
+
+**Done when.**
+
+- [ ] every host passes the pacing checks of `19-present:01-contract`
+- [ ] an animation draws one frame for each display refresh and no more,
+  on each host
+- [ ] two windows on displays of different rates each run at their own
+- [ ] a hidden or covered window draws nothing, and an idle application
+  still uses no CPU
+- [ ] the jitter of an animation's frames is measured on each host,
+  before and after
+
+**Waits for** `19-present:02-the-app-loop`, `18-gpu:03-direct3d`,
+`18-gpu:04-opengl`.
+
+**Spec.** §6.6, §16.3; the frame clock as `19-present:01-contract`
+writes it.
+
+**Status.** Not started.
+
+## 19-present:04-loss-and-resize — Loss and resize
+
+A lost device, a lost surface and a resize are ordinary events.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-04: Overflow and failure in the renderer are silent.** sokol_gl is
+  set up for 524,288 vertices and 16,384 commands
+  (`renderers/sokol/src/renderer.zig:136`) and nothing reads its error,
+  so the rest of a frame past either is not drawn. The glyph atlas is
+  `create(...) catch null` (`:139`), so text disappears if it fails.
+  Present and resize results are discarded
+  (`renderers/sokol/src/composition.zig:75`, `:105`). There is no path
+  for a lost device.
+- **F-08: Commit, resize and loss have no owner.** On Wayland the host
+  sets the viewport, the scale and the frame callback, and the renderer
+  commits through `eglSwapBuffers`. The host learns that a frame was
+  drawn from `zuiApply` (`hosts/native/linux/wayland_host.zig:898`),
+  which `zui_app` calls before a render thread's submit
+  (`core/zui_app/zui_app.zig:921`). Nothing synchronizes a resize with
+  the frame drawn for it on any host. There is no damage, and no redraw
+  event; a single pulled window redeclares after every wait to make up
+  for it (`core/zui_app/zui_app.zig:783`). A renderer's error ends the
+  run. Attaching, detaching and stopping wait on the render thread
+  without a bound (`:994`, `:1007`, `:1021`).
+
+**Plan.** A lost device takes the path a suspended surface already has,
+on every host and not only a pushed one. A resize shows no frame of the
+wrong size: the host and the swapchain agree on the size a frame was
+drawn for.
+
+**Done when.**
+
+- [ ] a device removed under a running application is recovered with its
+  state intact, on each backend that can simulate it
+- [ ] a window dragged by its edge shows no stretched or cut frame, on
+  each host
+- [ ] the conformance suites cover both
+
+**Waits for** `19-present:03-hosts-keep-time`.
+
+**Spec.** §16.3, §16.4, §17.2.
+
+**Status.** Not started.
+
+## 19-present:05-damage — Damage
+
+A frame that changes little draws and presents little.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-08: Commit, resize and loss have no owner.** On Wayland the host
+  sets the viewport, the scale and the frame callback, and the renderer
+  commits through `eglSwapBuffers`. The host learns that a frame was
+  drawn from `zuiApply` (`hosts/native/linux/wayland_host.zig:898`),
+  which `zui_app` calls before a render thread's submit
+  (`core/zui_app/zui_app.zig:921`). Nothing synchronizes a resize with
+  the frame drawn for it on any host. There is no damage, and no redraw
+  event; a single pulled window redeclares after every wait to make up
+  for it (`core/zui_app/zui_app.zig:783`). A renderer's error ends the
+  run. Attaching, detaching and stopping wait on the render thread
+  without a bound (`:994`, `:1007`, `:1021`).
+
+**Plan.** The drawing stage compares a frame's layers with the last
+one's and gives the region that changed; a backend redraws and presents
+that region where its swapchain allows.
+
+**Done when.**
+
+- [ ] a blinking caret redraws its own rectangle, shown by a count of
+  pixels drawn
+- [ ] an unchanged frame is not presented again
+- [ ] the cost of finding the damage is within a budget set here
+
+**Waits for** `19-present:03-hosts-keep-time`.
+
+**Spec.** §13.2; damage is to be written by this item.
+
+**Status.** Not started.
+
+## 19-present:06-units-for-cells — Units a terminal can snap to
+
+The core snaps to whatever a surface can address, a pixel or a cell.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-21: Cells are not a unit the core knows.** The terminal maps 8 ×
+  16 layout units to a cell inside its own package
+  (`renderers/terminal/src/root.zig:27`), and paints a cell when its
+  center lies in a command's bounds
+  (`renderers/terminal/src/cells.zig:27`). The core snaps to pixels only
+  (`core/src/emission.zig:287`). The cell size has three sources. Every
+  codepoint takes one cell (`text/glyphs/src/layout.zig:90`), and the
+  screen assumes the cursor moved one column
+  (`renderers/terminal/src/screen.zig:52`). A cell is a codepoint and
+  two colors (`renderers/terminal/src/cells.zig:5`).
+
+**Plan.** The record's scale becomes one for each axis, so a terminal's
+surface declares its cell as the step. Emission then snaps to cells as
+it snaps to pixels, and its rule that a line is at least one step wide
+gives a divider one cell. The cell size has one source.
+
+**Done when.**
+
+- [ ] a one-unit divider and a thin scrollbar show in the terminal's
+  test card
+- [ ] the terminal package holds no mapping of its own from units to
+  cells
+- [ ] the box tree's instruction counts do not grow past CI's gate
+
+**Waits for** `19-present:01-contract`.
+
+**Spec.** §6.2, §13.2.
+
+**Status.** Not started.
