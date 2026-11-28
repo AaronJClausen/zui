@@ -42,27 +42,31 @@ pub const BrowserPointer = struct {
 };
 
 /// The settings the page reads from its media queries, `navigator.language`,
-/// the document's direction, the window's focus and the `AccentColor`
-/// system color, each field named as the
+/// the document's direction and root font size, the window's focus, the
+/// `AccentColor` system color and the battery, each field named as the
 /// `zui.EnvironmentChange` it becomes. Until the page says otherwise, each
 /// is `zui.Environment`'s default; the first record reports every field.
 ///
 /// The page sends each as text: a `bool` as `"true"` or `"false"`, an enum
 /// by its tag name, a locale as its BCP 47 tag, a color as `#rrggbb` or
-/// `"none"`.
+/// `"none"`, a text scale as a finite decimal above 0.
 ///
 /// ```zig
 /// host.changeSetting("theme", "dark");
 /// host.changeSetting("locale", "fr-CA");
 /// host.changeSetting("accent", "#0075ff");
+/// host.changeSetting("text_scale", "1.25");
+/// host.changeSetting("power", "battery");
 /// ```
 pub const PageEnvironment = struct {
     theme: zui.Environment.Theme = .light,
     contrast: zui.Environment.Contrast = .normal,
     reduced_motion: bool = false,
     reduced_transparency: bool = false,
+    text_scale: f32 = 1,
     locale: zui.Locale = .default,
     direction: zui.ReadingDirection = .left_to_right,
+    power: zui.Environment.Power = .plugged,
     window_focused: bool = true,
     accent: ?zui.Color = null,
 
@@ -87,9 +91,15 @@ pub const PageEnvironment = struct {
             if (std.mem.eql(u8, text, "false")) return false;
             return null;
         }
+        if (Value == f32) return positiveScale(text);
         if (Value == zui.Locale) return localeKeepingWholeSubtags(text);
         if (Value == ?zui.Color) return colorOrNone(text);
         return std.meta.stringToEnum(Value, text);
+    }
+
+    fn positiveScale(text: []const u8) ?f32 {
+        const scale = std.fmt.parseFloat(f32, text) catch return null;
+        return if (std.math.isFinite(scale) and scale > 0) scale else null;
     }
 
     /// The accent `#rrggbb` or `"none"` names; null when `text` is neither.
@@ -1138,6 +1148,8 @@ test "the first record reports every setting, as the page measured it before the
     host.changeSetting("theme", "dark");
     host.changeSetting("locale", "fr-CA");
     host.changeSetting("direction", "right_to_left");
+    host.changeSetting("text_scale", "1.25");
+    host.changeSetting("power", "battery");
     try startedHost(&driver);
 
     var reported: zui.Environment = .{};
@@ -1147,6 +1159,8 @@ test "the first record reports every setting, as the page measured it before the
     try testing.expectEqual(zui.Environment.Theme.dark, reported.theme);
     try testing.expectEqualStrings("fr-CA", reported.locale.tag());
     try testing.expectEqual(zui.ReadingDirection.right_to_left, reported.direction);
+    try testing.expectEqual(@as(f32, 1.25), reported.text_scale);
+    try testing.expectEqual(zui.Environment.Power.battery, reported.power);
     try testing.expectEqual(zui.Environment.Contrast.normal, reported.contrast);
     try testing.expect(reported.window_focused);
 }
@@ -1161,8 +1175,10 @@ test "each setting the page changes reaches the next record once, and an unchang
         .{ .name = "contrast", .text = "high", .expected = .{ .contrast = .high } },
         .{ .name = "reduced_motion", .text = "true", .expected = .{ .reduced_motion = true } },
         .{ .name = "reduced_transparency", .text = "true", .expected = .{ .reduced_transparency = true } },
+        .{ .name = "text_scale", .text = "1.5", .expected = .{ .text_scale = 1.5 } },
         .{ .name = "locale", .text = "ar-EG", .expected = .{ .locale = try .parse("ar-EG") } },
         .{ .name = "direction", .text = "right_to_left", .expected = .{ .direction = .right_to_left } },
+        .{ .name = "power", .text = "saver", .expected = .{ .power = .saver } },
         .{ .name = "window_focused", .text = "false", .expected = .{ .window_focused = false } },
         .{ .name = "accent", .text = "#0075ff", .expected = .{ .accent = .rgb(0x0075ff) } },
     };
@@ -1212,6 +1228,8 @@ test "a setting or a value the host does not know is left out" {
     host.changeSetting("theme", "sepia");
     host.changeSetting("reduced_motion", "yes");
     host.changeSetting("locale", "");
+    host.changeSetting("power", "charging");
+    for ([_][]const u8{ "", "0", "-1.25", "nan", "inf", "1e39", "1.25x", "large" }) |text| host.changeSetting("text_scale", text);
     for ([_][]const u8{ "blue", "#0075f", "#+075ff", "#00_5ff", "rgb(0, 117, 255)" }) |text| host.changeSetting("accent", text);
     try testing.expectEqual(schedules, host.platform.schedules);
     try testing.expectEqual(PageEnvironment{}, host.page_environment);

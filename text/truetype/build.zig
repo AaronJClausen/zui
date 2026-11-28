@@ -11,11 +11,8 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run the unit tests");
     const check_step = b.step("check", "Compile the unit tests, natively and for wasm32-freestanding, without running them");
-    // Until stb is fetched, the module is not declared; a package that uses
-    // it checks for it, and asks for stb through this build all the same.
-    const stb_dependency = b.lazyDependency("stb", .{}) orelse return;
 
-    const truetype_module = b.addModule("zui_truetype", truetypeModuleOptions(b, stb_dependency, target, optimize, core_options));
+    const truetype_module = b.addModule("zui_truetype", truetypeModuleOptions(b, target, optimize, core_options));
     const unit_tests = b.addTest(.{ .root_module = truetype_module });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     check_step.dependOn(&unit_tests.step);
@@ -23,7 +20,7 @@ pub fn build(b: *std.Build) void {
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_tests = b.addTest(.{
         .name = "zui-truetype-freestanding",
-        .root_module = b.createModule(truetypeModuleOptions(b, stb_dependency, browser_target, optimize, core_options)),
+        .root_module = b.createModule(truetypeModuleOptions(b, browser_target, optimize, core_options)),
         .test_runner = .{ .path = b.path("src/freestanding_test_runner.zig"), .mode = .simple },
     });
     browser_tests.entry = .disabled;
@@ -31,31 +28,14 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&browser_tests.step);
 }
 
-fn truetypeModuleOptions(b: *std.Build, stb_dependency: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
+fn truetypeModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
     const core = b.dependency("zui_core", core_options.on(target, optimize));
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "zui", .module = core.module("zui") },
         .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
         .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") },
-        .{ .name = "stb_truetype", .module = stbTruetypeModule(b, stb_dependency, target, optimize) },
     }) catch @panic("out of memory");
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
-}
-
-/// stb_truetype's declarations, translated to Zig, with its implementation
-/// compiled in without a C library on every target, so it allocates only
-/// from the scratch a rasterizer is handed.
-fn stbTruetypeModule(b: *std.Build, stb_dependency: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
-    const translated = b.addTranslateC(.{
-        .root_source_file = stb_dependency.path("stb_truetype.h"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const module = translated.createModule();
-    module.link_libc = false;
-    module.addCSourceFile(.{ .file = b.path("src/stb_truetype.c"), .flags = &.{"-fvisibility=hidden"} });
-    module.addIncludePath(stb_dependency.path(""));
-    return module;
 }
 
 /// Core's options as the package depending on this one gave them, each

@@ -242,12 +242,24 @@ Wayland client has no modal loop to escape. So far it:
 - reports the environment the desktop gives over D-Bus: the theme, high
   contrast, reduced motion and the accent color from the XDG desktop
   portal's settings (`org.freedesktop.appearance`; an `accent-color` out
-  of 0 to 1 is no accent, `null`), on Wayland and X11 alike, and power
-  from UPower (on battery) and power-profiles-daemon (`power-saver` is
-  the saver), each change as it is signalled. Without a session bus, a
+  of 0 to 1 is no accent, `null`), the text scale from its
+  `org.gnome.desktop.interface` `text-scaling-factor` (one not finite
+  and above 0 is passed over), on Wayland and X11 alike, and power from
+  UPower (on battery) and power-profiles-daemon (`power-saver` is the
+  saver), each change as it is signalled. Without a session bus, a
   portal or either daemon, as in a container or under a bare compositor,
   those settings stay at zui's defaults, and `host.environmentSources()`
   says which answered;
+- reports the locale, as a BCP 47 tag, from the first of `LC_ALL`,
+  `LC_MESSAGES` and `LANG` that is set and not empty, read once when the
+  host opens and not followed: `fr_CA.UTF-8@euro` is `fr-CA`, a `@latin`
+  or `@cyrillic` modifier becomes the script (`sr_RS@latin` is
+  `sr-Latn-RS`) and any other modifier is dropped, and `C`, `POSIX` or a
+  name that is no language leaves the default. Its reading direction is
+  right to left for Arabic, Aramaic, Sorani, Divehi, Persian, Hebrew,
+  Kashmiri, Kurdish, Pashto, Sindhi, Syriac, Uyghur, Urdu and Yiddish,
+  unless the modifier names a Latin or Cyrillic script. No Linux setting
+  gives HDR headroom, which stays 1;
 - reports lifecycle events: SIGINT, SIGTERM and SIGHUP are
   `.terminate_requested`, after which the next wait ends at once and the
   next poll reports the window closed, even while the compositor shows

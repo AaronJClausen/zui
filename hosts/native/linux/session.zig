@@ -2,16 +2,20 @@ const std = @import("std");
 const zui = @import("zui");
 const linux = std.os.linux;
 const desktop_bus = @import("desktop_bus.zig");
+const locale = @import("locale.zig");
 const services = @import("services.zig");
 const file_watch = @import("file_watch.zig");
 const Inbox = @import("inbox.zig").Inbox;
 
-/// What the desktop's buses have said, which every window reports.
+/// What the desktop's buses have said, and the language the process's
+/// environment names, which every window reports.
 pub const DesktopSettings = struct {
     theme: zui.Environment.Theme = .light,
     contrast: zui.Environment.Contrast = .normal,
     reduced_motion: bool = false,
     reduced_transparency: bool = false,
+    text_scale: f32 = 1,
+    language: locale.Language = .{},
     on_battery: bool = false,
     power_saver: bool = false,
     accent: ?zui.Color = null,
@@ -28,6 +32,9 @@ pub const ReportedEnvironment = struct {
     contrast: zui.Environment.Contrast,
     reduced_motion: bool,
     reduced_transparency: bool,
+    text_scale: f32,
+    locale: zui.Locale,
+    direction: zui.ReadingDirection,
     power: zui.Environment.Power,
     system_material: bool,
     custom_title_bar: bool,
@@ -41,6 +48,9 @@ pub const ReportedEnvironment = struct {
             .contrast = settings.contrast,
             .reduced_motion = settings.reduced_motion,
             .reduced_transparency = settings.reduced_transparency,
+            .text_scale = settings.text_scale,
+            .locale = settings.language.locale,
+            .direction = settings.language.direction,
             .power = settings.power(),
             .system_material = window.shows_material and !settings.reduced_transparency,
             .custom_title_bar = window.custom_title_bar,
@@ -97,8 +107,15 @@ pub const Session = struct {
     /// beside its display's.
     pub const descriptor_count = 5;
 
-    pub fn open(self: *Session, io: std.Io, service_fake: ?*services.ServiceFake) error{NoWakeEvent}!void {
-        self.* = .{ .io = io, .wake_fd = undefined, .services = .{ .fake = service_fake } };
+    /// Takes the language from `locale_variables`, which the session
+    /// reports for as long as it is open.
+    pub fn open(self: *Session, io: std.Io, service_fake: ?*services.ServiceFake, locale_variables: locale.LocaleVariables) error{NoWakeEvent}!void {
+        self.* = .{
+            .io = io,
+            .wake_fd = undefined,
+            .settings = .{ .language = .of(locale_variables) },
+            .services = .{ .fake = service_fake },
+        };
         const wake_fd = linux.eventfd(0, linux.EFD.CLOEXEC | linux.EFD.NONBLOCK);
         if (linux.errno(wake_fd) != .SUCCESS) return error.NoWakeEvent;
         self.wake_fd = @intCast(wake_fd);
@@ -169,6 +186,7 @@ pub const Session = struct {
             .contrast => |contrast| settings.contrast = contrast,
             .reduced_motion => |reduced_motion| settings.reduced_motion = reduced_motion,
             .reduced_transparency => |reduced_transparency| settings.reduced_transparency = reduced_transparency,
+            .text_scale => |text_scale| settings.text_scale = text_scale,
             .on_battery => |on_battery| settings.on_battery = on_battery,
             .power_saver => |power_saver| settings.power_saver = power_saver,
             .accent => |accent| settings.accent = accent,
@@ -256,4 +274,33 @@ fn onTerminationSignal(_: std.posix.SIG) callconv(.c) void {
     const session = signalled_session.load(.acquire) orelse return;
     session.termination_signalled.store(true, .release);
     Session.wake(session);
+}
+
+const testing = std.testing;
+
+fn environmentOf(inbox: *const Inbox) zui.Environment {
+    var environment: zui.Environment = .{};
+    for (inbox.events[0..inbox.event_count]) |event| environment.apply(event.environment);
+    return environment;
+}
+
+test "the first report carries the language the environment variables name, and a text scale the desktop changes follows" {
+    var session: Session = undefined;
+    try session.open(testing.io, null, .{ .lc_messages = "ar_EG.UTF-8", .lang = "en_US.UTF-8" });
+    defer session.close();
+
+    var inbox: Inbox = .{};
+    const first: ReportedEnvironment = .of(session.settings, .{});
+    try testing.expect(ReportedEnvironment.deliverChanges(null, first, &inbox));
+    try testing.expectEqual(std.meta.fields(ReportedEnvironment).len, inbox.event_count);
+    const reported = environmentOf(&inbox);
+    try testing.expectEqualStrings("ar-EG", reported.locale.tag());
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, reported.direction);
+    try testing.expectEqual(@as(f32, 1), reported.text_scale);
+
+    try testing.expectEqual(null, session.settle(.{ .text_scale = 1.25 }));
+    inbox = .{};
+    try testing.expect(ReportedEnvironment.deliverChanges(first, .of(session.settings, .{}), &inbox));
+    try testing.expectEqual(1, inbox.event_count);
+    try testing.expectEqual(zui.EnvironmentChange{ .text_scale = 1.25 }, inbox.events[0].environment);
 }

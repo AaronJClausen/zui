@@ -14,8 +14,6 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    // Until stb is fetched, the font system declares no module, and every
-    // step here needs it.
     if (truetypeDeclaring(b, core_options.on(target, optimize)) == null) return;
     const web_module = webModule(b, "src/root.zig", target, optimize, core_options);
     web_module.addImport("zui_testing", b.dependency("zui_core", core_options.on(target, optimize)).module("zui_testing"));
@@ -190,9 +188,8 @@ fn fontsDependency(b: *std.Build) *std.Build.Dependency {
     return b.dependency("zui_fonts", .{});
 }
 
-/// The font system the client's text adds the page's fonts to, once it has
-/// declared its module: until stb is fetched it returns from `build()`
-/// before declaring it.
+/// The font system the client's text adds the page's fonts to, or null when
+/// its build declared no module, which every step here needs.
 fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
     const dependency = b.dependency("zui_truetype", args);
     return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;

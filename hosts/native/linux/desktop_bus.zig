@@ -1,7 +1,8 @@
-//! What the desktop says over D-Bus: the theme, contrast, reduced motion
-//! and accent color from the XDG desktop portal's settings on the session
-//! bus, and from the system bus whether the machine runs on battery (UPower), saves
-//! power (power-profiles-daemon) and is about to sleep (logind).
+//! What the desktop says over D-Bus: the theme, contrast, reduced motion,
+//! accent color and text scale from the XDG desktop portal's settings on
+//! the session bus, and from the system bus whether the machine runs on
+//! battery (UPower), saves power (power-profiles-daemon) and is about to
+//! sleep (logind).
 
 const std = @import("std");
 const zui = @import("zui");
@@ -14,6 +15,8 @@ pub const Report = union(enum) {
     reduced_motion: bool,
     /// Null when the user set none.
     accent: ?zui.Color,
+    /// GNOME's text scaling factor, finite and above 0.
+    text_scale: f32,
     /// No portal key carries it yet, so only a harness reports it.
     reduced_transparency: bool,
     on_battery: bool,
@@ -43,7 +46,13 @@ const portal = struct {
     const path = "/org/freedesktop/portal/desktop";
     const interface = "org.freedesktop.portal.Settings";
     const appearance = "org.freedesktop.appearance";
-    const setting_changed_rule = "type='signal',sender='" ++ service ++ "',interface='" ++ interface ++ "',member='SettingChanged',path='" ++ path ++ "',arg0='" ++ appearance ++ "'";
+    const desktop_interface = "org.gnome.desktop.interface";
+    const namespaces = [_][]const u8{ appearance, desktop_interface };
+    const setting_changed_rules = [_][]const u8{ settingChangedRule(appearance), settingChangedRule(desktop_interface) };
+
+    fn settingChangedRule(comptime namespace: []const u8) []const u8 {
+        return "type='signal',sender='" ++ service ++ "',interface='" ++ interface ++ "',member='SettingChanged',path='" ++ path ++ "',arg0='" ++ namespace ++ "'";
+    }
 };
 
 const properties_interface = "org.freedesktop.DBus.Properties";
@@ -104,12 +113,10 @@ pub const DesktopBus = struct {
     fn openSession(self: *DesktopBus, io: std.Io, address: []const u8, deadline: zui.Instant) !void {
         try self.session.open(io, address, deadline);
         try sayHello(&self.session, io, deadline);
-        try addMatch(&self.session, io, portal.setting_changed_rule, deadline);
-        var body_buffer: [64]u8 = undefined;
+        for (portal.setting_changed_rules) |rule| try addMatch(&self.session, io, rule, deadline);
+        var body_buffer: [128]u8 = undefined;
         var body: dbus.Writer = .{ .buffer = &body_buffer };
-        const namespaces = body.beginArray(4);
-        body.string(portal.appearance);
-        body.endArray(namespaces);
+        body.stringArray(&portal.namespaces);
         self.awaited.settings = try self.session.send(io, .{
             .type = .method_call,
             .destination = portal.service,
@@ -272,30 +279,54 @@ fn isSignal(header: dbus.Header, interface: []const u8, member: []const u8) bool
     return std.mem.eql(u8, header.interface orelse "", interface) and std.mem.eql(u8, header.member orelse "", member);
 }
 
+const Namespace = enum { appearance, desktop_interface };
+
+fn namespaceOf(name: []const u8) ?Namespace {
+    if (std.mem.eql(u8, name, portal.appearance)) return .appearance;
+    if (std.mem.eql(u8, name, portal.desktop_interface)) return .desktop_interface;
+    return null;
+}
+
 /// `ReadAll`'s answer, `a{sa{sv}}`: settings by namespace.
 fn readAllSettings(body: *dbus.Reader, listener: anytype) dbus.Reader.Error!void {
     const namespaces_end = try body.beginArray(8);
     while (body.position < namespaces_end) {
         try body.beginStruct();
-        const namespace = try body.string();
+        const namespace = namespaceOf(try body.string());
         const settings_end = try body.beginArray(8);
-        if (!std.mem.eql(u8, namespace, portal.appearance)) {
+        if (namespace == null) {
             body.position = settings_end;
             continue;
         }
         while (body.position < settings_end) {
             try body.beginStruct();
             const key = try body.string();
-            try readAppearanceSetting(body, key, listener);
+            try readSetting(body, namespace.?, key, listener);
         }
     }
 }
 
 /// `SettingChanged`'s arguments, `ssv`.
 fn readSettingChanged(body: *dbus.Reader, listener: anytype) dbus.Reader.Error!void {
-    if (!std.mem.eql(u8, try body.string(), portal.appearance)) return;
+    const namespace = namespaceOf(try body.string()) orelse return;
     const key = try body.string();
-    try readAppearanceSetting(body, key, listener);
+    try readSetting(body, namespace, key, listener);
+}
+
+fn readSetting(body: *dbus.Reader, namespace: Namespace, key: []const u8, listener: anytype) dbus.Reader.Error!void {
+    switch (namespace) {
+        .appearance => try readAppearanceSetting(body, key, listener),
+        .desktop_interface => try readDesktopInterfaceSetting(body, key, listener),
+    }
+}
+
+/// Only `text-scaling-factor`, a `d`; a scale that is not finite and
+/// above 0 is passed over.
+fn readDesktopInterfaceSetting(body: *dbus.Reader, key: []const u8, listener: anytype) dbus.Reader.Error!void {
+    const value_signature = try body.variantSignature();
+    if (!std.mem.eql(u8, key, "text-scaling-factor") or !std.mem.eql(u8, value_signature, "d")) return body.skip(value_signature);
+    const text_scale: f32 = @floatCast(try body.double());
+    if (std.math.isFinite(text_scale) and text_scale > 0) listener.onDesktopReport(.{ .text_scale = text_scale });
 }
 
 /// A key's variant: the accent is a `(ddd)`, each other setting the host
@@ -388,11 +419,16 @@ fn writeAccent(body: *dbus.Writer, channels: [3]f64) void {
     for (channels) |channel| body.double(channel);
 }
 
-test "the portal's settings are the accent, theme, contrast and reduced motion, and other namespaces are passed over" {
-    var body_buffer: [512]u8 = undefined;
+fn writeTextScale(body: *dbus.Writer, text_scale: f64) void {
+    body.signature("d");
+    body.double(text_scale);
+}
+
+test "the portal's settings are the accent, theme, contrast, reduced motion and text scale, and other keys and namespaces are passed over" {
+    var body_buffer: [1024]u8 = undefined;
     var body: dbus.Writer = .{ .buffer = &body_buffer };
     const namespaces = body.beginArray(8);
-    for ([_][]const u8{ "org.gnome.desktop.interface", portal.appearance }) |namespace| {
+    for ([_][]const u8{ "org.gnome.desktop.a11y", portal.desktop_interface, portal.appearance }) |namespace| {
         body.beginStruct();
         body.string(namespace);
         const settings = body.beginArray(8);
@@ -405,15 +441,22 @@ test "the portal's settings are the accent, theme, contrast and reduced motion, 
             body.signature("u");
             body.uint32(1);
         }
+        body.beginStruct();
+        body.string("cursor-size");
+        body.signature("d");
+        body.double(48);
+        body.beginStruct();
+        body.string("text-scaling-factor");
+        writeTextScale(&body, if (std.mem.eql(u8, namespace, portal.desktop_interface)) 1.25 else 2);
         body.endArray(settings);
     }
     body.endArray(namespaces);
 
     var desktop: DesktopBus = .{ .awaited = .{ .settings = 4 } };
     var reports: Reports = .{};
-    var buffer: [1024]u8 = undefined;
+    var buffer: [2048]u8 = undefined;
     desktop.readSessionMessage(try decodeMessage(&buffer, .{ .type = .method_return, .reply_serial = 4, .signature = "a{sa{sv}}" }, body_buffer[0..body.len]), &reports);
-    try testing.expectEqualSlices(Report, &.{ .{ .accent = .rgb(0x3366ff) }, .{ .theme = .dark }, .{ .contrast = .high }, .{ .reduced_motion = true } }, reports.all());
+    try testing.expectEqualSlices(Report, &.{ .{ .text_scale = 1.25 }, .{ .accent = .rgb(0x3366ff) }, .{ .theme = .dark }, .{ .contrast = .high }, .{ .reduced_motion = true } }, reports.all());
     try testing.expect(desktop.sources.settings_portal);
     try testing.expect(!desktop.awaitingReplies());
 }
@@ -432,6 +475,25 @@ test "a changed accent is reported, and one out of range is reported as unset" {
         desktop.readSessionMessage(try decodeMessage(&buffer, .{ .type = .signal, .path = portal.path, .interface = portal.interface, .member = "SettingChanged", .signature = "ssv" }, body_buffer[0..body.len]), &reports);
     }
     try testing.expectEqualSlices(Report, &.{ .{ .accent = .rgb(0xff8000) }, .{ .accent = null }, .{ .accent = null } }, reports.all());
+}
+
+test "a changed text scale is reported, and one not finite and above 0, or not a double, is passed over" {
+    var desktop: DesktopBus = .{};
+    var reports: Reports = .{};
+    var buffer: [512]u8 = undefined;
+    for ([_]?f64{ 1.5, 0, -1, std.math.nan(f64), std.math.inf(f64), 1e300, null, 0.75 }) |text_scale| {
+        var body_buffer: [128]u8 = undefined;
+        var body: dbus.Writer = .{ .buffer = &body_buffer };
+        body.string(portal.desktop_interface);
+        body.string("text-scaling-factor");
+        body.signature("v");
+        if (text_scale) |scale| writeTextScale(&body, scale) else {
+            body.signature("u");
+            body.uint32(2);
+        }
+        desktop.readSessionMessage(try decodeMessage(&buffer, .{ .type = .signal, .path = portal.path, .interface = portal.interface, .member = "SettingChanged", .signature = "ssv" }, body_buffer[0..body.len]), &reports);
+    }
+    try testing.expectEqualSlices(Report, &.{ .{ .text_scale = 1.5 }, .{ .text_scale = 0.75 } }, reports.all());
 }
 
 test "a changed setting is reported, and the portal's error leaves the settings unanswered" {
@@ -555,32 +617,61 @@ fn takePortalName(connection: *dbus.Connection, io: std.Io, deadline: zui.Instan
     try awaitReply(connection, io, try connection.send(io, request_name, body_buffer[0..body.len], deadline), deadline);
 }
 
-/// A `SettingChanged` signal, or with `reply_to` the answer to `ReadAll`.
-fn sendColorScheme(connection: *dbus.Connection, io: std.Io, reply_to: ?*const ReadAllWatch, value: u32, deadline: zui.Instant) !void {
+/// A setting the played portal sends.
+const PlayedSetting = union(enum) {
+    color_scheme: u32,
+    text_scale: f64,
+
+    fn namespace(self: PlayedSetting) []const u8 {
+        return switch (self) {
+            .color_scheme => portal.appearance,
+            .text_scale => portal.desktop_interface,
+        };
+    }
+
+    fn key(self: PlayedSetting) []const u8 {
+        return switch (self) {
+            .color_scheme => "color-scheme",
+            .text_scale => "text-scaling-factor",
+        };
+    }
+
+    fn writeValue(self: PlayedSetting, body: *dbus.Writer) void {
+        switch (self) {
+            .color_scheme => |value| {
+                body.signature("u");
+                body.uint32(value);
+            },
+            .text_scale => |value| writeTextScale(body, value),
+        }
+    }
+};
+
+/// The answer to `ReadAll`, each setting in a namespace of its own.
+fn answerReadAll(connection: *dbus.Connection, io: std.Io, call: *const ReadAllWatch, settings: []const PlayedSetting, deadline: zui.Instant) !void {
+    var body_buffer: [512]u8 = undefined;
+    var body: dbus.Writer = .{ .buffer = &body_buffer };
+    const namespaces = body.beginArray(8);
+    for (settings) |setting| {
+        body.beginStruct();
+        body.string(setting.namespace());
+        const entries = body.beginArray(8);
+        body.beginStruct();
+        body.string(setting.key());
+        setting.writeValue(&body);
+        body.endArray(entries);
+    }
+    body.endArray(namespaces);
+    _ = try connection.send(io, .{ .type = .method_return, .reply_serial = call.serial, .destination = call.sender[0..call.sender_len], .signature = "a{sa{sv}}" }, body_buffer[0..body.len], deadline);
+}
+
+fn signalSettingChanged(connection: *dbus.Connection, io: std.Io, setting: PlayedSetting, deadline: zui.Instant) !void {
     var body_buffer: [256]u8 = undefined;
     var body: dbus.Writer = .{ .buffer = &body_buffer };
-    if (reply_to == null) {
-        body.string(portal.appearance);
-        body.string("color-scheme");
-        body.signature("u");
-        body.uint32(value);
-    } else {
-        const namespaces = body.beginArray(8);
-        body.beginStruct();
-        body.string(portal.appearance);
-        const settings = body.beginArray(8);
-        body.beginStruct();
-        body.string("color-scheme");
-        body.signature("u");
-        body.uint32(value);
-        body.endArray(settings);
-        body.endArray(namespaces);
-    }
-    const header: dbus.Header = if (reply_to) |call|
-        .{ .type = .method_return, .reply_serial = call.serial, .destination = call.sender[0..call.sender_len], .signature = "a{sa{sv}}" }
-    else
-        .{ .type = .signal, .path = portal.path, .interface = portal.interface, .member = "SettingChanged", .signature = "ssv" };
-    _ = try connection.send(io, header, body_buffer[0..body.len], deadline);
+    body.string(setting.namespace());
+    body.string(setting.key());
+    setting.writeValue(&body);
+    _ = try connection.send(io, .{ .type = .signal, .path = portal.path, .interface = portal.interface, .member = "SettingChanged", .signature = "ssv" }, body_buffer[0..body.len], deadline);
 }
 
 fn receiveReportsBefore(desktop: *DesktopBus, reports: *Reports, io: std.Io, deadline: zui.Instant) !void {
@@ -588,7 +679,7 @@ fn receiveReportsBefore(desktop: *DesktopBus, reports: *Reports, io: std.Io, dea
     desktop.receive(reports);
 }
 
-test "through a bus daemon, the portal's answer and its signals reach the host, and another sender's do not" {
+test "through a bus daemon, the portal's answer and its signals of each namespace reach the host, and another sender's do not" {
     const address = std.mem.span(std.c.getenv("ZUI_HOST_TEST_SESSION_BUS") orelse return error.SkipZigTest);
     const io = testing.io;
     const deadline = zui.Instant.fromTimestamp(std.Io.Timestamp.now(io, .awake)).addNanoseconds(5 * std.time.ns_per_s);
@@ -605,7 +696,7 @@ test "through a bus daemon, the portal's answer and its signals reach the host, 
         if (!played_portal.waitFor(io, std.os.linux.POLL.IN, deadline)) return error.Timeout;
         try played_portal.receive(&read_all);
     }
-    try sendColorScheme(&played_portal, io, &read_all, 1, deadline);
+    try answerReadAll(&played_portal, io, &read_all, &.{ .{ .color_scheme = 1 }, .{ .text_scale = 1.25 } }, deadline);
     var reports: Reports = .{};
     while (desktop.awaitingReplies()) try receiveReportsBefore(&desktop, &reports, io, deadline);
     try testing.expect(desktop.sources.settings_portal);
@@ -613,12 +704,13 @@ test "through a bus daemon, the portal's answer and its signals reach the host, 
     var impostor: dbus.Connection = .{};
     defer impostor.close();
     try connectAndSayHello(&impostor, io, address, deadline);
-    try sendColorScheme(&impostor, io, null, 1, deadline);
+    try signalSettingChanged(&impostor, io, .{ .color_scheme = 1 }, deadline);
     var get_id = bus_service;
     get_id.member = "GetId";
     // The bus has routed the impostor's signal once it answers a call sent after it.
     try awaitReply(&impostor, io, try impostor.send(io, get_id, "", deadline), deadline);
-    try sendColorScheme(&played_portal, io, null, 2, deadline);
-    while (reports.count < 2) try receiveReportsBefore(&desktop, &reports, io, deadline);
-    try testing.expectEqualSlices(Report, &.{ .{ .theme = .dark }, .{ .theme = .light } }, reports.all());
+    try signalSettingChanged(&played_portal, io, .{ .color_scheme = 2 }, deadline);
+    try signalSettingChanged(&played_portal, io, .{ .text_scale = 1.5 }, deadline);
+    while (reports.count < 4) try receiveReportsBefore(&desktop, &reports, io, deadline);
+    try testing.expectEqualSlices(Report, &.{ .{ .theme = .dark }, .{ .text_scale = 1.25 }, .{ .theme = .light }, .{ .text_scale = 1.5 } }, reports.all());
 }

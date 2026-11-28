@@ -721,18 +721,22 @@ pub const Fonts = struct {
 ### Fonts out of the box · *shipped*
 
 `zui_truetype.Text` is a text contract you do not write: TrueType fonts
-on stb_truetype, laid out through `zui_glyphs`, whose one layout both
-measures a run and tells every renderer where to draw each glyph, so
-text is drawn where it was measured. Given no fonts it draws in Atkinson
-Hyperlegible Regular as font 0; `zui_fonts` bundles that, its bold,
-italic and bold italic, and Liberation Mono, and only the ones you
-reference are embedded. Each renderer declares how it places glyphs, on
-the pixel grid or one per terminal cell, and the text lays out for it; a
-renderer has no fonts of its own, so the same typefaces draw on raylib,
-sokol, the browser and the terminal, and text in a font the text lacks
-is not drawn. Its fingerprint covers its fonts and placement, so a
+read and rasterized in Zig, laid out through `zui_glyphs`, whose one
+layout both measures a run and tells every renderer where to draw each
+glyph, so text is drawn where it was measured. Given no fonts it draws
+in Atkinson Hyperlegible Regular as font 0; `zui_fonts` bundles that,
+its bold, italic and bold italic, and Liberation Mono, and only the ones
+you reference are embedded. Each renderer declares how it places glyphs,
+on the pixel grid or one per terminal cell, and the text lays out for
+it; a renderer has no fonts of its own, so the same typefaces draw on
+raylib, sokol, the browser and the terminal, and text in a font the text
+lacks is not drawn. Its fingerprint covers its fonts and placement, so a
 remote renderer with other fonts refuses your stream. Reach it through
 the `zui` dependency: `zui.builder.dependency("zui_truetype", .{})`.
+Every face of a collection loads: `Face.countIn(bytes)` says how many a
+`.ttc` holds and `text.addFontInCollection(bytes, 1)` adds its second.
+Bytes that are not a font are refused with `error.InvalidFont`, and a
+malformed glyph is drawn blank, never read past the font's end.
 
 `src/typefaces.zig`
 
@@ -1209,20 +1213,23 @@ holds the current values: theme, contrast, reduced motion and
 transparency, text scale, locale, reading direction, HDR headroom,
 power, window focus, the user's accent color (`null` where the system
 has none), and whether the system material (Mica on Windows, a
-compositor's blur on Wayland or X11) shows behind the window. the native
+compositor's blur on Wayland or X11) shows behind the window. The native
 Windows host reads them from the system, the accent from
 `DwmGetColorizationColor`, and the native Linux host reads the theme,
-contrast, reduced motion and accent from the XDG desktop portal and
-power from UPower and power-profiles-daemon, over D-Bus, and shows the
-material where the compositor offers `ext_background_effect_v1` or
-KWin's blur, on X11 through `_KDE_NET_WM_BLUR_BEHIND_REGION` on a 32-bit
-window; where no portal answers, they stay at their defaults. The web
-host reads the theme, contrast, reduced motion and transparency from the
-page's media queries, the locale from `navigator.language`, the
-direction from the document's, the window's focus, and the accent from
-the CSS `AccentColor`. `zui_design.Preferences.from` takes the
-environment's accent as the design's accent unless the application's
-choices name one.
+contrast, reduced motion, accent and text scale from the XDG desktop
+portal and power from UPower and power-profiles-daemon, over D-Bus, the
+locale and its reading direction from `LC_ALL`, `LC_MESSAGES` or `LANG`
+once at the start, and shows the material where the compositor offers
+`ext_background_effect_v1` or KWin's blur, on X11 through
+`_KDE_NET_WM_BLUR_BEHIND_REGION` on a 32-bit window; where no portal
+answers, they stay at their defaults. The web host reads the theme,
+contrast, reduced motion and transparency from the page's media queries,
+the locale from `navigator.language`, the direction from the document's,
+the text scale from the root's font size over the browser's default, the
+window's focus, power from the battery where the browser gives it, and
+the accent from the CSS `AccentColor`. `zui_design.Preferences.from`
+takes the environment's accent as the design's accent unless the
+application's choices name one.
 
 `src/ui/palette.zig`
 

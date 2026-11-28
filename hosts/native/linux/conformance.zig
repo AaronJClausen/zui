@@ -12,6 +12,7 @@ const Host = zui_host.linux.WaylandHost;
 const keys = zui_host.linux.keys;
 const TitleBar = zui_host.linux.TitleBar;
 const desktop_bus = zui_host.linux.desktop_bus;
+const locale = zui_host.linux.locale;
 const services = zui_host.linux.services;
 
 const testing = std.testing;
@@ -321,7 +322,9 @@ fn expectHostTitleBarWorks(window: *UnshownWindow) !void {
     try testing.expect(polled.poll(window_host));
     try testing.expectEqual(@as(usize, 0), countOfKind(&polled, .pointer_down) + countOfKind(&polled, .pointer_up) + countOfKind(&polled, .pointer_move));
 
-    clickTitleBar(window_host, main, .{ @as(f32, @floatFromInt(width)) - TitleBar.button_width / 2, TitleBar.height / 2 }, 8);
+    // The compositor may have maximized the window by now, moving the close button to its new right edge.
+    const close_button: [2]f32 = .{ @as(f32, @floatFromInt(main.surface_size[0])) - TitleBar.button_width / 2, TitleBar.height / 2 };
+    clickTitleBar(window_host, main, close_button, 8);
     try testing.expect(!polled.poll(window_host));
 }
 
@@ -441,7 +444,7 @@ fn environmentOf(polled: *const zui_testing.PolledRecord) struct { environment: 
     return .{ .environment = environment, .changes = changes };
 }
 
-test "without a bus to read, the first poll reports the environment at zui's defaults" {
+test "without a bus to read, the first poll reports the environment at zui's defaults, and the language the process's environment names" {
     var window: UnshownWindow = .{};
     try window.openReading(1, .{ .session = "unix:path=/nonexistent/zui-host-session-bus", .system = "unix:path=/nonexistent/zui-host-system-bus" });
     defer window.close();
@@ -449,8 +452,9 @@ test "without a bus to read, the first poll reports the environment at zui's def
     polled.init();
     _ = polled.poll(window.host());
     const reported = environmentOf(&polled);
-    try testing.expectEqual(@as(usize, 9), reported.changes);
-    try testing.expectEqual(zui.Environment{ .window_focused = true }, reported.environment);
+    try testing.expectEqual(@as(usize, 12), reported.changes);
+    const language: locale.Language = .of(.ofProcess());
+    try testing.expectEqual(zui.Environment{ .window_focused = true, .locale = language.locale, .direction = language.direction }, reported.environment);
     try testing.expectEqual(desktop_bus.Sources{}, window.host().environmentSources());
 }
 
@@ -464,7 +468,7 @@ test "the desktop's own buses, where they run, report the whole environment with
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window.host());
-    try testing.expectEqual(@as(usize, 9), environmentOf(&polled).changes);
+    try testing.expectEqual(@as(usize, 12), environmentOf(&polled).changes);
 }
 
 test "a setting the desktop changes is reported, and only what changed" {
@@ -493,6 +497,10 @@ test "a setting the desktop changes is reported, and only what changed" {
         _ = polled.poll(window_host);
         try testing.expectEqual(step[1], polled.find(.environment).?.power);
     }
+
+    window_host.onDesktopReport(.{ .text_scale = 1.25 });
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(f32, 1.25), polled.find(.environment).?.text_scale);
 }
 
 test "the desktop's accent is reported when set, as null when unset, and again when it changes" {

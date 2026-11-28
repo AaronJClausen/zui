@@ -27,11 +27,7 @@ pub const Text = struct {
     truetype: zui_truetype.Text = .{},
 
     pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Text {
-        const font_bytes = try gpa.alloc(u8, max_font_bytes);
-        // stb_truetype trusts a font's offsets, so bytes that are not a
-        // font are read past their end, within this.
-        @memset(font_bytes, 0);
-        return .{ .font_bytes = font_bytes };
+        return .{ .font_bytes = try gpa.alloc(u8, max_font_bytes) };
     }
 
     pub fn deinit(self: *Text, gpa: std.mem.Allocator) void {

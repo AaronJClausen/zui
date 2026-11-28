@@ -82,16 +82,19 @@ async function waitUntil(condition, what) {
 
 await waitUntil(() => inWorkerOrNot("zuiHost.framesDrawn > 0").catch(() => false), "the worker drew no frame");
 
-const pageMeasured = await evaluate(`(() => {
+const pageMeasured = await evaluate(`(async () => {
   const probe = document.createElement("span");
   probe.style.cssText = "display: none; color: AccentColor";
   document.documentElement.append(probe);
   const [red, green, blue] = getComputedStyle(probe).color.match(/\\d+/g).map((channel) => Number(channel).toString(16).padStart(2, "0"));
   probe.remove();
-  return { locale: navigator.language, window_focused: String(document.hasFocus()), accent: \`#\${red}\${green}\${blue}\` };
+  const battery = await navigator.getBattery?.().catch(() => null);
+  return { locale: navigator.language, window_focused: String(document.hasFocus()), accent: \`#\${red}\${green}\${blue}\`, power: battery && !battery.charging ? "battery" : "plugged" };
 })()`);
 if (!/^#[0-9a-f]{6}$/.test(pageMeasured.accent)) await fail(`the page's AccentColor read as ${JSON.stringify(pageMeasured.accent)}, not a color`);
-const firstSettings = { theme: "light", contrast: "normal", reduced_motion: "false", reduced_transparency: "false", direction: "left_to_right", ...pageMeasured };
+const firstSettings = { theme: "light", contrast: "normal", reduced_motion: "false", reduced_transparency: "false", text_scale: "1", direction: "left_to_right", ...pageMeasured };
+// The battery answers after the first settings are sent.
+await waitUntil(async () => (await inWorker("zuiHost.settings.power")) === pageMeasured.power, `the worker did not hear the page's power become ${pageMeasured.power}`);
 const deliveredFirst = await inWorker("zuiHost.settings");
 for (const [name, value] of Object.entries(firstSettings)) {
   if (deliveredFirst[name] !== value) await fail(`the worker's first settings had ${name} ${JSON.stringify(deliveredFirst[name])}, not the page's ${JSON.stringify(value)}`);
@@ -306,6 +309,8 @@ await expectSetting("reduced_transparency", "false", () => emulateMedia({ "prefe
 const otherLanguage = "ar-EG";
 await expectSetting("locale", otherLanguage, () => evaluate(`(Object.defineProperty(navigator, "language", { value: ${JSON.stringify(otherLanguage)}, configurable: true }), dispatchEvent(new Event("languagechange")), true)`));
 await expectSetting("locale", pageMeasured.locale, () => evaluate(`(delete navigator.language, dispatchEvent(new Event("languagechange")), true)`));
+await expectSetting("text_scale", "1.25", () => evaluate(`(document.documentElement.style.fontSize = "20px", true)`));
+await expectSetting("text_scale", "1", () => evaluate(`(document.documentElement.style.removeProperty("font-size"), true)`));
 
 // Another tab in front hides the page and takes the window's focus.
 await pause(300);

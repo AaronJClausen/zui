@@ -1,7 +1,7 @@
 viewport 640x384, 1 pixels a unit
 placement pixel_grid
 fonts df582f8282bf04c6
-glyphs 131, coverage 00194b7bdb0c926b
+glyphs 131, coverage ce0628d7949edc95
 rectangle id=card x=0 y=0 w=640 h=384 color=#f5f8fe
 clip_begin id=card x=0 y=0 w=640 h=384
 rectangle id=identity x=0 y=0 w=640 h=32 color=#24272a

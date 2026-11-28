@@ -93,7 +93,8 @@ export fn zuiWebAddTrueTypeFont(count: usize) i32 {
 }
 
 /// Since `zuiWebInit`, how often a frame left glyphs out because the atlas
-/// was full, or stb_truetype ran out of memory rasterizing one.
+/// was full, or a glyph was left blank because rasterizing it ran out of
+/// scratch.
 export fn zuiWebGlyphOverflows() u32 {
     return renderer.glyphOverflows();
 }
