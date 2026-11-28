@@ -35,6 +35,9 @@ pub fn withoutOption(arena: std.mem.Allocator, arguments: []const [:0]const u8, 
     return .{ .value = arguments[index + 1], .others = others.items };
 }
 
+/// The terminal's host, whose run Ctrl+Q ends as well as Ctrl+C.
+pub const Host = zui_terminal.HostWith(.{ .closing_chords = &.{.{ .key = .q, .modifiers = .{ .control = true } }} });
+
 /// The terminal is the screen: a line logged on it would stay among the
 /// cells until they change.
 pub fn noticeAfterStarting(notice: zui_app.Notice) void {

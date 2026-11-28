@@ -16,7 +16,9 @@ const zui_truetype = @import("zui_truetype");
 const zui_tour = @import("zui_tour");
 const dump = @import("dump.zig");
 
-const App = zui_tour.App(.{ .Host = zui_terminal.Host, .Renderer = zui_terminal.Renderer, .Text = zui_truetype.Text, .renderer_name = "terminal" });
+const App = zui_tour.App(.{ .Host = dump.Host, .Renderer = zui_terminal.Renderer, .Text = zui_truetype.Text, .renderer_name = "terminal" });
+
+pub const panic = zui_terminal.panic;
 
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());

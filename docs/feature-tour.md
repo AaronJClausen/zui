@@ -1256,8 +1256,12 @@ Lifecycle events cover suspend, resume, a termination request (Ctrl+C, a
 closing console, the session ending) and low memory. the native Windows
 host reports all of them; the native Linux host reports dropped files,
 SIGINT, SIGTERM and SIGHUP as termination requests, and the system
-sleeping and waking as suspend and resume; the web host reports the page
-hidden as suspend, and draws nothing until it is shown again, as resume.
+sleeping and waking as suspend and resume; the terminal host reports
+Ctrl+C as the key and then a termination request, and puts the terminal
+back on SIGTERM, SIGHUP, SIGINT, SIGQUIT and, with
+`pub const panic = zui_terminal.panic;`, a panic; the web host reports
+the page hidden as suspend, and draws nothing until it is shown again,
+as resume.
 
 `src/ui/system.zig`
 
@@ -3291,7 +3295,8 @@ zui draws nothing and opens no windows itself. Renderers and hosts are
 plain types checked at compile time, with conformance suites each runs
 in its package's CI job. Today there are the raylib renderer and adapter
 host in `renderers/raylib/`, the sokol renderer in `renderers/sokol/`,
-the terminal renderer and host in `renderers/terminal/`, and, in
+the terminal renderer and host in `renderers/terminal/` (keys, the
+mouse's three buttons and wheel, focus and bracketed paste), and, in
 `hosts/native/`, the native Windows host (message loop on its own
 thread, per-monitor DPI, Mica, IME, clipboard, opening URLs, dropped
 files, file watching), and the native Linux host, which connects to

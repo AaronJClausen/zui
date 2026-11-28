@@ -525,22 +525,25 @@ lies inside a command's bounds. It declares cell placement, and its
 glyph. `src/cells.zig` paints a frame's commands into a `CellBuffer`;
 `src/screen.zig` double-buffers it and writes only the cells that
 changed; `src/input.zig`'s `InputDecoder` turns UTF-8, VT key sequences,
-SGR mouse reports and focus reports into a frame record's events;
-`src/terminal.zig` enters raw mode on the alternate screen, waits as
+SGR mouse reports, focus reports and bracketed pastes into a frame
+record's events, Ctrl+C as a key and a terminate request;
+`src/terminal.zig` enters raw mode on the alternate screen, restores it
+from a signal, a console event or `zui_terminal.panic`, waits as
 `nextFrame` says, and wakes through a console input record on Windows
-and a pipe elsewhere; `src/host.zig`'s `Host` puts them together as
-zui's host contract, handing the `Renderer` its stdout writer in each
-`.terminal` surface. Its conformance harness reads each pixel back as
-the cell covering it, so it passes the renderer suite at a tolerance of
-0, and its `test` step runs the suite too. Its targets are
-`examples/tour.zig`, the whole tour, less the screens whose commands a
-terminal does not draw, and `examples/test_card.zig`, the test card at
-80×24 cells, both in `zui_truetype`'s text laid out in cells; each takes
-`--dump`, which draws frames into cells without a terminal and prints
-their glyphs (`examples/dump.zig`). `src/snapshot.zig` writes cells as
-text, reads them back and names the cells that differ, with which the
-test card's `--dump --check` compares each scene with its committed
-snapshot, and `--dump --approve` writes them.
+and a pipe elsewhere, which SIGWINCH also writes; `src/host.zig`'s
+`Host` puts them together as zui's host contract, handing the `Renderer`
+its stdout writer in each `.terminal` surface. Its conformance harness
+reads each pixel back as the cell covering it, so it passes the renderer
+suite at a tolerance of 0, and its `test` step runs the suite too. Its
+targets are `examples/tour.zig`, the whole tour, less the screens whose
+commands a terminal does not draw, and `examples/test_card.zig`, the
+test card at 80×24 cells, both in `zui_truetype`'s text laid out in
+cells; each takes `--dump`, which draws frames into cells without a
+terminal and prints their glyphs (`examples/dump.zig`).
+`src/snapshot.zig` writes cells as text, reads them back and names the
+cells that differ, with which the test card's `--dump --check` compares
+each scene with its committed snapshot, and `--dump --approve` writes
+them.
 
 The raylib renderer, `zui_raylib`, names raylib as a lazy dependency, so
 raylib is fetched only when the package's own `build()` runs, as the

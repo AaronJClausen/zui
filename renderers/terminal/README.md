@@ -1,15 +1,16 @@
 # The terminal renderer
 
-`zui_terminal` decodes keys, mouse reports and focus reports into the
-events of zui's frame records, measures text in cells through zui's text
-contract, and paints zui's frames as 24-bit-color cells, as a renderer;
-`zui_terminal.Host` is a host on the terminal the process runs in, so
-`zui_app` runs an application there. It declares cell placement
-(`Renderer.glyph_placement`), so its `Text`, or any font system laid out
-for it, measures every glyph one cell wide, as it is drawn. It needs no
-library besides zui, and a terminal with VT sequences, 24-bit color and
-SGR mouse reports: Windows Terminal, the Windows 10+ console, or any
-xterm-compatible terminal on Linux and macOS.
+`zui_terminal` decodes keys, mouse reports, focus reports and bracketed
+pastes into the events of zui's frame records, measures text in cells
+through zui's text contract, and paints zui's frames as 24-bit-color
+cells, as a renderer; `zui_terminal.Host` is a host on the terminal the
+process runs in, so `zui_app` runs an application there. It declares
+cell placement (`Renderer.glyph_placement`), so its `Text`, or any font
+system laid out for it, measures every glyph one cell wide, as it is
+drawn. It needs no library besides zui, and a terminal with VT
+sequences, 24-bit color and SGR mouse reports: Windows Terminal, the
+Windows 10+ console, or any xterm-compatible terminal on Linux and
+macOS.
 
 ```zig
 // build.zig, with `zui` the dependency from the main README
@@ -23,6 +24,8 @@ const zui_app = @import("zui_app");
 const zui_terminal = @import("zui_terminal");
 const Ui = zui.Context(zui_terminal.config(.{}));
 
+pub const panic = zui_terminal.panic; // puts the terminal back before a panic's message
+
 const App = struct {
     pub const Host = zui_terminal.Host;
     pub const Renderer = zui_terminal.Renderer;
@@ -34,7 +37,7 @@ const App = struct {
 };
 
 pub fn main(init: std.process.Init) !void {
-    try zui_app.run(App, init, .{}); // until Ctrl+C or Ctrl+Q
+    try zui_app.run(App, init, .{}); // until Ctrl+C
 }
 ```
 
@@ -55,14 +58,19 @@ var renderer: zui_terminal.Renderer = .{ .gpa = gpa, .background = background };
 defer renderer.deinit();
 var decoder: zui_terminal.InputDecoder = .{};
 
-while (!decoder.quit_requested) {
+var running = true;
+while (running) {
+    const events = decoder.take();
+    for (events) |event| if (event == .lifecycle and event.lifecycle == .terminate_requested) {
+        running = false; // Ctrl+C; finish this frame first
+    };
     const surface = terminal.surface(stdout); // .terminal: the size in cells and the writer
-    ui.beginFrame(&.{ .params = .{ .now = terminal.now(), .viewport = viewportFor(surface) }, .events = decoder.take() });
+    ui.beginFrame(&.{ .params = .{ .now = terminal.now(), .viewport = viewportFor(surface) }, .events = events });
     // ... declare your UI ...
     const frame = ui.endFrame();
     try renderer.zuiSubmit(surface, frame); // paints the cells and writes what changed
     ui.release(frame);
-    terminal.wait(ui.nextFrame());
+    if (running) terminal.wait(ui.nextFrame());
     decoder.feed(terminal.readAvailable(&read_buffer), terminal.now());
 }
 ```
@@ -79,8 +87,9 @@ wake, so an idle UI uses no CPU. `terminal.waker()`, and the host's
 `zuiWaker`, is a `zui.Waker` for sources' producers: on Windows it
 writes a console input record, elsewhere it writes to a pipe, and either
 way a wake that arrives before the wait still ends it. On Linux and
-macOS a resize does not wake `poll`, so an idle wait looks at the size
-every 250 ms and runs a frame only when it changed.
+macOS a resize's SIGWINCH writes to the same pipe, so it ends the wait
+at once and the next frame is drawn at the new size; an idle wait never
+wakes on its own.
 
 Layout stays in pixel-like units: a cell is `Text.cell_size` units (8×16
 by default), so a UI written for a pixel renderer still lays out
@@ -91,11 +100,13 @@ bounds.
 |---|---|
 | `rectangle` | cell backgrounds; translucent colors blend over what is below |
 | `border` | box drawing (`┌─┐`, or `╭─╮` with a corner radius, of any corner shape, since zui draws the others round here); `[` `]` on a one-row box |
-| `text` | one glyph per code point, one line per command, in the cell where `zui_glyphs`' cell placement puts it; letter spacing moves each glyph to the nearest cell |
+| `text` | one glyph per code point, one line per command, in the cell where `zui_glyphs`' cell placement puts it; letter spacing moves each glyph to the nearest cell; C0, DEL and C1 control characters are painted as spaces, so none reaches the terminal |
 | `clip_begin` / `clip_end` | a stack of cell rectangles |
-| pointer | SGR mouse reports as `pointer_move`, `pointer_down` and `pointer_up`, in the order they arrived |
-| wheel | SGR wheel reports, `InputDecoder.wheel_step` units per notch |
-| keys | navigation, function and editing keys; letters and digits also as keys, so Ctrl+S and Alt+S are chords |
+| pointer | SGR mouse reports as `pointer_move`, `pointer_down` and `pointer_up`, in the order they arrived; buttons 8 to 11, which zui has no name for, are dropped |
+| wheel | SGR wheel reports (buttons 4 to 7), `InputDecoder.wheel_step` units per notch |
+| keys | navigation, function and editing keys; letters and digits also as keys, so Ctrl+S and Alt+S are chords; every Ctrl+letter, Ctrl+C and Ctrl+Q among them, reaches the application |
+| Ctrl+C | the key, then a `.terminate_requested` lifecycle event; the host ends the run after the record that carries it |
+| paste | bracketed paste (`CSI 200~` … `CSI 201~`) as one text event, held until the paste ends, its line breaks as `\n` and its keys and sequences as text; what does not fit `InputDecoder.text_capacity` is dropped from the first code point that does not, and counted in the record's `dropped_text_bytes` |
 | focus | focus reports (`CSI I` / `CSI O`) as the environment's `window_focused` |
 
 What a terminal cannot do:
@@ -108,6 +119,44 @@ What a terminal cannot do:
   children, so a border cell that already holds text keeps it.
 - **No cursor shapes or IME window.** The frame's host requests are not
   applied.
+
+Only Ctrl+C ends the host's run. `HostWith(.{ .closing_chords = ... })`
+is a host that also ends it after any of those chords, which still reach
+the application first; the targets close on Ctrl+Q that way:
+
+```zig
+pub const Host = zui_terminal.HostWith(.{ .closing_chords = &.{.{ .key = .q, .modifiers = .{ .control = true } }} });
+```
+
+## Leaving the terminal as it was found
+
+`Terminal.enter`, which the host calls in `init`, saves the terminal's
+modes; `Terminal.leave` puts them back, leaves the alternate screen and
+turns mouse reports, focus reports and bracketed paste off. So does
+`zui_terminal.restoreTerminal()`, at most once an `enter`, from wherever
+the process is ending:
+
+- **Signals.** On Linux and macOS, SIGTERM, SIGHUP, SIGINT and SIGQUIT
+  restore the terminal from their handler, which only writes the leave
+  sequence and sets the saved modes back, then end the process as the
+  signal would have. A signal the application already handles or ignores
+  is left alone; when that is SIGWINCH, a resize is seen at the next
+  input or wake. Raw mode turns Ctrl+C into a key, so SIGINT comes only
+  from `kill`.
+- **The console closing.** On Windows, a console control handler
+  restores the console's modes and code page before the system ends the
+  process.
+- **A panic.** Zig takes the panic handler from the program's root
+  source file, which a library cannot declare, so the program does:
+  `pub const panic = zui_terminal.panic;` beside its `main`, as the
+  targets do. It restores the terminal, then panics as
+  `std.debug.defaultPanic` does, so the message and the trace land on
+  the main screen. A program with a panic handler of its own calls
+  `zui_terminal.restoreTerminal()` first.
+
+One terminal is entered at a time: `enter` returns
+`error.TerminalAlreadyEntered` until the last one has left. A `SIGKILL`
+cannot be caught; `reset` or `stty sane` then puts the terminal back.
 
 Its targets name the terminal's host and renderer and
 `zui_truetype.Text`, laid out one glyph per cell: `zig build tour` runs

@@ -821,7 +821,7 @@ it depends on, by group and number.
 - [ ] `16-defects:01-core-limits`
 - [ ] `16-defects:02-windows-host`
 - [ ] `16-defects:03-linux-host`
-- [ ] `16-defects:04-terminal-host`
+- [x] `16-defects:04-terminal-host`
 - [ ] `16-defects:05-glyph-atlas`
 
 **Wave 1: the oracle**

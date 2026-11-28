@@ -3,101 +3,135 @@ const zui = @import("zui");
 const Terminal = @import("terminal.zig").Terminal;
 const InputDecoder = @import("input.zig").InputDecoder;
 
+/// What a `HostWith` host does beyond the contract.
+pub const HostOptions = struct {
+    /// Chords that end the run after the frame they arrive in. They still
+    /// reach the application as keys first.
+    closing_chords: []const zui.Chord = &.{},
+};
+
+/// zui's host contract on the terminal the process runs in, with no
+/// closing chords: `HostWith(.{})`.
+pub const Host = HostWith(.{});
+
 /// zui's host contract on the terminal the process runs in: raw mode on
 /// the alternate screen, input decoded from the bytes the terminal sends,
 /// waits until input, a resize, a wake or the instant `nextFrame` names.
 /// Its surface is `.terminal`: the window's size in cells and a writer on
-/// stdout, which `zui_terminal.Renderer` draws through. Ctrl+C, Ctrl+Q and
-/// `close` close it. The window's title, size and visibility are the
-/// terminal's own.
+/// stdout, which `zui_terminal.Renderer` draws through. Ctrl+C reaches the
+/// application as a key and a `.terminate_requested` lifecycle event, and
+/// the run ends after the record that carries it; so it does after one of
+/// `options.closing_chords` and after `close`. The window's title, size
+/// and visibility are the terminal's own.
 ///
 /// ```zig
 /// const App = struct {
-///     pub const Host = zui_terminal.Host;
+///     pub const Host = zui_terminal.HostWith(.{ .closing_chords = &.{.{ .key = .q, .modifiers = .{ .control = true } }} });
 ///     pub const Renderer = zui_terminal.Renderer;
 ///     pub const Text = zui_truetype.Text;
 ///     // ...
 /// };
 /// ```
-pub const Host = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.terminal);
-    pub const zui_capabilities: zui.HostCapabilities = .{};
+pub fn HostWith(comptime options: HostOptions) type {
+    return struct {
+        const Self = @This();
 
-    io: std.Io,
-    terminal: Terminal,
-    /// Its `cell_size`, the layout units of a cell, must be `Text.cell_size`:
-    /// set it from the application's `init` when that is not the default.
-    decoder: InputDecoder = .{},
-    output: std.Io.File.Writer,
-    output_buffer: [64 * 1024]u8 = undefined,
-    read_buffer: [4096]u8 = undefined,
-    closed: bool = false,
+        pub const zui_surfaces: zui.SurfaceKinds = .initOne(.terminal);
+        pub const zui_capabilities: zui.HostCapabilities = .{};
 
-    pub fn init(self: *Host, io: std.Io, window: zui.WindowOptions) !void {
-        _ = window;
-        self.* = .{ .io = io, .terminal = try Terminal.enter(io), .output = undefined };
-        self.output = std.Io.File.stdout().writer(io, &self.output_buffer);
-    }
+        io: std.Io,
+        terminal: Terminal,
+        /// Its `cell_size`, the layout units of a cell, must be `Text.cell_size`:
+        /// set it from the application's `init` when that is not the default.
+        decoder: InputDecoder = .{},
+        output: std.Io.File.Writer,
+        output_buffer: [64 * 1024]u8 = undefined,
+        read_buffer: [4096]u8 = undefined,
+        closed: bool = false,
 
-    pub fn deinit(self: *Host) void {
-        self.terminal.leave();
-        self.* = undefined;
-    }
+        pub fn init(self: *Self, io: std.Io, window: zui.WindowOptions) !void {
+            _ = window;
+            self.* = .{ .io = io, .terminal = try Terminal.enter(io), .output = undefined };
+            self.output = std.Io.File.stdout().writer(io, &self.output_buffer);
+        }
 
-    /// Ends the run after this frame.
-    pub fn close(self: *Host) void {
-        self.closed = true;
-    }
+        pub fn deinit(self: *Self) void {
+            self.terminal.leave();
+            self.* = undefined;
+        }
 
-    pub fn zuiPoll(self: *Host, window: zui.WindowId, record: *zui.RecordBuilder) bool {
-        std.debug.assert(window == .main);
-        const at = self.terminal.now();
-        self.decoder.feed(self.terminal.readAvailable(&self.read_buffer), at);
-        return self.recordDecoded(at, self.terminal.size(), record);
-    }
+        /// Ends the run after this frame.
+        pub fn close(self: *Self) void {
+            self.closed = true;
+        }
 
-    /// Ends a wait from any thread; a wake while the loop is not waiting
-    /// ends its next one.
-    pub fn zuiWaker(self: *Host) zui.Waker {
-        return self.terminal.waker();
-    }
+        pub fn zuiPoll(self: *Self, window: zui.WindowId, record: *zui.RecordBuilder) bool {
+            std.debug.assert(window == .main);
+            const at = self.terminal.now();
+            self.decoder.feed(self.terminal.readAvailable(&self.read_buffer), at);
+            return self.recordDecoded(at, self.terminal.size(), record);
+        }
 
-    pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
-        self.terminal.wait(next);
-    }
+        /// Ends a wait from any thread; a wake while the loop is not waiting
+        /// ends its next one.
+        pub fn zuiWaker(self: *Self) zui.Waker {
+            return self.terminal.waker();
+        }
 
-    pub fn zuiSurface(self: *Host, window: zui.WindowId) zui.Surface {
-        std.debug.assert(window == .main);
-        return self.terminal.surface(&self.output.interface);
-    }
+        /// Returns at once once the run is ending, so the poll that ends it
+        /// comes without waiting for input.
+        pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
+            if (self.closed) return;
+            self.terminal.wait(next);
+        }
 
-    /// A terminal has no cursor shapes and no IME window to place.
-    pub fn zuiApply(_: *Host, window: zui.WindowId, _: zui.HostRequests) void {
-        std.debug.assert(window == .main);
-    }
+        pub fn zuiSurface(self: *Self, window: zui.WindowId) zui.Surface {
+            std.debug.assert(window == .main);
+            return self.terminal.surface(&self.output.interface);
+        }
 
-    fn recordDecoded(self: *Host, at: zui.Instant, size_in_cells: [2]u16, record: *zui.RecordBuilder) bool {
-        if (self.closed or self.decoder.quit_requested) return false;
-        const cell_size = self.decoder.cell_size;
-        record.begin(.{ .now = at, .viewport = .{
-            @as(f32, @floatFromInt(size_in_cells[0])) * cell_size[0],
-            @as(f32, @floatFromInt(size_in_cells[1])) * cell_size[1],
-        } });
-        record.dropped_events +|= self.decoder.dropped_events;
-        for (self.decoder.take()) |event| switch (event) {
-            .text => |text| record.appendText(text),
-            else => record.append(event),
-        };
-        return true;
-    }
-};
+        /// A terminal has no cursor shapes and no IME window to place.
+        pub fn zuiApply(_: *Self, window: zui.WindowId, _: zui.HostRequests) void {
+            std.debug.assert(window == .main);
+        }
 
-fn testHost() Host {
+        fn recordDecoded(self: *Self, at: zui.Instant, size_in_cells: [2]u16, record: *zui.RecordBuilder) bool {
+            if (self.closed) return false;
+            const cell_size = self.decoder.cell_size;
+            record.begin(.{ .now = at, .viewport = .{
+                @as(f32, @floatFromInt(size_in_cells[0])) * cell_size[0],
+                @as(f32, @floatFromInt(size_in_cells[1])) * cell_size[1],
+            } });
+            record.dropped_events +|= self.decoder.dropped_events;
+            record.dropped_text_bytes +|= self.decoder.dropped_text_bytes;
+            for (self.decoder.take()) |event| {
+                switch (event) {
+                    .text => |text| record.appendText(text),
+                    else => record.append(event),
+                }
+                if (endsTheRun(event)) self.closed = true;
+            }
+            return true;
+        }
+
+        fn endsTheRun(event: zui.Event) bool {
+            return switch (event) {
+                .lifecycle => |change| change == .terminate_requested,
+                .key_down => |key| for (options.closing_chords) |chord| {
+                    if (chord.key == key.key and chord.modifiers == key.modifiers) break true;
+                } else false,
+                else => false,
+            };
+        }
+    };
+}
+
+fn testHost(comptime options: HostOptions) HostWith(options) {
     return .{ .io = std.testing.io, .terminal = undefined, .output = undefined };
 }
 
 test "a poll records what was typed in a viewport of whole cells" {
-    var host = testHost();
+    var host = testHost(.{});
     var events: [8]zui.Event = undefined;
     var text: [8]u8 = undefined;
     var builder: zui.RecordBuilder = .init(&events, &text);
@@ -112,7 +146,7 @@ test "a poll records what was typed in a viewport of whole cells" {
 }
 
 test "close ends the run at the next poll" {
-    var host = testHost();
+    var host = testHost(.{});
     var events: [8]zui.Event = undefined;
     var text: [8]u8 = undefined;
     var builder: zui.RecordBuilder = .init(&events, &text);
@@ -121,11 +155,44 @@ test "close ends the run at the next poll" {
     try std.testing.expect(!host.recordDecoded(.zero, .{ 10, 3 }, &builder));
 }
 
-test "Ctrl+Q closes the window" {
-    var host = testHost();
+test "Ctrl+C reaches the application, then ends the run" {
+    var host = testHost(.{});
     var events: [8]zui.Event = undefined;
     var text: [8]u8 = undefined;
     var builder: zui.RecordBuilder = .init(&events, &text);
-    host.decoder.feed("\x11", .zero);
+    host.decoder.feed("\x03", .zero);
+    try std.testing.expect(host.recordDecoded(.zero, .{ 10, 3 }, &builder));
+    const recorded = builder.events();
+    try std.testing.expectEqual(zui.Key.c, recorded[0].key_down.key);
+    try std.testing.expectEqual(zui.Lifecycle.terminate_requested, recorded[1].lifecycle);
     try std.testing.expect(!host.recordDecoded(.zero, .{ 10, 3 }, &builder));
+}
+
+test "Ctrl+Q is only a key, unless it is a closing chord" {
+    var events: [8]zui.Event = undefined;
+    var text: [8]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+    var plain = testHost(.{});
+    plain.decoder.feed("\x11", .zero);
+    try std.testing.expect(plain.recordDecoded(.zero, .{ 10, 3 }, &builder));
+    try std.testing.expectEqual(zui.Key.q, builder.events()[0].key_down.key);
+    try std.testing.expect(plain.recordDecoded(.zero, .{ 10, 3 }, &builder));
+
+    var closing = testHost(.{ .closing_chords = &.{.{ .key = .q, .modifiers = .{ .control = true } }} });
+    closing.decoder.feed("q\x11", .zero);
+    try std.testing.expect(closing.recordDecoded(.zero, .{ 10, 3 }, &builder));
+    try std.testing.expectEqual(zui.Key.q, builder.events()[2].key_down.key);
+    try std.testing.expect(!closing.recordDecoded(.zero, .{ 10, 3 }, &builder));
+}
+
+test "text the decoder could not hold is counted in the record" {
+    var host = testHost(.{});
+    var events: [8]zui.Event = undefined;
+    var text: [8]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+    host.decoder.feed("\x1b[200~", .zero);
+    for (0..InputDecoder.text_capacity + 5) |_| host.decoder.feed("a", .zero);
+    host.decoder.feed("\x1b[201~", .zero);
+    try std.testing.expect(host.recordDecoded(.zero, .{ 10, 3 }, &builder));
+    try std.testing.expectEqual(@as(u32, 5 + InputDecoder.text_capacity - text.len), builder.dropped_text_bytes);
 }

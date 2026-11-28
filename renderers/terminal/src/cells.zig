@@ -210,9 +210,15 @@ fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cell_size: [2]f
         if (column >= clip.right) return;
         if (!clip.contains(column, row)) continue;
         const cell = buffer.at(column, row);
-        cell.codepoint = if (glyph.codepoint < 0x20 or glyph.codepoint == 0x7F) ' ' else glyph.codepoint;
+        cell.codepoint = if (isControl(glyph.codepoint)) ' ' else glyph.codepoint;
         cell.foreground = blend(cell.background, style.color);
     }
+}
+
+/// C0, DEL and C1 control characters, which a terminal would act on
+/// rather than show.
+fn isControl(codepoint: u21) bool {
+    return codepoint < 0x20 or (codepoint >= 0x7F and codepoint <= 0x9F);
 }
 
 /// How many of `frame`'s text lines lose a glyph past the left or right
@@ -331,6 +337,17 @@ test "text is clipped and borders do not overwrite it" {
     try testing.expectEqualStrings("┌────────┐", rowText(&buffer, 0, &output));
     try testing.expectEqualStrings("│clipp   │", rowText(&buffer, 1, &output));
     try testing.expectEqualStrings("└────────┘", rowText(&buffer, 2, &output));
+}
+
+test "control characters are painted as spaces, C1 among them" {
+    var buffer = try testBuffer(6, 1);
+    defer buffer.deinit(testing.allocator);
+    const commands = [_]TestCommand{
+        .{ .bounds = .{ .x = 0, .y = 0, .width = 48, .height = 16 }, .id = 0, .z = 0, .payload = .{ .text = .{ .content = "a\x1b\x7f\u{9b}\u{85}\u{a0}", .style = .{}, .line = 0 } } },
+    };
+    render(&buffer, .{ 8, 16 }, &commands);
+    const codepoints = [_]u21{ 'a', ' ', ' ', ' ', ' ', 0xA0 };
+    for (codepoints, 0..) |codepoint, column| try testing.expectEqual(codepoint, buffer.at(@intCast(column), 0).codepoint);
 }
 
 test "a line past its clip's side is cut short, and one scrolled out of view is not" {

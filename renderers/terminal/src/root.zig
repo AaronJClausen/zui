@@ -20,7 +20,11 @@ pub const writeSnapshotDifferences = snapshot.writeSnapshotDifferences;
 pub const Screen = @import("screen.zig").Screen;
 pub const InputDecoder = @import("input.zig").InputDecoder;
 pub const Terminal = @import("terminal.zig").Terminal;
+pub const panic = @import("terminal.zig").panic;
+pub const restoreTerminal = @import("terminal.zig").restoreTerminal;
 pub const Host = @import("host.zig").Host;
+pub const HostWith = @import("host.zig").HostWith;
+pub const HostOptions = @import("host.zig").HostOptions;
 
 /// Layout units per terminal cell. Layout stays in pixel-like units so that
 /// UIs written for pixel renderers lay out sensibly in a terminal too.
