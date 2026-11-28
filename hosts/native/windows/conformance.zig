@@ -23,6 +23,9 @@ const HiddenWindow = struct {
     /// The accent the host reads in place of the user's, so a test's
     /// record does not depend on the desktop.
     forced_accent: ?zui.Color = null,
+    forced_locale: ?zui.Locale = null,
+    text_scale_key: [:0]const u16 = Host.accessibility_key,
+    session_end_wait_ms: u32 = Host.default_session_end_wait_ms,
 
     /// With `forced_scale` set, a pixel is that many layout units at a zoom of 1.
     fn open(self: *HiddenWindow, forced_scale: ?f32) !void {
@@ -37,6 +40,15 @@ const HiddenWindow = struct {
         self.window_host.forced_scale = forced_scale;
         self.window_host.forced_accent = self.forced_accent;
         self.window_host.service_fake = &self.service_fake;
+        try self.start(options);
+    }
+
+    /// Inits the host with this window's settings, and with whatever the
+    /// test set on `window_host` itself.
+    fn start(self: *HiddenWindow, options: zui.WindowOptions) !void {
+        self.window_host.forced_locale = self.forced_locale;
+        self.window_host.text_scale_key = self.text_scale_key;
+        self.window_host.session_end_wait_ms = self.session_end_wait_ms;
         try self.window_host.init(testing.io, options);
     }
 
@@ -287,6 +299,163 @@ test "the session ending is a terminate request, after which the window reports 
     try testing.expectEqual(zui.Lifecycle.@"suspend", polled.builder.events()[0].lifecycle);
     try testing.expectEqual(zui.Lifecycle.terminate_requested, polled.builder.events()[1].lifecycle);
     try testing.expect(!polled.poll(&window.window_host));
+}
+
+fn endSession(hwnd: win32.HWND, returned: *std.atomic.Value(bool)) void {
+    _ = win32.SendMessageW(hwnd, win32.WM_ENDSESSION, 1, 0);
+    returned.store(true, .release);
+}
+
+fn terminateRequests(polled: *const zui_testing.PolledRecord) usize {
+    var count: usize = 0;
+    for (polled.builder.events()) |event| if (event == .lifecycle and event.lifecycle == .terminate_requested) {
+        count += 1;
+    };
+    return count;
+}
+
+test "the session's end is held until the record reporting it is polled, and reported once" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    window.send(win32.WM_QUERYENDSESSION, 0, 0);
+    var returned: std.atomic.Value(bool) = .init(false);
+    const ender = try std.Thread.spawn(.{}, endSession, .{ window.window_host.hwnd, &returned });
+    try testing.io.sleep(.fromMilliseconds(200), .awake);
+    const held_before_the_poll = !returned.load(.acquire);
+    const polled_open = polled.poll(&window.window_host);
+    ender.join();
+    try testing.expect(held_before_the_poll);
+    try testing.expect(polled_open);
+    try testing.expectEqual(@as(usize, 1), terminateRequests(&polled));
+}
+
+test "the session's end waits no longer than it is given, and is reported without being asked first" {
+    var window: HiddenWindow = .{ .session_end_wait_ms = 100 };
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    const started = window.window_host.now();
+    window.send(win32.WM_ENDSESSION, 1, 0);
+    const waited_ns = window.window_host.now().nanoseconds - started.nanoseconds;
+    try testing.expect(waited_ns >= 90 * std.time.ns_per_ms);
+    try testing.expect(waited_ns < 2 * std.time.ns_per_s);
+    try testing.expect(polled.poll(&window.window_host));
+    try testing.expectEqual(@as(usize, 1), terminateRequests(&polled));
+}
+
+test "Alt with a letter types nothing in a window without a menu bar" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    const alt_held = 1 << 29;
+    window.send(win32.WM_SYSCHAR, 'f', alt_held | 1);
+    _ = polled.poll(&window.window_host);
+    try testing.expect(polled.find(.text) == null);
+}
+
+test "a press whose capture another window takes ends as a cancel, and the next press captures again" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    const at = win32.lparamFromPoint(10, 10);
+    window.send(win32.WM_LBUTTONDOWN, win32.MK_LBUTTON, at);
+    window.send(win32.WM_CAPTURECHANGED, 0, 0);
+    _ = polled.poll(&window.window_host);
+    try testing.expect(polled.find(.pointer_down) != null);
+    try testing.expectEqual(zui.PointerId.mouse, polled.find(.pointer_cancel).?);
+    try testing.expectEqual(@as(u8, 0), window.main().thread_state.buttons_down);
+
+    window.send(win32.WM_CAPTURECHANGED, 0, 0);
+    window.send(win32.WM_LBUTTONDOWN, win32.MK_LBUTTON, at);
+    try testing.expectEqual(@as(u8, 1), window.main().thread_state.buttons_down);
+    window.send(win32.WM_LBUTTONUP, 0, at);
+    _ = polled.poll(&window.window_host);
+    try testing.expect(polled.find(.pointer_down) != null);
+    try testing.expect(polled.find(.pointer_up) != null);
+    try testing.expectEqual(null, polled.find(.pointer_cancel));
+}
+
+const REG_DWORD = 4;
+extern "advapi32" fn RegSetKeyValueW(key: win32.HKEY, sub_key: [*:0]const u16, value: [*:0]const u16, kind: win32.DWORD, data: *const anyopaque, size: win32.DWORD) callconv(.winapi) win32.LONG;
+extern "advapi32" fn RegDeleteTreeW(key: win32.HKEY, sub_key: [*:0]const u16) callconv(.winapi) win32.LONG;
+
+const scratch_key = W("Software\\zui host suite");
+const scratch_accessibility_key = W("Software\\zui host suite\\Accessibility");
+
+fn setTextScalePercent(percent: win32.DWORD) !void {
+    if (RegSetKeyValueW(win32.HKEY_CURRENT_USER, scratch_accessibility_key, W("TextScaleFactor"), REG_DWORD, &percent, @sizeOf(win32.DWORD)) != 0) return error.RegistryNotWritten;
+}
+
+/// Polls, a wait at a time and for at most two seconds, until the
+/// environment reports `expected`.
+fn awaitEnvironmentChange(host: *Host, polled: *zui_testing.PolledRecord, expected: zui.EnvironmentChange) !void {
+    const deadline = host.now().addNanoseconds(2 * std.time.ns_per_s);
+    while (host.now().isBefore(deadline)) {
+        host.zuiWait(.{ .at = deadline });
+        _ = polled.poll(host);
+        for (polled.builder.events()) |event| if (event == .environment and std.meta.eql(event.environment, expected)) return;
+    }
+    return error.EnvironmentNotReported;
+}
+
+test "the text size, locale and reading direction are reported at the first poll, and again when they change" {
+    _ = RegDeleteTreeW(win32.HKEY_CURRENT_USER, scratch_key);
+    defer _ = RegDeleteTreeW(win32.HKEY_CURRENT_USER, scratch_key);
+    try setTextScalePercent(150);
+    var window: HiddenWindow = .{ .text_scale_key = scratch_accessibility_key, .forced_locale = try .parse("ar-EG") };
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+    const first = reportedEnvironment(&polled);
+    try testing.expectEqual(@as(f32, 1.5), first.text_scale);
+    try testing.expectEqualStrings("ar-EG", first.locale.tag());
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, first.direction);
+
+    try setTextScalePercent(200);
+    try awaitEnvironmentChange(&window.window_host, &polled, .{ .text_scale = 2 });
+
+    window.window_host.forced_locale = try .parse("fr-CA");
+    window.send(win32.WM_SETTINGCHANGE, 0, 0);
+    _ = polled.poll(&window.window_host);
+    var changed: zui.Environment = first;
+    for (polled.builder.events()) |event| if (event == .environment) changed.apply(event.environment);
+    try testing.expectEqualStrings("fr-CA", changed.locale.tag());
+    try testing.expectEqual(zui.ReadingDirection.left_to_right, changed.direction);
+
+    window.send(win32.WM_SETTINGCHANGE, 0, 0);
+    _ = polled.poll(&window.window_host);
+    try testing.expectEqual(null, polled.find(.environment));
+}
+
+test "without a text size set, the text scale is 1, and the user's locale is reported" {
+    _ = RegDeleteTreeW(win32.HKEY_CURRENT_USER, scratch_key);
+    var window: HiddenWindow = .{ .text_scale_key = scratch_accessibility_key };
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+    const reported = reportedEnvironment(&polled);
+    try testing.expectEqual(@as(f32, 1), reported.text_scale);
+    try testing.expect(reported.locale.tag().len > 0);
 }
 
 const Replies = zui_async.Stream(zui.ServiceReply(64), .{ .capacity = 4 });
@@ -773,7 +942,7 @@ test "the system material is reported only where the window asked for it and the
         var window: HiddenWindow = .{};
         window.window_host.system_material_unavailable = case.unavailable;
         window.window_host.forced_scale = 1;
-        try window.window_host.init(testing.io, .{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .material = case.material });
+        try window.start(.{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .material = case.material });
         defer window.close();
         var polled: zui_testing.PolledRecord = .{};
         polled.init();
@@ -789,7 +958,7 @@ const hdr_display: zui_host.windows.display.DisplayColor = .{ .hdr = true, .peak
 fn openOnDisplay(window: *HiddenWindow, color: zui_host.windows.display.DisplayColor, output_formats: zui.OutputFormats) !void {
     window.window_host.forced_display_color = color;
     window.window_host.forced_scale = 1;
-    try window.window_host.init(testing.io, .{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .output_formats = output_formats });
+    try window.start(.{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .output_formats = output_formats });
 }
 
 fn reportedHeadroom(polled: *const zui_testing.PolledRecord) ?f32 {
@@ -1527,6 +1696,64 @@ test "closing one window by its close button closes it alone" {
     host.zuiCloseWindow(second);
     try testing.expectEqual(null, host.windowById(second));
     try testing.expect(polled.poll(host));
+}
+
+/// How long a wait for input, or for half a second, took to end.
+fn nanosecondsWaited(host: *Host) u64 {
+    const started = host.now();
+    host.zuiWait(.{ .at = started.addNanoseconds(500 * std.time.ns_per_ms) });
+    return host.now().nanoseconds - started.nanoseconds;
+}
+
+fn pollBothUntilQuiet(host: *Host, polled: *zui_testing.PolledRecord, second: zui.WindowId) void {
+    for (0..8) |_| {
+        _ = polled.poll(host);
+        const main_events = polled.builder.events().len;
+        _ = polled.pollWindow(host, second);
+        if (main_events == 0 and polled.builder.events().len == 0) return;
+    }
+}
+
+test "a key for one window that arrives after its poll and before another's ends the next wait, and once both are polled a wait waits" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    const second = try host.zuiOpenWindow(second_window_options);
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    pollBothUntilQuiet(host, &polled, second);
+
+    _ = polled.poll(host);
+    window.send(win32.WM_KEYDOWN, keys.virtualKeyFromKey(.k).?, 1);
+    _ = polled.pollWindow(host, second);
+    try testing.expect(nanosecondsWaited(host) < 250 * std.time.ns_per_ms);
+    _ = polled.poll(host);
+    try testing.expectEqual(zui.Key.k, polled.find(.key_down).?.key);
+
+    _ = polled.pollWindow(host, second);
+    try testing.expect(nanosecondsWaited(host) >= 400 * std.time.ns_per_ms);
+}
+
+test "a window closed by its close button between the polls of two ends the next wait, and then waits no more" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    const second = try host.zuiOpenWindow(second_window_options);
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    pollBothUntilQuiet(host, &polled, second);
+
+    _ = polled.pollWindow(host, second);
+    _ = win32.SendMessageW(host.windowById(second).?.hwnd, win32.WM_CLOSE, 0, 0);
+    _ = polled.poll(host);
+    try testing.expect(nanosecondsWaited(host) < 250 * std.time.ns_per_ms);
+    try testing.expect(!polled.pollWindow(host, second));
+
+    _ = polled.poll(host);
+    try testing.expect(nanosecondsWaited(host) >= 400 * std.time.ns_per_ms);
+    host.zuiCloseWindow(second);
 }
 
 test "a DPI change in one window moves that window's scale alone" {

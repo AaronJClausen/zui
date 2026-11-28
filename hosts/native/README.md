@@ -88,23 +88,44 @@ it. It:
   One wait covers them all. A message-only window anchors the window
   thread and owns the clipboard and the notification icon, so every
   service keeps working whichever windows are open, and the console's
-  terminate and low memory reach every window;
+  terminate and low memory reach every window. Input for a window ends
+  every wait until that window is polled, whichever window is polled
+  first;
 - reports per-monitor scale (per-monitor DPI awareness v2), keeping the
   window's size in layout units when it moves to a monitor of another
   DPI;
 - reports the mouse, the wheel, keys with their modifiers and scan
   codes, and typed text as UTF-8, surrogate pairs joined and consecutive
-  characters in one event;
+  characters in one event; Alt with a character arrives as a key alone,
+  types nothing and does not beep in a window without a native menu bar,
+  and is left to the menu bar's mnemonics and to Alt+Space's system menu
+  otherwise;
+- keeps every press and release however much arrives between polls:
+  consecutive moves of one pointer become the last of them, and a full
+  inbox of 512 events drops its oldest move to make room, as the Linux
+  host does;
+- captures the mouse while a button is down, and ends the press as
+  `pointer_cancel` when another window takes the capture, so the next
+  press captures again;
 - reports the environment: dark mode (also darkening the title bar),
   high contrast, animations turned off (`reduced_motion`), power
   (plugged, on battery, battery saver), whether the window has focus,
-  and the accent color, `DwmGetColorizationColor`'s, read again on
-  `WM_DWMCOLORIZATIONCOLORCHANGED`;
+  the accent color, `DwmGetColorizationColor`'s, read again on
+  `WM_DWMCOLORIZATIONCOLORCHANGED`, the text size (Settings >
+  Accessibility > Text size, `TextScaleFactor` under
+  `HKCU\Software\Microsoft\Accessibility`, as `text_scale` from 1 to
+  2.25), followed through a watch on that key, and the locale
+  (`GetUserDefaultLocaleName`, as a BCP 47 tag) with its reading
+  direction (`LOCALE_IREADINGLAYOUT`), read again on `WM_SETTINGCHANGE`;
 - reports lifecycle events: Ctrl+C, Ctrl+Break, the console closing,
   logging off, shutting down and the session ending are
-  `.terminate_requested`, after which the next poll reports the window
-  closed; the system sleeping and waking are `.suspend` and `.resume`;
-  low memory is `.low_memory`;
+  `.terminate_requested`, once each, after which the next poll reports
+  the window closed; the session's end (`WM_ENDSESSION`) and the
+  console's closing, logging off and shutting down, after which Windows
+  ends the process, are held until a poll has reported the request, or
+  for `Host.default_session_end_wait_ms` (5 s, Windows' own wait) at
+  most; the system sleeping and waking are `.suspend` and `.resume`; low
+  memory is `.low_memory`;
 - reports files dropped onto the window, with their paths and where;
 - sets the cursor a frame asks for, and places the IME's composition and
   candidate windows at the caret of a frame's text-input request,

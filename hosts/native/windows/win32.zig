@@ -127,6 +127,7 @@ pub const WM_KEYUP = 0x0101;
 pub const WM_CHAR = 0x0102;
 pub const WM_SYSKEYDOWN = 0x0104;
 pub const WM_SYSKEYUP = 0x0105;
+pub const WM_SYSCHAR = 0x0106;
 pub const WM_MOUSEMOVE = 0x0200;
 pub const WM_LBUTTONDOWN = 0x0201;
 pub const WM_LBUTTONUP = 0x0202;
@@ -139,6 +140,7 @@ pub const WM_MOUSEHWHEEL = 0x020E;
 pub const WM_COMMAND = 0x0111;
 pub const WM_ENTERMENULOOP = 0x0211;
 pub const WM_EXITMENULOOP = 0x0212;
+pub const WM_CAPTURECHANGED = 0x0215;
 pub const WM_POWERBROADCAST = 0x0218;
 pub const WM_DROPFILES = 0x0233;
 pub const WM_MOUSELEAVE = 0x02A3;
@@ -275,6 +277,21 @@ pub const TIMER_ALL_ACCESS = 0x001F0003;
 
 pub const HKEY_CURRENT_USER: HKEY = @ptrFromInt(0x80000001);
 pub const RRF_RT_REG_DWORD = 0x00000010;
+pub const KEY_QUERY_VALUE = 0x0001;
+pub const KEY_NOTIFY = 0x0010;
+pub const REG_NOTIFY_CHANGE_LAST_SET = 0x00000004;
+/// The notification outlives the thread that asked for it.
+pub const REG_NOTIFY_THREAD_AGNOSTIC = 0x10000000;
+pub const WT_EXECUTEDEFAULT = 0x00000000;
+pub const WAITORTIMERCALLBACK = *const fn (context: ?*anyopaque, timed_out: u8) callconv(.winapi) void;
+
+pub const LOCALE_NAME_MAX_LENGTH = 85;
+pub const LOCALE_IREADINGLAYOUT = 0x00000070;
+pub const LOCALE_RETURN_NUMBER = 0x20000000;
+
+pub const QS_SENDMESSAGE = 0x0040;
+pub const PM_NOREMOVE = 0x0000;
+pub const PM_QS_SENDMESSAGE = QS_SENDMESSAGE << 16;
 
 pub const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 pub const DWMWA_SYSTEMBACKDROP_TYPE = 38;
@@ -360,6 +377,8 @@ pub extern "user32" fn DispatchMessageW(msg: *const MSG) callconv(.winapi) LRESU
 pub extern "user32" fn PostMessageW(hwnd: HWND, message: UINT, wparam: WPARAM, lparam: LPARAM) callconv(.winapi) BOOL;
 pub extern "user32" fn SendMessageW(hwnd: HWND, message: UINT, wparam: WPARAM, lparam: LPARAM) callconv(.winapi) LRESULT;
 pub extern "user32" fn PostQuitMessage(exit_code: c_int) callconv(.winapi) void;
+pub extern "user32" fn PeekMessageW(msg: *MSG, hwnd: ?HWND, filter_min: UINT, filter_max: UINT, remove: UINT) callconv(.winapi) BOOL;
+pub extern "user32" fn MsgWaitForMultipleObjects(count: DWORD, handles: [*]const HANDLE, wait_all: BOOL, milliseconds: DWORD, wake_mask: DWORD) callconv(.winapi) DWORD;
 pub extern "user32" fn GetClientRect(hwnd: HWND, rect: *RECT) callconv(.winapi) BOOL;
 pub extern "user32" fn SetWindowPos(hwnd: HWND, after: ?HWND, x: c_int, y: c_int, cx: c_int, cy: c_int, flags: UINT) callconv(.winapi) BOOL;
 pub extern "user32" fn AdjustWindowRectExForDpi(rect: *RECT, style: DWORD, menu: BOOL, ex_style: DWORD, dpi: UINT) callconv(.winapi) BOOL;
@@ -423,6 +442,11 @@ pub extern "kernel32" fn ResetEvent(event: HANDLE) callconv(.winapi) BOOL;
 pub extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn WaitForMultipleObjects(count: DWORD, handles: [*]const HANDLE, wait_all: BOOL, milliseconds: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn CloseHandle(handle: HANDLE) callconv(.winapi) BOOL;
+pub extern "kernel32" fn RegisterWaitForSingleObject(wait: *?HANDLE, object: HANDLE, callback: WAITORTIMERCALLBACK, context: ?*anyopaque, milliseconds: DWORD, flags: DWORD) callconv(.winapi) BOOL;
+/// Given `INVALID_HANDLE_VALUE`, returns once every callback has finished.
+pub extern "kernel32" fn UnregisterWaitEx(wait: HANDLE, completion: ?HANDLE) callconv(.winapi) BOOL;
+pub extern "kernel32" fn GetUserDefaultLocaleName(name: [*]u16, capacity: c_int) callconv(.winapi) c_int;
+pub extern "kernel32" fn GetLocaleInfoEx(name: ?[*:0]const u16, kind: DWORD, data: ?[*]u16, capacity: c_int) callconv(.winapi) c_int;
 pub extern "kernel32" fn CreateWaitableTimerExW(attributes: ?*anyopaque, name: ?[*:0]const u16, flags: DWORD, access: DWORD) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn SetWaitableTimer(timer: HANDLE, due_time: *const i64, period: LONG, routine: ?*anyopaque, argument: ?*anyopaque, resume_system: BOOL) callconv(.winapi) BOOL;
 pub extern "kernel32" fn CancelWaitableTimer(timer: HANDLE) callconv(.winapi) BOOL;
@@ -467,6 +491,9 @@ pub extern "dwmapi" fn DwmExtendFrameIntoClientArea(hwnd: HWND, margins: *const 
 pub extern "dwmapi" fn DwmGetColorizationColor(colorization: *DWORD, opaque_blend: *BOOL) callconv(.winapi) HRESULT;
 pub extern "dwmapi" fn DwmSetWindowAttribute(hwnd: HWND, attribute: DWORD, value: *const anyopaque, size: DWORD) callconv(.winapi) i32;
 
+pub extern "advapi32" fn RegOpenKeyExW(key: HKEY, sub_key: [*:0]const u16, options: DWORD, access: DWORD, opened: *?HKEY) callconv(.winapi) LONG;
+pub extern "advapi32" fn RegCloseKey(key: HKEY) callconv(.winapi) LONG;
+pub extern "advapi32" fn RegNotifyChangeKeyValue(key: HKEY, watch_subtree: BOOL, filter: DWORD, event: ?HANDLE, asynchronous: BOOL) callconv(.winapi) LONG;
 pub extern "advapi32" fn RegGetValueW(key: HKEY, sub_key: [*:0]const u16, value: [*:0]const u16, flags: DWORD, kind: ?*DWORD, data: ?*anyopaque, size: ?*DWORD) callconv(.winapi) LONG;
 
 pub fn loword(value: anytype) u16 {

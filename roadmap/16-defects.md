@@ -13,8 +13,8 @@ after a signal or a panic; one oversize glyph costs only itself.
 
 **Status.** In progress: `16-defects:01-core-limits`,
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
-`16-defects:05-glyph-atlas` are done; `16-defects:02-windows-host`
-remains.
+`16-defects:05-glyph-atlas` are done; `16-defects:02-windows-host` is
+built and cross-checked on Linux, and waits on Windows for its tests.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -25,7 +25,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `16-defects:01-core-limits` The limits the core does not yet keep | done |
-| `16-defects:02-windows-host` The Windows host | not started |
+| `16-defects:02-windows-host` The Windows host | waiting on Windows |
 | `16-defects:03-linux-host` The Linux host | done |
 | `16-defects:04-terminal-host` The terminal host | done |
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
@@ -114,9 +114,51 @@ of a session in order. Report text scale, locale and reading direction.
 
 **Spec.** §7.1, §7.2, §16.3.
 
-**Status.** Not started. Its host suite runs only on Windows, so a slice
-built on Linux is cross-checked here and then waits on a Windows machine
-for its checks.
+**Status.** Built, cross-checked on Linux, and waiting on Windows. Input
+arrival is a flag per window under the host's lock: an event sets its
+window's and the shared event, a poll clears its own and resets the
+event only when no open window's is set, and a window whose polls answer
+false (closed, or after its terminate request) sets none, so the host
+suite's case of a key posted between two windows' polls holds by
+construction, and no closed window keeps a wait from waiting. The inbox
+is `hosts/native/windows/inbox.zig`, with the Linux inbox's rule:
+consecutive moves of one pointer become the last, and a full inbox drops
+its oldest move, never a press or a release. `WM_CAPTURECHANGED` to
+another window while a button is down ends the press as `pointer_cancel`
+and clears the count, so the next press captures. `WM_SYSCHAR` is
+swallowed in a window without a native menu bar, so Alt with a letter
+arrives as a key alone, types nothing and does not beep, and is left to
+`DefWindowProc` for Alt+Space and a menu bar's mnemonics. The session's
+end is reported once from `WM_QUERYENDSESSION` or `WM_ENDSESSION`, and
+`WM_ENDSESSION` (and the console's close, logoff and shutdown) returns
+once a poll has reported the request, or after 5 s, handling sent
+messages meanwhile. The environment reports `text_scale` from
+`TextScaleFactor`, followed through a registry watch on its key
+(`registry_watch.zig`), and `locale` and `direction` from
+`GetUserDefaultLocaleName` and `LOCALE_IREADINGLAYOUT`, read again on
+`WM_SETTINGCHANGE` (`regional.zig`). Cross-checked here:
+`zig build check` from `hosts/native/` with `-Dtarget=x86_64-windows`
+(Debug and ReleaseSafe) and `-Dtarget=aarch64-windows`, which compile
+the host, its unit tests, its conformance tests and the examples; the
+pure tests of `inbox.zig` and `regional.zig` run on Linux with
+`zig test` (the package's `test` step runs `windows/` only on Windows);
+the Linux host's tests unchanged. Waits on Windows for: from
+`hosts/native/`, `zig build test --summary all` and the same with
+`-Doptimize=ReleaseSafe`, which run zui's host suite (its flood and
+two-window cases) and the new tests: "the session's end is held until
+the record reporting it is polled, and reported once", "the session's
+end waits no longer than it is given, and is reported without being
+asked first", "Alt with a letter types nothing in a window without a
+menu bar", "a press whose capture another window takes ends as a cancel,
+and the next press captures again", "the text size, locale and reading
+direction are reported at the first poll, and again when they change",
+"without a text size set, the text scale is 1, and the user's locale is
+reported", "a key for one window that arrives after its poll and before
+another's ends the next wait, and once both are polled a wait waits", "a
+window closed by its close button between the polls of two ends the next
+wait, and then waits no more"; and
+`zig build tour -- --frames 300 --cycle 30`, which must print
+`0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true`.
 
 ## 16-defects:03-linux-host — The Linux host
 

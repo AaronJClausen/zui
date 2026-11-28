@@ -10,6 +10,9 @@ pub const services = @import("services.zig");
 pub const file_dialog = @import("file_dialog.zig");
 pub const menu = @import("menu.zig");
 pub const chrome = @import("chrome.zig");
+pub const regional = @import("regional.zig");
+const Inbox = @import("inbox.zig").Inbox;
+const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
 
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
 
@@ -18,8 +21,9 @@ const W = std.unicode.utf8ToUtf16LeStringLiteral;
 /// edges or moves it: Windows runs those drags in a loop of its own.
 ///
 /// It reports per-monitor scale, input, the environment (dark mode, high
-/// contrast, animations, power, HDR headroom), lifecycle events from console control
-/// events, the session ending and the system sleeping, and dropped files;
+/// contrast, animations, power, HDR headroom, text size, locale and reading
+/// direction), lifecycle events from console control events, the session
+/// ending and the system sleeping, and dropped files;
 /// it sets the cursor and places the IME window; it reads and writes the
 /// clipboard, opens URLs, shows notifications, file dialogs and menus; it
 /// leaves the title bar to the application when asked, answering the
@@ -185,6 +189,11 @@ pub const Host = struct {
 
     /// Layout units scrolled per notch of the mouse wheel.
     pub const wheel_step = 40;
+    /// Where Windows keeps the text size, under `HKEY_CURRENT_USER`.
+    pub const accessibility_key = W("Software\\Microsoft\\Accessibility");
+    /// Windows' own wait for an application that holds up the session's
+    /// end before it offers to end it anyway.
+    pub const default_session_end_wait_ms = 5 * std.time.ms_per_s;
 
     io: std.Io,
     /// Physical pixels per layout unit in place of the display's, for tests
@@ -202,6 +211,16 @@ pub const Host = struct {
     /// Answers services as a test says instead of handing them to the
     /// system, so nothing opens or shows.
     service_fake: ?*services.ServiceFake = null,
+    /// The locale in place of the user's, for tests that must not depend
+    /// on the desktop; its reading direction is still Windows'.
+    forced_locale: ?zui.Locale = null,
+    /// The key under `HKEY_CURRENT_USER` whose `TextScaleFactor` is the
+    /// text size, watched for changes; another for tests that must not
+    /// change the user's.
+    text_scale_key: [:0]const u16 = accessibility_key,
+    /// How long the session's end waits for the record that reports it to
+    /// be polled.
+    session_end_wait_ms: u32 = default_session_end_wait_ms,
     /// The main window's handle, while it is open.
     hwnd: win32.HWND,
     /// The message-only window that anchors the window thread: it opens and
@@ -210,7 +229,10 @@ pub const Host = struct {
     window_thread: std.Thread,
     window_created: win32.HANDLE,
     woken: win32.HANDLE,
+    /// Set while any window's next poll has something to report.
     input_arrived: win32.HANDLE,
+    /// Set once a poll has reported a terminate request.
+    terminate_polled: win32.HANDLE,
     timer: win32.HANDLE,
     low_memory: ?win32.HANDLE,
     /// The id the next window opened takes; ids are never given twice.
@@ -219,7 +241,8 @@ pub const Host = struct {
     notification_tip: [128]u16,
     notification_tip_len: usize,
 
-    /// Guards each window's inbox, requests and `in_use`.
+    /// Guards each window's inbox, requests, `in_use`, `awaiting_poll` and
+    /// `terminate_delivered`.
     lock: win32.SRWLOCK,
     windows: [max_windows]Window,
 
@@ -230,12 +253,10 @@ pub const Host = struct {
     anchor_destroyed: bool,
 
     file_watches: file_watch.Watches,
+    text_scale_watch: RegistryWatch,
 
     services: services.Services,
 
-    const event_capacity = 512;
-    const text_capacity = 1024;
-    const path_capacity = 16 * 1024;
     const longest_path = 32 * 1024;
     const wm_apply_requests = win32.WM_APP + 1;
     const wm_close_window = win32.WM_APP + 2;
@@ -253,58 +274,8 @@ pub const Host = struct {
     const wm_open_window = win32.WM_APP + 11;
     /// To the anchor: close every window, then the anchor.
     const wm_close_host = win32.WM_APP + 12;
-
-    const Inbox = struct {
-        /// Positions are in physical pixels until a poll converts them.
-        events: [event_capacity]zui.Event = undefined,
-        event_count: usize = 0,
-        text: [text_capacity]u8 = undefined,
-        text_len: usize = 0,
-        paths: [path_capacity]u8 = undefined,
-        path_len: usize = 0,
-        dropped_events: u32 = 0,
-        dropped_bytes: u32 = 0,
-        closed: bool = false,
-        client_size: [2]u32 = .{ 0, 0 },
-        dpi: u32 = win32.USER_DEFAULT_SCREEN_DPI,
-        output_format: zui.OutputFormat = .sdr,
-
-        fn push(self: *Inbox, event: zui.Event) void {
-            if (self.event_count == event_capacity) {
-                self.dropped_events +|= 1;
-                return;
-            }
-            self.events[self.event_count] = event;
-            self.event_count += 1;
-        }
-
-        /// Consecutive characters become one text event.
-        fn pushText(self: *Inbox, utf8: []const u8) void {
-            if (utf8.len > text_capacity - self.text_len) {
-                self.dropped_bytes +|= @intCast(utf8.len);
-                return;
-            }
-            const start = self.text_len;
-            @memcpy(self.text[start..][0..utf8.len], utf8);
-            self.text_len += utf8.len;
-            if (self.event_count > 0) {
-                const last = &self.events[self.event_count - 1];
-                if (last.* == .text and last.text.ptr + last.text.len == self.text[start..].ptr) {
-                    last.text = self.text[start - last.text.len .. self.text_len];
-                    return;
-                }
-            }
-            self.push(.{ .text = self.text[start..self.text_len] });
-        }
-
-        fn clear(self: *Inbox) void {
-            self.event_count = 0;
-            self.text_len = 0;
-            self.path_len = 0;
-            self.dropped_events = 0;
-            self.dropped_bytes = 0;
-        }
-    };
+    /// To the anchor, from `text_scale_watch`.
+    const wm_text_scale_changed = win32.WM_APP + 13;
 
     const WindowThreadState = struct {
         tracking_mouse: bool = false,
@@ -325,6 +296,8 @@ pub const Host = struct {
         /// The caption button a press began on, as its hit-test code; its
         /// release on the same button works it.
         pressed_caption_button: ?usize = null,
+        /// Windows asked whether the session may end, and was told yes.
+        session_ending: bool = false,
     };
 
     /// One of the host's windows: what it shares with the UI thread under
@@ -344,6 +317,8 @@ pub const Host = struct {
         /// The poll after the one that delivered a terminate request reports
         /// the window closed.
         terminate_delivered: bool = false,
+        /// The window's next poll has something to report, so a wait ends.
+        awaiting_poll: bool = false,
         /// The window was opened with `title_bar = .custom`.
         custom_title_bar: bool = false,
         chrome_snapshot: chrome.ChromeSnapshot = .{},
@@ -357,13 +332,22 @@ pub const Host = struct {
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
             self.inbox.push(event_to_queue);
-            _ = win32.SetEvent(self.host.input_arrived);
+            self.awaitPoll();
         }
 
         fn deliverText(self: *Window, utf8: []const u8) void {
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
             self.inbox.pushText(utf8);
+            self.awaitPoll();
+        }
+
+        /// With the host's `lock` held. Ends the next wait, and every wait
+        /// until this window is polled, whichever window is polled before it.
+        /// A window whose polls answer false has nothing to wait for.
+        fn awaitPoll(self: *Window) void {
+            if (self.terminate_delivered or self.inbox.closed) return;
+            self.awaiting_poll = true;
             _ = win32.SetEvent(self.host.input_arrived);
         }
 
@@ -375,7 +359,9 @@ pub const Host = struct {
         /// Something changed that needs a frame but carries no event, such as
         /// the window's size.
         fn signalInput(self: *Window) void {
-            _ = win32.SetEvent(self.host.input_arrived);
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            self.awaitPoll();
         }
 
         fn recordClientSize(self: *Window, hwnd: win32.HWND, dpi: u32) void {
@@ -385,7 +371,7 @@ pub const Host = struct {
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
             self.inbox.client_size = .{ @intCast(@max(client.right - client.left, 0)), @intCast(@max(client.bottom - client.top, 0)) };
             self.inbox.dpi = dpi;
-            _ = win32.SetEvent(self.host.input_arrived);
+            self.awaitPoll();
         }
 
         fn handleMessage(self: *Window, hwnd: win32.HWND, message: win32.UINT, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
@@ -395,8 +381,8 @@ pub const Host = struct {
             switch (message) {
                 win32.WM_CLOSE => {
                     win32.AcquireSRWLockExclusive(&host.lock);
+                    self.awaitPoll();
                     self.inbox.closed = true;
-                    _ = win32.SetEvent(host.input_arrived);
                     win32.ReleaseSRWLockExclusive(&host.lock);
                     return 0;
                 },
@@ -497,6 +483,17 @@ pub const Host = struct {
                     self.deliver(.{ .pointer_up = .{ .pointer = mouse(lparam, at), .button = buttonOf(message) } });
                     return 0;
                 },
+                // Another window took the capture while a button was down, so
+                // its release will not come here: the press ends, and the next
+                // one captures again.
+                win32.WM_CAPTURECHANGED => {
+                    const gaining: ?win32.HWND = @ptrFromInt(@as(usize, @bitCast(lparam)));
+                    if (state.buttons_down > 0 and gaining != hwnd) {
+                        state.buttons_down = 0;
+                        self.deliver(.{ .pointer_cancel = .mouse });
+                    }
+                    return 0;
+                },
                 win32.WM_MOUSEWHEEL, win32.WM_MOUSEHWHEEL => {
                     const screen = win32.pointFromLparam(lparam);
                     var point: win32.POINT = .{ .x = screen[0], .y = screen[1] };
@@ -527,6 +524,10 @@ pub const Host = struct {
                     self.typeCharacter(@truncate(wparam));
                     return 0;
                 },
+                // Alt+Space opens the system menu and Alt+letter a native menu
+                // bar's menu, so those stay Windows'. Without a menu bar,
+                // Windows would only beep; the chord already arrived as a key.
+                win32.WM_SYSCHAR => if (wparam != ' ' and win32.GetMenu(hwnd) == null) return 0,
                 win32.WM_SETFOCUS, win32.WM_KILLFOCUS => {
                     self.deliver(.{ .environment = .{ .window_focused = message == win32.WM_SETFOCUS } });
                     return 0;
@@ -568,8 +569,19 @@ pub const Host = struct {
                     return 0;
                 },
                 win32.WM_QUERYENDSESSION => {
-                    self.deliver(.{ .lifecycle = .terminate_requested });
+                    self.reportSessionEnding();
                     return 1;
+                },
+                // The process may end as soon as this returns, so it returns
+                // once the record reporting the end has been polled.
+                win32.WM_ENDSESSION => {
+                    if (wparam == 0) {
+                        state.session_ending = false;
+                        return 0;
+                    }
+                    self.reportSessionEnding();
+                    host.awaitTerminatePolled();
+                    return 0;
                 },
                 win32.WM_POWERBROADCAST => switch (wparam) {
                     win32.PBT_APMSUSPEND => self.deliver(.{ .lifecycle = .@"suspend" }),
@@ -606,6 +618,12 @@ pub const Host = struct {
             const code = chrome.hitTestCode(kind);
             if (!resizable and chrome.isResizeCode(code)) return win32.HTCLIENT;
             return code;
+        }
+
+        fn reportSessionEnding(self: *Window) void {
+            if (self.thread_state.session_ending) return;
+            self.thread_state.session_ending = true;
+            self.deliver(.{ .lifecycle = .terminate_requested });
         }
 
         fn reportMaximized(self: *Window, maximized: bool) void {
@@ -650,7 +668,7 @@ pub const Host = struct {
                 const path_utf16 = &host.dropped_path_utf16;
                 const len = win32.DragQueryFileW(drop, @intCast(index), path_utf16, path_utf16.len);
                 const needed = std.unicode.calcWtf8Len(path_utf16[0..len]) + 1;
-                if (len == 0 or needed > path_capacity - inbox.path_len) {
+                if (len == 0 or needed > Inbox.path_capacity - inbox.path_len) {
                     inbox.dropped_bytes +|= @intCast(needed);
                     continue;
                 }
@@ -664,7 +682,7 @@ pub const Host = struct {
                 .path_list = inbox.paths[start..inbox.path_len],
                 .at = at,
             } });
-            _ = win32.SetEvent(host.input_arrived);
+            self.awaitPoll();
         }
 
         fn applyRequests(self: *Window, hwnd: win32.HWND) void {
@@ -757,6 +775,20 @@ pub const Host = struct {
                 reported.accent = accent;
                 self.deliver(.{ .environment = .{ .accent = accent } });
             }
+            const text_scale = readTextScale(self.host.text_scale_key);
+            if (first or text_scale != reported.text_scale) {
+                reported.text_scale = text_scale;
+                self.deliver(.{ .environment = .{ .text_scale = text_scale } });
+            }
+            const locale = readLocale(self.host.forced_locale);
+            if (first or !locale.locale.eql(reported.locale)) {
+                reported.locale = locale.locale;
+                self.deliver(.{ .environment = .{ .locale = locale.locale } });
+            }
+            if (first or locale.direction != reported.direction) {
+                reported.direction = locale.direction;
+                self.deliver(.{ .environment = .{ .direction = locale.direction } });
+            }
             if (first) {
                 reported.custom_title_bar = self.custom_title_bar;
                 self.deliver(.{ .environment = .{ .custom_title_bar = self.custom_title_bar } });
@@ -798,6 +830,9 @@ pub const Host = struct {
         const forced_display_color = self.forced_display_color;
         const forced_accent = self.forced_accent;
         const service_fake = self.service_fake;
+        const forced_locale = self.forced_locale;
+        const text_scale_key = self.text_scale_key;
+        const session_end_wait_ms = self.session_end_wait_ms;
         self.* = .{
             .io = io,
             .forced_scale = forced_scale,
@@ -805,12 +840,16 @@ pub const Host = struct {
             .forced_display_color = forced_display_color,
             .forced_accent = forced_accent,
             .service_fake = service_fake,
+            .forced_locale = forced_locale,
+            .text_scale_key = text_scale_key,
+            .session_end_wait_ms = session_end_wait_ms,
             .hwnd = undefined,
             .anchor = undefined,
             .window_thread = undefined,
             .window_created = try manualResetEvent(),
             .woken = try manualResetEvent(),
             .input_arrived = try manualResetEvent(),
+            .terminate_polled = try manualResetEvent(),
             .timer = win32.CreateWaitableTimerExW(null, null, win32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, win32.TIMER_ALL_ACCESS) orelse
                 win32.CreateWaitableTimerExW(null, null, 0, win32.TIMER_ALL_ACCESS) orelse return error.NoTimer,
             .low_memory = win32.CreateMemoryResourceNotification(0),
@@ -824,6 +863,7 @@ pub const Host = struct {
             .closing = false,
             .anchor_destroyed = false,
             .file_watches = .{},
+            .text_scale_watch = .{},
             .services = .{ .fake = service_fake },
         };
         for (&self.windows) |*window| window.* = .{ .host = self };
@@ -848,7 +888,8 @@ pub const Host = struct {
         self.file_watches.stopAll();
         _ = win32.PostMessageW(self.anchor, wm_close_host, 0, 0);
         self.window_thread.join();
-        for ([_]?win32.HANDLE{ self.window_created, self.woken, self.input_arrived, self.timer, self.low_memory }) |handle| {
+        self.text_scale_watch.stop();
+        for ([_]?win32.HANDLE{ self.window_created, self.woken, self.input_arrived, self.terminate_polled, self.timer, self.low_memory }) |handle| {
             if (handle) |open| _ = win32.CloseHandle(open);
         }
     }
@@ -933,7 +974,8 @@ pub const Host = struct {
         if (window.terminate_delivered) return false;
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
-        _ = win32.ResetEvent(self.input_arrived);
+        window.awaiting_poll = false;
+        if (!self.anyWindowAwaitsPoll()) _ = win32.ResetEvent(self.input_arrived);
         const inbox = &window.inbox;
         if (inbox.closed) return false;
 
@@ -945,21 +987,10 @@ pub const Host = struct {
             .viewport = .{ @as(f32, @floatFromInt(inbox.client_size[0])) / pixels_per_unit, @as(f32, @floatFromInt(inbox.client_size[1])) / pixels_per_unit },
             .scale = scale,
         });
-        for (inbox.events[0..inbox.event_count]) |queued| {
-            const converted = inLayoutUnits(queued, pixels_per_unit);
-            switch (converted) {
-                .text => |text| record.appendText(text),
-                .files_dropped => |drop| record.appendFilesDropped(drop),
-                .lifecycle => |change| {
-                    if (change == .terminate_requested) window.terminate_delivered = true;
-                    record.append(converted);
-                },
-                else => record.append(converted),
-            }
+        if (inbox.drainInto(record, pixels_per_unit)) {
+            window.terminate_delivered = true;
+            _ = win32.SetEvent(self.terminate_polled);
         }
-        record.dropped_events +|= inbox.dropped_events;
-        record.dropped_text_bytes +|= inbox.dropped_bytes;
-        inbox.clear();
 
         if (self.low_memory) |notification| {
             var low: win32.BOOL = 0;
@@ -970,20 +1001,29 @@ pub const Host = struct {
         return true;
     }
 
-    fn inLayoutUnits(queued: zui.Event, pixels_per_unit: f32) zui.Event {
-        var converted = queued;
-        switch (converted) {
-            .pointer_down, .pointer_up => |*press| scalePosition(&press.pointer.position, pixels_per_unit),
-            .pointer_move => |*move| scalePosition(&move.pointer.position, pixels_per_unit),
-            .wheel => |*wheel| scalePosition(&wheel.position, pixels_per_unit),
-            .files_dropped => |*drop| scalePosition(&drop.position, pixels_per_unit),
-            else => {},
-        }
-        return converted;
+    /// With `lock` held.
+    fn anyWindowAwaitsPoll(self: *const Host) bool {
+        for (self.windows) |window| if (window.in_use and window.awaiting_poll) return true;
+        return false;
     }
 
-    fn scalePosition(position: *[2]f32, pixels_per_unit: f32) void {
-        position.* = .{ position[0] / pixels_per_unit, position[1] / pixels_per_unit };
+    /// Returns once a poll has reported a terminate request, or after
+    /// `session_end_wait_ms`, handling messages other threads send this one
+    /// meanwhile, so a window thread that waits cannot hold up the poll.
+    fn awaitTerminatePolled(self: *Host) void {
+        const deadline = self.now().addNanoseconds(@as(u64, self.session_end_wait_ms) * std.time.ns_per_ms);
+        const handles = [_]win32.HANDLE{self.terminate_polled};
+        while (self.now().isBefore(deadline)) {
+            const remaining_ns = deadline.nanoseconds -| self.now().nanoseconds;
+            const remaining_ms = std.math.lossyCast(win32.DWORD, (remaining_ns + std.time.ns_per_ms - 1) / std.time.ns_per_ms);
+            switch (win32.MsgWaitForMultipleObjects(handles.len, &handles, 0, remaining_ms, win32.QS_SENDMESSAGE)) {
+                win32.WAIT_OBJECT_0 + handles.len => {
+                    var message: win32.MSG = undefined;
+                    _ = win32.PeekMessageW(&message, null, 0, 0, win32.PM_NOREMOVE | win32.PM_QS_SENDMESSAGE);
+                },
+                else => return,
+            }
+        }
     }
 
     pub fn zuiWaker(self: *Host) zui.Waker {
@@ -1094,8 +1134,10 @@ pub const Host = struct {
     fn deliverToEveryWindow(self: *Host, event: zui.Event) void {
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
-        for (&self.windows) |*window| if (window.in_use) window.inbox.push(event);
-        _ = win32.SetEvent(self.input_arrived);
+        for (&self.windows) |*window| if (window.in_use) {
+            window.inbox.push(event);
+            window.awaitPoll();
+        };
     }
 
     // =================================================================
@@ -1115,7 +1157,11 @@ pub const Host = struct {
             return;
         };
         self.createWindow(&self.windows[0]);
-        if (self.windows[0].thread_state.init_error != null) _ = win32.DestroyWindow(self.anchor);
+        if (self.windows[0].thread_state.init_error != null) {
+            _ = win32.DestroyWindow(self.anchor);
+        } else {
+            self.text_scale_watch.start(self.text_scale_key, self.anchor, wm_text_scale_changed);
+        }
         _ = win32.SetEvent(self.window_created);
 
         var message: win32.MSG = undefined;
@@ -1177,6 +1223,11 @@ pub const Host = struct {
                 self.services.answerNotifyIconEvent(hwnd, lparam, self.zuiWaker());
                 return 0;
             },
+            wm_text_scale_changed => {
+                self.text_scale_watch.rearm();
+                for (&self.windows) |*window| if (window.in_use) window.reportEnvironment(window.hwnd, false);
+                return 0;
+            },
             else => {},
         }
         return win32.DefWindowProcW(hwnd, message, wparam, lparam);
@@ -1187,6 +1238,7 @@ pub const Host = struct {
         window.accessibility.deinit();
         win32.AcquireSRWLockExclusive(&self.lock);
         window.in_use = false;
+        window.awaiting_poll = false;
         win32.ReleaseSRWLockExclusive(&self.lock);
         if (self.closing) self.destroyAnchorOnceEveryWindowIs();
     }
@@ -1360,6 +1412,31 @@ pub const Host = struct {
         return .rgb(@truncate(colorization));
     }
 
+    /// Settings > Accessibility > Text size; 1 until the user first sets it.
+    fn readTextScale(key: [:0]const u16) f32 {
+        var percent: win32.DWORD = 100;
+        var size: win32.DWORD = @sizeOf(win32.DWORD);
+        if (win32.RegGetValueW(win32.HKEY_CURRENT_USER, key, W("TextScaleFactor"), win32.RRF_RT_REG_DWORD, null, &percent, &size) != 0) return 1;
+        return regional.textScaleFromPercent(percent);
+    }
+
+    const LocaleSettings = struct { locale: zui.Locale, direction: zui.ReadingDirection };
+
+    /// The user's locale, or `forced`, and the direction its script reads in.
+    fn readLocale(forced: ?zui.Locale) LocaleSettings {
+        var user_name: [win32.LOCALE_NAME_MAX_LENGTH]u16 = undefined;
+        var forced_name: [zui.Locale.capacity + 1]u16 = undefined;
+        const name: [:0]const u16 = if (forced) |locale| regional.nameFromLocale(&locale, &forced_name) else user: {
+            const len_with_terminator = win32.GetUserDefaultLocaleName(&user_name, user_name.len);
+            if (len_with_terminator <= 0) return .{ .locale = .default, .direction = .left_to_right };
+            break :user user_name[0..@intCast(len_with_terminator - 1) :0];
+        };
+        var reading_layout: win32.DWORD = 0;
+        const units_in_a_number = @sizeOf(win32.DWORD) / @sizeOf(u16);
+        if (win32.GetLocaleInfoEx(name.ptr, win32.LOCALE_IREADINGLAYOUT | win32.LOCALE_RETURN_NUMBER, @ptrCast(&reading_layout), units_in_a_number) == 0) reading_layout = 0;
+        return .{ .locale = regional.localeFromName(name) orelse .default, .direction = regional.directionFromReadingLayout(reading_layout) };
+    }
+
     fn readTheme() zui.Environment.Theme {
         return if (readPersonalization(W("AppsUseLightTheme"), 1) == 0) .dark else .light;
     }
@@ -1415,12 +1492,18 @@ var console_host: std.atomic.Value(?*Host) = .init(null);
 
 /// Runs on a thread Windows starts for it. Ctrl+C, Ctrl+Break, closing the
 /// console, logging off and shutting down all ask the application to end,
-/// in every window.
+/// in every window. Windows ends the process once the last three return, so
+/// they return once the request has been polled.
 pub fn onConsoleControl(control: win32.DWORD) callconv(.winapi) win32.BOOL {
     const host = console_host.load(.acquire) orelse return 0;
     switch (control) {
-        win32.CTRL_C_EVENT, win32.CTRL_BREAK_EVENT, win32.CTRL_CLOSE_EVENT, win32.CTRL_LOGOFF_EVENT, win32.CTRL_SHUTDOWN_EVENT => {
+        win32.CTRL_C_EVENT, win32.CTRL_BREAK_EVENT => {
             host.deliverToEveryWindow(.{ .lifecycle = .terminate_requested });
+            return 1;
+        },
+        win32.CTRL_CLOSE_EVENT, win32.CTRL_LOGOFF_EVENT, win32.CTRL_SHUTDOWN_EVENT => {
+            host.deliverToEveryWindow(.{ .lifecycle = .terminate_requested });
+            host.awaitTerminatePolled();
             return 1;
         },
         else => return 0,
@@ -1428,6 +1511,9 @@ pub fn onConsoleControl(control: win32.DWORD) callconv(.winapi) win32.BOOL {
 }
 
 test {
+    _ = @import("inbox.zig");
+    _ = regional;
+    _ = @import("registry_watch.zig");
     _ = keys;
     _ = file_watch;
     _ = display;
