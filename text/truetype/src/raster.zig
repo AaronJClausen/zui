@@ -110,7 +110,10 @@ const Band = struct {
 /// covers its first pixel and every one after it, and what lies right of
 /// it covers none.
 fn addClipped(cells: []f32, width: f32, x_top: f32, x_bottom: f32, height: f32) void {
-    if (x_top == x_bottom) return addSpan(cells, @min(x_top, width), @min(x_bottom, width), height, x_top < 0);
+    if (x_top == x_bottom) {
+        if (x_top < width) addSpan(cells, @max(x_top, 0), @max(x_bottom, 0), height);
+        return;
+    }
     var breaks: [4]f32 = .{ 0, 1, 1, 1 };
     var break_count: usize = 1;
     for ([_]f32{ 0, width }) |edge| {
@@ -126,17 +129,14 @@ fn addClipped(cells: []f32, width: f32, x_top: f32, x_bottom: f32, height: f32) 
         const x_start = x_top + (x_bottom - x_top) * t_start;
         const x_end = x_top + (x_bottom - x_top) * t_end;
         const middle = (x_start + x_end) / 2;
-        if (middle > width) continue;
-        addSpan(cells, std.math.clamp(x_start, 0, width), std.math.clamp(x_end, 0, width), height * (t_end - t_start), middle < 0);
+        if (middle >= width) continue;
+        addSpan(cells, std.math.clamp(x_start, 0, width), std.math.clamp(x_end, 0, width), height * (t_end - t_start));
     }
 }
 
-fn addSpan(cells: []f32, x_start: f32, x_end: f32, height: f32, left_of_box: bool) void {
-    if (left_of_box or (x_start <= 0 and x_end <= 0)) {
-        cells[0] += height;
-        return;
-    }
-    if (x_start >= @as(f32, @floatFromInt(cells.len - 2)) and x_end >= @as(f32, @floatFromInt(cells.len - 2))) return;
+/// Adds a piece of a line lying between the box's left and right sides,
+/// spread over the cells it crosses by the area it leaves to its right.
+fn addSpan(cells: []f32, x_start: f32, x_end: f32, height: f32) void {
     const x0 = @min(x_start, x_end);
     const x1 = @max(x_start, x_end);
     const x0_floor = @floor(x0);

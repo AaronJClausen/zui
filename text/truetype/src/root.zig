@@ -129,7 +129,9 @@ test {
     _ = @import("sfnt.zig");
     _ = @import("outline.zig");
     _ = @import("raster.zig");
-    _ = @import("stb_comparison.zig");
+    _ = @import("tests/pinned.zig");
+    _ = @import("tests/collections.zig");
+    _ = @import("tests/malformed.zig");
 }
 
 fn measure(text: *Text, run: []const u8, font: FontId, letter_spacing: f32) [2]f32 {

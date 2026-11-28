@@ -154,7 +154,7 @@ exe.root_module.addImport("zui_fonts", zui.module("zui_fonts"));
 exe.root_module.addImport("zui_tour", zui.module("zui_tour"));
 exe.root_module.addImport("zui_test_card", zui.module("zui_test_card"));
 exe.root_module.addImport("zui_review", zui.module("zui_review"));
-// The default font system, which builds stb_truetype, so it is a package of its own.
+// The default font system, a package of its own, which the root does not re-export.
 const zui_truetype = zui.builder.dependency("zui_truetype", .{ .target = target, .optimize = optimize });
 exe.root_module.addImport("zui_truetype", zui_truetype.module("zui_truetype"));
 ```
@@ -185,7 +185,7 @@ API, what it draws or reports, its limits, and its build steps.
 | Package | Directory | What it is |
 |---|---|---|
 | `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing` and `zui_tracy` |
-| `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system on stb_truetype, and the bundled typefaces |
+| `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system, reading and rasterizing TrueType fonts in Zig, and the bundled typefaces |
 | `zui_raylib` | [renderers/raylib/](renderers/raylib/README.md) | a raylib renderer and adapter host, until the drawing stage replaces them |
 | `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |
 | `zui_terminal` | [renderers/terminal/](renderers/terminal/README.md) | a renderer and host on the terminal, in 24-bit-color cells |
