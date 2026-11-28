@@ -94,7 +94,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "widgets_slider_on_bool", .expected_error = "zui_widgets: slider needs a pointer to an integer or float, got *bool" },
     .{ .name = "widgets_async_image_without_status", .expected_error = "zui_widgets: asyncImage needs a source with a status, a tagged union with a `ready` field or a value whose `status()` returns one, got u32" },
     .{ .name = "widgets_async_image_wrong_handle", .expected_error = "zui_widgets: asyncImage's source is ready with []const u8, not the context's ImageHandle, u32" },
-    .{ .name = "widgets_data_not_widgets", .expected_error = "zui_widgets_data: Data needs a zui_widgets.Widgets(Ui, Skin), got u32" },
+    .{ .name = "widgets_data_not_widgets", .expected_error = "zui_widgets_data: of needs a zui_widgets.Widgets(Ui, Skin), got u32" },
     .{ .name = "widgets_data_property_grid_uneditable_field", .expected_error = "zui_widgets_data: propertyGrid cannot edit widgets_data_property_grid_uneditable_field.Layer.on_change, a *const fn () void; hide it with `.fields.on_change = .{ .hidden = true }` in its zui_inspector" },
     .{ .name = "widgets_data_table_rows_without_count", .expected_error = "zui_widgets_data: table needs its rows as a slice of widgets_data_table_rows_without_count.Row or a value with `count()` and `row(index)`, got u32" },
     .{ .name = "widgets_async_image_unknown_status", .expected_error = "zui_widgets: asyncImage's source status widgets_async_image_unknown_status.Loaded has `downloading`, which is none of idle, running, ready, failed and canceled" },
@@ -184,8 +184,7 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_motion", .root_source_file = "zui_motion/zui_motion.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
-    .{ .name = "zui_widgets_data", .root_source_file = "zui_widgets_data/zui_widgets_data.zig", .imports = &.{"zui"} },
-    .{ .name = "zui_widgets_data_tests", .root_source_file = "zui_widgets_data/tests.zig", .imports = &.{ "zui", "zui_widgets_data", "zui_widgets", "zui_testing", "zui_design" }, .exposed = false },
+    .{ .name = "zui_widgets_data", .root_source_file = "zui_widgets_data/zui_widgets_data.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_reflect", .root_source_file = "zui_reflect/zui_reflect.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_wire", .root_source_file = "zui_wire/zui_wire.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_async", "zui_app" } },
     .{ .name = "zui_bench_scenes", .root_source_file = "bench/scenes.zig", .imports = &.{ "zui", "zui_async" }, .exposed = false },
@@ -241,7 +240,7 @@ pub fn build(b: *std.Build) void {
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const *std.Build.Module{
         &.{ zui_module, bench_statistics_module, module_graph_tests_module, modules.get("zui_color"), modules.get("zui_design"), modules.get("zui_icons"), modules.get("zui_motion"), tracy_module, modules.get("zui_reflect") },
-        &.{ modules.get("zui_testing"), modules.get("zui_app"), modules.get("zui_debug"), modules.get("zui_async"), modules.get("zui_widgets"), modules.get("zui_widgets_data_tests"), modules.get("zui_wire") },
+        &.{ modules.get("zui_testing"), modules.get("zui_app"), modules.get("zui_debug"), modules.get("zui_async"), modules.get("zui_widgets"), modules.get("zui_widgets_data"), modules.get("zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
         const shard_step = b.step(

@@ -2,7 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_testing = @import("zui_testing");
 const zui_widgets = @import("zui_widgets");
-const zui_widgets_data = @import("zui_widgets_data");
+const zui_widgets_data = @import("zui_widgets_data.zig");
 const zui_design = @import("zui_design");
 
 const testing = std.testing;
@@ -154,7 +154,7 @@ const Harbor = struct {
     selected_storage: [8]u64 = undefined,
     selection: KeySet = undefined,
     widths: [3]f32 = .{ 0, 0, 0 },
-    shown: zui_widgets_data.Data(Widgets).TableResult = .{},
+    shown: zui_widgets_data.Data(Ui, Widgets.Skin).TableResult = .{},
     sorts: u32 = 0,
     activated: ?usize = null,
     keyed: bool = false,
@@ -479,7 +479,7 @@ const Browser = struct {
     expanded: KeySet = undefined,
     selected_storage: [8]u64 = undefined,
     selection: KeySet = undefined,
-    shown: zui_widgets_data.Data(Widgets).TreeResult = .{},
+    shown: zui_widgets_data.Data(Ui, Widgets.Skin).TreeResult = .{},
     activated: ?u64 = null,
 
     fn init(browser: *Browser) void {
@@ -909,7 +909,7 @@ const Studio = struct {
     in_dialog: bool = false,
     dialog_open: bool = true,
     query_bytes: [32]u8 = undefined,
-    query: zui_widgets_data.Data(Widgets).EditableText = undefined,
+    query: zui_widgets_data.Data(Ui, Widgets.Skin).EditableText = undefined,
     ran: ?usize = null,
 
     fn init(studio: *Studio) void {

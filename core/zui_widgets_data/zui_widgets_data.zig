@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const zui = @import("zui");
+const zui_widgets = @import("zui_widgets");
 
 /// Keys in storage the application owns, kept in order, such as a table's
 /// selected rows or a tree's expanded nodes. A full set refuses a key and
@@ -126,14 +127,12 @@ pub fn Column(comptime Row: type) type {
     };
 }
 
-/// The components of the data module, drawn through `widgets`, a
-/// `zui_widgets.Widgets(Ui, Skin)`.
-pub fn Data(comptime WidgetsType: type) type {
-    checkWidgets(WidgetsType);
+/// The components of the data module, drawn through `widgets`.
+pub fn Data(comptime UiType: type, comptime Skin: type) type {
     return struct {
         const Self = @This();
-        pub const Widgets = WidgetsType;
-        pub const Ui = Widgets.Ui;
+        pub const Widgets = zui_widgets.Widgets(UiType, Skin);
+        pub const Ui = UiType;
         const SkinStyle = Widgets.SkinStyle;
 
         widgets: Widgets,
@@ -1265,8 +1264,15 @@ pub fn treeRowId(tree_id: zui.Id, key: u64) zui.Id {
 /// ```zig
 /// const data = zui_widgets_data.of(widgets);
 /// ```
-pub fn of(widgets: anytype) Data(@TypeOf(widgets)) {
+pub fn of(widgets: anytype) DataOf(@TypeOf(widgets)) {
     return .{ .widgets = widgets };
+}
+
+fn DataOf(comptime WidgetsType: type) type {
+    if (@typeInfo(WidgetsType) == .@"struct" and @hasDecl(WidgetsType, "Ui") and @hasDecl(WidgetsType, "Skin")) {
+        if (WidgetsType == zui_widgets.Widgets(WidgetsType.Ui, WidgetsType.Skin)) return Data(WidgetsType.Ui, WidgetsType.Skin);
+    }
+    @compileError("zui_widgets_data: of needs a zui_widgets.Widgets(Ui, Skin), got " ++ @typeName(WidgetsType));
 }
 
 pub const SplitAxis = enum {
@@ -1714,8 +1720,6 @@ fn checkRows(comptime Row: type, comptime Rows: type) void {
     @compileError("zui_widgets_data: table needs its rows as a slice of " ++ @typeName(Row) ++ " or a value with `count()` and `row(index)`, got " ++ @typeName(Rows));
 }
 
-fn checkWidgets(comptime WidgetsType: type) void {
-    const is_widgets = @typeInfo(WidgetsType) == .@"struct" and @hasDecl(WidgetsType, "Ui") and @hasDecl(WidgetsType, "SkinStyle") and
-        @hasDecl(WidgetsType, "style") and @hasDecl(WidgetsType, "inEnclosingLayer");
-    if (!is_widgets) @compileError("zui_widgets_data: Data needs a zui_widgets.Widgets(Ui, Skin), got " ++ @typeName(WidgetsType));
+test {
+    _ = @import("tests.zig");
 }

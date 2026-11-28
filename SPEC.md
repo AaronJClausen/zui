@@ -208,9 +208,10 @@ graph: each module names the modules its code imports, and those only
 its tests import. The build gives a module only the imports the graph
 names, so an `@import` of any other module fails to compile, and it
 refuses a graph with a cycle or a name it does not declare. So
-`zui_design` takes its color math from `zui_color`. A module may also
-import its own build options (`zui_tracy_options`) and a third-party
-library it binds, never another part of zui.
+`zui_design` takes its color math from `zui_color`, and
+`zui_widgets_data` names the `zui_widgets.Widgets` it draws through. A
+module may also import its own build options (`zui_tracy_options`) and a
+third-party library it binds, never another part of zui.
 
 ### 3.4 Build options
 
@@ -3366,10 +3367,11 @@ of another module. `zui_widgets.data_parts` lists the parts only
 #### 19.2.1 `zui_widgets_data`
 
 `zui_widgets_data.of(widgets)` gives the components of data-heavy tools,
-drawn through any `Widgets(Ui, Skin)`, which it takes as `anytype` since
-a module cannot import another (§3.3). Their parts are tags of
-`zui_widgets.Part`, so a skin restyles them as it restyles every widget,
-and `DesignSkin` styles them from `Tokens`.
+a `zui_widgets_data.Data(Ui, Skin)`, drawn through the
+`zui_widgets.Widgets(Ui, Skin)` it is given, a module beneath it in the
+module graph (§3.3). Their parts are tags of `zui_widgets.Part`, so a
+skin restyles them as it restyles every widget, and `DesignSkin` styles
+them from `Tokens`.
 
 | Component | Edits | Returns |
 |---|---|---|
@@ -3455,9 +3457,9 @@ error naming the field and the line that hides it.
 | `propertyGrid` | any struct | changed |
 
 Each component declares its `zuiPreviews` in
-`zui_widgets_data.previews`. A `Data` of a type that is not a `Widgets`
+`zui_widgets_data.previews`. `of` given a value that is not a `Widgets`
 is a compile error, as
-`"zui_widgets_data: Data needs a zui_widgets.Widgets(Ui, Skin), got u32"`,
+`"zui_widgets_data: of needs a zui_widgets.Widgets(Ui, Skin), got u32"`,
 and so are a table's rows of another shape, naming the shapes it takes.
 
 ### 19.3 `zui_reflect`
