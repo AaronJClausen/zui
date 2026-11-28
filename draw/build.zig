@@ -15,7 +15,7 @@ pub fn build(b: *std.Build) void {
 
     const draw_module = b.addModule("zui_draw", drawModuleOptions(b, target, optimize, core_options));
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "tests" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "tests", "bench" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
@@ -35,6 +35,28 @@ pub fn build(b: *std.Build) void {
     browser_tests.entry = .disabled;
     browser_tests.rdynamic = true;
     check_step.dependOn(&browser_tests.step);
+
+    const bench_executable = b.addExecutable(.{ .name = "zui-draw-bench", .root_module = benchModule(b, "bench/bench.zig", target, core_options) });
+    const run_bench = b.addRunArtifact(bench_executable);
+    if (b.args) |arguments| run_bench.addArgs(arguments);
+    b.step("bench", "Time building SPEC.md §20.2's frames into primitives, in ReleaseFast: -- [--check-targets] [--json <path>] [--core <n>]").dependOn(&run_bench.step);
+    check_step.dependOn(&bench_executable.step);
+
+    // A fixed CPU model and no libc, so every runner executes the same
+    // instructions; Valgrind supports every extension of x86-64-v3.
+    const counts_target = b.resolveTargetQuery(.{
+        .cpu_arch = .x86_64,
+        .os_tag = .linux,
+        .abi = .none,
+        .cpu_model = .{ .explicit = &std.Target.x86.cpu.x86_64_v3 },
+    });
+    const counts_module = benchModule(b, "bench/counts.zig", counts_target, core_options);
+    counts_module.valgrind = true;
+    const counts_executable = b.addExecutable(.{ .name = "zui-draw-counts", .root_module = counts_module });
+    const run_counts = b.addRunArtifact(counts_executable);
+    if (b.args) |arguments| run_counts.addArgs(arguments);
+    b.step("counts", "Count each scenario's instructions per frame for building its primitives, under Callgrind (x86_64 Linux with Valgrind): -- [--json <path>] [--compare <path>]").dependOn(&run_counts.step);
+    check_step.dependOn(&counts_executable.step);
 
     for (compile_error_cases) |case| {
         const failing_object = b.addObject(.{
@@ -103,6 +125,33 @@ fn frameTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
             .{ .name = "zui_test_card", .module = test_card_module },
             .{ .name = "test_card_headless", .module = test_card_headless },
             .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") },
+        },
+    });
+}
+
+/// The benchmarks always measure ReleaseFast, on the core's own scenes.
+fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.ResolvedTarget, core_options: CoreOptions) *std.Build.Module {
+    const core = b.dependency("zui_core", core_options.on(target, .ReleaseFast));
+    const scenes = b.createModule(.{
+        .root_source_file = core.path("bench/scenes.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{
+            .{ .name = "zui", .module = core.module("zui") },
+            .{ .name = "zui_async", .module = core.module("zui_async") },
+        },
+    });
+    const machine = b.createModule(.{ .root_source_file = core.path("bench/machine.zig"), .target = target, .optimize = .ReleaseFast });
+    return b.createModule(.{
+        .root_source_file = b.path(root_source_file),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{
+            .{ .name = "zui", .module = core.module("zui") },
+            .{ .name = "zui_draw", .module = b.createModule(drawModuleOptions(b, target, .ReleaseFast, core_options)) },
+            .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = .ReleaseFast }).module("zui_glyphs") },
+            .{ .name = "zui_bench_scenes", .module = scenes },
+            .{ .name = "zui_bench_machine", .module = machine },
         },
     });
 }

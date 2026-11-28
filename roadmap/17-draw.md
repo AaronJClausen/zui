@@ -26,7 +26,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
-| `17-draw:02-scene-builder` The scene builder | in progress: the benchmark, counts and CI next |
+| `17-draw:02-scene-builder` The scene builder | in progress: the text wall's budget is missed in `zui_glyphs` |
 | `17-draw:03-cpu-reference` The CPU reference renderer | not started |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | not started |
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
@@ -169,26 +169,54 @@ lowers for it, and reports each lowering.
 **Spec.** §3.1, §13.3, §17.2; the primitives as
 `17-draw:01-primitives-in-spec` writes them.
 
-**Status.** In progress. The Grounding's citations hold at `d2450e6`:
-`renderers/webgl/src/draw_list.zig` imports no backend, and
-`contextConfig` is at `core/zui_app/zui_app.zig:32`. Slice 1 is done:
-the package `draw/` and its module `zui_draw`, re-exported by the root.
-`SceneBuilder(Ui.RenderCommand)` reserves its primitives, tables,
-batches and glyph atlas at `init` and builds every command through an
-exhaustive `switch` over all thirteen, as §13.6.2's table says, with its
-guarantees, culling, limits and batches of 8 texture slots;
-`zui_draw.Device` lowers corner shapes and extended colors at run time,
-and backdrop blurs and materials are always lowered, each counted by
-name in `zui_draw.Diagnostics`, beside each capacity's commands left
-out, what the frame needed and the first id left out. 28 tests of its
-own (each command, the guarantees, culling, each overflow, batching,
-each lowering, unnamed bytes zero, no allocation after `init`, and one
-hash of a frame's primitives the same in Debug, ReleaseSafe and
-ReleaseFast and on 32-bit x86) and 3 of frames: every scene of the test
-card and every screen of the tour, on renderers that draw every optional
-command and none, are built with nothing left out and every command
-consumed; each was one batch. What remains is slice 2: the benchmark and
-instruction counts of §20.2's rows, and the CI job.
+**Status.** In progress: everything is built, and one budget is missed
+by code this item did not write. The Grounding's citations hold at
+`d2450e6`: `renderers/webgl/src/draw_list.zig` imports no backend, and
+`contextConfig` is at `core/zui_app/zui_app.zig:32`.
+
+Slice 1, the package and the builder, is done: `draw/` and its module
+`zui_draw`, re-exported by the root. `SceneBuilder(Ui.RenderCommand)`
+reserves its primitives, tables, batches and glyph atlas at `init` and
+builds every command through an exhaustive `switch` over all thirteen,
+as §13.6.2's table says, with its guarantees, culling, limits and
+batches of 8 texture slots; `zui_draw.Device` lowers corner shapes and
+extended colors at run time, and backdrop blurs and materials are always
+lowered, each counted by name in `zui_draw.Diagnostics`, beside each
+capacity's commands left out, what the frame needed and the first id
+left out. 28 tests of its own (each command, the guarantees, culling,
+each overflow, batching, each lowering, unnamed bytes zero, no
+allocation after `init`, and one hash of a frame's primitives the same
+in Debug, ReleaseSafe and ReleaseFast and on 32-bit x86) and 3 of
+frames: every scene of the test card and every screen of the tour, on
+renderers that draw every optional command and none, are built with
+nothing left out and every command consumed; each was one batch.
+
+Slice 2, the benchmark, the counts and CI, is done: from `draw/`,
+`zig build bench` and `zig build counts` build the core's box tree and
+warm text wall, timing and counting only the builder's phase, and CI
+runs both in a job of its own, comparing the counts with the base, and
+`draw/` with the pure packages. Measured on the i9-10900K in its normal
+mode (Turbo Boost on, `powersave`), not benchmarking mode, with other
+work on the machine, so the times are indicative:
+
+| Scenario | Primitives | Fastest build | Instructions per frame | Budget |
+|---|---|---|---|---|
+| 4,096 boxes, depth 8 | 1,280 rectangles, 1 batch | 16.0 µs, 12.5 ns each | 263,877, 206 each | < 25 µs: met here |
+| 1,000 texts, warm caches | 34,497 glyphs, 1 batch | 1,857 µs, 53.8 ns each | 16,495,697, 478 each | < 150 µs: missed, 12× over |
+
+A primitive is 64 bytes, 72 with `ExtendedColor`, and nothing is
+allocated after `init`. The box tree's frame holds 1,280 rectangles of
+the 1,536 backgrounds §20.2 counts, in a viewport tall enough for the
+whole tree. The text wall's cost lands in `zui_glyphs`: about 10.4 M of
+its 16.5 M instructions are the atlas's `addFrameGlyphs` and
+`glyphQuads`, each of which lays every run out again (UTF-8 decoding, an
+advance through the erased fonts, a hash of each glyph's atlas key), so
+a warm glyph costs about 300 instructions before the builder writes it,
+where the budget allows about 16. Meeting it needs each text's
+positioned glyphs kept between frames, an item for `text/glyphs/`, which
+the owner is asked to queue; the builder's own share, about 180
+instructions a glyph, is the next to cut once it lands. What remains:
+the text wall's budget, and both times measured in benchmarking mode.
 
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 

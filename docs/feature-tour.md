@@ -4064,6 +4064,27 @@ These names compile, but they don't do anything yet. This list is from
   platform takes away, compile and pass `zui_app`'s tests against a
   scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
   and Android's are to come.
+
+- **The drawing stage, `zui_draw`**: `SceneBuilder` builds any frame's
+  commands into 64-byte primitives in batches, with clip, transform and
+  texture tables, in memory fixed at `init`, and reports what it left
+  out and what it lowered for the device in its own `Diagnostics`; no
+  renderer draws through it yet, and the CPU reference and the GPU
+  contract that will execute its scenes are to come.
+
+  ```zig
+  const zui_draw = @import("zui_draw");
+
+  var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
+  defer builder.deinit(gpa);
+
+  const frame = ui.endFrame();
+  builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
+  const scene = builder.scene();
+  try scene.diagnostics.check();
+  for (scene.batches) |batch| myBackend.draw(scene, batch);
+  ```
+
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its
   design is saved), the inspector over the wire, and more hosts (Linux

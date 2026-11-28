@@ -20,6 +20,7 @@ README lists its steps and what they need:
 [the tour](../apps/tour/README.md#development),
 [the test card](../apps/test_card/README.md#development),
 [the appearance review](../apps/review/README.md#development),
+[the drawing stage](../draw/README.md#development),
 [the text packages](../text/README.md#development) and
 [the template project](../examples/template/README.md#build-and-run).
 
@@ -149,8 +150,13 @@ Each job, from its package's directory, fits within 10 minutes:
   instruction counts of this commit and of the commit the push or pull
   request is based on, failing on more than 2% growth, with simulated
   cache and branch misses reported beside them;
+- `draw/`, when it or a package it names changes: its benchmark of
+  building SPEC.md §20.2's frames into primitives, failing on any
+  allocation after `init` and reporting its times, and its instruction
+  counts of this commit and of the base, failing on more than 2% growth,
+  as core's are, in a job from `draw/`;
 - `text/glyphs/`, `text/fonts/`, `text/truetype/`, `apps/tour/`,
-  `apps/test_card/`, `apps/review/`, `themes/`, `examples/` and
+  `apps/test_card/`, `apps/review/`, `draw/`, `themes/`, `examples/` and
   `renderers/webgl/`, which are pure Zig and compile for
   `wasm32-freestanding`: on Linux, three jobs for each, its tests in
   Debug with `check` there and for x86-64 Windows and ARM64 macOS, and

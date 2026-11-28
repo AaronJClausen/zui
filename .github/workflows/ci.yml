@@ -41,6 +41,7 @@ jobs:
       text-truetype: ${{ steps.affected.outputs.text-truetype }}
       apps-test_card: ${{ steps.affected.outputs.apps-test_card }}
       apps-review: ${{ steps.affected.outputs.apps-review }}
+      draw: ${{ steps.affected.outputs.draw }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-raylib: ${{ steps.affected.outputs.renderers-raylib }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
@@ -69,7 +70,7 @@ jobs:
           BASE: ${{ steps.base.outputs.base }}
         run: |
           set -o pipefail
-          python3 .github/scripts/affected_packages.py "$BASE" --matrix pure-packages=text/glyphs,text/fonts,text/truetype,apps/tour,apps/test_card,apps/review,themes,examples,renderers/webgl | tee -a "$GITHUB_OUTPUT"
+          python3 .github/scripts/affected_packages.py "$BASE" --matrix pure-packages=text/glyphs,text/fonts,text/truetype,apps/tour,apps/test_card,apps/review,draw,themes,examples,renderers/webgl | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: "root: format, docs and check"
@@ -196,6 +197,54 @@ jobs:
           cd "$RUNNER_TEMP/base"
           if zig build -l | grep -q '^  counts '; then
             zig build counts -- --json "$RUNNER_TEMP/base.json"
+          fi
+      - name: Count this commit, failing on more than 2% growth
+        run: |
+          set -o pipefail
+          compare=()
+          if [ -f "$RUNNER_TEMP/base.json" ]; then compare=(--compare "$RUNNER_TEMP/base.json"); fi
+          zig build counts -- --json counts.json "${compare[@]}" | tee counts.txt
+          { echo '```'; cat counts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The drawing stage's budgets, timed and counted from its own package,
+  # since the core never names it. Times are reported, never compared, as
+  # core's are; the counts are compared with the base, as core's are.
+  draw-bench:
+    name: "draw: benchmarks and instruction counts"
+    needs: changes
+    if: needs.changes.outputs.draw == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: draw
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/setup-zig
+        with:
+          cache-key: draw-bench
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
+      - name: Benchmark, failing on any allocation after init
+        run: |
+          set -o pipefail
+          zig build bench | tee bench.txt
+          { echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # A base from before `draw/` or its `counts` has nothing to compare
+      # against.
+      - name: Count the commit this is based on
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: |
+          base="${BASE:-HEAD^}"
+          git fetch --no-tags --depth=1 origin "$base" 2>/dev/null || true
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          if [ -d "$RUNNER_TEMP/base/draw" ]; then
+            cd "$RUNNER_TEMP/base/draw"
+            if zig build -l | grep -q '^  counts '; then
+              zig build counts -- --json "$RUNNER_TEMP/base.json"
+            fi
           fi
       - name: Count this commit, failing on more than 2% growth
         run: |

@@ -3059,8 +3059,21 @@ fn present(renderer: *Renderer, surface: zui.Surface, frame: *const Ui.Frame) !v
       <p class="group-intro">These names compile, but they don't do anything yet. This list is from <code>ARCHITECTURE.md</code> §7 and the roadmap.</p>
       <ul class="gap-list">
         <li><b>A host that runs its own loop</b><span><code class="z">zuiRun</code> and the <code class="z">zui.Driver</code> it is handed, with <code class="z">suspendSurfaces</code> and <code class="z">resumeSurfaces</code> for a surface the platform takes away, compile and pass <code class="z">zui_app</code>'s tests against a scripted host, but no shipped host declares <code class="z">zuiRun</code> yet; macOS, iOS and Android's are to come.</span></li>
+        <li><b>The drawing stage, <code class="z">zui_draw</code></b><span><code class="z">SceneBuilder</code> builds any frame's commands into 64-byte primitives in batches, with clip, transform and texture tables, in memory fixed at <code class="z">init</code>, and reports what it left out and what it lowered for the device in its own <code class="z">Diagnostics</code>; no renderer draws through it yet, and the CPU reference and the GPU contract that will execute its scenes are to come.</span></li>
         <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (the workbench, a component's permutations restyled as its design is saved), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
       </ul>
+      <script type="text/x-zig" data-file="src/draw.zig">
+const zui_draw = @import("zui_draw");
+
+var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
+defer builder.deinit(gpa);
+
+const frame = ui.endFrame();
+builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
+const scene = builder.scene();
+try scene.diagnostics.check();
+for (scene.batches) |batch| myBackend.draw(scene, batch);
+      </script>
     </section>
 
     <section class="group" id="dx" data-title="DX verdict">

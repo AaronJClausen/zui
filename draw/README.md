@@ -93,4 +93,6 @@ Run from `draw/`:
 |---|---|
 | `zig build test` | the builder's own tests, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none; the frames fetch stb, for `zui_truetype` |
 | `zig build check` | compiles the tests, natively and the builder's own for `wasm32-freestanding` |
+| `zig build bench` | times building SPEC.md §20.2's frames into primitives, in ReleaseFast, failing on any allocation after `init`; `-- --check-targets` also fails on a missed budget or a frame of more than one batch, `-- --core <n>` pins it to one core, `-- --json <path>` saves each scenario's fastest build |
+| `zig build counts` | counts the same phase's instructions per frame under Callgrind (x86_64 Linux with Valgrind), with simulated cache and branch misses; `-- --json <path>` saves them, `-- --compare <path>` fails on more than 2% growth in instructions |
 | `zig build fmt` | formats the package |

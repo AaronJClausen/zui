@@ -172,7 +172,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             const pixels_per_unit = params.scale * params.zoom;
             self.reset(params.viewport, pixels_per_unit);
             self.addFrameGlyphs(fonts, commands);
-            var pass: Pass = .{ .builder = self, .fonts = fonts, .device = device, .pixels_per_unit = pixels_per_unit };
+            var pass: Pass = .{ .builder = self, .fonts = fonts, .device = device, .pixels_per_unit = pixels_per_unit, .clip_box = self.clip_storage[0] };
             for (commands, 0..) |*command, index| pass.consume(command, @intCast(index));
             if (self.batch_count > 0) {
                 const last = &self.batch_storage[self.batch_count - 1];
@@ -226,15 +226,20 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             primitive_count: u32,
             texture_count: u16,
             batch_count: u32,
-            last_batch: Batch,
+            /// What a command can change of the batch it begins in: a
+            /// boundary is set only once nothing more can fail.
+            last_batch_primitive_count: u32,
+            last_batch_texture_slot_count: u8,
         };
 
         fn mark(self: *const Self) Mark {
+            const last: ?*const Batch = if (self.batch_count > 0) &self.batch_storage[self.batch_count - 1] else null;
             return .{
                 .primitive_count = self.primitive_count,
                 .texture_count = self.texture_count,
                 .batch_count = self.batch_count,
-                .last_batch = if (self.batch_count > 0) self.batch_storage[self.batch_count - 1] else undefined,
+                .last_batch_primitive_count = if (last) |batch| batch.primitive_count else 0,
+                .last_batch_texture_slot_count = if (last) |batch| batch.texture_slot_count else 0,
             };
         }
 
@@ -242,7 +247,11 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             self.primitive_count = to.primitive_count;
             self.texture_count = to.texture_count;
             self.batch_count = to.batch_count;
-            if (to.batch_count > 0) self.batch_storage[to.batch_count - 1] = to.last_batch;
+            if (to.batch_count > 0) {
+                const last = &self.batch_storage[to.batch_count - 1];
+                last.primitive_count = to.last_batch_primitive_count;
+                last.texture_slot_count = to.last_batch_texture_slot_count;
+            }
         }
 
         const Full = error{Full};
@@ -263,6 +272,11 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             pixels_per_unit: f32,
             clip_depth: u32 = 0,
             transform_depth: u32 = 0,
+            /// The innermost clip's index and box, and the innermost
+            /// transform's index, kept as the stacks change.
+            clip: u16 = 0,
+            clip_box: Clip,
+            transform: u16 = 0,
             skip: ?Skip = null,
             /// The capacity a failed command ran out of.
             full_capacity: Capacity = .primitives,
@@ -285,15 +299,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             fn draw(pass: *Pass, command: *const RenderCommand, index: u32) Full!void {
                 const bounds = command.bounds;
                 switch (command.payload) {
-                    inline else => |payload, tag| switch (comptime kindOf(@tagName(tag))) {
+                    inline else => |*payload, tag| switch (comptime kindOf(@tagName(tag))) {
                         .rectangle => try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.color),
                         .border => try pass.strokeBorder(bounds, payload),
                         .text => try pass.drawText(bounds, payload),
                         .image => try pass.drawImage(bounds, payload),
-                        .clip_begin => pass.beginClip(payload, command.id),
-                        .clip_end => if (pass.clip_depth > 0) {
-                            pass.clip_depth -= 1;
-                        },
+                        .clip_begin => pass.beginClip(payload.*, command.id),
+                        .clip_end => pass.endClip(),
                         .custom => try pass.handOver(index),
                         .gradient => try pass.fillGradient(bounds, payload),
                         .shadow => try pass.castShadow(bounds, payload),
@@ -302,9 +314,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                             try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.tint);
                         },
                         .transform_begin => pass.beginTransform(payload.affine(bounds), command.id),
-                        .transform_end => if (pass.transform_depth > 0) {
-                            pass.transform_depth -= 1;
-                        },
+                        .transform_end => pass.endTransform(),
                         .material => {
                             pass.builder.diagnostics.lower(.material);
                             try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.fallback);
@@ -331,28 +341,50 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 if (skip.left_out_for) |capacity| diagnostics.leaveOut(capacity, command.id) else diagnostics.culled += 1;
             }
 
-            fn currentClip(pass: *const Pass) u16 {
-                return if (pass.clip_depth == 0) 0 else pass.builder.clip_stack[pass.clip_depth - 1];
-            }
-
             fn currentTransform(pass: *const Pass) TransformLevel {
                 return if (pass.transform_depth == 0) .{ .to_device_units = .identity, .index = 0 } else pass.builder.transform_stack[pass.transform_depth - 1];
             }
 
             fn header(pass: *const Pass, kind: primitives.Kind, corner_shape: zui.CornerShape, fill: primitives.Fill) primitives.Header {
-                return .{ .kind = kind, .corner_shape = corner_shape, .fill = fill, .clip = pass.currentClip(), .transform = pass.currentTransform().index };
+                return .{ .kind = kind, .corner_shape = corner_shape, .fill = fill, .clip = pass.clip, .transform = pass.transform };
+            }
+
+            fn pushClip(pass: *Pass, index: u16) void {
+                pass.builder.clip_stack[pass.clip_depth] = index;
+                pass.clip_depth += 1;
+                pass.clip = index;
+                pass.clip_box = pass.builder.clip_storage[index];
+            }
+
+            fn endClip(pass: *Pass) void {
+                if (pass.clip_depth == 0) return;
+                pass.clip_depth -= 1;
+                pass.clip = if (pass.clip_depth == 0) 0 else pass.builder.clip_stack[pass.clip_depth - 1];
+                pass.clip_box = pass.builder.clip_storage[pass.clip];
+            }
+
+            fn pushTransform(pass: *Pass, level: TransformLevel) void {
+                pass.builder.transform_stack[pass.transform_depth] = level;
+                pass.transform_depth += 1;
+                pass.transform = level.index;
+            }
+
+            fn endTransform(pass: *Pass) void {
+                if (pass.transform_depth == 0) return;
+                pass.transform_depth -= 1;
+                pass.transform = pass.currentTransform().index;
             }
 
             fn beginClip(pass: *Pass, rect: zui.Rect, id: u64) void {
                 const builder = pass.builder;
                 builder.diagnostics.needed.getPtr(.clips).* += 1;
-                const local = pass.pixelBox(rect);
+                const local = pass.pixelBounds(rect) orelse return pass.beginSkip(null);
                 const transform = pass.currentTransform();
                 const device: Clip = if (transform.index == 0)
                     .{ @round(local[0]), @round(local[1]), @round(local[2]), @round(local[3]) }
                 else
                     finiteBox(scene_.deviceBoundingBox(local, builder.transform_storage[transform.index].to_device));
-                const enclosing = builder.clip_storage[pass.currentClip()];
+                const enclosing = pass.clip_box;
                 const clip: Clip = .{ @max(device[0], enclosing[0]), @max(device[1], enclosing[1]), @min(device[2], enclosing[2]), @min(device[3], enclosing[3]) };
                 if (!(clip[0] < clip[2] and clip[1] < clip[3])) return pass.beginSkip(null);
                 if (builder.clip_count == builder.clip_storage.len or pass.clip_depth == builder.clip_stack.len) {
@@ -360,9 +392,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     return pass.beginSkip(.clips);
                 }
                 builder.clip_storage[builder.clip_count] = clip;
-                builder.clip_stack[pass.clip_depth] = builder.clip_count;
                 builder.clip_count += 1;
-                pass.clip_depth += 1;
+                pass.pushClip(builder.clip_count - 1);
             }
 
             fn beginTransform(pass: *Pass, affine: zui.Affine, id: u64) void {
@@ -373,11 +404,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     builder.diagnostics.leaveOut(.transforms, id);
                     return pass.beginSkip(.transforms);
                 }
-                if (std.meta.eql(affine, zui.Affine.identity)) {
-                    builder.transform_stack[pass.transform_depth] = enclosing;
-                    pass.transform_depth += 1;
-                    return;
-                }
+                if (std.meta.eql(affine, zui.Affine.identity)) return pass.pushTransform(enclosing);
                 const to_device_units = enclosing.to_device_units.after(affine);
                 const scale = pass.pixels_per_unit;
                 const to_device: zui.Affine = .{
@@ -391,9 +418,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     return pass.beginSkip(.transforms);
                 }
                 builder.transform_storage[builder.transform_count] = .{ .to_device = affineMap(to_device), .to_local = affineMap(to_local) };
-                builder.transform_stack[pass.transform_depth] = .{ .to_device_units = to_device_units, .index = builder.transform_count };
                 builder.transform_count += 1;
-                pass.transform_depth += 1;
+                pass.pushTransform(.{ .to_device_units = to_device_units, .index = builder.transform_count - 1 });
             }
 
             fn beginSkip(pass: *Pass, left_out_for: ?Capacity) void {
@@ -403,7 +429,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
             fn handOver(pass: *Pass, command_index: u32) Full!void {
                 const batch = try pass.openBatch();
-                batch.then = .{ .custom = .{ .command = command_index, .clip = pass.currentClip(), .transform = pass.currentTransform().index } };
+                batch.then = .{ .custom = .{ .command = command_index, .clip = pass.clip, .transform = pass.transform } };
             }
 
             fn fillRectangle(pass: *Pass, rect: zui.Rect, corner_radius: zui.CornerRadius, corner_shape: zui.CornerShape, color: anytype) Full!void {
@@ -412,11 +438,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 var clamped = false;
                 const radii = pass.pixelRadii(corner_radius, bounds);
                 const record = try pass.addPrimitive(bounds) orelse return;
-                const rectangle = &record.rectangle;
-                rectangle.header = pass.header(.rectangle, pass.cornerShape(corner_shape, radii), .solid);
-                rectangle.bounds = bounds;
-                rectangle.radii = radii;
-                rectangle.first = pass.deviceColor(color, &clamped);
+                record.rectangle = .{
+                    .header = pass.header(.rectangle, pass.cornerShape(corner_shape, radii), .solid),
+                    .bounds = bounds,
+                    .radii = radii,
+                    .edge = .{ .border_widths = @splat(0) },
+                    .first = pass.deviceColor(color, &clamped),
+                    .second = .transparent,
+                };
                 pass.countClamped(clamped);
             }
 
@@ -432,12 +461,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 var clamped = false;
                 const radii = pass.pixelRadii(border.corner_radius, bounds);
                 const record = try pass.addPrimitive(bounds) orelse return;
-                const rectangle = &record.rectangle;
-                rectangle.header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(border), radii), .solid);
-                rectangle.bounds = bounds;
-                rectangle.radii = radii;
-                rectangle.edge.border_widths = widths;
-                rectangle.second = pass.deviceColor(border.color, &clamped);
+                record.rectangle = .{
+                    .header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(border), radii), .solid),
+                    .bounds = bounds,
+                    .radii = radii,
+                    .edge = .{ .border_widths = widths },
+                    .first = .transparent,
+                    .second = pass.deviceColor(border.color, &clamped),
+                };
                 pass.countClamped(clamped);
             }
 
@@ -454,13 +485,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const step: [2]f32 = if (length == 0) .{ 0, 0 } else .{ finite(direction[0] / length), finite(direction[1] / length) };
                 const start: f32 = if (length == 0) 0.5 else finite(0.5 - (step[0] * centre[0] + step[1] * centre[1]));
                 const record = try pass.addPrimitive(bounds) orelse return;
-                const rectangle = &record.rectangle;
-                rectangle.header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(gradient), radii), .linear_gradient);
-                rectangle.bounds = bounds;
-                rectangle.radii = radii;
-                rectangle.edge.gradient = .{ step[0], step[1], start, 0 };
-                rectangle.first = pass.deviceColor(gradient.from, &clamped);
-                rectangle.second = pass.deviceColor(gradient.to, &clamped);
+                record.rectangle = .{
+                    .header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(gradient), radii), .linear_gradient),
+                    .bounds = bounds,
+                    .radii = radii,
+                    .edge = .{ .gradient = .{ step[0], step[1], start, 0 } },
+                    .first = pass.deviceColor(gradient.from, &clamped),
+                    .second = pass.deviceColor(gradient.to, &clamped),
+                };
                 pass.countClamped(clamped);
             }
 
@@ -470,8 +502,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const shorter = @min(caster[2] - caster[0], caster[3] - caster[1]);
                 const spread = @max(finite(shadow.spread * pass.pixels_per_unit), -shorter * 0.5);
                 const offset: [2]f32 = .{ finite(shadow.offset[0] * pass.pixels_per_unit), finite(shadow.offset[1] * pass.pixels_per_unit) };
-                const bounds = finiteBox(.{ caster[0] + offset[0] - spread, caster[1] + offset[1] - spread, caster[2] + offset[0] + spread, caster[3] + offset[1] + spread });
-                if (!(bounds[0] < bounds[2] and bounds[1] < bounds[3])) return pass.cull();
+                const bounds = boundsOf(.{ caster[0] + offset[0] - spread, caster[1] + offset[1] - spread, caster[2] + offset[0] + spread, caster[3] + offset[1] + spread }) orelse return pass.cull();
                 const declared_radii = pass.pixelRadii(shadow.corner_radius, caster);
                 const corner_shape = pass.cornerShape(zui.cornerShapeOf(shadow), declared_radii);
                 const growth = spread * (if (corner_shape == .chamfer) chamfer_inset else 1);
@@ -481,7 +512,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const blur = std.math.clamp(finite(shadow.blur * pass.pixels_per_unit), 0, radius_limit);
                 var clamped = false;
                 const record = try pass.addPrimitive(scene_.shadowPaintedArea(bounds, blur)) orelse return;
-                const cast = &record.shadow;
+                const cast = &zeroed(record).shadow;
                 cast.header = pass.header(.shadow, corner_shape, .solid);
                 cast.bounds = bounds;
                 cast.radii = radii;
@@ -495,10 +526,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 if (isTransparent(image.tint)) return pass.cull();
                 var clamped = false;
                 const radii = pass.pixelRadii(image.corner_radius, bounds);
-                if (pass.touches(bounds).isEmpty()) return pass.cull();
+                if (!pass.touchesAnyPixel(bounds)) return pass.cull();
                 const texture = try pass.textureOf(.{ .image = image.handle });
                 const record = try pass.addTexturedPrimitive(texture);
-                const drawn = &record.image;
+                const drawn = &zeroed(record).image;
                 drawn.header = pass.header(.image, pass.cornerShape(zui.cornerShapeOf(image), radii), .solid);
                 drawn.bounds = bounds;
                 drawn.radii = radii;
@@ -516,8 +547,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 }
                 if (isTransparent(line.style.color)) return pass.cull();
                 const reach = 2 * @abs(line.style.size);
-                const reached = pass.pixelBox(.{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach });
-                if (pass.touches(reached).isEmpty()) return pass.cull();
+                const reached = pass.pixelBounds(.{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach }) orelse return pass.cull();
+                if (!pass.touchesAnyPixel(reached)) return pass.cull();
                 var quads = zui_glyphs.glyphQuads(pass.fonts, builder.glyph_atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return;
                 const half_texel_units = 0.5 * quads.units_per_raster_pixel;
                 var clamped = false;
@@ -530,14 +561,17 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                         .right = quad.position.right - half_texel_units,
                         .bottom = quad.position.bottom - half_texel_units,
                     };
-                    const bounds = pass.pixelBox(.{ .x = coverage.left, .y = coverage.top, .width = coverage.right - coverage.left, .height = coverage.bottom - coverage.top });
-                    if (!(bounds[0] < bounds[2] and bounds[1] < bounds[3]) or pass.touches(bounds).isEmpty()) {
+                    const bounds = pass.pixelBounds(.{ .x = coverage.left, .y = coverage.top, .width = coverage.right - coverage.left, .height = coverage.bottom - coverage.top }) orelse {
+                        pass.cull();
+                        continue;
+                    };
+                    if (!pass.touchesAnyPixel(bounds)) {
                         pass.cull();
                         continue;
                     }
                     const page = try pass.glyphAtlasTexture();
                     const record = try pass.addTexturedPrimitive(page);
-                    const glyph = &record.glyph;
+                    const glyph = &zeroed(record).glyph;
                     glyph.header = pass.header(.glyph, .round, .solid);
                     glyph.bounds = bounds;
                     glyph.atlas = .{
@@ -581,17 +615,21 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 return error.Full;
             }
 
-            fn touches(pass: *const Pass, painted_area: [4]f32) scene_.PixelBox {
-                const builder = pass.builder;
-                const transform_index = pass.currentTransform().index;
-                const transform: ?Transform = if (transform_index == 0) null else builder.transform_storage[transform_index];
-                return scene_.touchedPixelsOf(painted_area, transform, builder.clip_storage[pass.currentClip()], builder.target_size);
+            /// Whether `painted_area` touches any pixel, as `touchedPixelsOf`
+            /// finds, without its pixels: every clip already lies within the
+            /// target.
+            inline fn touchesAnyPixel(pass: *const Pass, painted_area: [4]f32) bool {
+                const device = if (pass.transform == 0) painted_area else scene_.deviceBoundingBox(painted_area, pass.builder.transform_storage[pass.transform].to_device);
+                const clip = pass.clip_box;
+                return overlapsPixels(@max(device[0] - 1, clip[0]), @min(device[2] + 1, clip[2])) and
+                    overlapsPixels(@max(device[1] - 1, clip[1]), @min(device[3] + 1, clip[3]));
             }
 
-            /// A zeroed record at the end of the open batch, or null when it
-            /// would touch no pixel.
+            /// A record at the end of the open batch, or null when it would
+            /// touch no pixel. Its bytes are what they were: the caller writes
+            /// all of them.
             fn addPrimitive(pass: *Pass, painted_area: [4]f32) Full!?*Primitive {
-                if (pass.touches(painted_area).isEmpty()) {
+                if (!pass.touchesAnyPixel(painted_area)) {
                     pass.cull();
                     return null;
                 }
@@ -599,8 +637,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 return pass.appendTo(batch);
             }
 
-            /// A zeroed record at the end of a batch that binds `texture`,
-            /// the open one unless its slots are full of others.
+            /// A record at the end of a batch that binds `texture`, the open
+            /// one unless its slots are full of others. Its bytes are what
+            /// they were: the caller writes all of them.
             fn addTexturedPrimitive(pass: *Pass, texture: u16) Full!*Primitive {
                 var batch = try pass.openBatch();
                 if (batch.slotOf(texture) == null) {
@@ -616,7 +655,6 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 builder.diagnostics.needed.getPtr(.primitives).* += 1;
                 if (builder.primitive_count == builder.primitive_storage.len) return pass.full(.primitives);
                 const record = &builder.primitive_storage[builder.primitive_count];
-                @memset(std.mem.asBytes(record), 0);
                 builder.primitive_count += 1;
                 batch.primitive_count += 1;
                 return record;
@@ -644,16 +682,11 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             /// `rect` in the primitive's own pixels, left, top, right and
-            /// bottom.
-            fn pixelBox(pass: *const Pass, rect: zui.Rect) [4]f32 {
-                const scale = pass.pixels_per_unit;
-                return .{ finite(rect.x * scale), finite(rect.y * scale), finite((rect.x + rect.width) * scale), finite((rect.y + rect.height) * scale) };
-            }
-
-            /// Null for a rectangle with no area.
+            /// bottom; null for a rectangle with no area, or with a NaN,
+            /// which fails the comparisons.
             fn pixelBounds(pass: *const Pass, rect: zui.Rect) ?[4]f32 {
-                const bounds = pass.pixelBox(rect);
-                return if (bounds[0] < bounds[2] and bounds[1] < bounds[3]) bounds else null;
+                const scale = pass.pixels_per_unit;
+                return boundsOf(.{ rect.x * scale, rect.y * scale, (rect.x + rect.width) * scale, (rect.y + rect.height) * scale });
             }
 
             fn pixelLength(pass: *const Pass, units: f32) f32 {
@@ -698,21 +731,44 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
     };
 }
 
+/// A kind with bytes it does not name is written over zeros, so they stay
+/// zero whatever its padding holds.
+fn zeroed(record: anytype) @TypeOf(record) {
+    @memset(std.mem.asBytes(record), 0);
+    return record;
+}
+
 fn isTransparent(color: anytype) bool {
     return if (@TypeOf(color) == zui.ExtendedColor) !(color.a > 0) else color.a == 0;
 }
 
+/// A NaN becomes 0.
 fn finite(value: f32) f32 {
     if (std.math.isNan(value)) return 0;
-    return std.math.clamp(value, -coordinate_limit, coordinate_limit);
+    return @min(@max(value, -coordinate_limit), coordinate_limit);
 }
 
 fn finiteBox(box: [4]f32) [4]f32 {
     return .{ finite(box[0]), finite(box[1]), finite(box[2]), finite(box[3]) };
 }
 
+/// Whether a pixel's centre lies in the span from `low` to `high`,
+/// rounded out to whole pixels.
+fn overlapsPixels(low: f32, high: f32) bool {
+    return low < high or @floor(low) < @ceil(high);
+}
+
+/// A NaN radius becomes 0, since `@max` returns its other operand.
 fn clampRadius(radius: f32, half_shorter: f32) f32 {
-    return std.math.clamp(finite(radius), 0, @min(half_shorter, radius_limit));
+    return @min(@max(radius, 0), half_shorter, radius_limit);
+}
+
+/// Null for a box with no area or a NaN, which fails the comparisons; one
+/// past the coordinate limit is clamped to it.
+fn boundsOf(box: [4]f32) ?[4]f32 {
+    if (!(box[0] < box[2] and box[1] < box[3])) return null;
+    const clamped = finiteBox(box);
+    return if (clamped[0] < clamped[2] and clamped[1] < clamped[3]) clamped else null;
 }
 
 fn affineMap(affine: zui.Affine) primitives.AffineMap {
