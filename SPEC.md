@@ -130,7 +130,7 @@ packages.
 |---|---|---|
 | **Core** (`zui`) | layout, interaction, state, the frame boundary, sources and demand, the shared vocabulary, every contract and its checks | no OS calls, no drawing, no threads of its own beyond `Io` it is given; identical behavior on every target |
 | **Modules** (`zui_*`, in `core/`) | defaults built on the public API: async sources, widgets, data components, reflection, testing, tracing, the app runner, wire, debug, motion, color, icons, design | the public API only, enforced by the module boundary (§3.3) |
-| **Draw** (`zui_draw`) *(planned: stage 17)* | a frame's commands turned into primitives and batches for every output that draws pixels, and the CPU reference renderer that executes them exactly | pure Zig, for every target the core builds for; memory fixed at `init`; one implementation, which every pixel output uses |
+| **Draw** (`zui_draw`) *(planned: stage 17)* | a frame's commands turned into primitives and batches for every output that draws pixels, and the CPU reference renderer that executes them exactly (§13.6) | pure Zig, for every target the core builds for; memory fixed at `init`; one implementation, which every pixel output uses |
 | **GPU** (`zui_gpu`) *(planned: stage 18)* | devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back, and what this device can do; a backend for each API: Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal | implement the GPU contract; only the backends a build names compile, and the first that starts at run time is used; the system's drivers are loaded at run time |
 | **Text** | faces, shaping, rasterizing and the glyph atlas; typefaces; the layout of a run that font systems and renderers share | implement the text contract; never import a renderer. Today a per-codepoint pen and stb_truetype; zui's own face, runs and shaper replace them (stage 12) |
 | **Renderers** | one for each output family: GPU (`zui_draw` over a set of backends), CPU (the reference), the terminal's cells and the wire. Today one for each library: sokol, raylib, WebGL and the terminal, each drawing by itself | implement the renderer contract, and may implement the text contract; never import a host |
@@ -184,7 +184,7 @@ does not exist yet; the stage that adds it is named.
 |---|---|
 | the root | the package `zui`, which re-exports core's modules and those of `zui_glyphs`, `zui_fonts`, `zui_tour` and `zui_test_card` |
 | `core/` | the core, the contracts, and the modules, as the package `zui_core` |
-| `draw/` *(planned: `17-draw:02-scene-builder`)* | `zui_draw`: the primitive format, the coverage mathematics, the scene builder and the CPU reference |
+| `draw/` *(planned: `17-draw:02-scene-builder`)* | `zui_draw`: the primitive format, the coverage mathematics and the blending model (§13.6), the scene builder and the CPU reference |
 | `gpu/` *(planned: `18-gpu:01-contract`)* | `zui_gpu`: the GPU contract and its checks, and a backend in each directory: `direct3d/`, `gl/`, `vulkan/`, `webgpu/` and `metal/` |
 | `text/` | text, one package each: `glyphs/` (`zui_glyphs`, what font systems and renderers share), `truetype/` (`zui_truetype`, the default font system) and `fonts/` (`zui_fonts`, the bundled typefaces). zui's own face (`12-font-system:02-own-face`), shaper and atlas (`12-font-system:03-runs-and-atlas`) replace `truetype/`'s stb_truetype and `glyphs/`' pen |
 | `apps/` | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer and host runs |
@@ -1701,6 +1701,427 @@ and is reported by `manipulation`, `show_menu` is a context request and
 counted against `max_text_bytes`; one that does not fit is cut at a
 character and reported (§17.2). Without the feature, `Element.semantics`
 is ignored, `action` events are dropped, and none of this is compiled.
+
+### 13.6 Drawing *(planned: stage 17)*
+
+`zui_draw` (§3.1) is the one consumer of a frame's commands for every
+output that draws pixels. Its **scene builder** turns the commands into
+**primitives** in paint order, grouped into **batches**; a GPU backend
+executes them through the GPU contract, and the **CPU reference**
+executes them on the processor. This section is what "correct" means for
+a pixel: the CPU reference computes it exactly as written here, the same
+on every machine and in every optimize mode, and a GPU backend is held
+to the reference within the renderer suite's tolerances
+(`17-draw:04-conformance-on-the-reference`). Today no renderer draws
+this way; ARCHITECTURE.md §7 lists how each differs.
+
+#### 13.6.1 Pixels and arithmetic
+
+- **Device pixels.** A target is W × H pixels, its origin at the top
+  left, x to the right and y down. Pixel (i, j) covers \[i, i + 1) ×
+  \[j, j + 1), and its one sample point is its centre, (i + 0.5, j +
+  0.5). Every shape's coverage is a function of that point; nothing is
+  multisampled and nothing is tessellated. A target is at most 16,384
+  pixels on a side.
+- **From layout units.** The builder multiplies layout units by the
+  frame's `scale × zoom` (§13.2), after the bounds were snapped, so a
+  snapped edge lies on a pixel boundary.
+- **Arithmetic.** Every formula is IEEE-754 binary32, each operation
+  rounded to nearest, ties to even, evaluated in the order written (left
+  to right, as Zig evaluates it), and never contracted into a fused
+  multiply-add; on 32-bit x86 it is SSE2's arithmetic, never x87's.
+  `@sqrt` is correctly rounded. `pow` and `cbrt` are zui's own software
+  functions, the ones `zui.Color` and `zui.ExtendedColor` mix with,
+  never a platform's library. A conversion to `f16` rounds to nearest,
+  ties to even. `clamp(x, low, high)` is `@min(@max(x, low), high)`. The
+  scene builder keeps the same rules, so the same frame gives the same
+  primitives on every target. The formulas guard every quantity a GPU
+  might flush to zero.
+
+#### 13.6.2 Primitives
+
+A primitive is one record, the same size for every kind, so one array
+holds a frame's primitives in paint order and one draw can execute a run
+of any kinds. Each is an `extern struct`, 4-byte aligned, and a
+`Primitive` is the `extern union` of the four. Its colors are the
+context's color type as declared (§18.4): `zui.Color`, 4 bytes, makes a
+record 64 bytes; `zui.ExtendedColor`, 8 bytes, makes it 72. Every byte a
+kind does not name is zero.
+
+```zig
+pub const Kind = enum(u8) { rectangle, glyph, image, shadow };
+pub const Fill = enum(u8) { solid, linear_gradient };
+
+pub const Header = extern struct {          // 8 bytes, at offset 0 of every kind
+    kind: Kind,
+    corner_shape: zui.CornerShape,          // round 0, continuous 1, chamfer 2
+    fill: Fill,                             // a rectangle's; solid in every other kind
+    reserved: u8 = 0,
+    clip: u16,                              // into the frame's clips; 0 is the whole target
+    transform: u16,                         // into the frame's transforms; 0 is none
+};
+
+pub const Rectangle = extern struct {
+    header: Header,
+    bounds: [4]f32,                         // 8: left, top, right, bottom
+    radii: [4]f32,                          // 24: top left, top right, bottom right, bottom left
+    edge: extern union {                    // 40
+        border_widths: [4]f32,              // solid: left, top, right, bottom; zero for a fill alone
+        gradient: [4]f32,                   // linear_gradient: step_x, step_y, start, 0
+    },
+    first: Color,                           // 56: solid: the fill; linear_gradient: from
+    second: Color,                          // 56 + @sizeOf(Color): solid: the border; linear_gradient: to
+};
+
+pub const Glyph = extern struct {
+    header: Header,
+    bounds: [4]f32,                         // 8: the glyph's coverage, left, top, right, bottom
+    atlas: [4]u16,                          // 24: x, y, width, height, in texels of its atlas page
+    reserved: [24]u8 = @splat(0),           // 32
+    color: Color,                           // 56
+    page: u16,                              // 56 + @sizeOf(Color): into the frame's textures
+};
+
+pub const Image = extern struct {
+    header: Header,
+    bounds: [4]f32,                         // 8
+    radii: [4]f32,                          // 24
+    source: [4]f32,                         // 40: left, top, right, bottom, from 0 to 1 of the image
+    tint: Color,                            // 56
+    texture: u16,                           // 56 + @sizeOf(Color): into the frame's textures
+};
+
+pub const Shadow = extern struct {
+    header: Header,
+    bounds: [4]f32,                         // 8: the shape that casts it, moved and spread
+    radii: [4]f32,                          // 24
+    blur: f32,                              // 40
+    reserved: [12]u8 = @splat(0),           // 44
+    color: Color,                           // 56
+};
+```
+
+Beside the primitives, a frame has three tables, each indexed by a
+`u16`: **clips**, each `[4]f32` left, top, right, bottom in device
+pixels, entry 0 the whole target; **transforms**, each a pair of affine
+maps `[6]f32` (a, b, c, d, e, f, mapping (x, y) to (a·x + c·y + e, b·x +
+d·y + f)), `to_device` and its inverse `to_local`, entry 0 the identity;
+and **textures**, entry by entry the glyph atlas's pages and the images
+the frame draws, each image handle given an entry the first time it is
+drawn.
+
+**What the builder guarantees,** so an executor checks none of it:
+
+- every `f32` is finite and within ±2²⁴; radii and blurs are at most
+  16,384 pixels;
+- bounds are in the primitive's own pixels: the device's when its
+  transform is 0, and otherwise those of the frame it was declared in,
+  which `to_device` maps to the device;
+- left < right and top < bottom, and a command with no area makes no
+  primitive;
+- each radius is at least 0 and at most half the shorter side of its
+  bounds; border widths and blurs are at least 0;
+- every index names an entry of its table;
+- a primitive whose touched pixels (§13.6.4) are empty, or whose colors
+  are all transparent, is not made; that is culling, not overflow.
+
+**From commands.** Each command becomes primitives, in its order:
+
+| Command | Primitives |
+|---|---|
+| `rectangle` | a solid rectangle, its color first, its border widths zero |
+| `border` | a solid rectangle, transparent first, its color second, its widths |
+| `gradient` | a `linear_gradient` rectangle: with d = (cos angle, sin angle), the bounds' width w and height h in pixels and their centre (x, y), length = abs(w·d.x) + abs(h·d.y); step = d / length and start = 0.5 − (step_x·x + step_y·y), or step 0 and start 0.5 when length is 0 |
+| `text` | a glyph for each glyph `zui_glyphs` lays out (§9.4) that covers a pixel, in the style's color; bounds are its coverage's rectangle and `atlas` its texels |
+| `image` | an image, its tint and corners, source 0, 0, 1, 1 |
+| `shadow` | a shadow: the bounds moved by the offset and grown by the spread on every side, the spread first raised to at least minus half the shorter side; each radius grown by the spread times m (§13.6.4), then clamped to half the shorter side |
+| `clip_begin`, `clip_end` | none: the clip stack; an entry is the device bounding box of the clip through its transforms, intersected with the enclosing entry |
+| `transform_begin`, `transform_end` | none: the transform stack; an entry composes the scale, the enclosing transforms and this one |
+| `backdrop_blur` | until `17-draw:06-effects`, a solid rectangle in its tint, listed as lowered; then a batch boundary that blurs, beneath the tint |
+| `material` | until `18-gpu:01-contract`, a solid rectangle in its fallback, listed as lowered; then a batch boundary for the material's pipeline |
+| `custom` | a batch boundary that hands the command to the renderer in its place |
+
+**Limits.** The builder's memory is fixed at `init`: its primitives,
+clips, transforms, textures and batches each have a capacity, the tables
+at most 65,535. A command whose primitives do not all fit is left out
+whole, a line of text with all its glyphs, and counted in the frame's
+diagnostics by the capacity's name (§17.2); the commands after it are
+still drawn if they fit. A clip or a transform that does not fit leaves
+out every command inside it, counted the same way, so nothing is drawn
+outside its clip.
+
+#### 13.6.3 Batches and layers
+
+- **Order.** Primitives are in the commands' paint order (§13.2): by
+  layer, then declaration. The builder never reorders them, and a layer
+  is not a boundary: primitives of every layer share batches.
+- **A batch** is a run of consecutive primitives that one draw executes.
+  Within it, each primitive blends over everything drawn before it, as
+  if drawn alone and in order.
+- **What ends a batch:** a primitive that needs a texture when the
+  batch's 8 texture slots are full of others; a batch boundary (a
+  backdrop blur, a material, a custom command); and nothing else.
+- **A clip is carried by each primitive,** as its index, so a clip never
+  ends a batch; nor does a transform, a kind, a corner shape or a color.
+  A batch's clip would end it at every clip the frame begins and ends,
+  and a scrolling list begins one for each of its containers.
+- So a frame with one atlas page and no image, material, backdrop blur
+  or custom command is one batch, one draw.
+
+#### 13.6.4 Coverage
+
+A primitive's coverage at a pixel is the fraction of the pixel's area
+its shape covers, from 0 to 1, computed from the shape at the pixel's
+centre, then multiplied by the clip's and quantized to 8 bits.
+
+**The pixels touched.** A primitive's painted area is its bounds, a
+blurred shadow's grown by its reach (below). Its touched pixels are
+those whose centre lies in the device bounding box of the painted area
+through `to_device`, grown by one pixel on every side, rounded out to
+whole pixels, and intersected with its clip and the target. Every other
+pixel's coverage is 0, so a GPU's quad and the reference's loop agree.
+
+**The local point and distances.** p is the pixel's centre through
+`to_local`, or the centre itself when the transform is 0. Every distance
+d below is in the primitive's own pixels, positive outside, with n the
+unit normal of the edge; through a transform it is measured on the
+device as `deviceEdge` does.
+
+```zig
+const sqrt_half: f32 = 0.70710677;        // √½ as an f32
+const chamfer_inset: f32 = 0.58578646;    // 2 − √2 as an f32
+
+/// The exact area of the pixel inside a straight edge at distance d from
+/// its centre: the convolution of the pixel with a half-plane.
+fn edgeCoverage(d: f32, n: [2]f32) f32 {
+    const a = @max(@abs(n[0]), @abs(n[1]));
+    var b = @min(@abs(n[0]), @abs(n[1]));
+    if (b < 0x1p-12) b = 0;
+    const outer = (a + b) * 0.5;
+    const inner = (a - b) * 0.5;
+    if (d <= -outer) return 1;
+    if (d >= outer) return 0;
+    if (@abs(d) <= inner) return 0.5 - d / a;
+    if (d < 0) return 1 - (d + outer) * (d + outer) / (2 * a * b);
+    return (outer - d) * (outer - d) / (2 * a * b);
+}
+
+/// edgeCoverage on the device: the gradient of d through to_local's
+/// linear part gives the device's distance and normal.
+fn deviceEdge(d: f32, n: [2]f32, transform: u16) f32 {
+    if (transform == 0) return edgeCoverage(d, n);
+    const m = transforms[transform].to_local;
+    const g: [2]f32 = .{ m[0] * n[0] + m[1] * n[1], m[2] * n[0] + m[3] * n[1] };
+    const length = @sqrt(g[0] * g[0] + g[1] * g[1]);
+    if (length < 0x1p-20) return if (d <= 0) 1 else 0;
+    return edgeCoverage(d / length, .{ g[0] / length, g[1] / length });
+}
+
+/// The distance of the corner's curve and its normal there. q is the point
+/// from the corner's centre, the point r in from both of its sides,
+/// toward the corner, so q > 0 on both axes in the corner's quadrant.
+fn cornerDistance(shape: zui.CornerShape, q: [2]f32, r: f32) struct { f32, [2]f32 } {
+    switch (shape) {
+        .round => {
+            const length = @sqrt(q[0] * q[0] + q[1] * q[1]);
+            if (length < 0x1p-10) return .{ -r, .{ sqrt_half, sqrt_half } };
+            return .{ length - r, .{ q[0] / length, q[1] / length } };
+        },
+        .continuous => {
+            const squares: [2]f32 = .{ q[0] * q[0], q[1] * q[1] };
+            const norm = @sqrt(@sqrt(squares[0] * squares[0] + squares[1] * squares[1]));
+            if (norm < 0x1p-10) return .{ -r, .{ sqrt_half, sqrt_half } };
+            const cubes: [2]f32 = .{ squares[0] * q[0], squares[1] * q[1] };
+            const gradient = @sqrt(cubes[0] * cubes[0] + cubes[1] * cubes[1]);
+            return .{ (norm - r) * (norm * norm * norm) / gradient, .{ cubes[0] / gradient, cubes[1] / gradient } };
+        },
+        .chamfer => return .{ (q[0] + q[1] - r) * sqrt_half, .{ sqrt_half, sqrt_half } },
+    }
+}
+
+/// q for each corner, in the order of radii.
+fn fromCorner(corner: usize, p: [2]f32, bounds: [4]f32, r: f32) [2]f32 {
+    const left, const top, const right, const bottom = bounds;
+    return switch (corner) {
+        0 => .{ (left + r) - p[0], (top + r) - p[1] },
+        1 => .{ p[0] - (right - r), (top + r) - p[1] },
+        2 => .{ p[0] - (right - r), p[1] - (bottom - r) },
+        else => .{ (left + r) - p[0], p[1] - (bottom - r) },
+    };
+}
+
+/// The fraction of the pixel inside a rectangle with shaped corners.
+fn shapeCoverage(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerShape, transform: u16) f32 {
+    const left, const top, const right, const bottom = bounds;
+    if (!(left < right and top < bottom)) return 0;
+    const across = @max(0, deviceEdge(left - p[0], .{ 1, 0 }, transform) + deviceEdge(p[0] - right, .{ 1, 0 }, transform) - 1);
+    const down = @max(0, deviceEdge(top - p[1], .{ 0, 1 }, transform) + deviceEdge(p[1] - bottom, .{ 0, 1 }, transform) - 1);
+    var coverage = across * down;
+    for (radii, 0..) |r, corner| {
+        if (r == 0) continue;
+        const q = fromCorner(corner, p, bounds, r);
+        if (!(q[0] > 0 and q[1] > 0 and q[0] < r + 1 and q[1] < r + 1)) continue;
+        const d, const n = cornerDistance(shape, q, r);
+        const curve = deviceEdge(d, n, transform);
+        coverage = if (shape == .chamfer) (@min(coverage, curve) + coverage * curve) * 0.5 else @min(coverage, curve);
+    }
+    return coverage;
+}
+```
+
+Two edges that meet are combined as the angle between them asks: a box's
+sides by their product, exact for an axis-aligned box; a round or
+continuous corner, which meets its sides with no angle, by the smaller;
+a chamfer's cut, which meets them at 135°, by the mean of the two.
+
+**Each kind:**
+
+- **A solid rectangle.** Its outer shape is its bounds and radii. Its
+  inner shape is the bounds moved in by each border width, each radius r
+  becoming clamp(r − m × the larger of its two sides' widths, 0, half
+  the inner shape's shorter side), where m is 1 for `round` and
+  `continuous` and `chamfer_inset` for `chamfer`, which moves a cut
+  parallel to itself (§18.7); an inner shape with no area covers
+  nothing. The fill covers c_fill = shapeCoverage(inner) and the border
+  c_border = @max(0, shapeCoverage(outer) − c_fill), the area between
+  the two, so a fill and its border meet with no seam and a hairline at
+  a fractional position keeps its weight.
+- **A linear gradient** covers shapeCoverage(outer). Its amount at the
+  pixel is t = clamp((step_x · p.x + step_y · p.y) + start, 0, 1), and
+  its color is `first.mixOklab(second, t)` in the context's color type,
+  as `zui.Gradient` defines it: a `zui.Color`, rounded to 8 bits per
+  channel, or a `zui.ExtendedColor`, encoded as any color is (§13.6.5).
+- **A glyph** covers its atlas texels sampled at the pixel: with its
+  atlas rectangle's width w and height h, u = (p.x − left) × w / (right
+  − left) − 0.5 and v = (p.y − top) × h / (bottom − top) − 0.5, column =
+  @floor(u), row = @floor(v), x = u − column and y = v − row. A texel
+  outside its rectangle is 0. Then top = T(column, row) + (T(column + 1,
+  row) − T(column, row)) × x, bottom likewise on row + 1, and the
+  coverage is (top + (bottom − top) × y) / 255. A glyph placed on whole
+  pixels at its atlas size samples each texel exactly.
+- **An image** covers shapeCoverage(outer), and its color is its texels
+  sampled as a glyph's are, each of the four channels, at u =
+  (source.left + (source.right − source.left) × ((p.x − left) / (right −
+  left))) × the image's width − 0.5 and v likewise, a texel index
+  outside the image clamped to its nearest edge; the sample is
+  multiplied by the tint, channel by channel.
+- **A shadow** fades out from its shape by its blur. With blur 0 it
+  covers shapeCoverage of its shape, with exact edges. Otherwise its
+  reach is @max(blur, 1) and its coverage is 1 − smoothstep(x), with x =
+  clamp(shadowDistance(p) / reach, 0, 1) and smoothstep(x) = x × x × (3
+  − 2 × x): solid within the shape, falling to nothing at the reach,
+  with no step at either end. It is `zui.Shadow`'s blur as declared,
+  "how far the edge fades, outward from where it would end unblurred",
+  in closed form; it is not a Gaussian.
+
+```zig
+/// The distance from the shape, from its nearest corner: exact outside a
+/// round corner, the first-order distance of a continuous one, and the
+/// mitred distance of a chamfer, as the shape grown by d would be.
+fn shadowDistance(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerShape) f32 {
+    const left, const top, const right, const bottom = bounds;
+    const is_left = p[0] < (left + right) * 0.5;
+    const is_top = p[1] < (top + bottom) * 0.5;
+    const corner: usize = if (is_top) (if (is_left) 0 else 1) else (if (is_left) 3 else 2);
+    const r = radii[corner];
+    const q = fromCorner(corner, p, bounds, r);
+    const sides = @max(q[0], q[1]) - r;
+    if (!(q[0] > 0 and q[1] > 0)) return sides;
+    return @max(sides, cornerDistance(shape, q, r)[0]);
+}
+```
+
+**The clip** covers the overlap of the pixel and its rectangle, in
+device pixels, at the pixel's centre c: the product of
+`clamp(@min(c.x + 0.5, right) - @max(c.x - 0.5, left), 0, 1)` and the
+same down. A clip on whole pixels, which every clip outside a transform
+is (§13.2), covers each pixel wholly or not at all, as a scissor does.
+
+**Quantized.** A shape's coverage times its clip's, clamped to 0 and 1,
+becomes k = @floor(coverage × 255 + 0.5), an integer from 0 to 255, and
+κ = k / 255 is what blends. A solid rectangle quantizes its fill and its
+border each by itself.
+
+**Tolerance against the exact area.** Measured on 4,000 random pixels
+for each case against 64 × 64 samples of the pixel (itself within
+0.008), before quantization, which adds at most 1/510:
+
+| Edge | Largest difference in coverage |
+|---|---|
+| a straight edge at any angle | none: the formula is its area |
+| a square corner of an axis-aligned box | none |
+| a square corner under a rotation | 0.025 |
+| a round corner of radius r pixels | 0.10 at r = 1, 0.06 at 2, 0.03 at 4, 0.014 at 8, 0.008 from 16 |
+| a continuous corner | 0.08 at r = 1, 0.12 at 2, 0.07 at 4, 0.033 at 8, 0.016 at 16, 0.008 at 64 |
+| a chamfered corner | 0.051, at the ends of its cut; none along it |
+| a border | at most the sum of its outer and inner edges', at their radii |
+
+A shadow's and a gradient's coverage and color are defined as their
+value at the centre, and a glyph's and an image's as their bilinear
+sample, so they have no tolerance of their own.
+
+#### 13.6.5 Blending
+
+One model serves SDR and HDR targets: **every target blends in the sRGB
+encoding**, extended past SDR white for HDR, with premultiplied alpha.
+
+- **The working color** of a `zui.Color` is each channel / 255; of a
+  `zui.ExtendedColor`, linear scRGB, it is encode(channel), where
+  encode(x) = sign(x) × (abs(x) × 12.92 when abs(x) ≤ 0.0031308,
+  otherwise 1.055 × pow(abs(x), 1 / 2.4) − 0.055), with no clamp, so 1
+  is SDR white either way and a brighter or wider color stays brighter
+  or wider. Alpha is straight, from 0 to 1. An image's texels are taken
+  as stored, sRGB-encoded with straight alpha.
+- **The target** holds working colors, premultiplied by alpha. An SDR
+  target is 8 bits per channel with no conversion by the GPU. An
+  `scrgb_fp16` target draws into a half-float image of the same working
+  colors, and its present pass turns each pixel into the swapchain's
+  linear scRGB: decode(color / alpha) × alpha × the display's SDR white,
+  or 0 where alpha is 0, with decode(x) = sign(x) × (abs(x) / 12.92 when
+  abs(x) ≤ 0.04045, otherwise pow((abs(x) + 0.055) / 1.055, 2.4)). A
+  target is cleared to its clear color as a working color.
+- **The source** at a pixel, premultiplied: for a glyph, a gradient or a
+  shadow with working color (r, g, b) and alpha a, α = a × κ and the
+  color (r, g, b) × α; for an image, the tint times the sample, channel
+  by channel, alpha included, then the same; for a solid rectangle, the
+  fill's and the border's sum, α = @min(1, fill.a × κ_fill + border.a ×
+  κ_border) and the color fill × (fill.a × κ_fill) + border × (border.a
+  × κ_border), since the two cover different parts of the pixel.
+- **Over:** each channel of the target becomes source + target × (1 −
+  α), alpha included. The reference stores the result after each
+  primitive: in an SDR target, @floor(clamp(value, 0, 1) × 255 + 0.5);
+  in an `scrgb_fp16` target, the value as an `f16`, its color unclamped
+  and its alpha clamped to 0 and 1.
+
+This is today's SDR appearance, kept exactly, and it makes an HDR frame
+the same frame with only its brightness above SDR white added. **What
+changes on screen from today's drawing** (the sokol renderer's, which
+the WebGL renderer copies):
+
+| Today | With the drawing stage |
+|---|---|
+| edges smoothed by 4× multisampling, so an edge pixel takes one of five values, and not smoothed at all where a surface offers no samples | the exact area in 256 values, on every surface; an axis-aligned box on whole pixels is unchanged |
+| round and continuous corners traced as 8 segments | the curve itself: a corner's middle moves out by under 0.5% of its radius, 0.08 pixels at a radius of 16 |
+| a shadow as its shape and six rings of fading triangles, its fade linear between rings | the smoothstep fade in closed form: alpha differs by at most 1.8% of the shadow's alpha; a shadow with no blur gains smooth edges |
+| a gradient in bands 4 units long, its color interpolated between their ends in the target's blending space | the OKLab color at each pixel: in SDR within one 8-bit step of today; in HDR, now the same as in SDR |
+| an `scrgb_fp16` target blends in linear light | it blends as SDR does: a translucent color, an edge, a shadow and text are as on an SDR display. Black at 50% over white is #808080 where today's HDR shows #bcbcbc; light text on a dark surface is thinner and dark text on a light one heavier than today's HDR, as in SDR |
+| a clip inside a transform scissors to its bounding box on whole pixels | the same bounding box, its fractional edge pixels partly covered |
+| an image sampled by the application's sampler, its rounded corners a fan | sampled bilinearly, clamped to its edges, as above; its corners exact |
+
+Text keeps its quads and its atlas, sampled bilinearly as today; its
+coverage, quantized to 8 bits, moves by at most 1/510.
+
+#### 13.6.6 Where effects attach
+
+Until their items, a backdrop blur and a material are drawn as their
+tint and their fallback (§13.6.2). Then each is a batch boundary:
+`17-draw:06-effects` blurs a reduced copy of what lies beneath it, and
+`18-gpu:01-contract` gives a material its pipeline, each covering its
+shape with the same `shapeCoverage` and clip as any rectangle.
+`17-draw:07-vocabulary` adds group opacity, rounded and rotated clips,
+more gradient stops, radial gradients and image source rectangles, which
+`Image.source` already carries, and paths, each as a field, a fill or a
+kind with its own coverage written here first.
 
 ---
 
@@ -3978,10 +4399,23 @@ same clock as every comparison:
 | 4,096 boxes, depth 8: layout and emission | < 125 µs |
 | 4,096 boxes, depth 8: declaration | < 69 µs |
 | 1,000 texts of ~40 bytes, warm caches: layout and emission | < 150 µs |
+| 4,096 boxes, depth 8: building primitives, 1,536 rectangles | < 25 µs |
+| 1,000 texts of ~40 bytes, warm caches: building primitives, one for each glyph | < 150 µs |
+| a primitive | 64 bytes; 72 with `ExtendedColor` |
+| a frame with one atlas page and no image, material, backdrop blur or custom command | one batch |
 | 133 pointer moves in one frame | one hover hit test per pointer |
 | a frame with 10 idle sources | no more instructions than with none |
 | an idle application | 0% CPU |
 | allocations after `init` | 0 |
+
+The drawing stage's rows (§13.6) hold from `17-draw:02-scene-builder`,
+which measures them. A box tree's primitives are a read of each command,
+its clip and transform looked up and one record written, held to a fifth
+of the tree's layout and emission, about 16 ns a rectangle. A text's are
+a lookup of each glyph in a warm atlas and one record written, held to
+the core's own time for the same text, under 4 ns a byte. Today a
+rounded rectangle is 108 vertices built on the CPU; a primitive is one
+record, and the GPU computes its pixels.
 
 ### 20.3 Measuring
 
@@ -4067,7 +4501,7 @@ The order follows the dependencies of the design, not a calendar.
 | 11. Polish | `zui_motion` and exit ghosts; the design system: its vocabulary and appearance contract, `zui_design`, the type scale, corner shapes and nested corners, the system's accent, the default design, its components and `zui_widgets_data`, the audit, permutations and the review; full text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples and the template | each with `zui_testing` coverage; every widget meets §18.4 in every theme, contrast and density; IME on Windows |
 | 15. Charter *(wave 0)* | the scope, the layers and these stages in the spec; the plan's items in the roadmap; a module graph in place of the rule that a module imports only its own directory and `zui` | the spec, the architecture and the roadmap name every layer, stage and item; an import outside a module's declared graph fails the build |
 | 16. Defects *(wave 0)* | the limits the core does not yet keep; the Windows, Linux and terminal hosts' lost, stranded and doubled events and settings; the glyph atlas until stage 12 replaces it | a frame past `max_render_commands` sweeps clean; a pinch on a custom recognizer zooms once it declines; the terminal is restored after a signal or a panic; one oversize glyph costs only itself |
-| 17. Drawing *(waves 1, 2 and 6)* | `zui_draw`: the primitives and each shape's coverage in the spec, the scene builder, the CPU reference, conformance against the reference, every renderer on the stage; effects on it; a larger vocabulary: group opacity, rounded and rotated clips, more gradients, image source rectangles, paths | every pixel on every target comes through `zui_draw`; the reference's pixels are identical on every machine and optimize mode; the renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file calls sokol_gl, and raylib is gone |
+| 17. Drawing *(waves 1, 2 and 6)* | `zui_draw`: the primitives and each shape's coverage in the spec (§13.6), the scene builder, the CPU reference, conformance against the reference, every renderer on the stage; effects on it; a larger vocabulary: group opacity, rounded and rotated clips, more gradients, image source rectangles, paths | every pixel on every target comes through `zui_draw`; the reference's pixels are identical on every machine and optimize mode; the renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file calls sokol_gl, and raylib is gone |
 | 18. The GPU *(waves 2 and 3)* | `zui_gpu`: the contract, one set of shaders in every language a backend needs, and zui's own backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU; sokol retired | each backend passes the suite against the reference; a renderer built with two backends starts the second when the first fails; no sokol anywhere in the repository |
 | 19. Presentation *(waves 2 and 3)* | the present contract: a surface as an id, a pixel size, a scale, a format and a present path; a frame clock for each surface; `zui_app` running frames by it; every host keeping time and owning its commit; loss and resize as ordinary events; damage; a scale for each axis, so a terminal snaps to cells | an animation draws one frame for each display refresh on each host, two windows on displays of different rates each run at their own, and an idle application uses no CPU; a removed device is recovered with its state; a blinking caret redraws its own rectangle |
 | 20. Input *(wave 4; the second breaking change, made once)* | the larger vocabulary, designed once: modifiers and every button on a pointer, the wheel's unit and phase, composition, a text-input session, a physical key beside the logical one, gamepads, redraw, insets, window operations, popup surfaces, pointer lock, requests recorded in the frame, the semantics accessibility needs; the core, the modules, the wire and every host adopting it | the spec maps every event, request and semantic node to its facility on Windows, Wayland, X11, the web, Android and iOS; a recorded session replays to the same commands; text composed in an IME is shown at the caret on every desktop host and the web |

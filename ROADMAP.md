@@ -135,7 +135,6 @@ is in the file its group names.
 | `11-polish:42-scripted-input` | `apps/test_card/`, `renderers/raylib/`, `renderers/terminal/`, `hosts/native/` | `11-polish:39-frame-snapshots` | |
 | `11-polish:22-appearance-review` | `apps/review/` | `11-polish:20-appearance-audit`, `11-polish:21-permutations` | |
 | `11-polish:23-design-workbench` | `apps/review/` | `11-polish:22-appearance-review` | |
-| `17-draw:01-primitives-in-spec` | `SPEC.md` | `15-charter:01-scope-in-spec` | |
 | `17-draw:02-scene-builder` | `draw/` | `17-draw:01-primitives-in-spec` | |
 | `17-draw:03-cpu-reference` | `draw/`, `apps/test_card/` | `17-draw:02-scene-builder` | |
 | `17-draw:04-conformance-on-the-reference` | `core/zui_testing/`, `hosts/web/` | `17-draw:03-cpu-reference` | |
