@@ -217,10 +217,11 @@ Each job, from its package's directory, fits within 10 minutes:
   `test-demo` in Debug and in ReleaseSafe, `test-input`, and
   `test-host`, the tour and the appearance review on the web host in
   headless Google Chrome, each in a job of its own; `test-site`, the
-  published page, in headless Google Chrome; and `test-draw` under
-  `xvfb-run`, its reference drawn by llvmpipe and compared with its
-  allowance, keeping the frames that do not match as the run's
-  artifacts;
+  published page, in headless Google Chrome; and `test-draw`, in
+  headless Google Chrome with no display, its reference drawn by the CPU
+  reference and compared, until `17-draw:05-renderers-on-zui-draw`, at
+  rectangles' interiors alone, keeping the frames that do not match as
+  the run's artifacts;
 - `examples/template/`, in one job on Linux under a headless Weston
   (`.github/actions/wayland-session`): its tests in Debug and
   ReleaseSafe, its `check` there and for x86-64 Windows and ARM64 macOS

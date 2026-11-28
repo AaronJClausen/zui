@@ -672,7 +672,7 @@ jobs:
       - run: zig build test-site -Dbrowser=google-chrome
 
   web-draw:
-    name: "hosts/web: test-draw (headless Chrome against sokol, Xvfb)"
+    name: "hosts/web: test-draw (headless Chrome against the CPU reference)"
     needs: changes
     if: needs.changes.outputs.hosts-web == 'true'
     runs-on: ubuntu-latest
@@ -684,9 +684,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
       - run: google-chrome --version
-      - name: Install sokol's X11, OpenGL, PulseAudio, EGL and Wayland dependencies, which the reference drawing links, and Xvfb
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev libegl-dev libwayland-dev xvfb xauth
-      - run: xvfb-run --auto-servernum zig build test-draw -Dbrowser=google-chrome
+      - run: zig build test-draw -Dbrowser=google-chrome
         env:
           ZUI_WEB_DRAW_FAILURES: ${{ runner.temp }}/draw-failures
       - name: Upload each frame that did not match, drawn and reference

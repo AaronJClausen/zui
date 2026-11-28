@@ -14,23 +14,19 @@ compiles for `wasm32-freestanding`.
 
 ## Development
 
-Run from `hosts/web/`. The first build fetches stb, and sokol-zig, which
-only `test-draw` compiles, for the sokol renderer that draws its
-reference; on Linux `test-draw` needs sokol's
-`libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev`;
-`test-demo` needs Node on the `PATH`, with `worker_threads`;
-`test-draw`, `test-input`, `test-site` and `test-host` also need
-Chromium or Google Chrome (`chromium` on the `PATH`, or
-`-Dbrowser=<path>`), run headless; and `test-draw` needs a display for
-the sokol renderer's OpenGL window (CI runs it under `xvfb-run`):
+Run from `hosts/web/`. The first build fetches stb; `test-demo` needs
+Node on the `PATH`, with `worker_threads`; `test-draw`, `test-input`,
+`test-site` and `test-host` also need Chromium or Google Chrome
+(`chromium` on the `PATH`, or `-Dbrowser=<path>`), run headless, and
+none of them needs a display:
 
 | Command | What it does |
 |---|---|
 | `zig build test` | run the client's, the stepped `Io`'s and the web host's unit tests, the web host's conformance on a scripted page, and its compile errors |
 | `zig build` | write the client, `zig-out/web/zui-web.wasm`, and the tour for a worker, `zig-out/web/zui-web-tour.wasm` |
-| `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run the tour |
+| `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run or draw the tour |
 | `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one the tour draws natively |
-| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium, with one sample per pixel and with four, and check each against the sokol renderer drawing it alike |
+| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium, with one sample per pixel and with four, and check each against the CPU reference's drawing of it: until `17-draw:05-renderers-on-zui-draw`, it fails only on a rectangle's interior and on a full draw list or glyph atlas, and reports every other kind's differences |
 | `zig build test-input` | give the page input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records the client wrote of it, and check the tour took them and the page shows the cursor it asks for |
 | `zig build site` | write the published page, the tour on the web host, to `zig-out/site`: its page, the scripts of its page and worker, the frame drawer, `zui-tour.wasm` and its fonts' licences; serve that directory over HTTP (or HTTPS, off `localhost`) to run the tour in a browser |
 | `zig build test-site` | serve the site without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input |
@@ -39,9 +35,9 @@ the sokol renderer's OpenGL window (CI runs it under `xvfb-run`):
 | `zig build review` | write the [appearance review](../../apps/review/README.md) on the web host to `zig-out/review`: the published page's scripts with `web/review.html` as its page, the frame drawer, `zui-review.wasm` and its fonts' licences; serve it cross-origin isolated, as the tour, to judge every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation in a browser, whose verdicts last while the page is open |
 
 When `test-draw` fails, it prints each failing frame's numbers and
-writes the frame drawn and its reference as PPM images to a new
-temporary directory, or to the one `ZUI_WEB_DRAW_FAILURES` names; CI
-uploads them as the `draw-failures` artifact.
+writes each frame that differs, drawn and its reference, as PPM images
+to a new temporary directory, or to the one `ZUI_WEB_DRAW_FAILURES`
+names; CI uploads them as the `draw-failures` artifact.
 
 ## How it works
 
@@ -63,28 +59,25 @@ the tour's fonts, under Node in pieces of 1 to 16,384 bytes, checks that
 each of the 312 frames decodes to what the tour drew, and that a client
 handed the fonts in the other order refuses the stream.
 `zig build test-draw` draws a frame of each of the tour's screens with
-the sokol renderer and with the client in headless Chromium, twice. With
-one sample per pixel, it checks that every pixel matches, within 2 of
-each color or a pixel's neighbor: shapes, text, blurs and materials
-alike. A frame may have one pixel that matches nothing nearby, where the
-two rasterizers decide a pixel on an edge differently. A glyph's quad
-reaches half a texel past its coverage, into the blank texels the atlas
-keeps between glyphs, so a pixel on a turned glyph's edge is blank
-either way. With four samples per pixel and without text, it checks that
-every pixel of each image also matches the other's, so an edge smoothed
-in one alone fails, allowing one sample's share of the colors around a
-pixel, since SwiftShader snaps vertices to a sixteenth of a pixel, and
-four pixels a frame where a line thinner than a pixel has two samples
-decided differently; a frame drawn unsmoothed has hundreds that match
-nothing. Text is left out there, since where a glyph's quad covers part
-of a pixel a GPU may sample the glyph anywhere in the pixel. It fails,
-rather than compare them, if either side cannot sum blurs in RGBA32F.
-The reference names the OpenGL renderer that drew it. Where there is no
-GPU, as in CI, that is Mesa's llvmpipe, which rounds both halves of each
-8-bit blend: a translucent layer can leave a color a step below a GPU's.
-Against llvmpipe a color may differ by 5 instead of 2, which covers the
-tour's labels under a fade at alpha 1/255 (3 steps) and its text stacked
-dozens of lines deep (5).
+the CPU reference, `zui_draw.reference`, natively
+(`tools/draw_reference.zig`), and with the client in headless Chromium,
+twice: with one sample per pixel and text, and with four samples and no
+text. The reference also says, for each pixel, the renderer suite's
+tolerance for the kinds of primitive that drew it
+(`zui_testing.reference_tolerances`) and the kind drawn last, and each
+pixel the reference drew is compared with the page's. Its pixels are the
+same on every machine, so nothing depends on the machine's rasterizer.
+Until `17-draw:05-renderers-on-zui-draw` draws the page through
+`zui_draw`, the check is lenient, and temporarily so: only a rectangle's
+interior fails it beyond its tolerance of 1, since WebGL still traces
+corners as 8 segments, smooths edges with 1 or 4 samples, bands its
+gradients, rings its shadows and blurs what the reference draws as a
+tint. Every other kind is reported, per frame and over every frame, as
+its largest difference and how many pixels lie beyond its tolerance; at
+`2a36d0f` that is, with one sample, 145 levels at a rectangle's edge,
+190 at a border, 134 in a gradient, 43 in a glyph and 43 in a shadow,
+and with four, 65, 139, 102 and 39 (no text). A frame whose draw list or
+glyph atlas was full still fails.
 
 **Input** goes back the other way. `web/input_recorder.mjs` turns a
 canvas's pointer, wheel, key and text events, its size and
