@@ -277,7 +277,13 @@ pub fn Host(comptime Ui: type) type {
         fn readRecords(self: *Self, link: *Link) void {
             const reader = &link.stream_reader.interface;
             while (true) {
-                const message = (link.decoder.next(reader) catch |err| return self.close(link, protocolFailure(err))) orelse return self.close(link, null);
+                const message = (link.decoder.next(reader) catch |err| return self.close(link, protocolFailure(err))) orelse {
+                    // The client waits for this end to close before it lets go
+                    // of the connection, and a session that saw its window
+                    // close may not be stopped until the client has.
+                    link.stream.shutdown(self.io, .send) catch {};
+                    return self.close(link, null);
+                };
                 switch (message) {
                     .record => |record| self.receive(link, record),
                     .frame => return self.close(link, error.Malformed),
