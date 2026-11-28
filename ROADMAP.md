@@ -132,7 +132,6 @@ is in the file its group names.
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `11-polish:33-pickers` | `core/zui_widgets_data/` | `11-polish:32-zui-widgets-data` | |
 | `11-polish:34-zui-widgets-views` | `core/zui_widgets_views/` | `11-polish:30-feedback-and-media` | |
-| `11-polish:42-scripted-input` | `apps/test_card/`, `renderers/raylib/`, `renderers/terminal/`, `hosts/native/` | `11-polish:39-frame-snapshots` | |
 | `11-polish:22-appearance-review` | `apps/review/` | `11-polish:20-appearance-audit`, `11-polish:21-permutations` | |
 | `11-polish:23-design-workbench` | `apps/review/` | `11-polish:22-appearance-review` | |
 | `17-draw:02-scene-builder` | `draw/` | `17-draw:01-primitives-in-spec` | |

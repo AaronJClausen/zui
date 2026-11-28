@@ -234,5 +234,7 @@ Run from `renderers/terminal/`; the targets fetch stb for
 | `zig build test-card -- --dump --frames 6` | print every scene of the test card once, in turn, at 80×24, and whether every frame's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build test-card -- --dump --check` | compare every scene's cells, each drawn from a card of its own once it settles, with `apps/test_card/snapshots/<scene>.terminal.txt`, failing with the cells that differ and their region; `--scene <name>` checks one |
 | `zig build test-card -- --dump --approve` | write every scene's cells into `apps/test_card/snapshots/<scene>.terminal.txt` |
+| `zig build test-card -- --dump --script` | run the test card's [script](../../apps/test_card/README.md#the-script) with no terminal, each input the bytes a terminal sends (SGR mouse reports, Tab, Enter, Escape, typed text) fed through an `InputDecoder`, checking each step's values, focus and scene, then print the last frame's glyphs; it exits with an error naming the first step that fails |
+| `zig build test-card -- --script` | the same in this terminal, the bytes fed to the host's own decoder before each poll; the outcome is printed once the terminal is given back |
 
 Without `--dump`, the targets take over the terminal they run in.

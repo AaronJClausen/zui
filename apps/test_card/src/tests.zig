@@ -189,6 +189,75 @@ test "every scene's frame is its approved snapshot, in pixels and in cells" {
     }
 }
 
+/// The script run headlessly on `Renderer`, each input handed to the card
+/// as the event a host would make of it.
+fn ScriptChecks(comptime Renderer: type) type {
+    return struct {
+        const Harness = headless.Harness(Renderer);
+        const Run = test_card.script.Run(Harness.Ui);
+        const most_frames = 200;
+
+        fn outcomeOf(button_ignores_press: bool) !test_card.script.Outcome {
+            const harness = try testing.allocator.create(Harness);
+            defer testing.allocator.destroy(harness);
+            harness.* = .{};
+            try harness.init(testing.allocator, io);
+            defer harness.deinit();
+            harness.card.button_ignores_press = button_ignores_press;
+            const run = try Run.create(testing.allocator, io, &harness.text, &harness.card);
+            defer run.destroy(testing.allocator);
+            var delivery: ?test_card.script.Delivery = null;
+            for (0..most_frames) |_| {
+                var events: [1]zui.Event = undefined;
+                const drawn = harness.card.declareScriptedWithoutHost(&harness.ui, &harness.builder, eventsOf(delivery, &events));
+                defer harness.ui.release(drawn);
+                try testing.expect(drawn.diagnostics.ok());
+                delivery = run.afterFrame(&harness.card, &harness.ui, drawn);
+                if (run.finished()) break;
+            }
+            return run.outcome;
+        }
+
+        fn expectScriptPasses() !void {
+            const outcome = try outcomeOf(false);
+            if (outcome == .failed) std.debug.print("{s}\n", .{outcome.failed.message()});
+            try testing.expect(outcome == .passed);
+        }
+
+        fn expectBrokenButtonFailsAtItsPress() !void {
+            const outcome = try outcomeOf(true);
+            try testing.expect(outcome == .failed);
+            try testing.expectEqual(test_card.script.press_step, outcome.failed.step_index);
+            try testing.expect(std.mem.indexOf(u8, outcome.failed.message(), "press the button") != null);
+        }
+    };
+}
+
+fn eventsOf(delivery: ?test_card.script.Delivery, buffer: *[1]zui.Event) []const zui.Event {
+    const input = (delivery orelse return &.{}).input orelse return &.{};
+    const mouse = struct {
+        fn at(position: [2]f32) zui.Pointer {
+            return .{ .id = .mouse, .kind = .mouse, .position = position, .at = .zero };
+        }
+    };
+    buffer[0] = switch (input) {
+        .pointer_move => |position| .{ .pointer_move = .{ .pointer = mouse.at(position) } },
+        .press => |position| .{ .pointer_down = .{ .pointer = mouse.at(position) } },
+        .release => |position| .{ .pointer_up = .{ .pointer = mouse.at(position) } },
+        .key => |key| .{ .key_down = .{ .key = key, .at = .zero } },
+        .text => |typed| .{ .text = typed },
+    };
+    return buffer[0..1];
+}
+
+test "the script passes, each step's values, focus and scene as expected, in pixels and in cells" {
+    inline for (renderers) |Renderer| try ScriptChecks(Renderer).expectScriptPasses();
+}
+
+test "a button that ignores its press fails the script at the press" {
+    try ScriptChecks(FakeRenderer(true, .pixel_grid)).expectBrokenButtonFailsAtItsPress();
+}
+
 test "every color role has a swatch label of its own" {
     const roles = std.enums.values(zui.design.ColorRole);
     for (roles, 0..) |role, index| {
@@ -208,6 +277,7 @@ test "the card's options are its flags" {
     try testing.expectEqual(test_card.Scene.rest, (test_card.Options{}).sceneOf(4));
     try testing.expectError(error.UnknownScene, test_card.Options.parse(&.{ "test-card", "--scene", "sideways" }));
     try testing.expectError(error.UnknownArgument, test_card.Options.parse(&.{ "test-card", "--dump" }));
+    try testing.expect((try test_card.Options.parse(&.{ "test-card", "--script", "--hidden" })).script);
 }
 
 /// Opens a window of the card's size that closes after five frames, and

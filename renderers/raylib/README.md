@@ -145,6 +145,7 @@ compiles it:
 | `zig build test-card` | run the [test card](../../apps/test_card/README.md), at rest; `-- --scene <name>` holds one scene |
 | `zig build test-card -- --hidden --frames 6` | draw every scene of the test card once in a hidden window, then quit, printing whether every frame's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build test-card -- --screenshot <absolute path> --scene <name>` | draw a scene offscreen, save it as a PNG once it settles, and quit |
+| `zig build test-card -- --hidden --script` | run the test card's [script](../../apps/test_card/README.md#the-script) in a hidden window, each frame's input a `zui.InputSampler.Sample` handed to `Host.script` and read by the host's own sampler, checking each step's values, focus and scene; it exits with an error naming the first step that fails |
 
 Conformance and the targets open hidden windows, so they need a display;
 CI runs them under `xvfb-run`.

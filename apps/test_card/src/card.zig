@@ -75,7 +75,11 @@ pub const Values = struct {
 
 /// Where the pointer rests in every scene that does not use it: over the
 /// `identity` region, which takes no input.
-const resting_pointer: [2]f32 = .{ 4, 4 };
+pub const resting_pointer: [2]f32 = .{ 4, 4 };
+
+/// Frames a held scene takes to settle: the first frame places what the
+/// second's input aims at.
+pub const settling_frames = 3;
 
 /// The environment every record carries from the card's first frame on,
 /// so no setting of the host's changes the card: no motion, so every
@@ -116,11 +120,23 @@ pub fn Card(comptime Ui: type) type {
         field_buffer: [32]u8 = undefined,
         field: zui_widgets.EditableText,
 
+        /// Takes the host's input instead of making its scene's: the
+        /// record keeps it, and the dialog opens by the anchor and closes
+        /// by Escape, Cancel or Confirm.
+        scripted: bool = false,
+        /// What the `identity` region names the scene; the scene's name
+        /// when null.
+        scene_caption: ?[]const u8 = null,
+        /// A broken button, for the check that the script catches one: a
+        /// scripted press on it never reaches it.
+        button_ignores_press: bool = false,
+        dialog_open: bool = false,
+
         frames_recorded: u64 = 0,
         environment_pinned: bool = false,
         pointer_position: ?[2]f32 = null,
         pointer_down: bool = false,
-        button_center: ?[2]f32 = null,
+        button_rect: ?zui.Rect = null,
         anchor_focused: bool = false,
 
         /// The card styled by `tokens`, which outlive it, in place: the card
@@ -165,27 +181,30 @@ pub fn Card(comptime Ui: type) type {
         /// Replaces what the host measured and the input it gathered with
         /// the card's: the card's size, a clock of 60 frames a second from
         /// its first record, the pinned environment, and the input `scene`
-        /// is in. A lifecycle event is kept.
+        /// is in. A lifecycle event is kept. A `scripted` card keeps the
+        /// host's input instead, each event at the card's clock.
         pub fn prepareRecord(card: *Self, scene: Scene, record: *zui.RecordBuilder) void {
             const at: zui.Instant = .fromNanoseconds(card.frames_recorded * frame_nanoseconds);
             card.frames_recorded += 1;
             record.params.now = at;
             record.params.viewport = size;
             record.params.zoom = 1;
-            keepOnlyLifecycle(record);
+            if (card.scripted) card.keepScriptedInput(record, at) else keepOnlyLifecycle(record);
             if (!card.environment_pinned) {
                 for (pinned_environment) |change| record.append(.{ .environment = change });
                 card.environment_pinned = true;
             }
+            if (card.scripted) return;
 
             const over_button = scene == .hovered or scene == .pressed;
-            const position = if (over_button) card.button_center orelse resting_pointer else resting_pointer;
+            const button_center: ?[2]f32 = if (card.button_rect) |rect| centerOf(rect) else null;
+            const position = if (over_button) button_center orelse resting_pointer else resting_pointer;
             const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = at };
             if (card.pointer_position == null or !std.meta.eql(card.pointer_position.?, position)) {
                 record.append(.{ .pointer_move = .{ .pointer = pointer } });
                 card.pointer_position = position;
             }
-            const wants_down = scene == .pressed and card.button_center != null;
+            const wants_down = scene == .pressed and button_center != null;
             if (wants_down != card.pointer_down) {
                 record.append(if (wants_down) .{ .pointer_down = .{ .pointer = pointer } } else .{ .pointer_up = .{ .pointer = pointer } });
                 card.pointer_down = wants_down;
@@ -194,6 +213,37 @@ pub fn Card(comptime Ui: type) type {
                 record.append(.{ .key_down = .{ .key = .tab, .at = at } });
                 record.append(.{ .key_up = .{ .key = .tab, .at = at } });
             }
+        }
+
+        fn keepScriptedInput(card: *const Self, record: *zui.RecordBuilder, at: zui.Instant) void {
+            var kept: usize = 0;
+            for (record.event_buffer[0..record.event_count]) |event| {
+                var restamped = event;
+                switch (restamped) {
+                    .pointer_move => |*move| move.pointer.at = at,
+                    .pointer_down => |*press| {
+                        if (card.button_ignores_press and card.landsOnButton(press.pointer.position)) continue;
+                        press.pointer.at = at;
+                    },
+                    .pointer_up => |*release| release.pointer.at = at,
+                    .key_down, .key_up => |*key| key.at = at,
+                    .wheel => |*wheel| wheel.at = at,
+                    .text, .lifecycle, .pointer_cancel, .pointer_leave => {},
+                    .environment, .files_dropped, .action => continue,
+                }
+                record.event_buffer[kept] = restamped;
+                kept += 1;
+            }
+            record.event_count = kept;
+        }
+
+        fn landsOnButton(card: *const Self, position: [2]f32) bool {
+            const rect = card.button_rect orelse return false;
+            return position[0] >= rect.x and position[0] < rect.x + rect.width and position[1] >= rect.y and position[1] < rect.y + rect.height;
+        }
+
+        fn centerOf(rect: zui.Rect) [2]f32 {
+            return .{ rect.x + rect.width / 2, rect.y + rect.height / 2 };
         }
 
         fn keepOnlyLifecycle(record: *zui.RecordBuilder) void {
@@ -208,8 +258,10 @@ pub fn Card(comptime Ui: type) type {
 
         /// Declares `scene`. When the next frame shows another scene,
         /// `leaving` clears the focus for it, since a scene starts from
-        /// nothing focused.
+        /// nothing focused. A `scripted` card's dialog is open as its
+        /// input left it, not as `scene` says.
         pub fn declare(card: *Self, ui: *Ui, scene: Scene, leaving: bool) void {
+            if (!card.scripted) card.dialog_open = scene == .dialog;
             {
                 ui.open(.{
                     .id = ids.card,
@@ -231,7 +283,7 @@ pub fn Card(comptime Ui: type) type {
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size[0] / 2), .height = .grow } } });
                 defer ui.close();
                 card.declareClipAndScroll(ui, scene);
-                card.declareLayers(ui, scene);
+                card.declareLayers(ui);
                 card.declareControls(ui);
             }
             if (leaving) ui.requestFocus(.none);
@@ -239,7 +291,7 @@ pub fn Card(comptime Ui: type) type {
 
         /// Reads where the frame placed what the next record's input aims at.
         pub fn observe(card: *Self, ui: *const Ui, frame: *const Ui.Frame) void {
-            card.button_center = if (frame.rectOf(ids.button)) |rect| .{ rect.x + rect.width / 2, rect.y + rect.height / 2 } else null;
+            card.button_rect = frame.rectOf(ids.button);
             card.anchor_focused = ui.focused(ids.tooltip_anchor);
         }
 
@@ -251,6 +303,23 @@ pub fn Card(comptime Ui: type) type {
             card.prepareRecord(scene, builder);
             ui.beginFrame(&builder.record());
             card.declare(ui, scene, next != scene);
+            const frame = ui.endFrame();
+            card.observe(ui, frame);
+            return frame;
+        }
+
+        /// One frame of a `scripted` card without a host, taking `events`
+        /// as a host's record would carry them. The caller releases it.
+        pub fn declareScriptedWithoutHost(card: *Self, ui: *Ui, builder: *zui.RecordBuilder, events: []const zui.Event) *const Ui.Frame {
+            std.debug.assert(card.scripted);
+            builder.begin(.{ .now = .zero, .viewport = size });
+            for (events) |event| switch (event) {
+                .text => |typed| builder.appendText(typed),
+                else => builder.append(event),
+            };
+            card.prepareRecord(.rest, builder);
+            ui.beginFrame(&builder.record());
+            card.declare(ui, .rest, false);
             const frame = ui.endFrame();
             card.observe(ui, frame);
             return frame;
@@ -280,7 +349,7 @@ pub fn Card(comptime Ui: type) type {
             card.openRegion(ui, .identity, .{ size[0], 32 }, .{ .direction = .top_to_bottom, .padding = .symmetric(8, 0) }, .surface_inverse);
             defer ui.close();
             const identity = card.identity;
-            card.print(ui, .caption, .on_surface_inverse, "zui test card   scene: {t}   renderer: {s}   host: {s}", .{ scene, identity.renderer_name, identity.host_name });
+            card.print(ui, .caption, .on_surface_inverse, "zui test card   scene: {s}   renderer: {s}   host: {s}", .{ card.scene_caption orelse @tagName(scene), identity.renderer_name, identity.host_name });
             const viewport = ui.viewport();
             switch (identity.placement) {
                 .pixel_grid => card.print(ui, .caption, .on_surface_inverse, "viewport: {d:.0}x{d:.0}   placement: pixel grid   fonts: {x:0>16}", .{ viewport[0], viewport[1], identity.fonts_fingerprint }),
@@ -404,19 +473,19 @@ pub fn Card(comptime Ui: type) type {
             }
         }
 
-        fn declareLayers(card: *Self, ui: *Ui, scene: Scene) void {
+        fn declareLayers(card: *Self, ui: *Ui) void {
             card.openRegion(ui, .layers, .{ size[0] / 2, 96 }, .{ .direction = .top_to_bottom, .padding = .{ .left = 8, .right = 8, .top = 16 }, .child_gap = 8 }, .surface);
             defer ui.close();
             ui.text("Tab: a tooltip over the page", card.textStyle(.caption, .on_surface));
-            _ = card.widgets.button(ui, ids.tooltip_anchor, "Anchor", .{ .variant = .secondary });
+            if (card.widgets.button(ui, ids.tooltip_anchor, "Anchor", .{ .variant = .secondary })) card.dialog_open = true;
             card.widgets.tooltip(ui, ids.tooltip_anchor, "A tooltip over the page", .{ .placement = .above });
 
-            var dialog_open = scene == .dialog;
+            if (card.dialog_open and ui.keyPressed(.escape)) card.dialog_open = false;
             const options: Widgets.DialogOptions = .{ .title = "A modal dialog", .description = "Over the page, behind its scrim.", .dismissible = false };
-            if (card.widgets.dialog(ui, ids.dialog, &dialog_open, options)) |opened| {
+            if (card.widgets.dialog(ui, ids.dialog, &card.dialog_open, options)) |opened| {
                 opened.actions(ui);
-                _ = card.widgets.button(ui, ids.dialog_cancel, "Cancel", .{ .variant = .secondary });
-                _ = card.widgets.button(ui, ids.dialog_confirm, "Confirm", .{});
+                if (card.widgets.button(ui, ids.dialog_cancel, "Cancel", .{ .variant = .secondary })) card.dialog_open = false;
+                if (card.widgets.button(ui, ids.dialog_confirm, "Confirm", .{})) card.dialog_open = false;
                 ui.close();
                 opened.end(ui);
             }

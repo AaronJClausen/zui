@@ -17,6 +17,9 @@ const zui_glyphs = @import("zui_glyphs");
 const card_file = @import("card.zig");
 const text_file = @import("text.zig");
 
+/// The script `--script` runs, and its run.
+pub const script = @import("script.zig");
+
 pub const size = card_file.size;
 pub const Scene = card_file.Scene;
 pub const Region = card_file.Region;
@@ -32,9 +35,8 @@ pub const Text = text_file.Text;
 /// The window a target opens: the card's size.
 pub const window_size: [2]u32 = .{ @intFromFloat(size[0]), @intFromFloat(size[1]) };
 
-/// Frames a held scene takes to settle: the first frame places what the
-/// second's input aims at.
-pub const settling_frames = 3;
+/// Frames a held scene takes to settle.
+pub const settling_frames = card_file.settling_frames;
 
 /// What a target names: the card's host, renderer and font system.
 pub const Config = struct {
@@ -48,6 +50,12 @@ pub const Config = struct {
     /// The host as the `identity` region names it; its type's name when
     /// null.
     host_name: ?[]const u8 = null,
+    /// What hands `--script`'s input to the host through its own event
+    /// path: a type whose fields have defaults, declaring
+    /// `pub fn deliver(self: *ScriptDriver, host: *Host, delivery: script.Delivery) void`,
+    /// called once a frame while the script runs. `void` for a host that
+    /// cannot run the script, which says so and ends the run.
+    ScriptDriver: type = void,
 };
 
 /// How a run of the card behaves, as its flags say:
@@ -57,14 +65,16 @@ pub const Config = struct {
 /// --frames <count>     quit after this many frames, printing whether every frame was ok
 /// --hidden             for the target: keep the window hidden
 /// --screenshot <path>  for the target: save the window once the scene settles, then quit
+/// --script             run the script through the host's input, checking each step, then quit
 /// ```
 pub const Options = struct {
     scene: ?Scene = null,
     frame_limit: ?u64 = null,
     hidden: bool = false,
     screenshot_path: ?[:0]const u8 = null,
+    script: bool = false,
 
-    pub const usage = "--scene <name>, --frames <count>, --hidden or --screenshot <path>";
+    pub const usage = "--scene <name>, --frames <count>, --hidden, --screenshot <path> or --script";
 
     /// The options `arguments` give, the program's name first.
     pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScene, InvalidCharacter, Overflow }!Options {
@@ -85,6 +95,8 @@ pub const Options = struct {
                 options.hidden = true;
             } else if (std.mem.eql(u8, argument, "--hidden")) {
                 options.hidden = true;
+            } else if (std.mem.eql(u8, argument, "--script")) {
+                options.script = true;
             } else {
                 return error.UnknownArgument;
             }
@@ -114,6 +126,8 @@ pub fn App(comptime config: Config) type {
         pub const Text = text_file.Text(config.Text, Renderer);
         pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Self.Text }));
         pub const CardOnUi = Card(Ui);
+        pub const ScriptRun = script.Run(Ui);
+        const runs_script = config.ScriptDriver != void;
 
         const counts_layer_overflows = @hasField(Renderer, "layer_overflows");
         const counts_glyph_overflows = @hasDecl(Renderer, "glyphOverflows");
@@ -128,6 +142,11 @@ pub fn App(comptime config: Config) type {
         diagnostics_ok: bool = true,
         layer_overflows: u32 = 0,
         glyph_overflows: u32 = 0,
+        gpa: std.mem.Allocator,
+        script_run: ?*ScriptRun = null,
+        script_driver: config.ScriptDriver = if (runs_script) .{} else {},
+        pending_delivery: ?script.Delivery = null,
+        script_outcome: script.Outcome = .not_asked,
 
         pub fn init(app: *Self, start: zui_app.Start(Self)) !void {
             if (builtin.os.tag == .freestanding) return app.initWith(start, .{});
@@ -136,11 +155,11 @@ pub fn App(comptime config: Config) type {
                 std.log.err("{t}; the test card takes {s}", .{ err, Options.usage });
                 return err;
             };
-            app.initWith(start, options);
+            try app.initWith(start, options);
         }
 
-        pub fn initWith(app: *Self, start: zui_app.Start(Self), options: Options) void {
-            app.* = .{ .card = undefined, .tokens = .{}, .host = start.host, .renderer = start.renderer, .options = options };
+        pub fn initWith(app: *Self, start: zui_app.Start(Self), options: Options) !void {
+            app.* = .{ .card = undefined, .tokens = .{}, .host = start.host, .renderer = start.renderer, .options = options, .gpa = start.gpa };
             CardOnUi.resolveTokens(&app.tokens, start.text.fonts);
             app.card.init(&app.tokens, .{
                 .renderer_name = config.renderer_name,
@@ -151,6 +170,12 @@ pub fn App(comptime config: Config) type {
             const background = app.card.background();
             if (@hasField(Renderer, "clear_color")) start.renderer.clear_color = background;
             if (@hasField(Renderer, "background")) start.renderer.background = background;
+            if (!options.script) return;
+            if (!runs_script) {
+                app.script_outcome = .unsupported;
+                return app.closeHost();
+            }
+            app.script_run = try ScriptRun.create(start.gpa, start.io, start.text, &app.card);
         }
 
         /// `start`, a `zui_app.Start` of a target's application around
@@ -160,6 +185,11 @@ pub fn App(comptime config: Config) type {
         }
 
         pub fn deinit(app: *Self) void {
+            if (app.script_run) |script_run| {
+                app.script_outcome = script_run.outcome;
+                script_run.destroy(app.gpa);
+                app.script_run = null;
+            }
             if (app.options.frame_limit == null) return;
             if (counts_layer_overflows or counts_glyph_overflows) {
                 std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames, app.layer_overflows, app.glyph_overflows, app.diagnostics_ok });
@@ -172,7 +202,16 @@ pub fn App(comptime config: Config) type {
             app.card.prepareRecord(app.options.sceneOf(app.frames), record);
         }
 
+        /// How `--script` ended, once the run has.
+        pub fn scriptOutcome(app: *const Self) script.Outcome {
+            return app.script_outcome;
+        }
+
         pub fn zuiDeclare(app: *Self, ui: *Ui) void {
+            if (app.script_run != null) {
+                ui.requestFrame();
+                return app.card.declare(ui, .rest, false);
+            }
             if (app.options.frame_limit != null or app.frames < settling_frames) ui.requestFrame();
             const scene = app.options.sceneOf(app.frames);
             app.card.declare(ui, scene, app.options.sceneOf(app.frames + 1) != scene);
@@ -181,10 +220,19 @@ pub fn App(comptime config: Config) type {
         pub fn zuiObserve(app: *Self, ui: *const Ui, frame: *const Ui.Frame) void {
             app.diagnostics_ok = app.diagnostics_ok and frame.diagnostics.ok();
             app.card.observe(ui, frame);
+            const script_run = app.script_run orelse return;
+            if (script_run.finished()) return;
+            app.pending_delivery = script_run.afterFrame(&app.card, ui, frame);
+            if (script_run.finished()) app.closeHost();
         }
 
-        /// Counts the frame and closes the host at the frame limit.
+        /// Hands the script's next input to the host, counts the frame and
+        /// closes the host at the frame limit.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
+            if (runs_script) if (app.pending_delivery) |delivery| {
+                app.script_driver.deliver(app.host, delivery);
+                app.pending_delivery = null;
+            };
             app.frames += 1;
             if (counts_layer_overflows) app.layer_overflows = app.renderer.layer_overflows;
             if (counts_glyph_overflows) app.glyph_overflows = app.renderer.glyphOverflows();
@@ -196,4 +244,29 @@ pub fn App(comptime config: Config) type {
             if (@hasDecl(Host, "close")) app.host.close() else std.log.err("zui_test_card: {s} cannot close its window, so the run goes on", .{@typeName(Host)});
         }
     };
+}
+
+/// Runs `Target`, a target's application around a card's `App`, as
+/// `zui_app.run` does, then logs how its `--script` ended, once the host
+/// has given back the terminal or closed its window. Fails with
+/// `error.ScriptFailed` when a step failed or the run ended first.
+/// `Target` declares `pub fn scriptOutcome(*const Target) script.Outcome`.
+///
+/// ```zig
+/// pub fn main(init: std.process.Init) !void {
+///     try zui_test_card.run(App, init, .{ .title = "zui test card (raylib)", .size = zui_test_card.window_size });
+/// }
+/// ```
+pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {
+    const session = try init.gpa.create(zui_app.Session(Target));
+    defer init.gpa.destroy(session);
+    try session.start(.{ .gpa = init.gpa, .io = init.io, .process = init }, options);
+    {
+        errdefer session.stop();
+        while (try session.step()) |next| session.wait(next);
+    }
+    session.stop();
+    const outcome = session.app.scriptOutcome();
+    outcome.log();
+    if (outcome.fails()) return error.ScriptFailed;
 }

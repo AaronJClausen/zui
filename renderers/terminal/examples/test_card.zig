@@ -8,6 +8,8 @@
 //! zig build test-card -- --dump --scene focused  # print one scene's glyphs once it has settled
 //! zig build test-card -- --dump --check          # compare every scene's cells with its approved snapshot
 //! zig build test-card -- --dump --approve        # write every scene's snapshot again
+//! zig build test-card -- --dump --script         # run the script as a terminal's bytes through InputDecoder, checking each step
+//! zig build test-card -- --script                # the same in this terminal, through its host's decoder
 //! ```
 //!
 //! The build step names the card's `snapshots/` directory in
@@ -21,7 +23,7 @@ const zui_truetype = @import("zui_truetype");
 const zui_test_card = @import("zui_test_card");
 const dump = @import("dump.zig");
 
-const App = zui_test_card.App(.{ .Host = dump.Host, .Renderer = zui_terminal.Renderer, .Text = zui_truetype.Text, .renderer_name = "terminal", .host_name = "terminal" });
+const App = zui_test_card.App(.{ .Host = dump.Host, .Renderer = zui_terminal.Renderer, .Text = zui_truetype.Text, .renderer_name = "terminal", .host_name = "terminal", .ScriptDriver = ScriptThroughDecoder });
 
 pub const panic = zui_terminal.panic;
 
@@ -43,9 +45,10 @@ pub fn main(init: std.process.Init) !void {
             others = found.others;
         }
         const options = zui_test_card.Options.parse(others) catch |err| {
-            std.log.err("{t}; --dump takes --scene <name>, --frames <count>, --check or --approve, and --snapshots <dir>", .{err});
+            std.log.err("{t}; --dump takes --scene <name>, --frames <count>, --check or --approve, and --snapshots <dir>, or --script", .{err});
             return err;
         };
+        if (options.script) return runScriptWithoutTerminal(init);
         if (action) |snapshot_action| {
             const path = snapshots_path orelse {
                 std.log.err("--{t} needs --snapshots <dir>, the test card's snapshots/ directory, which zig build test-card passes", .{snapshot_action});
@@ -55,7 +58,89 @@ pub fn main(init: std.process.Init) !void {
         }
         return dumpScenes(init, options);
     }
-    try zui_app.run(App, init, .{ .title = "zui test card (terminal)", .notify = dump.noticeAfterStarting });
+    try zui_test_card.run(App, init, .{ .title = "zui test card (terminal)", .notify = dump.noticeAfterStarting });
+}
+
+/// The script as the bytes this terminal would send, fed to the host's
+/// own decoder before its next poll.
+const ScriptThroughDecoder = struct {
+    pub fn deliver(_: *ScriptThroughDecoder, host: *dump.Host, delivery: zui_test_card.script.Delivery) void {
+        const input = delivery.input orelse return;
+        var buffer: [64]u8 = undefined;
+        host.decoder.feed(terminalBytes(&buffer, input, delivery.primary_down, host.decoder.cell_size), host.terminal.now());
+    }
+};
+
+/// What a terminal sends for `input`: an SGR mouse report at the cell
+/// under its position, or the key's or the text's bytes.
+fn terminalBytes(buffer: []u8, input: zui_test_card.script.Input, primary_down: bool, cell_size: [2]f32) []const u8 {
+    const report = "\x1b[<{d};{d};{d}{c}";
+    return switch (input) {
+        .pointer_move => |position| mouseReport(buffer, report, if (primary_down) motion_with_primary else motion_without_button, position, 'M', cell_size),
+        .press => |position| mouseReport(buffer, report, primary_button, position, 'M', cell_size),
+        .release => |position| mouseReport(buffer, report, primary_button, position, 'm', cell_size),
+        .key => |key| switch (key) {
+            .tab => "\t",
+            .enter => "\r",
+            .escape => "\x1b",
+            .space => " ",
+            else => std.debug.panic("the script presses {t}, which terminalBytes does not send", .{key}),
+        },
+        .text => |typed| typed,
+    };
+}
+
+const primary_button = 0;
+const motion_without_button = 35;
+const motion_with_primary = 32;
+
+fn mouseReport(buffer: []u8, comptime format: []const u8, button_code: u32, position: [2]f32, final_byte: u8, cell_size: [2]f32) []const u8 {
+    const column: u32 = @intFromFloat(@floor(position[0] / cell_size[0]) + 1);
+    const row: u32 = @intFromFloat(@floor(position[1] / cell_size[1]) + 1);
+    return std.fmt.bufPrint(buffer, format, .{ button_code, column, row, final_byte }) catch unreachable;
+}
+
+/// Runs the script on a card drawn into cells with no terminal, each input
+/// fed as a terminal's bytes through `zui_terminal.InputDecoder`, then
+/// prints the last frame's glyphs.
+fn runScriptWithoutTerminal(init: std.process.Init) !void {
+    const gpa = init.gpa;
+    const text = try gpa.create(App.Text);
+    defer gpa.destroy(text);
+    try text.init();
+    defer text.deinit();
+    var ui: App.Ui = try .init(gpa, init.io, text);
+    defer ui.deinit(gpa);
+    var tokens: App.CardOnUi.Tokens = .{};
+    App.CardOnUi.resolveTokens(&tokens, text.fonts);
+    var card: App.CardOnUi = undefined;
+    card.init(&tokens, dumpIdentity(text));
+    const script_run = try App.ScriptRun.create(gpa, init.io, text, &card);
+    defer script_run.destroy(gpa);
+    var cells: dump.Cells = try .init(gpa, .{ columns, rows });
+    defer cells.deinit(gpa);
+    var events: [64]zui.Event = undefined;
+    var text_bytes: [256]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text_bytes);
+    var decoder: zui_terminal.InputDecoder = .{ .cell_size = cells.cell_size };
+
+    var diagnostics_ok = true;
+    var frame_count: usize = 0;
+    while (true) {
+        const frame = card.declareScriptedWithoutHost(&ui, &builder, decoder.take());
+        defer ui.release(frame);
+        frame_count += 1;
+        diagnostics_ok = diagnostics_ok and frame.diagnostics.ok();
+        cells.draw(card.background(), frame.commands());
+        const delivery = script_run.afterFrame(&card, &ui, frame) orelse break;
+        const input = delivery.input orelse continue;
+        var buffer: [64]u8 = undefined;
+        decoder.feed(terminalBytes(&buffer, input, delivery.primary_down, decoder.cell_size), .zero);
+    }
+    try cells.print(init.io);
+    std.log.info("drew {d} frames, diagnostics ok: {}", .{ frame_count, diagnostics_ok });
+    script_run.outcome.log();
+    if (script_run.outcome.fails()) return error.ScriptFailed;
 }
 
 /// Draws the frames `options` ask for into cells without a terminal,

@@ -55,7 +55,7 @@ and for the examples sokol's
 | `zig build terminate-check` | run an application whose window is never shown in a process of its own and end it by SIGTERM, then by SIGINT, failing unless each ends within a second (Linux; skipped without a display server) |
 | `zig build check` | compile the host, its tests and the examples; add `-Dtarget=x86_64-windows` or `aarch64-windows` to cross-compile |
 | `zig build tour` | run the tour, drawn by the sokol renderer (Windows, Direct3D 11; Linux, OpenGL through EGL on Wayland or X11); `-- --frames 300 --cycle 30` visits every screen and quits, `-- --measure-idle` reports the CPU used over 10 idle seconds |
-| `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the sokol renderer; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits |
+| `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the sokol renderer; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits, and `-- --script` runs its [script](../../apps/test_card/README.md#the-script) and quits, exiting with an error at the first step that fails (Linux; on Windows it says the host cannot run it and quits without failing) |
 | `zig build material` | show the system material, or its fallback; `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames |
 | `zig build hdr` | show HDR white beside SDR white (Windows) |
 | `zig build remote` | run the tour in another process and draw it here, over `zui_wire` (Windows) |
@@ -850,6 +850,20 @@ overflows, and whether every frame's diagnostics were clean
 (`diagnostics ok: true`), which CI checks on Linux under a headless
 Weston; the test card prints the same with `--frames 6`, after drawing
 every scene once.
+
+With `--script`, the test card runs its script on the Linux host, on
+Wayland or X11, each input handed to the handler the host's listener
+calls for the compositor's or the X server's event: `onPointerEnter` and
+`onPointerMotion` at the surface coordinates of a position,
+`onPointerButton` (`onButton` on X11) for the primary button,
+`onKeyboardEnter` (`onFocus`) and `onKey` with the evdev code the host's
+keymap puts each key at, so text is typed through xkb. The host decodes
+them as it decodes the display server's own, and no virtual pointer or
+keyboard (`zwlr_virtual_pointer_v1`, `zwp_virtual_keyboard_v1`) is asked
+of the compositor, which a headless Weston does not offer. The pointer
+or keys the user moves meanwhile reach the window too, so the script is
+run with the window left alone. On Windows the target says the host
+cannot run the script and quits without failing.
 
 ## The tour in another process
 

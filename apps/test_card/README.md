@@ -35,7 +35,7 @@ check fail:
 | `text` | 0,96, 320×208 | a line per type role, `Hxgjpqy WMW 0123456789`, and a line cut short by its clip |
 | `geometry` | 0,304, 320×80 | borders 1, 2 and 3 wide, corners at radii 0, 4 and 12, a box at a half-unit offset, and hairlines |
 | `clip_and_scroll` | 320,96, 320×96 | a scroll box already scrolled, its rows crossing the clip, one with a bar wider than it |
-| `layers` | 320,192, 320×96 | the anchor of a tooltip over the page, and the modal dialog the `dialog` scene opens over it |
+| `layers` | 320,192, 320×96 | the anchor of a tooltip over the page, and the modal dialog the `dialog` scene opens over it, which the anchor opens in a scripted run |
 | `controls` | 320,288, 320×96 | a button, checkbox, slider and text field, each with its value printed beside it |
 
 A swatch's label is its role's code: `o` for `on_`, `c` for
@@ -85,15 +85,59 @@ Its flags:
 | `--frames <count>` | quit after this many frames, printing the frames drawn, the renderer's overflows where it counts them, and whether every frame's diagnostics were clean: `--frames 6` draws every scene once |
 | `--hidden` | for the target: keep the window hidden |
 | `--screenshot <path>` | for the target: save the window once the scene settles, then quit (raylib) |
+| `--script` | run [the script](#the-script) through the host's own input, checking each step, then quit, exiting with an error at the first step that fails |
 
 Each renderer's or host's `test-card` target names it with its own host,
-renderer and font system:
+renderer and font system, and runs it with `zui_test_card.run`, which
+runs it as `zui_app.run` does and then reports how `--script` ended:
 
 | Target | Run from |
 |---|---|
 | raylib's window and renderer | [renderers/raylib/](../../renderers/raylib/README.md#development) |
 | a native window, drawn by the sokol renderer | [hosts/native/](../../hosts/native/README.md#the-tour-on-a-native-host) |
 | the terminal, and its `--dump` without one | [renderers/terminal/](../../renderers/terminal/README.md#development) |
+
+## The script
+
+`--script` drives the card with input instead of scenes:
+`zui_test_card.script.steps` is a table of 16 steps, each a few actions
+(point at an element, press, release, a key, typed text) and what the
+card shows once they settle. It hovers the `controls` region's button,
+presses and releases it, clicks the page, which clears the focus, Tabs
+to the anchor, opens the dialog with Enter and closes it with Escape,
+Tabs through the button, the checkbox (unchecking it with Space), the
+slider and the text field, drags the slider past its end, clicks into
+the field and types ` ok`. After each step it checks the values the
+`controls` region prints (`clicks 1, off, 1.00, "zui ok"` at the end),
+which element has focus, and, where the step lands in a scene
+(`hovered`, `pressed`, `rest`, `focused`, `dialog`), the frame: a
+reference card in a context of its own draws that scene with the step's
+values, and the two frames' commands must be the same, one by one. A
+step that fails names itself, what it expected and what it found, and
+the run exits with `error.ScriptFailed`:
+
+```text
+error: zui_test_card: the script failed at step 2 of 16, "press the button": nothing has focus, expected `button`
+```
+
+In a scripted run the card keeps the host's input, each event at its own
+clock, the anchor opens the dialog and Escape, Cancel or Confirm closes
+it, and the `identity` region names the scene `script`, as the reference
+does. `zui_test_card.script.Run` hands out one action a frame as a
+`Delivery`, positions in the card's layout units, and a target's
+`Config.ScriptDriver` turns each into its host's own events:
+
+| Host | How the script reaches it |
+|---|---|
+| raylib | a `zui.InputSampler.Sample` a frame through `Host.script`, read by the host's own sampler |
+| the terminal | the bytes a terminal sends (SGR mouse reports, Tab, Enter, Escape, text) fed to the host's `InputDecoder`; `--dump --script` feeds them to a decoder of its own with no terminal |
+| `zui_host` on Linux | the compositor's or the X server's events handed to the handlers its listeners call (`onPointerEnter`, `onPointerButton`, `onKey` with the evdev code its keymap puts each key at), so it decodes them as it decodes theirs; no virtual pointer or keyboard is asked of the compositor |
+| `zui_host` on Windows | not yet: it says so and the run ends without failing |
+
+The headless test runs the script on renderers that draw every optional
+command and none, in pixels and in cells, and runs it again with
+`Card.button_ignores_press`, a button whose press never reaches it,
+which must fail at step 2, "press the button".
 
 ## Snapshots
 
@@ -157,6 +201,6 @@ measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | declare every scene headlessly, in turn and held, on renderers that draw every optional command and none, in pixels and in cells: each region where the card puts it with its content inside it, each scene's hover, press, focus, dialog and scroll, a scene drawn after another the same as the scene held, clean diagnostics, and the text and focus ring meeting their contrast targets with `zui_design.audit`; compare every scene's snapshot with its approved one in `snapshots/`; run the card through `zui_app`, ignoring the host's input; and check the card's compile errors |
+| `zig build test` | declare every scene headlessly, in turn and held, on renderers that draw every optional command and none, in pixels and in cells: each region where the card puts it with its content inside it, each scene's hover, press, focus, dialog and scroll, a scene drawn after another the same as the scene held, clean diagnostics, and the text and focus ring meeting their contrast targets with `zui_design.audit`; compare every scene's snapshot with its approved one in `snapshots/`; run the script on the same renderers, and fail it with a button that ignores its press; run the card through `zui_app`, ignoring the host's input; and check the card's compile errors |
 | `zig build check` | compile the tests, natively and for `wasm32-freestanding`, and the program `approve` runs |
 | `zig build approve` | write every scene's snapshot, in pixels and in cells, into `snapshots/` |
