@@ -21,6 +21,7 @@ const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_widgets = @import("zui_widgets");
 const zui_widgets_data = @import("zui_widgets_data");
+const zui_widgets_views = @import("zui_widgets_views");
 const zui_design = @import("zui_design");
 const text_file = @import("text.zig");
 const catalog_file = @import("catalog.zig");
@@ -63,9 +64,10 @@ pub const writeHtmlReport = report_file.writeHtml;
 pub const writeCheck = report_file.writeCheck;
 pub const imageFileName = report_file.imageFileName;
 
-/// Every component `zui_widgets` and `zui_widgets_data` preview: what the
+/// Every component `zui_widgets`, `zui_widgets_data` and
+/// `zui_widgets_views` preview: what the
 /// review shows when an application names none.
-pub const widget_components = typesOf(zui_widgets.previews.all ++ zui_widgets_data.previews.all);
+pub const widget_components = typesOf(zui_widgets.previews.all ++ zui_widgets_data.previews.all ++ zui_widgets_views.previews.all);
 
 /// The window a target opens.
 pub const window_size: [2]u32 = .{ 1200, 760 };

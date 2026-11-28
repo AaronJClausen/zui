@@ -26,9 +26,10 @@ verdicts and the report as it writes them.
 `Config.components` is a slice of component types, `zui_review.typesOf`
 of a tuple of them, at `Config.level` (`glance` by default; `sweep`,
 `pairs` and `full` are `zui_design.Level`'s others). Without it, the
-review shows every component `zui_widgets.previews` and
-`zui_widgets_data.previews` hold, at `glance`. A component is a struct
-with `declare`, and `zuiPreviews` when it has content to show:
+review shows every component `zui_widgets.previews`,
+`zui_widgets_data.previews` and `zui_widgets_views.previews` hold, at
+`glance`. A component is a struct with `declare`, and `zuiPreviews` when
+it has content to show:
 
 ```zig
 pub const Badge = struct {
@@ -161,7 +162,7 @@ measure with `zui_truetype`:
 | `zig build test` | run a scripted session through the review's own loop on a renderer that draws nothing: accept, flag and remark on a region of the stage, check the arrows and brackets, write the verdicts and read them back, change a chip's corners and find stale exactly the chip's permutations, whose hashes moved; compare the verdict file and the report, in Markdown and HTML, with `snapshots/`; run `check-verdicts` on a review not yet done, which must fail; and check the compile errors |
 | `zig build check` | compile the tests and the tools natively, and the tests for `wasm32-freestanding` |
 | `zig build approve` | write the scripted session's verdict file and report into `snapshots/` again |
-| `zig build check-verdicts -- <file> [--report <dir>]` | examine every `zui_widgets` and `zui_widgets_data` permutation at `glance` against a verdict file, print each one stale, unanswered, flagged or failing the audit, and fail when there is one; with `--report`, write the report there too |
+| `zig build check-verdicts -- <file> [--report <dir>]` | examine every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation at `glance` against a verdict file, print each one stale, unanswered, flagged or failing the audit, and fail when there is one; with `--report`, write the report there too |
 
 `tools/check_verdicts.zig` is the step an application copies for its own
 CI, naming its components and its design in place of zui's.

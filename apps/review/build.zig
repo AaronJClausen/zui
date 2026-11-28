@@ -23,7 +23,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run a scripted review headlessly, compare its verdicts and report with snapshots/, check that check-verdicts fails on a review not yet done, and check the compile errors");
     const check_step = b.step("check", "Compile the tests and the tools natively, and the tests for wasm32-freestanding, without running them");
     const approve_step = b.step("approve", "Write the scripted review's verdicts and report into snapshots/, as the tests now make them");
-    const check_verdicts_step = b.step("check-verdicts", "Examine every zui_widgets and zui_widgets_data permutation at glance against a verdict file (`-- <file> [--report <dir>]`), and fail on one stale, unanswered, flagged or failing the audit");
+    const check_verdicts_step = b.step("check-verdicts", "Examine every zui_widgets, zui_widgets_data and zui_widgets_views permutation at glance against a verdict file (`-- <file> [--report <dir>]`), and fail on one stale, unanswered, flagged or failing the audit");
     // The tests measure with zui_truetype, whose stb a package depending
     // on the review must not be made to fetch.
     if (b.pkg_hash.len != 0) return;
@@ -117,12 +117,12 @@ fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 }
 
 fn reviewModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
-    const imports = b.allocator.alloc(std.Build.Module.Import, 7) catch @panic("out of memory");
-    for (imports[0..5], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_widgets_data", "zui_design" }) |*import, name| {
+    const imports = b.allocator.alloc(std.Build.Module.Import, 8) catch @panic("out of memory");
+    for (imports[0..6], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_design" }) |*import, name| {
         import.* = .{ .name = name, .module = coreModule(b, target, optimize, core_options, name) };
     }
-    imports[5] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
-    imports[6] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
+    imports[6] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
+    imports[7] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 

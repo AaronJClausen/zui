@@ -1,5 +1,5 @@
-//! Examines every `zui_widgets` and `zui_widgets_data` permutation at
-//! `glance` against a verdict file, prints each one stale, unanswered,
+//! Examines every `zui_widgets`, `zui_widgets_data` and
+//! `zui_widgets_views` permutation at `glance` against a verdict file, prints each one stale, unanswered,
 //! flagged or failing the audit, and fails when there is one:
 //!
 //! ```sh
