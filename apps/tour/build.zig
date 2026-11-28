@@ -22,6 +22,22 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Declare every screen headlessly on renderers that draw every command and none, in pixels and in cells, and check the compile errors");
     const check_step = b.step("check", "Compile the tests natively, and the tour for wasm32-freestanding, without running them");
+    const port_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("src/port/tests.zig"), .target = target, .optimize = optimize }) });
+    test_step.dependOn(&b.addRunArtifact(port_tests).step);
+    check_step.dependOn(&port_tests.step);
+    const freestanding_port = b.addExecutable(.{
+        .name = "zui-tour-port-freestanding",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/port/freestanding_check.zig"),
+            .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
+            .optimize = optimize,
+        }),
+    });
+    freestanding_port.entry = .disabled;
+    freestanding_port.rdynamic = true;
+    _ = freestanding_port.getEmittedBin();
+    check_step.dependOn(&freestanding_port.step);
+
     // The tests measure with zui_truetype, whose stb a package depending
     // on the tour must not be made to fetch.
     if (b.pkg_hash.len != 0) return;

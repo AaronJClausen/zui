@@ -64,7 +64,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:49-more-designs-from-tokens` More designs from tokens | not started |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started; waits on `17-draw:07-vocabulary` |
 | `11-polish:51-follow-the-system` Every preference can follow the system | not started |
-| `11-polish:52-port-model` The port the tour simulates | not started |
+| `11-polish:52-port-model` The port the tour simulates | done |
 | `11-polish:53-readouts` Readouts that keep their width, and the status bar | not started |
 | `11-polish:54-tour-shell` Berthline's shell and its settings | not started |
 | `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | not started |
@@ -4041,7 +4041,26 @@ tour's.
 
 **Spec.** §6.8, §17.2.
 
-**Status.** Not started.
+**Status.** Done. `apps/tour/src/port/` (`port.zig`, `tide.zig`,
+`weather.zig`, `scenarios.zig`) is the model, `Port(Capacity)`, with no
+allocator: every count is fixed by its `Capacity`, and a vessel, a
+command or an incident past it is refused and counted. It keeps only
+integers, its tide drawn from a sine table made at compile time, and
+draws its randomness at fixed widths, so a day of *Spring tides* ends at
+the checksum `0xae34f586afb83463` in all three optimize modes, natively
+and on `x86-linux`; two draws of the width of `usize` had first made the
+32-bit run differ. Events and telemetry are rings each reader keeps its
+own place in, counting what it missed. With `Rules.automatic_planning`,
+the model accepts, queues, clears and releases vessels itself, so the
+port lives with no one at the board; the captain portal's vessel waits
+for its master's request. In *Spring tides*, at least 80% of deep-draft
+arrivals are within 90 minutes of a high water, and the grid is over its
+soft cap for at most six ticks running; *Night gale* reaches contact at
+berth 4 at 31 knots once a tug is cast off at 03:08, and not when both
+are kept or under the rule of two tugs above 25 knots. The tour's `test`
+runs `src/port/tests.zig`, and its `check` compiles the model for
+`wasm32-freestanding` through `src/port/freestanding_check.zig`. Nothing
+of the tour reads it yet: `11-polish:55-schedule-and-harbour` does.
 
 ## 11-polish:53-readouts — Readouts that keep their width, and the status bar
 

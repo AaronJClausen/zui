@@ -135,8 +135,7 @@ is in the file its group names.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
-| `11-polish:52-port-model` | `apps/tour/src/port/` | | next |
-| `11-polish:53-readouts` | `core/zui_widgets/`, `apps/tour/` | | |
+| `11-polish:53-readouts` | `core/zui_widgets/`, `apps/tour/` | | next |
 | `11-polish:54-tour-shell` | `apps/tour/` | `11-polish:53-readouts` | |
 | `11-polish:55-schedule-and-harbour` | `apps/tour/` | `11-polish:52-port-model`, `11-polish:54-tour-shell` | |
 | `11-polish:56-captain-portal` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
