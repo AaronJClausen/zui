@@ -82,7 +82,7 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
 /// over the window's backdrop, on Linux with OpenGL through EGL.
 fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const tour = b.addExecutable(.{
         .name = "zui-host-tour",
         .root_module = b.createModule(.{
@@ -110,7 +110,7 @@ fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
 /// zui's test card on this host, drawn by the sokol renderer as the tour is.
 fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const test_card = b.addExecutable(.{
         .name = "zui-host-test-card",
         .root_module = b.createModule(.{
@@ -139,7 +139,7 @@ fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
 /// either host.
 fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const theme = b.addExecutable(.{
         .name = "zui-host-theme",
         .root_module = b.createModule(.{
@@ -167,7 +167,7 @@ fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
 /// Every host service from buttons, on Windows and on Linux.
 fn addServicesExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const services = b.addExecutable(.{
         .name = "zui-host-services",
         .root_module = b.createModule(.{
@@ -198,7 +198,7 @@ fn addServicesExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 /// and resizes the window by, on Windows and on Linux.
 fn addTitleBarExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const title_bar = b.addExecutable(.{
         .name = "zui-host-title-bar",
         .root_module = b.createModule(.{
@@ -227,7 +227,7 @@ fn addTitleBarExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 /// One application in many windows, on Windows and on Linux.
 fn addManyWindowsExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const many_windows = b.addExecutable(.{
         .name = "zui-host-many-windows",
         .root_module = b.createModule(.{
@@ -282,7 +282,7 @@ fn addTerminateCheck(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 /// Windows and on Linux.
 fn addMaterialExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const material = b.addExecutable(.{
         .name = "zui-host-material",
         .root_module = b.createModule(.{
@@ -311,7 +311,7 @@ fn addMaterialExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const app_module = core.module("zui_app");
     const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
 
     const remote = b.addExecutable(.{
         .name = "zui-host-remote",
@@ -387,14 +387,6 @@ fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 fn sokolDeclaring(b: *std.Build, args: anytype, module_name: []const u8) ?*std.Build.Dependency {
     const dependency = b.lazyDependency("zui_sokol", args) orelse return null;
     return if (dependency.builder.modules.contains(module_name)) dependency else null;
-}
-
-/// The font system the examples measure with, once it has declared its
-/// module: until stb is fetched it returns from `build()` before declaring
-/// it.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

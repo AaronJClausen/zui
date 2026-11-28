@@ -58,9 +58,7 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&unit_tests.step);
     const tour_step = b.step("tour", "Run zui's tour in this terminal (Ctrl+C or Ctrl+Q quits); --dump --screen <name> prints a screen's glyphs");
     const test_card_step = b.step("test-card", "Run zui's test card in this terminal (Ctrl+C or Ctrl+Q quits); --dump --frames 6 prints every scene's glyphs, --dump --check compares their cells with snapshots/");
-    // Until stb is fetched, the font system the targets name declares no
-    // module.
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const tour = b.addExecutable(.{
         .name = "zui-terminal-tour",
         .root_module = b.createModule(.{
@@ -120,13 +118,6 @@ fn namesSnapshotAction(arguments: []const []const u8) bool {
         if (std.mem.eql(u8, argument, "--check") or std.mem.eql(u8, argument, "--approve")) return true;
     }
     return false;
-}
-
-/// The font system the targets name, once it has declared its module:
-/// until stb is fetched it returns from `build()` before declaring it.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

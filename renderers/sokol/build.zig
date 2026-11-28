@@ -49,28 +49,25 @@ pub fn build(b: *std.Build) void {
         },
     });
     addRendererOptions(b, gl_backend_module, true);
-    // Until stb is fetched, the font system the suite measures with declares
-    // no module.
-    if (truetypeDeclaring(b, core_options.on(target, optimize))) |truetype_dependency| {
-        const conformance = b.addExecutable(.{
-            .name = "zui-sokol-conformance",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("src/conformance.zig"),
-                .target = target,
-                .optimize = optimize,
-                .imports = &.{
-                    .{ .name = "zui_sokol", .module = gl_backend_module },
-                    .{ .name = "zui", .module = zui_module },
-                    .{ .name = "zui_testing", .module = core.module("zui_testing") },
-                    .{ .name = "zui_app", .module = core.module("zui_app") },
-                    .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
-                },
-            }),
-        });
-        linkThroughLlvmOnLinux(conformance);
-        check.dependOn(&conformance.step);
-        b.step("conformance", "Run zui's renderer suite against the renderer, in a window, with OpenGL").dependOn(&b.addRunArtifact(conformance).step);
-    }
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
+    const conformance = b.addExecutable(.{
+        .name = "zui-sokol-conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/conformance.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "zui_sokol", .module = gl_backend_module },
+                .{ .name = "zui", .module = zui_module },
+                .{ .name = "zui_testing", .module = core.module("zui_testing") },
+                .{ .name = "zui_app", .module = core.module("zui_app") },
+                .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
+            },
+        }),
+    });
+    linkThroughLlvmOnLinux(conformance);
+    check.dependOn(&conformance.step);
+    b.step("conformance", "Run zui's renderer suite against the renderer, in a window, with OpenGL").dependOn(&b.addRunArtifact(conformance).step);
 
     const regenerate_shaders = b.step("shaders", "Regenerate each src/*.glsl.zig from its GLSL with sokol-shdc");
     if (b.lazyImport(@This(), "sokol")) |sokol| {
@@ -129,14 +126,6 @@ fn addRendererOptions(b: *std.Build, module: *std.Build.Module, opengl: bool) vo
         module.linkSystemLibrary("dxgi", .{});
         module.linkSystemLibrary("user32", .{});
     }
-}
-
-/// The font system the renderer suite measures with, once it has declared
-/// its module: until stb is fetched it returns from `build()` before
-/// declaring it.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

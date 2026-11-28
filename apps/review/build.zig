@@ -24,10 +24,7 @@ pub fn build(b: *std.Build) void {
     const check_step = b.step("check", "Compile the tests and the tools natively, and the tests for wasm32-freestanding, without running them");
     const approve_step = b.step("approve", "Write the scripted review's verdicts and report into snapshots/, as the tests now make them");
     const check_verdicts_step = b.step("check-verdicts", "Examine every zui_widgets, zui_widgets_data and zui_widgets_views permutation at glance against a verdict file (`-- <file> [--report <dir>]`), and fail on one stale, unanswered, flagged or failing the audit");
-    // The tests measure with zui_truetype, whose stb a package depending
-    // on the review must not be made to fetch.
-    if (b.pkg_hash.len != 0) return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
 
     const tests = b.addTest(.{ .root_module = testsModule(b, "src/tests.zig", target, optimize, core_options, review_module, truetype_dependency) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
@@ -83,7 +80,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
-    const browser_truetype_dependency = truetypeDeclaring(b, core_options.on(browser_target, optimize)) orelse return;
+    const browser_truetype_dependency = b.dependency("zui_truetype", core_options.on(browser_target, optimize));
     const browser_review_module = b.createModule(reviewModuleOptions(b, browser_target, optimize, core_options));
     const browser_tests = b.addTest(.{
         .name = "zui-review-freestanding",
@@ -124,14 +121,6 @@ fn reviewModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     imports[6] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
     imports[7] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
-}
-
-/// The font system the tests measure with, once it has declared its
-/// module: until stb is fetched it returns from `build()` before
-/// declaring it.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

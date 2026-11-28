@@ -13,7 +13,7 @@ pub fn build(b: *std.Build) void {
     // The renderer presents and the host polls input, so raylib's
     // `EndDrawing` must do neither.
     const raylib_dependency = b.lazyDependency("raylib", .{ .target = target, .optimize = optimize, .config = "-DSUPPORT_CUSTOM_FRAME_CONTROL=1" }) orelse return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const zui_module = core.module("zui");
     const zui_app_module = core.module("zui_app");
     const zui_glyphs_module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs");
@@ -139,14 +139,6 @@ fn addAppExecutable(b: *std.Build, app_name: []const u8, module: *std.Build.Modu
     if (module.resolved_target.?.result.os.tag == .windows) executable.subsystem = .windows;
     linkThroughLlvmOnLinux(executable);
     return executable;
-}
-
-/// The font system the targets and the renderer suite measure with, once
-/// it has declared its module: until stb is fetched it returns from `build()`
-/// before declaring it.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the
