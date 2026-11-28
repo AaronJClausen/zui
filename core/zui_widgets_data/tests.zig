@@ -4,6 +4,7 @@ const zui_testing = @import("zui_testing");
 const zui_widgets = @import("zui_widgets");
 const zui_widgets_data = @import("zui_widgets_data.zig");
 const zui_design = @import("zui_design");
+const zui_color = @import("zui_color");
 
 const testing = std.testing;
 const KeySet = zui_widgets_data.KeySet;
@@ -55,6 +56,15 @@ fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
 fn textCommand(frame: anytype, content: []const u8) ?@TypeOf(frame.commands()[0]) {
     for (frame.commands()) |command| {
         if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return command;
+    }
+    return null;
+}
+
+fn textWithin(frame: anytype, rect: zui.Rect, content: []const u8) ?@TypeOf(frame.commands()[0]) {
+    for (frame.commands()) |command| {
+        const middle: [2]f32 = .{ command.bounds.x + command.bounds.width / 2, command.bounds.y + command.bounds.height / 2 };
+        const inside = middle[0] >= rect.x and middle[1] >= rect.y and middle[0] < rect.x + rect.width and middle[1] < rect.y + rect.height;
+        if (inside and command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return command;
     }
     return null;
 }
@@ -1134,6 +1144,723 @@ test "a property grid edits each field in its editor, named as its zui_inspector
 }
 
 // =============================================================
+// Dates and times
+// =============================================================
+
+const Date = zui_widgets_data.Date;
+const Time = zui_widgets_data.Time;
+
+test "dates count their days across months, leap years and centuries, and know their weekday" {
+    try testing.expectEqual(0, (Date{ .year = 1970, .month = 1, .day = 1 }).dayNumber());
+    try testing.expectEqual(-1, (Date{ .year = 1969, .month = 12, .day = 31 }).dayNumber());
+    try testing.expectEqual(11_016, (Date{ .year = 2000, .month = 2, .day = 29 }).dayNumber());
+    for ([_]i64{ -800_000, -1, 0, 59, 11_016, 20_000, 2_932_896 }) |day| {
+        try testing.expectEqual(day, Date.fromDayNumber(day).dayNumber());
+    }
+    try testing.expectEqual(zui_widgets_data.Weekday.thursday, (Date{ .year = 1970, .month = 1, .day = 1 }).weekday());
+    try testing.expectEqual(zui_widgets_data.Weekday.friday, (Date{ .year = 2026, .month = 11, .day = 27 }).weekday());
+    try testing.expect(Date.isLeapYear(2000) and !Date.isLeapYear(1900) and Date.isLeapYear(2024) and !Date.isLeapYear(2026));
+    try testing.expectEqual(Date{ .year = 2024, .month = 2, .day = 29 }, (Date{ .year = 2024, .month = 1, .day = 31 }).addMonths(1));
+    try testing.expectEqual(Date{ .year = 2025, .month = 11, .day = 30 }, (Date{ .year = 2026, .month = 11, .day = 30 }).addMonths(-12));
+    try testing.expectEqual(Date{ .year = 2027, .month = 1, .day = 3 }, (Date{ .year = 2026, .month = 12, .day = 27 }).addDays(7));
+    var buffer: [zui_widgets_data.iso_date_capacity]u8 = undefined;
+    try testing.expectEqualStrings("2026-03-09", (Date{ .year = 2026, .month = 3, .day = 9 }).isoText(&buffer));
+    try testing.expectEqual(Date{ .year = 2026, .month = 3, .day = 9 }, Date.parseIso(" 2026-03-09 ").?);
+    try testing.expectEqual(@as(?Date, null), Date.parseIso("2026-02-30"));
+    try testing.expectEqual(@as(?Date, null), Date.parseIso("2026-3-9"));
+    try testing.expect((zui_widgets_data.DateRange{ .start = .{ .year = 2026, .month = 1, .day = 30 }, .end = .{ .year = 2026, .month = 2, .day = 2 } }).contains(.{ .year = 2026, .month = 2, .day = 1 }));
+    var time_buffer: [zui_widgets_data.time_capacity]u8 = undefined;
+    try testing.expectEqualStrings("23:45", Time.fromMinutes(-15).text(&time_buffer));
+    try testing.expectEqual(Time{ .hour = 0, .minute = 5 }, Time.fromMinutes(Time.minutes_in_day + 5));
+}
+
+test "a drop zone's patterns take extensions and families of media types, ignoring case" {
+    const accepts = zui_widgets_data.accepts;
+    try testing.expect(accepts(&.{}, "anything"));
+    try testing.expect(accepts(&.{"image/*"}, "/photos/Harbor.JPG"));
+    try testing.expect(!accepts(&.{"image/*"}, "/photos/notes.txt"));
+    try testing.expect(accepts(&.{ "image/*", ".pdf" }, "C:\\papers\\bill.PDF"));
+    try testing.expect(!accepts(&.{".pdf"}, "/papers/pdf"));
+    try testing.expect(!accepts(&.{".png"}, "/a.png/readme"));
+    try testing.expect(accepts(&.{"*/*"}, "/a"));
+}
+
+// =============================================================
+// Color picker
+// =============================================================
+
+const picker_id: zui.Id = .of("picker");
+const picker_swatches = [_]zui.Color{ .rgb(0xd94f30), .rgb(0x2e9e6a), .rgb(0x8a8f98) };
+
+const Atelier = struct {
+    color: zui.Color = .rgb(0x3366ff),
+    changes: u32 = 0,
+
+    fn declare(atelier: *Atelier, ui: *Ui) void {
+        if (data.colorPicker(ui, picker_id, &atelier.color, .{ .swatches = &picker_swatches })) atelier.changes += 1;
+    }
+};
+
+fn lchOf(color: zui.Color) zui_color.Oklch {
+    return zui_color.Oklch.fromColor(color);
+}
+
+test "the field takes lightness up and chroma across, keeping the hue, and its handle follows" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var atelier: Atelier = .{};
+    const hue = lchOf(atelier.color).hue_degrees;
+    _ = try driver.frame(&atelier, Atelier.declare, &.{});
+    _ = try driver.clickAt(&atelier, Atelier.declare, picker_id.child("plane"), .{ 0, 0 });
+    try testing.expectEqual(zui.Color.white, atelier.color);
+    _ = try driver.clickAt(&atelier, Atelier.declare, picker_id.child("plane"), .{ 0.999, 0.999 });
+    try testing.expect(lchOf(atelier.color).lightness < 0.01);
+    _ = try driver.clickAt(&atelier, Atelier.declare, picker_id.child("plane"), .{ 0.25, 0.4 });
+    const picked = lchOf(atelier.color);
+    try testing.expectApproxEqAbs(0.6, picked.lightness, 0.01);
+    try testing.expectApproxEqAbs(0.0825, picked.chroma, 0.005);
+    try testing.expectApproxEqAbs(hue, picked.hue_degrees, 1);
+    try testing.expectEqual(3, atelier.changes);
+    const frame = try driver.frame(&atelier, Atelier.declare, &.{});
+    const plane = frame.rectOf(picker_id.child("plane")).?;
+    var found_handle = false;
+    for (frame.commands()) |command| {
+        if (command.payload != .rectangle or command.bounds.width != 18) continue;
+        found_handle = @abs(command.bounds.x + 9 - (plane.x + plane.width * 0.25)) < 1 and @abs(command.bounds.y + 9 - (plane.y + plane.height * 0.4)) < 1;
+        if (found_handle) break;
+    }
+    try testing.expect(found_handle);
+}
+
+test "a grey keeps the hue it had, so chroma brings the same hue back" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var atelier: Atelier = .{};
+    const hue = lchOf(atelier.color).hue_degrees;
+    _ = try driver.frame(&atelier, Atelier.declare, &.{});
+    _ = try driver.clickAt(&atelier, Atelier.declare, picker_id.child("plane"), .{ 0, 0.5 });
+    try testing.expect(lchOf(atelier.color).chroma < 0.002);
+    _ = try driver.clickAt(&atelier, Atelier.declare, picker_id.child("plane"), .{ 0.3, 0.5 });
+    try testing.expectApproxEqAbs(hue, lchOf(atelier.color).hue_degrees, 1);
+}
+
+test "once focused the arrows move the field's handle, Page Up and Down by ten, Home and End to the chroma's ends" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var atelier: Atelier = .{ .color = .rgb(0x7a869a) };
+    const start = lchOf(atelier.color);
+    _ = try driver.frame(&atelier, Atelier.declare, &.{});
+    _ = try driver.tabTo(&atelier, Atelier.declare, picker_id.child("plane"));
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{ .up, .up });
+    try testing.expectApproxEqAbs(start.lightness + 0.02, lchOf(atelier.color).lightness, 0.004);
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{.page_down});
+    try testing.expectApproxEqAbs(start.lightness - 0.08, lchOf(atelier.color).lightness, 0.004);
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{.left});
+    try testing.expectApproxEqAbs(start.chroma - 0.005, lchOf(atelier.color).chroma, 0.004);
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{.home});
+    try testing.expect(lchOf(atelier.color).chroma < 0.002);
+    const frame = try driver.action(&atelier, Atelier.declare, picker_id.child("plane"), .{ .adjust = 5 });
+    _ = frame;
+    try testing.expectApproxEqAbs(start.lightness - 0.03, lchOf(atelier.color).lightness, 0.004);
+    const node = try nodeOf(try driver.frame(&atelier, Atelier.declare, &.{}), picker_id.child("plane"));
+    try testing.expectEqual(zui.SemanticRole.slider, node.role);
+    try testing.expect(std.mem.startsWith(u8, node.value.text, "Lightness "));
+}
+
+test "the hue strip and the opacity strip move with the pointer, the arrows, Page Up and Down, Home and End, and an adjust action" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var atelier: Atelier = .{};
+    _ = try driver.frame(&atelier, Atelier.declare, &.{});
+    _ = try driver.clickAt(&atelier, Atelier.declare, picker_id.child("hue"), .{ 0.5, 0.5 });
+    try testing.expectApproxEqAbs(180, lchOf(atelier.color).hue_degrees, 3);
+    _ = try driver.focus(&atelier, Atelier.declare, picker_id.child("hue"));
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{ .home, .page_up, .right });
+    var frame = try driver.frame(&atelier, Atelier.declare, &.{});
+    try testing.expectApproxEqAbs(11, (try nodeOf(frame, picker_id.child("hue"))).value.range.value, 0.01);
+    _ = try driver.action(&atelier, Atelier.declare, picker_id.child("hue"), .{ .adjust = 4 });
+    frame = try driver.frame(&atelier, Atelier.declare, &.{});
+    try testing.expectApproxEqAbs(15, (try nodeOf(frame, picker_id.child("hue"))).value.range.value, 0.01);
+
+    _ = try driver.focus(&atelier, Atelier.declare, picker_id.child("alpha"));
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{.home});
+    try testing.expectEqual(0, atelier.color.a);
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{ .page_up, .up });
+    try testing.expectEqual(28, atelier.color.a);
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &.{ .end, .page_down });
+    try testing.expectEqual(230, atelier.color.a);
+    _ = try driver.clickAt(&atelier, Atelier.declare, picker_id.child("alpha"), .{ 0.999, 0.5 });
+    try testing.expectEqual(255, atelier.color.a);
+    frame = try driver.frame(&atelier, Atelier.declare, &.{});
+    try testing.expectEqual(zui.SemanticRole.slider, (try nodeOf(frame, picker_id.child("alpha"))).role);
+}
+
+test "a swatch chooses its exact color and is drawn selected while it is the color" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var atelier: Atelier = .{};
+    _ = try driver.frame(&atelier, Atelier.declare, &.{});
+    _ = try driver.click(&atelier, Atelier.declare, picker_id.indexedChild("swatch", 1));
+    try testing.expectEqual(picker_swatches[1], atelier.color);
+    const frame = try driver.frame(&atelier, Atelier.declare, &.{});
+    const chosen = try nodeOf(frame, picker_id.indexedChild("swatch", 1));
+    try testing.expect(chosen.state.selected);
+    try testing.expectEqualStrings("#2e9e6a", chosen.label);
+    try testing.expect(!(try nodeOf(frame, picker_id.indexedChild("swatch", 0))).state.selected);
+    try testing.expect(widgets.skin.zuiStyle(.color_swatch_selected, .idle, &.{}).border != null);
+}
+
+test "typing a color in hex or in OKLCh sets it once it reads as one" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var atelier: Atelier = .{};
+    _ = try driver.frame(&atelier, Atelier.declare, &.{});
+    const frame = try driver.frame(&atelier, Atelier.declare, &.{});
+    try testing.expect(textCommand(frame, "#3366ff") != null);
+    _ = try driver.tabTo(&atelier, Atelier.declare, picker_id.child("hex"));
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &(.{.backspace} ** 7));
+    _ = try driver.typeText(&atelier, Atelier.declare, "#2e9e");
+    try testing.expectEqual(zui.Color.rgb(0x3366ff), atelier.color);
+    _ = try driver.typeText(&atelier, Atelier.declare, "6a80");
+    try testing.expectEqual(zui.Color.rgba(0x2e9e6a80), atelier.color);
+
+    _ = try driver.tabTo(&atelier, Atelier.declare, picker_id.child("oklch"));
+    _ = try driver.pressKeys(&atelier, Atelier.declare, &(.{.backspace} ** 24));
+    _ = try driver.typeText(&atelier, Atelier.declare, "70% 0.1 30");
+    const typed = lchOf(atelier.color);
+    try testing.expectApproxEqAbs(0.7, typed.lightness, 0.01);
+    try testing.expectApproxEqAbs(0.1, typed.chroma, 0.01);
+    try testing.expectApproxEqAbs(30, typed.hue_degrees, 2);
+    try testing.expectEqual(128, atelier.color.a);
+}
+
+test "a color picker edits an ExtendedColor, and mirrors its field and strips right to left" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const Gallery = struct {
+        color: zui.ExtendedColor = .rgb(0x3366ff),
+
+        fn declare(gallery: *@This(), ui: *Ui) void {
+            _ = data.colorPicker(ui, picker_id, &gallery.color, .{ .alpha = false });
+        }
+    };
+    var gallery: Gallery = .{};
+    _ = try driver.frame(&gallery, Gallery.declare, &.{.{ .environment = .{ .direction = .right_to_left } }});
+    _ = try driver.frame(&gallery, Gallery.declare, &.{});
+    _ = try driver.clickAt(&gallery, Gallery.declare, picker_id.child("plane"), .{ 0.999, 0 });
+    try testing.expectEqual(zui.ExtendedColor.white, gallery.color);
+    _ = try driver.clickAt(&gallery, Gallery.declare, picker_id.child("hue"), .{ 0.25, 0.5 });
+    _ = try driver.clickAt(&gallery, Gallery.declare, picker_id.child("plane"), .{ 0.75, 0.5 });
+    const picked = zui_color.Oklch.fromExtendedColor(gallery.color);
+    try testing.expectApproxEqAbs(270, picked.hue_degrees, 4);
+    try testing.expectApproxEqAbs(0.0825, picked.chroma, 0.006);
+    const frame = try driver.frame(&gallery, Gallery.declare, &.{});
+    try testing.expect(frame.rectOf(picker_id.child("alpha")) == null);
+}
+
+// =============================================================
+// Calendar
+// =============================================================
+
+const calendar_id: zui.Id = .of("calendar");
+const november_12: Date = .{ .year = 2026, .month = 11, .day = 12 };
+
+fn dayId(cell: usize) zui.Id {
+    return calendar_id.indexedChild("day", cell);
+}
+
+const Almanac = struct {
+    date: Date = november_12,
+    range: zui_widgets_data.DateRange = .{ .start = november_12, .end = november_12 },
+    ranged: bool = false,
+    earliest: ?Date = null,
+    names: *const zui_widgets_data.DateNames = &zui_widgets_data.english_date_names,
+    chosen: u32 = 0,
+
+    fn declare(almanac: *Almanac, ui: *Ui) void {
+        if (data.calendar(ui, calendar_id, &almanac.date, .{
+            .range = if (almanac.ranged) &almanac.range else null,
+            .today = .{ .year = 2026, .month = 11, .day = 27 },
+            .earliest = almanac.earliest,
+            .names = almanac.names,
+        })) almanac.chosen += 1;
+    }
+};
+
+test "a calendar shows its month in weeks from Monday under the weekdays' names, today ringed and the chosen day filled" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    const frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(textCommand(frame, "November 2026") != null);
+    try testing.expect(textCommand(frame, "Mo") != null and textCommand(frame, "Su") != null);
+    try testing.expectEqualStrings("Monday 26 October 2026", (try nodeOf(frame, dayId(0))).label);
+    try testing.expectEqualStrings("Sunday 6 December 2026", (try nodeOf(frame, dayId(41))).label);
+    const chosen = try nodeOf(frame, dayId(17));
+    try testing.expectEqualStrings("Thursday 12 November 2026", chosen.label);
+    try testing.expect(chosen.state.selected);
+    try testing.expectEqual(zui.SemanticRole.option, chosen.role);
+    try testing.expectEqual(zui.SemanticRole.list_box, (try nodeOf(frame, calendar_id.child("grid"))).role);
+    try testing.expectEqual(skinColor(.calendar_day_selected, .idle), rectangleColorAt(frame, frame.rectOf(dayId(17)).?).?);
+    try testing.expectEqual(tokens.colors.get(.idle).get(.on_accent), textCommand(frame, "12").?.payload.text.style.color);
+    try testing.expectEqual(tokens.colors.get(.idle).get(.on_surface_accent), textWithin(frame, frame.rectOf(dayId(32)).?, "27").?.payload.text.style.color);
+    const today_ring = widgets.skin.zuiStyle(.calendar_today, .idle, &.{}).border.?;
+    try testing.expectEqual(tokens.colors.get(.idle).get(.accent), today_ring.color);
+    try testing.expectEqual(1, today_ring.widths.top);
+    try testing.expectEqual(tokens.colors.get(.idle).get(.on_surface_muted), textWithin(frame, frame.rectOf(dayId(0)).?, "26").?.payload.text.style.color);
+    try testing.expectEqual(tokens.control_heights.get(.medium), frame.rectOf(dayId(17)).?.width);
+}
+
+test "a click chooses a day, and the buttons move to the month before and after" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.click(&almanac, Almanac.declare, dayId(20));
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 15 }, almanac.date);
+    try testing.expectEqual(1, almanac.chosen);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    var frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(textCommand(frame, "December 2026") != null);
+    try testing.expectEqualStrings("Next month", (try nodeOf(frame, calendar_id.child("next"))).label);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("previous"));
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("previous"));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(textCommand(frame, "October 2026") != null);
+    _ = try driver.click(&almanac, Almanac.declare, dayId(40));
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 7 }, almanac.date);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(textCommand(frame, "November 2026") != null);
+}
+
+fn keyWith(key: zui.Key, modifiers: zui.Modifiers) [2]zui.Event {
+    return .{ .{ .key_down = .{ .key = key, .modifiers = modifiers, .at = .zero } }, .{ .key_up = .{ .key = key, .modifiers = modifiers, .at = .zero } } };
+}
+
+test "the arrows move the keyboard's day, Home and End to its week's ends, Page Up and Down a month, with Shift a year, and Enter chooses" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.focus(&almanac, Almanac.declare, calendar_id.child("grid"));
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .right, .down, .enter });
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 20 }, almanac.date);
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .home, .space });
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 16 }, almanac.date);
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .end, .up, .left, .enter });
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 14 }, almanac.date);
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_down, .enter });
+    try testing.expectEqual(Date{ .year = 2026, .month = 12, .day = 14 }, almanac.date);
+    var frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(textCommand(frame, "December 2026") != null);
+    _ = try driver.frame(&almanac, Almanac.declare, &keyWith(.page_up, .{ .shift = true }));
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    try testing.expectEqual(Date{ .year = 2025, .month = 12, .day = 14 }, almanac.date);
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_up, .enter });
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(textCommand(frame, "November 2025") != null);
+    try testing.expectEqual(6, almanac.chosen);
+}
+
+test "in a right-to-left layout Left moves a calendar's keyboard day forward" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    _ = try driver.frame(&almanac, Almanac.declare, &.{.{ .environment = .{ .direction = .right_to_left } }});
+    _ = try driver.focus(&almanac, Almanac.declare, calendar_id.child("grid"));
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .left, .enter });
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 13 }, almanac.date);
+}
+
+test "a range starts at one choice and ends at the next, either way round, banding the days between" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{ .ranged = true };
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.click(&almanac, Almanac.declare, dayId(22));
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 17 }, almanac.range.start);
+    try testing.expectEqual(almanac.range.start, almanac.range.end);
+    _ = try driver.click(&almanac, Almanac.declare, dayId(10));
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 5 }, almanac.range.start);
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 17 }, almanac.range.end);
+    const frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expectEqual(skinColor(.calendar_day_selected, .hovered), rectangleColorAt(frame, frame.rectOf(dayId(10)).?).?);
+    try testing.expectEqual(skinColor(.calendar_day_in_range, .idle), rectangleColorAt(frame, frame.rectOf(dayId(15)).?).?);
+    try testing.expect((try nodeOf(frame, dayId(15))).state.selected);
+    try testing.expect(!(try nodeOf(frame, dayId(23))).state.selected);
+    const band = widgets.skin.zuiStyle(.calendar_day_in_range, .idle, &.{});
+    try testing.expectEqual(zui.CornerRadius.zero, band.corner_radius);
+    _ = try driver.click(&almanac, Almanac.declare, dayId(30));
+    try testing.expectEqual(almanac.range.start, almanac.range.end);
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 25 }, almanac.range.start);
+}
+
+test "days before the earliest cannot be chosen, and the application's names and first weekday are shown" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const french: zui_widgets_data.DateNames = .{
+        .months = .{ "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre" },
+        .weekdays_short = .{ "lu", "ma", "me", "je", "ve", "sa", "di" },
+        .weekdays = .{ "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche" },
+        .first_weekday = .sunday,
+        .previous_month = "Mois précédent",
+    };
+    var almanac: Almanac = .{ .earliest = november_12, .names = &french };
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    const frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(textCommand(frame, "novembre 2026") != null);
+    try testing.expectEqualStrings("dimanche 1 novembre 2026", (try nodeOf(frame, dayId(0))).label);
+    try testing.expectEqualStrings("Mois précédent", (try nodeOf(frame, calendar_id.child("previous"))).label);
+    try testing.expect((try nodeOf(frame, dayId(3))).state.disabled);
+    _ = try driver.click(&almanac, Almanac.declare, dayId(3));
+    try testing.expectEqual(november_12, almanac.date);
+    _ = try driver.focus(&almanac, Almanac.declare, calendar_id.child("grid"));
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_up, .enter });
+    try testing.expectEqual(november_12, almanac.date);
+    try testing.expectEqual(1, almanac.chosen);
+}
+
+// =============================================================
+// Date picker
+// =============================================================
+
+const date_picker_id: zui.Id = .of("sails");
+
+const Voyage = struct {
+    date: Date = november_12,
+    changes: u32 = 0,
+
+    fn declare(voyage: *Voyage, ui: *Ui) void {
+        if (data.datePicker(ui, date_picker_id, &voyage.date, .{ .label = "Sails on" })) voyage.changes += 1;
+    }
+};
+
+test "a date picker's field shows its date as ISO 8601 writes it and takes a whole one typed" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var voyage: Voyage = .{};
+    _ = try driver.frame(&voyage, Voyage.declare, &.{});
+    var frame = try driver.frame(&voyage, Voyage.declare, &.{});
+    try testing.expect(textCommand(frame, "2026-11-12") != null);
+    _ = try driver.tabTo(&voyage, Voyage.declare, date_picker_id.child("field"));
+    _ = try driver.pressKeys(&voyage, Voyage.declare, &(.{.backspace} ** 2));
+    _ = try driver.typeText(&voyage, Voyage.declare, "3");
+    try testing.expectEqual(november_12, voyage.date);
+    _ = try driver.typeText(&voyage, Voyage.declare, "0");
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 30 }, voyage.date);
+    try testing.expectEqual(1, voyage.changes);
+    frame = try driver.frame(&voyage, Voyage.declare, &.{});
+    try testing.expectEqual(zui.SemanticRole.text_field, (try nodeOf(frame, date_picker_id.child("field"))).role);
+}
+
+test "a date picker's button, or Alt+Down in its field, opens its calendar in a popover, which a chosen day closes" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var voyage: Voyage = .{};
+    const grid = date_picker_id.child("calendar").child("grid");
+    _ = try driver.frame(&voyage, Voyage.declare, &.{});
+    _ = try driver.click(&voyage, Voyage.declare, date_picker_id.child("open"));
+    _ = try driver.frame(&voyage, Voyage.declare, &.{});
+    var frame = try driver.frame(&voyage, Voyage.declare, &.{});
+    try testing.expect(frame.rectOf(grid) != null);
+    try testing.expect(fixture.ui.focused(grid));
+    _ = try driver.pressKeys(&voyage, Voyage.declare, &.{ .down, .enter });
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 19 }, voyage.date);
+    frame = try driver.frame(&voyage, Voyage.declare, &.{});
+    try testing.expect(frame.rectOf(grid) == null);
+
+    _ = try driver.focus(&voyage, Voyage.declare, date_picker_id.child("field"));
+    _ = try driver.frame(&voyage, Voyage.declare, &keyWith(.down, .{ .alt = true }));
+    frame = try driver.frame(&voyage, Voyage.declare, &.{});
+    try testing.expect(frame.rectOf(grid) != null);
+    _ = try driver.click(&voyage, Voyage.declare, date_picker_id.child("calendar").indexedChild("day", 31));
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 26 }, voyage.date);
+    frame = try driver.frame(&voyage, Voyage.declare, &.{});
+    try testing.expect(frame.rectOf(grid) == null);
+    try testing.expectEqual(2, voyage.changes);
+}
+
+// =============================================================
+// Time picker
+// =============================================================
+
+const time_picker_id: zui.Id = .of("departs");
+
+const Timetable = struct {
+    time: Time = .{ .hour = 9, .minute = 45 },
+    step: u8 = 15,
+    changes: u32 = 0,
+
+    fn declare(timetable: *Timetable, ui: *Ui) void {
+        if (data.timePicker(ui, time_picker_id, &timetable.time, .{ .step_minutes = timetable.step, .label = "Departs at" })) timetable.changes += 1;
+    }
+};
+
+test "a time picker's segments step with Up and Down, the minutes by its step, take typed digits, and Left and Right move between them" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var timetable: Timetable = .{ .time = .{ .hour = 9, .minute = 40 } };
+    const hour = time_picker_id.child("hour");
+    const minute = time_picker_id.child("minute");
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    var frame = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expect(textCommand(frame, "09") != null and textCommand(frame, "40") != null and textCommand(frame, ":") != null);
+    _ = try driver.tabTo(&timetable, Timetable.declare, hour);
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{.up});
+    try testing.expectEqual(Time{ .hour = 10, .minute = 40 }, timetable.time);
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{.right});
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(minute));
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{.up});
+    try testing.expectEqual(Time{ .hour = 10, .minute = 45 }, timetable.time);
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{ .up, .up });
+    try testing.expectEqual(Time{ .hour = 11, .minute = 15 }, timetable.time);
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{.down});
+    try testing.expectEqual(Time{ .hour = 11, .minute = 0 }, timetable.time);
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{.left});
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(hour));
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{ .down, .down });
+    try testing.expectEqual(Time{ .hour = 9, .minute = 0 }, timetable.time);
+    _ = try driver.typeText(&timetable, Timetable.declare, "2");
+    try testing.expectEqual(2, timetable.time.hour);
+    _ = try driver.typeText(&timetable, Timetable.declare, "3");
+    try testing.expectEqual(23, timetable.time.hour);
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(minute));
+    _ = try driver.typeText(&timetable, Timetable.declare, "7");
+    try testing.expectEqual(Time{ .hour = 23, .minute = 7 }, timetable.time);
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{.left});
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    _ = try driver.typeText(&timetable, Timetable.declare, "8");
+    try testing.expectEqual(Time{ .hour = 8, .minute = 7 }, timetable.time);
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(minute));
+    _ = try driver.action(&timetable, Timetable.declare, hour, .{ .adjust = 2 });
+    try testing.expectEqual(Time{ .hour = 10, .minute = 7 }, timetable.time);
+    frame = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expectEqual(zui.SemanticRole.slider, (try nodeOf(frame, hour)).role);
+    try testing.expectEqual(15, (try nodeOf(frame, minute)).value.range.step);
+}
+
+test "a time picker's list shows only the times in view, the nearest scrolled to it, and a click or Enter chooses one" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var timetable: Timetable = .{ .time = .{ .hour = 9, .minute = 50 } };
+    const list = time_picker_id.child("times");
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    _ = try driver.click(&timetable, Timetable.declare, time_picker_id.child("open"));
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    var frame = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(list));
+    try testing.expect((try nodeOf(frame, list.indexedChild("time", 39))).state.selected);
+    try testing.expectEqualStrings("09:45", (try nodeOf(frame, list.indexedChild("time", 39))).label);
+    try testing.expect(frame.rectOf(list.indexedChild("time", 0)) == null);
+    try testing.expect(frame.rectOf(list.indexedChild("time", 95)) == null);
+    const view = frame.rectOf(list).?;
+    const nearest = frame.rectOf(list.indexedChild("time", 39)).?;
+    try testing.expect(nearest.y >= view.y and nearest.y + nearest.height <= view.y + view.height + 0.5);
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{ .down, .down, .enter });
+    try testing.expectEqual(Time{ .hour = 10, .minute = 15 }, timetable.time);
+    frame = try driver.frame(&timetable, Timetable.declare, &.{});
+    try testing.expect(frame.rectOf(list) == null);
+
+    timetable.step = 30;
+    _ = try driver.click(&timetable, Timetable.declare, time_picker_id.child("open"));
+    _ = try driver.frame(&timetable, Timetable.declare, &.{});
+    _ = try driver.click(&timetable, Timetable.declare, list.indexedChild("time", 22));
+    try testing.expectEqual(Time{ .hour = 11, .minute = 0 }, timetable.time);
+    try testing.expectEqual(2, timetable.changes);
+}
+
+// =============================================================
+// Drop zone
+// =============================================================
+
+const drop_zone_id: zui.Id = .of("papers");
+
+const Customs = struct {
+    taken: u32 = 0,
+    browsed: u32 = 0,
+    path_bytes: [64]u8 = undefined,
+    path_len: usize = 0,
+
+    fn declare(customs: *Customs, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(400) }, .padding = .all(20) } });
+        if (data.dropZone(ui, drop_zone_id, void, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {
+            .files => |files| {
+                customs.taken += 1;
+                customs.path_len = 0;
+                var paths = files.paths();
+                while (paths.next()) |path| {
+                    @memcpy(customs.path_bytes[customs.path_len..][0..path.len], path);
+                    customs.path_len += path.len;
+                    customs.path_bytes[customs.path_len] = ';';
+                    customs.path_len += 1;
+                }
+            },
+            .browse => customs.browsed += 1,
+            .payload => {},
+        };
+        ui.close();
+    }
+};
+
+fn filesDroppedOn(rect: zui.Rect, fractions: [2]f32, path_list: []const u8) zui.Event {
+    return .{ .files_dropped = .{ .position = .{ rect.x + rect.width * fractions[0], rect.y + rect.height * fractions[1] }, .path_list = path_list, .at = .zero } };
+}
+
+test "files dropped on a drop zone are taken through its patterns, and files dropped beside it are not" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var customs: Customs = .{};
+    _ = try driver.frame(&customs, Customs.declare, &.{});
+    var frame = try driver.frame(&customs, Customs.declare, &.{});
+    const zone = frame.rectOf(drop_zone_id).?;
+    _ = try driver.frame(&customs, Customs.declare, &.{filesDroppedOn(zone, .{ 0.5, 0.5 }, "/papers/bill.pdf\x00/papers/notes.txt\x00/photos/hold.JPG\x00")});
+    try testing.expectEqual(1, customs.taken);
+    try testing.expectEqualStrings("/papers/bill.pdf;/photos/hold.JPG;", customs.path_bytes[0..customs.path_len]);
+    _ = try driver.frame(&customs, Customs.declare, &.{filesDroppedOn(zone, .{ 0.5, 1.2 }, "/papers/bill.pdf\x00")});
+    try testing.expectEqual(1, customs.taken);
+    frame = try driver.frame(&customs, Customs.declare, &.{});
+    try testing.expectEqual(skinColor(.drop_zone, .idle), rectangleColorAt(frame, zone).?);
+    try testing.expect(textCommand(frame, "Drop files here or") != null);
+    try testing.expectEqual(zui.SemanticRole.group, (try nodeOf(frame, drop_zone_id)).role);
+}
+
+test "a drop of files a zone takes none of is refused for a moment, drawn in the danger color" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var customs: Customs = .{};
+    _ = try driver.frame(&customs, Customs.declare, &.{});
+    const zone = (try driver.frame(&customs, Customs.declare, &.{})).rectOf(drop_zone_id).?;
+    _ = try driver.frame(&customs, Customs.declare, &.{filesDroppedOn(zone, .{ 0.2, 0.2 }, "/papers/notes.txt\x00")});
+    try testing.expectEqual(0, customs.taken);
+    var frame = try driver.frame(&customs, Customs.declare, &.{});
+    try testing.expectEqual(skinColor(.drop_zone_rejected, .idle), rectangleColorAt(frame, zone).?);
+    const refused = widgets.skin.zuiStyle(.drop_zone_rejected, .idle, &.{});
+    try testing.expectEqual(tokens.colors.get(.idle).get(.danger), refused.border.?.color);
+    try testing.expectEqual(2, refused.border.?.widths.top);
+    try testing.expect(fixture.ui.nextFrame() == .at);
+    frame = try waitFor(driver, &customs, Customs.declare, 1.6);
+    frame = try driver.frame(&customs, Customs.declare, &.{});
+    try testing.expectEqual(skinColor(.drop_zone, .idle), rectangleColorAt(frame, zone).?);
+    try testing.expectEqual(1.5, widgets.skin.zuiStyle(.drop_zone, .idle, &.{}).border.?.widths.top);
+}
+
+test "a drop zone's link, clicked or activated with Enter, asks the application to choose files" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var customs: Customs = .{};
+    _ = try driver.frame(&customs, Customs.declare, &.{});
+    _ = try driver.click(&customs, Customs.declare, drop_zone_id.child("browse"));
+    try testing.expectEqual(1, customs.browsed);
+    _ = try driver.tabTo(&customs, Customs.declare, drop_zone_id.child("browse"));
+    _ = try driver.pressKeys(&customs, Customs.declare, &.{.enter});
+    try testing.expectEqual(2, customs.browsed);
+    const frame = try driver.frame(&customs, Customs.declare, &.{});
+    try testing.expectEqualStrings("choose files", (try nodeOf(frame, drop_zone_id.child("browse"))).label);
+}
+
+const Crate = struct { number: u32 };
+const crate_id: zui.Id = .of("crate");
+
+fn Quay(comptime QuayWidgets: type) type {
+    return struct {
+        widgets: QuayWidgets,
+        taken: ?Crate = null,
+
+        fn declare(quay: *@This(), ui: *Ui) void {
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(400) }, .padding = .all(20), .child_gap = 40 } });
+            ui.box(.{ .id = crate_id, .gestures = .{ .drag = true }, .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(60) } } });
+            if (ui.dragging(crate_id) != null) ui.startDrag(crate_id, Crate{ .number = 7 });
+            if (zui_widgets_data.of(quay.widgets).dropZone(ui, drop_zone_id, Crate, .{})) |drop| switch (drop) {
+                .payload => |crate| quay.taken = crate,
+                else => {},
+            };
+            ui.close();
+        }
+    };
+}
+
+fn mouse(driver: anytype, position: [2]f32) zui.Pointer {
+    return .{ .id = .mouse, .kind = .mouse, .position = position, .at = driver.now };
+}
+
+fn dragCrateOntoZone(driver: anytype, quay: anytype, comptime declare: anytype) !*const Ui.Frame {
+    const frame = try driver.frame(quay, declare, &.{});
+    const crate = frame.rectOf(crate_id).?;
+    const zone = frame.rectOf(drop_zone_id).?;
+    const start: [2]f32 = .{ crate.x + 30, crate.y + 30 };
+    const over: [2]f32 = .{ zone.x + zone.width / 2, zone.y + zone.height / 2 };
+    _ = try driver.frame(quay, declare, &.{ .{ .pointer_move = .{ .pointer = mouse(driver, start) } }, .{ .pointer_down = .{ .pointer = mouse(driver, start) } } });
+    _ = try driver.frame(quay, declare, &.{.{ .pointer_move = .{ .pointer = mouse(driver, .{ start[0], start[1] + 20 }) } }});
+    return driver.frame(quay, declare, &.{.{ .pointer_move = .{ .pointer = mouse(driver, over) } }});
+}
+
+test "a payload of its type dragged over a drop zone draws it in the accent, and released on it is taken" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var quay: Quay(Widgets) = .{ .widgets = widgets };
+    _ = try driver.frame(&quay, Quay(Widgets).declare, &.{});
+    var frame = try dragCrateOntoZone(driver, &quay, Quay(Widgets).declare);
+    frame = try driver.frame(&quay, Quay(Widgets).declare, &.{});
+    const zone = frame.rectOf(drop_zone_id).?;
+    const accent = widgets.skin.zuiStyle(.drop_zone_dragging_over, .idle, &.{});
+    try testing.expectEqual(accent.background.?, rectangleColorAt(frame, zone).?);
+    try testing.expectEqual(tokens.colors.get(.idle).get(.accent), accent.border.?.color);
+    try testing.expect(accent.background.?.a < 255);
+    const over: [2]f32 = .{ zone.x + zone.width / 2, zone.y + zone.height / 2 };
+    _ = try driver.frame(&quay, Quay(Widgets).declare, &.{.{ .pointer_up = .{ .pointer = mouse(driver, over) } }});
+    try testing.expectEqual(Crate{ .number = 7 }, quay.taken.?);
+    frame = try driver.frame(&quay, Quay(Widgets).declare, &.{});
+    try testing.expectEqual(widgets.skin.zuiStyle(.drop_zone, .idle, &.{}).background.?, rectangleColorAt(frame, zone).?);
+}
+
+// =============================================================
 // Every component, under review
 // =============================================================
 
@@ -1163,6 +1890,15 @@ test "every part the data components draw reaches the skin" {
             _ = try fixture.driver.pressKeys(&app, Shown.declare, &.{ .tab, .down });
             _ = try fixture.driver.frame(&app, Shown.declare, &.{});
         }
+    }
+    {
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var quay: Quay(RecordedWidgets) = .{ .widgets = .{ .skin = .{} } };
+        _ = try fixture.driver.frame(&quay, Quay(RecordedWidgets).declare, &.{});
+        _ = try dragCrateOntoZone(&fixture.driver, &quay, Quay(RecordedWidgets).declare);
+        _ = try fixture.driver.frame(&quay, Quay(RecordedWidgets).declare, &.{});
     }
     for (zui_widgets.data_parts) |part| {
         if (!Recorded.asked.get(part)) {

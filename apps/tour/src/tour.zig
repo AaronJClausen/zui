@@ -92,6 +92,7 @@ pub fn Tour(comptime kit: type) type {
         clickable_chaos: ScreenOf(.clickable_chaos, "ClickableChaos", @import("screens/clickable_chaos.zig")),
         cabin_booking: ScreenOf(.cabin_booking, "CabinBooking", @import("screens/cabin_booking.zig")),
         manifest: ScreenOf(.manifest, "Manifest", @import("screens/manifest.zig")),
+        voyage: ScreenOf(.voyage, "Voyage", @import("screens/voyage.zig")),
         preferences: ScreenOf(.preferences, "Preferences", @import("screens/preferences.zig")),
 
         /// `void` for a screen the renderer is not offered, so it costs nothing.

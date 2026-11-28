@@ -252,9 +252,41 @@ fn declareDataWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     ui.close();
     if (data.commandPalette(ui, scope.child("palette"), &overlays_open, &check_commands, .{ .query = &settings.name, .placeholder = "command" })) |index| check_split = @floatFromInt(index);
     if (data.propertyGrid(ui, scope.child("grid"), &settings)) check_split = 140;
+    if (data.colorPicker(ui, scope.child("color"), &check_color, .{ .swatches = &.{.rgb(0x3366ff)} })) check_split = 150;
+    if (data.colorPicker(ui, scope.child("extended_color"), &check_extended_color, .{ .alpha = false })) check_split = 151;
+    if (data.calendar(ui, scope.child("calendar"), &check_date, .{ .range = &check_range, .today = check_date, .earliest = check_range.start, .names = &zui_widgets_data.english_date_names })) check_split = 160;
+    if (data.datePicker(ui, scope.child("date"), &check_date, .{ .latest = check_range.end })) check_split = 161;
+    if (data.timePicker(ui, scope.child("time"), &check_time, .{ .step_minutes = 5 })) check_split = 170;
+    if (data.dropZone(ui, scope.child("drop"), void, .{ .accept = &.{"image/*"} })) |drop| switch (drop) {
+        .files => |files| {
+            var paths = files.paths();
+            while (paths.next()) |path| check_split = @floatFromInt(path.len);
+        },
+        .browse => check_split = 180,
+        .payload => {},
+    };
     inline for (zui_widgets_data.previews.all) |Component| {
         Component.declare(widgets, ui, zui_design.Permutations(Component, .glance).preview(.{}));
     }
+}
+
+var check_color: zui.Color = .rgb(0x2e9e6a);
+var check_extended_color: zui.ExtendedColor = .rgb(0x2e9e6a);
+var check_date: zui_widgets_data.Date = .{ .year = 2026, .month = 11, .day = 27 };
+var check_range: zui_widgets_data.DateRange = .{ .start = .{ .year = 2026, .month = 11, .day = 1 }, .end = .{ .year = 2026, .month = 12, .day = 31 } };
+var check_time: zui_widgets_data.Time = .{ .hour = 9, .minute = 45 };
+
+const DraggingUi = zui.Context(.{ .limits = .{ .max_elements = 64 }, .Text = CheckText, .features = .{ .gestures = true } });
+var dragging_tokens: zui.design.Tokens(DraggingUi, void) = .{};
+const DraggedCrate = struct { number: u32 };
+
+export fn zuiCheckDropZonePayload(ui: *DraggingUi) u32 {
+    const dragging_widgets: zui_widgets.Widgets(DraggingUi, zui_widgets.DesignSkin(DraggingUi)) = .{ .skin = .{ .tokens = &dragging_tokens } };
+    const drop = zui_widgets_data.of(dragging_widgets).dropZone(ui, .of("crates"), DraggedCrate, .{}) orelse return 0;
+    return switch (drop) {
+        .payload => |crate| crate.number,
+        .files, .browse => 1,
+    };
 }
 
 const check_commands = [_]zui_widgets_data.Command{ .{ .label = "open", .shortcut = "Ctrl+O", .group = "file" }, .{ .label = "close" } };

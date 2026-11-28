@@ -13,6 +13,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
+const zui_color = @import("zui_color");
 
 /// Keys in storage the application owns, kept in order, such as a table's
 /// selected rows or a tree's expanded nodes. A full set refuses a key and
@@ -1186,6 +1187,917 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             }
         }
 
+        pub const ColorPickerOptions = struct {
+            /// A strip of opacity beneath the hue's.
+            alpha: bool = true,
+            /// Colors offered in a row beneath, such as a document's own.
+            swatches: []const zui.Color = &.{},
+            /// For an assistive technology.
+            label: []const u8 = "Color",
+        };
+
+        const ColorPickerState = struct {
+            /// Kept through greys, whose own hue means nothing.
+            hue: f32,
+            /// What it last wrote or was given, to notice the application
+            /// changing it.
+            known: zui.Color,
+            started: bool,
+        };
+
+        /// A field of lightness up and chroma across at the chosen hue, in
+        /// OKLCh, with sRGB's edge drawn as a line, a strip of hues, one of
+        /// opacity over a checkerboard, a row of swatches and fields for
+        /// the color in hex and in OKLCh. The pointer drags the field's and
+        /// each strip's handle; once focused, the arrows move the field's
+        /// by a step of lightness or chroma, and a strip's along it, Page
+        /// Up and Down by ten, Home and End to its ends. A color outside
+        /// sRGB keeps its lightness and hue and loses chroma. `color` is a
+        /// `*zui.Color` or a `*zui.ExtendedColor`; it returns whether the
+        /// color changed this frame.
+        ///
+        /// ```zig
+        /// if (data.colorPicker(ui, .of("label.color"), &app.label_color, .{ .swatches = &app.recent_colors })) app.redraw();
+        /// ```
+        pub fn colorPicker(self: Self, ui: *Ui, id: zui.Id, color: anytype, options: ColorPickerOptions) bool {
+            comptime checkColorPointer(@TypeOf(color));
+            const Pointee = @typeInfo(@TypeOf(color)).pointer.child;
+            const given: zui.Color = if (Pointee == zui.Color) color.* else color.*.toColor();
+            const state = ui.state(id, ColorPickerState);
+            var picked = zui_color.Oklch.fromColor(given);
+            if (!state.started or !given.eql(state.known)) {
+                if (!state.started or picked.chroma >= achromatic_chroma) state.hue = picked.hue_degrees;
+                state.* = .{ .hue = state.hue, .known = given, .started = true };
+            }
+            picked.hue_degrees = state.hue;
+            const before = picked;
+            const plane = self.widgets.style(ui, .color_plane, .idle);
+
+            colorPlaneInput(ui, id.child("plane"), &picked);
+            colorStripInput(ui, id.child("hue"), &picked.hue_degrees, 360, hue_key_step);
+            if (options.alpha) colorStripInput(ui, id.child("alpha"), &picked.alpha, 1, alpha_key_step);
+            var chosen: ?zui.Color = null;
+            for (options.swatches, 0..) |swatch, index| {
+                if (ui.clicked(id.indexedChild("swatch", index))) chosen = swatch;
+            }
+
+            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .direction = .top_to_bottom, .child_gap = plane.gap } });
+            self.colorPlane(ui, id.child("plane"), plane, picked);
+            self.colorStrip(ui, id.child("hue"), .color_hue_strip, plane.size[0], picked, .hue);
+            if (options.alpha) self.colorStrip(ui, id.child("alpha"), .color_alpha_strip, plane.size[0], picked, .alpha);
+            if (options.swatches.len != 0) self.colorSwatches(ui, id, options.swatches, given, plane.size[0]);
+            if (self.colorFields(ui, id, given, picked, plane.size[0])) |typed| chosen = typed;
+            ui.close();
+
+            var written = given;
+            if (chosen) |exact| {
+                written = exact;
+                const typed = zui_color.Oklch.fromColor(exact);
+                if (typed.chroma >= achromatic_chroma) state.hue = typed.hue_degrees;
+            } else if (!std.meta.eql(picked, before)) {
+                state.hue = picked.hue_degrees;
+                written = inGamut(picked);
+            }
+            if (written.eql(given)) return false;
+            state.known = written;
+            color.* = if (Pointee == zui.Color) written else zui.ExtendedColor.fromColor(written);
+            return true;
+        }
+
+        fn checkColorPointer(comptime Pointer: type) void {
+            const info = @typeInfo(Pointer);
+            if (info == .pointer and info.pointer.size == .one and !info.pointer.is_const and (info.pointer.child == zui.Color or info.pointer.child == zui.ExtendedColor)) return;
+            @compileError("zui_widgets_data: colorPicker needs a *zui.Color or a *zui.ExtendedColor, got " ++ @typeName(Pointer));
+        }
+
+        fn colorPlaneInput(ui: *Ui, plane_id: zui.Id, picked: *zui_color.Oklch) void {
+            if (ui.pressed(plane_id) or ui.clicked(plane_id)) if (ui.primaryPointer()) |pointer| if (ui.rectOf(plane_id)) |rect| {
+                var across = std.math.clamp((pointer.position[0] - rect.x) / @max(rect.width, 1), 0, 1);
+                if (ui.environment().direction == .right_to_left) across = 1 - across;
+                picked.chroma = across * plane_chroma_most;
+                picked.lightness = 1 - std.math.clamp((pointer.position[1] - rect.y) / @max(rect.height, 1), 0, 1);
+            };
+            const mirrored: f32 = if (ui.environment().direction == .right_to_left) -1 else 1;
+            if (ui.focused(plane_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
+                .right => picked.chroma += mirrored * chroma_key_step,
+                .left => picked.chroma -= mirrored * chroma_key_step,
+                .up => picked.lightness += lightness_key_step,
+                .down => picked.lightness -= lightness_key_step,
+                .page_up => picked.lightness += 10 * lightness_key_step,
+                .page_down => picked.lightness -= 10 * lightness_key_step,
+                .home => picked.chroma = 0,
+                .end => picked.chroma = plane_chroma_most,
+                else => {},
+            };
+            if (actionSteps(ui, plane_id)) |steps| picked.lightness += @as(f32, @floatFromInt(steps)) * lightness_key_step;
+            picked.chroma = std.math.clamp(picked.chroma, 0, plane_chroma_most);
+            picked.lightness = std.math.clamp(picked.lightness, 0, 1);
+        }
+
+        fn colorStripInput(ui: *Ui, strip_id: zui.Id, value: *f32, most: f32, key_step: f32) void {
+            if (ui.pressed(strip_id) or ui.clicked(strip_id)) if (ui.primaryPointer()) |pointer| if (ui.rectOf(strip_id)) |rect| {
+                var along = std.math.clamp((pointer.position[0] - rect.x) / @max(rect.width, 1), 0, 1);
+                if (ui.environment().direction == .right_to_left) along = 1 - along;
+                value.* = along * most;
+            };
+            if (actionSteps(ui, strip_id)) |steps| value.* += @as(f32, @floatFromInt(steps)) * key_step;
+            if (ui.focused(strip_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
+                .right, .up => value.* += key_step,
+                .left, .down => value.* -= key_step,
+                .page_up => value.* += 10 * key_step,
+                .page_down => value.* -= 10 * key_step,
+                .home => value.* = 0,
+                .end => value.* = most,
+                else => {},
+            };
+            value.* = std.math.clamp(value.*, 0, most);
+        }
+
+        fn colorPlane(self: Self, ui: *Ui, plane_id: zui.Id, plane: SkinStyle, picked: zui_color.Oklch) void {
+            var value_buffer: [cell_capacity]u8 = undefined;
+            ui.open(.{
+                .id = plane_id,
+                .focusable = true,
+                .interactive = true,
+                .cursor = .crosshair,
+                .semantics = .{
+                    .role = .slider,
+                    .label = "Lightness and chroma",
+                    .value = .{ .text = std.fmt.bufPrint(&value_buffer, "Lightness {d:.0}%, chroma {d:.3}", .{ picked.lightness * 100, picked.chroma }) catch "" },
+                },
+                .decoration = .{ .border = if (focusShown(ui, plane_id)) plane.focus_ring else plane.border, .corner_radius = plane.corner_radius, .corner_shape = plane.corner_shape },
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(plane.size[0]), .height = .fixed(plane.size[1]) } },
+            });
+            for (0..plane_rows) |row| {
+                const top = 1 - @as(f32, @floatFromInt(row)) / plane_rows;
+                const bottom = 1 - @as(f32, @floatFromInt(row + 1)) / plane_rows;
+                ui.open(.{ .layout = .{ .direction = .left_to_right, .sizing = .grow_both } });
+                for (0..plane_columns) |column| {
+                    const chroma = (@as(f32, @floatFromInt(column)) + 0.5) / plane_columns * plane_chroma_most;
+                    const from = inGamut(.{ .lightness = top, .chroma = chroma, .hue_degrees = picked.hue_degrees });
+                    const to = inGamut(.{ .lightness = bottom, .chroma = chroma, .hue_degrees = picked.hue_degrees });
+                    const effects: Ui.Effects = .{ .gradient = .{ .from = contextColor(from), .to = contextColor(to), .angle = std.math.pi / 2.0 } };
+                    ui.box(.{ .effects = &effects, .layout = .{ .sizing = .grow_both } });
+                }
+                ui.close();
+            }
+            self.gamutEdge(ui, plane, picked.hue_degrees);
+            var opaque_color = inGamut(picked);
+            opaque_color.a = 255;
+            const across = picked.chroma / plane_chroma_most;
+            self.colorHandle(ui, .{ across * plane.size[0], (1 - picked.lightness) * plane.size[1] }, opaque_color);
+            ui.close();
+        }
+
+        /// A line at the lightest and the darkest sRGB shows in each column
+        /// of chroma, where the field's color starts to lose chroma.
+        fn gamutEdge(self: Self, ui: *Ui, plane: SkinStyle, hue: f32) void {
+            const edge = self.widgets.style(ui, .color_gamut_edge, .idle);
+            const column_width = plane.size[0] / plane_columns;
+            for (0..plane_columns) |column| {
+                const chroma = (@as(f32, @floatFromInt(column)) + 0.5) / plane_columns * plane_chroma_most;
+                const reach = gamutReach(hue, chroma) orelse continue;
+                const x = @as(f32, @floatFromInt(column)) * column_width;
+                for ([_]f32{ reach[1], reach[0] }) |lightness| {
+                    if (lightness <= 0 or lightness >= 1) continue;
+                    ui.box(.{
+                        .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ x, (1 - lightness) * plane.size[1] - edge.size[0] / 2 }, .z = Widgets.inEnclosingLayer(ui, 1), .capture = false },
+                        .decoration = .{ .background = edge.background },
+                        .layout = .{ .sizing = .{ .width = .fixed(column_width), .height = .fixed(edge.size[0]) } },
+                    });
+                }
+            }
+        }
+
+        fn colorHandle(self: Self, ui: *Ui, center: [2]f32, fill: zui.Color) void {
+            const handle = self.widgets.style(ui, .color_handle, .idle);
+            const side = handle.size[0];
+            const effects: Ui.Effects = .{ .shadow = handle.shadow };
+            ui.box(.{
+                .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ center[0] - side / 2, center[1] - side / 2 }, .z = Widgets.inEnclosingLayer(ui, 2), .capture = false },
+                .decoration = .{ .background = contextColor(fill), .border = handle.border, .corner_radius = .all(side / 2) },
+                .effects = if (handle.shadow != null) &effects else null,
+                .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) } },
+            });
+        }
+
+        const StripKind = enum { hue, alpha };
+
+        fn colorStrip(self: Self, ui: *Ui, strip_id: zui.Id, comptime part: zui_widgets.Part, width: f32, picked: zui_color.Oklch, kind: StripKind) void {
+            const look = self.widgets.style(ui, part, ui.widgetState(strip_id));
+            const track_height = look.size[1];
+            const mirrored = ui.environment().direction == .right_to_left;
+            ui.open(.{
+                .id = strip_id,
+                .focusable = true,
+                .interactive = true,
+                .cursor = .pointer,
+                .semantics = .{
+                    .role = .slider,
+                    .label = if (kind == .hue) "Hue" else "Opacity",
+                    .value = .{ .range = if (kind == .hue) .{ .value = picked.hue_degrees, .min = 0, .max = 360, .step = hue_key_step } else .{ .value = picked.alpha, .min = 0, .max = 1, .step = alpha_key_step } },
+                },
+                .decoration = .{ .border = if (focusShown(ui, strip_id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .layout = .{ .sizing = .{ .width = .fixed(width), .height = .fixed(@max(look.size[0], track_height)) }, .child_alignment = .{ .y = .center } },
+            });
+            ui.open(.{
+                .decoration = .{ .background = look.background, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .clip = .both,
+                .layout = .{ .direction = .left_to_right, .sizing = .{ .width = .grow, .height = .fixed(track_height) } },
+            });
+            switch (kind) {
+                .hue => for (0..hue_segments) |segment| {
+                    const from_hue = @as(f32, @floatFromInt(segment)) * 360 / hue_segments;
+                    const to_hue = from_hue + 360 / @as(f32, hue_segments);
+                    const from = inGamut(.{ .lightness = hue_strip_lightness, .chroma = hue_strip_chroma, .hue_degrees = if (mirrored) to_hue else from_hue });
+                    const to = inGamut(.{ .lightness = hue_strip_lightness, .chroma = hue_strip_chroma, .hue_degrees = if (mirrored) from_hue else to_hue });
+                    const effects: Ui.Effects = .{ .gradient = .{ .from = contextColor(from), .to = contextColor(to) } };
+                    ui.box(.{ .effects = &effects, .layout = .{ .sizing = .grow_both } });
+                },
+                .alpha => {
+                    self.checkerboard(ui, width, track_height);
+                    var clear = inGamut(picked);
+                    clear.a = 0;
+                    var solid = clear;
+                    solid.a = 255;
+                    const effects: Ui.Effects = .{ .gradient = .{ .from = contextColor(if (mirrored) solid else clear), .to = contextColor(if (mirrored) clear else solid) } };
+                    ui.box(.{
+                        .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false },
+                        .effects = &effects,
+                        .layout = .{ .sizing = .{ .width = .fixed(width), .height = .fixed(track_height) } },
+                    });
+                },
+            }
+            ui.close();
+            const along = if (kind == .hue) picked.hue_degrees / 360 else picked.alpha;
+            var fill = if (kind == .hue) inGamut(.{ .lightness = hue_strip_lightness, .chroma = hue_strip_chroma, .hue_degrees = picked.hue_degrees }) else inGamut(picked);
+            fill.a = 255;
+            self.colorHandle(ui, .{ along * width, @max(look.size[0], track_height) / 2 }, fill);
+            ui.close();
+        }
+
+        /// Squares of the surface and the sunken surface, so a translucent
+        /// color shows it.
+        fn checkerboard(self: Self, ui: *Ui, width: f32, height: f32) void {
+            const checker = self.widgets.style(ui, .color_checker, .idle);
+            const side = @max(checker.size[0], 1);
+            const columns: usize = @intFromFloat(@ceil(width / side));
+            const rows: usize = @intFromFloat(@ceil(height / side));
+            for (0..rows) |row| for (0..columns) |column| {
+                if ((row + column) % 2 != 0) continue;
+                ui.box(.{
+                    .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ @as(f32, @floatFromInt(column)) * side, @as(f32, @floatFromInt(row)) * side }, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false },
+                    .decoration = .{ .background = checker.background },
+                    .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) } },
+                });
+            };
+        }
+
+        fn colorSwatches(self: Self, ui: *Ui, id: zui.Id, swatches: []const zui.Color, given: zui.Color, width: f32) void {
+            const look = self.widgets.style(ui, .color_swatch, .idle);
+            ui.open(.{ .layout = .{ .direction = .left_to_right, .sizing = .{ .width = .fixed(width) }, .child_gap = look.gap } });
+            for (swatches, 0..) |swatch, index| {
+                const swatch_id = id.indexedChild("swatch", index);
+                const selected = swatch.eql(given);
+                const swatch_look = self.widgets.style(ui, if (selected) .color_swatch_selected else .color_swatch, ui.widgetState(swatch_id));
+                var hex_buffer: [hex_capacity]u8 = undefined;
+                ui.box(.{
+                    .id = swatch_id,
+                    .focusable = true,
+                    .cursor = .pointer,
+                    .semantics = .{ .role = .button, .label = hexText(swatch, &hex_buffer), .state = .{ .selected = selected } },
+                    .decoration = .{
+                        .background = contextColor(swatch),
+                        .border = if (focusShown(ui, swatch_id)) swatch_look.focus_ring else swatch_look.border,
+                        .corner_radius = swatch_look.corner_radius,
+                        .corner_shape = swatch_look.corner_shape,
+                    },
+                    .layout = .{ .sizing = .{ .width = .fixed(swatch_look.size[0]), .height = .fixed(swatch_look.size[1]) } },
+                });
+            }
+            ui.close();
+        }
+
+        /// The color typed into either field, once it reads as one.
+        fn colorFields(self: Self, ui: *Ui, id: zui.Id, given: zui.Color, picked: zui_color.Oklch, width: f32) ?zui.Color {
+            var hex_buffer: [hex_capacity]u8 = undefined;
+            var oklch_buffer: [field_capacity]u8 = undefined;
+            const gap = self.widgets.style(ui, .color_swatch, .idle).gap;
+            ui.open(.{ .layout = .{ .direction = .left_to_right, .sizing = .{ .width = .fixed(width) }, .child_gap = gap } });
+            defer ui.close();
+            var typed: ?zui.Color = null;
+            if (self.heldField(ui, id.child("hex"), hexText(given, &hex_buffer), .{ .label = "Hex", .placeholder = "#rrggbb", .width = .{ .rule = .grow_from_min, .amount = 2, .min = 0 } })) |text| {
+                if (parseHex(text)) |parsed| typed = parsed;
+            }
+            if (self.heldField(ui, id.child("oklch"), oklchText(picked, &oklch_buffer), .{ .label = "OKLCH", .placeholder = "L C H", .width = .{ .rule = .grow_from_min, .amount = 3, .min = 0 } })) |text| {
+                if (parseOklch(text, picked.alpha)) |parsed| typed = inGamut(parsed);
+            }
+            return typed;
+        }
+
+        const HeldText = struct { bytes: [field_capacity]u8, len: u8 };
+
+        /// A text field over bytes kept in the context's state, showing
+        /// `shown` while it is not focused; what it holds after an edit.
+        fn heldField(self: Self, ui: *Ui, id: zui.Id, shown: []const u8, options: Widgets.TextFieldOptions) ?[]const u8 {
+            const held = ui.state(id.child("text"), HeldText);
+            var text: EditableText = .{ .buffer = &held.bytes, .len = held.len };
+            if (!ui.focused(id)) text.set(shown);
+            const result = self.widgets.textField(ui, id, &text, options);
+            held.len = @intCast(text.len);
+            return if (result.changed or result.submitted) text.slice() else null;
+        }
+
+        pub const CalendarOptions = struct {
+            /// The days from a first choice to a second, both chosen by a
+            /// click or Enter: the first starts a new range, the second ends
+            /// it. Null chooses a single day.
+            range: ?*DateRange = null,
+            /// Ringed in the accent; the application knows the date.
+            today: ?Date = null,
+            /// Days before it cannot be chosen.
+            earliest: ?Date = null,
+            /// Days after it cannot be chosen.
+            latest: ?Date = null,
+            names: *const DateNames = &english_date_names,
+            /// For an assistive technology; the month shown when empty.
+            label: []const u8 = "",
+        };
+
+        const CalendarState = struct {
+            /// Counted in months from January of year 0.
+            shown_month: i64,
+            /// The day the keyboard is on, as a `Date.dayNumber`.
+            cursor: i64,
+            /// The date the application last gave, as a day number.
+            known: i64,
+            /// A range's start is chosen and its end comes next.
+            choosing_end: bool,
+            started: bool,
+        };
+
+        /// A month of days in weeks under the weekdays' names, with its
+        /// name and buttons to the month before and after above. A click or
+        /// Enter chooses a day; while the days are focused, Left and Right
+        /// move a day, mirrored right to left, Up and Down a week, Home and
+        /// End to the week's ends, Page Up and Down a month, and with Shift a
+        /// year. The days of the months either side are shown muted and can
+        /// be chosen. With `range`, the days between its ends are banded in
+        /// the accent's container. Returns whether a day was chosen; `date`
+        /// is the last one chosen.
+        ///
+        /// ```zig
+        /// if (data.calendar(ui, .of("voyage.dates"), &app.last_chosen, .{ .range = &app.voyage, .today = app.today })) app.replan();
+        /// ```
+        pub fn calendar(self: Self, ui: *Ui, id: zui.Id, date: *Date, options: CalendarOptions) bool {
+            const state = ui.state(id, CalendarState);
+            const grid_id = id.child("grid");
+            const given = date.dayNumber();
+            if (!state.started or given != state.known) {
+                state.* = .{ .shown_month = monthIndexOf(date.*), .cursor = given, .known = given, .choosing_end = state.started and state.choosing_end, .started = true };
+            }
+            var chosen: ?i64 = null;
+            const first_shown = firstShownDay(state.shown_month, options.names.first_weekday);
+            for (0..calendar_days_shown) |cell| {
+                const day = first_shown + @as(i64, @intCast(cell));
+                if (!ui.clicked(id.indexedChild("day", cell)) or !isChoosable(day, options)) continue;
+                chosen = day;
+                state.cursor = day;
+                ui.requestFocus(grid_id);
+            }
+            if (ui.clicked(id.child("previous"))) moveShownMonth(state, -1, options);
+            if (ui.clicked(id.child("next"))) moveShownMonth(state, 1, options);
+            if (ui.focused(grid_id)) calendarKeys(ui, state, options, &chosen);
+            if (chosen) |day| chooseDay(state, date, day, options);
+
+            self.calendarMonth(ui, id, date.*, state, options);
+            return chosen != null;
+        }
+
+        fn calendarKeys(ui: *Ui, state: *CalendarState, options: CalendarOptions, chosen: *?i64) void {
+            const forward: i64 = if (ui.environment().direction == .right_to_left) -1 else 1;
+            for (ui.keyEvents()) |key_event| {
+                const cursor = Date.fromDayNumber(state.cursor);
+                const column: i64 = weekColumn(cursor.weekday(), options.names.first_weekday);
+                const years: i32 = if (key_event.modifiers.shift) 12 else 1;
+                state.cursor = switch (key_event.key) {
+                    .right => state.cursor + forward,
+                    .left => state.cursor - forward,
+                    .down => state.cursor + 7,
+                    .up => state.cursor - 7,
+                    .home => state.cursor - column,
+                    .end => state.cursor + 6 - column,
+                    .page_down => cursor.addMonths(years).dayNumber(),
+                    .page_up => cursor.addMonths(-years).dayNumber(),
+                    .enter, .space => {
+                        if (isChoosable(state.cursor, options)) chosen.* = state.cursor;
+                        continue;
+                    },
+                    else => continue,
+                };
+                state.cursor = clampedDay(state.cursor, options);
+                state.shown_month = monthIndexOf(Date.fromDayNumber(state.cursor));
+            }
+        }
+
+        fn moveShownMonth(state: *CalendarState, months: i32, options: CalendarOptions) void {
+            state.shown_month += months;
+            state.cursor = clampedDay(Date.fromDayNumber(state.cursor).addMonths(months).dayNumber(), options);
+        }
+
+        fn chooseDay(state: *CalendarState, date: *Date, day: i64, options: CalendarOptions) void {
+            const picked = Date.fromDayNumber(day);
+            date.* = picked;
+            state.known = day;
+            state.shown_month = monthIndexOf(picked);
+            const range = options.range orelse return;
+            if (!state.choosing_end) {
+                range.* = .{ .start = picked, .end = picked };
+            } else if (day < range.start.dayNumber()) {
+                const first_chosen = range.start;
+                range.* = .{ .start = picked, .end = first_chosen };
+            } else range.end = picked;
+            state.choosing_end = !state.choosing_end;
+        }
+
+        fn calendarMonth(self: Self, ui: *Ui, id: zui.Id, date: Date, state: *const CalendarState, options: CalendarOptions) void {
+            const names = options.names;
+            const header = self.widgets.style(ui, .calendar_header, .idle);
+            const side = self.widgets.style(ui, .calendar_day, .idle).size[0];
+            const shown = monthStart(state.shown_month);
+            var title_buffer: [cell_capacity]u8 = undefined;
+            const title = std.fmt.bufPrint(&title_buffer, "{s} {d}", .{ names.months[shown.month - 1], shown.year }) catch "";
+            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = if (options.label.len != 0) options.label else title }, .layout = .{ .direction = .top_to_bottom, .child_gap = header.gap } });
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(side * 7) }, .child_gap = header.gap, .child_alignment = .{ .y = .center } } });
+            ui.open(.{ .clip = .horizontal, .layout = .{ .sizing = .{ .width = .grow } } });
+            ui.text(title, singleLine(header.text));
+            ui.close();
+            self.calendarNavigation(ui, id.child("previous"), .calendar_previous, names.previous_month);
+            self.calendarNavigation(ui, id.child("next"), .calendar_next, names.next_month);
+            ui.close();
+
+            const weekday_look = self.widgets.style(ui, .calendar_weekday, .idle);
+            ui.open(.{ .layout = .{ .direction = .left_to_right } });
+            for (0..7) |column| {
+                const weekday = (@intFromEnum(names.first_weekday) + column) % 7;
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(weekday_look.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } } });
+                ui.text(names.weekdays_short[weekday], singleLine(weekday_look.text));
+                ui.close();
+            }
+            ui.close();
+
+            const grid_id = id.child("grid");
+            ui.open(.{
+                .id = grid_id,
+                .focusable = true,
+                .semantics = .{ .role = .list_box, .label = title },
+                .layout = .{ .direction = .top_to_bottom },
+            });
+            const keyboard_on_days = ui.focused(grid_id) and ui.focusVisible();
+            const first_shown = firstShownDay(state.shown_month, names.first_weekday);
+            for (0..calendar_weeks_shown) |week| {
+                ui.open(.{ .layout = .{ .direction = .left_to_right } });
+                for (0..7) |column| {
+                    const cell = week * 7 + column;
+                    const day = first_shown + @as(i64, @intCast(cell));
+                    self.calendarDay(ui, id.indexedChild("day", cell), day, date, state, options, side, keyboard_on_days and day == state.cursor);
+                }
+                ui.close();
+            }
+            ui.close();
+            ui.close();
+        }
+
+        fn calendarNavigation(self: Self, ui: *Ui, button_id: zui.Id, comptime part: zui_widgets.Part, label: []const u8) void {
+            const look = self.widgets.style(ui, part, ui.widgetState(button_id));
+            ui.open(.{
+                .id = button_id,
+                .focusable = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = label },
+                .decoration = decorationOf(look, focusShown(ui, button_id)),
+                .layout = .{ .sizing = .{ .width = .fixed(look.size[1]), .height = .fixed(look.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            ui.text(look.glyph, singleLine(look.text));
+            ui.close();
+            self.widgets.tooltip(ui, button_id, label, .{});
+        }
+
+        fn calendarDay(self: Self, ui: *Ui, day_id: zui.Id, day: i64, date: Date, state: *const CalendarState, options: CalendarOptions, side: f32, keyboard_here: bool) void {
+            const shown = Date.fromDayNumber(day);
+            const in_month = monthIndexOf(shown) == state.shown_month;
+            const choosable = isChoosable(day, options);
+            const is_today = if (options.today) |today| today.dayNumber() == day else false;
+            const range_ends, const in_range = if (options.range) |range| .{
+                day == range.start.dayNumber() or day == range.end.dayNumber(),
+                day > range.start.dayNumber() and day < range.end.dayNumber(),
+            } else .{ day == date.dayNumber(), false };
+            const part: zui_widgets.Part = if (range_ends) .calendar_day_selected else if (in_range) .calendar_day_in_range else if (is_today) .calendar_today else if (!in_month) .calendar_day_outside else .calendar_day;
+            const look = self.widgets.style(ui, part, if (choosable) ui.widgetState(day_id) else .disabled);
+            const names = options.names;
+            var label_buffer: [cell_capacity]u8 = undefined;
+            var number_buffer: [4]u8 = undefined;
+            ui.open(.{
+                .id = day_id,
+                .interactive = choosable,
+                .disabled = !choosable,
+                .cursor = if (choosable) .pointer else null,
+                .semantics = .{
+                    .role = .option,
+                    .label = std.fmt.bufPrint(&label_buffer, "{s} {d} {s} {d}", .{ names.weekdays[@intFromEnum(shown.weekday())], shown.day, names.months[shown.month - 1], shown.year }) catch "",
+                    .state = .{ .selected = range_ends or in_range },
+                },
+                .decoration = decorationOf(look, keyboard_here),
+                .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            ui.text(std.fmt.bufPrint(&number_buffer, "{d}", .{shown.day}) catch "", singleLine(look.text));
+            ui.close();
+        }
+
+        fn isChoosable(day: i64, options: CalendarOptions) bool {
+            if (options.earliest) |earliest| if (day < earliest.dayNumber()) return false;
+            if (options.latest) |latest| if (day > latest.dayNumber()) return false;
+            return true;
+        }
+
+        fn clampedDay(day: i64, options: CalendarOptions) i64 {
+            var kept = day;
+            if (options.earliest) |earliest| kept = @max(kept, earliest.dayNumber());
+            if (options.latest) |latest| kept = @min(kept, latest.dayNumber());
+            return kept;
+        }
+
+        pub const DatePickerOptions = struct {
+            /// Ringed in its calendar.
+            today: ?Date = null,
+            earliest: ?Date = null,
+            latest: ?Date = null,
+            names: *const DateNames = &english_date_names,
+            /// For an assistive technology.
+            label: []const u8 = "Date",
+            width: zui.Sizing = .fit,
+        };
+
+        const DatePickerState = struct { open: bool, was_open: bool };
+
+        /// A text field holding the date as ISO 8601 writes it, as
+        /// "2026-11-27", with a button that opens a popover of its
+        /// `calendar`; Alt+Down in the field opens it too. Typing a whole
+        /// date, or choosing a day, sets `date` and returns true; choosing
+        /// closes the popover.
+        ///
+        /// ```zig
+        /// if (data.datePicker(ui, .of("voyage.sails"), &app.sails_on, .{ .label = "Sails on" })) app.replan();
+        /// ```
+        pub fn datePicker(self: Self, ui: *Ui, id: zui.Id, date: *Date, options: DatePickerOptions) bool {
+            const state = ui.state(id, DatePickerState);
+            const field_id = id.child("field");
+            const button_id = id.child("open");
+            const calendar_id = id.child("calendar");
+            var changed = false;
+            if (ui.focused(field_id)) for (ui.keyEvents()) |key_event| {
+                if (key_event.key == .down and key_event.modifiers.alt) state.open = true;
+            };
+            const field = self.widgets.style(ui, .text_field, .idle);
+            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .sizing = .{ .width = options.width }, .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
+            var iso_buffer: [iso_date_capacity]u8 = undefined;
+            if (self.heldField(ui, field_id, date.isoText(&iso_buffer), .{ .label = options.label, .placeholder = "YYYY-MM-DD", .width = .fixed(date_field_width * ui.environment().text_scale) })) |typed| {
+                if (Date.parseIso(typed)) |parsed| if (isChoosable(parsed.dayNumber(), .{ .earliest = options.earliest, .latest = options.latest }) and !parsed.eql(date.*)) {
+                    date.* = parsed;
+                    changed = true;
+                };
+            }
+            self.openButton(ui, button_id, options.names.choose_date, .medium);
+            ui.close();
+            if (self.widgets.popover(ui, id.child("popover"), button_id, &state.open, .{ .label = options.names.choose_date })) |shown| {
+                if (!state.was_open) ui.requestFocus(calendar_id.child("grid"));
+                if (self.calendar(ui, calendar_id, date, .{ .today = options.today, .earliest = options.earliest, .latest = options.latest, .names = options.names })) {
+                    changed = true;
+                    state.open = false;
+                }
+                shown.end(ui);
+            }
+            state.was_open = state.open;
+            return changed;
+        }
+
+        pub const TimePickerOptions = struct {
+            /// The list's times are this many minutes apart, and the minutes'
+            /// arrows step by it; from 1 to 60.
+            step_minutes: u8 = 15,
+            /// For an assistive technology.
+            label: []const u8 = "Time",
+        };
+
+        const TimePickerState = struct {
+            open: bool,
+            was_open: bool,
+            /// The list's row the keyboard is on.
+            cursor: u16,
+            /// A first digit typed into a segment, waiting for a second;
+            /// 0 for none, else the digit plus one.
+            pending_digit: u8,
+        };
+
+        const TimeSegment = enum { hour, minute };
+
+        /// Hours and minutes in two segments of a field, on a 24-hour
+        /// clock, each focused alone: Up and Down step it, the minutes by
+        /// `step_minutes`, digits type it, and Left and Right move between
+        /// them. A button beside opens a list of the day's times
+        /// `step_minutes` apart, the nearest scrolled into view, of which
+        /// only those in view are declared; Up and Down move through it and
+        /// Enter or a click chooses. Returns whether `time` changed.
+        ///
+        /// ```zig
+        /// _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 30, .label = "Departs at" });
+        /// ```
+        pub fn timePicker(self: Self, ui: *Ui, id: zui.Id, time: *Time, options: TimePickerOptions) bool {
+            const state = ui.state(id, TimePickerState);
+            const step: u16 = std.math.clamp(options.step_minutes, 1, 60);
+            const before = time.*;
+            const hour_id = id.child("hour");
+            const minute_id = id.child("minute");
+            const button_id = id.child("open");
+            if (ui.focused(hour_id)) timeSegmentKeys(ui, state, time, .hour, step, minute_id);
+            if (ui.focused(minute_id)) timeSegmentKeys(ui, state, time, .minute, step, hour_id);
+            if (actionSteps(ui, hour_id)) |steps| time.* = .fromMinutes(@as(i32, time.minutesOfDay()) + steps * 60);
+            if (actionSteps(ui, minute_id)) |steps| time.* = .fromMinutes(@as(i32, time.minutesOfDay()) + steps * @as(i32, step));
+            if (!ui.focused(hour_id) and !ui.focused(minute_id)) state.pending_digit = 0;
+
+            const field = self.widgets.style(ui, .time_field, .idle);
+            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
+            ui.open(.{
+                .decoration = .{ .background = field.background, .border = field.border, .corner_radius = field.corner_radius, .corner_shape = field.corner_shape },
+                .layout = .{ .sizing = .{ .height = .fitBetween(field.size[1], std.math.inf(f32)) }, .padding = .{ .left = field.padding.left, .right = field.padding.right }, .child_alignment = .{ .y = .center } },
+            });
+            self.timeSegment(ui, hour_id, "Hours", time.hour, 23, 1);
+            ui.text(":", singleLine(self.widgets.style(ui, .time_separator, .idle).text));
+            self.timeSegment(ui, minute_id, "Minutes", time.minute, 59, step);
+            ui.close();
+            self.openButton(ui, button_id, "Choose a time", .small);
+            ui.close();
+            if (self.widgets.popover(ui, id.child("popover"), button_id, &state.open, .{ .label = options.label })) |shown| {
+                if (self.timeList(ui, id.child("times"), state, time, step)) state.open = false;
+                shown.end(ui);
+            }
+            state.was_open = state.open;
+            return !std.meta.eql(before, time.*);
+        }
+
+        fn timeSegmentKeys(ui: *Ui, state: *TimePickerState, time: *Time, segment: TimeSegment, step: u16, other_id: zui.Id) void {
+            const unit: i32 = if (segment == .hour) 60 else step;
+            for (ui.keyEvents()) |key_event| switch (key_event.key) {
+                .up => time.* = .fromMinutes(@divFloor(@as(i32, time.minutesOfDay()), unit) * unit + unit + if (segment == .hour) time.minute else 0),
+                .down => time.* = .fromMinutes(if (segment == .hour) @as(i32, time.minutesOfDay()) - unit else @divFloor(@as(i32, time.minutesOfDay()) + unit - 1, unit) * unit - unit),
+                .left, .right => {
+                    const toward_other = (key_event.key == .right) == (segment == .hour);
+                    if (toward_other != (ui.environment().direction == .right_to_left)) ui.requestFocus(other_id);
+                    state.pending_digit = 0;
+                },
+                else => {},
+            };
+            const most: u8 = if (segment == .hour) 23 else 59;
+            for (ui.typedText()) |byte| {
+                if (byte < '0' or byte > '9') continue;
+                const digit = byte - '0';
+                const typed = if (state.pending_digit != 0) @min((state.pending_digit - 1) * 10 + digit, most) else digit;
+                if (segment == .hour) time.hour = typed else time.minute = typed;
+                if (state.pending_digit == 0 and digit * 10 <= most) {
+                    state.pending_digit = digit + 1;
+                } else {
+                    state.pending_digit = 0;
+                    if (segment == .hour) ui.requestFocus(other_id);
+                }
+            }
+        }
+
+        fn timeSegment(self: Self, ui: *Ui, segment_id: zui.Id, label: []const u8, value: u8, most: u8, step: u16) void {
+            const look = self.widgets.style(ui, .time_segment, ui.widgetState(segment_id));
+            var digits: [4]u8 = undefined;
+            ui.open(.{
+                .id = segment_id,
+                .focusable = true,
+                .cursor = .text,
+                .semantics = .{ .role = .slider, .label = label, .value = .{ .range = .{ .value = @floatFromInt(value), .min = 0, .max = @floatFromInt(most), .step = @floatFromInt(step) } } },
+                .decoration = decorationOf(look, focusShown(ui, segment_id)),
+                .layout = .{ .sizing = .{ .width = .fitBetween(look.size[0], std.math.inf(f32)), .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            ui.text(std.fmt.bufPrint(&digits, "{d:0>2}", .{value}) catch "", singleLine(look.text));
+            ui.close();
+        }
+
+        /// The day's times `step` minutes apart, of which only those in view
+        /// are declared; whether one was chosen.
+        fn timeList(self: Self, ui: *Ui, list_id: zui.Id, state: *TimePickerState, time: *Time, step: u16) bool {
+            const count: usize = (Time.minutes_in_day + step - 1) / step;
+            const row_look = self.widgets.style(ui, .dropdown_option, .idle);
+            const row_height = @max(row_look.size[1], ui.measureText(line_sample, row_look.text)[1], 1);
+            const view_height = row_height * time_list_rows;
+            const nearest: u16 = @intCast(@min((time.minutesOfDay() + step / 2) / step, count - 1));
+            const opening = !state.was_open;
+            if (opening) {
+                state.cursor = nearest;
+                ui.setScrollOffset(list_id, .{ 0, @max(heightOf(nearest, row_height) - view_height / 2 + row_height / 2, 0) });
+                ui.requestFocus(list_id);
+            }
+            var chosen = false;
+            if (ui.focused(list_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
+                .down => state.cursor = @intCast(@min(@as(usize, state.cursor) + 1, count - 1)),
+                .up => state.cursor -|= 1,
+                .home => state.cursor = 0,
+                .end => state.cursor = @intCast(count - 1),
+                .enter, .space => {
+                    time.* = .fromMinutes(@as(i32, state.cursor) * step);
+                    chosen = true;
+                },
+                else => {},
+            };
+            const offset = if (opening) heightOf(nearest, row_height) - view_height / 2 else ui.scrollOffset(list_id)[1];
+            const cursor_top = heightOf(state.cursor, row_height);
+            if (!opening and ui.focused(list_id)) {
+                if (cursor_top < offset) ui.setScrollOffset(list_id, .{ 0, cursor_top });
+                if (cursor_top + row_height > offset + view_height) ui.setScrollOffset(list_id, .{ 0, cursor_top + row_height - view_height });
+            }
+            const last = @min(count, rowsBefore(offset + view_height, row_height, .up) + 1);
+            const first = @min(last, rowsBefore(offset, row_height, .down) -| 1);
+            ui.open(.{
+                .id = list_id,
+                .focusable = true,
+                .scroll = .{ .vertical = true },
+                .semantics = .{ .role = .list_box, .label = "Times" },
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(time_list_width * ui.environment().text_scale), .height = .fixed(view_height) } },
+            });
+            if (first != 0) spacer(ui, heightOf(first, row_height));
+            const keyboard_on_rows = ui.focused(list_id) and ui.focusVisible();
+            for (first..last) |index| {
+                const row_id = list_id.indexedChild("time", index);
+                const shown_time: Time = .fromMinutes(@intCast(index * step));
+                if (ui.clicked(row_id)) {
+                    time.* = shown_time;
+                    chosen = true;
+                }
+                const look = self.widgets.style(ui, if (index == nearest) .dropdown_option_selected else .dropdown_option, ui.widgetState(row_id));
+                var text_buffer: [time_capacity]u8 = undefined;
+                const label = shown_time.text(&text_buffer);
+                ui.open(.{
+                    .id = row_id,
+                    .interactive = true,
+                    .cursor = .pointer,
+                    .semantics = .{ .role = .option, .label = label, .state = .{ .selected = index == nearest } },
+                    .decoration = decorationOf(look, keyboard_on_rows and state.cursor == index),
+                    .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .y = .center } },
+                });
+                ui.text(label, singleLine(look.text));
+                ui.close();
+            }
+            if (last != count) spacer(ui, heightOf(count - last, row_height));
+            ui.close();
+            return chosen;
+        }
+
+        pub const DropZoneOptions = struct {
+            /// The files it takes: extensions, as ".png", or families of
+            /// media types, as "image/*"; every file when empty.
+            accept: []const []const u8 = &.{},
+            message: []const u8 = "Drop files here or",
+            /// The link after the message, which asks the application to
+            /// open its file chooser; none when empty.
+            browse: []const u8 = "choose files",
+            /// Drawn as refusing what was dropped, as when the application has
+            /// looked at a drop and turned it down.
+            invalid: bool = false,
+            /// For an assistive technology; the message when empty.
+            label: []const u8 = "",
+            width: zui.Sizing = .grow,
+        };
+
+        const DropZoneState = struct {
+            /// Until when it shows that it refused a drop.
+            refused_until: zui.Instant,
+            refusing: bool,
+        };
+
+        /// An area that takes files dropped on it, of the types in
+        /// `accept`, and, unless `Payload` is `void`, a `Payload` dragged
+        /// onto it, drawn in the accent while one is over it. A drop of
+        /// files none of which it accepts is refused: it is drawn in the
+        /// danger color for a moment and nothing is returned. Its message
+        /// ends in a link that asks the application to choose files, also
+        /// with Enter while focused. A `Payload` needs a context with
+        /// `Config.features.gestures`.
+        ///
+        /// ```zig
+        /// if (data.dropZone(ui, .of("papers.drop"), void, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {
+        ///     .files => |files| {
+        ///         var paths = files.paths();
+        ///         while (paths.next()) |path| app.attach(path);
+        ///     },
+        ///     .browse => app.chooseFiles(),
+        ///     .payload => {},
+        /// };
+        /// ```
+        pub fn dropZone(self: Self, ui: *Ui, id: zui.Id, comptime Payload: type, options: DropZoneOptions) ?Drop(Payload) {
+            if (Payload != void and !Ui.features.gestures) @compileError("zui_widgets_data: dropZone takes a dragged " ++ @typeName(Payload) ++ " only in a context with Config.features.gestures = true; give it void to take files alone");
+            const state = ui.state(id, DropZoneState);
+            const browse_id = id.child("browse");
+            const now = ui.now();
+            var taken: ?Drop(Payload) = null;
+            if (ui.rectOf(id)) |rect| for (ui.filesDropped()) |dropped| {
+                const at = dropped.position;
+                if (at[0] < rect.x or at[1] < rect.y or at[0] >= rect.x + rect.width or at[1] >= rect.y + rect.height) continue;
+                const files: DroppedFiles = .{ .event = dropped, .accept = options.accept };
+                var paths = files.paths();
+                if (paths.next() != null) {
+                    taken = .{ .files = files };
+                } else {
+                    state.* = .{ .refused_until = now.addSeconds(drop_refused_seconds), .refusing = true };
+                }
+            };
+            if (Payload != void) {
+                if (ui.dropped(id, Payload)) |payload| taken = .{ .payload = payload };
+            }
+            if (options.browse.len != 0 and ui.clicked(browse_id)) taken = .browse;
+            if (state.refusing and !now.isBefore(state.refused_until)) state.refusing = false;
+            if (state.refusing) ui.requestFrameAt(state.refused_until);
+            const over = if (Payload != void) ui.draggedOver(id, Payload) != null else false;
+            const part: zui_widgets.Part = if (options.invalid or state.refusing) .drop_zone_rejected else if (over) .drop_zone_dragging_over else .drop_zone;
+            const look = self.widgets.style(ui, part, .idle);
+            ui.open(.{
+                .id = id,
+                .interactive = Payload != void,
+                .semantics = .{ .role = .group, .label = if (options.label.len != 0) options.label else options.message },
+                .decoration = .{ .background = look.background, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .layout = .{
+                    .direction = .top_to_bottom,
+                    .sizing = .{ .width = options.width },
+                    .padding = look.padding,
+                    .child_gap = look.gap,
+                    .child_alignment = .{ .x = .center, .y = .center },
+                },
+            });
+            self.widgets.icon(ui, .arrow_down, self.widgets.style(ui, .drop_zone_icon, .idle));
+            ui.open(.{ .layout = .{ .child_gap = look.gap, .child_alignment = .{ .y = .center } } });
+            ui.text(options.message, singleLine(look.text));
+            if (options.browse.len != 0) self.browseLink(ui, browse_id, options.browse);
+            ui.close();
+            ui.close();
+            return taken;
+        }
+
+        fn browseLink(self: Self, ui: *Ui, link_id: zui.Id, content: []const u8) void {
+            const state = ui.widgetState(link_id);
+            const look = self.widgets.style(ui, .link, state);
+            const underline = self.widgets.style(ui, .link_underline, state);
+            ui.open(.{
+                .id = link_id,
+                .focusable = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = content },
+                .decoration = .{ .border = if (focusShown(ui, link_id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .child_alignment = .{ .y = .center } },
+            });
+            ui.text(content, singleLine(look.text));
+            ui.box(.{ .decoration = .{ .background = underline.background }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(underline.size[1]) } } });
+            ui.close();
+        }
+
+        /// A tertiary icon button of a chevron, drawn as the dropdown's
+        /// arrow where the design has no icon font; the popover it anchors
+        /// answers its click.
+        fn openButton(self: Self, ui: *Ui, button_id: zui.Id, label: []const u8, size: zui.design.ControlSize) void {
+            const state = ui.widgetState(button_id);
+            const look = self.widgets.style(ui, zui_widgets.IconButtonVariant.tertiary.part(), state);
+            const side = self.widgets.style(ui, zui_widgets.controlSizePart(size), state).size[1];
+            ui.open(.{
+                .id = button_id,
+                .focusable = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = label },
+                .decoration = decorationOf(look, focusShown(ui, button_id)),
+                .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            self.widgets.icon(ui, .chevron_down, self.widgets.style(ui, .dropdown_indicator, state));
+            ui.close();
+            self.widgets.tooltip(ui, button_id, label, .{});
+        }
+
+        /// The steps `adjust` actions asked of `element_id` this frame, apart
+        /// from the arrows, which a component handles itself.
+        fn actionSteps(ui: *const Ui, element_id: zui.Id) ?i32 {
+            var steps = ui.adjusted(element_id) orelse return null;
+            if (ui.focused(element_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
+                .right, .up => steps -|= 1,
+                .left, .down => steps +|= 1,
+                else => {},
+            };
+            return if (steps == 0) null else steps;
+        }
+
+        fn contextColor(color: zui.Color) Ui.Color {
+            return if (Ui.Color == zui.Color) color else Ui.Color.fromColor(color);
+        }
+
         /// How far an overlay has entered through `motion`: 0 in the frame it
         /// opens, then toward 1.
         fn entrance(ui: *Ui, id: zui.Id, opening: bool, motion: anytype) f32 {
@@ -1236,6 +2148,260 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         }
     };
 }
+
+/// A day in the Gregorian calendar, with no time of day or time zone.
+///
+/// ```zig
+/// var sailing: zui_widgets_data.Date = .{ .year = 2026, .month = 11, .day = 27 };
+/// const a_week_later = sailing.addDays(7);
+/// ```
+pub const Date = struct {
+    year: i32,
+    /// 1 for January.
+    month: u8,
+    day: u8,
+
+    pub fn isLeapYear(year: i32) bool {
+        return @mod(year, 4) == 0 and (@mod(year, 100) != 0 or @mod(year, 400) == 0);
+    }
+
+    pub fn daysInMonth(year: i32, month: u8) u8 {
+        return switch (month) {
+            2 => if (isLeapYear(year)) 29 else 28,
+            4, 6, 9, 11 => 30,
+            else => 31,
+        };
+    }
+
+    pub fn isValid(date: Date) bool {
+        return date.month >= 1 and date.month <= 12 and date.day >= 1 and date.day <= daysInMonth(date.year, date.month);
+    }
+
+    /// Days since 1 January 1970, negative before it.
+    pub fn dayNumber(date: Date) i64 {
+        const month: i64 = date.month;
+        const year: i64 = @as(i64, date.year) - @intFromBool(month <= 2);
+        const era = @divFloor(year, 400);
+        const year_of_era = year - era * 400;
+        const day_of_year = @divFloor(153 * (if (month > 2) month - 3 else month + 9) + 2, 5) + date.day - 1;
+        const day_of_era = year_of_era * 365 + @divFloor(year_of_era, 4) - @divFloor(year_of_era, 100) + day_of_year;
+        return era * days_in_era + day_of_era - days_before_1970;
+    }
+
+    pub fn fromDayNumber(day_number: i64) Date {
+        const days = day_number + days_before_1970;
+        const era = @divFloor(days, days_in_era);
+        const day_of_era = days - era * days_in_era;
+        const year_of_era = @divFloor(day_of_era - @divFloor(day_of_era, 1460) + @divFloor(day_of_era, 36524) - @divFloor(day_of_era, 146096), 365);
+        const day_of_year = day_of_era - (365 * year_of_era + @divFloor(year_of_era, 4) - @divFloor(year_of_era, 100));
+        const shifted_month = @divFloor(5 * day_of_year + 2, 153);
+        const day = day_of_year - @divFloor(153 * shifted_month + 2, 5) + 1;
+        const month = if (shifted_month < 10) shifted_month + 3 else shifted_month - 9;
+        const year = year_of_era + era * 400 + @intFromBool(month <= 2);
+        return .{ .year = @intCast(std.math.clamp(year, std.math.minInt(i32), std.math.maxInt(i32))), .month = @intCast(month), .day = @intCast(day) };
+    }
+
+    pub fn addDays(date: Date, days: i64) Date {
+        return fromDayNumber(date.dayNumber() + days);
+    }
+
+    /// The same day `months` later, or the month's last where it has fewer days.
+    pub fn addMonths(date: Date, months: i32) Date {
+        const index = @as(i64, date.year) * 12 + date.month - 1 + months;
+        const year: i32 = @intCast(@divFloor(index, 12));
+        const month: u8 = @intCast(@mod(index, 12) + 1);
+        return .{ .year = year, .month = month, .day = @min(date.day, daysInMonth(year, month)) };
+    }
+
+    pub fn weekday(date: Date) Weekday {
+        return @enumFromInt(@mod(date.dayNumber() + thursday_from_monday, 7));
+    }
+
+    pub fn order(date: Date, other: Date) std.math.Order {
+        return std.math.order(date.dayNumber(), other.dayNumber());
+    }
+
+    pub fn eql(date: Date, other: Date) bool {
+        return date.year == other.year and date.month == other.month and date.day == other.day;
+    }
+
+    /// As ISO 8601 writes it, "2026-11-27", which reads the same in every
+    /// locale.
+    pub fn isoText(date: Date, buffer: *[iso_date_capacity]u8) []const u8 {
+        return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2}", .{ @as(u32, @intCast(std.math.clamp(date.year, 0, 9999))), date.month, date.day }) catch "";
+    }
+
+    /// A date written as `isoText` writes it, or null.
+    pub fn parseIso(text: []const u8) ?Date {
+        const trimmed = std.mem.trim(u8, text, " ");
+        if (trimmed.len != 10 or trimmed[4] != '-' or trimmed[7] != '-') return null;
+        const date: Date = .{
+            .year = std.fmt.parseInt(i32, trimmed[0..4], 10) catch return null,
+            .month = std.fmt.parseInt(u8, trimmed[5..7], 10) catch return null,
+            .day = std.fmt.parseInt(u8, trimmed[8..10], 10) catch return null,
+        };
+        return if (date.isValid()) date else null;
+    }
+
+    const days_in_era = 146_097;
+    const days_before_1970 = 719_468;
+    /// 1 January 1970 was a Thursday.
+    const thursday_from_monday = 3;
+};
+
+/// What `Date.isoText` writes into.
+pub const iso_date_capacity = 16;
+
+pub const Weekday = enum { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
+
+/// The days from `start` to `end`, both included.
+pub const DateRange = struct {
+    start: Date,
+    end: Date,
+
+    pub fn contains(range: DateRange, date: Date) bool {
+        const day = date.dayNumber();
+        return day >= range.start.dayNumber() and day <= range.end.dayNumber();
+    }
+};
+
+/// The words a calendar shows, which the application gives in its
+/// language; English when it gives none. Formatting dates for a locale is
+/// the application's.
+///
+/// ```zig
+/// const french: zui_widgets_data.DateNames = .{
+///     .months = .{ "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre" },
+///     .weekdays_short = .{ "lu", "ma", "me", "je", "ve", "sa", "di" },
+///     .weekdays = .{ "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche" },
+///     .previous_month = "Mois précédent",
+///     .next_month = "Mois suivant",
+/// };
+/// ```
+pub const DateNames = struct {
+    months: [12][]const u8 = .{ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" },
+    /// Above each column, from Monday.
+    weekdays_short: [7][]const u8 = .{ "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" },
+    /// For an assistive technology, from Monday.
+    weekdays: [7][]const u8 = .{ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" },
+    /// The weekday of each week's first column.
+    first_weekday: Weekday = .monday,
+    previous_month: []const u8 = "Previous month",
+    next_month: []const u8 = "Next month",
+    choose_date: []const u8 = "Choose a date",
+};
+
+pub const english_date_names: DateNames = .{};
+
+/// A time of day on a 24-hour clock, with no date or time zone.
+pub const Time = struct {
+    /// From 0 to 23.
+    hour: u8,
+    /// From 0 to 59.
+    minute: u8,
+
+    pub fn minutesOfDay(time: Time) u16 {
+        return @as(u16, time.hour) * 60 + time.minute;
+    }
+
+    /// `minutes` past midnight, wrapped to one day.
+    pub fn fromMinutes(minutes: i32) Time {
+        const wrapped: u16 = @intCast(@mod(minutes, minutes_in_day));
+        return .{ .hour = @intCast(wrapped / 60), .minute = @intCast(wrapped % 60) };
+    }
+
+    /// "09:45".
+    pub fn text(time: Time, buffer: *[time_capacity]u8) []const u8 {
+        return std.fmt.bufPrint(buffer, "{d:0>2}:{d:0>2}", .{ time.hour, time.minute }) catch "";
+    }
+
+    pub const minutes_in_day = 24 * 60;
+};
+
+/// What `Time.text` writes into.
+pub const time_capacity = 8;
+
+/// What a drop zone took this frame.
+pub fn Drop(comptime Payload: type) type {
+    return union(enum) {
+        /// Files dropped on the zone, of which at least one is of a type it
+        /// accepts; `paths` reads those.
+        files: DroppedFiles,
+        /// A dragged `Payload` released over it.
+        payload: Payload,
+        /// Its "choose files" link was chosen: the application opens its
+        /// file chooser.
+        browse,
+    };
+}
+
+/// Files dropped on a drop zone, read through its `accept` patterns.
+pub const DroppedFiles = struct {
+    event: zui.FilesDropped,
+    accept: []const []const u8,
+
+    /// The paths of the files the zone accepts.
+    ///
+    /// ```zig
+    /// var paths = dropped.paths();
+    /// while (paths.next()) |path| app.attach(path);
+    /// ```
+    pub fn paths(dropped: DroppedFiles) AcceptedPaths {
+        return .{ .all = dropped.event.paths(), .accept = dropped.accept };
+    }
+
+    pub const AcceptedPaths = struct {
+        all: std.mem.TokenIterator(u8, .scalar),
+        accept: []const []const u8,
+
+        pub fn next(iterator: *AcceptedPaths) ?[]const u8 {
+            while (iterator.all.next()) |path| {
+                if (accepts(iterator.accept, path)) return path;
+            }
+            return null;
+        }
+    };
+};
+
+/// Whether a file at `path` matches one of `accept`'s patterns: an
+/// extension, as ".png", or a family of media types, as "image/*", known by
+/// the extensions of its common files; any file when `accept` is empty.
+pub fn accepts(accept: []const []const u8, path: []const u8) bool {
+    if (accept.len == 0) return true;
+    const extension = extensionOf(path);
+    for (accept) |pattern| {
+        if (std.mem.eql(u8, pattern, "*/*") or std.mem.eql(u8, pattern, "*")) return true;
+        if (pattern.len != 0 and pattern[0] == '.') {
+            if (std.ascii.eqlIgnoreCase(pattern, extension)) return true;
+            continue;
+        }
+        for (media_families) |family| {
+            if (!std.mem.eql(u8, pattern, family.pattern)) continue;
+            for (family.extensions) |known| {
+                if (std.ascii.eqlIgnoreCase(known, extension)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// From the last dot of the file's name, as ".png"; empty when it has none.
+fn extensionOf(path: []const u8) []const u8 {
+    const name_start = if (std.mem.lastIndexOfAny(u8, path, "/\\")) |separator| separator + 1 else 0;
+    const name = path[name_start..];
+    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return "";
+    return if (dot == 0) "" else name[dot..];
+}
+
+const MediaFamily = struct { pattern: []const u8, extensions: []const []const u8 };
+
+const media_families = [_]MediaFamily{
+    .{ .pattern = "image/*", .extensions = &.{ ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".tif", ".tiff", ".heic", ".avif" } },
+    .{ .pattern = "text/*", .extensions = &.{ ".txt", ".md", ".csv", ".tsv", ".html", ".htm", ".css", ".xml", ".json", ".log" } },
+    .{ .pattern = "audio/*", .extensions = &.{ ".wav", ".mp3", ".ogg", ".flac", ".aac", ".m4a", ".opus" } },
+    .{ .pattern = "video/*", .extensions = &.{ ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v" } },
+    .{ .pattern = "application/pdf", .extensions = &.{".pdf"} },
+};
 
 /// One command of a command palette.
 pub const Command = struct {
@@ -1443,10 +2609,102 @@ pub const previews = struct {
         }
     };
 
+    pub const ColorPicker = struct {
+        pub const Content = struct { alpha: bool = true, swatches: bool = true, grey: bool = false };
+
+        pub const zuiPreviews = .{
+            .vivid = Content{},
+            .grey = Content{ .grey = true, .alpha = false },
+            .without_swatches = Content{ .swatches = false },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            var color: zui.Color = if (content.grey) preview_swatches[3] else preview_swatches[1];
+            _ = of(widgets).colorPicker(ui, .of("preview.color_picker"), &color, .{
+                .alpha = content.alpha,
+                .swatches = if (content.swatches) &preview_swatches else &.{},
+                .label = "Label color",
+            });
+        }
+    };
+
+    pub const Calendar = struct {
+        pub const Content = struct { range: bool = false };
+
+        pub const zuiPreviews = .{
+            .single_day = Content{},
+            .range = Content{ .range = true },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            var day = preview_day;
+            var range: DateRange = .{ .start = preview_day, .end = preview_day.addDays(5) };
+            _ = of(widgets).calendar(ui, .of("preview.calendar"), &day, .{
+                .range = if (content.range) &range else null,
+                .today = preview_day.addDays(-2),
+                .label = "Sailing dates",
+            });
+        }
+    };
+
+    pub const DatePicker = struct {
+        pub const Content = struct { bounded: bool = false };
+
+        pub const zuiPreviews = .{
+            .any_day = Content{},
+            .from_today = Content{ .bounded = true },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            var day = preview_day;
+            _ = of(widgets).datePicker(ui, .of("preview.date_picker"), &day, .{
+                .today = preview_day,
+                .earliest = if (content.bounded) preview_day else null,
+                .label = "Sails on",
+            });
+        }
+    };
+
+    pub const TimePicker = struct {
+        pub const Content = struct { step_minutes: u8 = 15 };
+
+        pub const zuiPreviews = .{
+            .quarter_hours = Content{},
+            .half_hours = Content{ .step_minutes = 30 },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            var time: Time = .{ .hour = 9, .minute = 45 };
+            _ = of(widgets).timePicker(ui, .of("preview.time_picker"), &time, .{ .step_minutes = content.step_minutes, .label = "Departs at" });
+        }
+    };
+
+    pub const DropZone = struct {
+        pub const Content = struct { invalid: bool = false };
+
+        pub const zuiPreviews = .{
+            .waiting = Content{},
+            .refused = Content{ .invalid = true },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(preview_grid_width) } } });
+            _ = of(widgets).dropZone(ui, .of("preview.drop_zone"), void, .{
+                .accept = &.{ "image/*", ".pdf" },
+                .message = "Drop the bill of lading here or",
+                .invalid = content.invalid,
+            });
+            ui.close();
+        }
+    };
+
     /// Every component above.
-    pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid };
+    pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid, ColorPicker, Calendar, DatePicker, TimePicker, DropZone };
 
     const preview_narrow_width = 240;
+
+    const preview_swatches = [_]zui.Color{ .rgb(0xd94f30), .rgb(0x3366ff), .rgb(0x2e9e6a), .rgb(0x8a8f98), .rgba(0xf2b70080) };
+    const preview_day: Date = .{ .year = 2026, .month = 11, .day = 12 };
     const preview_grid_width = 420;
 
     const preview_commands = [_]Command{
@@ -1543,6 +2801,113 @@ const palette_top_share = 0.2;
 const palette_enter_slide = 8;
 const palette_results_most = 8;
 const property_label_share = 0.4;
+
+const plane_rows = 4;
+const plane_columns = 12;
+/// Past the chroma of sRGB's most vivid colors, so the field reaches them.
+const plane_chroma_most = 0.33;
+/// A color with less chroma is a grey, whose hue means nothing.
+const achromatic_chroma = 0.002;
+/// Steps of lightness sampled for the edge of sRGB in each column.
+const gamut_samples = 48;
+const hue_segments = 12;
+const hue_strip_lightness = 0.72;
+const hue_strip_chroma = 0.14;
+const hue_key_step = 1;
+const alpha_key_step = 0.01;
+const chroma_key_step = 0.005;
+const lightness_key_step = 0.01;
+const hex_capacity = 12;
+const field_capacity = 40;
+const calendar_weeks_shown = 6;
+const calendar_days_shown = calendar_weeks_shown * 7;
+const date_field_width = 132;
+const time_list_rows = 6;
+const time_list_width = 112;
+const drop_refused_seconds = 1.5;
+
+fn inGamut(color: zui_color.Oklch) zui.Color {
+    return zui_color.colorOfLinear(color.toLinearInGamut(), color.alpha);
+}
+
+/// The darkest and the lightest at which sRGB shows `chroma` at `hue`, or
+/// null where it shows it at no lightness.
+fn gamutReach(hue: f32, chroma: f32) ?[2]f32 {
+    var darkest: ?f32 = null;
+    var lightest: f32 = 0;
+    for (0..gamut_samples + 1) |sample| {
+        const lightness = @as(f32, @floatFromInt(sample)) / gamut_samples;
+        const tried: zui_color.Oklch = .{ .lightness = lightness, .chroma = chroma, .hue_degrees = hue };
+        if (!zui_color.isInGamut(tried.toOklab().toLinear())) continue;
+        if (darkest == null) darkest = lightness;
+        lightest = lightness;
+    }
+    return if (darkest) |found| .{ found, lightest } else null;
+}
+
+/// "#3366ff", or "#3366ff80" for a translucent color.
+fn hexText(color: zui.Color, buffer: *[hex_capacity]u8) []const u8 {
+    if (color.a == 255) return std.fmt.bufPrint(buffer, "#{x:0>2}{x:0>2}{x:0>2}", .{ color.r, color.g, color.b }) catch "";
+    return std.fmt.bufPrint(buffer, "#{x:0>2}{x:0>2}{x:0>2}{x:0>2}", .{ color.r, color.g, color.b, color.a }) catch "";
+}
+
+/// Six or eight hex digits, with or without a leading "#".
+fn parseHex(text: []const u8) ?zui.Color {
+    const trimmed = std.mem.trim(u8, text, " ");
+    const digits = if (std.mem.startsWith(u8, trimmed, "#")) trimmed[1..] else trimmed;
+    if (digits.len != 6 and digits.len != 8) return null;
+    const value = std.fmt.parseInt(u32, digits, 16) catch return null;
+    return if (digits.len == 6) .rgb(@intCast(value)) else .rgba(value);
+}
+
+/// "62% 0.140 250": lightness, chroma and hue in degrees.
+fn oklchText(color: zui_color.Oklch, buffer: *[field_capacity]u8) []const u8 {
+    return std.fmt.bufPrint(buffer, "{d:.0}% {d:.3} {d:.0}", .{ color.lightness * 100, color.chroma, color.hue_degrees }) catch "";
+}
+
+/// What `oklchText` writes, the lightness as a percentage or a fraction.
+fn parseOklch(text: []const u8, alpha: f32) ?zui_color.Oklch {
+    var numbers: [3]f32 = undefined;
+    var lightness_in_percent = false;
+    var words = std.mem.tokenizeAny(u8, text, " ,");
+    for (&numbers, 0..) |*number, index| {
+        var word = words.next() orelse return null;
+        if (index == 0 and std.mem.endsWith(u8, word, "%")) {
+            lightness_in_percent = true;
+            word = word[0 .. word.len - 1];
+        }
+        number.* = std.fmt.parseFloat(f32, word) catch return null;
+        if (!std.math.isFinite(number.*)) return null;
+    }
+    if (words.next() != null) return null;
+    const lightness = if (lightness_in_percent or numbers[0] > 1) numbers[0] / 100 else numbers[0];
+    return .{
+        .lightness = std.math.clamp(lightness, 0, 1),
+        .chroma = std.math.clamp(numbers[1], 0, plane_chroma_most),
+        .hue_degrees = @mod(numbers[2], 360),
+        .alpha = alpha,
+    };
+}
+
+/// Counted in months from January of year 0.
+fn monthIndexOf(date: Date) i64 {
+    return @as(i64, date.year) * 12 + date.month - 1;
+}
+
+fn monthStart(month_index: i64) Date {
+    return .{ .year = @intCast(@divFloor(month_index, 12)), .month = @intCast(@mod(month_index, 12) + 1), .day = 1 };
+}
+
+/// The day in a month's first week's first column, in the month before
+/// unless the month starts on the week's first weekday.
+fn firstShownDay(month_index: i64, first_weekday: Weekday) i64 {
+    const start = monthStart(month_index);
+    return start.dayNumber() - weekColumn(start.weekday(), first_weekday);
+}
+
+fn weekColumn(weekday: Weekday, first_weekday: Weekday) u8 {
+    return @intCast(@mod(@as(i8, @intFromEnum(weekday)) - @as(i8, @intFromEnum(first_weekday)), 7));
+}
 
 /// A row of a property grid, or of `zui_reflect.inspector`: its label in
 /// a column of 40% of the row, at least the skin's `property_row` width,

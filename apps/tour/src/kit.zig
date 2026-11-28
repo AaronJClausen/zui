@@ -133,6 +133,7 @@ pub fn Kit(comptime spec: Spec) type {
                 .one_declaration => .{ .title = "One Declaration", .tagline = "The same UI in every theme, size and direction", .lane = .spectacle, .features = &.{ "Environment", "right-to-left", "contrast" } },
                 .cabin_booking => .{ .title = "Cabin Booking", .tagline = "A booking form of steppers, switches, chips, a dialog and toasts", .lane = .field_case, .features = &.{ "numberStepper", "dialog", "toasts" } },
                 .manifest => .{ .title = "Manifest", .tagline = "A million containers in a table, a tree of holds, a toolbar and a command palette", .lane = .field_case, .features = &.{ "table", "tree", "commandPalette" } },
+                .voyage => .{ .title = "Voyage", .tagline = "A voyage's dates, departure, livery and papers, each from a picker", .lane = .field_case, .features = &.{ "calendar", "colorPicker", "dropZone" } },
                 .clickable_chaos => .{ .title = "Clickable Chaos", .tagline = "Hundreds of turning cards, each hit where drawn", .lane = .spectacle, .features = &.{ "Transform", "hit inversion" } },
                 .preferences => .{ .title = "Tokens", .tagline = "What the preferences on the top bar resolved to, for the whole tour", .lane = .start, .features = &.{ "zui_design", "Tokens", "Preferences" } },
             };

@@ -3877,6 +3877,75 @@ error naming the field and the line that hides it.
 | `commandPalette` | `*bool`, open, and the query | the index of the command chosen |
 | `propertyGrid` | any struct | changed |
 
+The pickers edit plain values the module defines: a `Date`, a day of the
+Gregorian calendar with no time of day or zone, which counts its days,
+adds days and months and reads and writes itself as ISO 8601 does; a
+`DateRange` of the days between two dates; and a `Time` of hours and
+minutes on a 24-hour clock. Formatting them for a locale is the
+application's: a calendar takes its month and weekday names, its first
+weekday and its buttons' labels from `DateNames`, in English when none
+are given.
+
+A color picker sets lightness up and chroma across a field of 240 by 160
+units in OKLCh at the chosen hue, the colors `zui_color` makes, with a
+line where sRGB's lightest and darkest at each chroma lie; a color
+outside sRGB keeps its lightness and hue and loses chroma. Beneath are a
+strip of hues and, unless `alpha` is false, one of opacity over a
+checkerboard of the surface and the sunken surface, each 12 units tall
+and taking the pointer across the pointer's target floor, a row of
+swatches of 24 units, the chosen one ringed, and text fields for the
+color in hex and in OKLCh. The pointer drags each handle; once focused,
+the arrows move the field's handle by a step of lightness or chroma, and
+a strip's along it, Page Up and Down by ten steps, Home and End to their
+ends. A grey keeps the hue it had. It edits a `zui.Color` or a
+`zui.ExtendedColor`; the field and each strip report the `slider` role,
+which `adjust` moves, the field in lightness.
+
+A calendar shows a month in six weeks of days, a medium control tall and
+square, under the weekdays' names in captions and its month and year in
+the title role between buttons to the month before and after. Today is
+ringed in the accent, the chosen day filled with it, and the days of the
+months either side muted. A click or Enter chooses a day; while its days
+are focused, Left and Right move a day, mirrored right to left, Up and
+Down a week, Home and End to the week's ends, Page Up and Down a month,
+and with Shift a year. With a `range`, the first choice starts it and
+the second ends it, either way round, and the days between are banded in
+the accent's container with square corners. Days outside `earliest` and
+`latest` are disabled. Its days report the `list_box` role, and each day
+an `option` named by its weekday, day, month and year. A date picker is
+a text field of the date as ISO 8601 writes it, which takes a whole date
+typed, with a button that opens the calendar in a popover, as Alt+Down
+in the field does; a chosen day closes it.
+
+A time picker edits hours and minutes in two segments of a field in the
+numeric role, each a `slider`: Up and Down step it, the minutes by
+`step_minutes`, digits type it, and Left and Right move between them. A
+button beside it opens a list of the day's times `step_minutes` apart,
+the nearest scrolled into view, of which only those in view are
+declared; Up and Down move through it and Enter or a click chooses one.
+
+A drop zone takes the files dropped on it whose names match its
+`accept`, extensions such as `".pdf"` or families of media types such as
+`"image/*"`, and, unless its `Payload` is `void`, a dragged `Payload`
+released on it (`ui.dropped`), drawn in the accent's container at 40%
+with a border of 2 in the accent while one is over it. A drop of files
+it accepts none of is refused, drawn in the danger's container and
+border for 1.5 s, and nothing is returned; `invalid` draws it so for the
+application. Its message ends in a link that returns `.browse`, so the
+application opens its file chooser. A `Payload` in a context without
+`Config.features.gestures` is a compile error naming the payload's type,
+and so is a color picker given anything but a `*zui.Color` or a
+`*zui.ExtendedColor`, as
+`"zui_widgets_data: colorPicker needs a *zui.Color or a *zui.ExtendedColor, got *u32"`.
+
+| Component | Edits | Returns |
+|---|---|---|
+| `colorPicker` | `*zui.Color` or `*zui.ExtendedColor` | changed |
+| `calendar` | `*Date`, the day chosen last, and the `*DateRange` | chosen |
+| `datePicker` | `*Date` | changed |
+| `timePicker` | `*Time` | changed |
+| `dropZone` | nothing | the `Drop(Payload)` taken: files, a payload or `.browse` |
+
 Each component declares its `zuiPreviews` in
 `zui_widgets_data.previews`. `of` given a value that is not a `Widgets`
 is a compile error, as

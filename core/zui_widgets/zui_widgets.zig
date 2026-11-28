@@ -658,6 +658,73 @@ pub const Part = enum {
     /// The dot beside a property changed from its default: `background`,
     /// `corner_radius` and `size[0]` for its side.
     property_changed,
+    /// `zui_widgets_data`'s color picker's field of lightness and chroma:
+    /// `border`, `focus_ring`, `corner_radius`, `size` and `gap` between
+    /// its rows.
+    color_plane,
+    /// The line along sRGB's edge in the field: `background` and `size[0]`
+    /// for its thickness.
+    color_gamut_edge,
+    /// The strip of hues: `background`, `border`, `focus_ring`,
+    /// `corner_radius`, `size[0]` for the height it takes the pointer in
+    /// and `size[1]` for its own.
+    color_hue_strip,
+    /// The strip of opacity, read as `color_hue_strip`, its `background`
+    /// beneath the checkerboard.
+    color_alpha_strip,
+    /// The checkerboard's darker squares: `background` and `size[0]` for
+    /// their side.
+    color_checker,
+    /// The handle on the field and on each strip: `border`, `shadow` and
+    /// `size[0]` for its side.
+    color_handle,
+    /// A swatch: `border`, `focus_ring`, `corner_radius`, `size` and
+    /// `gap` between swatches and fields.
+    color_swatch,
+    /// The swatch of the chosen color, read as `color_swatch`.
+    color_swatch_selected,
+    /// `zui_widgets_data`'s calendar's month and year: `text` and `gap`.
+    calendar_header,
+    /// The button to the month before: `background`, `focus_ring`,
+    /// `corner_radius`, `size[1]` for its side, `text` and `glyph`.
+    calendar_previous,
+    /// The button to the month after, read as `calendar_previous`.
+    calendar_next,
+    /// A weekday's name above its column: `text` and `size[1]` for its
+    /// height.
+    calendar_weekday,
+    /// A day: `background`, `border`, `focus_ring` on the keyboard's day,
+    /// `corner_radius`, `size[0]` for its side and `text`.
+    calendar_day,
+    /// Today, read as `calendar_day`.
+    calendar_today,
+    /// The chosen day, and a range's ends, read as `calendar_day`.
+    calendar_day_selected,
+    /// A day inside a range, read as `calendar_day`.
+    calendar_day_in_range,
+    /// A day of the month before or after, read as `calendar_day`.
+    calendar_day_outside,
+    /// `zui_widgets_data`'s time picker's field: `background`, `border`,
+    /// `corner_radius`, `size[1]` for its least height, `padding` and
+    /// `gap` before its button.
+    time_field,
+    /// Its hours or its minutes: `background`, `focus_ring`,
+    /// `corner_radius`, `size` for its least width and height, `padding`
+    /// and `text`.
+    time_segment,
+    /// The colon between them: `text`.
+    time_separator,
+    /// `zui_widgets_data`'s drop zone: `background`, `border`,
+    /// `corner_radius`, `padding`, `gap` and `text` for its message.
+    drop_zone,
+    /// The zone while something it takes is dragged over it, read as
+    /// `drop_zone`.
+    drop_zone_dragging_over,
+    /// The zone refusing what was dropped, read as `drop_zone`.
+    drop_zone_rejected,
+    /// The icon above the message: `text`, `size[0]` for its side and
+    /// `glyph`.
+    drop_zone_icon,
 };
 
 /// The parts only `zui_widgets_data`'s components, and `zui_reflect`'s
@@ -691,6 +758,30 @@ pub const data_parts = [_]Part{
     .property_row,
     .property_label,
     .property_changed,
+    .color_plane,
+    .color_gamut_edge,
+    .color_hue_strip,
+    .color_alpha_strip,
+    .color_checker,
+    .color_handle,
+    .color_swatch,
+    .color_swatch_selected,
+    .calendar_header,
+    .calendar_previous,
+    .calendar_next,
+    .calendar_weekday,
+    .calendar_day,
+    .calendar_today,
+    .calendar_day_selected,
+    .calendar_day_in_range,
+    .calendar_day_outside,
+    .time_field,
+    .time_segment,
+    .time_separator,
+    .drop_zone,
+    .drop_zone_dragging_over,
+    .drop_zone_rejected,
+    .drop_zone_icon,
 };
 
 /// How a widget moves a value it draws toward the skin's next one: at once,
@@ -1169,7 +1260,62 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .property_row => sized(skin.styled(.property_row, state), .{ property_label_least_width, medium_height }),
                 .property_label => skin.styled(.property_label, state),
                 .property_changed => sized(skin.styled(.property_changed, state), @splat(property_changed_side)),
+                .color_plane => sized(skin.styled(.color_plane, state), .{ color_plane_width, color_plane_height }),
+                .color_gamut_edge => sized(skin.styled(.color_gamut_edge, state), .{ divider_thickness, 0 }),
+                .color_hue_strip => skin.colorStrip(.color_hue_strip, state),
+                .color_alpha_strip => skin.colorStrip(.color_alpha_strip, state),
+                .color_checker => sized(skin.styled(.color_checker, state), @splat(color_checker_side)),
+                .color_handle => handle: {
+                    var handle = sized(skin.styled(.color_handle, state), @splat(color_handle_side));
+                    handle.border = .{ .color = Ui.Color.white, .widths = .all(color_handle_border_width) };
+                    handle.shadow = .{ .color = faded(tokens.colors.get(.idle).get(.shadow), color_handle_ring_share), .spread = color_handle_ring_width };
+                    break :handle handle;
+                },
+                .color_swatch => sized(skin.styled(.color_swatch, state), @splat(color_swatch_side)),
+                .color_swatch_selected => swatch: {
+                    var swatch = sized(skin.styled(.color_swatch_selected, state), @splat(color_swatch_side));
+                    if (swatch.border) |*border| {
+                        border.widths = .all(tokens.focus_ring_width);
+                        border.offset = if (swatch.focus_ring) |ring| ring.offset else 0;
+                    }
+                    break :swatch swatch;
+                },
+                .calendar_header => skin.styled(.calendar_header, state),
+                .calendar_previous => sized(withGlyph(skin.styled(.calendar_navigation, state), "<"), .{ small_icon, tokens.control_heights.get(.small) }),
+                .calendar_next => sized(withGlyph(skin.styled(.calendar_navigation, state), ">"), .{ small_icon, tokens.control_heights.get(.small) }),
+                .calendar_weekday => sized(skin.styled(.calendar_weekday, state), .{ medium_height, tokens.control_heights.get(.small) }),
+                .calendar_day => sized(skin.styled(.calendar_day, state), @splat(medium_height)),
+                .calendar_today => today: {
+                    var today = sized(skin.styled(.calendar_today, state), @splat(medium_height));
+                    if (today.border) |*border| border.widths = .all(calendar_today_ring_width);
+                    break :today today;
+                },
+                .calendar_day_selected => sized(skin.styled(.calendar_day_selected, state), @splat(medium_height)),
+                .calendar_day_in_range => sized(skin.styled(.calendar_day_in_range, state), @splat(medium_height)),
+                .calendar_day_outside => sized(skin.styled(.calendar_day_outside, state), @splat(medium_height)),
+                .time_field => sized(skin.styled(.time_field, state), .{ 0, medium_height }),
+                .time_segment => sized(skin.styled(.time_segment, state), @splat(tokens.target_floors.get(.pointer))),
+                .time_separator => skin.styled(.time_separator, state),
+                .drop_zone => skin.dropZone(.drop_zone, state, drop_zone_border_width, 1),
+                .drop_zone_dragging_over => skin.dropZone(.drop_zone_dragging_over, state, drop_zone_active_border_width, drop_zone_fill_share),
+                .drop_zone_rejected => skin.dropZone(.drop_zone_rejected, state, drop_zone_active_border_width, drop_zone_fill_share),
+                .drop_zone_icon => sized(skin.styled(.drop_zone_icon, state), .{ tokens.icon_sizes.get(.large), 0 }),
             };
+        }
+
+        /// A strip of the color picker is the approved 12 tall, and takes
+        /// the pointer across the pointer's target floor.
+        fn colorStrip(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+            return sized(skin.styled(designed, state), .{ @max(color_strip_thickness, skin.tokens.target_floors.get(.pointer)), color_strip_thickness });
+        }
+
+        fn dropZone(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, border_width: f32, fill_share: f32) Style(Ui) {
+            var zone = skin.styled(designed, state);
+            if (zone.border) |*border| border.widths = .all(border_width);
+            if (fill_share < 1) if (zone.background) |color| {
+                zone.background = faded(color, fill_share);
+            };
+            return zone;
         }
 
         /// A table's rows are as tall as a large control, and as a medium
@@ -1511,6 +1657,19 @@ const command_palette_greatest_width = 560;
 const command_palette_scrim_share = 0.5;
 const property_label_least_width = 120;
 const property_changed_side = 6;
+const color_plane_width = 240;
+const color_plane_height = 160;
+const color_strip_thickness = 12;
+const color_checker_side = 8;
+const color_handle_side = 18;
+const color_handle_border_width = 2;
+const color_handle_ring_width = 1;
+const color_handle_ring_share = 0.4;
+const color_swatch_side = 24;
+const calendar_today_ring_width = 1;
+const drop_zone_border_width = 1.5;
+const drop_zone_active_border_width = 2;
+const drop_zone_fill_share = 0.4;
 const badge_count_overflow = std.fmt.comptimePrint("{d}+", .{badge_count_most});
 
 const keyboard_scroll_step = 40;
@@ -1736,6 +1895,29 @@ const Designed = struct {
         property_row,
         property_label,
         property_changed,
+        color_plane,
+        color_gamut_edge,
+        color_hue_strip,
+        color_alpha_strip,
+        color_checker,
+        color_handle,
+        color_swatch,
+        color_swatch_selected,
+        calendar_header,
+        calendar_navigation,
+        calendar_weekday,
+        calendar_day,
+        calendar_today,
+        calendar_day_selected,
+        calendar_day_in_range,
+        calendar_day_outside,
+        time_field,
+        time_segment,
+        time_separator,
+        drop_zone,
+        drop_zone_dragging_over,
+        drop_zone_rejected,
+        drop_zone_icon,
     };
 
     const on_hover: zui.design.PartAppearance(void).Colors = .{ .surface = .secondary_container, .text = .on_secondary_container };
@@ -2149,7 +2331,56 @@ const Designed = struct {
         .property_row = .{ .padding = .{ .y = .xs }, .gap = .m },
         .property_label = .{ .text = .on_surface_muted, .type = .label, .on = .page },
         .property_changed = .{ .surface = .accent, .shape = .indicator },
+        .color_plane = .{ .outline = .outline_muted, .shape = .control, .gap = .s, .target = .pointer },
+        .color_gamut_edge = .{ .surface = .on_surface },
+        .color_hue_strip = .{ .outline = .outline_muted, .shape = .indicator, .target = .pointer },
+        .color_alpha_strip = .{ .surface = .surface, .outline = .outline_muted, .shape = .indicator, .target = .pointer },
+        .color_checker = .{ .surface = .surface_sunken },
+        .color_handle = .{ .shape = .indicator },
+        .color_swatch = .{ .outline = .outline_muted, .shape = .indicator, .gap = .s, .target = .pointer },
+        .color_swatch_selected = .{ .outline = .on_surface, .shape = .indicator, .gap = .s, .target = .pointer },
+        .calendar_header = .{ .text = .on_surface, .type = .title, .on = .page, .gap = .s },
+        .calendar_navigation = .{
+            .text = .on_surface,
+            .type = .body_strong,
+            .on = .page,
+            .shape = .control,
+            .target = .pointer,
+            .states = .{ .hovered = on_hover, .pressed = on_hover },
+        },
+        .calendar_weekday = .{ .text = .on_surface_muted, .type = .caption, .on = .page },
+        .calendar_day = calendarDay(.on_surface, .body),
+        .calendar_today = today: {
+            var today = calendarDay(.on_surface_accent, .body_strong);
+            today.outline = .accent;
+            break :today today;
+        },
+        .calendar_day_selected = .{ .surface = .accent, .text = .on_accent, .type = .body, .on = .calendar_day_selected, .shape = .indicator, .target = .pointer },
+        .calendar_day_in_range = .{ .surface = .accent_container, .text = .on_accent_container, .type = .body, .on = .calendar_day_in_range, .target = .pointer },
+        .calendar_day_outside = calendarDay(.on_surface_muted, .body),
+        .time_field = .{ .surface = .surface_sunken, .shape = .control, .padding = .{ .x = .s }, .gap = .xs },
+        .time_segment = .{ .text = .on_surface, .type = .numeric, .on = .time_field, .shape = .control, .padding = .{ .x = .xs }, .target = .pointer },
+        .time_separator = .{ .text = .on_surface_muted, .type = .numeric, .on = .time_field },
+        .drop_zone = dropZoneOf(.surface, .outline, .on_surface, .drop_zone),
+        .drop_zone_dragging_over = dropZoneOf(.accent_container, .accent, .on_accent_container, .drop_zone_dragging_over),
+        .drop_zone_rejected = dropZoneOf(.danger_container, .danger, .on_danger_container, .drop_zone_rejected),
+        .drop_zone_icon = .{ .icon = .on_surface_muted, .on = .drop_zone },
     });
+
+    fn calendarDay(comptime text: zui.design.ColorChoice(void), comptime type_role: zui.design.TypeRole) zui.design.PartAppearance(void) {
+        return .{
+            .text = text,
+            .type = type_role,
+            .on = .page,
+            .shape = .indicator,
+            .target = .pointer,
+            .states = .{ .hovered = on_hover, .pressed = on_hover },
+        };
+    }
+
+    fn dropZoneOf(comptime surface: zui.design.ColorChoice(void), comptime outline: zui.design.ColorChoice(void), comptime text: zui.design.ColorChoice(void), comptime on: @EnumLiteral()) zui.design.PartAppearance(void) {
+        return .{ .surface = surface, .outline = outline, .text = text, .type = .body, .on = on, .shape = .container, .padding = .{ .x = .xl, .y = .xl }, .gap = .s };
+    }
 
     fn bannerOf(comptime surface: zui.design.ColorChoice(void), comptime text: zui.design.ColorChoice(void), comptime on: @EnumLiteral()) zui.design.PartAppearance(void) {
         return .{ .surface = surface, .text = text, .type = .body, .on = on, .shape = .container, .padding = .{ .x = .l, .y = .m }, .gap = .m };

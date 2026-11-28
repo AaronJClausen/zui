@@ -2492,6 +2492,52 @@ in a table beside a tree of holds under a toolbar, the selected
 container's papers in a property grid, a status bar, and a command
 palette on Ctrl+K.
 
+<a id="widget-pickers"></a>
+
+### Pickers · *shipped*
+
+Pickers choose a color, a date, a time or a file. A color picker sets
+lightness up and chroma across a field in OKLCh at the chosen hue, with
+sRGB's edge drawn as a line, under a strip of hues and one of opacity
+over a checkerboard, a row of swatches, and fields for the color in hex
+and in OKLCh; a grey keeps the hue it had. A calendar shows a month in
+weeks under the weekdays' names, today ringed, and chooses a day by a
+click or the keyboard, or a range by two, banding the days between; it
+takes its month and weekday names and its first weekday from you, in
+English when you give none. A date picker holds the date as ISO 8601
+writes it in a field, with the calendar in a popover. A time picker
+edits hours and minutes in two segments, by the arrows or typed digits,
+and lists the day's times at its step, declaring only those in view. A
+drop zone takes the files dropped on it, of the types it accepts, and a
+dragged value of the type you name, drawn in the accent while one is
+over it and in the danger color when it refuses a drop.
+
+`src/ui/voyage.zig`
+
+```zig
+const livery_colors = [_]zui.Color{ .rgb(0x1d3f6e), .rgb(0xc8102e), .rgb(0xf2b700) };
+
+fn voyage(app: *App, ui: *Ui) void {
+    const data = zui_widgets_data.of(app.widgets);
+    if (data.calendar(ui, .of("voyage.dates"), &app.last_chosen, .{ .range = &app.dates, .today = app.today, .earliest = app.today })) app.replan();
+    _ = data.datePicker(ui, .of("voyage.sails"), &app.sails_on, .{ .earliest = app.today, .label = "Sails on" });
+    _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 15, .label = "Departs at" });
+    _ = data.colorPicker(ui, .of("voyage.livery"), &app.hull_color, .{ .alpha = false, .swatches = &livery_colors });
+    if (data.dropZone(ui, .of("voyage.papers"), ManifestCard, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {
+        .files => |files| {
+            var paths = files.paths();
+            while (paths.next()) |path| app.attachPaper(path);
+        },
+        .payload => |card| app.attachManifest(card),
+        .browse => app.chooseFiles(),
+    };
+}
+```
+
+The tour's Voyage screen plans a voyage with all five: its dates in a
+calendar, the day it sails, its departure, its hull's livery, and its
+papers dropped as files or its manifest's card dragged.
+
 <a id="widget-theme"></a>
 
 ### Theming widgets · *shipped*
