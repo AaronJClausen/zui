@@ -2042,6 +2042,31 @@ fn voyage(app: *App, ui: *Ui) void {
         <p>The tour's Voyage screen plans a voyage with all five: its dates in a calendar, the day it sails, its departure, its hull's livery, and its papers dropped as files or its manifest's card dragged.</p>
       </article>
 
+      <article class="feature" id="widget-views" data-title="Views">
+        <div class="feature-head"><h3>Views: code, sparklines, charts, timelines, node graphs and minimaps</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_widgets_views</code> holds views that show data rather than edit it, drawn through your <code class="z">zui_widgets.Widgets</code>. A code view shows lines in the code type with their numbers in a gutter, declaring only the lines in view, so a log of a million lines costs what one of a hundred does; it highlights lines, tints the current one, tags each line's level, and follows the tail as lines arrive until you scroll up, when a "Jump to latest" chip brings it back. A sparkline draws a run of values as a line over its shaded area with a dot at the last. A chart draws up to six series as bars or lines over a grid at round values, in the accent and then the categorical palette, with a tooltip of each series' value at the point under the pointer or the keyboard; a seventh series fails to compile. A timeline scrubs a playhead along a track of ranges and markers, Ctrl and the arrows jumping between markers. A node graph joins the ports of its nodes with curved edges on a canvas you pan and zoom, and drags its nodes; a minimap shows the whole of any content with the part in view, which you drag.</p>
+<script type="text/x-zig" data-file="src/ui/bridge.zig">
+const ports = [_][]const u8{ "Lisbon", "Antwerp", "Rotterdam" };
+const cargo = [_]zui_widgets_views.Series{
+    .{ .name = "Containers", .values = &.{ 420, 610, 880 } },
+    .{ .name = "Bulk", .values = &.{ 210, 340, 260 } },
+};
+
+fn bridge(app: *App, ui: *Ui) void {
+    const views = zui_widgets_views.of(app.widgets);
+    views.codeView(ui, .of("bridge.log"), app.engine_log, .{ .follow_tail = &app.following, .level = EngineLog.levelOf, .label = "Engine log" });
+    views.sparkline(ui, .of("bridge.speed"), app.speed_history[0..], .{ .label = "Speed" });
+    _ = views.chart(ui, .of("bridge.cargo"), &cargo, .{ .x_labels = &ports, .label = "Cargo by port" });
+    if (views.timeline(ui, .of("bridge.sonar"), &app.playhead, .{ .duration = 360, .markers = app.echoes, .ranges = app.selections })) app.seek();
+    const routing = views.nodeGraph(ui, .of("bridge.routing"), .{ .nodes = &app.nodes, .edges = &app.edges }, &app.routing_view, .{ .label = "Routing" });
+    if (routing.selection_changed) app.inspect(app.routing_view.selected);
+    var shown = app.routing_view.visible();
+    if (views.minimap(ui, .of("bridge.map"), .{ .size = app.routing_size, .items = app.nodeRects() }, &shown, .{})) app.routing_view.show(shown);
+}
+</script>
+        <p>The tour's Bridge screen puts all six on a ship's bridge: the engine room's log, gauges of speed, fuel and wind, the cargo by port, a sonar recording and the cargo's routing beside its minimap.</p>
+      </article>
+
       <article class="feature" id="widget-theme" data-title="Theming widgets">
         <div class="feature-head"><h3>Theming widgets</h3><span class="pill shipped">Shipped</span></div>
         <p>A widget set is styled by a skin: any struct that declares <code class="z">zuiStyle(part, state, environment)</code> and returns a <code class="z">zui_widgets.Style(Ui)</code> for each element a widget draws, so a theme pack restyles every widget without forking it. The skin reads the environment, so it follows dark mode, contrast and text size, and the style's <code class="z">focus_ring</code> is drawn while a control has focus. A mistake in a skin fails to compile with a message naming it. <code class="z">zui_widgets.DesignSkin(Ui)</code> is zui's own skin: every part drawn in the roles, tiers and shapes of the default design, from <code class="z">zui.design.Tokens</code> you resolve again when a preference changes, so the widgets follow the theme, contrast, density, text size and color vision. Its focus ring is drawn 2 units outside the control, so it shows on an accent-filled button or a checked box as well as on the page. A button takes a variant, <code class="z">primary</code>, <code class="z">secondary</code>, <code class="z">tonal</code>, <code class="z">tertiary</code> or <code class="z">danger</code>.</p>

@@ -8,6 +8,7 @@ const zui_testing = @import("zui_testing");
 const zui_async = @import("zui_async");
 const zui_widgets = @import("zui_widgets");
 const zui_widgets_data = @import("zui_widgets_data");
+const zui_widgets_views = @import("zui_widgets_views");
 const zui_reflect = @import("zui_reflect");
 const zui_tracy = @import("zui_tracy");
 const zui_app = @import("zui_app");
@@ -182,6 +183,7 @@ fn declareWidgetsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     declareOverlaysWith(widgets, ui, scope);
     declareFeedbackWith(widgets, ui, scope);
     declareDataWith(widgets, ui, scope);
+    declareViewsWith(widgets, ui, scope);
 }
 
 const CheckRow = struct {
@@ -266,6 +268,44 @@ fn declareDataWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
         .payload => {},
     };
     inline for (zui_widgets_data.previews.all) |Component| {
+        Component.declare(widgets, ui, zui_design.Permutations(Component, .glance).preview(.{}));
+    }
+}
+
+const CheckLog = struct {
+    pub fn count(_: CheckLog) usize {
+        return 1_000_000;
+    }
+
+    pub fn line(_: CheckLog, _: usize) []const u8 {
+        return "line";
+    }
+};
+
+fn checkLevel(index: usize, _: []const u8) ?std.log.Level {
+    return if (index % 2 == 0) .warn else null;
+}
+
+const check_series = [_]zui_widgets_views.Series{ .{ .name = "a", .values = &.{ 1, 2 } }, .{ .name = "b", .values = &.{ 3, -1 } } };
+const check_edges = [_]zui_widgets_views.GraphEdge{.{ .from = .{ .node = 0, .port = 0 }, .to = .{ .node = 1, .port = 0 } }};
+var check_nodes_of_graph = [_]zui_widgets_views.GraphNode{ .{ .title = "a", .position = .{ 0, 0 }, .outputs = &.{"out"} }, .{ .title = "b", .position = .{ 200, 0 }, .inputs = &.{"in"} } };
+var check_graph_view: zui_widgets_views.GraphView = .{};
+var check_playhead: f64 = 0;
+var check_following = true;
+var check_shown: zui.Rect = .{ .width = 10, .height = 10 };
+
+fn declareViewsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
+    const views = zui_widgets_views.of(widgets);
+    views.codeView(ui, scope.child("code"), CheckLog{}, .{ .highlights = &.{3}, .current_line = 2, .follow_tail = &check_following, .level = checkLevel });
+    views.codeView(ui, scope.child("code_lines"), &[_][]const u8{ "a", "b" }, .{ .line_numbers = false });
+    views.sparkline(ui, scope.child("sparkline"), &.{ 1, 3, 2 }, .{ .baseline = 2 });
+    if (views.chart(ui, scope.child("chart"), &check_series, .{ .kind = .line, .x_labels = &.{ "x", "y" } })) |point| check_split = @floatFromInt(point);
+    if (views.timeline(ui, scope.child("timeline"), &check_playhead, .{ .duration = 10, .markers = &.{5}, .ranges = &.{.{ .start = 1, .end = 2 }} })) check_split = 190;
+    const graph = views.nodeGraph(ui, scope.child("graph"), .{ .nodes = &check_nodes_of_graph, .edges = &check_edges }, &check_graph_view, .{});
+    if (graph.selection_changed or graph.moved != null or graph.panned or graph.zoomed) check_split = 200;
+    check_shown = check_graph_view.visible();
+    if (views.minimap(ui, scope.child("minimap"), .{ .size = .{ 400, 300 }, .items = &.{.{ .width = 20, .height = 20 }} }, &check_shown, .{})) check_graph_view.show(check_shown);
+    inline for (zui_widgets_views.previews.all) |Component| {
         Component.declare(widgets, ui, zui_design.Permutations(Component, .glance).preview(.{}));
     }
 }

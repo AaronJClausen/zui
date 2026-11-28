@@ -2538,6 +2538,53 @@ The tour's Voyage screen plans a voyage with all five: its dates in a
 calendar, the day it sails, its departure, its hull's livery, and its
 papers dropped as files or its manifest's card dragged.
 
+<a id="widget-views"></a>
+
+### Views: code, sparklines, charts, timelines, node graphs and minimaps · *shipped*
+
+`zui_widgets_views` holds views that show data rather than edit it,
+drawn through your `zui_widgets.Widgets`. A code view shows lines in the
+code type with their numbers in a gutter, declaring only the lines in
+view, so a log of a million lines costs what one of a hundred does; it
+highlights lines, tints the current one, tags each line's level, and
+follows the tail as lines arrive until you scroll up, when a "Jump to
+latest" chip brings it back. A sparkline draws a run of values as a line
+over its shaded area with a dot at the last. A chart draws up to six
+series as bars or lines over a grid at round values, in the accent and
+then the categorical palette, with a tooltip of each series' value at
+the point under the pointer or the keyboard; a seventh series fails to
+compile. A timeline scrubs a playhead along a track of ranges and
+markers, Ctrl and the arrows jumping between markers. A node graph joins
+the ports of its nodes with curved edges on a canvas you pan and zoom,
+and drags its nodes; a minimap shows the whole of any content with the
+part in view, which you drag.
+
+`src/ui/bridge.zig`
+
+```zig
+const ports = [_][]const u8{ "Lisbon", "Antwerp", "Rotterdam" };
+const cargo = [_]zui_widgets_views.Series{
+    .{ .name = "Containers", .values = &.{ 420, 610, 880 } },
+    .{ .name = "Bulk", .values = &.{ 210, 340, 260 } },
+};
+
+fn bridge(app: *App, ui: *Ui) void {
+    const views = zui_widgets_views.of(app.widgets);
+    views.codeView(ui, .of("bridge.log"), app.engine_log, .{ .follow_tail = &app.following, .level = EngineLog.levelOf, .label = "Engine log" });
+    views.sparkline(ui, .of("bridge.speed"), app.speed_history[0..], .{ .label = "Speed" });
+    _ = views.chart(ui, .of("bridge.cargo"), &cargo, .{ .x_labels = &ports, .label = "Cargo by port" });
+    if (views.timeline(ui, .of("bridge.sonar"), &app.playhead, .{ .duration = 360, .markers = app.echoes, .ranges = app.selections })) app.seek();
+    const routing = views.nodeGraph(ui, .of("bridge.routing"), .{ .nodes = &app.nodes, .edges = &app.edges }, &app.routing_view, .{ .label = "Routing" });
+    if (routing.selection_changed) app.inspect(app.routing_view.selected);
+    var shown = app.routing_view.visible();
+    if (views.minimap(ui, .of("bridge.map"), .{ .size = app.routing_size, .items = app.nodeRects() }, &shown, .{})) app.routing_view.show(shown);
+}
+```
+
+The tour's Bridge screen puts all six on a ship's bridge: the engine
+room's log, gauges of speed, fuel and wind, the cargo by port, a sonar
+recording and the cargo's routing beside its minimap.
+
 <a id="widget-theme"></a>
 
 ### Theming widgets · *shipped*

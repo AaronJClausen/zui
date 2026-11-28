@@ -128,7 +128,7 @@ packages.
 | Layer | Holds | Bound |
 |---|---|---|
 | **Core** (`zui`) | layout, interaction, state, the frame boundary, sources and demand, the shared vocabulary, every contract and its checks | no OS calls, no drawing, no threads of its own beyond `Io` it is given; identical behavior on every target |
-| **Modules** (`zui_*`, in `core/`) | defaults built on the public API: async sources, widgets, data components, reflection, testing, tracing, the app runner, wire, debug, motion, color, icons, design | the public API only, enforced by the module boundary (§3.3) |
+| **Modules** (`zui_*`, in `core/`) | defaults built on the public API: async sources, widgets, data components, views, reflection, testing, tracing, the app runner, wire, debug, motion, color, icons, design | the public API only, enforced by the module boundary (§3.3) |
 | **Draw** (`zui_draw`) *(planned: stage 17)* | a frame's commands turned into primitives and batches for every output that draws pixels, and the CPU reference renderer that executes them exactly (§13.6) | pure Zig, for every target the core builds for; memory fixed at `init`; one implementation, which every pixel output uses |
 | **GPU** (`zui_gpu`) *(planned: stage 18)* | devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back, and what this device can do; a backend for each API: Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal | implement the GPU contract; only the backends a build names compile, and the first that starts at run time is used; the system's drivers are loaded at run time |
 | **Text** | faces, shaping, rasterizing and the glyph atlas; typefaces; the layout of a run that font systems and renderers share | implement the text contract; never import a renderer. Today a per-codepoint pen and stb_truetype; zui's own face, runs and shaper replace them (stage 12) |
@@ -208,9 +208,10 @@ its tests import. The build gives a module only the imports the graph
 names, so an `@import` of any other module fails to compile, and it
 refuses a graph with a cycle or a name it does not declare. So
 `zui_design` takes its color math from `zui_color`, and
-`zui_widgets_data` names the `zui_widgets.Widgets` it draws through. A
-module may also import its own build options (`zui_tracy_options`) and a
-third-party library it binds, never another part of zui.
+`zui_widgets_data` and `zui_widgets_views` name the
+`zui_widgets.Widgets` they draw through. A module may also import its
+own build options (`zui_tracy_options`) and a third-party library it
+binds, never another part of zui.
 
 ### 3.4 Build options
 
@@ -3951,6 +3952,110 @@ is a compile error, as
 `"zui_widgets_data: of needs a zui_widgets.Widgets(Ui, Skin), got u32"`,
 and so are a table's rows of another shape, naming the shapes it takes.
 
+#### 19.2.2 `zui_widgets_views`
+
+`zui_widgets_views.of(widgets)` gives views that show data rather than
+edit it, a `zui_widgets_views.Views(Ui, Skin)`, drawn through the
+`zui_widgets.Widgets(Ui, Skin)` it is given, a module beneath it in the
+module graph (§3.3). Their parts are tags of `zui_widgets.Part`, listed
+in `zui_widgets.views_parts`, so a skin restyles them as it restyles
+every widget, and `DesignSkin` styles them from `Tokens`. The render
+commands draw no line or curve, so the views draw theirs in boxes: a
+line of values as a column of boxes every 2 units, at most 240 to a
+line, and a curve as boxes along short segments of it.
+
+| Component | Edits | Returns |
+|---|---|---|
+| `codeView` | `*bool`, following the tail | nothing |
+| `sparkline` | nothing | nothing |
+| `chart` | nothing | the point its tooltip shows |
+| `timeline` | `*f64`, the playhead | moved |
+| `nodeGraph` | the nodes' positions and the `*GraphView`: pan, zoom and the selected node | `.{ selection_changed, moved, panned, zoomed }` |
+| `minimap` | `*zui.Rect`, the part in view | moved |
+
+A code view's lines are a slice of `[]const u8` or a value with
+`count()` and `line(index)`, in the `code` type role on the sunken
+surface, each as tall as the role's line. Only the lines in view are
+declared, and one either side, so a view of a million lines declares as
+much as one of a hundred; their numbers stand in a gutter, which stays
+while the lines scroll sideways. It draws the lines in `highlights` in
+the selection's colors, the current line on the secondary container at
+half its alpha, and before each line the tag of its `level`, an error's
+on the danger's container and a warning's on the warning's. While
+`follow_tail` is true it keeps its last line in sight as lines arrive; a
+scroll up turns it off and shows a "Jump to latest" chip, which, as End
+does, turns it on again. While focused the arrows, Page Up and Down,
+Home and End scroll it. It reports the `scroll_area` role, and each line
+a `label`, selected while highlighted.
+
+A sparkline draws its values from the lowest at the bottom to the
+highest at the top, as a line 1.5 units thick in the accent over its
+area at 24% of the accent, with a dot of 6 in the accent ringed by 2 in
+the surface at the last value and, with a `baseline`, a line dashed 2 on
+3 in `outline_muted` at that value. It reports the `image` role, its
+value its latest, lowest and highest values.
+
+A chart draws its series as bars or lines over four to six grid lines at
+round values of a range that holds zero, each value named along the side
+and each point along the bottom in captions, the names left out at a
+stride where they would touch. Its series take the accent, then the
+violet, teal, amber, rose and green categories' fills; its series are a
+pointer to an array of `Series`, and more than six is a compile error,
+as
+`"zui_widgets_views: a chart draws at most 6 series, got 7; show the rest in a table"`.
+A point's bars share its band, less a quarter between points. The
+pointer over a point, or the keyboard's point while the plot is focused,
+shows a tooltip of the point's name and each series' value beside its
+swatch and, on lines, a ringed dot on each line; Left and Right move the
+keyboard's point, Home and End to the ends. A legend names each series
+beneath a chart of more than one. The plot reports the `image` role, its
+value the keyboard's point.
+
+A timeline is a track 32 units tall on the sunken surface from 0 to
+`duration`, its `ranges` in the accent's container with a border of 1 in
+the accent, its `markers` dots of 8 in the warning color, and its
+playhead a line of 2 in the accent with a handle of 12 at its top. A
+press places the playhead and a drag scrubs it; while focused Left and
+Right move it a `step`, a hundredth of the duration unless given, Page
+Up and Down ten, Home and End to its ends, and with Ctrl to the marker
+before or after. Ticks stand beneath at steps a clock reads well, the
+major ones named in minutes and seconds. The track reports the `slider`
+role, which `adjust` moves.
+
+A node graph draws each node as a card on the raised surface at the
+`raised` elevation, its title in `label_strong` and a row for each of
+its inputs on its leading edge and outputs on its trailing edge, each
+port a dot of 10 ringed by 2 in the raised surface, on a canvas of the
+background with dots of 1.5 every 24 units, which space out rather than
+crowd. An edge from an output to an input is a horizontal cubic 2 units
+thick in `outline`, in the accent while it touches the selected node,
+whose border is 2 in `on_surface` at the `floating` elevation. Dragging
+the canvas pans it and dragging a node moves it; a click selects a node,
+and one on the canvas clears the selection. While the canvas is focused
+the arrows pan it, + and - zoom about its middle, from a quarter to four
+times, and 0 resets it; while a node is focused the arrows move it a
+step of the grid and Enter selects it. In a context with
+`Config.features.gestures` two fingers pan and zoom the canvas, and a
+node holds its pointer with a custom recognizer, so it does not coast.
+`GraphView.visible()` is the part of the graph in sight, which a minimap
+edits, `show` pans to one, and `fit` zooms, to at most 1, to show an
+extent. The canvas reports the `group` role and each node a `button`,
+selected while it is.
+
+A minimap draws the whole of its content scaled into a frame of 160 by
+100 on the sunken surface at the `raised` elevation, with the part in
+view, `view`, over it in the accent at 12% with a border of 1.5 in the
+accent. Dragging the view moves it and a press beside it centers it
+there, kept inside the content; while focused the arrows move it a tenth
+of the content and Home to its start. It reports the `group` role, its
+value the part in view, which `adjust` moves up and down.
+
+Each view declares its `zuiPreviews` in `zui_widgets_views.previews`.
+`of` given a value that is not a `Widgets` is a compile error, as
+`"zui_widgets_views: of needs a zui_widgets.Widgets(Ui, Skin), got u32"`,
+and so are a code view's lines of another shape and a chart's series in
+a slice, each naming the shape it takes.
+
 ### 19.3 `zui_reflect`
 
 `inspector(widgets, ui, id, &value)` declares an editor per field of a
@@ -4566,7 +4671,7 @@ The order follows the dependencies of the design, not a calendar.
 | 8. Effects | optional commands, lowering, transforms with hit inversion, materials, `ExtendedColor` | lowering tested for each; one renderer draws each; HDR white brighter than SDR on the Windows host |
 | 9. Seeing the UI | `zui_debug`, semantics with accessibility actions, safety sweeps, the demo in a browser | the Windows host bridges semantics to UI Automation |
 | 10. Reach | Linux and web hosts; services; window decorations; many windows | each host passes its suite and runs the demo unchanged |
-| 11. Polish | `zui_motion` and exit ghosts; the design system: its vocabulary and appearance contract, `zui_design`, the type scale, corner shapes and nested corners, the system's accent, the default design, its components and `zui_widgets_data`, the audit, permutations and the review; full text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples and the template | each with `zui_testing` coverage; every widget meets §18.4 in every theme, contrast and density; IME on Windows |
+| 11. Polish | `zui_motion` and exit ghosts; the design system: its vocabulary and appearance contract, `zui_design`, the type scale, corner shapes and nested corners, the system's accent, the default design, its components, `zui_widgets_data` and `zui_widgets_views`, the audit, permutations and the review; full text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples and the template | each with `zui_testing` coverage; every widget meets §18.4 in every theme, contrast and density; IME on Windows |
 | 15. Charter *(wave 0)* | the scope, the layers and these stages in the spec; the plan's items in the roadmap; a module graph in place of the rule that a module imports only its own directory and `zui` | the spec, the architecture and the roadmap name every layer, stage and item; an import outside a module's declared graph fails the build |
 | 16. Defects *(wave 0)* | the limits the core does not yet keep; the Windows, Linux and terminal hosts' lost, stranded and doubled events and settings; the glyph atlas until stage 12 replaces it | a frame past `max_render_commands` sweeps clean; a pinch on a custom recognizer zooms once it declines; the terminal is restored after a signal or a panic; one oversize glyph costs only itself |
 | 17. Drawing *(waves 1, 2 and 6)* | `zui_draw`: the primitives and each shape's coverage in the spec (§13.6), the scene builder, the CPU reference, conformance against the reference, every renderer on the stage; effects on it; a larger vocabulary: group opacity, rounded and rotated clips, more gradients, image source rectangles, paths | every pixel on every target comes through `zui_draw`; the reference's pixels are identical on every machine and optimize mode; the renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file calls sokol_gl, and raylib is gone |

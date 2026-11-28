@@ -45,6 +45,7 @@ pub const Screen = enum {
     cabin_booking,
     manifest,
     voyage,
+    bridge,
     clickable_chaos,
     preferences,
 

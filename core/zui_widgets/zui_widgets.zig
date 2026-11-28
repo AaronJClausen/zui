@@ -725,6 +725,120 @@ pub const Part = enum {
     /// The icon above the message: `text`, `size[0]` for its side and
     /// `glyph`.
     drop_zone_icon,
+    /// `zui_widgets_views`' code view: `background`, `border`,
+    /// `focus_ring`, `corner_radius`, `padding` and `text`.
+    code_view,
+    /// The column of line numbers: `text`, `border` for the line at its
+    /// trailing edge and `padding`.
+    code_view_gutter,
+    /// A line: `text` and `size[1]` for its least height.
+    code_view_line,
+    /// The line the application is at: `background`.
+    code_view_current_line,
+    /// A highlighted line: `background` and `text`.
+    code_view_highlight,
+    /// An error's level tag: `background`, `corner_radius`, `padding` and
+    /// `text`.
+    code_view_level_error,
+    /// A warning's level tag, read as `code_view_level_error`.
+    code_view_level_warning,
+    /// An information's or a debug line's level tag, read as
+    /// `code_view_level_error`.
+    code_view_level_info,
+    /// `zui_widgets_views`' sparkline's line: `background` and `size[0]`
+    /// for its thickness.
+    sparkline_line,
+    /// The area beneath the line: `background`.
+    sparkline_area,
+    /// The dot at the last value: `background`, `border` for its ring,
+    /// `corner_radius` and `size[0]` for its side with the ring.
+    sparkline_endpoint,
+    /// The dashed line at the baseline's value: `background`, `size[0]`
+    /// for a dash's length, `size[1]` for its thickness and `gap` between
+    /// dashes.
+    sparkline_baseline,
+    /// `zui_widgets_views`' chart's plot, which takes the pointer and the
+    /// keyboard: `focus_ring` and `corner_radius`.
+    chart_plot,
+    /// A line of the grid at a round value: `background` and `size[1]` for
+    /// its thickness.
+    chart_grid,
+    /// A value along the side or a point's name along the bottom: `text`
+    /// and `gap` from the plot.
+    chart_axis_label,
+    /// The first series' bars and line: `background` and `size[0]` for its
+    /// line's thickness.
+    chart_series_1,
+    /// The second series', read as `chart_series_1`.
+    chart_series_2,
+    /// The third series', read as `chart_series_1`.
+    chart_series_3,
+    /// The fourth series', read as `chart_series_1`.
+    chart_series_4,
+    /// The fifth series', read as `chart_series_1`.
+    chart_series_5,
+    /// The sixth series', read as `chart_series_1`.
+    chart_series_6,
+    /// The dot on a line at the point the tooltip shows: `border` for its
+    /// ring, `corner_radius` and `size[0]` for its side with the ring; its
+    /// series gives its fill.
+    chart_point,
+    /// A series' swatch in the tooltip and the legend: `corner_radius` and
+    /// `size`.
+    chart_tooltip_swatch,
+    /// The legend beneath a chart of more than one series: `text` and
+    /// `gap` between its entries.
+    chart_legend,
+    /// `zui_widgets_views`' timeline's track: `background`, `focus_ring`,
+    /// `corner_radius` and `size[1]` for its height.
+    timeline_track,
+    /// A range along it: `background`, `border` and `corner_radius`.
+    timeline_range,
+    /// The playhead's line: `background` and `size[0]` for its thickness.
+    timeline_playhead,
+    /// The handle at the top of the playhead: `background`,
+    /// `corner_radius` and `size[0]` for its side.
+    timeline_playhead_handle,
+    /// A tick beneath the track: `background`, `size[0]` for its
+    /// thickness and `size[1]` for a major tick's length.
+    timeline_tick,
+    /// The time beside a major tick: `text`.
+    timeline_tick_label,
+    /// A marker on the track: `background`, `corner_radius` and `size[0]`
+    /// for its side.
+    timeline_marker,
+    /// `zui_widgets_views`' node graph's canvas: `background`,
+    /// `focus_ring` and `size[0]` for the grid's spacing at a zoom of 1.
+    node_graph_canvas,
+    /// A dot of the canvas's grid: `background`, `corner_radius` and
+    /// `size[0]` for its side.
+    node_graph_grid_dot,
+    /// A node: `background`, `border`, `focus_ring`, `shadow`,
+    /// `corner_radius`, `padding` and `size[1]` for the height of its
+    /// title and of each row of ports, at a zoom of 1.
+    node_graph_node,
+    /// The selected node, read as `node_graph_node`.
+    node_graph_node_selected,
+    /// A node's title: `text`.
+    node_graph_node_title,
+    /// A port's name: `text`.
+    node_graph_port_label,
+    /// A port on a node's edge: `background`, `border` for its ring,
+    /// `corner_radius` and `size[0]` for its side with the ring.
+    node_graph_port,
+    /// An edge between two ports: `background` and `size[0]` for its
+    /// thickness.
+    node_graph_edge,
+    /// An edge of the selected node, read as `node_graph_edge`.
+    node_graph_edge_selected,
+    /// `zui_widgets_views`' minimap's frame: `background`, `focus_ring`,
+    /// `shadow`, `corner_radius` and `size`.
+    minimap,
+    /// What the minimap draws of the content: `background`.
+    minimap_item,
+    /// The part of the content in view: `background`, `border` and
+    /// `corner_radius`.
+    minimap_viewport,
 };
 
 /// The parts only `zui_widgets_data`'s components, and `zui_reflect`'s
@@ -782,6 +896,54 @@ pub const data_parts = [_]Part{
     .drop_zone_dragging_over,
     .drop_zone_rejected,
     .drop_zone_icon,
+};
+
+/// The parts only `zui_widgets_views`' views ask a skin for, which their
+/// own tests reach.
+pub const views_parts = [_]Part{
+    .code_view,
+    .code_view_gutter,
+    .code_view_line,
+    .code_view_current_line,
+    .code_view_highlight,
+    .code_view_level_error,
+    .code_view_level_warning,
+    .code_view_level_info,
+    .sparkline_line,
+    .sparkline_area,
+    .sparkline_endpoint,
+    .sparkline_baseline,
+    .chart_plot,
+    .chart_grid,
+    .chart_axis_label,
+    .chart_series_1,
+    .chart_series_2,
+    .chart_series_3,
+    .chart_series_4,
+    .chart_series_5,
+    .chart_series_6,
+    .chart_point,
+    .chart_tooltip_swatch,
+    .chart_legend,
+    .timeline_track,
+    .timeline_range,
+    .timeline_playhead,
+    .timeline_playhead_handle,
+    .timeline_tick,
+    .timeline_tick_label,
+    .timeline_marker,
+    .node_graph_canvas,
+    .node_graph_grid_dot,
+    .node_graph_node,
+    .node_graph_node_selected,
+    .node_graph_node_title,
+    .node_graph_port_label,
+    .node_graph_port,
+    .node_graph_edge,
+    .node_graph_edge_selected,
+    .minimap,
+    .minimap_item,
+    .minimap_viewport,
 };
 
 /// How a widget moves a value it draws toward the skin's next one: at once,
@@ -1300,6 +1462,69 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .drop_zone_dragging_over => skin.dropZone(.drop_zone_dragging_over, state, drop_zone_active_border_width, drop_zone_fill_share),
                 .drop_zone_rejected => skin.dropZone(.drop_zone_rejected, state, drop_zone_active_border_width, drop_zone_fill_share),
                 .drop_zone_icon => sized(skin.styled(.drop_zone_icon, state), .{ tokens.icon_sizes.get(.large), 0 }),
+                .code_view => skin.styled(.code_view, state),
+                .code_view_gutter => gutter: {
+                    var gutter = skin.styled(.code_view_gutter, state);
+                    if (gutter.border) |*border| border.widths = .{ .right = tokens.outline_width };
+                    break :gutter gutter;
+                },
+                .code_view_line => skin.styled(.code_view_line, state),
+                .code_view_current_line => line: {
+                    var line = skin.styled(.code_view_current_line, state);
+                    if (line.background) |color| line.background = faded(color, code_view_current_line_share);
+                    break :line line;
+                },
+                .code_view_highlight => skin.styled(.code_view_highlight, state),
+                .code_view_level_error => skin.styled(.code_view_level_error, state),
+                .code_view_level_warning => skin.styled(.code_view_level_warning, state),
+                .code_view_level_info => skin.styled(.code_view_level_info, state),
+                .sparkline_line => sized(skin.styled(.sparkline_line, state), .{ sparkline_stroke_width, 0 }),
+                .sparkline_area => area: {
+                    var area = skin.styled(.sparkline_area, state);
+                    if (area.background) |color| area.background = faded(color, sparkline_area_share);
+                    break :area area;
+                },
+                .sparkline_endpoint => skin.ringedDot(.sparkline_endpoint, state, sparkline_endpoint_side),
+                .sparkline_baseline => baseline: {
+                    var baseline = sized(skin.styled(.sparkline_baseline, state), .{ sparkline_dash_length, divider_thickness });
+                    baseline.gap = sparkline_dash_gap;
+                    break :baseline baseline;
+                },
+                .chart_plot => skin.styled(.chart_plot, state),
+                .chart_grid => sized(skin.styled(.chart_grid, state), .{ 0, divider_thickness }),
+                .chart_axis_label => skin.styled(.chart_axis_label, state),
+                inline .chart_series_1, .chart_series_2, .chart_series_3, .chart_series_4, .chart_series_5, .chart_series_6 => |series_part| skin.seriesFill(comptime seriesIndexOf(series_part)),
+                .chart_point => skin.ringedDot(.chart_point, state, chart_point_side),
+                .chart_tooltip_swatch => sized(skin.styled(.chart_tooltip_swatch, state), @splat(chart_swatch_side)),
+                .chart_legend => skin.styled(.chart_legend, state),
+                .timeline_track => sized(skin.styled(.timeline_track, state), .{ 0, timeline_track_height }),
+                .timeline_range => skin.styled(.timeline_range, state),
+                .timeline_playhead => sized(skin.styled(.timeline_playhead, state), .{ timeline_playhead_width, 0 }),
+                .timeline_playhead_handle => sized(skin.styled(.timeline_playhead_handle, state), @splat(timeline_handle_side)),
+                .timeline_tick => sized(skin.styled(.timeline_tick, state), .{ divider_thickness, timeline_major_tick_length }),
+                .timeline_tick_label => skin.styled(.timeline_tick_label, state),
+                .timeline_marker => sized(skin.styled(.timeline_marker, state), @splat(timeline_marker_side)),
+                .node_graph_canvas => sized(skin.styled(.node_graph_canvas, state), @splat(node_graph_grid_spacing)),
+                .node_graph_grid_dot => sized(skin.styled(.node_graph_grid_dot, state), @splat(node_graph_dot_side)),
+                .node_graph_node => skin.graphNode(.node_graph_node, state, .raised, tokens.outline_width),
+                .node_graph_node_selected => skin.graphNode(.node_graph_node_selected, state, .floating, node_graph_selected_border_width),
+                .node_graph_node_title => skin.styled(.node_graph_node_title, state),
+                .node_graph_port_label => skin.styled(.node_graph_port_label, state),
+                .node_graph_port => skin.ringedDot(.node_graph_port, state, node_graph_port_side),
+                .node_graph_edge => sized(skin.styled(.node_graph_edge, state), .{ node_graph_edge_width, 0 }),
+                .node_graph_edge_selected => sized(skin.styled(.node_graph_edge_selected, state), .{ node_graph_edge_width, 0 }),
+                .minimap => frame: {
+                    var frame = sized(skin.styled(.minimap, state), .{ minimap_width, minimap_height });
+                    frame.shadow = tokens.elevations.get(.raised).shadow;
+                    break :frame frame;
+                },
+                .minimap_item => skin.styled(.minimap_item, state),
+                .minimap_viewport => viewport: {
+                    var viewport = skin.styled(.minimap_viewport, state);
+                    if (viewport.background) |color| viewport.background = faded(color, minimap_viewport_share);
+                    if (viewport.border) |*border| border.widths = .all(minimap_viewport_border_width);
+                    break :viewport viewport;
+                },
             };
         }
 
@@ -1307,6 +1532,34 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         /// the pointer across the pointer's target floor.
         fn colorStrip(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             return sized(skin.styled(designed, state), .{ @max(color_strip_thickness, skin.tokens.target_floors.get(.pointer)), color_strip_thickness });
+        }
+
+        /// A dot `side` across, ringed outside that in the surface beneath it.
+        fn ringedDot(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, side: f32) Style(Ui) {
+            var dot = sized(skin.styled(designed, state), @splat(side + 2 * surface_ring_width));
+            if (dot.border) |*border| border.widths = .all(surface_ring_width);
+            return dot;
+        }
+
+        /// The accent first, then the categories in the order the chart's
+        /// series take them.
+        fn seriesFill(skin: *const Skin, index: usize) Style(Ui) {
+            const tokens = skin.tokens;
+            const fill = if (index == 0) tokens.colors.get(.idle).get(.accent) else tokens.categories.get(chart_series_categories[index - 1]).fill;
+            return .{ .background = fill, .size = .{ chart_line_width, 0 } };
+        }
+
+        fn seriesIndexOf(comptime part: Part) usize {
+            return (std.fmt.parseInt(usize, @tagName(part)["chart_series_".len..], 10) catch unreachable) - 1;
+        }
+
+        /// A node at `elevation`, its rows as tall as a small control.
+        fn graphNode(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation, border_width: f32) Style(Ui) {
+            const tokens = skin.tokens;
+            var node = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(.small) });
+            node.shadow = tokens.elevations.get(elevation).shadow;
+            if (node.border) |*border| border.widths = .all(border_width);
+            return node;
         }
 
         fn dropZone(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, border_width: f32, fill_share: f32) Style(Ui) {
@@ -1670,6 +1923,30 @@ const calendar_today_ring_width = 1;
 const drop_zone_border_width = 1.5;
 const drop_zone_active_border_width = 2;
 const drop_zone_fill_share = 0.4;
+const code_view_current_line_share = 0.5;
+const sparkline_stroke_width = 1.5;
+const sparkline_area_share = 0.24;
+const sparkline_endpoint_side = 6;
+const sparkline_dash_length = 2;
+const sparkline_dash_gap = 3;
+const chart_point_side = 8;
+const chart_line_width = 2;
+const chart_swatch_side = 10;
+const chart_series_categories = [_]zui.design.Category{ .violet, .teal, .amber, .rose, .green };
+const timeline_track_height = 32;
+const timeline_playhead_width = 2;
+const timeline_handle_side = 12;
+const timeline_major_tick_length = 8;
+const timeline_marker_side = 8;
+const node_graph_grid_spacing = 24;
+const node_graph_dot_side = 1.5;
+const node_graph_port_side = 10;
+const node_graph_edge_width = 2;
+const node_graph_selected_border_width = 2;
+const minimap_width = 160;
+const minimap_height = 100;
+const minimap_viewport_share = 0.12;
+const minimap_viewport_border_width = 1.5;
 const badge_count_overflow = std.fmt.comptimePrint("{d}+", .{badge_count_most});
 
 const keyboard_scroll_step = 40;
@@ -1918,6 +2195,43 @@ const Designed = struct {
         drop_zone_dragging_over,
         drop_zone_rejected,
         drop_zone_icon,
+        code_view,
+        code_view_gutter,
+        code_view_line,
+        code_view_current_line,
+        code_view_highlight,
+        code_view_level_error,
+        code_view_level_warning,
+        code_view_level_info,
+        sparkline_line,
+        sparkline_area,
+        sparkline_endpoint,
+        sparkline_baseline,
+        chart_plot,
+        chart_grid,
+        chart_axis_label,
+        chart_point,
+        chart_tooltip_swatch,
+        chart_legend,
+        timeline_track,
+        timeline_range,
+        timeline_playhead,
+        timeline_playhead_handle,
+        timeline_tick,
+        timeline_tick_label,
+        timeline_marker,
+        node_graph_canvas,
+        node_graph_grid_dot,
+        node_graph_node,
+        node_graph_node_selected,
+        node_graph_node_title,
+        node_graph_port_label,
+        node_graph_port,
+        node_graph_edge,
+        node_graph_edge_selected,
+        minimap,
+        minimap_item,
+        minimap_viewport,
     };
 
     const on_hover: zui.design.PartAppearance(void).Colors = .{ .surface = .secondary_container, .text = .on_secondary_container };
@@ -2365,6 +2679,43 @@ const Designed = struct {
         .drop_zone_dragging_over = dropZoneOf(.accent_container, .accent, .on_accent_container, .drop_zone_dragging_over),
         .drop_zone_rejected = dropZoneOf(.danger_container, .danger, .on_danger_container, .drop_zone_rejected),
         .drop_zone_icon = .{ .icon = .on_surface_muted, .on = .drop_zone },
+        .code_view = .{ .surface = .surface_sunken, .text = .on_surface, .type = .code, .on = .code_view, .shape = .control, .padding = .{ .x = .m, .y = .m }, .target = .pointer },
+        .code_view_gutter = .{ .text = .on_surface_muted, .type = .code, .on = .code_view, .outline = .outline_muted, .padding = .{ .x = .m } },
+        .code_view_line = .{ .text = .on_surface, .type = .code, .on = .code_view },
+        .code_view_current_line = .{ .surface = .secondary_container },
+        .code_view_highlight = .{ .surface = .selection, .text = .on_selection, .type = .code, .on = .code_view_highlight },
+        .code_view_level_error = levelTagOf(.danger_container, .on_danger_container, .code_view_level_error),
+        .code_view_level_warning = levelTagOf(.warning_container, .on_warning_container, .code_view_level_warning),
+        .code_view_level_info = .{ .text = .on_surface_muted, .type = .code, .on = .code_view, .shape = .control, .padding = .{ .x = .xs } },
+        .sparkline_line = .{ .surface = .accent },
+        .sparkline_area = .{ .surface = .accent },
+        .sparkline_endpoint = dotOf(.accent),
+        .sparkline_baseline = .{ .surface = .outline_muted },
+        .chart_plot = .{ .shape = .control, .target = .pointer },
+        .chart_grid = .{ .surface = .outline_muted },
+        .chart_axis_label = .{ .text = .on_surface_muted, .type = .caption, .on = .page, .gap = .s },
+        .chart_point = dotOf(.accent),
+        .chart_tooltip_swatch = .{ .shape = .indicator },
+        .chart_legend = .{ .text = .on_surface_muted, .type = .caption, .on = .page, .gap = .m },
+        .timeline_track = .{ .surface = .surface_sunken, .shape = .control, .target = .pointer },
+        .timeline_range = .{ .surface = .accent_container, .outline = .accent },
+        .timeline_playhead = .{ .surface = .accent },
+        .timeline_playhead_handle = .{ .surface = .accent, .shape = .indicator },
+        .timeline_tick = .{ .surface = .outline },
+        .timeline_tick_label = .{ .text = .on_surface_muted, .type = .caption, .on = .page },
+        .timeline_marker = .{ .surface = .warning, .shape = .indicator },
+        .node_graph_canvas = .{ .surface = .background, .target = .pointer },
+        .node_graph_grid_dot = .{ .surface = .outline_muted, .shape = .indicator },
+        .node_graph_node = .{ .surface = .surface_raised, .shape = .container, .padding = .{ .x = .m, .y = .s }, .target = .pointer },
+        .node_graph_node_selected = .{ .surface = .surface_raised, .outline = .on_surface, .shape = .container, .padding = .{ .x = .m, .y = .s }, .target = .pointer },
+        .node_graph_node_title = .{ .text = .on_surface, .type = .label_strong, .on = .node_graph_node },
+        .node_graph_port_label = .{ .text = .on_surface_muted, .type = .caption, .on = .node_graph_node },
+        .node_graph_port = .{ .surface = .outline, .outline = .surface_raised, .shape = .indicator },
+        .node_graph_edge = .{ .surface = .outline },
+        .node_graph_edge_selected = .{ .surface = .accent },
+        .minimap = .{ .surface = .surface_sunken, .shape = .control, .target = .pointer },
+        .minimap_item = .{ .surface = .outline },
+        .minimap_viewport = .{ .surface = .accent, .outline = .accent },
     });
 
     fn calendarDay(comptime text: zui.design.ColorChoice(void), comptime type_role: zui.design.TypeRole) zui.design.PartAppearance(void) {
@@ -2388,6 +2739,10 @@ const Designed = struct {
 
     fn badgeOf(comptime surface: zui.design.ColorChoice(void), comptime text: zui.design.ColorChoice(void), comptime on: @EnumLiteral()) zui.design.PartAppearance(void) {
         return .{ .surface = surface, .text = text, .type = .label_strong, .on = on, .shape = .chip, .padding = .{ .x = .s } };
+    }
+
+    fn levelTagOf(comptime surface: zui.design.ColorChoice(void), comptime text: zui.design.ColorChoice(void), comptime on: @EnumLiteral()) zui.design.PartAppearance(void) {
+        return .{ .surface = surface, .text = text, .type = .code, .on = on, .shape = .control, .padding = .{ .x = .xs } };
     }
 
     /// A dot ringed in the surface beneath it.
