@@ -9,7 +9,8 @@ is small enough for one sitting.
 
 **Done when:** a frame past `max_render_commands` sweeps clean; a pinch
 on a custom recognizer zooms once it declines; the terminal is restored
-after a signal or a panic; one oversize glyph costs only itself.
+after a signal or a panic; one oversize glyph costs only itself; core's
+unit tests compile and run in under 45 seconds after an edit.
 
 **Status.** In progress: `16-defects:01-core-limits`,
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
@@ -19,7 +20,8 @@ after a signal or a panic; one oversize glyph costs only itself.
 `16-defects:08-flat-sparkline` to
 `16-defects:11-node-graph-label-contrast`, added on 2026-11-29, are not
 started; `16-defects:02-windows-host` is built and cross-checked on
-Linux, and waits on Windows for its tests.
+Linux, and waits on Windows for its tests;
+`16-defects:13-test-compile-time`, added on 2026-11-28, is not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -41,6 +43,7 @@ slices it then.
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | not started |
+| `16-defects:13-test-compile-time` The tests that take minutes to compile | not started |
 
 ---
 
@@ -590,3 +593,43 @@ Fix the host, never the script's expectation.
 **Spec.** §7, §16.
 
 **Status.** Not started. Found by every lane's local CI on 2026-11-28.
+
+## 16-defects:13-test-compile-time — The tests that take minutes to compile
+
+A change is checked in seconds, not minutes: no test binary takes much
+longer to compile than the code it tests.
+
+**Grounding** (at `8f6b96f`, measured on 2026-11-28 in Debug on this
+machine, each after a one-line edit to `core/src/id.zig`). Core's
+`zig build test` takes 169 s and `test-unit` 149 s, of which the tests
+run for about 15 s. Each binary compiles zui again
+(`core/build.zig:321`), which costs 1 to 3 s for most of them, but
+`zui_widgets`' tests take about 2 minutes, `zui_widgets_views`' 36 s and
+`zui_widgets_data`' 19 s, so `test-unit-2` takes 167 s against
+`test-unit-1`'s 20 s. In ReleaseSafe, `test-unit` takes 426 s. The cost
+is in the tests' own bodies: compiled with `-Dtest-filter`, all 19 of
+core's binaries build from an empty cache in under 5 s, and
+`zui_widgets`' with one test in under 30 s. The tour's tests,
+`apps/tour/src/tests.zig`, take about 78 s to compile even filtered to
+one test, since its harness reaches every screen.
+
+**Plan.** Find which tests cost the time, bisecting with `-Dtest-filter`
+and reading `zig build test-unit-2 --time-report`; the likely ones
+instantiate a widget for every scheme, density and permutation at
+comptime (`every input audits clean in every scheme and density` and its
+siblings). Turn what need not be comptime into runtime loops over the
+same values, and share one instantiation of what must be, without
+dropping a case. Then the same for the tour's harness.
+
+**Done when.**
+
+- [ ] after a one-line edit to `core/src/id.zig`, core's `test-unit`
+  compiles and runs in under 45 s in Debug, and no binary of it takes
+  more than 15 s to compile
+- [ ] the tests check every case they checked before, by count
+
+**Waits for** nothing.
+
+**Spec.** None; CLAUDE.md's *Verifying* says why it matters.
+
+**Status.** Not started.

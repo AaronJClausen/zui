@@ -134,6 +134,7 @@ next. An item's entry is in the file its group names.
 
 | Item | Where | Waits for | Status |
 |---|---|---|---|
+| `16-defects:13-test-compile-time` | `core/zui_widgets/`, `core/zui_widgets_views/`, `core/zui_widgets_data/`, `apps/tour/` | | |
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `11-polish:58-telemetry` | `apps/tour/` | `11-polish:52-port-model`, `11-polish:54-tour-shell` | next |
 | `11-polish:59-incidents-and-stress` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
