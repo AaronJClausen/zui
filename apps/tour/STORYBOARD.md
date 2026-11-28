@@ -827,8 +827,9 @@ clock, ETAs, table cells, the grid's MW):
    template's ceiling ("9999+ µs") rather than overflowing.
 6. **Read at a human rate.** A readout changes at most four times a
    second, showing the latest value then; the sparkline beside it still
-   draws every frame. This adds no frames: it chooses which of the
-   frames already declared change the text.
+   draws every frame. It adds a frame only to show a value it held back,
+   at the moment the hold ends; otherwise it chooses which of the frames
+   already declared change the text.
 
 This is a component other applications need too: a `readout` in
 `zui_widgets`, built on the public API (a module before core):

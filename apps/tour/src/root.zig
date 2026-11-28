@@ -1,7 +1,7 @@
-//! zui's tour: zui shown four ways, for any host, renderer and font
-//! system: an operations console built on it, the same console with each
-//! feature pointed out, real problems solved plainly, and pages built to
-//! impress. A target names the three, and `zui_app` runs it:
+//! zui's tour, for any host, renderer and font system: Berthline, a harbour
+//! management app for the simulated Port of Saltmere, being built page by
+//! page, with the screens it replaces still on its rail. A target names
+//! the three, and `zui_app` runs it:
 //!
 //! ```zig
 //! const App = zui_tour.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
@@ -28,6 +28,11 @@ const perf = @import("perf.zig");
 
 pub const Screen = shared.Screen;
 pub const Typeface = shared.Typeface;
+pub const Section = shared.Section;
+pub const Role = shared.Role;
+pub const Delivery = shared.Delivery;
+pub const Units = shared.Units;
+pub const PerformanceReadout = shared.PerformanceReadout;
 pub const Sources = shared.Sources;
 pub const FrameReason = perf.FrameReason;
 pub const Perf = perf.Perf;
@@ -37,10 +42,26 @@ pub const Tour = @import("tour.zig").Tour;
 pub const stage_id = @import("tour.zig").stage_id;
 pub const root_id = @import("tour.zig").root_id;
 pub const rail_screens_id = @import("tour.zig").rail_screens_id;
-pub const preferences_button_id = @import("tour.zig").preferences_button_id;
-pub const preferences_menu_id = @import("tour.zig").preferences_menu_id;
-pub const preferences_pin_id = @import("tour.zig").preferences_pin_id;
-pub const preferences_settings_id = @import("tour.zig").preferences_settings_id;
+pub const rail_id = @import("tour.zig").rail_id;
+pub const title_bar_id = @import("tour.zig").title_bar_id;
+pub const banner_id = @import("tour.zig").banner_id;
+pub const search_id = @import("tour.zig").search_id;
+pub const palette_id = @import("tour.zig").palette_id;
+pub const port_readout_ids = @import("tour.zig").port_readout_ids;
+pub const account_id = @import("tour.zig").account_id;
+pub const account_menu_id = @import("tour.zig").account_menu_id;
+pub const shortcuts_dialog_id = @import("tour.zig").shortcuts_dialog_id;
+pub const sign_out_dialog_id = @import("tour.zig").sign_out_dialog_id;
+pub const view_options_id = @import("tour.zig").view_options_id;
+pub const view_options_panel_id = @import("tour.zig").view_options_panel_id;
+pub const strip_id = @import("tour.zig").strip_id;
+pub const WindowRequest = @import("tour.zig").WindowRequest;
+pub const settings_sections_id = @import("screens/settings.zig").sections_id;
+pub const status_bar_id = @import("tour.zig").status_bar_id;
+pub const performance_readout_id = @import("tour.zig").performance_readout_id;
+pub const performance_readout_ids = @import("tour.zig").performance_readout_ids;
+pub const performance_panel_id = @import("tour.zig").performance_panel_id;
+pub const performance_counters_id = @import("tour.zig").performance_counters_id;
 pub const RailRows = @import("tour.zig").RailRows;
 
 /// What a target names: the tour's host, renderer and font system.
@@ -256,6 +277,8 @@ pub fn App(comptime config: Config) type {
             }
             app.declare_started_at = app.now();
             app.tour.declare(ui);
+            if (app.tour.window_request) |request| app.applyWindowRequest(request);
+            app.tour.window_request = null;
             app.declared_at = app.now();
             const background = app.tour.background();
             if (@hasField(Renderer, "clear_color")) app.renderer.clear_color = background;
@@ -283,6 +306,16 @@ pub fn App(comptime config: Config) type {
                 .at => |deadline| deadline.secondsSince(ui.now()),
                 else => 0,
             };
+        }
+
+        /// Does what a caption button of the tour's title bar asked, on a
+        /// host that can.
+        fn applyWindowRequest(app: *Self, request: WindowRequest) void {
+            switch (request) {
+                .minimize => if (@hasDecl(Host, "minimize")) app.host.minimize(),
+                .toggle_maximized => if (@hasDecl(Host, "toggleMaximized")) app.host.toggleMaximized(),
+                .close => app.closeHost(),
+            }
         }
 
         /// Ends the run after this frame, on a host that can close its window.

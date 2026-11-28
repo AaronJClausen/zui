@@ -22,7 +22,7 @@ const Tour = zui_tour.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Ren
 
 pub fn main(init: std.process.Init) !void {
     const options = try zui_tour.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
-    try zui_app.run(TourOnRaylib, init, .{ .title = "zui tour (raylib)", .size = .{ 1440, 900 }, .visible = !options.hidden, .resizable = !options.hidden, .notify = logAndKeepRunReport });
+    try zui_app.run(TourOnRaylib, init, .{ .title = "zui tour (raylib)", .size = .{ 1440, 900 }, .visible = !options.hidden, .resizable = !options.hidden, .title_bar = .custom, .notify = logAndKeepRunReport });
 }
 
 /// What `zui_app` started with, for `zui_debug`'s panel to list among the

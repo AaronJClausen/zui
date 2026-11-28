@@ -490,6 +490,11 @@ pub const Part = enum {
     badge_dot_warning,
     /// A dot of `.tone = .danger`, read as `badge_dot`.
     badge_dot_danger,
+    /// `readout`'s value: `text`, whose figures should all be one width.
+    readout,
+    /// The unit after a readout's value: `text`, and `gap` between the
+    /// value and the unit.
+    readout_unit,
     /// `spinner`'s circle, which its arc runs along: `background` for its
     /// color.
     spinner_track,
@@ -1325,6 +1330,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .badge_dot_success => ringed(sized(skin.styled(.badge_dot_success, state), @splat(badge_dot_side + 2 * surface_ring_width))),
                 .badge_dot_warning => ringed(sized(skin.styled(.badge_dot_warning, state), @splat(badge_dot_side + 2 * surface_ring_width))),
                 .badge_dot_danger => ringed(sized(skin.styled(.badge_dot_danger, state), @splat(badge_dot_side + 2 * surface_ring_width))),
+                .readout => skin.styled(.readout, state),
+                .readout_unit => skin.styled(.readout_unit, state),
                 .spinner_track => skin.styled(.spinner_track, state),
                 .spinner_arc => skin.styled(.spinner_arc, state),
                 .skeleton_line => line: {
@@ -1869,6 +1876,9 @@ const badge_dot_side = 8;
 const badge_count_most = 99;
 /// Of a dot, an avatar in a stack and a presence dot, in the surface beneath.
 const surface_ring_width = 2;
+/// The most bytes of a readout's formatted value; a longer value shows the
+/// readout's overflow text.
+pub const readout_value_capacity = 32;
 const spinner_period_seconds = 0.9;
 const spinner_sweep_turns = 0.25;
 /// The arc is drawn as this many overlapping dots along its sweep.
@@ -2122,6 +2132,8 @@ const Designed = struct {
         badge_dot_success,
         badge_dot_warning,
         badge_dot_danger,
+        readout,
+        readout_unit,
         spinner_track,
         spinner_arc,
         skeleton_line,
@@ -2531,6 +2543,8 @@ const Designed = struct {
         .badge_dot_success = dotOf(.success),
         .badge_dot_warning = dotOf(.warning),
         .badge_dot_danger = dotOf(.danger),
+        .readout = onPage(.numeric),
+        .readout_unit = .{ .text = .on_surface_muted, .type = .numeric, .on = .page, .gap = .xs },
         .spinner_track = .{ .surface = .outline_muted },
         .spinner_arc = .{ .surface = .accent },
         .skeleton_line = .{ .surface = .surface_sunken },
@@ -6206,6 +6220,81 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             });
         }
 
+        pub const ReadoutOptions = struct {
+            /// The widest text the value's format can make, such as
+            /// "23:59:59" for a clock or "-9999.9" for a signed decimal,
+            /// which sets the slot's width.
+            widest: []const u8,
+            /// A static text after the value, such as "ms"; none when empty.
+            unit: []const u8 = "",
+            /// The least time between two changes of the shown text.
+            hold_seconds: f32 = 0.25,
+            /// Shown in place of a value wider than the slot; `widest` when
+            /// null. The slot is as wide as the wider of the two.
+            overflow: ?[]const u8 = null,
+            /// Its name to an assistive technology, which reads it before
+            /// the value and the unit. The application draws its own label.
+            label: []const u8 = "",
+        };
+
+        const ReadoutState = struct {
+            formatted: [readout_value_capacity]u8,
+            formatted_len: u8,
+            overflowed: bool,
+            started: bool,
+            changed_at: zui.Instant,
+        };
+
+        /// A live value that never moves what is beside it: the value,
+        /// formatted with `format` and `arguments`, at the end of a slot as
+        /// wide as `options.widest` in the `numeric` role, then the unit.
+        /// A value wider than the slot, or longer than
+        /// `readout_value_capacity` bytes, shows the overflow text. The text
+        /// changes at most every `hold_seconds`; while a newer value waits,
+        /// it asks for a frame at the instant it may show, and otherwise
+        /// asks for none.
+        ///
+        /// ```zig
+        /// widgets.readout(ui, .of("frame_time"), .{ .widest = "999.99", .unit = "ms", .overflow = "999+", .label = "Frame time" }, "{d:.2}", .{milliseconds});
+        /// widgets.readout(ui, .of("clock"), .{ .widest = "23:59:59" }, "{d:0>2}:{d:0>2}:{d:0>2}", .{ hours, minutes, seconds });
+        /// ```
+        pub fn readout(self: Self, ui: *Ui, id: zui.Id, options: ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
+            const held = ui.state(id, ReadoutState);
+            var latest: [readout_value_capacity]u8 = undefined;
+            const formatted: ?[]const u8 = std.fmt.bufPrint(&latest, format, arguments) catch null;
+            const changed = if (formatted) |value| held.overflowed or !std.mem.eql(u8, value, held.formatted[0..held.formatted_len]) else !held.overflowed;
+            if (!held.started or changed) {
+                const due = held.changed_at.addSeconds(options.hold_seconds);
+                if (!held.started or !ui.now().isBefore(due)) {
+                    held.started = true;
+                    held.changed_at = ui.now();
+                    held.overflowed = formatted == null;
+                    const kept = formatted orelse "";
+                    @memcpy(held.formatted[0..kept.len], kept);
+                    held.formatted_len = @intCast(kept.len);
+                } else ui.requestFrameAt(due);
+            }
+
+            const value_style = singleLine(self.style(ui, .readout, .idle).text);
+            const unit_look = self.style(ui, .readout_unit, .idle);
+            const overflow = options.overflow orelse options.widest;
+            const slot_width = @max(ui.measureText(options.widest, value_style)[0], ui.measureText(overflow, value_style)[0]);
+            const held_value = if (held.overflowed) overflow else held.formatted[0..held.formatted_len];
+            const shown = if (ui.measureText(held_value, value_style)[0] > slot_width) overflow else held_value;
+            var spoken_bytes: [readout_value_capacity + 64]u8 = undefined;
+            const spoken = if (options.unit.len == 0) shown else std.fmt.bufPrint(&spoken_bytes, "{s} {s}", .{ shown, options.unit }) catch shown;
+            ui.open(.{
+                .id = id,
+                .semantics = .{ .role = .label, .label = options.label, .value = .{ .text = spoken } },
+                .layout = .{ .child_gap = unit_look.gap, .child_alignment = .{ .y = .center } },
+            });
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(slot_width) }, .child_alignment = .{ .x = .end } } });
+            ui.text(shown, value_style);
+            ui.close();
+            if (options.unit.len != 0) ui.text(options.unit, singleLine(unit_look.text));
+            ui.close();
+        }
+
         pub const SpinnerOptions = struct {
             /// It is as big as a control's icon of this size.
             size: zui.design.ControlSize = .medium,
@@ -7492,6 +7581,21 @@ pub const previews = struct {
         }
     };
 
+    pub const Readout = struct {
+        pub const Content = struct { value: f32, unit: []const u8 = "" };
+
+        pub const zuiPreviews = .{
+            .short = Content{ .value = 9.8, .unit = "ms" },
+            .widest = Content{ .value = 999.99, .unit = "ms" },
+            .overflowing = Content{ .value = 123456.7, .unit = "ms" },
+            .unitless = Content{ .value = 42.5 },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            widgets.readout(ui, .of("preview.readout"), .{ .widest = "999.99", .unit = content.unit, .overflow = "999+", .label = "Frame time" }, "{d:.2}", .{content.value});
+        }
+    };
+
     pub const ProgressBar = struct {
         pub const Content = struct { value: ?f32 };
 
@@ -7578,7 +7682,7 @@ pub const previews = struct {
     /// What floats over the page.
     pub const overlays = .{ Tooltip, Menu, Popover, Dialog, Toasts };
     /// What tells the user how things stand.
-    pub const feedback = .{ Banner, Badge, Spinner, Skeleton, ProgressBar, EmptyState };
+    pub const feedback = .{ Banner, Badge, Readout, Spinner, Skeleton, ProgressBar, EmptyState };
     /// The images that show who and what.
     pub const media = .{ Avatar, AvatarStack, AsyncImage };
     /// Every component above.

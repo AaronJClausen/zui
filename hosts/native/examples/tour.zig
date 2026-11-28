@@ -25,7 +25,7 @@ const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .
 /// The window is always shown: the sokol renderer draws only into a window
 /// the compositor shows.
 pub fn main(init: std.process.Init) !void {
-    try zui_app.run(TourOnHost, init, .{ .title = "zui tour (zui_host, sokol)", .size = .{ 1440, 900 } });
+    try zui_app.run(TourOnHost, init, .{ .title = "zui tour (zui_host, sokol)", .size = .{ 1440, 900 }, .title_bar = .custom });
 }
 
 /// Frames drawn before a screenshot, so it shows a settled layout.

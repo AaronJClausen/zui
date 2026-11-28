@@ -65,8 +65,8 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started; waits on `17-draw:07-vocabulary` |
 | `11-polish:51-follow-the-system` Every preference can follow the system | not started |
 | `11-polish:52-port-model` The port the tour simulates | done |
-| `11-polish:53-readouts` Readouts that keep their width, and the status bar | not started |
-| `11-polish:54-tour-shell` Berthline's shell and its settings | not started |
+| `11-polish:53-readouts` Readouts that keep their width, and the status bar | done |
+| `11-polish:54-tour-shell` Berthline's shell and its settings | done |
 | `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | not started |
 | `11-polish:56-captain-portal` The captain portal | not started |
 | `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | not started |
@@ -4089,26 +4089,50 @@ strip and frame inspector together, pinned above it.
 
 **Done when.**
 
-- [ ] a `zui_widgets` test declares a readout beside siblings over
+- [x] a `zui_widgets` test declares a readout beside siblings over
   frames whose values change width, and no sibling's rectangle moves
-- [ ] the tour's test does the same for the status bar over frames of
+- [x] the tour's test does the same for the status bar over frames of
   different timings, on every screen
-- [ ] the readout passes the audit in every scheme and density, and is
+- [x] the readout passes the audit in every scheme and density, and is
   in `core/tests/instantiate.zig`
 
 **Waits for** nothing.
 
 **Spec.** §18.6, §19.2.
 
-**Status.** Not started.
+**Status.** Done. `zui_widgets.readout` formats its value into a fixed
+buffer of `readout_value_capacity` (32) bytes kept in its state slot,
+and declares it at the end of a slot as wide as `widest` measured in the
+new `readout` part, the `numeric` role, then its unit in `readout_unit`;
+a value wider than the slot, or past the buffer, shows the overflow
+text. Its text changes at most every `hold_seconds` (0.25 s), and while
+a newer value waits it asks for a frame at the instant it may show.
+`zui_widgets`' tests hold a readout's siblings still over 9.8, 12.4,
+1234.5 and 9.8, and check the hold, the frame it asks for, the overflow
+and the numeric role's font; `previews.Readout` is in
+`previews.feedback`, so it audits clean in every scheme and density. The
+tour's strip and floating inspector gave way to a
+`zui_widgets_data.statusBar` ending in three readouts (the loop's state,
+the last frame's time and the frames of the last second) that open the
+performance panel, a pinned `popover` above it holding the strip's
+counters as readouts and the inspector's contents, also on Ctrl+I. The
+tour's test holds the status bar, its readouts and the stage still on
+every screen for all four fake renderers over 0.05 ms to 1234.57 ms
+("999+"), 1 to 999 frames a second and every loop state, and opens and
+closes the panel by click, Ctrl+I and Escape, inside the window above
+the status bar. Core tests rose from 881 to 885 and the tour's from 33
+to 35. Idle, the raylib tour declared 23 frames in 10 s against 19 to 20
+before (0.86% of one core against 0.79% to 0.81%): a readout whose value
+changes twice within its hold asks for one frame to show the newest.
 
 ## 11-polish:54-tour-shell — Berthline's shell and its settings
 
-**Grounding** (at `34442b3`). The tour's frame is a header, a rail of
-screens in lanes and the strip (`apps/tour/src/tour.zig:76`); its
-settings are a popover on the top bar
-(`apps/tour/src/preferences_menu.zig`); its `Kit` turns on semantics but
-not `chrome_regions` (`apps/tour/src/kit.zig:56`).
+**Grounding** (at `4638215`). The tour's frame is a header, a rail of
+screens in lanes and the status bar of `11-polish:53-readouts`
+(`apps/tour/src/tour.zig`, `fn declare`); its settings are a popover on
+the top bar (`apps/tour/src/preferences_menu.zig`, `fn preferencesMenu`
+in `tour.zig`); its `Kit` turns on semantics but not `chrome_regions`
+(`apps/tour/src/kit.zig`, `config`).
 
 **Plan.** `apps/tour/STORYBOARD.md` §3 and §5.12: the title bar (custom
 where the host allows), the rail in three sections, the training banner,
@@ -4127,7 +4151,44 @@ shell in pixels and in cells; the cycle and `--measure-idle` pass.
 
 **Spec.** §13.4, §18.3, §19.2.
 
-**Status.** Not started.
+**Status.** Done. The shell: a title bar (the port switcher, a search
+button opening the command palette, which Ctrl+K also opens, the port's
+clock, tide and wind as readouts, simulated at 30× from 06:12 and taken
+from *Spring tides*' tide and fronts without stepping a `Port`, the
+alerts button and count, and the avatar's menu of Profile, the role
+switch, Settings, Keyboard shortcuts, About zui and Sign out), marked as
+the window's title bar with caption buttons where
+`Environment.custom_title_bar` is true, which the raylib and native
+targets now ask for with `.title_bar = .custom`; the training banner;
+the rail in Operations, Cargo, Systems and More, which `Screen`'s order,
+and so Ctrl+1 to Ctrl+0 and Ctrl+PgUp/PgDn, follows; a page header with
+View options for a screen's own toggles; and the Settings page (Ctrl+,)
+with Profile, Appearance, Notifications, Units and time, Performance and
+Accessibility, holding every setting of the preferences popover, which
+is gone. The web host's checks find pages through the command palette,
+`check_worker.mjs` still walking the thirteen screens it walked before,
+and the field they click through the caret the page places its text
+field at. Found and left to a new item: `zui_widgets_data.treeRowId`
+mixes a further part into a row's id where `usize` is under 64 bits, so
+a tree's frames differ between wasm32 and a native build, and Manifest,
+whose holds are a tree, cannot join `check_worker.mjs`'s walk. Tests:
+the tour 35 → 37 passing, the keyboard reaching and changing every
+setting, the Settings page audited clean in light and dark with each
+section open, and every screen fitting beneath the shell in pixels and
+in cells; the raylib cycle and the native one pass, and idle on the
+Overview the raylib tour declared 19 frames in 10 s (1.1% of one core)
+and the native one 1 (0.03%). `--measure-idle` now measures Harbor,
+where the tour opens, which runs live: 60 frames (6.6%) on raylib, 67
+(3.4%) native.
+
+Remains: at 1100×700 five screens are wider than the stage, by the same
+widths as before this item: Light Lab by 138 units in pixels and 296 in
+cells, and Kanban by 36 in cells, which
+`11-polish:55-schedule-and-harbour` replaces; Voyage by 120, and Cabin
+Booking by 20 in cells, which `11-polish:56-captain-portal` replaces;
+Log Tail by 32 in cells, which `11-polish:58-telemetry` replaces. The
+tour's test checks their height there, and their width only in the
+default window, until then.
 
 ## 11-polish:55-schedule-and-harbour — The schedule and the harbour map on the port
 

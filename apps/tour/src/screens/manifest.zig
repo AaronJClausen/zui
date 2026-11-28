@@ -16,6 +16,7 @@ const ids = zui.ids(.{
     "manifest.export",
     "manifest.commands",
     "manifest.panes",
+    "manifest.holds_scroll",
     "manifest.holds",
     "manifest.containers",
     "manifest.properties",
@@ -135,7 +136,7 @@ pub fn Using(comptime kit: type) type {
         /// as the window narrows, the ships' holds in a tree beside the
         /// containers in a table that declares only the rows in view, the
         /// selected container's papers in a property grid, a status bar, and
-        /// Ctrl+K's command palette.
+        /// a command palette its toolbar opens.
         pub const Manifest = struct {
             sidebar_width: f32 = 240,
             sidebar_shown: bool = true,
@@ -167,14 +168,13 @@ pub fn Using(comptime kit: type) type {
                     self.selected = .init(&self.selected_storage);
                     self.query = .init(&self.query_bytes, "");
                 }
-                if (ui.chordPressed(.{ .key = .k, .modifiers = .{ .control = true } })) self.palette_open = true;
-                shell.pageHeading(ui, "MANIFEST", "Data components", "A million containers in a table that declares only the rows in view, beside a tree of holds, with a toolbar, a property grid, a status bar and a command palette (Ctrl+K).");
                 self.toolbar(ui, data);
                 {
                     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
                     defer ui.close();
                     if (self.sidebar_shown) {
                         const panes = data.splitPane(ui, ids.@"manifest.panes", &self.sidebar_width, .{ .min = 180, .label = "Holds width" });
+                        const holds_area = shell.widgets.scrollArea(ui, ids.@"manifest.holds_scroll", .{ .label = "Holds" });
                         _ = data.tree(ui, ids.@"manifest.holds", Hold, &ships, .{
                             .expanded = &self.expanded,
                             .selection = &self.chosen_hold,
@@ -183,6 +183,7 @@ pub fn Using(comptime kit: type) type {
                             .key = Hold.key,
                             .accessible_label = "Holds",
                         });
+                        holds_area.end(ui);
                         panes.second(ui);
                         self.containers(ui, data);
                         panes.end(ui);

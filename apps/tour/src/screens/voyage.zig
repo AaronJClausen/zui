@@ -46,7 +46,6 @@ pub fn Using(comptime kit: type) type {
 
             pub fn declare(self: *Voyage, ui: *Ui, shell: *const Shell) void {
                 const data = zui_widgets_data.of(shell.widgets);
-                shell.pageHeading(ui, "VOYAGE", "Pickers", "A voyage's dates in a calendar, the day it sails, its departure, its hull's livery and its papers, each from a picker.");
                 const area = shell.widgets.scrollArea(ui, ids.@"voyage.form", .{ .direction = .left_to_right, .child_gap = 24, .label = "Voyage" });
                 defer area.end(ui);
                 self.schedule(ui, shell, data);

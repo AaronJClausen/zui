@@ -349,6 +349,7 @@ fn declareFeedbackWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     widgets.badge(ui, scope.child("badge"), "badge", .{ .tone = .accent });
     widgets.badge(ui, scope.child("dot"), "", .{ .tone = .danger, .label = "dot" });
     widgets.badgeCount(ui, scope.child("count"), 120, .{ .label = "count" });
+    widgets.readout(ui, scope.child("readout"), .{ .widest = "23:59:59", .label = "clock" }, "{d:0>2}:{d:0>2}:{d:0>2}", .{ @as(u8, 9), @as(u8, 5), @as(u8, 30) });
     widgets.spinner(ui, scope.child("spinner"), .{ .size = .small, .label = "spinner" });
     widgets.skeleton(ui, scope.child("skeleton"), .{ .shape = .{ .lines = 2 }, .role = .title, .width = .fixed(40), .label = "skeleton" });
     widgets.progressBar(ui, scope.child("progress"), null, .{ .label = "progress", .width = .fixed(40) });

@@ -95,7 +95,6 @@ pub fn Using(comptime kit: type) type {
 
             pub fn declare(self: *Bridge, ui: *Ui, shell: *const Shell) void {
                 const views = zui_widgets_views.of(shell.widgets);
-                shell.pageHeading(ui, "BRIDGE", "Views", "The engine room's log following its tail, gauges, cargo by port, a sonar recording and the cargo's routing: views that show data rather than edit it.");
                 ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 20 } });
                 defer ui.close();
                 self.logAndSonar(ui, shell, views);

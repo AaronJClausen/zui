@@ -1,50 +1,80 @@
-//! The tour's frame: a header, a rail of screens in sections by lane, the
-//! screen itself, and a performance strip that is always on screen.
+//! Berthline's shell: a title bar, the training banner, a rail of pages in
+//! sections, the page with its header, and a status bar whose performance
+//! readout opens the performance panel.
 
 const std = @import("std");
 const zui = @import("zui");
+const zui_widgets = @import("zui_widgets");
+const zui_widgets_data = @import("zui_widgets_data");
 const shared = @import("shared.zig");
+const port_scenarios = @import("port/scenarios.zig");
 const Screen = shared.Screen;
 const Perf = shared.Perf;
+const FrameReason = @import("perf.zig").FrameReason;
 
 const rail_width = 236;
-const preferences_menu_width = 320;
-/// Square at the smallest density's small control, so the zoom row fits
-/// beside its label at every density.
-const zoom_step_button_width = 28;
-/// The menu's settings scroll in no less than this, however short the window.
-const preferences_menu_least_room = 120;
-/// What the menu leaves free below it: the popover's padding and the
-/// window's margin.
-const preferences_menu_margin = 32;
-/// Between the button and the menu's settings in the frame the menu opens,
-/// before they have been placed: the gap, the padding and the menu's title.
-const preferences_menu_heading_allowance = 72;
+const title_bar_height = 48;
+const caption_button_width = 46;
+const caption_glyph_side = 10;
+const loop_dot_side = 8;
+/// The performance panel's counters scroll in no less than this, however
+/// short the window.
+const performance_panel_least_room = 120;
+/// What the panel takes around its counters above the readout: its title,
+/// its padding, its gap to the readout and the window's margin.
+const performance_panel_chrome = 120;
+const strip_sparkline_height = 28;
+const shortcut_keys_width = 190;
 
-const floating_panel_effects: zui.Effects = .{ .shadow = .{ .color = .rgba(0x00000060), .offset = .{ 0, 8 }, .blur = 24 } };
+/// The port's clock runs this many times faster than the tour's.
+const simulated_speed = 30;
+/// The port clock's time of day when the tour starts: 06:12.
+const shift_starts_at = 6 * std.time.s_per_hour + 12 * std.time.s_per_min;
+const port_time_ahead_of_utc = std.time.s_per_hour;
+const seconds_per_day = std.time.s_per_day;
+/// The scenario the title bar's tide and wind come from.
+const scenario = &port_scenarios.spring_tides;
+const port_names = [_][]const u8{ "Port of Saltmere", "Brennock" };
+const compass_points = [_][]const u8{ "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
 
 const ids = zui.ids(.{
     "root",
-    "header",
-    "preferences",
-    "preferences.menu",
-    "preferences.pin",
-    "preferences.scroll",
-    "zoom_out",
-    "zoom_reset",
-    "zoom_in",
-    "theme",
-    "live",
-    "heartbeat",
-    "inspector_toggle",
+    "title_bar",
+    "port",
+    "search",
+    "clock",
+    "tide",
+    "wind",
+    "notifications",
+    "notifications.count",
+    "notifications.panel",
+    "account",
+    "account.avatar",
+    "account.menu",
+    "minimize",
+    "maximize",
+    "close",
+    "banner",
     "rail",
     "rail.scroll",
     "rail.screens",
     "stage",
+    "page_header",
+    "view_options",
+    "view_options.panel",
+    "palette",
+    "shortcuts",
+    "sign_out",
+    "sign_out.stay",
+    "toasts",
     "strip",
-    "inspector",
-    "inspector_title",
-    "inspector_close",
+    "status_bar",
+    "performance",
+    "performance.loop",
+    "performance.frame_time",
+    "performance.frame_rate",
+    "performance.panel",
+    "performance.scroll",
 });
 
 /// The id of the area every screen lays out in.
@@ -54,15 +84,60 @@ pub const stage_id = ids.stage;
 pub const rail_screens_id = ids.@"rail.screens";
 /// The id of the tour's outermost element.
 pub const root_id = ids.root;
-/// The id of the top bar's button that opens the preferences menu.
-pub const preferences_button_id = ids.preferences;
-/// The id of the preferences menu's `popover`; its panel is
-/// `preferences_menu_id.child("panel")`.
-pub const preferences_menu_id = ids.@"preferences.menu";
-/// The id of the switch that pins the preferences menu open.
-pub const preferences_pin_id = ids.@"preferences.pin";
-/// The id of the preferences menu's `scrollArea`, which holds its settings.
-pub const preferences_settings_id = ids.@"preferences.scroll";
+/// The id of the rail of pages along the window's leading side.
+pub const rail_id = ids.rail;
+/// The id of the title bar along the top of the window.
+pub const title_bar_id = ids.title_bar;
+/// The id of the training environment's banner below the title bar.
+pub const banner_id = ids.banner;
+/// The id of the title bar's search box, which opens the command palette.
+pub const search_id = ids.search;
+/// The id of the command palette, which the search box and Ctrl+K open.
+pub const palette_id = ids.palette;
+/// The id of the title bar's port clock, tide and wind readouts.
+pub const port_readout_ids = [_]zui.Id{ ids.clock, ids.tide, ids.wind };
+/// The id of the button around the user's avatar, which opens the account
+/// menu, `account_menu_id`.
+pub const account_id = ids.account;
+pub const account_menu_id = ids.@"account.menu";
+/// The id of the dialog listing every keyboard shortcut.
+pub const shortcuts_dialog_id = ids.shortcuts;
+/// The id of the dialog *Sign out* opens.
+pub const sign_out_dialog_id = ids.sign_out;
+/// The id of the page header's button that opens the screen's own
+/// toggles, in the popover `view_options_panel_id`.
+pub const view_options_id = ids.view_options;
+pub const view_options_panel_id = ids.@"view_options.panel";
+/// The id of the strip of the last frames, docked above the status bar.
+pub const strip_id = ids.strip;
+/// The id of the status bar along the bottom of every screen.
+pub const status_bar_id = ids.status_bar;
+/// The id of the status bar's performance readout, which opens the
+/// performance panel. Its readouts are `performance_readout_ids`.
+pub const performance_readout_id = ids.performance;
+/// The readouts in the performance readout: the loop's state, the last
+/// frame's time and the frames of the last second.
+pub const performance_readout_ids = [_]zui.Id{ ids.@"performance.loop", ids.@"performance.frame_time", ids.@"performance.frame_rate" };
+/// The id of the performance panel's `popover`; its panel is
+/// `performance_panel_id.child("panel")`.
+pub const performance_panel_id = ids.@"performance.panel";
+/// The id of the performance panel's `scrollArea`, which holds its counters.
+pub const performance_counters_id = ids.@"performance.scroll";
+
+/// What a custom title bar's caption button asks of the window, for
+/// whoever holds the host.
+pub const WindowRequest = enum { minimize, toggle_maximized, close };
+
+/// The keys that reach `screen`, as the rail and the command palette
+/// show them: Ctrl+, for Settings, a digit for the first ten.
+pub fn ShortcutOf(comptime kit: type) type {
+    return struct {
+        pub fn of(comptime screen: Screen) []const u8 {
+            if (screen == .settings) return "Ctrl+,";
+            return if (kit.shortcutDigit(screen)) |digit| std.fmt.comptimePrint("Ctrl+{d}", .{digit}) else "";
+        }
+    };
+}
 
 /// The tour's state and its declaration of a frame, through `kit`, a
 /// `Kit`. Whoever runs it hands it the frames: `zui_tour.App` through
@@ -71,30 +146,31 @@ pub fn Tour(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const rail_rows = RailRows(kit);
-    const PreferencesMenu = @import("preferences_menu.zig").Using(kit).PreferencesMenu;
+    const shortcut = ShortcutOf(kit);
+    const SettingsSection = @import("screens/settings.zig").Using(kit).Section;
+    const Command = zui_widgets_data.Command;
 
     const Screens = struct {
-        overview: ScreenOf(.overview, "Overview", @import("screens/overview.zig")),
-        /// Harbor X-ray is this same console with its overlay on, so the
-        /// two screens share one state.
         harbor: ScreenOf(.harbor, "Harbor", @import("screens/harbor.zig")),
-        photo_cull: ScreenOf(.photo_cull, "PhotoCull", @import("screens/photo_cull.zig")),
-        log_tail: ScreenOf(.log_tail, "LogTail", @import("screens/log_tail.zig")),
         kanban: ScreenOf(.kanban, "Kanban", @import("screens/kanban.zig")),
-        settings_form: ScreenOf(.settings_form, "SettingsForm", @import("screens/settings_form.zig")),
-        field_guide: ScreenOf(.field_guide, "FieldGuide", @import("screens/field_guide.zig")),
-        quiet_machine: ScreenOf(.quiet_machine, "QuietMachine", @import("screens/quiet_machine.zig")),
-        time_machine: ScreenOf(.time_machine, "TimeMachine", @import("screens/time_machine.zig")),
-        break_it: ScreenOf(.break_it, "BreakIt", @import("screens/break_it.zig")),
         gesture_arena: ScreenOf(.gesture_arena, "GestureArena", @import("screens/gesture_arena.zig")),
         light_lab: ScreenOf(.light_lab, "LightLab", @import("screens/light_lab.zig")),
+        manifest: ScreenOf(.manifest, "Manifest", @import("screens/manifest.zig")),
+        photo_cull: ScreenOf(.photo_cull, "PhotoCull", @import("screens/photo_cull.zig")),
+        voyage: ScreenOf(.voyage, "Voyage", @import("screens/voyage.zig")),
+        cabin_booking: ScreenOf(.cabin_booking, "CabinBooking", @import("screens/cabin_booking.zig")),
+        bridge: ScreenOf(.bridge, "Bridge", @import("screens/bridge.zig")),
+        log_tail: ScreenOf(.log_tail, "LogTail", @import("screens/log_tail.zig")),
+        time_machine: ScreenOf(.time_machine, "TimeMachine", @import("screens/time_machine.zig")),
+        break_it: ScreenOf(.break_it, "BreakIt", @import("screens/break_it.zig")),
+        quiet_machine: ScreenOf(.quiet_machine, "QuietMachine", @import("screens/quiet_machine.zig")),
+        settings: ScreenOf(.settings, "SettingsPage", @import("screens/settings.zig")),
+        field_guide: ScreenOf(.field_guide, "FieldGuide", @import("screens/field_guide.zig")),
+        overview: ScreenOf(.overview, "Overview", @import("screens/overview.zig")),
+        preferences: ScreenOf(.preferences, "Preferences", @import("screens/preferences.zig")),
+        settings_form: ScreenOf(.settings_form, "SettingsForm", @import("screens/settings_form.zig")),
         one_declaration: ScreenOf(.one_declaration, "OneDeclaration", @import("screens/one_declaration.zig")),
         clickable_chaos: ScreenOf(.clickable_chaos, "ClickableChaos", @import("screens/clickable_chaos.zig")),
-        cabin_booking: ScreenOf(.cabin_booking, "CabinBooking", @import("screens/cabin_booking.zig")),
-        manifest: ScreenOf(.manifest, "Manifest", @import("screens/manifest.zig")),
-        voyage: ScreenOf(.voyage, "Voyage", @import("screens/voyage.zig")),
-        bridge: ScreenOf(.bridge, "Bridge", @import("screens/bridge.zig")),
-        preferences: ScreenOf(.preferences, "Preferences", @import("screens/preferences.zig")),
 
         /// `void` for a screen the renderer is not offered, so it costs nothing.
         fn ScreenOf(comptime screen: Screen, comptime name: []const u8, comptime file: type) type {
@@ -102,13 +178,36 @@ pub fn Tour(comptime kit: type) type {
         }
     };
 
+    const ShellCommand = enum { live_mode, performance_panel, keyboard_shortcuts };
+
+    const commands = commands: {
+        var listed: [kit.offered_screens.len]Command = undefined;
+        for (kit.offered_screens, &listed) |screen, *command| command.* = .{ .label = kit.info(screen).title, .shortcut = shortcut.of(screen), .group = "Pages" };
+        break :commands listed ++ [_]Command{
+            .{ .label = "Live mode", .shortcut = "Ctrl+L", .group = "Commands" },
+            .{ .label = "Performance panel", .shortcut = "Ctrl+I", .group = "Commands" },
+            .{ .label = "Keyboard shortcuts", .group = "Commands" },
+        };
+    };
+
+    const KeyboardShortcut = struct { keys: []const u8, action: []const u8 };
+    const keyboard_shortcuts = [_]KeyboardShortcut{
+        .{ .keys = "Ctrl+K", .action = "Search pages and commands" },
+        .{ .keys = "Ctrl+,", .action = "Settings" },
+        .{ .keys = "Ctrl+1 to Ctrl+9, Ctrl+0", .action = "The first ten pages, in the rail's order" },
+        .{ .keys = "Ctrl+PgUp / Ctrl+PgDn", .action = "The previous or next page" },
+        .{ .keys = "Ctrl+= / Ctrl+-", .action = "Zoom in or out" },
+        .{ .keys = "Ctrl+I", .action = "The performance panel" },
+        .{ .keys = "Ctrl+L", .action = "Live mode" },
+    } ++ (if (kit.Inspector != void) [_]KeyboardShortcut{.{ .keys = "F12", .action = "zui_debug's inspector" }} else [_]KeyboardShortcut{});
+
     return struct {
         const Self = @This();
 
         io: std.Io,
         sources: shared.Sources = .{},
         screens: Screens,
-        current: Screen = .overview,
+        current: Screen = kit.offered_screens[0],
         requested_screen: ?Screen = null,
         perf: Perf = .{},
         environment_changes: shared.EnvironmentQueue = .{},
@@ -119,16 +218,34 @@ pub fn Tour(comptime kit: type) type {
         fonts: kit.Fonts,
         appearance: kit.Appearance = .{},
         preference_choices: kit.PreferenceChoices = .{},
-        preferences_menu: PreferencesMenu = .{},
+        settings: shared.Settings = .{},
 
         zoom: f32 = 1,
-        /// Refreshes the strip once a second through `requestFrameAt`, so an
-        /// idle tour still shows its counters moving.
+        /// Refreshes the status bar once a second through `requestFrameAt`,
+        /// so an idle tour still shows its counters moving.
         heartbeat: bool = true,
         /// Declares a frame at every display refresh, to watch the costs live.
         live: bool = false,
-        inspector_open: bool = false,
-        inspector_position: [2]f32 = .{ 760, 90 },
+        /// The performance panel, which the status bar's readout and Ctrl+I
+        /// open and close.
+        performance_open: bool = false,
+        /// Which of `port_names` the title bar's switcher shows.
+        port: usize = 0,
+        palette_open: bool = false,
+        palette_query_bytes: [64]u8 = undefined,
+        palette_query: zui_widgets.EditableText = undefined,
+        notifications_open: bool = false,
+        account_menu_open: bool = false,
+        shortcuts_open: bool = false,
+        sign_out_open: bool = false,
+        view_options_open: bool = false,
+        /// Dismissed for the rest of the session.
+        banner_dismissed: bool = false,
+        toast_storage: [4]zui_widgets.ToastEntry = undefined,
+        toasts: zui_widgets.ToastQueue = undefined,
+        /// What a caption button asked of the window in this frame, for
+        /// whoever holds the host to do and clear.
+        window_request: ?WindowRequest = null,
         /// `zui_debug`'s panel over the tour, which F12 toggles.
         zui_debug_open: bool = false,
         zui_debug_inspector: kit.Inspector = if (kit.Inspector == void) {} else .{},
@@ -137,8 +254,12 @@ pub fn Tour(comptime kit: type) type {
         frames_on_screen: u32 = 0,
 
         /// `fonts` are the ids `kit.Text.init` gave the tour's typefaces.
+        /// The tour stays where it is from here on.
         pub fn init(tour: *Self, io: std.Io, started_at: zui.Instant, fonts: kit.Fonts) void {
             tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined };
+            tour.settings.init();
+            tour.palette_query = .init(&tour.palette_query_bytes, "");
+            tour.toasts = .init(&tour.toast_storage);
             inline for (@typeInfo(Screens).@"struct".fields) |field| {
                 if (field.type != void) @field(tour.screens, field.name) = .{};
                 if (comptime hasHook(field.type, "init")) @field(tour.screens, field.name).init();
@@ -153,10 +274,22 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Shows `screen`, or the overview if this renderer is not offered it.
+        /// Shows `screen`, or the first in the rail if this renderer is not
+        /// offered it.
         pub fn show(tour: *Self, screen: Screen) void {
-            tour.current = if (std.mem.indexOfScalar(Screen, kit.offered_screens, screen) != null) screen else .overview;
+            tour.current = if (std.mem.indexOfScalar(Screen, kit.offered_screens, screen) != null) screen else kit.offered_screens[0];
             tour.frames_on_screen = 0;
+            tour.view_options_open = false;
+        }
+
+        /// Shows the Settings page, at `section` when one is given.
+        pub fn openSettings(tour: *Self, section: ?SettingsSection) void {
+            if (section) |shown| tour.screens.settings.section = shown;
+            tour.requested_screen = .settings;
+        }
+
+        pub fn setZoom(tour: *Self, zoom: f32) void {
+            tour.zoom = std.math.clamp(@round(zoom * 10) / 10, 0.5, 2);
         }
 
         pub fn waker(tour: *Self) zui.Waker {
@@ -174,7 +307,7 @@ pub fn Tour(comptime kit: type) type {
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
             tour.appearance.follow(kit.preferencesOf(ui.environment(), tour.preference_choices), tour.fonts);
-            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, &tour.perf, &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen);
+            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, &tour.perf, &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen);
         }
 
         /// The color the tour's page is drawn on, for a renderer to clear
@@ -188,14 +321,15 @@ pub fn Tour(comptime kit: type) type {
             tour.handleShortcuts(ui);
 
             ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both }, .decoration = .{ .background = frame_shell.colors.get(.background) } });
-            tour.header(ui, &frame_shell);
+            tour.titleBar(ui, &frame_shell);
+            tour.trainingBanner(ui, &frame_shell);
             {
                 ui.open(.{ .layout = .{ .sizing = .grow_both } });
                 defer ui.close();
                 tour.rail(ui, &frame_shell);
                 // Scrolling, not just clipping: a scrolled axis does not pass its
                 // content's minimum size up, so a screen too wide for a small
-                // window scrolls instead of pushing the header off screen. Not
+                // window scrolls instead of pushing the title bar off screen. Not
                 // vertically: along a scrolled main axis zui never shrinks
                 // children, so the screens' own scroll containers would stop
                 // fitting the window.
@@ -204,12 +338,14 @@ pub fn Tour(comptime kit: type) type {
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16), .child_gap = 12 },
                     .scroll = .{ .horizontal = true, .vertical = false },
                 });
+                tour.pageHeader(ui, &frame_shell);
                 tour.declareScreen(ui, &frame_shell);
                 ui.close();
             }
-            tour.strip(ui, &frame_shell);
+            if (tour.settings.performance_readout == .status_bar_and_strip) tour.strip(ui, &frame_shell);
+            tour.statusBar(ui, &frame_shell);
+            tour.overlays(ui, &frame_shell);
             ui.close();
-            if (tour.inspector_open) tour.inspector(ui, &frame_shell);
             if (kit.Inspector != void and tour.zui_debug_open) tour.zui_debug_inspector.declare(ui);
 
             if (tour.live) ui.requestFrame();
@@ -258,6 +394,7 @@ pub fn Tour(comptime kit: type) type {
         fn declareScreen(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             switch (tour.current) {
                 .x_ray => tour.screens.harbor.declareXray(ui, frame_shell),
+                .settings => tour.screens.settings.declare(ui, frame_shell, tour),
                 inline else => |screen| if (comptime kit.offers(screen)) @field(tour.screens, @tagName(screen)).declare(ui, frame_shell) else unreachable,
             }
         }
@@ -272,9 +409,10 @@ pub fn Tour(comptime kit: type) type {
             if (ui.chordPressed(.{ .key = .page_up, .modifiers = control })) tour.requested_screen = offeredAfter(tour.current, -1);
             if (ui.chordPressed(.{ .key = .equals, .modifiers = control })) tour.setZoom(tour.zoom + 0.1);
             if (ui.chordPressed(.{ .key = .minus, .modifiers = control })) tour.setZoom(tour.zoom - 0.1);
-            if (ui.chordPressed(.{ .key = .i, .modifiers = control })) tour.inspector_open = !tour.inspector_open;
+            if (ui.chordPressed(.{ .key = .i, .modifiers = control })) tour.performance_open = !tour.performance_open;
             if (ui.chordPressed(.{ .key = .l, .modifiers = control })) tour.live = !tour.live;
-            if (ui.chordPressed(.{ .key = .comma, .modifiers = control })) tour.preferences_menu.open = !tour.preferences_menu.open;
+            if (ui.chordPressed(.{ .key = .k, .modifiers = control })) tour.palette_open = true;
+            if (ui.chordPressed(.{ .key = .comma, .modifiers = control })) tour.openSettings(null);
             if (kit.Inspector != void and ui.chordPressed(.{ .key = .f12 })) {
                 tour.zui_debug_open = !tour.zui_debug_open;
                 // The panel stays empty until a frame it observed is followed by another.
@@ -282,130 +420,196 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        fn setZoom(tour: *Self, zoom: f32) void {
-            tour.zoom = std.math.clamp(@round(zoom * 10) / 10, 0.5, 2);
-        }
-
-        fn header(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+        /// Berthline's wordmark, the port switcher, the search box, the port's
+        /// clock, tide and wind, the notifications and the account menu, and
+        /// the caption buttons where the tour draws the window's title bar.
+        fn titleBar(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const colors = frame_shell.colors;
             const widgets = frame_shell.widgets;
-            const info = kit.info(tour.current);
+            const custom = ui.environment().custom_title_bar;
             ui.open(.{
-                .id = ids.header,
-                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(60) }, .padding = .symmetric(20, 0), .child_gap = 12, .child_alignment = .{ .y = .center } },
+                .id = ids.title_bar,
+                .chrome = if (custom) .title_bar else null,
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(title_bar_height) }, .padding = .{ .left = 16, .right = if (custom) 0 else 16 }, .child_gap = 12, .child_alignment = .{ .y = .center } },
                 .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = 1 } } },
             });
             defer ui.close();
-
-            {
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(rail_width - 40) }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
-                defer ui.close();
-                ui.text("zui", .{ .size = 20 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
-                frame_shell.labelColored(ui, .body, colors.get(.on_surface_muted), "tour");
-            }
-            {
-                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 2 } });
-                defer ui.close();
-                {
-                    ui.open(.{ .layout = .{ .child_gap = 10, .child_alignment = .{ .y = .center } } });
-                    defer ui.close();
-                    frame_shell.label(ui, .heading, info.title);
-                    frame_shell.lanePill(ui, info.lane);
-                }
-                frame_shell.label(ui, .caption, info.tagline);
-            }
-
-            _ = widgets.button(ui, ids.preferences, "Preferences", .{ .variant = .secondary });
-            tour.preferencesMenu(ui, frame_shell);
+            ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
+            _ = widgets.dropdown(ui, ids.port, &tour.port, &port_names, .{ .label = "Port" });
+            if (widgets.button(ui, ids.search, "Search pages and commands   Ctrl+K", .{ .variant = .secondary, .leading_icon = .search, .width = .grow })) tour.palette_open = true;
+            tour.portReadouts(ui, frame_shell);
+            tour.notificationsBell(ui, frame_shell);
+            tour.accountMenu(ui, frame_shell);
+            if (custom) tour.captionButtons(ui, frame_shell);
         }
 
-        /// The menu below the top bar's button, holding every setting the
-        /// tour offers: the view, the preferences the tokens follow, what
-        /// asks for frames, and the open screen's own toggles. Unpinned it
-        /// keeps Tab inside and closes on Escape or a click outside; pinned
-        /// it stays open while the screen beside it takes the pointer.
-        fn preferencesMenu(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+        /// The port clock, in simulated time, then the tide and the wind of
+        /// the scenario at that time, each in a slot of its own width.
+        fn portReadouts(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
-            const menu = &tour.preferences_menu;
-            const panel = widgets.popover(ui, ids.@"preferences.menu", ids.preferences, &menu.open, .{ .label = "Preferences", .pinned = menu.pinned }) orelse {
-                menu.was_open = false;
-                return;
-            };
-            defer panel.end(ui);
-            if (menu.open and !menu.was_open) ui.requestFocus(ids.@"preferences.pin");
-            menu.was_open = menu.open;
+            const units = frame_shell.units;
+            const at = portSecondsAt(frame_shell.seconds);
+            ui.open(.{ .layout = .{ .child_gap = 14, .child_alignment = .{ .y = .center } } });
+            defer ui.close();
 
-            {
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
-                defer ui.close();
-                widgets.labelWith(ui, "Preferences", .{ .role = .title });
-                frame_shell.spacer(ui);
-                _ = widgets.toggle(ui, ids.@"preferences.pin", "Keep open", &menu.pinned, .{});
+            const shown = switch (units.clock) {
+                .port_time => at,
+                .utc => at + seconds_per_day - port_time_ahead_of_utc,
+            } % seconds_per_day;
+            const hour = shown / std.time.s_per_hour;
+            const minute = shown / std.time.s_per_min % 60;
+            const zone = if (units.clock == .utc) "UTC" else "";
+            switch (units.hours) {
+                .twenty_four => widgets.readout(ui, ids.clock, .{ .widest = "88:88", .unit = zone, .label = "Port clock" }, "{d:0>2}:{d:0>2}", .{ hour, minute }),
+                .twelve => widgets.readout(ui, ids.clock, .{ .widest = "88:88 PM", .unit = zone, .label = "Port clock" }, "{d}:{d:0>2} {s}", .{ if (hour % 12 == 0) 12 else hour % 12, minute, if (hour < 12) "AM" else "PM" }),
             }
-            const area = widgets.scrollArea(ui, ids.@"preferences.scroll", .{
-                .width = .fixed(preferences_menu_width),
-                .height = .fitBetween(0, preferencesMenuRoom(ui)),
-                .child_gap = 10,
-                .label = "Preferences",
-                .layer = widgets.style(ui, .popover, .idle).layer + 1,
+
+            const tide_millimetres: f32 = @floatFromInt(scenario.tide.heightAt(at));
+            const tide_word = if (scenario.tide.isRising(at)) "flood" else "ebb";
+            const tide: kit.Widgets.ReadoutOptions = .{ .widest = "flood 88.8", .unit = if (units.depth == .metres) "m" else "ft", .label = "Tide" };
+            widgets.readout(ui, ids.tide, tide, "{s} {d:.1}", .{ tide_word, tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
+
+            const wind = windAt(at);
+            const knots = @as(f32, @floatFromInt(wind.tenths_of_a_knot)) / 10;
+            const speed = if (units.speed == .knots) knots else knots * 1.852;
+            const widest_wind = comptime .{ "NE 888", "SE 888", "SW 888", "NW 888" };
+            widgets.readout(ui, ids.wind, .{ .widest = widestOf(ui, widgets, &widest_wind), .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = "high", .label = "Wind" }, "{s} {d:.0}", .{ compass_points[(wind.from_degrees + 22) / 45 % compass_points.len], speed });
+            _ = tour;
+        }
+
+        fn portSecondsAt(seconds: f64) u32 {
+            const simulated: u64 = @intFromFloat(@max(0, seconds) * simulated_speed);
+            return @intCast((shift_starts_at + simulated) % seconds_per_day);
+        }
+
+        const Wind = struct { tenths_of_a_knot: u32, from_degrees: u32 };
+
+        /// The scenario's base wind with each front's at its strength, from
+        /// the strongest front's direction, without the model's gusts.
+        fn windAt(at: u32) Wind {
+            var wind: Wind = .{ .tenths_of_a_knot = scenario.base_wind, .from_degrees = scenario.base_direction_degrees };
+            var strongest: u32 = 0;
+            for (scenario.fronts) |front| {
+                const strength = front.strengthAt(at);
+                wind.tenths_of_a_knot += @as(u32, front.peak_wind) * strength / 1000;
+                if (strength > strongest) {
+                    strongest = strength;
+                    wind.from_degrees = front.direction_degrees;
+                }
+            }
+            return wind;
+        }
+
+        fn notificationsBell(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
+            ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
+            defer ui.close();
+            _ = widgets.button(ui, ids.notifications, "Alerts", .{ .variant = .tertiary, .size = .small });
+            widgets.badgeCount(ui, ids.@"notifications.count", 0, .{ .label = "Notifications" });
+            if (widgets.popover(ui, ids.@"notifications.panel", ids.notifications, &tour.notifications_open, .{ .label = "Notifications" })) |panel| {
+                widgets.labelWith(ui, "Notifications", .{ .role = .title });
+                frame_shell.label(ui, .body, "Nothing new.");
+                panel.end(ui);
+            }
+        }
+
+        /// The user's initials, opening a menu of their profile, the role,
+        /// Settings, the shortcuts, About zui and signing out.
+        fn accountMenu(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
+            const profile = &tour.settings.profile;
+            const focus_shown = ui.focused(ids.account) and ui.focusVisible();
+            ui.open(.{
+                .id = ids.account,
+                .interactive = true,
+                .focusable = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = "Account", .state = .{ .expanded = tour.account_menu_open } },
+                .layout = .{ .padding = .all(2) },
+                .decoration = .{ .corner_radius = .all(title_bar_height / 2), .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null },
             });
-            defer area.end(ui);
-
-            menuSection(ui, frame_shell, "VIEW");
-            widgets.labeledRow(ui, "Zoom");
-            {
-                ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
-                defer ui.close();
-                const step_width: zui.Sizing = .fixed(zoom_step_button_width);
-                if (widgets.button(ui, ids.zoom_out, "-", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom - 0.1);
-                var zoom_buffer: [16]u8 = undefined;
-                if (widgets.button(ui, ids.zoom_reset, std.fmt.bufPrint(&zoom_buffer, "{d:.0}%", .{tour.zoom * 100}) catch "zoom", .{ .variant = .secondary, .size = .small })) tour.zoom = 1;
-                if (widgets.button(ui, ids.zoom_in, "+", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom + 0.1);
-            }
+            const name = profile.name.slice();
+            widgets.avatar(ui, ids.@"account.avatar", .{ .name = if (name.len == 0) "?" else name, .size = .small });
             ui.close();
-            var theme = ui.environment().theme;
-            widgets.labeledRow(ui, "Theme");
-            if (widgets.segmented(ui, ids.theme, &theme, .{ .label = "Theme" })) frame_shell.changeEnvironment(.{ .theme = theme });
-            ui.close();
+            const opened = widgets.menu(ui, ids.@"account.menu", ids.account, &tour.account_menu_open, .{ .label = "Account" }) orelse return;
+            defer opened.end(ui);
+            opened.section(ui, profile.role.name());
+            if (opened.item(ui, "Profile", .{})) tour.openSettings(.profile);
+            const switched_role: shared.Role = switch (profile.role) {
+                .harbourmaster => .captain,
+                .captain => .harbourmaster,
+            };
+            if (opened.item(ui, if (switched_role == .captain) "Switch to captain portal" else "Switch to harbourmaster", .{})) profile.role = switched_role;
+            if (opened.item(ui, "Settings", .{ .shortcut = "Ctrl+," })) tour.openSettings(null);
+            if (opened.item(ui, "Keyboard shortcuts", .{})) tour.shortcuts_open = true;
+            opened.separator(ui);
+            if (opened.item(ui, "About zui", .{})) tour.requested_screen = .overview;
+            if (opened.item(ui, "Sign out", .{})) tour.sign_out_open = true;
+        }
 
-            menuSection(ui, frame_shell, "YOUR PREFERENCES");
-            if (menu.declareChoices(ui, frame_shell)) ui.requestFrame();
+        fn captionButtons(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const maximized = ui.environment().window_maximized;
+            if (captionButton(ui, frame_shell, ids.minimize, .minimize_button, "Minimize")) tour.window_request = .minimize;
+            if (captionButton(ui, frame_shell, ids.maximize, .maximize_button, if (maximized) "Restore" else "Maximize")) tour.window_request = .toggle_maximized;
+            if (captionButton(ui, frame_shell, ids.close, .close_button, "Close")) tour.window_request = .close;
+        }
 
-            menuSection(ui, frame_shell, "FRAMES");
-            {
-                ui.open(.{ .layout = .{ .child_gap = 16, .child_alignment = .{ .y = .center } } });
-                defer ui.close();
-                _ = widgets.checkbox(ui, ids.live, "Live", &tour.live, .{});
-                _ = widgets.checkbox(ui, ids.heartbeat, "1 Hz", &tour.heartbeat, .{});
-                _ = widgets.checkbox(ui, ids.inspector_toggle, "Inspector", &tour.inspector_open, .{});
+        /// True for the keyboard's click or an assistive technology's
+        /// invoke. A pointer's press on a caption button is the host's,
+        /// which works the button and ends the press without a click.
+        fn captionButton(ui: *Ui, frame_shell: *const Shell, id: zui.Id, kind: zui.ChromeKind, label: []const u8) bool {
+            const colors = frame_shell.colors;
+            const state = ui.widgetState(id);
+            const focus_shown = ui.focused(id) and ui.focusVisible();
+            ui.open(.{
+                .id = id,
+                .chrome = kind,
+                .interactive = true,
+                .focusable = true,
+                .semantics = .{ .role = .button, .label = label },
+                .decoration = .{
+                    .background = switch (state) {
+                        .hovered, .pressed => if (kind == .close_button) colors.get(.danger) else colors.get(.secondary_container),
+                        else => null,
+                    },
+                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null,
+                },
+                .layout = .{ .sizing = .{ .width = .fixed(caption_button_width), .height = .grow }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            defer ui.close();
+            const glyph = if (kind == .close_button and (state == .hovered or state == .pressed)) colors.get(.on_danger) else colors.get(.on_surface);
+            switch (kind) {
+                .minimize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(1) } }, .decoration = .{ .background = glyph } }),
+                .maximize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(caption_glyph_side) } }, .decoration = .{ .border = .{ .color = glyph, .widths = .all(1) }, .corner_radius = .all(if (std.mem.eql(u8, label, "Restore")) 3 else 1) } }),
+                else => frame_shell.labelColored(ui, .body, glyph, "X"),
             }
-
-            if (screenHasMenuToggles(tour.current)) {
-                var heading: [64]u8 = undefined;
-                menuSection(ui, frame_shell, std.ascii.upperString(&heading, kit.info(tour.current).title));
-                tour.declareScreenMenuToggles(ui, frame_shell);
-            }
+            return ui.clicked(id);
         }
 
-        fn menuSection(ui: *Ui, frame_shell: *const Shell, heading: []const u8) void {
-            frame_shell.widgets.labelWith(ui, heading, .{ .role = .caption, .tone = .muted });
+        fn trainingBanner(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            if (tour.banner_dismissed) return;
+            const shown = frame_shell.widgets.banner(ui, ids.banner, .{ .message = "TRAINING ENVIRONMENT · simulated at 30× · scenario \"" ++ scenario.name ++ "\"", .dismissible = true });
+            if (shown.dismissed) tour.banner_dismissed = true;
         }
 
-        /// The height the menu's settings may take below the top bar
-        /// before they scroll.
-        fn preferencesMenuRoom(ui: *const Ui) f32 {
-            const viewport = ui.viewport();
-            const top = if (ui.rectOf(ids.@"preferences.scroll")) |placed|
-                placed.y
-            else if (ui.rectOf(ids.preferences)) |button|
-                button.y + button.height + preferences_menu_heading_allowance
-            else
-                viewport[1] / 2;
-            return @max(preferences_menu_least_room, viewport[1] - top - preferences_menu_margin);
+        /// The page's title and tagline, and the button that opens its own
+        /// toggles when it has any.
+        fn pageHeader(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
+            const info = kit.info(tour.current);
+            ui.open(.{ .id = ids.page_header, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
+            defer ui.close();
+            frame_shell.label(ui, .heading, info.title);
+            frame_shell.label(ui, .caption, info.tagline);
+            frame_shell.spacer(ui);
+            if (!screenHasMenuToggles(tour.current)) return;
+            _ = widgets.button(ui, ids.view_options, "View options", .{ .variant = .secondary, .size = .small });
+            const panel = widgets.popover(ui, ids.@"view_options.panel", ids.view_options, &tour.view_options_open, .{ .label = "View options" }) orelse return;
+            defer panel.end(ui);
+            tour.declareScreenMenuToggles(ui, frame_shell);
         }
 
-        /// The section the open screen adds to the menu, from its
-        /// `declareMenuToggles`.
+        /// The open screen's own toggles, from its `declareMenuToggles`.
         fn declareScreenMenuToggles(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             switch (tour.current) {
                 .x_ray => tour.screens.harbor.declareXrayMenuToggles(ui, frame_shell),
@@ -430,112 +634,236 @@ pub fn Tour(comptime kit: type) type {
                 .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = 1 } } },
             });
             defer ui.close();
-            const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = "Screens" });
+            const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = "Pages" });
             defer area.end(ui);
 
             var selected = rail_rows.rowOf(tour.current);
-            if (frame_shell.widgets.navigationList(ui, rail_screens_id, &rail_rows.items, &selected, .{ .label = "Screens" })) {
+            if (frame_shell.widgets.navigationList(ui, rail_screens_id, &rail_rows.items, &selected, .{ .label = "Pages" })) {
                 tour.requested_screen = rail_rows.screens[selected];
             }
-            frame_shell.spacer(ui);
-            frame_shell.label(ui, .tiny, "Ctrl+PgUp/PgDn  prev/next");
-            frame_shell.label(ui, .tiny, "Ctrl+= / Ctrl+-  zoom");
-            frame_shell.label(ui, .tiny, "Ctrl+I  frame inspector");
-            if (kit.Inspector != void) frame_shell.label(ui, .tiny, "F12  zui_debug inspector");
-            frame_shell.label(ui, .tiny, "Ctrl+L  live mode");
-            frame_shell.label(ui, .tiny, "Ctrl+,  preferences");
         }
 
+        /// The performance panel's sparkline and the last frame's costs,
+        /// docked above the status bar.
         fn strip(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const colors = frame_shell.colors;
-            const perf = &tour.perf;
-            const latest = perf.latest();
+            const latest = tour.perf.latest();
             ui.open(.{
                 .id = ids.strip,
-                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(64) }, .padding = .symmetric(16, 8), .child_gap = 18, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface_sunken), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .top = 1 } } },
+                .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 4), .child_gap = 16, .child_alignment = .{ .y = .center } },
+                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .top = 1 } } },
             });
             defer ui.close();
+            sparkline(ui, frame_shell, &tour.perf, strip_sparkline_height);
+            const microseconds: kit.Widgets.ReadoutOptions = .{ .widest = "99999.9", .unit = "us", .overflow = "99999+" };
+            stripStat(ui, frame_shell, "declare", microseconds, "{d:.1}", .{latest.declare_us});
+            stripStat(ui, frame_shell, "layout+emit", microseconds, "{d:.1}", .{latest.end_frame_us});
+            const count: kit.Widgets.ReadoutOptions = .{ .widest = "99999", .overflow = "9999+" };
+            stripStat(ui, frame_shell, "elements", count, "{d}", .{latest.elements});
+            stripStat(ui, frame_shell, "commands", count, "{d}", .{latest.commands});
+        }
 
-            sparkline(ui, frame_shell, perf, 44);
-            {
-                ui.open(.{ .id = .of("strip.stats"), .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 6 }, .scroll = .{ .horizontal = true, .vertical = false } });
-                defer ui.close();
-                {
-                    ui.open(.{ .layout = .{ .child_gap = 16, .child_alignment = .{ .y = .center } } });
+        fn stripStat(ui: *Ui, frame_shell: *const Shell, comptime name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
+            ui.open(.{ .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
+            defer ui.close();
+            frame_shell.label(ui, .caption, name);
+            frame_shell.widgets.readout(ui, .of("strip." ++ name), options, format, arguments);
+        }
+
+        /// The bar along the bottom of every screen: the screen and how its
+        /// frames stand on its leading side, and the performance readout at
+        /// its trailing end, unless Settings hides it, which opens the
+        /// performance panel.
+        fn statusBar(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const data = kit.zui_widgets_data.of(frame_shell.widgets);
+            data.statusBar(ui, ids.status_bar, .{ .label = "Status" });
+            defer ui.close();
+            data.statusText(ui, kit.info(tour.current).title);
+            const diagnostics = tour.perf.diagnostics;
+            if (diagnostics.ok()) {
+                data.statusText(ui, "Diagnostics ok");
+            } else {
+                var problems: [48]u8 = undefined;
+                const count = diagnostics.exceeded.count() + diagnostics.duplicate_ids + diagnostics.refused_publishes;
+                data.statusText(ui, std.fmt.bufPrint(&problems, "Diagnostics: {d} problems", .{count}) catch "Diagnostics: problems");
+            }
+            frame_shell.spacer(ui);
+            if (tour.settings.performance_readout != .hidden) tour.performanceReadout(ui, frame_shell);
+            tour.performancePanel(ui, frame_shell);
+        }
+
+        /// What floats over the page: the command palette, the dialogs the
+        /// account menu opens and the toasts.
+        fn overlays(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
+            if (kit.zui_widgets_data.of(widgets).commandPalette(ui, ids.palette, &tour.palette_open, &commands, .{ .query = &tour.palette_query, .placeholder = "Search pages and commands" })) |index| tour.runCommand(index);
+
+            if (widgets.dialog(ui, ids.shortcuts, &tour.shortcuts_open, .{ .title = "Keyboard shortcuts" })) |dialog| {
+                for (keyboard_shortcuts) |row| {
+                    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12 } });
                     defer ui.close();
-                    stat(ui, frame_shell, "zui frames", "{d}", .{perf.zui_frames}, colors.get(.on_surface_accent));
-                    stat(ui, frame_shell, "last second", "{d} frames", .{perf.frames_last_second}, colors.get(.on_surface));
-                    stat(ui, frame_shell, "producer wakes", "{d}", .{perf.wakes}, colors.get(.on_success_container));
-                    stat(ui, frame_shell, "this frame because", "{s}", .{latest.reason.describe()}, colors.get(.on_warning_container));
-                    switch (perf.next_frame) {
-                        .immediately => stat(ui, frame_shell, "next", "immediately", .{}, colors.get(.on_danger_container)),
-                        .at => stat(ui, frame_shell, "next", "in {d:.2} s", .{perf.next_frame_seconds}, colors.get(.on_warning_container)),
-                        .on_event => stat(ui, frame_shell, "next", "on input (sleeping)", .{}, colors.get(.on_success_container)),
-                    }
+                    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(shortcut_keys_width) } } });
+                    ui.text(row.keys, frame_shell.style(.body, frame_shell.colors.get(.on_surface)));
+                    ui.close();
+                    frame_shell.label(ui, .body, row.action);
                 }
-                {
-                    ui.open(.{ .layout = .{ .child_gap = 16, .child_alignment = .{ .y = .center } } });
-                    defer ui.close();
-                    stat(ui, frame_shell, "beginFrame", "{d:.1} us", .{latest.begin_frame_us}, colors.get(.on_surface));
-                    stat(ui, frame_shell, "declare", "{d:.1} us", .{latest.declare_us}, colors.get(.on_surface));
-                    stat(ui, frame_shell, "layout+emit", "{d:.1} us", .{latest.end_frame_us}, colors.get(.on_surface));
-                    stat(ui, frame_shell, kit.renderer_name ++ " submit", "{d:.0} us", .{perf.submit_us}, colors.get(.on_surface));
-                    stat(ui, frame_shell, "elements", "{d}", .{latest.elements}, colors.get(.on_surface));
-                    stat(ui, frame_shell, "commands", "{d}", .{latest.commands}, colors.get(.on_surface));
-                    stat(ui, frame_shell, "texts measured", "{d}", .{latest.measure_calls}, if (latest.measure_calls == 0) colors.get(.on_success_container) else colors.get(.on_warning_container));
-                }
+                dialog.end(ui);
+            }
+
+            if (widgets.dialog(ui, ids.sign_out, &tour.sign_out_open, .{
+                .title = "This is a training environment",
+                .description = "Berthline's simulator has no account to sign out of, and nothing done here reaches a real port.",
+                .initial_focus = ids.@"sign_out.stay",
+            })) |dialog| {
+                dialog.actions(ui);
+                if (widgets.button(ui, ids.@"sign_out.stay", "Back to the port", .{})) tour.sign_out_open = false;
+                ui.close();
+                dialog.end(ui);
+            }
+
+            _ = widgets.toasts(ui, ids.toasts, &tour.toasts);
+        }
+
+        fn runCommand(tour: *Self, index: usize) void {
+            if (index < kit.offered_screens.len) {
+                tour.requested_screen = kit.offered_screens[index];
+                return;
+            }
+            switch (@as(ShellCommand, @enumFromInt(index - kit.offered_screens.len))) {
+                .live_mode => tour.live = !tour.live,
+                .performance_panel => tour.performance_open = true,
+                .keyboard_shortcuts => tour.shortcuts_open = true,
             }
         }
 
-        fn inspector(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+        /// The loop's state, the last frame's time and the frames of the
+        /// last second, each in a slot of its own width, so nothing beside
+        /// them moves as they change. A click opens the performance panel.
+        fn performanceReadout(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
             const colors = frame_shell.colors;
             const perf = &tour.perf;
-            const viewport = ui.viewport();
-            tour.inspector_position[0] = std.math.clamp(tour.inspector_position[0], 0, @max(0, viewport[0] - 120));
-            tour.inspector_position[1] = std.math.clamp(tour.inspector_position[1], 0, @max(0, viewport[1] - 40));
+            const loop: LoopState = .of(perf.next_frame);
+            const focus_shown = ui.focused(ids.performance) and ui.focusVisible();
             ui.open(.{
-                .id = ids.inspector,
+                .id = ids.performance,
                 .interactive = true,
-                .floating = .{ .attach_to = .root, .offset = tour.inspector_position, .z = 500 },
-                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(360) } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(10) },
-                .effects = &floating_panel_effects,
+                .focusable = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = "Performance", .state = .{ .expanded = tour.performance_open } },
+                .layout = .{ .sizing = .{ .height = .grow }, .padding = .symmetric(8, 0), .child_gap = 12, .child_alignment = .{ .y = .center } },
+                .decoration = .{
+                    .background = if (ui.hovered(ids.performance)) colors.get(.secondary_container) else null,
+                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null,
+                },
             });
             defer ui.close();
-            const dragging = kit.drag(ui, ids.inspector_title, &tour.inspector_position);
             {
-                ui.open(.{
-                    .id = ids.inspector_title,
-                    .interactive = true,
-                    .cursor = if (dragging) .grabbing else .grab,
-                    .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(34) }, .padding = .symmetric(12, 0), .child_alignment = .{ .y = .center } },
-                    .decoration = .{ .background = colors.get(.surface_raised), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = 1 } }, .corner_radius = .{ .top_left = 10, .top_right = 10 } },
-                });
+                ui.open(.{ .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                frame_shell.label(ui, .body, "Frame inspector");
-                frame_shell.spacer(ui);
-                ui.open(.{
-                    .id = ids.inspector_close,
-                    .interactive = true,
-                    .cursor = .pointer,
-                    .layout = .{ .padding = .symmetric(8, 2) },
-                    .decoration = .{ .background = if (ui.hovered(ids.inspector_close)) colors.get(.secondary_container) else null, .corner_radius = .all(4) },
-                });
-                frame_shell.labelColored(ui, .body, colors.get(.on_surface_muted), "x");
-                ui.close();
-                if (ui.clicked(ids.inspector_close)) tour.inspector_open = false;
+                ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(loop_dot_side), .height = .fixed(loop_dot_side) } }, .decoration = .{ .background = loop.color(colors), .corner_radius = .all(loop_dot_side / 2) } });
+                widgets.readout(ui, ids.@"performance.loop", .{ .widest = widestOf(ui, widgets, &LoopState.words), .label = "Frame loop" }, "{s}", .{loop.word()});
+            }
+            widgets.readout(ui, ids.@"performance.frame_time", .{ .widest = "999.99", .unit = "ms", .overflow = "999+", .label = "Last frame" }, "{d:.2}", .{perf.latest().totalMicroseconds() / std.time.us_per_ms});
+            widgets.readout(ui, ids.@"performance.frame_rate", .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = "Frames a second" }, "{d}", .{perf.frames_last_second});
+        }
+
+        /// What the loop is doing: sleeping until input, waiting for a
+        /// deadline, or declaring every refresh.
+        const LoopState = enum {
+            idle,
+            wait,
+            live,
+
+            const words = [_][]const u8{ "idle", "wait", "live" };
+
+            fn of(next_frame: zui.NextFrame) LoopState {
+                return switch (next_frame) {
+                    .on_event => .idle,
+                    .at => .wait,
+                    .immediately => .live,
+                };
             }
 
-            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = .all(12), .child_gap = 8 } });
-            defer ui.close();
+            fn word(state: LoopState) []const u8 {
+                return words[@intFromEnum(state)];
+            }
 
+            fn color(state: LoopState, colors: kit.Colors) zui.Color {
+                return switch (state) {
+                    .idle => colors.get(.success),
+                    .wait => colors.get(.warning),
+                    .live => colors.get(.danger),
+                };
+            }
+        };
+
+        /// The one of `candidates` that is widest in a readout's type.
+        fn widestOf(ui: *Ui, widgets: kit.Widgets, candidates: []const []const u8) []const u8 {
+            const value_style = widgets.style(ui, .readout, .idle).text;
+            var widest = candidates[0];
+            var widest_width = ui.measureText(widest, value_style)[0];
+            for (candidates[1..]) |candidate| {
+                const width = ui.measureText(candidate, value_style)[0];
+                if (width > widest_width) {
+                    widest = candidate;
+                    widest_width = width;
+                }
+            }
+            return widest;
+        }
+
+        /// The strip's counters and the frame inspector together, pinned
+        /// above the status bar's readout, or the status bar while the
+        /// readout is hidden, so the screen beside it keeps
+        /// taking input.
+        fn performancePanel(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
+            const colors = frame_shell.colors;
+            const perf = &tour.perf;
+            const look = widgets.style(ui, .popover, .idle);
+            const anchor = if (tour.settings.performance_readout == .hidden) ids.status_bar else ids.performance;
+            const panel = widgets.popover(ui, ids.@"performance.panel", anchor, &tour.performance_open, .{ .label = "Performance", .placement = .above, .pinned = true }) orelse return;
+            defer panel.end(ui);
+            widgets.labelWith(ui, "Performance", .{ .role = .title });
+            const area = widgets.scrollArea(ui, ids.@"performance.scroll", .{
+                .width = .fixed(look.size[0] - look.padding.left - look.padding.right),
+                .height = .fitBetween(0, performancePanelRoom(ui)),
+                .child_gap = 8,
+                .label = "Performance",
+                .layer = look.layer + 1,
+            });
+            defer area.end(ui);
+
+            const latest = perf.latest();
+            frame_shell.label(ui, .caption, "THE LAST FRAME");
+            statRow(ui, frame_shell, "zui frames", .{ .widest = "99999999", .overflow = "9999999+" }, "{d}", .{perf.zui_frames});
+            statRow(ui, frame_shell, "last second", .{ .widest = "999", .unit = "frames", .overflow = "999+" }, "{d}", .{perf.frames_last_second});
+            statRow(ui, frame_shell, "producer wakes", .{ .widest = "9999999", .overflow = "999999+" }, "{d}", .{perf.wakes});
+            statRow(ui, frame_shell, "this frame because", .{ .widest = widestOf(ui, widgets, &frame_reasons) }, "{s}", .{latest.reason.describe()});
+            var next_bytes: [32]u8 = undefined;
+            const next = switch (perf.next_frame) {
+                .immediately => "immediately",
+                .at => std.fmt.bufPrint(&next_bytes, "in {d:.2} s", .{perf.next_frame_seconds}) catch "later",
+                .on_event => "on input (sleeping)",
+            };
+            statRow(ui, frame_shell, "next", .{ .widest = widestOf(ui, widgets, &.{ "immediately", "in 99.99 s", "on input (sleeping)" }) }, "{s}", .{next});
+            const microseconds: kit.Widgets.ReadoutOptions = .{ .widest = "99999.9", .unit = "us", .overflow = "99999+" };
+            statRow(ui, frame_shell, "beginFrame", microseconds, "{d:.1}", .{latest.begin_frame_us});
+            statRow(ui, frame_shell, "declare", microseconds, "{d:.1}", .{latest.declare_us});
+            statRow(ui, frame_shell, "layout+emit", microseconds, "{d:.1}", .{latest.end_frame_us});
+            statRow(ui, frame_shell, kit.renderer_name ++ " submit", microseconds, "{d:.1}", .{perf.submit_us});
+            const count: kit.Widgets.ReadoutOptions = .{ .widest = "99999", .overflow = "9999+" };
+            statRow(ui, frame_shell, "elements", count, "{d}", .{latest.elements});
+            statRow(ui, frame_shell, "commands", count, "{d}", .{latest.commands});
+            statRow(ui, frame_shell, "texts measured", count, "{d}", .{latest.measure_calls});
+
+            frame_shell.divider(ui);
             const summary = perf.summarize();
             frame_shell.label(ui, .caption, "LAST 120 ZUI FRAMES (begin + declare + layout)");
             frame_shell.print(ui, .body, "min {d:.0}  avg {d:.0}  p95 {d:.0}  max {d:.0} us", .{ summary.minimum, summary.average, summary.p95, summary.maximum });
             sparkline(ui, frame_shell, perf, 70);
 
-            const latest = perf.latest();
             const total = @max(latest.totalMicroseconds(), 0.001);
             frame_shell.label(ui, .caption, "WHERE THE LAST FRAME WENT");
             {
@@ -593,17 +921,34 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.print(ui, .caption, "text scale {d:.2}  window focused {}  zoom {d:.1}", .{ environment.text_scale, environment.window_focused, tour.zoom });
         }
 
+        const frame_reasons = reasons: {
+            const reasons = std.enums.values(FrameReason);
+            var described: [reasons.len][]const u8 = undefined;
+            for (reasons, &described) |reason, *text| text.* = reason.describe();
+            break :reasons described;
+        };
+
+        /// The height the panel's contents may take above the readout
+        /// before they scroll.
+        fn performancePanelRoom(ui: *const Ui) f32 {
+            const readout_top = if (ui.rectOf(ids.performance)) |readout| readout.y else if (ui.rectOf(ids.status_bar)) |bar| bar.y else ui.viewport()[1];
+            return @max(performance_panel_least_room, readout_top - performance_panel_chrome);
+        }
+
+        /// A counter's name, then its value at the row's end.
+        fn statRow(ui: *Ui, frame_shell: *const Shell, comptime name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
+            defer ui.close();
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
+            frame_shell.label(ui, .caption, name);
+            ui.close();
+            frame_shell.widgets.readout(ui, .of("performance.stat." ++ name), options, format, arguments);
+        }
+
         fn limitValue(limit: zui.Limit) u32 {
             return switch (limit) {
                 inline else => |tag| @intCast(@field(Ui.limits, @tagName(tag))),
             };
-        }
-
-        fn stat(ui: *Ui, frame_shell: *const Shell, name: []const u8, comptime format: []const u8, arguments: anytype, color: zui.Color) void {
-            ui.open(.{ .layout = .{ .child_gap = 5, .child_alignment = .{ .y = .center } } });
-            frame_shell.label(ui, .tiny, name);
-            frame_shell.printColored(ui, .caption, color, format, arguments);
-            ui.close();
         }
 
         /// One bar per zui frame, scaled to the tallest: green under 0.5 ms, red over 4 ms.
@@ -612,7 +957,7 @@ pub fn Tour(comptime kit: type) type {
             var tallest: f32 = 50;
             for (perf.history) |sample| tallest = @max(tallest, sample.totalMicroseconds());
             ui.open(.{
-                .layout = .{ .sizing = .{ .height = .fixed(height) }, .padding = .all(3), .child_gap = 1, .child_alignment = .{ .y = .end } },
+                .layout = .{ .sizing = .{ .height = .fixed(height) }, .padding = .all(3), .child_alignment = .{ .y = .end } },
                 .decoration = .{ .background = colors.get(.background), .corner_radius = .all(4) },
             });
             defer ui.close();
@@ -628,39 +973,39 @@ pub fn Tour(comptime kit: type) type {
     };
 }
 
-/// The rail's rows for `kit`'s screens: a heading for each lane, then
-/// that lane's screens in the order Ctrl+PgDn steps through them, each
+/// The rail's rows for `kit`'s screens: a heading for each section, then
+/// that section's screens in the order Ctrl+PgDn steps through them, each
 /// showing the shortcut that reaches it.
 pub fn RailRows(comptime kit: type) type {
     const NavigationItem = kit.zui_widgets.NavigationItem;
-    const lanes = std.enums.values(shared.Lane);
-    const row_count = kit.offered_screens.len + lanes.len;
+    const sections = std.enums.values(shared.Section);
+    const row_count = kit.offered_screens.len + sections.len;
+    const shortcut = ShortcutOf(kit);
     return struct {
         pub const items: [row_count]NavigationItem = rows.items;
-        /// The screen each row shows; a heading's is the first of its lane.
+        /// The screen each row shows; a heading's is the first of its section.
         pub const screens: [row_count]Screen = rows.screens;
 
         const rows = rows: {
             var listed: struct { items: [row_count]NavigationItem, screens: [row_count]Screen } = undefined;
             var count: usize = 0;
-            for (lanes) |lane| {
+            for (sections) |section| {
                 var headed = false;
                 for (kit.offered_screens) |screen| {
                     const info = kit.info(screen);
-                    if (info.lane != lane) continue;
+                    if (info.section != section) continue;
                     if (!headed) {
-                        listed.items[count] = .{ .label = lane.name(), .heading = true };
+                        listed.items[count] = .{ .label = section.name(), .heading = true };
                         listed.screens[count] = screen;
                         count += 1;
                         headed = true;
                     }
-                    const shortcut = if (kit.shortcutDigit(screen)) |digit| std.fmt.comptimePrint("Ctrl+{d}", .{digit}) else "";
-                    listed.items[count] = .{ .label = info.title, .shortcut = shortcut };
+                    listed.items[count] = .{ .label = info.title, .shortcut = shortcut.of(screen) };
                     listed.screens[count] = screen;
                     count += 1;
                 }
             }
-            if (count != row_count) @compileError("every lane of the tour must hold a screen the renderer is offered");
+            if (count != row_count) @compileError("every section of the tour must hold a screen the renderer is offered");
             break :rows listed;
         };
 

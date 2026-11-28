@@ -22,7 +22,7 @@ pub const FrameReason = enum {
     }
 };
 
-/// What the tour's frames are timed by for the strip.
+/// What the tour's frames are timed by for the performance readouts.
 pub const Stopwatch = union(enum) {
     /// The `Io`'s awake clock.
     io,
@@ -46,9 +46,9 @@ pub const Stopwatch = union(enum) {
     }
 };
 
-/// What the tour measured of each zui frame, kept for the strip. The strip
-/// shows the frame before the one being declared, since a frame cannot
-/// time its own declaration.
+/// What the tour measured of each zui frame, kept for the status bar and the
+/// performance panel. They show the frame before the one being declared,
+/// since a frame cannot time its own declaration.
 pub const Perf = struct {
     pub const history_length = 120;
 
