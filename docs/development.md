@@ -174,6 +174,9 @@ Each job, from its package's directory, fits within 10 minutes:
   committed snapshots exactly, and `apps/review/`'s, which compare a
   scripted review's verdicts and report with its snapshots exactly, also
   run on Windows and macOS;
+- `profile/`, `zui-profile`, a native program: the same three jobs on
+  Linux, its tests in Debug with `check` there and for x86-64 Windows
+  and ARM64 macOS, and its tests in each release mode;
 - `renderers/raylib/`: its tests and `check` on Linux, Windows and
   macOS, and `check -Dzui-tracy=true` on Linux; and in a job of its own
   on Linux, under `xvfb-run`, its conformance, the `tour` target's visit

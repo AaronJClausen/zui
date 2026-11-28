@@ -70,7 +70,7 @@ jobs:
           BASE: ${{ steps.base.outputs.base }}
         run: |
           set -o pipefail
-          python3 .github/scripts/affected_packages.py "$BASE" --matrix pure-packages=text/glyphs,text/fonts,text/truetype,apps/tour,apps/test_card,apps/review,draw,gpu,themes,examples,renderers/webgl | tee -a "$GITHUB_OUTPUT"
+          python3 .github/scripts/affected_packages.py "$BASE" --matrix pure-packages=text/glyphs,text/fonts,text/truetype,apps/tour,apps/test_card,apps/review,draw,gpu,themes,examples,renderers/webgl,profile | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: "root: format, docs and check"
