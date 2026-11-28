@@ -239,18 +239,18 @@ jobs:
         run: |
           base="${BASE:-HEAD^}"
           git fetch --no-tags --depth=1 origin "$base" 2>/dev/null || true
-          git worktree add --detach "$RUNNER_TEMP/base" "$base"
-          if [ -d "$RUNNER_TEMP/base/draw" ]; then
-            cd "$RUNNER_TEMP/base/draw"
+          git worktree add --detach "$RUNNER_TEMP/draw-base" "$base"
+          if [ -d "$RUNNER_TEMP/draw-base/draw" ]; then
+            cd "$RUNNER_TEMP/draw-base/draw"
             if zig build -l | grep -q '^  counts '; then
-              zig build counts -- --json "$RUNNER_TEMP/base.json"
+              zig build counts -- --json "$RUNNER_TEMP/draw-base.json"
             fi
           fi
       - name: Count this commit, failing on more than 2% growth
         run: |
           set -o pipefail
           compare=()
-          if [ -f "$RUNNER_TEMP/base.json" ]; then compare=(--compare "$RUNNER_TEMP/base.json"); fi
+          if [ -f "$RUNNER_TEMP/draw-base.json" ]; then compare=(--compare "$RUNNER_TEMP/draw-base.json"); fi
           zig build counts -- --json counts.json "${compare[@]}" | tee counts.txt
           { echo '```'; cat counts.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
