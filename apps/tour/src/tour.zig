@@ -164,8 +164,8 @@ pub fn Tour(comptime kit: type) type {
     const Command = zui_widgets_data.Command;
 
     const Screens = struct {
+        schedule: ScreenOf(.schedule, "Schedule", @import("screens/schedule.zig")),
         harbor: ScreenOf(.harbor, "Harbor", @import("screens/harbor.zig")),
-        kanban: ScreenOf(.kanban, "Kanban", @import("screens/kanban.zig")),
         gesture_arena: ScreenOf(.gesture_arena, "GestureArena", @import("screens/gesture_arena.zig")),
         light_lab: ScreenOf(.light_lab, "LightLab", @import("screens/light_lab.zig")),
         manifest: ScreenOf(.manifest, "Manifest", @import("screens/manifest.zig")),

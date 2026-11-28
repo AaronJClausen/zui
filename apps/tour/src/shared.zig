@@ -33,9 +33,9 @@ pub const Sources = struct {
 /// Ctrl+1 to Ctrl+0 and Ctrl+PgUp/PgDn follow. A renderer that does not
 /// draw what a screen needs is not offered it: `Kit.offered_screens`.
 pub const Screen = enum {
+    schedule,
     harbor,
     x_ray,
-    kanban,
     gesture_arena,
     light_lab,
     manifest,

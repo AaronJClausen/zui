@@ -125,9 +125,9 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub fn info(screen: Screen) Screen.Info {
             return switch (screen) {
+                .schedule => .{ .title = "Schedule", .tagline = "Which ship comes in next, where and when, then watching it happen", .section = .operations, .features = &.{ "drag and drop", "dialog", "timeline" } },
                 .harbor => .{ .title = "Harbor", .tagline = "An operations console built on zui", .section = .operations, .features = &.{ "sources", "virtual scroll", "floating", "focus" } },
                 .x_ray => .{ .title = "Harbor X-ray", .tagline = "The same console, with every feature pointed out", .section = .operations, .features = &.{ "rectOf", "attach_to", "live counts" } },
-                .kanban => .{ .title = "Kanban", .tagline = "Cards dragged between lists, or moved by keys", .section = .operations, .features = &.{ "drag and drop", "focus", "actions" } },
                 .gesture_arena => .{ .title = "Gesture Arena", .tagline = "Nested gestures, each going to its owner", .section = .operations, .features = &.{ "Gestures", "momentum", "claim" } },
                 .light_lab => .{ .title = "Light Lab", .tagline = "Gradients, shadows, frost, materials and corners, or their fallbacks", .section = .operations, .features = &.{ "Effects", "Material", "CornerShape" } },
                 .manifest => .{ .title = "Manifest", .tagline = "A million containers in a table, a tree of holds, a toolbar and a command palette", .section = .cargo, .features = &.{ "table", "tree", "commandPalette" } },

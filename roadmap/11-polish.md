@@ -4235,9 +4235,20 @@ the model stepped alone, to the checksum, every run; a command through
 `shell.port` reaches the model and a refusal comes back with its reason;
 a full ring and a full stream refuse and count; the readouts hold still
 as the model runs; both controls restart the model from the scenario's
-start. Next: slices 2 (the Schedule, replacing Kanban) and 3 (the
-Harbour map, replacing the Gesture Arena and the Light Lab), in
-parallel.
+start. Slice 2 done: the Schedule replaces Kanban as the tour's first
+page. Its Board's seven columns follow each vessel's phase in the
+snapshot; drags and the keyboard plan calls under a conflict check that
+refuses in words and sends nothing; *Clear to approach* sends accept,
+queue and clear, with Undo by `hold`; the model's refusals show in a
+banner; Ctrl+Up/Down and drops reorder the queue through `reorder`;
+cards open and close their room on springs; the Timeline shows each
+berth's bookings, deep water, high waters, fronts and now. Tour tests 37
+→ 46 in all three modes. raylib `--measure-idle` on the Schedule: 6
+frames, 5 wakes, 0.18% of a core. The native cycle panics at frame 150
+on Manifest's `overflow_while_shrinkable` in the window Hyprland tiles
+it to, as it does on slice 1's commit: a core layout bug, not the
+Schedule's. Next: slice 3 (the Harbour map, replacing the Gesture Arena
+and the Light Lab), then the test across both pages.
 
 ## 11-polish:56-captain-portal — The captain portal
 

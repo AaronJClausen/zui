@@ -9,6 +9,7 @@ const tour = @import("zui_tour");
 
 test {
     _ = @import("port_feed_tests.zig");
+    _ = @import("schedule_tests.zig");
 }
 
 const testing = std.testing;
@@ -17,7 +18,7 @@ const testing = std.testing;
 const ten_model_minutes = 20 * std.time.ns_per_s;
 
 /// The window the tour opens with.
-const default_window: [2]f32 = .{ 1440, 900 };
+pub const default_window: [2]f32 = .{ 1440, 900 };
 const cells: zui_glyphs.Placement = .{ .cells = .{ 8, 16 } };
 
 /// A pattern between two colors, as a renderer's `MaterialHandle` offers
@@ -48,12 +49,12 @@ fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyp
     };
 }
 
-fn KitFor(comptime Renderer: type) type {
+pub fn KitFor(comptime Renderer: type) type {
     return tour.Kit(.{ .Renderer = Renderer, .FontSystem = zui_truetype.Text, .inspector = true, .renderer_name = "a fake renderer" });
 }
 
 /// The tour without a window: its text measures, and nothing is drawn.
-fn Harness(comptime kit: type) type {
+pub fn Harness(comptime kit: type) type {
     return struct {
         const Self = @This();
         const Ui = kit.Ui;
@@ -63,7 +64,7 @@ fn Harness(comptime kit: type) type {
         tour: *tour.Tour(kit) = undefined,
         frame_number: u64 = 0,
 
-        fn init(harness: *Self) !void {
+        pub fn init(harness: *Self) !void {
             try harness.text.init();
             harness.ui = try .init(testing.allocator, testing.io, &harness.text);
             harness.tour = try testing.allocator.create(tour.Tour(kit));
@@ -71,17 +72,17 @@ fn Harness(comptime kit: type) type {
             harness.tour.port_feed.stepOnFrames();
         }
 
-        fn deinit(harness: *Self) void {
+        pub fn deinit(harness: *Self) void {
             harness.tour.deinit();
             testing.allocator.destroy(harness.tour);
             harness.ui.deinit(testing.allocator);
         }
 
-        fn frame(harness: *Self, viewport: [2]f32) *const Ui.Frame {
+        pub fn frame(harness: *Self, viewport: [2]f32) *const Ui.Frame {
             return harness.frameWith(viewport, &.{});
         }
 
-        fn frameWith(harness: *Self, viewport: [2]f32, input: []const zui.Event) *const Ui.Frame {
+        pub fn frameWith(harness: *Self, viewport: [2]f32, input: []const zui.Event) *const Ui.Frame {
             harness.frame_number += 1;
             var events: [16]zui.Event = undefined;
             @memcpy(events[0..input.len], input);
@@ -101,7 +102,7 @@ fn Harness(comptime kit: type) type {
 
         /// A mouse click on the center of `element_id` as the last frame
         /// placed it, then a frame for the click's effect to show in.
-        fn click(harness: *Self, element_id: zui.Id) !void {
+        pub fn click(harness: *Self, element_id: zui.Id) !void {
             const placed = harness.frame(default_window);
             const rect = placed.rectOf(element_id) orelse return error.NotPlaced;
             harness.ui.release(placed);
@@ -114,19 +115,19 @@ fn Harness(comptime kit: type) type {
             harness.ui.release(harness.frame(default_window));
         }
 
-        fn pressChord(harness: *Self, key: zui.Key, modifiers: zui.Modifiers) void {
+        pub fn pressChord(harness: *Self, key: zui.Key, modifiers: zui.Modifiers) void {
             const at: zui.Instant = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
             harness.ui.release(harness.frameWith(default_window, &.{ .{ .key_down = .{ .key = key, .modifiers = modifiers, .at = at } }, .{ .key_up = .{ .key = key, .modifiers = modifiers, .at = at } } }));
             harness.ui.release(harness.frame(default_window));
         }
 
-        fn pressKey(harness: *Self, key: zui.Key) void {
+        pub fn pressKey(harness: *Self, key: zui.Key) void {
             const at: zui.Instant = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
             harness.ui.release(harness.frameWith(default_window, &.{ .{ .key_down = .{ .key = key, .at = at } }, .{ .key_up = .{ .key = key, .at = at } } }));
             harness.ui.release(harness.frame(default_window));
         }
 
-        fn settledFrame(harness: *Self, screen: tour.Screen, viewport: [2]f32) *const Ui.Frame {
+        pub fn settledFrame(harness: *Self, screen: tour.Screen, viewport: [2]f32) *const Ui.Frame {
             harness.tour.show(screen);
             for (0..3) |_| harness.ui.release(harness.frame(viewport));
             return harness.frame(viewport);
@@ -135,7 +136,7 @@ fn Harness(comptime kit: type) type {
         /// Lines of text that run past the right edge of the stage, the
         /// area every screen lays out in. Text cut off by a clip deeper
         /// inside a screen, like the marquee's, is deliberate and not counted.
-        fn textPastStage(frame_to_check: *const Ui.Frame) u32 {
+        pub fn textPastStage(frame_to_check: *const Ui.Frame) u32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
             var clip_depth: usize = 0;
             var cut_off: u32 = 0;
@@ -152,7 +153,7 @@ fn Harness(comptime kit: type) type {
         }
 
         /// How far the screen's content reaches past the stage that scrolls it.
-        fn stageOverflow(frame_to_check: *const Ui.Frame) [2]f32 {
+        pub fn stageOverflow(frame_to_check: *const Ui.Frame) [2]f32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
             const content = frame_to_check.content_size[frame_to_check.lookup(tour.stage_id.hash).?];
             return .{ @max(0, content[0] - stage.width), @max(0, content[1] - stage.height) };
@@ -162,7 +163,7 @@ fn Harness(comptime kit: type) type {
         /// control is focused and shows its ring; the caller releases it.
         /// The first frame takes the theme the tour asks for when it starts,
         /// so `theme` is given after it.
-        fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
+        pub fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
             harness.tour.show(screen);
             harness.ui.release(harness.frame(default_window));
             harness.ui.release(harness.frameWith(default_window, &.{.{ .environment = .{ .theme = theme } }}));
@@ -177,7 +178,7 @@ fn Harness(comptime kit: type) type {
         /// the port's clock moves five minutes, and checks that the title
         /// bar's and the status bar's readouts and the stage stay where the
         /// first frame placed them.
-        fn expectTheStatusBarStill() !void {
+        pub fn expectTheStatusBarStill() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
@@ -212,7 +213,7 @@ fn Harness(comptime kit: type) type {
         /// on every screen, inside the window above the status bar; a
         /// second click, Ctrl+I or Escape closes it, and it fits a small
         /// window too.
-        fn expectThePerformancePanelFits() !void {
+        pub fn expectThePerformancePanelFits() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
@@ -252,7 +253,7 @@ fn Harness(comptime kit: type) type {
             try testing.expect(panel.y >= 0 and panel.y + panel.height <= small.rectOf(tour.status_bar_id).?.y + 0.01);
         }
 
-        fn expectEveryScreenWithinLimits() !void {
+        pub fn expectEveryScreenWithinLimits() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
@@ -272,7 +273,7 @@ fn Harness(comptime kit: type) type {
         /// bar, the banner, the rail and the status bar lie inside the
         /// window, nothing scrolls vertically, and in the default window
         /// nothing scrolls or runs past the stage sideways either.
-        fn expectEveryScreenFitsBeneathTheShell() !void {
+        pub fn expectEveryScreenFitsBeneathTheShell() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
@@ -299,7 +300,7 @@ fn Harness(comptime kit: type) type {
     };
 }
 
-const renderers = .{
+pub const renderers = .{
     FakeRenderer(true, .pixel_grid),
     FakeRenderer(false, .pixel_grid),
     FakeRenderer(true, cells),
@@ -915,7 +916,7 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     }
     try testing.expectEqual(kit.offered_screens.len, listed);
     try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
-    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(.harbor)].shortcut);
+    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(.schedule)].shortcut);
     try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(.bridge)].shortcut);
     try testing.expectEqualStrings("Ctrl+,", rail.items[rail.rowOf(.settings)].shortcut);
     try testing.expectEqualStrings("", rail.items[rail.rowOf(.clickable_chaos)].shortcut);
@@ -924,7 +925,7 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     try harness.init();
     defer harness.deinit();
     harness.ui.release(harness.frame(default_window));
-    try testing.expectEqual(tour.Screen.harbor, harness.tour.current);
+    try testing.expectEqual(tour.Screen.schedule, harness.tour.current);
     const control: zui.Modifiers = .{ .control = true };
     harness.pressChord(.digit_7, control);
     try testing.expectEqual(tour.Screen.photo_cull, harness.tour.current);
@@ -935,14 +936,14 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     try testing.expectEqual(tour.Screen.clickable_chaos, harness.tour.current);
     harness.pressChord(.comma, control);
     try testing.expectEqual(tour.Screen.settings, harness.tour.current);
-    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(.kanban)));
-    try testing.expectEqual(tour.Screen.kanban, harness.tour.current);
+    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(.schedule)));
+    try testing.expectEqual(tour.Screen.schedule, harness.tour.current);
+    harness.pressKey(.down);
+    try testing.expectEqual(tour.Screen.harbor, harness.tour.current);
+    harness.pressKey(.down);
+    try testing.expectEqual(tour.Screen.x_ray, harness.tour.current);
     harness.pressKey(.down);
     try testing.expectEqual(tour.Screen.gesture_arena, harness.tour.current);
-    harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.light_lab, harness.tour.current);
-    harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.manifest, harness.tour.current);
 }
 
 test "the rail's rows are the xs tier apart at every density, and every one a target of at least 24" {
