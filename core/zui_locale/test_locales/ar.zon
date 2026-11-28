@@ -1,0 +1,22 @@
+.{
+    .window_title = "الميناء",
+    .greeting = "مرحبًا بعودتك، {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .zero = "لا رسائل غير مقروءة",
+        .one = "رسالة واحدة غير مقروءة",
+        .two = "رسالتان غير مقروءتين",
+        .few = "{count:int} رسائل غير مقروءة",
+        .many = "{count:int} رسالة غير مقروءة",
+        .other = "{count:int} رسالة غير مقروءة",
+    },
+    .finished = .{ .ordinal = "place", .other = "المركز {place:int}" },
+    .last_sync = "آخر مزامنة {when:datetime}",
+    .storage_used = "{share:percent} من المساحة مستخدمة",
+    .depth = "{depth:number.1} م تحت السطح",
+    .opens = "يفتح {day:date} في {hour:time}",
+    .braces = "{{{count:int}}}",
+    .previous_month = "الشهر السابق",
+    .next_month = "الشهر التالي",
+    .choose_date = "اختر تاريخًا",
+}

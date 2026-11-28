@@ -40,6 +40,7 @@
         "renderers/webgl",
         "hosts/native",
         "hosts/web",
+        "profile",
         "tests",
         "LICENSE",
         "README.md",

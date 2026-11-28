@@ -191,6 +191,7 @@ does not exist yet; the stage that adds it is named.
 | `themes/` | the OS design languages as `Design`s (`zui_themes`) |
 | `examples/` | samples and the template project |
 | `renderers/` | renderers, one package each: today `raylib/` (`zui_raylib`, which also holds an adapter host), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: one for each output family, the GPU renderer and the CPU renderer beside the terminal's; `raylib/` leaves with `17-draw:05-renderers-on-zui-draw`, `sokol/` with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
+| `profile/` *(planned: stage 26)* | `zui-profile`, the profiler's analyzer, a native program; the collector it reads is the module `zui_profile`, in `core/zui_profile/` (§19.12) |
 | `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-on-its-own-wire`, `21-windowing:05-x11-on-its-own-wire`), and the mobile hosts join it (stage 24) |
 
 ### 3.3 The module boundary
@@ -211,14 +212,15 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_design` takes its color math from `zui_color`, and
 `zui_widgets_data` and `zui_widgets_views` name the
 `zui_widgets.Widgets` they draw through. A module may also import its
-own build options (`zui_tracy_options`) and a third-party library it
-binds, never another part of zui.
+own build options (`zui_tracy_options`, `zui_profile_options`) and a
+third-party library it binds, never another part of zui.
 
 ### 3.4 Build options
 
 | Option | Default | Effect |
 |---|---|---|
 | `-Dzui-debug=bool` | `false` | `Id.of` keeps its name, so panics and diagnostics name elements. Off, those paths are never analyzed. It is a build option, not a `Config` field, because ids are created outside any `Context`. |
+| `-Dzui-profile=bool` | `false` | `zui_profile` collects (§19.12): its `Tracer` records zones, `zone(@src())` and `mark` record the application's, and `zui_app` writes a trace. Off, `zui_profile.Tracer` is `void` and every call compiles to nothing. |
 
 Everything else is per-`Context` configuration (§4).
 
@@ -689,7 +691,7 @@ pub const Environment = struct {
     reduced_motion: bool = false,
     reduced_transparency: bool = false,
     text_scale: f32 = 1,            // the user's text size preference, e.g. 1.25; applied by skins, not by layout
-    locale: Locale = .default,      // a BCP 47 tag of up to 23 bytes, e.g. "fr-CA"; zui only reports it
+    locale: Locale = .default,      // a BCP 47 tag of up to 23 bytes, e.g. "fr-CA"; zui_locale reads it (§19.13)
     direction: ReadingDirection = .left_to_right,   // the language's, which the root's `mirrored = .inherit` follows
     hdr_headroom: f32 = 1,          // display peak over SDR white, e.g. 4; 1 is an SDR display
     power: Power = .plugged,                        // enum { plugged, battery, saver }
@@ -712,7 +714,9 @@ the change applies before the declaration of the frame that carries it.
 Skins, motion and widgets read it, which is how a theme follows the
 system's dark mode and an animation honors reduced motion.
 `ReadingDirection` holds only left to right and right to left, so it is
-not `Layout`'s `Direction`, which also flows top to bottom.
+not `Layout`'s `Direction`, which also flows top to bottom. An
+application on `zui_locale` declares its root's `mirrored` from the
+language it shows, which need not be the system's (§19.13.5).
 
 ### 7.3 Host requests
 
@@ -2801,6 +2805,9 @@ build's instruction counts are unchanged.
 - **`Span`** is whatever `zuiBegin` returns; `zuiEnd` takes exactly that
   type.
 - **`zui_tracy`** is the Tracy binding (§19.10).
+- **`zui_profile`** is zui's own profiler (§19.12): its `Tracer` records
+  the core's zones beside the application's own, and `TracerOver(Inner)`
+  passes each on to another tracer, such as `zui_tracy.Tracer`.
 
 ### 16.6 When something is missing
 
@@ -4155,10 +4162,10 @@ The pickers edit plain values the module defines: a `Date`, a day of the
 Gregorian calendar with no time of day or zone, which counts its days,
 adds days and months and reads and writes itself as ISO 8601 does; a
 `DateRange` of the days between two dates; and a `Time` of hours and
-minutes on a 24-hour clock. Formatting them for a locale is the
-application's: a calendar takes its month and weekday names, its first
-weekday and its buttons' labels from `DateNames`, in English when none
-are given.
+minutes on a 24-hour clock. A calendar takes its month and weekday
+names, its first weekday and its buttons' labels from `DateNames`, in
+English when none are given, which an application fills from
+`zui_locale`'s names for its locale and its own messages (§19.13.6).
 
 A color picker sets lightness up and chroma across a field of 240 by 160
 units in OKLCh at the chosen hue, the colors `zui_color` makes, with a
@@ -4693,7 +4700,8 @@ An inspector over `Frame.inspect`: the element tree, the hovered element
 and its configs, the frame's diagnostics, lowerings and fallbacks in
 effect, and a performance overlay from the tracer. Over the wire it runs
 in another process. An application on `zui_app` hands it each frame from
-`zuiObserve`.
+`zuiObserve`. Its overlay reads `zui_profile`'s zone times when the
+profiler is on, and `ZoneTimer`'s otherwise (§19.12.1).
 
 ### 19.8 `zui_color`, `zui_icons`
 
@@ -4789,6 +4797,1138 @@ item, and presses a control to 0.97 of its size. Its fonts are left for
 the application to fill from its `FontId`s, and it resolves at comptime
 in every scheme with nothing repaired.
 
+### 19.12 `zui_profile`
+
+A profiler any application on zui runs with one build option.
+`zui_profile` is a module on the public API that collects zones, marks,
+I/O, waits and counters into rings made at `init`, and writes them to a
+raw trace. It is a tracer of the tracer contract (§16.5), so the core's
+zones arrive through it beside the application's own. `zui-profile`, a
+native program in `profile/`, reads the trace after the run, writes a
+report for a person and one for an agent, answers queries over the
+trace, and puts the machine into a steady state and back. The viewer,
+`apps/profile/`, is an application on zui like the tour *(planned:
+`26-profile:07-viewer`)*. `zui_profile` imports only `zui` and its own
+build options, `zui_profile_options`; `zui_debug` names it in the module
+graph (§3.3), to read its zone times.
+
+#### 19.12.1 Turning it on
+
+A build with `-Dzui-profile=true` compiles the collector. Without it,
+`zui_profile.enabled` is `false`, `Tracer` is `void`,
+`TracerOver(Inner)` is `Inner`, `Io(inner)` returns `inner`, `Zone` has
+no fields, and `zone`, `mark`, `observe`, `flush`, `init` and `deinit`
+are empty inline functions. An application keeps
+`.features = .{ .Tracer = zui_profile.Tracer }` in its `Config` and its
+`zone(@src())` calls in its code, and pays nothing until it builds with
+the profiler: no code, no memory and the same instruction counts. The
+checks of §19.12.11 run in both builds, so a mistake fails the build
+either way.
+
+A run is one per process, since the tracer contract keeps no tracer
+value. It starts at `init` and ends at `deinit`:
+
+```zig
+pub fn init(gpa: std.mem.Allocator, io: std.Io, output: zui_profile.Output, comptime config: zui_profile.Config) zui_profile.InitError!void
+pub fn deinit() void
+pub fn flush() void
+pub fn frameTimes() std.EnumArray(zui.TraceZone, u64)
+
+pub const Config = struct {
+    name: []const u8 = "",                  // the application's name, in the trace and both reports
+    commit: []const u8 = "",                // the application's commit; empty is reported as unknown
+    max_threads: u16 = 16,                  // threads that may record; 1 to 1024
+    records_per_ring: u32 = 1 << 16,        // 16-byte records in each thread's ring; a power of two, 64 to 1 << 24
+    chunk_records: u32 = 1 << 12,           // records the writer copies at once; a power of two, at most records_per_ring
+    writer_interval_ns: u64 = 10 * std.time.ns_per_ms,
+    max_zones: u16 = 4096,                  // the application's zones and marks; 1 to 60000
+    max_wrapped_ios: u8 = 4,                // Ios wrapped by Io(inner); 0 wraps none
+    wait_frames: u8 = 8,                    // return addresses kept with each wait; 0 to 32
+    max_pending_tasks: u16 = 1024,          // tasks started and not yet awaited whose awaits find their ids; 1 to 65535
+    max_modules: u16 = 256,                 // loaded executables and libraries named in the trace
+    max_regions: u16 = 256,                 // labelled ranges of memory
+    counters: std.EnumSet(Counter) = default_counters, // §19.12.6; .initEmpty() reads none
+    sampling: Sampling = .{},               // §19.12.6
+    frame_interval_ns: u64 = 16_666_667,    // the display's frame interval, until the frame clock gives it
+};
+
+pub const Output = union(enum) {
+    path: []const u8,                       // a file created through the Io, relative to its working directory
+    writer: *std.Io.Writer,                 // where the Io has no files, as in a browser
+};
+
+pub const InitError = error{ AlreadyRunning, OutputUnavailable } || std.mem.Allocator.Error;
+```
+
+```zig
+pub fn main(init: std.process.Init) !void {
+    try zui_profile.init(init.gpa, init.io, .{ .path = "harbor.trace" }, .{ .name = "harbor", .commit = build_options.commit });
+    defer zui_profile.deinit();
+    try run(init.gpa, init.io);
+}
+```
+
+- **`init`** allocates every ring and table from `gpa`, once, calibrates
+  the clock, measures its own cost (§19.12.4), reads the machine and its
+  state (§19.12.5), writes the trace's first sections, starts the
+  writer, and turns recording on. It takes the application's own `Io`,
+  not one wrapped by `Io(inner)`, so the writer's work is not recorded
+  as the application's. A second `init` before `deinit` returns
+  `error.AlreadyRunning`; an output it cannot create,
+  `error.OutputUnavailable`. Off, it returns at once.
+- **`deinit`** turns recording off, stops the writer, copies what the
+  rings still hold, writes the closing sections, frees what `init`
+  allocated and, once the viewer exists, starts `zui-profile report` and
+  `zui-profile view` on the trace through the `Io` when `zui-profile` is
+  on the `PATH`, printing the command otherwise *(planned:
+  `26-profile:07-viewer`)*. A zone before `init` or after `deinit`
+  records nothing.
+- **`flush`** copies full rings to the trace on the calling thread, for
+  an `Io` with no concurrency (§19.12.3). It is recorded as the zone
+  `profile_flush`, which the analyzer leaves out of the application's
+  time.
+- **`zui_app`** calls `init` before the first frame and `deinit` after
+  the last when the profiler is on, with the `Config` the application
+  declares as `pub const profile: zui_profile.Config`, or the defaults,
+  and `observe` on each frame, writing `zui-profile.trace` in the
+  working directory; it wraps its `Io` by `Io(inner)` for the
+  application's `zuiLoader` and sources. So an application on `zui_app`
+  built with `-Dzui-profile=true` and run as usual writes a trace.
+- **`zui_profile` reads no environment variable and no argument.** An
+  application that profiles only on request calls `init` when its own
+  flag says so.
+
+It combines with the other tracers by wrapping, as `zui_debug.ZoneTimer`
+does. `zui_profile.Tracer` is `TracerOver(void)`, and
+`TracerOver(Inner)` records each zone and passes it on to `Inner`:
+
+```zig
+const Tracer = zui_profile.TracerOver(zui_tracy.Tracer);  // into the trace and into Tracy
+const Ui = zui.Context(.{ .Text = Fonts, .features = .{ .Tracer = Tracer } });
+```
+
+With the profiler on, `ZoneTimer` in the chain is not needed: the
+inspector reads `zui_profile.frameTimes()` in place of
+`ZoneTimer.frameTimes()` (§19.7), the nanoseconds the calling thread's
+last frame spent in each `zui.TraceZone`, converted by the calibration
+so far. A `ZoneTimer` kept in the chain still works, and its own clock
+readings are recorded as part of each zone.
+
+#### 19.12.2 The application's zones
+
+```zig
+pub fn zone(comptime source: anytype) Zone                  // source: @src()
+pub const Zone = struct { pub fn end(self: Zone) void };
+pub fn mark(comptime label: anytype) void                   // label: a string
+pub fn region(comptime label: anytype, bytes: []const u8) void
+pub fn observe(comptime Ui: type, diagnostics: *const zui.Diagnostics) void
+```
+
+`zone(@src())` begins a zone and returns it; `end` ends it, so `defer`
+ends it with its scope. Its name and source location are fixed at
+comptime: each call site is one static entry naming its function, file,
+line and column, with a count of its calls kept beside it, which counts
+every call, also those whose records were dropped. An entry takes its id
+in the trace's zone table on its first call, once, by one
+compare-and-swap. Zones nest, on the thread that began them, with the
+core's.
+
+`mark("opened settings")` records an instant with its label, so an
+application or a script can say when something happened. A mark is a
+static entry like a zone. `region("thumbnail cache", cache.bytes())`
+labels a range of memory, so the analyzer names it when a sampled load
+falls in it (§19.12.6). `observe(Ui, &frame.diagnostics)` keeps, for
+each `zui.Limit`, the most a frame has needed (`Diagnostics.needed`)
+beside its value in `Ui.limits`, and the frame it was reached in.
+
+```zig
+fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
+    const zone = zui_profile.zone(@src());
+    defer zone.end();
+    try png.decode(bytes, into);
+}
+
+fn openSettings(app: *App) void {
+    zui_profile.mark("opened settings");
+    app.panel = .settings;
+}
+```
+
+#### 19.12.3 The collector
+
+Each thread records into a ring of its own, made at `init`. A thread
+claims a ring on its first record, by one atomic increment; a thread
+beyond `max_threads` records nothing, and its records are counted. A
+record is 16 bytes, little-endian in the trace:
+
+| Bytes | Field | Holds |
+|---|---|---|
+| 0–7 | `ticks` | a reading of the clock (below); for `address` and `region` records, an address |
+| 8–9 | `zone` | an id in the zone table (§19.12.7) |
+| 10 | `kind` | what the record is (below) |
+| 11 | `detail` | by kind: the counter, an I/O result, a position in a stack, a start or an end |
+| 12–15 | `value` | by kind: a counter's half, a task id, a byte count, a count of records dropped |
+
+| `kind` | Name | `zone` | `detail` | `value` |
+|---|---|---|---|---|
+| 0 | `begin` | the zone | 0 | 0 |
+| 1 | `end` | the zone | 0 | 0 |
+| 2 | `mark` | the mark | 0 | 0 |
+| 3 | `counter` | the zone at whose boundary it was read | the counter (§19.12.6) | its low 32 bits |
+| 4 | `counter_high` | as `counter` | as `counter` | its high 32 bits, written before a `counter` whose high half changed since the thread's last |
+| 5 | `io_begin` | the `std.Io` operation | 0 | the task it ran in, 0 for none |
+| 6 | `io_end` | the `std.Io` operation | 0 done, 1 failed, 2 canceled | its bytes, saturating |
+| 7 | `spawn` | `async` or `concurrent` | 0 | the task started |
+| 8 | `task_begin` | `task` | 0 | the task |
+| 9 | `task_end` | `task` | 0 | the task |
+| 10 | `await_begin` | `await` or `cancel` | 0 | the task awaited |
+| 11 | `await_end` | `await` or `cancel` | 0 | the task awaited |
+| 12 | `address` | as the record before it | its position in the stack, from 0 | 0 |
+| 13 | `region` | the region's label | 0 its start, 1 its end | 0 |
+| 14 | `usage` | the `zui.Limit` | 0 | the most a frame needed, written when it rises |
+| 15 | `gap` | 0 | 0 | the records dropped, saturating |
+
+The clock is the processor's timestamp counter: `rdtsc` on x86 when
+`cpuid` reports it invariant, `cntvct_el0` on ARM, and elsewhere, or on
+an x86 whose counter is not invariant, the monotonic clock, read through
+the `Io` in nanoseconds. `init` and `deinit` each read the counter
+between two readings of the monotonic clock, five times, keeping the
+pair whose readings were closest; the two pairs give the counter's rate,
+and the trace records both.
+
+**Recording takes no lock, makes no system call and formats nothing.** A
+zone's begin reads the thread's ring, the clock and the entry's id, adds
+1 to the entry's count, and writes one record; its end writes one more.
+The ring has one producer, its thread, and one consumer, the writer: the
+thread publishes its head with a release store, and the writer its tail.
+
+**The writer** copies each ring's records to the trace, `chunk_records`
+at a time, through the `Io` given to `init`. It runs as a task the `Io`
+runs concurrently (`io.concurrent`): `zui_profile` starts no OS thread
+of its own. It wakes every `writer_interval_ns` and records its own work
+as the zone `profile_writer`, on a ring of its own. An `Io` with no
+concurrency has no writer: each ring then fills and drops, unless the
+application calls `flush` between frames.
+
+**A ring the writer has not emptied drops, and never waits.** A record
+that does not fit is counted and not written, and so is every record
+after it until the ring is half empty; then a `gap` record carries the
+count. The analyzer ends every zone open at a gap at its start, marked
+cut, and ignores an `end`, an `io_end` or an `await_end` whose begin
+fell in it. So a trace that dropped is still whole: fewer zones, never
+wrong ones.
+
+#### 19.12.4 Its own cost
+
+At `init`, the collector times a thousand empty zones, in ten batches of
+a hundred on the thread that called `init`, and writes each batch's
+ticks to the trace. The analyzer takes the median batch as the cost of
+one zone, its begin and end recorded, and subtracts it from each zone's
+total for every zone recorded inside it, so a zone's time is its code's
+and not the collector's. Both reports state the cost per zone, and §20.2
+holds it under 20 ns. Counters read at a zone's boundaries (§19.12.6)
+are measured the same way, in a second thousand zones, and reported
+apart. The calibration's zones are recorded as the zone
+`profile_calibration` and are no part of the application's time.
+
+#### 19.12.5 The raw trace
+
+The trace is one file, versioned and self-describing. It begins with a
+16-byte header and continues with sections; every integer is
+little-endian on every target, and a string is a `u16` length and that
+many bytes of UTF-8. Each section is a 16-byte header, a tag of four
+ASCII bytes, a `u32` 0 and a `u64` length of its payload, followed by
+the payload and zeros to the next multiple of 8 bytes.
+
+| Bytes | Header field |
+|---|---|
+| 0–7 | the magic, `ZUIPROF` and a line feed (`5A 55 49 50 52 4F 46 0A`) |
+| 8–9 | the format version, `u16`, 1 |
+| 10–15 | zeros |
+
+| Section | Written | Payload |
+|---|---|---|
+| `RUN ` | once, first, at `init` | the wall-clock time `init` ran, `i64` ns since the Unix epoch, 0 unknown; the process's id, `u32`, and the instant it was created, `u64` ns of the monotonic clock, 0 unknown; the build mode, `u8` (0 Debug, 1 ReleaseSafe, 2 ReleaseFast, 3 ReleaseSmall); the clock, `u8` (0 `rdtsc`, 1 `cntvct_el0`, 2 the monotonic clock); the `Config`'s capacities, each `u32`, in the order of the table of §19.12.10; then strings: the name, the commit, the target triple, the OS and its version, the executable's path |
+| `MACH` | once, at `init` | the CPU's model, a string; logical and physical cores, `u16` each, 0 unknown; the cache line and the L1 data, L2 and last-level caches' sizes, `u32` bytes each, 0 unknown; the machine's state: Turbo Boost, `u8` (0 off, 1 on, 2 unknown); the governor, a string, one name when every core agrees and `mixed` otherwise, empty unknown; the power plan, a string, empty unknown; the processor's cap, `u8` percent, 255 unknown; the boost mode, `u8`, 255 unknown; the power source, `u8` (0 mains, 1 battery, 2 unknown); thermal throttling events so far, `u64`, `maxInt` unknown |
+| `CAPS` | once, at `init` | the capabilities the run had, a `u32` set (below); how the counters are read, `u8` (0 not at all, 1 `rdpmc`, 2 a read of the group); then for each it lacks, its bit, `u8`, and the reason, a string |
+| `CAL0` | once, at `init` | the clock's reading and the monotonic clock's, `u64` each |
+| `COST` | once, at `init` | batches, `u16`, 10; zones in a batch, `u16`, 100; each batch's ticks, `u64`; the same for zones with counters, or a count of 0 |
+| `MODS` | at `init` and `deinit` | for each executable and library loaded: its base address and size, `u64` each; its build id, a `u8` length and bytes; its path, a string |
+| `THRD` | when the writer first sees a ring claimed | the ring's index, `u16`; the OS's id for the thread, `u64` |
+| `CHNK` | as the writer copies | the ring's index, `u16`; zeros, `u16`; the records' count, `u32`; that many 16-byte records |
+| `SAMP` | as the writer copies | the ring's index, `u16`; zeros, `u16`; the samples' count, `u32`; each sample: its ticks, `u64`; its kind, `u8` (0 cycles, 1 a switch off the processor, 2 a switch back, 3 a load); its stack's depth, `u8`; zeros, `u16`; its weight, `u32`, a load's latency in cycles; the address it read, `u64`, 0 for none; its data source, `u64`, 0 for none; that many return addresses, `u64` each, the first the sampled instruction |
+| `ZONE` | once, at `deinit` | the zone table: its count, `u16`; each entry: its id, `u16`; its kind, `u8` (0 the core's, 1 the collector's, 2 an `Io` operation, 3 the application's zone, 4 a mark, 5 a region, 6 a limit); zeros, `u8`; its line and column, `u32` each; its calls, `u64`; its value, `u64`, a limit's in `Config.limits`, 0 otherwise; strings: its name, its file, its module |
+| `CAL1` | once, at `deinit` | as `CAL0` |
+| `LIMS` | once, at `deinit` | for each of §19.12.10's capacities: its row, `u16`; the ring's index, `u16`, `0xFFFF` for the whole run; its value, its high-water mark and what it dropped, `u64` each |
+| `END ` | once, last | nothing; a trace without it ended before `deinit` |
+
+The capabilities' bits: 0 the timestamp counter; 1 the writer; 2
+counters; 3 sampling; 4 call stacks; 5 the scheduler's switches; 6
+precise loads; 7 the machine's state; 8 an `Io` wrapped; 9 the
+executable's debug information beside it.
+
+A reader skips a section whose tag it does not know and refuses a
+version it does not know: "zui-profile: harbor.trace is format version
+2; this zui-profile reads versions 1 to 1". A file that does not begin
+with the magic is refused with "zui-profile: harbor.trace is not a
+zui_profile trace". A trace without `END ` is read as far as its last
+whole section, and both reports say "the run ended before
+zui_profile.deinit: the trace holds what was written until then".
+
+#### 19.12.6 I/O, waits, counters and sampling
+
+**I/O and waits.**
+
+```zig
+pub fn Io(inner: anytype) std.Io
+```
+
+`zui_profile.Io(io)` is an `Io` the application passes where it passed
+its own. It records each operation that goes through `std.Io.VTable`,
+named by the field it went through: an `io_begin` and an `io_end` on the
+thread it ran on, with the task it ran in, its result and its bytes. A
+task started by `async` or `concurrent` is a `spawn` where it was
+started, and a `task_begin` and `task_end` where it ran, so the analyzer
+links work to what started it. An await records an `await_begin` and an
+`await_end`, followed by up to `wait_frames` `address` records, its call
+stack read by walking frame pointers; an await whose task ended after it
+began is a wait, so blocking is shown however asynchronous the code
+meant to be. Up to `max_wrapped_ios` `Io`s are wrapped; past it, `Io`
+returns `inner` and counts it. On Linux, the scheduler's switches
+(`perf_event_open`'s `context-switches`, with call stacks where the
+kernel allows samples in its own mode, `perf_event_paranoid` 1 or less)
+give the time each thread spent off the processor and where it stopped,
+as `SAMP` records of kinds 1 and 2. The analyzer joins them: each
+frame's waits on the UI thread, the I/O each frame waited for, and work
+that ran in series though nothing made it depend on the work before it.
+A task started in a `Group` is followed the same way, and `groupAwait`
+and `groupCancel` are awaits of task 0.
+
+**Counters** *(planned: `26-profile:04-counters-and-sampling`)*. Each
+zone's begin and end read the counters of `Config.counters`, a set of
+`Counter`: `cycles` (0), `instructions` (1), `l1d_reads` (2),
+`l1d_read_misses` (3), `llc_references` (4), `llc_misses` (5) and
+`branch_misses` (6), the number in `counter`'s `detail`. The default,
+`default_counters`, is `cycles`, `instructions`, `l1d_read_misses`,
+`llc_misses` and `branch_misses`, which Intel's and AMD's processors
+count at once. They are opened on Linux as one group, in user mode only,
+when a thread claims its ring, and read by `rdpmc` where the kernel
+allows it, or otherwise by a read of the group, a system call at each
+boundary that the report states. A set the processor cannot count at
+once is refused at `init`, never multiplexed, and the capability is
+reported missing with the reason. So each zone has instructions per
+cycle and misses per thousand instructions.
+
+**Sampling** *(planned: `26-profile:04-counters-and-sampling`)*.
+
+```zig
+pub const Sampling = struct {
+    frequency_hz: u32 = 1000,                // samples a second of each thread's cycles; 0 samples none
+    stack_depth: u8 = 64,                    // return addresses kept with each sample; 1 to 127
+    bytes_per_thread: u32 = 256 * 1024,      // the kernel's ring for each thread; a power of two of pages
+    precise_loads: bool = true,              // where the processor can, the loads that miss
+    load_latency_cycles: u16 = 30,           // the least latency a sampled load has
+};
+```
+
+Sampling with call stacks covers the code no zone does: on Linux by
+`perf_event_open`'s sampling into its ring, for each thread when it
+claims its ring, and on Windows by an ETW session where the user may
+start one. The writer copies the samples into `SAMP` sections. Symbols
+are read after the run, by the analyzer, from the debug information of
+each module `MODS` names, DWARF beside an ELF and the PDB beside a
+Windows executable. On Intel, precise sampling of loads that miss
+(`mem-loads`, `precise_ip` 2) gives the address each read and its
+latency, which the analyzer maps to the global, the `threadlocal` or the
+`region` it falls in. A function sampled often and called often is a hot
+path, and one whose loop has no call inside and a fixed stride is named
+a candidate for SIMD.
+
+#### 19.12.7 The zone table
+
+A record's `zone` is an id in one table: first the core's
+`zui.TraceZone`s by their value; then the collector's own,
+`profile_calibration`, `profile_writer` and `profile_flush`; then each
+field of `std.Io.VTable`, and `task`; then each `zui.Limit`; then the
+application's zones, marks and regions in the order of their first call,
+up to `max_zones`. A call site beyond `max_zones` records nothing, and
+its records are counted as dropped. `deinit` writes the table, each
+entry with its count of calls.
+
+#### 19.12.8 The analyzer, `zui-profile`
+
+| Command | What it does |
+|---|---|
+| `zui-profile report <trace> [--out <dir>]` | reads the trace and writes `report.md` and `report.json` beside it, or in `<dir>`; the trace is kept |
+| `zui-profile query <trace> <query> [--json]` | answers one query, as text or as JSON |
+| `zui-profile setup` | reads the machine's state, says what it would change, and changes it on confirmation (§19.12.9) |
+| `zui-profile restore` | puts back what `setup` changed |
+| `zui-profile view <trace>` | opens the viewer on a trace and its analysis *(planned: `26-profile:07-viewer`)* |
+| `zui-profile record --out <session> -- <program> [<argument>…]` | runs the program with the profiler on and saves its session *(planned: `26-profile:09-scripted-runs`)* |
+| `zui-profile run --script <session> -- <program> [<argument>…]` | replays a session through the program's real host and renderer, at its recorded times or `--fast`, with the profiler on *(planned: `26-profile:09-scripted-runs`)* |
+
+`report.md` begins with the run in a few lines (the application, its
+commit, the build mode, the machine, the run's length), and a warning,
+when there is one, that the machine was not steady or that a capability
+was missing, with each reason. Then, in order:
+
+1. **Findings,** ranked by their cost to the user: time on the UI
+   thread's path to a frame, times how often, against the display's
+   frame interval, with the evidence behind each and an estimate of what
+   fixing it would save. Each names its source location and the frames
+   it happened in.
+2. **Frame times** as a distribution: the median, the 95th and 99th
+   percentiles, the slowest, and the frames that missed their display
+   frame. A frame's work is the UI thread's time from its `begin_frame`
+   to the next, less its waits in `wait_for_frame` and, with the `Io`
+   wrapped, in the `Io`; it missed when its work exceeds the display's
+   frame interval, from the frame clock once hosts keep time
+   (`19-present:03-hosts-keep-time`), and `Config.frame_interval_ns`
+   until then.
+3. **Zones and functions** by total time and by count, each with its
+   time of its own, and with counters, its instructions per cycle and
+   misses per thousand instructions.
+4. **I/O and waits:** each kind of operation, its count, bytes and time;
+   each wait with its call site and the frames it held; work that could
+   have overlapped.
+5. **Cache behavior:** the zones and functions with the most misses per
+   thousand instructions, and the globals and regions the sampled loads
+   missed in.
+6. **Limits:** each `zui.Limit`'s high-water mark against its value, and
+   each of the collector's capacities' (§19.12.10).
+7. **The collector:** its cost per zone, subtracted, the clock and its
+   rate, and the records, threads and zones it dropped.
+
+Startup and closing follow the limits *(planned:
+`26-profile:08-startup-and-close`)*, and a guided run's steps follow the
+findings *(planned: `26-profile:10-guided-runs`)*.
+
+`report.json` holds the same, small enough to read whole. Its schema is
+versioned: a reader refuses a `schema` it does not know, and a field is
+added only with a new version. Times are milliseconds unless the name
+says otherwise, and a value the run could not measure is `null`:
+
+```json
+{
+  "schema": 1,
+  "run": {
+    "trace": "harbor.trace", "trace_format": 1, "application": "harbor",
+    "commit": "d2450e6", "build_mode": "ReleaseFast", "target": "x86_64-linux-gnu",
+    "os": "Linux 7.2.15", "started": "2026-11-28T06:00:00Z", "duration_ms": 61234.5,
+    "machine": { "cpu": "Intel(R) Core(TM) i9-10900K CPU @ 3.70GHz", "logical_cores": 20, "physical_cores": 10,
+                 "cache_line_bytes": 64, "l1d_bytes": 32768, "l2_bytes": 262144, "llc_bytes": 20971520 },
+    "state": { "turbo": "off", "governor": "performance", "power_plan": null,
+               "processor_cap_percent": null, "boost_mode": null, "power_source": "mains",
+               "thermal_throttling_events": 0 },
+    "steady": true, "unsteady_reasons": [],
+    "capabilities": ["timestamp_counter", "writer", "counters", "sampling", "call_stacks",
+                     "context_switches", "machine_state", "io", "debug_information"],
+    "counters_read_by": "rdpmc",
+    "missing": [{ "capability": "precise_loads", "reason": "Config.sampling.precise_loads is false" }],
+    "complete": true,
+    "threads": [{ "index": 0, "os_id": 41873, "role": "ui", "records": 1840022, "dropped": 0 }]
+  },
+  "collector": {
+    "clock": "rdtsc", "ticks_per_second": 3700012345, "calibration_drift_ppm": 1.8,
+    "zone_cost_ns": 9.6, "zone_cost_with_counters_ns": 31.2, "subtracted": true,
+    "dropped": { "records": 0, "threads": 0, "zones": 0, "ios": 0, "samples": 0 }
+  },
+  "findings": [{
+    "id": "ui_thread_wait:loadManifest@src/manifest.zig:42",
+    "kind": "ui_thread_wait", "rank": 1,
+    "title": "the UI thread waits for a file read in loadManifest",
+    "cost": { "ui_thread_ms": 412.0, "per_occurrence_ms": 8.2, "occurrences": 50,
+              "frames_missed": 31, "saving_estimate_ms": 405.0 },
+    "location": { "function": "loadManifest", "file": "src/manifest.zig", "line": 42 },
+    "frames": [118, 119, 240], "frames_count": 50,
+    "evidence": { "zone": null, "io": "fileReadPositional", "bytes": 1048576,
+                  "stack": [{ "function": "loadManifest", "file": "src/manifest.zig", "line": 42 }] }
+  }],
+  "frames": {
+    "count": 3671, "display_interval_ms": 16.667, "median_ms": 3.1, "p95_ms": 6.4, "p99_ms": 11.8,
+    "max_ms": 24.0, "missed": 31,
+    "slowest": [{ "frame": 240, "ms": 24.0 }]
+  },
+  "zones": [{
+    "name": "decodeThumbnail", "kind": "application", "thread": "ui",
+    "location": { "function": "decodeThumbnail", "file": "src/thumbs.zig", "line": 88 },
+    "count": 1200, "total_ms": 96.0, "self_ms": 90.2, "median_us": 74.0, "p95_us": 120.0, "max_us": 410.0,
+    "ipc": 1.9, "l1d_misses_per_kilo_instruction": 12.4, "llc_misses_per_kilo_instruction": 0.8,
+    "branch_misses_per_kilo_instruction": 3.1
+  }],
+  "functions": [{
+    "location": { "function": "inflateBlock", "file": "src/png.zig", "line": 310 },
+    "samples": 5120, "share": 0.21, "self_share": 0.18, "count": null,
+    "callers": [{ "function": "decodeThumbnail", "share": 0.97 }],
+    "hot_path": true, "simd_candidate": false
+  }],
+  "io": {
+    "operations": [{ "kind": "fileReadPositional", "count": 52, "bytes": 54525952, "total_ms": 430.0, "max_ms": 9.1 }],
+    "could_overlap": [{ "first": { "function": "loadManifest", "file": "src/manifest.zig", "line": 42 },
+                        "second": { "function": "loadIcons", "file": "src/icons.zig", "line": 17 },
+                        "saving_estimate_ms": 6.0 }]
+  },
+  "waits": [{
+    "location": { "function": "loadManifest", "file": "src/manifest.zig", "line": 42 },
+    "thread": "ui", "count": 50, "total_ms": 412.0, "max_ms": 9.1, "frames": [118, 119, 240],
+    "waited_for": "fileReadPositional"
+  }],
+  "cache": {
+    "loads_sampled": 8800,
+    "misses_by_target": [{ "name": "thumbnail cache", "kind": "region", "location": null,
+                           "samples": 6100, "mean_latency_cycles": 210 }]
+  },
+  "limits": [{ "name": "max_elements", "owner": "zui", "value": 4096, "high_water": 3112,
+               "frame": 240, "dropped": 0 }],
+  "startup": null,
+  "closing": null,
+  "steps": null
+}
+```
+
+- **`findings`'s `kind`** is one of `slow_zone`, `hot_function`,
+  `ui_thread_wait`, `serial_io`, `cache_misses`, `limit_near` (a
+  high-water mark at nine tenths of its value or more), `limit_exceeded`
+  and `collector_dropped`; `slow_startup`, `deferrable_startup_work` and
+  `slow_close` join it with `26-profile:08-startup-and-close`. Its `id`
+  is the kind and the location, `<kind>:<function>@<file>:<line>`, so
+  the same finding has the same id in another run of code that did not
+  move. `evidence` holds what the kind needs: the zone, the operation,
+  its bytes, the stack, the counters, the region.
+- **`zones`' `kind`** is `core`, `application` or `io`; a zone's
+  `thread` is `ui`, the thread that ran `begin_frame`, `writer`, or the
+  ring's index. `count` in `functions` is the zone's count when a zone
+  covers the function, `null` otherwise.
+- **`startup`, `closing` and `steps`** are `null` until their items fill
+  them, and `null` in a run that did not have them.
+
+`zui-profile query` answers what an agent would otherwise script, each
+as text or, with `--json`, in the schema's own shapes:
+
+| Query | Answers |
+|---|---|
+| `--top time\|count\|misses\|io\|waits [--limit <n>]` | zones and functions by total time, by count, by misses, operations by time, waits by time; ten unless `--limit` |
+| `--zone <name>` | one zone or function: its times' distribution, its callers and what it calls, its counters |
+| `--frames <from>-<to>` | each frame in the range: its work, its slowest zones, its waits |
+| `--explain-frame <n>` | everything frame `<n>` did, in order: zones nested, I/O, waits, marks and samples |
+| `--compare <trace>` | this run against another, frame times and each zone by the statistics of `bench-compare` (§20.3): the median of the ratios with a bootstrap 95% confidence interval, a fixed seed and 10,000 resamples, a change called only when the whole interval lies beyond 2% |
+
+A query on a trace of another format version, or one it does not know,
+is refused with the message of §19.12.5 or "zui-profile: unknown query
+--slowest; the queries are --top, --zone, --frames, --explain-frame and
+--compare".
+
+#### 19.12.9 A steady machine
+
+*(planned: `26-profile:06-machine-setup`)*. `zui-profile setup` reads
+the machine's state as the trace records it: Turbo Boost
+(`intel_pstate/no_turbo` or `cpufreq/boost`), each core's governor, and
+the power source on Linux; the power plan, its boost mode and the
+processor's cap, and the power source, on Windows. It says what it would
+change and why: Turbo Boost off, the `performance` governor on every
+core, the high-performance plan with boost off and the cap at 100%, and,
+on battery, that the machine should run on mains. It writes the values
+it found to a restore file, `$XDG_STATE_HOME/zui-profile/restore.json`
+(`~/.local/state` when unset) or
+`%LOCALAPPDATA%\zui-profile\restore.json`, and changes them only when
+the user confirms at its prompt, through `sudo` on Linux or an elevated
+copy of itself on Windows, which it names before asking. No option skips
+the prompt, and it never changes anything silently.
+`zui-profile restore` writes the saved values back and removes the file;
+`setup` refuses to run over an unrestored file, with "zui-profile: the
+machine was set up on 2026-11-28 at 06:00 and not restored; run
+zui-profile restore first", and `restore` without one says "zui-profile:
+nothing to restore". It also lists what it cannot fix and should be
+closed or paused: processes that used more than a twentieth of a core
+while it watched for a second, the compositor and its effects, and
+thermal limits, which the trace records at `init` and at `deinit`. A run
+in a state that is not steady (Turbo Boost on or unknown, another
+governor, a battery, throttling during the run) is flagged in both
+reports, with each reason.
+
+#### 19.12.10 Limits
+
+Every capacity is fixed at `init` and fails as §17.2 says: what fits is
+kept, the rest is counted, nothing is corrupted, and recording never
+waits. Each is in the trace's `LIMS`, with its high-water mark, and in
+both reports' collector part; any drop is also a `collector_dropped`
+finding.
+
+| Row | Capacity | Default | Past it |
+|---|---|---|---|
+| 0 | `max_threads` | 16 | the thread records nothing; its records are counted |
+| 1 | `records_per_ring` | 65,536 | records are counted, not written, until the ring is half empty, then a `gap` (§19.12.3) |
+| 2 | `max_zones` | 4,096 | the call site records nothing; its records are counted, its calls are not kept |
+| 3 | `max_wrapped_ios` | 4 | `Io(inner)` returns `inner`, unrecorded, and is counted |
+| 4 | `wait_frames` | 8 | a wait keeps its innermost frames; the waits cut short are counted |
+| 5 | `max_modules` | 256 | the module's samples are left without symbols, and counted |
+| 6 | `max_regions` | 256 | the region is not labelled, and counted |
+| 7 | `sampling.bytes_per_thread` | 256 KiB | the kernel's lost samples are counted |
+| 8 | `sampling.stack_depth` | 64 | a sample keeps its innermost frames; the samples cut short are counted |
+| 9 | `max_pending_tasks` | 1,024 | the await records task 0 and is counted |
+
+Row 9 also counts each task whose arguments `Io(inner)` could not copy
+behind its own header, being larger than 1 MiB or aligned to more than
+64 bytes: it runs as the application started it, without its
+`task_begin` and `task_end`.
+
+A run with the defaults allocates 1 MiB of rings for each of 16 threads
+at `init`, and nothing after it.
+
+#### 19.12.11 Compile errors
+
+Each check runs with the profiler off too:
+
+- `zone` given anything but `@src()`:
+  `"zui_profile: zone takes @src(), a std.builtin.SourceLocation, got *const [6:0]u8"`,
+  for `zone("decode")`.
+- `mark` or `region` given a label not known at comptime as a string:
+  "zui_profile: mark takes a comptime-known string as its label, got
+  u32", and the same with `region`.
+- `TracerOver` given what is not a tracer: "zui_profile: TracerOver
+  passes its zones on to a tracer or to void, got demo.Fonts".
+- `Io` given what is not a `std.Io`:
+  `"zui_profile: Io wraps a std.Io, got *Io.Threaded"`, for the
+  `std.Io.Threaded` in place of its `io()`.
+- `observe` given what is not a context: "zui_profile: observe takes a
+  zui.Context type, got demo.App".
+- A capacity out of its range: "zui_profile: Config.max_threads must be
+  from 1 to 1024, got 0", and in the same words for `max_zones` (1 to
+  60000), `wait_frames` (0 to 32), `max_pending_tasks` (1 to 65535),
+  `max_modules` (1 to 4096), `max_regions` (0 to 4096),
+  `sampling.stack_depth` (1 to 127) and `sampling.frequency_hz` (0 to
+  10000); "zui_profile: Config.records_per_ring must be a power of two
+  from 64 to 16777216, got 1000"; "zui_profile: Config.chunk_records
+  must be a power of two no larger than records_per_ring, got 8192 with
+  records_per_ring 4096"; "zui_profile: Config.sampling.bytes_per_thread
+  must be a power of two of at least 4096, got 100000".
+
+#### 19.12.12 What each platform gives
+
+| Capability | Linux | Windows | A browser (`wasm32-freestanding`) | Elsewhere |
+|---|---|---|---|---|
+| the clock | `rdtsc`, `cntvct_el0` | `rdtsc`, `cntvct_el0` | the monotonic clock through the `Io`, as coarse as the browser makes it | the monotonic clock through the `Io` |
+| the writer | the `Io`'s concurrency | the `Io`'s concurrency | only with an `Io` that runs work concurrently; otherwise `flush` between frames, into `Output.writer` | the `Io`'s concurrency |
+| I/O and waits | through `Io(inner)` | through `Io(inner)` | through `Io(inner)` | through `Io(inner)` |
+| the scheduler's switches | `perf_event_open` | an ETW session | none | none |
+| counters | `perf_event_open`, `rdpmc` or a read | none | none | none |
+| sampling, call stacks | `perf_event_open` | an ETW session, where the user may start one | none | none |
+| precise loads | on Intel | none | none | none |
+| the machine's state | `/sys` | the power plan's settings | none | none |
+| symbols | DWARF | PDB | none | none |
+
+The platforms are taken in that order: counters and sampling on Linux
+first, ETW on Windows next, and timers alone in a browser. A capability
+missing is said plainly at the top of both reports with its reason
+("sampling: /proc/sys/kernel/perf_event_paranoid is 3", "the writer: the
+Io runs no work concurrently"), and the rest of the reports stands on
+what the run had.
+
+#### 19.12.13 Later parts
+
+- **Startup and closing** *(planned:
+  `26-profile:08-startup-and-close`)*. Startup from the process's
+  creation (`RUN`'s instant, from `/proc/self/stat` or
+  `GetProcessTimes`) to the instant the first frame is shown, in phases:
+  before `main`, the host's and renderer's `init`, the application's
+  `init`, the first record, the first frame and its presentation, with
+  the application's own zones as phases of its own. Work before the
+  first frame that the first frame does not read is reported as able to
+  wait, and work it waits on as what to start earliest. Closing from the
+  `Lifecycle` terminate request to the process's end, with what could be
+  done after the window is hidden.
+- **Scripted runs** *(planned: `26-profile:09-scripted-runs`)*. A
+  session recorded by `zui-profile record`, or written as a list of
+  steps, replayed by `zui-profile run --script` with the profiler on,
+  each run named by its commit, so `--compare` judges a change by the
+  same session on both.
+- **Guided runs** *(planned: `26-profile:10-guided-runs`)*. A guide, a
+  list of steps the application keeps beside its code, each ended by a
+  key, a mark or a time, shown in a small floating layer whose own zones
+  are left out of the analysis. Each step is a window of the trace
+  between two marks, analyzed by itself and against the run's idle
+  stretches, and repeated steps are compared by their spread.
+
+### 19.13 `zui_locale`
+
+Localization on the public API, so that adding a language to an
+application, or reaching a new region, is adding a file. `zui_locale`
+holds an application's messages in catalogs, one per language, checked
+at comptime; formats their numbers, dates and plurals as Unicode's CLDR
+says each locale writes them; resolves a fallback chain from the most
+specific locale to the base language; loads catalogs at run time into
+memory made at `init`; and adds two pseudo-locales that show where a
+layout fails a longer or a right-to-left language. It imports only `zui`
+and the CLDR tables in its own directory, and compiles for
+`wasm32-freestanding`: it opens no file, so a catalog loaded at run time
+arrives as bytes the application read through its own `Io`.
+
+Its results are UTF-8 text for the text contract (§9). A script that
+needs shaping or bidirectional text, such as Arabic or Devanagari, is
+checked, formatted and looked up like any other, and is drawn correctly
+once stage 12's shaping and fallback fonts exist (§21); until then it is
+drawn as the text contract draws any run.
+
+#### 19.13.1 Catalogs
+
+A catalog is a ZON file of one language's messages. A message is a
+string, or a plural message: a struct naming the placeholder that
+chooses its form, by `.plural` for cardinal forms ("3 files") or
+`.ordinal` for ordinal ones ("3rd"), and a string for each form, among
+`zero`, `one`, `two`, `few`, `many` and `other`, CLDR's categories.
+
+```zig
+// locales/en.zon
+.{
+    .window_title = "Harbor",
+    .greeting = "Welcome back, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} unread message",
+        .other = "{count:int} unread messages",
+    },
+    .finished = .{
+        .ordinal = "place",
+        .one = "Finished {place:int}st",
+        .two = "Finished {place:int}nd",
+        .few = "Finished {place:int}rd",
+        .other = "Finished {place:int}th",
+    },
+    .last_sync = "Last synced {when:datetime}",
+    .storage_used = "{share:percent} of storage used",
+    .previous_month = "Previous month",
+    .next_month = "Next month",
+    .choose_date = "Choose a date",
+}
+```
+
+```zig
+// locales/fr.zon
+.{
+    .window_title = "Port",
+    .greeting = "Bon retour, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} message non lu",
+        .many = "{count:int} de messages non lus",
+        .other = "{count:int} messages non lus",
+    },
+    .finished = .{ .ordinal = "place", .one = "Arrivé {place:int}er", .other = "Arrivé {place:int}e" },
+    .last_sync = "Dernière synchronisation : {when:datetime}",
+    .storage_used = "{share:percent} de l’espace utilisé",
+    .previous_month = "Mois précédent",
+    .next_month = "Mois suivant",
+    .choose_date = "Choisir une date",
+}
+```
+
+```zig
+// locales/fr-CA.zon: only what differs from fr
+.{
+    .last_sync = "Dernière synchro : {when:datetime}",
+}
+```
+
+`Catalog` makes the type an application holds, from its catalogs, each
+named by its BCP 47 tag:
+
+```zig
+pub fn Catalog(comptime config: anytype) type
+
+const Messages = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{
+        .en = @import("locales/en.zon"),
+        .fr = @import("locales/fr.zon"),
+        .@"fr-CA" = @import("locales/fr-CA.zon"),
+        .ar = @import("locales/ar.zon"),
+    },
+    .pseudo = true,                                         // adds en-XA and ar-XB (§19.13.9)
+    .runtime = .{ .locales = .{ .de, .ja }, .bytes_per_locale = 32 * 1024 }, // §19.13.7
+});
+```
+
+| Field | Holds | Default |
+|---|---|---|
+| `base` | the tag of the language every chain ends in, one of `languages` | required |
+| `languages` | a struct of catalogs, each field named by its tag | required |
+| `pseudo` | whether `en-XA` and `ar-XB` are declared | `false` |
+| `runtime.locales` | the tags whose catalogs may be loaded at run time | none |
+| `runtime.bytes_per_locale` | the room each of them has | 32 KiB |
+| `runtime.length_factor` | how many times its longest compiled result a loaded message may be | 2 |
+
+The base language's fields, in their order, become `Messages.Key`, an
+enum made at comptime, so a key is checked where it is used and a
+misspelled one is Zig's own error. Every other catalog has the same
+keys, with two exceptions: a catalog may leave a message out when a
+catalog between it and the base in its chain (§19.13.4) has it, as
+`fr-CA` does above, and a catalog loaded at run time may leave any out.
+Every other difference is a compile error (§19.13.11). A tag is CLDR's,
+and CLDR must have data for it, since its plurals, numbers and dates
+come from there.
+
+#### 19.13.2 Placeholders
+
+A placeholder is `{name:type}` or `{name:type.option}`. Its name is a
+Zig identifier of lowercase letters, digits and underscores; `{{` and
+`}}` write a brace. The same placeholder may appear more than once in a
+message, and in several of a plural message's forms.
+
+| Type | Takes | Option | Written as |
+|---|---|---|---|
+| `text` | `[]const u8` | its most bytes, 1 to 4096; 64 when left out | the bytes as given |
+| `int` | any integer type whose values fit in `i64` | none | digits and grouping in the locale's symbols |
+| `number` | any integer or float type | fraction digits, 0 to 6; 0 when left out | the same, with the locale's decimal symbol, rounded half to even |
+| `percent` | any integer or float type, 1 meaning 100% | fraction digits, 0 to 6; 0 when left out | the locale's percent pattern, as `42 %` in French |
+| `date` | `zui_locale.Date` | `short` or `medium`; `short` when left out | the locale's pattern, as `11/28/26` or `Nov 28, 2026` in English |
+| `time` | `zui_locale.Time` | `short` or `medium`, which adds seconds | on a 12- or 24-hour clock as the locale says |
+| `datetime` | `zui_locale.DateTime` | `short` or `medium` | the locale's pattern joining the two |
+
+A message's placeholders are those of all its forms. Each catalog's
+message has the same placeholders as the base's, by name and type, and
+the same option for `text`, so an argument is cut the same way in every
+language; a `number`'s, `percent`'s, `date`'s or `time`'s option may
+differ, since a language writes them its own way. A plural message's
+chooser is one of its `int` placeholders.
+
+```zig
+pub const Date = struct { year: u16, month: u8, day: u8 };   // the Gregorian calendar, years 1 to 9999
+pub const Time = struct { hour: u8, minute: u8, second: u8 = 0 };
+pub const DateTime = struct { date: Date, time: Time };      // no time zone: the application converts first
+```
+
+#### 19.13.3 Looking a message up
+
+```zig
+pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Messages
+pub fn deinit(self: *Messages, gpa: std.mem.Allocator) void
+pub fn text(self: *Messages, comptime key: Key, args: anytype) []const u8
+pub fn format(self: *const Messages, comptime key: Key, args: anytype, buffer: *[capacity(key)]u8) []const u8
+pub fn capacity(comptime key: Key) usize
+```
+
+```zig
+var messages = try Messages.init(gpa);
+defer messages.deinit(gpa);
+
+ui.text(messages.text(.window_title, .{}), title_style);
+ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
+ui.text(messages.text(.last_sync, .{ .when = sync.finished }), caption_style);
+```
+
+- **`init`** allocates, once, a result buffer for each key, the room of
+  the run-time catalogs, and the table the chain resolves into, and
+  selects the base language. Nothing is allocated after it.
+- **`text`** checks `args` at comptime against the key's placeholders:
+  each one given, by name, in a type its placeholder takes, and nothing
+  else. A message with no placeholders returns its catalog's bytes, at
+  the cost of one index into the resolved table; one with placeholders
+  is written into the key's own buffer, so its result is valid until the
+  next `text` of the same key, the next `load` of the catalog it came
+  from, or `deinit`. `ui.text` copies what it is given (§9.1), and
+  results of different keys can be held together, as a dialog's title
+  and buttons are.
+- **`format`** writes into the caller's buffer, for two results of one
+  key held at once.
+- **`capacity(key)`** is the longest result the key can have in any
+  language the catalog declares, computed at comptime: its literal bytes
+  and each placeholder's longest rendering in that language (a `text`'s
+  bytes; the lowest `i64` with the locale's grouping and minus sign; the
+  longest month and weekday names in a date's pattern), the longest of
+  its forms, the pseudo-locales' lengthening included. A result never
+  needs more, so formatting never allocates and never cuts but for a
+  `text` argument longer than its placeholder (§19.13.10).
+
+`Messages` is not thread-safe; it is used on the thread that declares,
+as a context is.
+
+#### 19.13.4 The fallback chain
+
+A tag's chain is the catalogs declared for it and for each tag made by
+dropping its last subtag, then the base: `fr-CA`, `fr`, `en`;
+`zh-Hant-TW`, `zh-Hant`, `zh`, `en`. A tag none of whose prefixes is
+declared has the base alone; `fr-BE` with `fr` declared has `fr`, `en`.
+Tags match without regard to case, and `_` reads as `-`, so a host's
+`fr_CA` finds `fr-CA`.
+
+The chain is resolved once per change of locale, not per message:
+selecting a locale writes, for each key, the message of the most
+specific catalog in the chain that has it into a table of one entry a
+key, which `text` reads. A chain is never longer than the declared
+catalogs that are prefixes of one another, which comptime knows, so its
+room is fixed and it has no limit of its own. Its plurals, numbers and
+dates are the most specific locale's that CLDR has, `fr-CA`'s for
+`fr-CA`, whichever catalog each message came from.
+
+#### 19.13.5 Choosing a locale
+
+```zig
+pub fn follow(self: *Messages, environment: *const zui.Environment) void
+pub fn select(self: *Messages, tag: []const u8) void
+pub fn choose(self: *Messages, comptime tag: @TypeOf(.enum_literal)) void
+pub fn selected(self: *const Messages) []const u8
+pub fn direction(self: *const Messages) zui.ReadingDirection
+pub fn mirrored(self: *const Messages) zui.Mirrored
+```
+
+- **`follow`** selects `environment.locale` when it differs from the one
+  it followed last, so an application that calls it at the start of each
+  declaration follows the system, and pays one comparison of 23 bytes in
+  a frame where nothing changed. A host that reports no locale
+  (`Locale.default`) leaves the base.
+- **`select`** takes a tag known only at run time, as from the
+  application's preferences, and resolves its chain. A tag with no
+  catalog of its own falls back as §19.13.4 says, and is reported
+  (§19.13.8); it is never an error.
+- **`choose`** takes a tag the catalog declares, checked at comptime:
+  `messages.choose(.@"fr-CA")`.
+- **`selected`** is the tag of the most specific catalog in effect.
+
+The reading direction follows the language shown, not the system's. A
+language's direction is CLDR's character order, so `ar` and `ar-XB` are
+right to left. The root's `mirrored = .inherit` takes the environment's
+`direction` (§7.2), which a system in Arabic reports even when the
+application shows its English catalog, so an application on `zui_locale`
+declares its root with the language's:
+
+```zig
+messages.follow(ui.environment());
+ui.open(.{ .layout = .{ .mirrored = messages.mirrored() } });   // .yes or .no, never .inherit
+```
+
+#### 19.13.6 Plurals, numbers and dates
+
+The locale's data comes from CLDR, generated into Zig tables in
+`core/zui_locale/cldr/`, one file per locale, by `zig build cldr` from a
+release pinned by version and hash as a lazy dependency, and committed
+as the shaders are; no other step fetches CLDR. Comptime analyzes only
+the tables of the locales a catalog declares, so the rest cost nothing.
+Of CLDR, zui takes only:
+
+- the plural rules, cardinal and ordinal;
+- the default numbering system's digits; the decimal, grouping, minus
+  and percent symbols; the group sizes of the decimal and percent
+  patterns and the fewest digits that are grouped, so that `hi` writes
+  `12,34,567` and `es` writes `1234`; and the percent pattern;
+- the short and medium date and time patterns, and the pattern that
+  joins a date and a time, whose hour field says whether the locale's
+  clock has 12 or 24 hours;
+- the month names, wide and abbreviated, the weekday names, wide and
+  short, and the day periods those patterns use: `AM` and `PM`, and, for
+  a pattern's `B`, as `zh-Hant`'s, the flexible periods and the hours
+  CLDR's rules give them;
+- the first day of the week, and the character order.
+
+```zig
+pub const Category = enum { zero, one, two, few, many, other };
+pub fn cardinal(self: *const Messages, count: i64) Category
+pub fn ordinal(self: *const Messages, place: i64) Category
+
+pub fn number(self: *const Messages, value: anytype, comptime fraction_digits: u3, buffer: *[number_capacity]u8) []const u8
+pub fn percent(self: *const Messages, value: anytype, comptime fraction_digits: u3, buffer: *[number_capacity]u8) []const u8
+pub fn date(self: *const Messages, value: Date, comptime length: Length, buffer: *[date_capacity]u8) []const u8
+pub fn time(self: *const Messages, value: Time, comptime length: Length, buffer: *[date_capacity]u8) []const u8
+pub fn dateTime(self: *const Messages, value: DateTime, comptime length: Length, buffer: *[date_capacity]u8) []const u8
+pub const Length = enum { short, medium };
+```
+
+A plural message takes the form its language's rules give its chooser;
+the rules are evaluated for integers only, since a chooser is an `int`.
+A language needs the forms CLDR's integer samples for its rules show,
+and no others: English's cardinal `one` and `other`, French's `one`,
+`many` (1,000,000) and `other`, Arabic's all six, Japanese's `other`
+alone, for which a plain string serves. `other` may always be given,
+since every rule set has it, though Russian's, Polish's, Ukrainian's and
+Belarusian's choose it for no integer. `number_capacity` and
+`date_capacity` are the longest results across the declared locales, as
+`capacity` is for a key; the functions serve text outside a message,
+such as a table's cells.
+
+The pickers' `DateNames` (§19.2.1) come from the locale. `zui_locale`
+does not import `zui_widgets_data`, so it gives the names as plain data,
+with its weekdays in the same order, from Monday, and the application
+passes them field for field, with its own messages for the buttons:
+
+```zig
+pub const DateNames = struct {
+    months: [12][]const u8,          // stand-alone and wide, as a calendar's title shows them
+    months_abbreviated: [12][]const u8,
+    weekdays: [7][]const u8,         // from Monday
+    weekdays_short: [7][]const u8,   // above a calendar's columns
+    first_weekday: Weekday,
+};
+pub const Weekday = enum { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
+pub fn dateNames(self: *const Messages) DateNames
+
+fn calendarNames(messages: *Messages) zui_widgets_data.DateNames {
+    const names = messages.dateNames();
+    return .{
+        .months = names.months,
+        .weekdays_short = names.weekdays_short,
+        .weekdays = names.weekdays,
+        .first_weekday = @enumFromInt(@intFromEnum(names.first_weekday)),
+        .previous_month = messages.text(.previous_month, .{}),
+        .next_month = messages.text(.next_month, .{}),
+        .choose_date = messages.text(.choose_date, .{}),
+    };
+}
+```
+
+The names are static and outlive any change of locale. The first weekday
+and the clock are the locale's; a system whose user set them otherwise
+reports it through the environment once the record carries it
+(`20-input:05-system-settings`), and the application passes that in
+place of the locale's.
+
+#### 19.13.7 Catalogs loaded at run time
+
+```zig
+pub fn load(self: *Messages, comptime tag: @TypeOf(.enum_literal), bytes: []const u8) LoadError!void
+pub const LoadError = error{ Malformed, Mismatch, NoRoom };
+```
+
+A catalog for one of `runtime.locales` may be loaded between frames,
+from bytes in the same ZON as a compiled catalog: a translation
+downloaded after release, or an updated one replacing what was compiled
+in. A tag in `runtime.locales` must have CLDR data, which is compiled in
+for it, so its plurals, numbers and dates work as a compiled language's
+do.
+
+`load` checks the whole catalog before it writes anything, by the rules
+and in the words of the compile-time check (§19.13.11), and then writes
+it into the tag's room, made at `init`:
+
+- **A catalog that fails is refused whole** and the one it would have
+  replaced is kept: ZON it cannot read is `error.Malformed`; an extra
+  key, a malformed placeholder, a placeholder whose name or type differs
+  from the base's, or a plural form missing, `error.Mismatch`; more than
+  `bytes_per_locale`, `error.NoRoom`. Each is reported (§19.13.8).
+- **A key it lacks falls back** along the chain for that key alone, and
+  is reported.
+- **A message longer than its bound,** its longest result past
+  `runtime.length_factor` times `capacity(key)`, is refused alone: its
+  key falls back as a missing one does, and it is reported. Its result
+  buffer was sized at comptime, so a longer message is never written.
+
+A catalog loaded for a tag in the current chain takes effect at once,
+since `load` resolves the chain again.
+
+#### 19.13.8 Diagnostics
+
+`zui_locale` is a module on the public API, so it cannot add fields to
+`frame.diagnostics`. It keeps its own, which the application reads, and
+fails as §17.2 says: what fits is kept, the rest is counted here, and
+nothing is corrupted.
+
+```zig
+pub fn diagnostics(self: *const Messages) *const Diagnostics
+
+pub const Diagnostics = struct {
+    unmatched_locale: bool = false,     // the selected tag has no catalog of its own, so a less specific one is shown
+    fallbacks: u32 = 0,                 // keys of the current chain that a loaded catalog lacked or refused
+    refused_catalogs: u32 = 0,          // since init
+    messages_too_long: u32 = 0,         // since init
+    cut_arguments: u32 = 0,             // text arguments longer than their placeholder, since init
+    out_of_range: u32 = 0,              // numbers and dates it could not write as given, since init
+    first_refusal: ?Refusal = null,
+
+    pub const Refusal = struct {
+        tag: zui.Locale,
+        reason: [160]u8,                // the compile-time check's message, cut to fit
+        reason_len: u8,
+    };
+
+    pub fn check(self: *const Diagnostics) error{ CatalogRefused, CapacityExceeded }!void
+};
+```
+
+`check` returns `error.CatalogRefused` when a catalog or a message was
+refused, `error.CapacityExceeded` when an argument was cut or a value
+was out of range, for an application that wants to stop, as
+`frame.diagnostics.check()` does.
+
+#### 19.13.9 The pseudo-locales
+
+With `pseudo = true`, the catalog declares two locales made at comptime
+from the base, which show where a layout fails before any translation
+exists:
+
+- **`en-XA`** replaces each ASCII letter with an accented one of the
+  same letter, lengthens each message by 40% of its codepoints, rounded
+  up, with `~`, and brackets it, so `"Save"` reads `"[Šåvé~~]"`. Text
+  cut short loses its closing bracket, and text built by joining
+  messages shows brackets inside it. Placeholders' results are written
+  as the base's, unaccented, inside the brackets.
+- **`ar-XB`** has `en-XA`'s text and a right-to-left direction, so the
+  layout mirrors and every assumption of left to right shows.
+
+Both take the base's plurals, numbers and dates, and `capacity` counts
+their lengthening. Without `pseudo`, neither is analyzed.
+
+#### 19.13.10 Limits
+
+Every capacity is fixed at comptime or at `init`, and fails as §17.2
+says.
+
+| Capacity | Set by | Past it |
+|---|---|---|
+| a run-time catalog's bytes | `runtime.bytes_per_locale`, 32 KiB | refused whole, the catalog it would replace kept; `refused_catalogs` |
+| a run-time message's result | `runtime.length_factor` times `capacity(key)` | refused, its key falling back; `messages_too_long`, `fallbacks` |
+| a `text` argument | its placeholder's option, 64 bytes | cut at the last whole codepoint that fits; `cut_arguments` |
+| a `number` or `percent` | 15 integer digits, finite | the largest value of 15 digits with its sign, or `NaN` or `∞`; `out_of_range` |
+| a `date` | years 1 to 9999 and the month's days | the nearest date in range; `out_of_range` |
+| keys | 65,535 a catalog | a compile error |
+| the chain | the declared catalogs | none: comptime sizes it |
+
+#### 19.13.11 Compile errors
+
+Each names the language, the key and what differs. A catalog loaded at
+run time is refused with the same text in `Diagnostics.first_refusal`.
+
+- A key missing from a language:
+  `"zui_locale: fr has no message unread_messages, which en has"`.
+- An extra key:
+  `"zui_locale: fr has a message unread_mesages, which en does not"`.
+- A placeholder whose name or type differs from the base language's:
+  `"zui_locale: fr's greeting has the placeholder {nom:text.32}, which en's does not"`;
+  `"zui_locale: fr's greeting lacks the placeholder {name:text.32}, which en's has"`;
+  `"zui_locale: fr's last_sync has {when:date}, where en's has {when:datetime}"`.
+- A call with a missing, mistyped or extra argument:
+  `"zui_locale: unread_messages needs the argument count, an int"`;
+  `"zui_locale: unread_messages takes count as an int, an integer that fits in i64, got u64"`;
+  `"zui_locale: unread_messages has no placeholder cuont; it has count"`.
+- An undeclared locale:
+  `"zui_locale: choose names nl, which the catalog does not declare; it declares en, fr, fr-CA, ar, en-XA, ar-XB, de, ja"`,
+  and the same with `load` and `runtime.locales`;
+  `"zui_locale: the base de is not one of the languages en, fr, fr-CA, ar"`;
+  `"zui_locale: CLDR has no data for the locale tlh"`.
+- A malformed placeholder:
+  `"zui_locale: en's storage_used has a malformed placeholder {share:percentage}; a type is text, int, number, percent, date, time or datetime"`;
+  `"zui_locale: en's greeting has a { with no } at byte 14; write {{ for a brace"`;
+  `"zui_locale: en's depth has {depth:number.9}; a number takes 0 to 6 fraction digits"`,
+  and in the same words for `percent` and for `text` (1 to 4096 bytes).
+- A plural message lacking a form its language's rules need:
+  `"zui_locale: fr's unread_messages lacks the form many, which fr's cardinal rules choose for 1000000"`;
+  one with a form they never choose:
+  `"zui_locale: en's unread_messages has the form few, which en's cardinal rules never choose"`;
+  and one whose chooser is not an `int`:
+  `"zui_locale: en's unread_messages chooses its form by count, which is not one of its int placeholders"`.
+- A message neither a string nor a plural message:
+  `"zui_locale: en's window_title must be a string or a plural message, got comptime_int"`.
+- A capacity out of its range:
+  `"zui_locale: runtime.bytes_per_locale must be from 1024 to 16777216, got 100"`,
+  and in the same words for `runtime.length_factor` (1 to 8).
+
+#### 19.13.12 What it costs
+
+An application that declares no catalog pays nothing: nothing imports
+`zui_locale`, and no CLDR table is analyzed. One that does pays, at
+`init`, a result buffer for each key with placeholders, the resolved
+table of one entry a key, and the run-time catalogs' room; in a frame,
+one index for a message without placeholders and a pass over its bytes
+for one with them; and, at each change of locale, one pass over the keys
+of the chain.
+
 ---
 
 ## 20. Verification and budgets
@@ -4852,6 +5992,7 @@ same clock as every comparison:
 | a frame with one atlas page and no image, material, backdrop blur or custom command | one batch |
 | 133 pointer moves in one frame | one hover hit test per pointer |
 | a frame with 10 idle sources | no more instructions than with none |
+| a zone of `zui_profile`, its begin and end recorded | < 20 ns |
 | an idle application | 0% CPU |
 | allocations after `init` | 0 |
 

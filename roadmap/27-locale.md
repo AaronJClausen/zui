@@ -12,15 +12,15 @@ missing or mismatched message is a compile error with an exact message;
 plurals, numbers and dates follow the locale; and nothing is allocated
 after `init`.
 
-**Status.** Not started.
+**Status.** In progress: 01 done, 02 done, 03 done.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `27-locale:01-localization-in-spec` Localization, in the spec | not started |
-| `27-locale:02-catalogs` Message catalogs | not started |
-| `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | not started |
+| `27-locale:01-localization-in-spec` Localization, in the spec | done |
+| `27-locale:02-catalogs` Message catalogs | done |
+| `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | done |
 | `27-locale:04-pseudo-locale` A pseudo-locale | not started |
 | `27-locale:05-every-script` The tour in every script | not started |
 
@@ -31,12 +31,12 @@ after `init`.
 SPEC.md states `zui_locale`: its catalogs, its formatting and how an
 application chooses a locale.
 
-**Grounding** (at `9647de6`). SPEC.md §1's non-goals list "localization
-(numbers, dates, plurals)" as "a library of its own", for "the
-application", and ARCHITECTURE.md §6 lists number, date and plural
-formatting as out of scope. `Environment.locale` is a BCP 47 tag of up
-to 23 bytes that zui only reports (SPEC.md §7.2), and the Windows and
-web hosts report it (`hosts/native/windows/host.zig:785`,
+**Grounding** (at `bba1378`). SPEC.md §1's non-goals no longer list
+localization (`SPEC.md:90`): stage 15 removed the row, and
+ARCHITECTURE.md §6 already gives number, date and plural formatting to
+`zui_locale`, stage 27. `Environment.locale` is a BCP 47 tag of up to 23
+bytes that zui only reports (SPEC.md §7.2), and the Windows and web
+hosts report it (`hosts/native/windows/host.zig:785`,
 `hosts/web/src/host.zig:1164`); `ReadingDirection` mirrors the root.
 SPEC.md §19 leaves formatting a picker's date for a locale to the
 application, which passes its month and weekday names as `DateNames`
@@ -58,9 +58,9 @@ direction follows the language.
 
 **Done when.**
 
-- [ ] SPEC.md has the section, with every API and each compile error's
-  message, and §1 no longer lists localization as a non-goal
-- [ ] ARCHITECTURE.md §6 names where it lives
+- [x] SPEC.md has the section, with every API and each compile error's
+  message, and §1 lists no non-goal that excludes localization
+- [x] ARCHITECTURE.md §6 names where it lives
 
 **To settle.** Whether to take CLDR's data whole for the declared
 locales or a subset; default: plural rules, decimal and grouping
@@ -68,10 +68,13 @@ symbols, and the short and medium date and time patterns.
 
 **Waits for** nothing.
 
-**Spec.** §1, §7.2, §19; the localization section is to be written by
-this item.
+**Spec.** §1, §7.2, §19.2.1, §19.13.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.13 specifies `zui_locale`: catalogs, typed
+placeholders and their compile errors, the fallback chain, run-time
+catalogs and `zui_locale.Diagnostics`, CLDR's plurals, numbers and dates
+and the pseudo-locales; the *To settle* took its default, recorded in
+`roadmap/decisions.md`.
 
 ## 27-locale:02-catalogs — Message catalogs
 
@@ -92,24 +95,58 @@ The fallback chain is resolved once per locale change, not per message.
 
 **Done when.**
 
-- [ ] each compile error has its case, with its complete message
-- [ ] a run-time catalog with a missing key falls back for that key and
+- [x] each compile error has its case, with its complete message
+- [x] a run-time catalog with a missing key falls back for that key and
   is reported in `Diagnostics`
-- [ ] looking a message up costs no more than an array index, shown by
+- [x] looking a message up costs no more than an array index, shown by
   `zig build counts`
 
 **Waits for** `27-locale:01-localization-in-spec`.
 
-**Spec.** The localization section of §19.
+**Spec.** §19.13.
 
-**Status.** Not started.
+**Status.** Done. `core/zui_locale/`, the `zui_locale` module, tested in
+shard 1 of the unit tests: `Catalog`, its `Key`, the seven typed
+placeholders, `text`, `format` and `capacity`; the fallback chain,
+resolved into a table of one entry a key once per change of locale;
+`follow`, `select`, `choose`, `selected`, `direction` and `mirrored`;
+catalogs loaded at run time, refused whole or by message as §19.13.7
+says; `Diagnostics`; and the limits of §19.13.10. Every compile error of
+§19.13.11 that needs no CLDR data has its case
+(`core/tests/compile_errors/locale_*.zig`), and so do fourteen of the
+module's own: a `}` with no `{`; an `int`'s or a `date`'s option; a
+plural message lacking `other`, with an unknown field, with no chooser
+or two, or with a form not a string; a message not UTF-8; one of more
+than 255 placeholders, or with one placeholder written two ways;
+arguments not a struct; an unknown field of the configuration or of
+`runtime`; and `pseudo = true`, until `27-locale:04-pseudo-locale`. A
+catalog whose only parent is the base, such as `en-GB` over `en`, must
+have every key, as §19.13.1 says.
+
+Formatting goes through `zui_locale.LocaleData`, one entry a declared
+locale. Until `27-locale:03-plurals-and-formatting` every entry is
+CLDR's root, with ASCII digits, no grouping, `-`, `.` and `%` after,
+`yyyy-MM-dd` and `y MMM d`, `HH:mm` and `HH:mm:ss`, English names and
+Monday first, and its reading direction from a list of right-to-left
+languages and scripts; a plural message takes `one` for 1 and `other`
+otherwise. 03 replaces `locale_data.forTag` with CLDR's tables.
+
+`zig build counts` gains two scenarios: 1,000 lookups of messages
+without placeholders cost 10,726 instructions a frame, of which
+`beginFrame` is about 7,190, so about 3.2 a lookup with the store of its
+result; 1,000 of a message with an `int` cost 364,238, about 357 a
+lookup. Every other scenario is +0.00%. `zig build test`: 895 to 922
+tests, 234 to 271 steps.
 
 ## 27-locale:03-plurals-and-formatting — Plurals, numbers and dates
 
 A message's plural form, and its numbers and dates, follow the locale.
 
-**Grounding** (at `9647de6`). Nothing in zui formats a number or a date
-for a locale.
+**Grounding** (at `3f4f913`). `zui_locale` formats numbers, dates and
+plurals through `LocaleData`, one entry a declared locale, which
+`locale_data.forTag` gives CLDR's root for every tag
+(`core/zui_locale/locale_data.zig`), and reads a reading direction from
+a list of right-to-left languages.
 
 **Plan.** CLDR's plural rules, cardinal and ordinal, generated for the
 declared locales; numbers with the locale's decimal and grouping
@@ -120,15 +157,48 @@ at comptime, so formatting never allocates or cuts.
 
 **Done when.**
 
-- [ ] CLDR's plural test data passes for every generated locale
-- [ ] the same number and date read correctly in English, German,
+- [x] CLDR's plural test data passes for every generated locale
+- [x] the same number and date read correctly in English, German,
   French, Arabic and Japanese, against CLDR's examples
 
 **Waits for** `27-locale:02-catalogs`.
 
-**Spec.** The localization section of §19.
+**Spec.** §19.13.
 
-**Status.** Not started.
+**Status.** Done. `zig build cldr` fetches CLDR 49.0.0's JSON
+(`cldr-49.0.0-json-full.zip`, 73 MB, the one archive the release
+publishes), a lazy dependency pinned by hash in `core/build.zig.zon`
+that no other step fetches, and `core/zui_locale/cldr/generate.zig`
+writes from it a table for each of the 421 locales of CLDR's modern
+coverage, the 96 plural rule sets they use as Zig functions of an
+integer with CLDR's integer samples beside them, an index, and CLDR's
+licence: 816 KB, the largest file 91 KB, the largest table 2.2 KB, and
+the same bytes on every run. `locale_data.forTag` reads a declared tag's
+table, or its nearest parent's by CLDR's `parentLocales`, its truncation
+and its likely script, and a tag with none is
+`"zui_locale: CLDR has no data for the locale tlh"`; a table is analyzed
+only when a catalog declares its locale. A plural message takes the form
+its language's cardinal or ordinal rules give its chooser, and lacking a
+form they choose for an integer, or having one they never choose, is a
+compile error (`locale_lacks_form`, `locale_never_chosen_form`) and a
+run-time catalog's refusal in the same words; `other` may always be
+given, since Russian's, Polish's, Ukrainian's and Belarusian's rules
+choose it for no integer, which SPEC.md §19.13.6 now says. Numbers have
+the default numbering system's digits, the locale's symbols, the group
+sizes of its decimal and percent patterns and its fewest grouped digits,
+which §19.13.6 now lists; dates and times the short and medium patterns,
+their join, month and weekday names, `AM` and `PM`, and for `zh-Hant`'s
+`B` the flexible day periods, which §19.13.6 now lists too; the first
+weekday comes from `weekData` and the direction from the character
+order. Every integer of every sample of every generated locale gives its
+category; one number, one date and one time read as CLDR writes them in
+English, German, French, Arabic and Japanese, and in Arabic-Indic digits
+in `ar-EG`. `zig build test`: 932 to 940 tests, 272 to 275 steps.
+`zig build counts`: 1,000 lookups of a message with an `int` cost
+365,752 instructions a frame, +0.42% for English's grouping; every other
+scenario is +0.00%. `zig build check`, median of three after a change to
+`core/tests/instantiate.zig`: 41.9 s before, 44.0 s after, on a machine
+shared with three other builds.
 
 ## 27-locale:04-pseudo-locale — A pseudo-locale
 
@@ -153,7 +223,7 @@ every screen in it.
 
 **Waits for** `27-locale:02-catalogs`.
 
-**Spec.** The localization section of §19.
+**Spec.** §19.13.
 
 **Status.** Not started.
 
@@ -180,6 +250,6 @@ chosen in the tour's preferences, or followed from the environment.
 `12-font-system:05-bidirectional-and-complex`,
 `12-font-system:06-fallback-and-system-fonts`.
 
-**Spec.** The localization section of §19, §9.
+**Spec.** §19.13, §9.
 
 **Status.** Not started.

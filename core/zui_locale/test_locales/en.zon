@@ -1,0 +1,24 @@
+.{
+    .window_title = "Harbor",
+    .greeting = "Welcome back, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} unread message",
+        .other = "{count:int} unread messages",
+    },
+    .finished = .{
+        .ordinal = "place",
+        .one = "Finished {place:int}st",
+        .two = "Finished {place:int}nd",
+        .few = "Finished {place:int}rd",
+        .other = "Finished {place:int}th",
+    },
+    .last_sync = "Last synced {when:datetime}",
+    .storage_used = "{share:percent} of storage used",
+    .depth = "{depth:number.1} m below the surface",
+    .opens = "Opens {day:date.medium} at {hour:time}",
+    .braces = "{{{count:int}}}",
+    .previous_month = "Previous month",
+    .next_month = "Next month",
+    .choose_date = "Choose a date",
+}

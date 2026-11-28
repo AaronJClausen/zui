@@ -147,6 +147,10 @@ exe.root_module.addImport("zui_icons", zui.module("zui_icons"));
 tests.root_module.addImport("zui_testing", zui.module("zui_testing"));
 // Tracing into Tracy; `.@"zui-tracy" = true` in the options above links it.
 exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
+// zui's own profiler; `.@"zui-profile" = true` in the options above collects.
+exe.root_module.addImport("zui_profile", zui.module("zui_profile"));
+// Message catalogs, one per language, checked at comptime.
+exe.root_module.addImport("zui_locale", zui.module("zui_locale"));
 // Text: what font systems and renderers share, and the bundled typefaces.
 exe.root_module.addImport("zui_glyphs", zui.module("zui_glyphs"));
 exe.root_module.addImport("zui_fonts", zui.module("zui_fonts"));
@@ -184,7 +188,7 @@ API, what it draws or reports, its limits, and its build steps.
 
 | Package | Directory | What it is |
 |---|---|---|
-| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing` and `zui_tracy` |
+| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing`, `zui_tracy`, `zui_profile` and `zui_locale` |
 | `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; no renderer draws through it yet |
 | `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU; no real backend yet |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system, reading and rasterizing TrueType fonts in Zig, and the bundled typefaces |
@@ -198,6 +202,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_test_card` | [apps/test_card/](apps/test_card/README.md) | a small, fixed application every backend draws for the checks that run it: seven regions in six scenes, each a pure function of its state |
 | `zui_review` | [apps/review/](apps/review/README.md) | the appearance review: every permutation of an application's components with the audit's findings, judged one at a time into a verdict file, a report of what needs work, and a check for CI |
 | `zui_themes` | [themes/](themes/) | the design languages of Windows (Fluent), GNOME (libadwaita) and KDE (Breeze) as `zui.design.Design`s |
+| `zui-profile` | [profile/](profile/README.md) | the profiler's program: today `setup` and `restore`, which put the machine in a steady state for measuring and back |
 | `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app on `zui_app`, the native host and the sokol renderer, with a headless test, to copy out as the start of your own |
 | — | [examples/](examples/) | samples; a skeleton today |
 

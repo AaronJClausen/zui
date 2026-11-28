@@ -1,0 +1,10 @@
+.{
+    .window_title = "Harbor",
+    .greeting = "Welcome back, {name:text.32}",
+    .unread_messages = .{
+        .plural = "count",
+        .one = "{count:int} unread message",
+        .other = "{count:int} unread messages",
+    },
+    .last_sync = "Last synced {when:datetime}",
+}

@@ -18,18 +18,18 @@ their source location, at the top of the report and of the JSON; and a
 scripted run and a guided run of the tour each produce the same kinds of
 findings.
 
-**Status.** Not started.
+**Status.** In progress: 01 done.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `26-profile:01-profiler-in-spec` The profiler, in the spec | not started |
-| `26-profile:02-collector` The collector and the raw trace | not started |
-| `26-profile:03-io-and-waits` I/O and waits | not started |
+| `26-profile:01-profiler-in-spec` The profiler, in the spec | done |
+| `26-profile:02-collector` The collector and the raw trace | in progress |
+| `26-profile:03-io-and-waits` I/O and waits | built; its report waiting on `26-profile:05-analyzer` |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | not started |
 | `26-profile:05-analyzer` The analyzer and its two reports | not started |
-| `26-profile:06-machine-setup` A steady machine, and back | not started |
+| `26-profile:06-machine-setup` A steady machine, and back | built; waiting on a run with sudo, on Windows and on `26-profile:05-analyzer` |
 | `26-profile:07-viewer` The viewer | not started |
 | `26-profile:08-startup-and-close` Startup and closing | not started |
 | `26-profile:09-scripted-runs` Scripted runs | not started |
@@ -91,10 +91,10 @@ where it is missing. Add the stage to ARCHITECTURE.md §6's layers and
 
 **Done when.**
 
-- [ ] SPEC.md has the section, with every API, the format and the JSON
+- [x] SPEC.md has the section, with every API, the format and the JSON
   schema, and each limit failing as SPEC.md §17.2 says
-- [ ] the collector's cost per zone has a budget in SPEC.md §20.2
-- [ ] ARCHITECTURE.md §6 names where each part lives
+- [x] the collector's cost per zone has a budget in SPEC.md §20.2
+- [x] ARCHITECTURE.md §6 names where each part lives
 
 **To settle.** Whether `zui_profile` replaces `zui_debug.ZoneTimer` as
 the inspector's source of zone times; default: the inspector reads
@@ -105,7 +105,17 @@ the inspector's source of zone times; default: the inspector reads
 **Spec.** §16.5, §19, §20.2; the profiler's section is to be written by
 this item.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.12 states `zui_profile`'s build option
+(`-Dzui-profile`, in §3.4), its API with signatures, the 16-byte record
+and the ring that drops and counts, the clock and its calibration, the
+self-measured cost, the raw trace's sections, I/O and waits, counters
+and sampling, the analyzer's commands, both reports, the JSON schema
+(version 1) and the queries, the machine's setup, every capacity and its
+failure, the compile errors' messages, and what each platform gives.
+§20.2 has the budget, under 20 ns a zone with its begin and end
+recorded. The *To settle* took its default: the inspector reads
+`zui_profile` when it is on and `ZoneTimer` otherwise
+(`roadmap/decisions.md`).
 
 ## 26-profile:02-collector — The collector and the raw trace
 
@@ -139,16 +149,41 @@ label an instant.
   reads, with zui's zones and the tour's own
 - [ ] an empty zone costs within the budget of SPEC.md §20.2, measured
   in benchmarking mode
-- [ ] `zig build counts` without the profiler is unchanged, and nothing
+- [x] `zig build counts` without the profiler is unchanged, and nothing
   is allocated after `init` with it
-- [ ] a writer held back by a test drops records and counts them, and
+- [x] a writer held back by a test drops records and counts them, and
   the frame never waits
 
 **Waits for** `26-profile:01-profiler-in-spec`.
 
 **Spec.** The profiler's section of §19, §16.5.
 
-**Status.** Not started.
+**Status.** In progress: the collector is built, and two checks remain.
+`zui_profile`, in `core/zui_profile/`, records zui's zones through
+`TracerOver(Inner)`, and the application's `zone(@src())`, `mark`,
+`region` and each limit's high-water mark through `observe`, into a ring
+for each thread. Its clock is `rdtsc` where `cpuid` reports it
+invariant, `cntvct_el0` on ARM and the monotonic clock elsewhere. A
+writer on the `Io`'s concurrency, or `flush`, copies the rings to the
+raw trace of SPEC.md §19.12.5, whose types and reader are
+`zui_profile.format`. `zui_app` writes `zui-profile.trace`, every
+package on core takes `-Dzui-profile`, and each message of §19.12.11 has
+its compile-error case. Each ring keeps the calls of every id in the
+zone table for its own thread, summed at `deinit`: an atomic add per
+call made a zone cost 87 ticks, 23.7 ns, against 51 ticks, 13.7 ns,
+without it. A zone, its begin and end recorded, costs 13.7 ns in normal
+mode (`zig build profile-zone-cost` on the i9-10900K, Turbo Boost on,
+the `powersave` governor); the measurement in benchmarking mode remains.
+`zig build counts` is unchanged, every one of its 175 rows +0.00%. The
+owner chose to prove the first *Done when* with a test application in
+`core/zui_profile/tests.zig`, whose trace the reader parses with zui's
+zones and its own by name and source location, and to check the tour
+once `26-profile:05-analyzer` reads traces, without editing
+`apps/tour/`. `Io(inner)` records from `26-profile:03-io-and-waits` on;
+`Config.counters` and `Config.sampling` are accepted and read nothing
+until `26-profile:04-counters-and-sampling`; `MODS` names no module and
+`RUN` no instant the process was created. The owner set aside the
+inspector's reading of `frameTimes()`, which `zui_profile` gives.
 
 ## 26-profile:03-io-and-waits — I/O and waits
 
@@ -177,15 +212,53 @@ though nothing made it depend on the work before.
 
 - [ ] a test application whose frame awaits a slow read shows the wait,
   its call site and the read in the trace, and the report names it
+  (trace: done; report: waiting on `26-profile:05-analyzer`)
 - [ ] two reads started one after the other with no dependency are
-  reported as able to overlap
-- [ ] with the wrapper, an application's results are unchanged
+  reported as able to overlap (trace: done; report: waiting on
+  `26-profile:05-analyzer`)
+- [x] with the wrapper, an application's results are unchanged
 
 **Waits for** `26-profile:02-collector`.
 
 **Spec.** The profiler's section of §19, §14.
 
-**Status.** Not started.
+**Status.** Built; the report's two checks wait on
+`26-profile:05-analyzer`. `zui_profile.Io(inner)` wraps up to
+`max_wrapped_ios` `Io`s, each a slot holding the inner `Io` behind one
+static `std.Io.VTable`, and records every field of it, named by the
+field, as `io_begin` and `io_end` with the task, the result and the
+bytes; the same `inner` wrapped again, as `zui_app` does each frame,
+gives the same `Io`. `async`, `concurrent`, `groupAsync` and
+`groupConcurrent` record a `spawn` and copy the task's arguments behind
+a header into a stack buffer of the nearest of eight sizes, 64 bytes to
+1 MiB, so the task records `task_begin` and `task_end` where it runs. An
+await finds its task in a table from the inner `Io`'s future to the task
+id, added to the spec with this item as `Config.max_pending_tasks`, row
+9 of §19.12.10, since `await` and `cancel` are given nothing else to
+name it by; `groupAwait` and `groupCancel` are awaits of task 0. Each
+await keeps up to `wait_frames` return addresses from a walk of frame
+pointers, which Zig 0.16 keeps on x86-64 Linux in Debug, ReleaseSafe and
+ReleaseFast alike, so the tests find the awaiting function's call site
+in all three. On Linux each thread opens `perf_event_open`'s software
+`context-switches` with switch records as it claims its ring
+(`core/zui_profile/perf_events.zig`), and the writer copies them into
+`SAMP` sections of kinds 1 and 2, their times converted to the clock's
+ticks. With `perf_event_paranoid` at 2 the kernel refuses a sample in
+the kernel, so a switch off the processor has no call stack there; at 1
+or below it is a sample with the thread's user stack. Eight tests in
+`core/zui_profile/io_tests.zig` read the trace back: the wait on a slow
+read with its spawn, task, read and call site; two reads in series on
+one thread with no task or await between; the same bytes and errors
+through the wrapper; `max_wrapped_ios` and `max_pending_tasks` counted;
+a group followed; `Io(inner)` is `inner` without a run and without the
+profiler; and a sleeping thread's switches. `zig build test` went from
+895 to 903 tests. `zig build counts` is unchanged, every one of its 175
+rows +0.00%. With the switches open on the calibrating thread, a zone
+measured 13.8 ns in most runs of `zig build profile-zone-cost` and 15.1
+to 17.7 ns in the rest, against 13.7 ns in every run before (normal
+mode); opening the event and closing it again before calibrating
+measured 13.8 ns every time, so the cost comes with the event open, and
+the calibration, taken with it open, is the one the run pays.
 
 ## 26-profile:04-counters-and-sampling — Hardware counters, sampling and hot paths
 
@@ -300,14 +373,42 @@ limits reached during the run.
 **Done when.**
 
 - [ ] on Linux and Windows, `setup` then `restore` leaves every value as
-  it was, checked by reading each before and after
+  it was, checked by reading each before and after. Linux: verified on a
+  fake root; waiting on the owner's run with sudo and on Windows
 - [ ] a run in an unsteady state is flagged in both reports
 
 **Waits for** `26-profile:01-profiler-in-spec`.
 
 **Spec.** The profiler's section of §19.
 
-**Status.** Not started.
+**Status.** Built; waiting on a run with sudo, on Windows, and on
+`26-profile:05-analyzer`. `profile/` is a package of its own, not on
+core, whose `zui-profile` dispatches commands, `setup` and `restore` for
+now, each in a file of its own. `setup` reads Turbo Boost
+(`intel_pstate/no_turbo` or `cpufreq/boost`), each core's governor and
+the power source on Linux, leaving out a peripheral's battery, and the
+active plan, `PERFBOOSTMODE` and `PROCTHROTTLEMAX` through `powercfg` on
+Windows; prints what it would change, why, and the commands it would
+run; writes the restore file before asking, and removes it when the
+answer is anything but yes, so a declined `setup` leaves nothing behind;
+writes through `sudo tee` or an elevated copy of itself; and reads every
+value again after writing. It refuses over an unrestored file, and
+`restore` without one says so, each in §19.12.9's words. It then lists
+the processes over a twentieth of a core in a one-second watch, the
+compositor by its process, thermal zones within ten degrees of a slowing
+trip point, and throttling since boot; on Windows it does not yet watch
+processes or thermal limits. Every path is under a root directory and
+the elevation is a command it is given, so 25 tests set up and restore a
+directory laid out like `/sys` and `/proc`, written with `tee` in place
+of `sudo tee`: declined, confirmed then restored (every value read
+before and after), twice, without a file, on `cpufreq/boost`, already
+steady, and on battery; Windows' parsing is tested on captured
+`powercfg` output, an English and a German list. On this machine,
+`setup` declined printed the real state (Turbo Boost on, `powersave` on
+cpu0-19, mains, Hyprland, 330 throttling events since boot) and changed
+nothing. `MachineState` and its `steadiness()` and `steadinessOfRun()`
+are what `26-profile:05-analyzer` flags an unsteady run with, in both
+reports, which is the second box.
 
 ## 26-profile:07-viewer — The viewer
 

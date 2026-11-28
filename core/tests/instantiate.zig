@@ -11,6 +11,8 @@ const zui_widgets_data = @import("zui_widgets_data");
 const zui_widgets_views = @import("zui_widgets_views");
 const zui_reflect = @import("zui_reflect");
 const zui_tracy = @import("zui_tracy");
+const zui_profile = @import("zui_profile");
+const zui_locale = @import("zui_locale");
 const zui_app = @import("zui_app");
 const zui_wire = @import("zui_wire");
 const zui_debug = @import("zui_debug");
@@ -989,6 +991,43 @@ export fn zuiCheckTracer() u32 {
     return CheckTracer.open_zones + @intFromBool(zui.Context(.{ .features = .{ .Tracer = zui_tracy.Tracer } }).Tracing.enabled);
 }
 
+const ProfilingCollector = zui_profile.Collector(true);
+const ProfiledUi = zui.Context(.{ .limits = .{ .max_elements = 8 }, .features = .{ .Tracer = ProfilingCollector.TracerOver(CheckTracer) } });
+
+var profiled_memory: [ProfiledUi.required_bytes]u8 align(ProfiledUi.buffer_alignment) = undefined;
+
+fn checkProfiledZones() void {
+    const zone = zui_profile.zone(@src());
+    defer zone.end();
+    zui_profile.mark("checked");
+    const recorded = ProfilingCollector.zone(@src());
+    defer recorded.end();
+    ProfilingCollector.mark("checked");
+}
+
+/// `zui_profile` as built, and its collector built whatever the build says.
+export fn zuiCheckProfile(io: *const std.Io, writer: *std.Io.Writer) usize {
+    zui_profile.init(std.heap.page_allocator, zui_profile.Io(io.*), .{ .writer = writer }, .{ .name = "check" }) catch return 0;
+    defer zui_profile.deinit();
+    ProfilingCollector.init(std.heap.page_allocator, ProfilingCollector.Io(io.*), .{ .path = "check.trace" }, .{ .max_threads = 2, .records_per_ring = 1 << 10, .chunk_records = 1 << 10 }) catch return 0;
+    defer ProfilingCollector.deinit();
+    checkProfiledZones();
+    zui_profile.region("profiled memory", &profiled_memory);
+    ProfilingCollector.region("profiled memory", &profiled_memory);
+    var ui = ProfiledUi.initBuffer(&profiled_memory, io.*) catch return 0;
+    ui.tryBeginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } }) catch return 0;
+    ui.box(.{ .floating = .{ .z = 1 }, .decoration = .{ .background = .black } });
+    const frame = ui.endFrame();
+    zui_profile.observe(ProfiledUi, &frame.diagnostics);
+    ProfilingCollector.observe(ProfiledUi, &frame.diagnostics);
+    ui.release(frame);
+    zui_profile.flush();
+    ProfilingCollector.flush();
+    const cost = ProfilingCollector.ownCost().nanosecondsPerZone() + zui_profile.ownCost().nanosecondsPerZone();
+    const total = std.math.lossyCast(u64, cost) + ProfilingCollector.frameTimes().get(.end_frame) + zui_profile.frameTimes().get(.end_frame) + @intFromBool(zui_profile.Tracer == void);
+    return @truncate(total);
+}
+
 const CheckZoneTimer = zui_debug.ZoneTimer(CheckTracer);
 const TimedUi = zui.Context(.{ .limits = .{ .max_elements = 64 }, .Text = CheckText, .features = .{ .Tracer = CheckZoneTimer } });
 
@@ -1544,4 +1583,48 @@ export fn zuiCheckIcons(font: u32) usize {
     _ = zui_design.resolve(design_with_icons, .{}, &icon_tokens);
     const check = icon_tokens.icon(.check) orelse return 0;
     return check.utf8().len + zui_icons.utf8(icon_name).len + zui_icons.codepoint(icon_name);
+}
+
+const CheckMessages = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{
+        .en = .{
+            .title = "Harbor",
+            .greeting = "Welcome back, {name:text.32}",
+            .unread = .{ .plural = "count", .one = "{count:int} unread message", .other = "{count:int} unread messages" },
+            .opens = "Opens {day:date.medium} at {hour:time}, {share:percent.1} full, {depth:number.2} m, {when:datetime}",
+        },
+        .ar = .{
+            .title = "الميناء",
+            .greeting = "مرحبًا بعودتك، {name:text.32}",
+            .unread = .{ .plural = "count", .zero = "لا رسائل", .one = "رسالة واحدة", .two = "رسالتان", .few = "{count:int} رسائل", .many = "{count:int} رسالة", .other = "{count:int} رسالة" },
+            .opens = "{day:date} {hour:time.medium} {share:percent} {depth:number} {when:datetime}",
+        },
+    },
+    .runtime = .{ .locales = .{.de}, .bytes_per_locale = 1024 },
+});
+
+/// `zui_locale`'s lookup, formatting, fallback and run-time catalogs.
+export fn zuiCheckLocale(count: i32, bytes: [*]const u8, len: usize) usize {
+    var messages = CheckMessages.init(std.heap.page_allocator) catch return 0;
+    defer messages.deinit(std.heap.page_allocator);
+    var environment: zui.Environment = .{ .locale = zui.Locale.parse("ar-EG") catch return 0 };
+    messages.follow(&environment);
+    messages.load(.de, bytes[0..len]) catch {};
+    messages.select("de_AT");
+    messages.choose(.ar);
+    var greeting: [CheckMessages.capacity(.greeting)]u8 = undefined;
+    var numbers: [CheckMessages.number_capacity]u8 = undefined;
+    var dates: [CheckMessages.date_capacity]u8 = undefined;
+    const day: zui_locale.Date = .{ .year = 2026, .month = 11, .day = 28 };
+    const hour: zui_locale.Time = .{ .hour = 14, .minute = 5 };
+    var total = messages.text(.title, .{}).len + messages.text(.unread, .{ .count = count }).len;
+    total += messages.format(.greeting, .{ .name = "Ada" }, &greeting).len;
+    total += messages.text(.opens, .{ .day = day, .hour = hour, .share = 0.5, .depth = count, .when = zui_locale.DateTime{ .date = day, .time = hour } }).len;
+    total += messages.number(count, 2, &numbers).len + messages.percent(@as(f32, 0.25), 0, &numbers).len;
+    total += messages.date(day, .medium, &dates).len + messages.time(hour, .short, &dates).len + messages.dateTime(.{ .date = day, .time = hour }, .medium, &dates).len;
+    total += @intFromEnum(messages.cardinal(count)) + @intFromEnum(messages.ordinal(count)) + messages.dateNames().months[0].len;
+    total += messages.selected().len + @intFromEnum(messages.mirrored()) + @intFromEnum(messages.direction());
+    messages.diagnostics().check() catch return total + 1;
+    return total;
 }

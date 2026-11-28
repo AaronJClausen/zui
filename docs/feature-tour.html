@@ -1212,6 +1212,47 @@ fn shouldAnimate(ui: *const Ui) bool {
 </script>
       </article>
 
+      <article class="feature" id="locale" data-title="Message catalogs">
+        <div class="feature-head"><h3>Message catalogs: <code>zui_locale</code></h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_locale</code> holds an application's messages in catalogs, one ZON file per language, and checks them at comptime: a key missing from a language, an extra one, or a placeholder whose name or type differs from the base language's is a compile error naming the language, the key and what differs. Placeholders are typed (<code class="z">text</code>, <code class="z">int</code>, <code class="z">number</code>, <code class="z">percent</code>, <code class="z">date</code>, <code class="z">time</code> and <code class="z">datetime</code>), so a call's arguments are checked where it is written, and a plural message names the <code class="z">int</code> that chooses its form. Selecting a locale resolves its fallback chain (<code class="z">fr-CA</code>, <code class="z">fr</code>, then the base) once, so a message without placeholders is one index; one with them is written into its key's own buffer, sized at comptime for the longest result in any language. A catalog for one of <code class="z">runtime.locales</code> is loaded between frames from bytes the application read: one that fails the check is refused whole and reported in <code class="z">messages.diagnostics()</code>, and a key it lacks falls back alone. The root takes its <code class="z">mirrored</code> from the language shown.</p>
+        <p>Plurals, numbers and dates are CLDR's, generated into a table for each locale of its modern coverage, of which only the declared ones are compiled. A plural message takes the form its language's cardinal or ordinal rules give its <code class="z">int</code>, and one lacking a form they choose, or having one they never choose, is a compile error naming the count that needs it. <code class="z">number</code>, <code class="z">percent</code>, <code class="z">date</code>, <code class="z">time</code> and <code class="z">dateTime</code> write a value in the locale's digits, symbols and patterns, as <code class="z">1 234 567,89</code> and <code class="z">7 mars 2026</code> in French, into a buffer whose size comptime knows, and <code class="z">dateNames</code> gives a date picker the locale's month and weekday names and its first weekday.</p>
+<script type="text/x-zig" data-file="src/ui/messages.zig">
+const std = @import("std");
+const zui_locale = @import("zui_locale");
+
+pub const Messages = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{
+        .en = @import("locales/en.zon"),
+        .fr = @import("locales/fr.zon"),
+        .@"fr-CA" = @import("locales/fr-CA.zon"),
+        .ar = @import("locales/ar.zon"),
+    },
+    .runtime = .{ .locales = .{.de} },
+});
+
+pub fn declareInbox(ui: *Ui, messages: *Messages, inbox: *const Inbox) void {
+    messages.follow(ui.environment());
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .mirrored = messages.mirrored() } });
+    defer ui.close();
+    ui.text(messages.text(.window_title, .{}), title_style);
+    ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
+    ui.text(messages.text(.last_sync, .{ .when = inbox.synced }), caption_style);
+}
+
+pub fn installTranslation(messages: *Messages, downloaded: []const u8) void {
+    messages.load(.de, downloaded) catch |err| std.log.warn("German catalog refused: {t}", .{err});
+}
+
+pub fn declareStorageRow(ui: *Ui, messages: *const Messages, share: f64, checked: zui_locale.DateTime) void {
+    var share_text: [Messages.number_capacity]u8 = undefined;
+    var checked_text: [Messages.date_capacity]u8 = undefined;
+    ui.text(messages.percent(share, 1, &share_text), cell_style);
+    ui.text(messages.dateTime(checked, .medium, &checked_text), cell_style);
+}
+</script>
+      </article>
+
       <article class="feature" id="drops" data-title="Dropped files and lifecycle">
         <div class="feature-head"><h3>Dropped files and lifecycle events</h3><span class="pill shipped">Shipped</span></div>
         <p>Files dropped onto the window arrive with their drop position and paths. Lifecycle events cover suspend, resume, a termination request (Ctrl+C, a closing console, the session ending) and low memory. the native Windows host reports all of them; the native Linux host reports dropped files, SIGINT, SIGTERM and SIGHUP as termination requests, and the system sleeping and waking as suspend and resume; the terminal host reports Ctrl+C as the key and then a termination request, and puts the terminal back on SIGTERM, SIGHUP, SIGINT, SIGQUIT and, with <code>pub const panic = zui_terminal.panic;</code>, a panic; the web host reports the page hidden as suspend, and draws nothing until it is shown again, as resume.</p>
@@ -3079,15 +3120,43 @@ fn present(renderer: *Renderer, surface: zui.Surface, frame: *const Ui.Frame) !v
 </script>
         <p>Build with <code>-Dzui-tracy=true</code> to link Tracy's client, then connect profiler 0.14.1.</p>
       </article>
+
+      <article class="feature" id="profile" data-title="Profiling with zui_profile">
+        <div class="feature-head"><h3>Profiling with zui_profile</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_profile</code> is zui's own profiler. Its tracer records zui's zones into a ring for each thread, <code class="z">zone(@src())</code> and <code class="z">mark</code> record the application's, and a writer copies the rings to a raw trace through the application's <code class="z">Io</code>. Recording takes no lock and makes no system call; a ring the writer has not emptied drops records and counts them, and never waits. Without <code>-Dzui-profile=true</code>, the tracer is <code class="z">void</code> and every call compiles to nothing.</p>
+<script type="text/x-zig" data-file="src/main.zig">
+const zui_profile = @import("zui_profile");
+
+pub const Ui = zui.Context(.{
+    .Text = Fonts,
+    .features = .{ .Tracer = zui_profile.Tracer },
+});
+
+pub fn main(init: std.process.Init) !void {
+    try zui_profile.init(init.gpa, init.io, .{ .path = "harbor.trace" }, .{ .name = "harbor" });
+    defer zui_profile.deinit();
+    try run(init.gpa, zui_profile.Io(init.io));
+}
+
+fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
+    const zone = zui_profile.zone(@src());
+    defer zone.end();
+    try png.decode(bytes, into);
+}
+</script>
+        <p><code class="z">zui_profile.Io(init.io)</code> records each of the <code class="z">Io</code>'s operations, the tasks it starts and every await, with the call stack it waited at, so a frame that blocks on a read is in the trace however asynchronous the code meant to be; on Linux the scheduler's switches join them. Build with <code>-Dzui-profile=true</code>. An application on <code class="z">zui_app</code> writes <code>zui-profile.trace</code> with no code of its own, and <code class="z">zui_profile.format</code> reads a trace back.</p>
+      </article>
     </section>
 
     <section class="group" id="gaps" data-title="Not working yet">
       <div class="group-head"><span class="group-index">08</span><h2>Declared but not working yet</h2></div>
       <p class="group-intro">These names compile, but they don't do anything yet. This list is from <code>ARCHITECTURE.md</code> §7 and the roadmap.</p>
       <ul class="gap-list">
+        <li><b>The pseudo-locales</b><span><code class="z">zui_locale</code>'s <code class="z">pseudo = true</code> is a compile error until <code class="z">en-XA</code> and <code class="z">ar-XB</code> come.</span></li>
         <li><b>A host that runs its own loop</b><span><code class="z">zuiRun</code> and the <code class="z">zui.Driver</code> it is handed, with <code class="z">suspendSurfaces</code> and <code class="z">resumeSurfaces</code> for a surface the platform takes away, compile and pass <code class="z">zui_app</code>'s tests against a scripted host, but no shipped host declares <code class="z">zuiRun</code> yet; macOS, iOS and Android's are to come.</span></li>
         <li><b>The drawing stage, <code class="z">zui_draw</code></b><span><code class="z">SceneBuilder</code> builds any frame's commands into 64-byte primitives in batches, with clip, transform and texture tables, in memory fixed at <code class="z">init</code>, and reports what it left out and what it lowered for the device in its own <code class="z">Diagnostics</code>. The CPU reference executes its scenes on the processor (above), but no window's renderer draws through it yet, and no GPU backend executes them yet.</span></li>
         <li><b>The GPU contract, <code class="z">zui_gpu</code></b><span>a backend for each graphics API is checked by <code class="z">zui.checkGpu</code>; <code class="z">Gpu(.{ ... })</code> names a set of them and keeps the first that starts at run time, reporting why each earlier one failed; an image and a material are <code class="z">zui_gpu</code>'s own handles, made without naming any backend's types. Only the recording backend exists, which draws nothing; zui's own Direct3D 12, OpenGL, WebGL 2, Vulkan, WebGPU and Metal backends, and the renderer that drives them, are to come.</span></li>
+        <li><b>The profiler's analysis</b><span><code class="z">Config.counters</code> and <code class="z">Config.sampling</code> are accepted and read nothing, and <code>zui-profile</code>, which turns a trace into reports, is to come.</span></li>
         <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (the workbench, a component's permutations restyled as its design is saved), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
       </ul>
       <script type="text/x-zig" data-file="src/draw.zig">

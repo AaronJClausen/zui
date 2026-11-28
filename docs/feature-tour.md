@@ -1254,6 +1254,75 @@ fn shouldAnimate(ui: *const Ui) bool {
 }
 ```
 
+<a id="locale"></a>
+
+### Message catalogs: `zui_locale` · *shipped*
+
+`zui_locale` holds an application's messages in catalogs, one ZON file
+per language, and checks them at comptime: a key missing from a
+language, an extra one, or a placeholder whose name or type differs from
+the base language's is a compile error naming the language, the key and
+what differs. Placeholders are typed (`text`, `int`, `number`,
+`percent`, `date`, `time` and `datetime`), so a call's arguments are
+checked where it is written, and a plural message names the `int` that
+chooses its form. Selecting a locale resolves its fallback chain
+(`fr-CA`, `fr`, then the base) once, so a message without placeholders
+is one index; one with them is written into its key's own buffer, sized
+at comptime for the longest result in any language. A catalog for one of
+`runtime.locales` is loaded between frames from bytes the application
+read: one that fails the check is refused whole and reported in
+`messages.diagnostics()`, and a key it lacks falls back alone. The root
+takes its `mirrored` from the language shown.
+
+Plurals, numbers and dates are CLDR's, generated into a table for each
+locale of its modern coverage, of which only the declared ones are
+compiled. A plural message takes the form its language's cardinal or
+ordinal rules give its `int`, and one lacking a form they choose, or
+having one they never choose, is a compile error naming the count that
+needs it. `number`, `percent`, `date`, `time` and `dateTime` write a
+value in the locale's digits, symbols and patterns, as `1 234 567,89`
+and `7 mars 2026` in French, into a buffer whose size comptime knows,
+and `dateNames` gives a date picker the locale's month and weekday names
+and its first weekday.
+
+`src/ui/messages.zig`
+
+```zig
+const std = @import("std");
+const zui_locale = @import("zui_locale");
+
+pub const Messages = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{
+        .en = @import("locales/en.zon"),
+        .fr = @import("locales/fr.zon"),
+        .@"fr-CA" = @import("locales/fr-CA.zon"),
+        .ar = @import("locales/ar.zon"),
+    },
+    .runtime = .{ .locales = .{.de} },
+});
+
+pub fn declareInbox(ui: *Ui, messages: *Messages, inbox: *const Inbox) void {
+    messages.follow(ui.environment());
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .mirrored = messages.mirrored() } });
+    defer ui.close();
+    ui.text(messages.text(.window_title, .{}), title_style);
+    ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
+    ui.text(messages.text(.last_sync, .{ .when = inbox.synced }), caption_style);
+}
+
+pub fn installTranslation(messages: *Messages, downloaded: []const u8) void {
+    messages.load(.de, downloaded) catch |err| std.log.warn("German catalog refused: {t}", .{err});
+}
+
+pub fn declareStorageRow(ui: *Ui, messages: *const Messages, share: f64, checked: zui_locale.DateTime) void {
+    var share_text: [Messages.number_capacity]u8 = undefined;
+    var checked_text: [Messages.date_capacity]u8 = undefined;
+    ui.text(messages.percent(share, 1, &share_text), cell_style);
+    ui.text(messages.dateTime(checked, .medium, &checked_text), cell_style);
+}
+```
+
 <a id="drops"></a>
 
 ### Dropped files and lifecycle events · *shipped*
@@ -4103,12 +4172,58 @@ fn present(renderer: *Renderer, surface: zui.Surface, frame: *const Ui.Frame) !v
 Build with `-Dzui-tracy=true` to link Tracy's client, then connect
 profiler 0.14.1.
 
+<a id="profile"></a>
+
+### Profiling with `zui_profile` · *shipped*
+
+`zui_profile` is zui's own profiler. Its tracer records zui's zones into
+a ring for each thread, `zone(@src())` and `mark` record the
+application's, and a writer copies the rings to a raw trace through the
+application's `Io`. Recording takes no lock and makes no system call; a
+ring the writer has not emptied drops records and counts them, and never
+waits. Without `-Dzui-profile=true`, the tracer is `void` and every call
+compiles to nothing.
+
+`src/main.zig`
+
+```zig
+const zui_profile = @import("zui_profile");
+
+pub const Ui = zui.Context(.{
+    .Text = Fonts,
+    .features = .{ .Tracer = zui_profile.Tracer },
+});
+
+pub fn main(init: std.process.Init) !void {
+    try zui_profile.init(init.gpa, init.io, .{ .path = "harbor.trace" }, .{ .name = "harbor" });
+    defer zui_profile.deinit();
+    try run(init.gpa, zui_profile.Io(init.io));
+}
+
+fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
+    const zone = zui_profile.zone(@src());
+    defer zone.end();
+    try png.decode(bytes, into);
+}
+```
+
+`zui_profile.Io(init.io)` records each of the `Io`'s operations, the
+tasks it starts and every await, with the call stack it waited at, so a
+frame that blocks on a read is in the trace however asynchronous the
+code meant to be; on Linux the scheduler's switches join them. Build
+with `-Dzui-profile=true`. An application on `zui_app` writes
+`zui-profile.trace` with no code of its own, and `zui_profile.format`
+reads a trace back.
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet
 
 These names compile, but they don't do anything yet. This list is from
 `ARCHITECTURE.md` §7 and the roadmap.
+
+- **The pseudo-locales**: `zui_locale`'s `pseudo = true` is a compile
+  error until `en-XA` and `ar-XB` come.
 
 - **A host that runs its own loop**: `zuiRun` and the `zui.Driver` it is
   handed, with `suspendSurfaces` and `resumeSurfaces` for a surface the
@@ -4159,6 +4274,10 @@ These names compile, but they don't do anything yet. This list is from
   ui.image(.{ .handle = portrait });
   ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
   ```
+
+- **The profiler's analysis**: `Config.counters` and `Config.sampling`
+  are accepted and read nothing, and `zui-profile`, which turns a trace
+  into reports, is to come.
 
 - **Still to come**: Multi-line text editing, the rest of the design
   system (the workbench, a component's permutations restyled as its

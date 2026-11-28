@@ -282,6 +282,26 @@ between. An idle application declares no frame in that time, and zui's
 budget for it is 0% CPU. Run from `renderers/raylib/` or
 `hosts/native/`, `zig build tour -- --measure-idle` prints the tour's.
 
+### What a zone of `zui_profile` costs
+
+`zig build profile-zone-cost` builds a small program in ReleaseFast with
+the collector on, starts a run into memory, and prints the clock it
+reads, its ticks per nanosecond, and what one zone costs, its begin and
+end recorded: the median of the ten batches of a hundred empty zones
+that `init` times, which the analyzer subtracts from every zone. SPEC.md
+§20.2 holds it under 20 ns in benchmarking mode, so put the machine in
+it first (*Quieting the machine*, below): Turbo Boost off and the
+`performance` governor on every core. Then:
+
+```sh
+cat /sys/devices/system/cpu/intel_pstate/no_turbo            # 1: Turbo Boost is off
+cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor | sort -u   # performance
+zig build profile-zone-cost
+```
+
+On an i9-10900K in normal mode, a zone costs about 51 ticks of the
+timestamp counter, which counts at 3.7 GHz: 13.7 ns.
+
 ### Measuring a change
 
 A profile shows where time goes; whether a change made a frame faster
@@ -362,6 +382,29 @@ setarch -R zig build bench-compare -- main --core 3 --require-quiet
 
 Then run `zig build bench-compare -- --calibrate` once, so comparisons
 on this setup are judged against its own noise.
+
+### With `zui-profile setup`
+
+`zui-profile setup`, built from [`profile/`](../profile/README.md),
+makes the first changes above for you and puts them back afterwards. It
+reads Turbo Boost, each core's governor and the power source on Linux,
+and the power plan, its boost mode and the processor's cap on Windows;
+says what it would change and why; saves what it found; and, once you
+answer yes, writes the changes through `sudo tee` on Linux or an
+elevated copy of itself on Windows, both named before it asks. Then it
+lists what it cannot change: the busy processes, the compositor, and the
+thermal limits and throttling. `zui-profile restore` puts every value
+back:
+
+```sh
+cd profile && zig build
+./zig-out/bin/zui-profile setup     # Turbo Boost off, performance on every core
+setarch -R zig build bench-compare -- main --core 3 --require-quiet
+./zig-out/bin/zui-profile restore   # as it was
+```
+
+It does not shield a core, take a sibling offline or turn address
+randomization off; those stay the commands above.
 
 ## Comparing machines
 

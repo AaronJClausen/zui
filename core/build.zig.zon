@@ -9,6 +9,11 @@
             .hash = "N-V-__8AAAZPdAGoNF3-tqKYHjTOa5QQ02rEWNvkDr-Vpl0C",
             .lazy = true,
         },
+        .cldr = .{
+            .url = "https://github.com/unicode-org/cldr-json/releases/download/49.0.0/cldr-49.0.0-json-full.zip",
+            .hash = "N-V-__8AAE84KCdwNswgI3tRsXjmOzSm-zqtd5KHWdQ0AztX",
+            .lazy = true,
+        },
     },
     .paths = .{
         "build.zig",
@@ -24,6 +29,8 @@
         "zui_widgets_views",
         "zui_reflect",
         "zui_tracy",
+        "zui_profile",
+        "zui_locale",
         "zui_app",
         "zui_wire",
         "zui_debug",
