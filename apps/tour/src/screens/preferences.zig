@@ -7,12 +7,10 @@ pub fn Using(comptime kit: type) type {
     const Shell = kit.Shell;
     const ControlSize = kit.zui.design.ControlSize;
     return struct {
-        /// What `zui_design` resolved the tokens to from the preferences
-        /// the top bar's menu chooses, which every screen and widget
-        /// follows.
+        /// What `zui_design` resolved the tokens to from the choices in
+        /// Settings, which every screen and widget follows.
         pub const Preferences = struct {
             pub fn declare(_: *Preferences, ui: *Ui, shell: *const Shell) void {
-                shell.pageHeading(ui, "TOKENS", "What your preferences resolved to", "Choose density, color vision, contrast and text size in Preferences on the top bar; zui_design resolves the tokens again only when one changes, and the whole tour follows.");
                 ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
                 preferencesAndHeights(ui, shell);

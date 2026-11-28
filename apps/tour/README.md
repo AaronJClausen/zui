@@ -5,10 +5,8 @@ a simulated port: [STORYBOARD.md](STORYBOARD.md) is the plan, and
 `11-polish:52-port-model` to `11-polish:60-rules-that-spread` its items.
 What follows describes the tour as it stands.
 
-`zui_tour` shows what zui does today, four ways, for any host, renderer
-and font system: a product built on it, the same product with each
-feature pointed out, real problems solved plainly, and pages built to
-impress:
+`zui_tour` is Berthline's shell around the screens it is replacing, for
+any host, renderer and font system:
 
 ```zig
 const Tour = zui_tour.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
@@ -56,51 +54,92 @@ tour sets the record's zoom and the environment changes it makes up,
 hands each frame to `zui_debug` while its panel is open, and times each
 step for the status bar.
 
-Each screen belongs to a lane. The rail is `zui_widgets`'
-`navigationList`, a section for each lane holding its screens, each row
-showing the shortcut that reaches it; a click, or Up and Down while it
-has focus, shows another screen.
+The rail is `zui_widgets`' `navigationList` in Berthline's sections,
+Operations, Cargo, Systems and More, each row showing the shortcut that
+reaches it; a click, or Up and Down while it has focus, shows another
+page. Until the items that replace them land, today's screens fill the
+sections, and the tour opens on the first, Harbor:
 
-| Screen | Lane | What it shows |
+| Screen | Section | What it shows |
 |---|---|---|
-| Overview | Start | zui in one sentence, how a frame goes (declare, lay out, draw, sleep), and every screen this renderer is offered, by lane, opened by click or key; it asks for no frame, so the tour idles here |
-| Harbor | Flagship | an operations console for 5,000 services: KPI tiles from a `Latest` source with sparklines, a sortable table that declares only the rows in view, a details panel, an events feed from a `Stream`, a deploy dialog in a focus scope, tooltips anchored to their element, toasts that leave with an exit animation, panels with continuous corners (round on a renderer that draws only round ones), and semantics on rows, tiles and the dialog; its producers run only while it is read |
-| Harbor X-ray | Flagship | the same console from the same state, with 14 numbered nodes attached to its real elements. Each opens a card saying what the feature is, why it matters, and live proof from this frame (rows declared, values published and skipped, `framesSinceRead`, texts measured, why the frame was declared, what the renderer lowered, which corner shapes it drew round), with buttons that try it: a burst of events, right to left, 200% text, high contrast. It also outlines regions and shows a timeline of why each frame was declared |
-| Photo Culling | Field case | 5,000 photos in a virtual grid, each decoded through `KeyedLoads` on other threads with progress and cancelled when scrolled away; pick, reject and undo by key, drag onto bins, a loupe, and the decoder's counts |
-| Log Tail | Field case | a busy service's log through a `Stream`, with its rate through a `Latest` 30 times a second: a 4,096-line ring in a virtual list, level chips, a filter, follow-tail that holds when scrolled up, and a 10,000-line burst that shows what the stream refused |
-| Kanban | Field case | four lists of cards dragged within and between lists with a drop indicator and auto-scroll, moved by Ctrl+arrows, deleted with an exit animation, and an actions menu in a focus scope |
-| Settings Form | Field case | an account form with validation, a sensible Tab order and Save only when valid, and switches that change the real environment (right to left, high contrast, text at 150% and 200%) so it is seen to hold up |
-| Field Guide | Field case | a documentation browser built from `zui_widgets`' containers and navigation: its sections (Getting started, Layout, Containers, Navigation, Tokens, Changelog) on underline tabs, each with its own guides, example and update to follow; an overview, examples and settings in a pill groove; how many guides the section holds; breadcrumbs that follow both; interactive cards, group boxes of settings, and scroll areas whose scrollbar widens under the pointer and fades when idle |
-| Manifest | Field case | a cargo manifest of a million containers built from `zui_widgets_data`: a toolbar whose items spill into a More menu as the window narrows, the ships' holds in a tree beside the containers in a sortable table that declares only the rows in view, the selected container's papers in a property grid, a status bar, and a command palette on Ctrl+K or the toolbar's Commands |
-| Quiet Machine | Spectacle | a busy page (a clock, a sensor, a countdown, a ticker) that declares a frame only when something changes, counted against a 60 Hz loop, with why each frame was declared and what `nextFrame` says; a toggle compares it with a game loop |
-| Time Machine | Spectacle | a small deterministic world of flung balls, a pure function of its input log: a scrubber replays it to any step, interacting in the past branches, and a checksum proves the replay matches the live run |
-| Break It | Spectacle | sliders that push elements, depth, text bytes, render commands, effects and state slots past their limits, with the frame's `Diagnostics`: what was kept and dropped, and nothing corrupted |
-| Gesture Arena | Spectacle | a map that pans and pinch-zooms, holding a list that holds a carousel with momentum, and a lasso that claims presses; a log says which element took each gesture and why |
-| Light Lab | Spectacle | gradients mixed in OKLab, shadows and glow, frost over a moving scene, the renderer's materials, and round, continuous and chamfered corners at the radius the controls set, each beside how a renderer without it lowers it, with its declaration printed as Zig. Frost needs `.backdrop_blur` and materials a `MaterialHandle` of patterns |
-| One Declaration | Spectacle | one function's invoice in six views (dark, light, high contrast, 150% text, right to left, compact) sharing one state, and buttons that change the real environment |
-| Clickable Chaos | Spectacle | offered only to a renderer that draws `.transform`: 240 cards turned and scaled in a wave, each hit where it is drawn |
-| Tokens | Start | what `zui_design` resolved the tokens to from the preferences the menu chose: the preferences, control heights, status colors and widgets they give |
+| Harbor | Operations | an operations console for 5,000 services: KPI tiles from a `Latest` source with sparklines, a sortable table that declares only the rows in view, a details panel, an events feed from a `Stream`, a deploy dialog in a focus scope, tooltips anchored to their element, toasts that leave with an exit animation, panels with continuous corners (round on a renderer that draws only round ones), and semantics on rows, tiles and the dialog; its producers run only while it is read |
+| Harbor X-ray | Operations | the same console from the same state, with 14 numbered nodes attached to its real elements. Each opens a card saying what the feature is, why it matters, and live proof from this frame (rows declared, values published and skipped, `framesSinceRead`, texts measured, why the frame was declared, what the renderer lowered, which corner shapes it drew round), with buttons that try it: a burst of events, right to left, 200% text, high contrast. It also outlines regions and shows a timeline of why each frame was declared |
+| Kanban | Operations | four lists of cards dragged within and between lists with a drop indicator and auto-scroll, moved by Ctrl+arrows, deleted with an exit animation, and an actions menu in a focus scope |
+| Gesture Arena | Operations | a map that pans and pinch-zooms, holding a list that holds a carousel with momentum, and a lasso that claims presses; a log says which element took each gesture and why |
+| Light Lab | Operations | gradients mixed in OKLab, shadows and glow, frost over a moving scene, the renderer's materials, and round, continuous and chamfered corners at the radius the controls set, each beside how a renderer without it lowers it, with its declaration printed as Zig. Frost needs `.backdrop_blur` and materials a `MaterialHandle` of patterns |
+| Manifest | Cargo | a cargo manifest of a million containers built from `zui_widgets_data`: a toolbar whose items spill into a More menu as the window narrows, the ships' holds in a tree beside the containers in a sortable table that declares only the rows in view, the selected container's papers in a property grid, a status bar, and a command palette of its own on the toolbar's Commands |
+| Photo Culling | Cargo | 5,000 photos in a virtual grid, each decoded through `KeyedLoads` on other threads with progress and cancelled when scrolled away; pick, reject and undo by key, drag onto bins, a loupe, and the decoder's counts |
+| Voyage | Cargo | a voyage's dates in a calendar, the day it sails, its departure, its hull's livery and its papers, each from a picker |
+| Cabin Booking | Cargo | a booking form drawn from the tokens: search and filters, choices, steppers, switches, chips, a dialog and toasts |
+| Bridge | Cargo | the engine room's log following its tail, gauges, cargo by port, a sonar recording and the cargo's routing, each a view |
+| Log Tail | Systems | a busy service's log through a `Stream`, with its rate through a `Latest` 30 times a second: a 4,096-line ring in a virtual list, level chips, a filter, follow-tail that holds when scrolled up, and a 10,000-line burst that shows what the stream refused |
+| Time Machine | Systems | a small deterministic world of flung balls, a pure function of its input log: a scrubber replays it to any step, interacting in the past branches, and a checksum proves the replay matches the live run |
+| Break It | Systems | sliders that push elements, depth, text bytes, render commands, effects and state slots past their limits, with the frame's `Diagnostics`: what was kept and dropped, and nothing corrupted |
+| Quiet Machine | Systems | a busy page (a clock, a sensor, a countdown, a ticker) that declares a frame only when something changes, counted against a 60 Hz loop, with why each frame was declared and what `nextFrame` says; a toggle compares it with a game loop |
+| Settings | More | every setting Berthline has, below |
+| Field Guide | More | a documentation browser built from `zui_widgets`' containers and navigation: its sections (Getting started, Layout, Containers, Navigation, Tokens, Changelog) on underline tabs, each with its own guides, example and update to follow; an overview, examples and settings in a pill groove; how many guides the section holds; breadcrumbs that follow both; interactive cards, group boxes of settings, and scroll areas whose scrollbar widens under the pointer and fades when idle |
+| Overview | More | zui in one sentence, how a frame goes (declare, lay out, draw, sleep), and every screen this renderer is offered, by section, opened by click or key; it asks for no frame, so the tour idles here |
+| Tokens | More | what `zui_design` resolved the tokens to from the choices in Settings: the preferences, control heights, status colors and widgets they give |
+| Settings Form | More | an account form with validation, a sensible Tab order and Save only when valid, and switches that change the real environment (right to left, high contrast, text at 150% and 200%) so it is seen to hold up |
+| One Declaration | More | one function's invoice in six views (dark, light, high contrast, 150% text, right to left, compact) sharing one state, and buttons that change the real environment |
+| Clickable Chaos | More | offered only to a renderer that draws `.transform`: 240 cards turned and scaled in a wave, each hit where it is drawn |
 
-Every setting the tour offers is in one menu, a `popover` that
-**Preferences** on the top bar opens, or Ctrl+,: the zoom and the light
-or dark theme; density, color vision, contrast and text size, chosen
-over what the environment reports and resolved by `zui_design` into new
-tokens only when one changes, which every screen follows; live mode, the
-1 Hz refresh and the performance panel; and, while a screen that keeps
-toggles of its own is open, a section of them (Harbor X-ray's outlines
-and timeline, Log Tail's following, the Field Guide's cards, the Quiet
-Machine's game loop, the Gesture Arena's lasso, the Light Lab's moving
-scene and glow, the Clickable Chaos wave). Opening it focuses its first
-control; Tab and Shift+Tab move between its settings, each control takes
-its own arrows, and Escape or a click outside closes it and gives focus
-back to its button. **Keep open** pins it: it stays open beside the
-screen, which still takes the pointer and Tab, so a change shows as it
-is made, until the button or Ctrl+, closes it.
+### The shell
 
-Ctrl+1 to Ctrl+0 jump to the first ten screens, Ctrl+PgDn and Ctrl+PgUp
-to the next and previous, Ctrl+= and Ctrl+- zoom (through
-`FrameParams.zoom`), Ctrl+L declares a frame at every refresh to watch
-the costs live, Ctrl+, opens the preferences, and Tab moves focus.
+Every page sits in Berthline's shell:
+
+- **The title bar:** Berthline's wordmark, the port switcher (*Port of
+  Saltmere*, *Brennock*), a search button that opens the command
+  palette, the port's clock, tide and wind, the alerts button with its
+  count, and the user's avatar. The clock is simulated time, 30 times
+  the tour's from 06:12; the tide and the wind are those of the *Spring
+  tides* scenario at that time. All three are `readout`s, so the bar
+  never moves as they change. Where the host draws no title bar of its
+  own (`Environment.custom_title_bar`), the bar is the window's: it is
+  marked `.chrome = .title_bar` and ends in minimize, maximize and
+  close.
+- **The avatar's menu:** *Profile* and *Settings* open the Settings
+  page, *Switch to captain portal* flips the role, *Keyboard shortcuts*
+  lists every shortcut in a `dialog`, *About zui* shows the Overview,
+  and *Sign out* explains, in a `dialog`, that this is a training
+  environment.
+- **The training banner,** dismissible for the session.
+- **The page header:** the page's title and tagline, and, for a page
+  with toggles of its own (Harbor X-ray's outlines and timeline, Log
+  Tail's following, the Field Guide's cards, the Quiet Machine's game
+  loop, the Gesture Arena's lasso, the Light Lab's moving scene and
+  glow, the Clickable Chaos wave), a **View options** button opening
+  them in a `popover`.
+- **The command palette** (`zui_widgets_data`' `commandPalette`), which
+  Ctrl+K or the search button opens: every page, live mode, the
+  performance panel and the keyboard shortcuts.
+
+### Settings
+
+The Settings page (Ctrl+,) lists its sections in a `navigationList`
+beside a `groupBox` of the open one's settings, each a `labeledRowWith`
+saying what it changes:
+
+| Section | Settings |
+|---|---|
+| Profile | name and email, the initials the title bar's avatar shows, and the role |
+| Appearance | theme, accent (a `colorPicker`, or the system's), contrast, density, text size or the system's, color vision, layout direction, zoom, a reset, and a preview of a card, a button and status chips |
+| Notifications | for requests, incidents, weather and ETA changes: in app, on the desktop, both or none; quiet hours; *Send test*, which shows a toast |
+| Units and time | knots or km/h, metres or feet, port time or UTC (port time is UTC+1), a 24- or 12-hour clock; the title bar's readouts follow them |
+| Performance | the readout (hidden, in the status bar, or there with the strip of the last frames docked above it), live mode, the 1 Hz refresh, and *Open performance panel* |
+| Accessibility | reduce motion, larger targets (every control as large as a finger needs) and sharper or rounder corners |
+
+Theme, layout direction and reduced motion are asked of the next frame
+as environment changes, as an OS would report them; density, contrast,
+text size, color vision, accent, targets and corners are resolved by
+`zui_design` into new tokens only when one changes, which every page
+follows.
+
+Ctrl+1 to Ctrl+0 show the first ten pages in the rail's order, Ctrl+PgDn
+and Ctrl+PgUp the next and previous, Ctrl+K opens the command palette,
+Ctrl+, Settings, Ctrl+= and Ctrl+- zoom (through `FrameParams.zoom`),
+Ctrl+I the performance panel, Ctrl+L declares a frame at every refresh
+to watch the costs live, and Tab moves focus.
 
 ![Harbor, the flagship console](../../renderers/raylib/docs/harbor.png)
 
@@ -111,5 +150,5 @@ measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | run the simulated port's tests (`src/port/tests.zig`): its runs repeat to the checksum, its tide, traffic and grid behave, and the night gale's allision happens only as recorded; declare every screen headlessly on renderers that draw every optional command and none, in pixels and in cells; audit every screen with `zui_design.audit` in light and dark, expecting no text contrast finding and exactly the causes `11-polish:25-focus-ring-on-fills` and `11-polish:26-small-targets` record; open the preferences menu, pinned and not, on every screen, inside the window in pixels and in cells and audited clean in light and dark; drive it with `zui_testing.Driver`, reaching and changing every setting by keyboard, pinning it while the screen takes clicks, and showing each screen's toggles only on that screen; resolve the menu's choices over the environment's and audit the Tokens screen clean; and check the tour's compile errors |
+| `zig build test` | run the simulated port's tests (`src/port/tests.zig`): its runs repeat to the checksum, its tide, traffic and grid behave, and the night gale's allision happens only as recorded; declare every screen headlessly on renderers that draw every optional command and none, in pixels and in cells; audit every screen with `zui_design.audit` in light and dark, expecting no text contrast finding and exactly the causes `11-polish:25-focus-ring-on-fills` and `11-polish:26-small-targets` record; fit every screen beneath the shell in the default window, and its height in a 1100×700 one; open the Settings page by Ctrl+, and drive it with `zui_testing.Driver`, reaching and changing every setting by keyboard, and audit it clean in light and dark with each section open; open the command palette by Ctrl+K and the search button, choose each item of the avatar's menu, show each screen's toggles in View options only on that screen, follow Units and time in the title bar's readouts; resolve the Settings page's choices over the environment's and audit the Tokens screen clean; and check the tour's compile errors |
 | `zig build check` | compile the tour and its tests, natively and for `wasm32-freestanding`, and the simulated port for `wasm32-freestanding` |

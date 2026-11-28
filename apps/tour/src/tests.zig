@@ -164,49 +164,6 @@ fn Harness(comptime kit: type) type {
             return harness.frame(default_window);
         }
 
-        /// `screen` settled with the preferences menu open, pinned or not;
-        /// the caller releases it.
-        fn frameWithMenu(harness: *Self, screen: tour.Screen, pinned: bool, viewport: [2]f32) *const Ui.Frame {
-            harness.tour.show(screen);
-            harness.tour.preferences_menu.open = true;
-            harness.tour.preferences_menu.pinned = pinned;
-            for (0..30) |_| harness.ui.release(harness.frame(viewport));
-            return harness.frame(viewport);
-        }
-
-        /// The menu lies inside the window, and every element in it inside
-        /// the menu's width.
-        fn expectMenuFits(frame_to_check: *const Ui.Frame, viewport: [2]f32) !void {
-            const panel_id = tour.preferences_menu_id.child("panel");
-            const panel = frame_to_check.rectOf(panel_id).?;
-            try testing.expect(panel.x >= 0 and panel.y >= 0);
-            try testing.expect(panel.x + panel.width <= viewport[0] + 0.01 and panel.y + panel.height <= viewport[1] + 0.01);
-            const panel_index = frame_to_check.lookup(panel_id.hash).?;
-            for (panel_index..frame_to_check.inspect(panel_index).subtree_end) |index| {
-                const inside = frame_to_check.inspect(@intCast(index)).rect;
-                if (inside.width == 0) continue;
-                try testing.expect(inside.x >= panel.x - 0.01 and inside.x + inside.width <= panel.x + panel.width + 0.01);
-            }
-            const settings = frame_to_check.rectOf(tour.preferences_settings_id).?;
-            try testing.expect(frame_to_check.rectOf(tour.preferences_settings_id.child("content")).?.width <= settings.width + 0.01);
-        }
-
-        fn expectTheMenuFitsOnEveryScreen() !void {
-            var harness: Self = .{};
-            try harness.init();
-            defer harness.deinit();
-            for ([_][2]f32{ default_window, .{ 1100, 700 } }) |viewport| {
-                for (kit.offered_screens) |screen| {
-                    for ([_]bool{ false, true }) |pinned| {
-                        const opened = harness.frameWithMenu(screen, pinned, viewport);
-                        defer harness.ui.release(opened);
-                        try testing.expect(opened.diagnostics.ok());
-                        try expectMenuFits(opened, viewport);
-                    }
-                }
-            }
-        }
-
         /// Declares every screen over frames of timings whose texts differ
         /// in width, half a second apart so each readout shows its newest,
         /// and checks that the status bar, its readouts and the stage stay
@@ -301,17 +258,31 @@ fn Harness(comptime kit: type) type {
             }
         }
 
-        fn expectEveryScreenFitsTheDefaultWindow() !void {
+        /// Every screen in the default window and a small one: the title
+        /// bar, the banner, the rail and the status bar lie inside the
+        /// window, nothing scrolls vertically, and in the default window
+        /// nothing scrolls or runs past the stage sideways either.
+        fn expectEveryScreenFitsBeneathTheShell() !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
-            for (kit.offered_screens) |screen| {
-                const settled = harness.settledFrame(screen, default_window);
-                defer harness.ui.release(settled);
-                const root = settled.rectOf(tour.root_id).?;
-                try testing.expect(root.width <= default_window[0] and root.height <= default_window[1]);
-                try testing.expectEqual([2]f32{ 0, 0 }, stageOverflow(settled));
-                try testing.expectEqual(@as(u32, 0), textPastStage(settled));
+            for ([_][2]f32{ default_window, .{ 1100, 700 } }) |viewport| {
+                for (kit.offered_screens) |screen| {
+                    const settled = harness.settledFrame(screen, viewport);
+                    defer harness.ui.release(settled);
+                    try testing.expect(settled.diagnostics.ok());
+                    const root = settled.rectOf(tour.root_id).?;
+                    try testing.expect(root.width <= viewport[0] and root.height <= viewport[1]);
+                    for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.rail_id, tour.status_bar_id, tour.stage_id }) |part| {
+                        const placed = settled.rectOf(part).?;
+                        try testing.expect(placed.x >= 0 and placed.y >= 0 and placed.x + placed.width <= viewport[0] + 0.01 and placed.y + placed.height <= viewport[1] + 0.01);
+                    }
+                    const overflow = stageOverflow(settled);
+                    try testing.expectEqual(@as(f32, 0), overflow[1]);
+                    if (viewport[0] != default_window[0]) continue;
+                    try testing.expectEqual(@as(f32, 0), overflow[0]);
+                    try testing.expectEqual(@as(u32, 0), textPastStage(settled));
+                }
             }
         }
     };
@@ -328,8 +299,8 @@ test "every screen a renderer is offered declares within its limits, in the defa
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenWithinLimits();
 }
 
-test "every screen a renderer is offered fits the default window: no scrolling, no text cut off" {
-    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenFitsTheDefaultWindow();
+test "every screen fits beneath the shell in the default window, and its height in a small one, in pixels and in cells" {
+    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenFitsBeneathTheShell();
 }
 
 fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_design.Finding) void {
@@ -371,37 +342,6 @@ test "every screen audits clean, in light and dark, after Tab focuses a control"
             try testing.expectEqual(0, findings.dropped);
             for (findings.slice()) |finding| printFinding(theme, screen, finding);
             finding_count += findings.slice().len;
-        }
-    }
-    try testing.expectEqual(0, finding_count);
-}
-
-test "the preferences menu opens on every screen, pinned and not, within its limits and inside the window, in pixels and in cells" {
-    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectTheMenuFitsOnEveryScreen();
-}
-
-test "the preferences menu audits clean over every screen, pinned and not, in light and dark" {
-    const kit = KitFor(FakeRenderer(true, .pixel_grid));
-    var harness: Harness(kit) = .{};
-    try harness.init();
-    defer harness.deinit();
-    const room = try testing.allocator.alloc(zui_design.Finding, 1024);
-    defer testing.allocator.free(room);
-    var finding_count: usize = 0;
-    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
-        for (kit.offered_screens) |screen| {
-            for ([_]bool{ false, true }) |pinned| {
-                harness.tour.preferences_menu.open = true;
-                harness.tour.preferences_menu.pinned = pinned;
-                const audited = harness.frameToAudit(screen, theme);
-                defer harness.ui.release(audited);
-                try testing.expect(audited.rectOf(tour.preferences_menu_id.child("panel")) != null);
-                const tokens = &harness.tour.appearance.tokens;
-                const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-                try testing.expectEqual(0, findings.dropped);
-                for (findings.slice()) |finding| printFinding(theme, screen, finding);
-                finding_count += findings.slice().len;
-            }
         }
     }
     try testing.expectEqual(0, finding_count);
@@ -468,7 +408,16 @@ fn Driven(comptime kit: type) type {
     };
 }
 
-test "the keyboard opens the preferences menu, reaches and changes every setting in it, and Escape gives focus back to its button" {
+/// How many times `change` waits in the tour's queue for the host.
+fn queuedCount(queue: *const tour.Kit(.{ .Renderer = FakeRenderer(true, .pixel_grid), .FontSystem = zui_truetype.Text, .inspector = true, .renderer_name = "a fake renderer" }).EnvironmentQueue, change: zui.EnvironmentChange) usize {
+    var count: usize = 0;
+    for (queue.changes[0..queue.count]) |queued| {
+        if (std.meta.eql(queued, change)) count += 1;
+    }
+    return count;
+}
+
+test "every setting of the Settings page is reached and changed by keyboard" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var driven: Driven(kit) = .{};
     try driven.init();
@@ -476,94 +425,218 @@ test "the keyboard opens the preferences menu, reaches and changes every setting
     const app = driven.tour;
     try driven.frames(3);
 
-    try driven.press(&.{.tab});
-    try testing.expect(driven.focused(tour.preferences_button_id));
+    try driven.chord(.comma);
+    try testing.expectEqual(tour.Screen.settings, app.current);
+    const sections = tour.settings_sections_id;
+    const most = 60;
+
+    try testing.expect(try driven.tabReaches(.of("settings.name"), most));
+    _ = try driven.driver.typeText(driven.tour, @TypeOf(driven.tour.*).declare, "!");
+    try testing.expect(std.mem.endsWith(u8, app.settings.profile.name.slice(), "!"));
+    try testing.expect(try driven.tabReaches(.of("settings.email"), most));
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.role").indexedChild("segment", 0), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(tour.Role.captain, app.settings.profile.role);
+
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 0), most));
+    try driven.press(&.{.down});
+    try testing.expectEqual(@as(usize, 1), @intFromEnum(app.screens.settings.section));
+    const theme_index = @intFromEnum(driven.ui.environment().theme);
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.theme").indexedChild("segment", theme_index), most));
+    const other_theme: zui.Environment.Theme = if (theme_index == 0) .dark else .light;
+    const themes_before = queuedCount(&app.environment_changes, .{ .theme = other_theme });
+    try driven.press(&.{.right});
+    try testing.expectEqual(themes_before + 1, queuedCount(&app.environment_changes, .{ .theme = other_theme }));
+
+    try testing.expect(try driven.tabReaches(.of("settings.accent"), most));
     try driven.press(&.{.enter});
-    try testing.expect(app.preferences_menu.open);
-    try testing.expect(driven.focused(tour.preferences_pin_id));
+    try testing.expect(app.screens.settings.accent_open);
+    try testing.expect(driven.focused(zui.Id.of("settings.accent.picker").child("hue")));
+    try driven.press(&.{.right});
+    try testing.expect(app.preference_choices.accent != null);
+    try driven.press(&.{.escape});
+    try testing.expect(!app.screens.settings.accent_open);
 
-    const settings = [_]zui.Id{
-        .of("zoom_out"),
-        .of("zoom_reset"),
-        .of("zoom_in"),
-        zui.Id.of("theme").indexedChild("segment", @intFromEnum(driven.ui.environment().theme)),
-        .of("preferences.density"),
-        .of("preferences.color_vision"),
-        .of("preferences.contrast"),
-        .of("preferences.system_text"),
-        .of("live"),
-        .of("heartbeat"),
-        .of("performance_toggle"),
-    };
-    for (settings) |setting| try testing.expect(try driven.tabReaches(setting, 40));
-    try testing.expect(try driven.tabReaches(tour.preferences_pin_id, 40));
-    try testing.expect(!try driven.tabReaches(tour.rail_screens_id.indexedChild("item", tour.RailRows(kit).rowOf(.overview)), 40));
-
-    try testing.expect(try driven.tabReaches(.of("preferences.system_text"), 40));
+    try testing.expect(try driven.tabReaches(.of("settings.contrast"), most));
+    try driven.press(&.{.down});
+    try testing.expectEqual(@as(?zui.Environment.Contrast, .normal), app.preference_choices.contrast);
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.density").indexedChild("segment", 1), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(zui.design.Density.roomy, app.preference_choices.density);
+    try testing.expect(try driven.tabReaches(.of("settings.system_text"), most));
     try driven.press(&.{.space});
     try testing.expectEqual(@as(?f32, 1), app.preference_choices.text_scale);
-    try testing.expect(try driven.tabReaches(.of("preferences.text_scale"), 40));
+    try testing.expect(try driven.tabReaches(.of("settings.text_scale"), most));
     try driven.press(&.{.right});
     try testing.expectEqual(@as(?f32, 1.05), app.preference_choices.text_scale);
-    try testing.expect(try driven.tabReaches(.of("preferences.reset"), 40));
-
-    try testing.expect(try driven.tabReaches(.of("preferences.density"), 40));
+    try testing.expect(try driven.tabReaches(.of("settings.color_vision"), most));
     try driven.press(&.{.down});
-    try testing.expectEqual(zui.design.Density.roomy, app.preference_choices.density);
-
+    try testing.expect(app.preference_choices.color_vision != .typical);
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.direction").indexedChild("segment", 0), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(@as(usize, 1), queuedCount(&app.environment_changes, .{ .direction = .right_to_left }));
     const zoom_before = app.zoom;
-    try testing.expect(try driven.tabReaches(.of("zoom_in"), 40));
+    try testing.expect(try driven.tabReaches(.of("settings.zoom_in"), most));
     try driven.press(&.{.enter});
     try testing.expect(app.zoom > zoom_before);
+    try testing.expect(try driven.tabReaches(.of("settings.zoom_reset"), most));
+    try driven.press(&.{.enter});
+    try testing.expectEqual(@as(f32, 1), app.zoom);
+    try driven.frames(2);
+    const resolved = app.appearance.preferences.?;
+    try testing.expectEqual(zui.design.Density.roomy, resolved.density);
+    try testing.expectEqual(zui.Environment.Contrast.normal, resolved.contrast);
+    try testing.expectEqual(@as(f32, 1.05), resolved.text_scale);
+    try testing.expectEqual(app.preference_choices.color_vision, resolved.color_vision);
+    try testing.expectEqual(app.preference_choices.accent, resolved.accent);
+    try testing.expect(try driven.tabReaches(.of("settings.reset"), most));
+    try driven.press(&.{.enter});
+    try testing.expect(std.meta.eql(app.preference_choices, kit.PreferenceChoices{}));
 
-    try testing.expect(try driven.tabReaches(.of("live"), 40));
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 1), most));
+    try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.delivery").indexedChild("category", 0), most));
+    try driven.press(&.{.down});
+    try testing.expectEqual(tour.Delivery.desktop, app.settings.notifications.delivery.get(.requests));
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.quiet_from").child("hour"), most));
+    try driven.press(&.{.up});
+    try testing.expectEqual(@as(u8, 23), app.settings.notifications.quiet_from.hour);
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.quiet_until").child("hour"), most));
+    try driven.press(&.{.down});
+    try testing.expectEqual(@as(u8, 5), app.settings.notifications.quiet_until.hour);
+    try testing.expect(try driven.tabReaches(.of("settings.send_test"), most));
+    try driven.press(&.{.enter});
+    try testing.expectEqual(@as(usize, 1), app.toasts.waiting().len);
+
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 2), most));
+    try driven.press(&.{.down});
+    inline for (.{ "settings.units.Speed", "settings.units.Depth", "settings.units.Clock", "settings.units.Hours" }) |unit| {
+        try testing.expect(try driven.tabReaches(.of(unit), most));
+        try driven.press(&.{.down});
+    }
+    try testing.expectEqualDeep(tour.Units{ .speed = .kilometres_per_hour, .depth = .feet, .clock = .utc, .hours = .twelve }, app.settings.units);
+
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 3), most));
+    try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.readout").indexedChild("segment", 1), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(tour.PerformanceReadout.status_bar_and_strip, app.settings.performance_readout);
+    try testing.expect(try driven.tabReaches(.of("settings.live"), most));
     try driven.press(&.{.space});
     try testing.expect(app.live);
+    try testing.expect(try driven.tabReaches(.of("settings.heartbeat"), most));
+    try driven.press(&.{.space});
+    try testing.expect(!app.heartbeat);
+    try testing.expect(try driven.tabReaches(.of("settings.open_performance"), most));
+    try driven.press(&.{.enter});
+    try testing.expect(app.performance_open);
 
-    try driven.press(&.{.escape});
-    try testing.expect(!app.preferences_menu.open);
-    try testing.expect(driven.focused(tour.preferences_button_id));
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 4), most));
+    try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(.of("settings.reduced_motion"), most));
+    try driven.press(&.{.space});
+    try testing.expectEqual(@as(usize, 1), queuedCount(&app.environment_changes, .{ .reduced_motion = true }));
+    try testing.expect(try driven.tabReaches(.of("settings.larger_targets"), most));
+    try driven.press(&.{.space});
+    try testing.expectEqual(zui.design.Target.touch, app.preference_choices.pointer);
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.corners").indexedChild("segment", 1), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(zui_design.CornerPreference.rounder, app.preference_choices.corners);
+    try driven.frames(2);
+    try testing.expectEqual(zui.design.Target.touch, app.appearance.preferences.?.pointer);
+    try testing.expectEqual(zui_design.touch_floor, app.appearance.tokens.target_floors.get(.pointer));
 }
 
-test "a pinned preferences menu stays open while the screen beside it takes clicks and Tab, and Ctrl+, closes it" {
+test "the Settings page audits clean in light and dark with each section open" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
-    var driven: Driven(kit) = .{};
-    try driven.init();
-    defer driven.deinit();
-    const app = driven.tour;
-    try driven.frames(3);
-
-    try driven.chord(.comma);
-    try testing.expect(app.preferences_menu.open);
-    try testing.expect(driven.focused(tour.preferences_pin_id));
-    try driven.press(&.{.space});
-    try testing.expect(app.preferences_menu.pinned);
-
-    try driven.click(tour.rail_screens_id.indexedChild("item", tour.RailRows(kit).rowOf(.quiet_machine)));
-    try testing.expectEqual(tour.Screen.quiet_machine, app.current);
-    try testing.expect(app.preferences_menu.open);
-
-    const game_loop: zui.Id = .of("menu.quiet_machine.game_loop");
-    try driven.click(game_loop);
-    try testing.expect(app.screens.quiet_machine.game_loop);
-    try driven.press(&.{.escape});
-    try testing.expect(app.preferences_menu.open);
-
-    try testing.expect(try driven.tabReaches(tour.rail_screens_id.indexedChild("item", tour.RailRows(kit).rowOf(.quiet_machine)), 60));
-
-    const zoom_before = app.zoom;
-    try driven.chord(.equals);
-    try testing.expect(app.zoom > zoom_before);
-    try driven.chord(.l);
-    try testing.expect(app.live);
-
-    try driven.chord(.comma);
-    try testing.expect(!app.preferences_menu.open);
-    try driven.frames(1);
-    try testing.expect(driven.ui.rectOf(game_loop) == null);
+    const Section = @FieldType(@FieldType(@FieldType(tour.Tour(kit), "screens"), "settings"), "section");
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    const room = try testing.allocator.alloc(zui_design.Finding, 1024);
+    defer testing.allocator.free(room);
+    var finding_count: usize = 0;
+    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+        for (std.enums.values(Section)) |section| {
+            harness.tour.screens.settings.section = section;
+            const audited = harness.frameToAudit(.settings, theme);
+            defer harness.ui.release(audited);
+            try testing.expect(audited.diagnostics.ok());
+            const tokens = &harness.tour.appearance.tokens;
+            const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
+            try testing.expectEqual(0, findings.dropped);
+            for (findings.slice()) |finding| printFinding(theme, .settings, finding);
+            finding_count += findings.slice().len;
+        }
+    }
+    try testing.expectEqual(0, finding_count);
 }
 
-test "each screen's own toggles show in the menu only while that screen is open" {
+test "Ctrl+K and the search box open the command palette, and choosing a page shows it" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.harbor, default_window));
+    harness.pressChord(.k, .{ .control = true });
+    try testing.expect(harness.tour.palette_open);
+    const opened = harness.frame(default_window);
+    try testing.expect(opened.rectOf(tour.palette_id.child("panel")) != null);
+    try testing.expect(textOf(opened, kit.info(kit.offered_screens[0]).title));
+    harness.ui.release(opened);
+    harness.pressKey(.down);
+    harness.pressKey(.down);
+    harness.pressKey(.enter);
+    try testing.expect(!harness.tour.palette_open);
+    try testing.expectEqual(kit.offered_screens[2], harness.tour.current);
+
+    try harness.click(tour.search_id);
+    try testing.expect(harness.tour.palette_open);
+    for (0..kit.offered_screens.len + 2) |_| harness.pressKey(.down);
+    harness.pressKey(.enter);
+    try testing.expect(harness.tour.shortcuts_open);
+}
+
+test "the avatar's menu shows Settings at Profile, switches the role, lists the shortcuts, shows About zui and explains signing out" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.harbor, default_window));
+    const Item = enum { profile, switch_role, settings, shortcuts, about, sign_out };
+    for (std.enums.values(Item)) |item| {
+        try harness.click(tour.account_id);
+        try testing.expect(harness.tour.account_menu_open);
+        for (0..@intFromEnum(item)) |_| harness.pressKey(.down);
+        harness.pressKey(.enter);
+        try testing.expect(!harness.tour.account_menu_open);
+        switch (item) {
+            .profile => {
+                try testing.expectEqual(tour.Screen.settings, harness.tour.current);
+                try testing.expectEqual(@as(usize, 0), @intFromEnum(harness.tour.screens.settings.section));
+            },
+            .switch_role => try testing.expectEqual(tour.Role.captain, harness.tour.settings.profile.role),
+            .settings => try testing.expectEqual(tour.Screen.settings, harness.tour.current),
+            .shortcuts => {
+                try testing.expect(harness.tour.shortcuts_open);
+                const listed = harness.frame(default_window);
+                defer harness.ui.release(listed);
+                try testing.expect(listed.rectOf(tour.shortcuts_dialog_id.child("panel")) != null);
+                try testing.expect(textOf(listed, "Ctrl+K") and textOf(listed, "Ctrl+PgUp / Ctrl+PgDn"));
+                harness.pressKey(.escape);
+                try testing.expect(!harness.tour.shortcuts_open);
+            },
+            .about => try testing.expectEqual(tour.Screen.overview, harness.tour.current),
+            .sign_out => {
+                try testing.expect(harness.tour.sign_out_open);
+                harness.pressKey(.enter);
+                try testing.expect(!harness.tour.sign_out_open);
+            },
+        }
+    }
+}
+
+test "View options shows a screen's own toggles only on that screen, and they work" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var harness: Harness(kit) = .{};
     try harness.init();
@@ -578,16 +651,69 @@ test "each screen's own toggles show in the menu only while that screen is open"
         .{ .clickable_chaos, .of("menu.clickable_chaos.layout_boxes") },
     };
     for (kit.offered_screens) |screen| {
-        const opened = harness.frameWithMenu(screen, false, default_window);
+        harness.ui.release(harness.settledFrame(screen, default_window));
+        const has_toggles = for (toggles) |toggle| {
+            if (toggle[0] == screen) break true;
+        } else false;
+        const placed = harness.frame(default_window);
+        const has_button = placed.rectOf(tour.view_options_id) != null;
+        harness.ui.release(placed);
+        try testing.expectEqual(has_toggles, has_button);
+        if (!has_button) continue;
+        try harness.click(tour.view_options_id);
+        try testing.expect(harness.tour.view_options_open);
+        const opened = harness.frame(default_window);
         defer harness.ui.release(opened);
         for (toggles) |toggle| try testing.expectEqual(toggle[0] == screen, opened.rectOf(toggle[1]) != null);
     }
-    harness.ui.release(harness.frameWithMenu(.x_ray, true, default_window));
+    harness.ui.release(harness.settledFrame(.x_ray, default_window));
+    try harness.click(tour.view_options_id);
     try harness.click(.of("menu.x_ray.outline"));
     try testing.expect(harness.tour.screens.harbor.outline_regions);
 }
 
-test "the preferences menu's choices resolve the tour's tokens again, over the environment's, and the tokens screen audits clean" {
+test "the title bar's clock, tide and wind follow Units and time, and the readout choice hides the readout or docks the strip" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    const first = harness.settledFrame(.overview, default_window);
+    try testing.expect(textOf(first, "06:12"));
+    try testing.expect(textOf(first, "kn") and textOf(first, "m"));
+    try testing.expect(first.rectOf(tour.strip_id) == null);
+    harness.ui.release(first);
+
+    harness.tour.settings.units = .{ .speed = .kilometres_per_hour, .depth = .feet, .clock = .utc, .hours = .twelve };
+    harness.tour.settings.performance_readout = .status_bar_and_strip;
+    harness.frame_number += 30;
+    const changed = harness.settledFrame(.overview, default_window);
+    try testing.expect(textOf(changed, "5:12 AM") and textOf(changed, "UTC"));
+    try testing.expect(textOf(changed, "km/h") and textOf(changed, "ft"));
+    try testing.expect(changed.rectOf(tour.strip_id).?.y + changed.rectOf(tour.strip_id).?.height <= changed.rectOf(tour.status_bar_id).?.y + 0.01);
+    try testing.expect(changed.diagnostics.ok());
+    harness.ui.release(changed);
+
+    harness.tour.settings.performance_readout = .hidden;
+    const hidden = harness.settledFrame(.overview, default_window);
+    defer harness.ui.release(hidden);
+    try testing.expect(hidden.rectOf(tour.performance_readout_id) == null);
+    try testing.expect(hidden.rectOf(tour.strip_id) == null);
+}
+
+test "the training banner is dismissed for the session" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.harbor, default_window));
+    try harness.click(tour.banner_id.child("close"));
+    try testing.expect(harness.tour.banner_dismissed);
+    const after = harness.settledFrame(.overview, default_window);
+    defer harness.ui.release(after);
+    try testing.expect(after.rectOf(tour.banner_id) == null);
+}
+
+test "the Settings page's choices resolve the tour's tokens again, over the environment's, and the tokens screen audits clean" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var harness: Harness(kit) = .{};
     try harness.init();
@@ -618,28 +744,53 @@ test "the preferences menu's choices resolve the tour's tokens again, over the e
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
 }
 
-test "the rail lists every screen under its lane, and a click or Down on it shows another" {
+test "the rail lists Operations, Cargo, Systems and More in order, each with its screens, and Ctrl+digits, Ctrl+PgUp/PgDn, a click and Down follow it" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     const rail = tour.RailRows(kit);
-    for (kit.offered_screens) |screen| {
-        var heading = rail.rowOf(screen);
-        while (!rail.items[heading].heading) heading -= 1;
-        try testing.expectEqualStrings(kit.info(screen).lane.name(), rail.items[heading].label);
-        try testing.expectEqualStrings(kit.info(screen).title, rail.items[rail.rowOf(screen)].label);
+    var headings: [4][]const u8 = undefined;
+    var heading_count: usize = 0;
+    var listed: usize = 0;
+    for (rail.items, rail.screens) |item, screen| {
+        if (item.heading) {
+            headings[heading_count] = item.label;
+            heading_count += 1;
+            continue;
+        }
+        try testing.expectEqual(kit.offered_screens[listed], screen);
+        try testing.expectEqualStrings(kit.info(screen).section.name(), headings[heading_count - 1]);
+        try testing.expectEqualStrings(kit.info(screen).title, item.label);
+        listed += 1;
     }
-    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(.overview)].shortcut);
+    try testing.expectEqual(kit.offered_screens.len, listed);
+    try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
+    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(.harbor)].shortcut);
+    try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(.bridge)].shortcut);
+    try testing.expectEqualStrings("Ctrl+,", rail.items[rail.rowOf(.settings)].shortcut);
     try testing.expectEqualStrings("", rail.items[rail.rowOf(.clickable_chaos)].shortcut);
 
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.overview, default_window));
-    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(.harbor)));
+    harness.ui.release(harness.frame(default_window));
     try testing.expectEqual(tour.Screen.harbor, harness.tour.current);
-    harness.pressKey(.down);
-    try testing.expectEqual(tour.Screen.x_ray, harness.tour.current);
-    harness.pressKey(.down);
+    const control: zui.Modifiers = .{ .control = true };
+    harness.pressChord(.digit_7, control);
     try testing.expectEqual(tour.Screen.photo_cull, harness.tour.current);
+    harness.pressChord(.page_down, control);
+    try testing.expectEqual(tour.Screen.voyage, harness.tour.current);
+    harness.pressChord(.digit_1, control);
+    harness.pressChord(.page_up, control);
+    try testing.expectEqual(tour.Screen.clickable_chaos, harness.tour.current);
+    harness.pressChord(.comma, control);
+    try testing.expectEqual(tour.Screen.settings, harness.tour.current);
+    try harness.click(tour.rail_screens_id.indexedChild("item", rail.rowOf(.kanban)));
+    try testing.expectEqual(tour.Screen.kanban, harness.tour.current);
+    harness.pressKey(.down);
+    try testing.expectEqual(tour.Screen.gesture_arena, harness.tour.current);
+    harness.pressKey(.down);
+    try testing.expectEqual(tour.Screen.light_lab, harness.tour.current);
+    harness.pressKey(.down);
+    try testing.expectEqual(tour.Screen.manifest, harness.tour.current);
 }
 
 test "the rail's rows are the xs tier apart at every density, and every one a target of at least 24" {
@@ -742,7 +893,7 @@ test "a renderer is offered the screens and the frost it draws everything of" {
     try harness.init();
     defer harness.deinit();
     harness.tour.show(.clickable_chaos);
-    try testing.expectEqual(tour.Screen.overview, harness.tour.current);
+    try testing.expectEqual(plain.offered_screens[0], harness.tour.current);
 }
 
 test "Harbor's continuous corners are drawn by a renderer that draws them, and drawn round and reported by one that does not" {

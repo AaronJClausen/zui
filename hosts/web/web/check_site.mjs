@@ -9,9 +9,10 @@
 // does, drawing only the tour's once-a-second heartbeat while the display
 // runs on, until input wakes it: the mouse over a row of the rail turns the
 // cursor to the pointer the tour asks for, Ctrl+PageDown draws the next
-// screen, and Ctrl+5, Log Tail's shortcut, starts its producers' tasks,
-// whose frames keep coming without input. On Photo Culling, its photos must all load
-// without input, and the worker then sleep again.
+// screen, and Log Tail, shown through the command palette Ctrl+K opens,
+// starts its producers' tasks, whose frames keep coming without input. On
+// Photo Culling, its photos must all load without input, and the worker
+// then sleep again.
 
 import { readdir } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
@@ -161,8 +162,31 @@ async function chord(key, code, windowsVirtualKeyCode) {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17 });
 }
 const nextScreen = () => chord("PageDown", "PageDown", 34);
-const previousScreen = () => chord("PageUp", "PageUp", 33);
 
+const textFieldFocused = () => evaluate(`document.activeElement?.tagName === "TEXTAREA"`);
+async function pressKey(key, code, windowsVirtualKeyCode) {
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode });
+}
+
+// Shows the page titled `title` wherever the rail lists it: Ctrl+K opens
+// the command palette with its query focused, the title typed leaves that
+// page first, and Enter chooses it, closing the palette and its text field.
+async function showPage(title) {
+  await chord("k", "KeyK", 75);
+  await waitUntil(textFieldFocused, `Ctrl+K did not focus the command palette's query, to show ${title}`);
+  const drawnBefore = await inWorker("zuiHost.framesDrawn");
+  await send("Input.insertText", { text: title });
+  await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > drawnBefore, `the tour drew no frame after ${title} was typed into the command palette`);
+  await pause(animationSettleMilliseconds);
+  const paletteDigest = await inWorker("canvasDigest()");
+  await pressKey("Enter", "Enter", 13);
+  await waitUntil(async () => !(await textFieldFocused()), `the command palette did not close after Enter chose ${title}`);
+  await waitUntil(async () => (await inWorker("canvasDigest()")) !== paletteDigest, `the canvas did not change after the command palette chose ${title}`);
+}
+
+// The tour opens on Harbor, which runs live; the Overview waits for its user.
+await showPage("Overview");
 const overviewIdle = await idleFrames("the Overview");
 
 // Down the rail's column, wherever its rows lie, until one shows the pointer.
@@ -188,8 +212,8 @@ await expectDrawnAfter("Ctrl+PageDown", nextScreen);
 await waitUntil(async () => (await inWorker("canvasDigest()")) !== overviewDigest, "the canvas still showed the Overview after Ctrl+PageDown");
 
 const tasksBefore = await inWorker("tasks().started");
-await chord("5", "Digit5", 53);
-await waitUntil(async () => (await inWorker("tasks().started")) > tasksBefore, "the tour started no tasks after Ctrl+5, Log Tail's shortcut");
+await showPage("Log Tail");
+await waitUntil(async () => (await inWorker("tasks().started")) > tasksBefore, "the tour started no tasks once it showed Log Tail");
 const logTasks = await inWorker("tasks()");
 
 // How fast the worker draws is the machine's: a runner's software GPU draws
@@ -216,8 +240,8 @@ if (logFrames < producedFramesFewest) await fail(`Log Tail drew ${logFrames} fra
 const logLongestWait = Math.max(...logSchedules.map((schedule) => schedule.waitMilliseconds));
 if (logLongestWait > producerPeriodMilliseconds + 1) await fail(`the host waited ${logLongestWait.toFixed(1)} ms between Log Tail's publications, ${producerPeriodMilliseconds.toFixed(1)} ms apart`);
 
-await expectDrawnAfter("Ctrl+PageUp", previousScreen);
 const photoSchedulesFrom = (await inWorker("schedulesSeen.length")) - 1;
+await showPage("Photo Culling");
 const loadsFinished = async () => {
   const { started, finished } = await inWorker("tasks()");
   return started > logTasks.started && finished === started;
@@ -241,6 +265,6 @@ console.log(
   `check_site: isolated by its service worker after one reload; ${distinctColors} colors, the newest frame declared in ${frameMicroseconds.toFixed(0)} µs; ` +
     `idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(photoIdle)} on Photo Culling; ` +
     `woken and drawn by the mouse over the rail, which shows the pointer, and by Ctrl+PageDown; ` +
-    `${logTasks.started} tasks started after Ctrl+5 showed Log Tail, ${(logFrames / (producerMilliseconds / 1000)).toFixed(0)} frames a second of its producers, ` +
+    `${logTasks.started} tasks started once the command palette showed Log Tail, ${(logFrames / (producerMilliseconds / 1000)).toFixed(0)} frames a second of its producers, ` +
     `and ${photoTasks.finished - logTasks.finished} tasks finished without input on Photo Culling`,
 );

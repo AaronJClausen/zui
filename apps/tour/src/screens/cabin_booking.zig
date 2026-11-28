@@ -78,8 +78,6 @@ pub fn Using(comptime kit: type) type {
                     self.email = .init(&self.email_bytes, "ada@");
                     self.notices = .init(&self.notice_storage);
                 }
-                if (ui.chordPressed(.{ .key = .k, .modifiers = .{ .control = true } })) ui.requestFocus(ids.@"cabin_booking.search");
-                shell.pageHeading(ui, "CABIN BOOKING", "Essential inputs", "A booking form drawn from the tokens: search and filters, choices, numbers, switches, a field that explains itself, and buttons of every size.");
                 {
                     const area = shell.widgets.scrollArea(ui, ids.@"cabin_booking.form", .{ .direction = .left_to_right, .child_gap = 16, .label = "Booking" });
                     defer area.end(ui);
@@ -126,7 +124,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 12 } });
                 defer ui.close();
                 widgets.labelWith(ui, "Find a stay", .{ .role = .title });
-                _ = widgets.searchField(ui, ids.@"cabin_booking.search", &self.query, .{ .placeholder = "Search cabins", .shortcut = "Ctrl K", .label = "Search cabins" });
+                _ = widgets.searchField(ui, ids.@"cabin_booking.search", &self.query, .{ .placeholder = "Search cabins", .label = "Search cabins" });
                 for (0..2) |line| {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8 } });
                     defer ui.close();

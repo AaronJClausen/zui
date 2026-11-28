@@ -463,7 +463,7 @@ pub fn Using(comptime kit: type) type {
             }
 
             /// The console with numbered nodes on its features; each opens a card with live proof.
-            /// The toggles the top bar's menu offers while Harbor X-ray is open.
+            /// The toggles the page header's View options offers while Harbor X-ray is open.
             pub fn declareXrayMenuToggles(self: *Harbor, ui: *Ui, shell: *const Shell) void {
                 _ = shell.widgets.checkbox(ui, .of("menu.x_ray.outline"), "Outline regions", &self.outline_regions, .{});
                 _ = shell.widgets.checkbox(ui, .of("menu.x_ray.timeline"), "Frame timeline", &self.show_timeline, .{});

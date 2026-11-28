@@ -34,7 +34,9 @@ pub fn Kit(comptime spec: Spec) type {
         pub const Perf = shared.Perf;
         pub const Sources = shared.Sources;
         pub const Screen = shared.Screen;
-        pub const Lane = shared.Lane;
+        pub const Section = shared.Section;
+        pub const Settings = shared.Settings;
+        pub const Units = shared.Units;
         pub const DemandedProducer = shared.DemandedProducer;
         pub const Typeface = shared.Typeface;
         pub const Colors = shared.Colors;
@@ -53,7 +55,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const config = zui_app.contextConfig(Renderer, .{
             .Text = Text,
             .Sources = Sources,
-            .features = .{ .semantics = true, .Tracer = ZoneTimer },
+            .features = .{ .semantics = true, .chrome_regions = true, .Tracer = ZoneTimer },
             .limits = .{
                 .max_elements = 16384,
                 .max_depth = 128,
@@ -117,26 +119,27 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub fn info(screen: Screen) Screen.Info {
             return switch (screen) {
-                .overview => .{ .title = "Overview", .tagline = "Four ways to see zui, drawn by " ++ renderer_name, .lane = .start, .features = &.{ "flagship", "field cases", "spectacles" } },
-                .harbor => .{ .title = "Harbor", .tagline = "An operations console built on zui", .lane = .flagship, .features = &.{ "sources", "virtual scroll", "floating", "focus" } },
-                .x_ray => .{ .title = "Harbor X-ray", .tagline = "The same console, with every feature pointed out", .lane = .flagship, .features = &.{ "rectOf", "attach_to", "live counts" } },
-                .photo_cull => .{ .title = "Photo Culling", .tagline = "Thousands of photos, loaded only when seen", .lane = .field_case, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
-                .log_tail => .{ .title = "Log Tail", .tagline = "Follow a busy service's log without stalling", .lane = .field_case, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
-                .kanban => .{ .title = "Kanban", .tagline = "Cards dragged between lists, or moved by keys", .lane = .field_case, .features = &.{ "drag and drop", "focus", "actions" } },
-                .settings_form => .{ .title = "Settings Form", .tagline = "A form that holds up at any size and direction", .lane = .field_case, .features = &.{ "textField", "validation", "right-to-left" } },
-                .field_guide => .{ .title = "Field Guide", .tagline = "A docs browser's section tabs, trail, cards, menus and popovers", .lane = .field_case, .features = &.{ "tabs", "menu", "popover" } },
-                .quiet_machine => .{ .title = "Quiet Machine", .tagline = "A busy page that declares almost no frames", .lane = .spectacle, .features = &.{ "requestFrameAt", "NextFrame", "idle" } },
-                .time_machine => .{ .title = "Time Machine", .tagline = "Scrub a session back and forth, frame by frame", .lane = .spectacle, .features = &.{ "determinism", "replay", "scrubbing" } },
-                .break_it => .{ .title = "Break It", .tagline = "Push every limit and watch nothing corrupt", .lane = .spectacle, .features = &.{ "Limits", "Diagnostics", "graceful" } },
-                .gesture_arena => .{ .title = "Gesture Arena", .tagline = "Nested gestures, each going to its owner", .lane = .spectacle, .features = &.{ "Gestures", "momentum", "claim" } },
-                .light_lab => .{ .title = "Light Lab", .tagline = "Gradients, shadows, frost, materials and corners, or their fallbacks", .lane = .spectacle, .features = &.{ "Effects", "Material", "CornerShape" } },
-                .one_declaration => .{ .title = "One Declaration", .tagline = "The same UI in every theme, size and direction", .lane = .spectacle, .features = &.{ "Environment", "right-to-left", "contrast" } },
-                .cabin_booking => .{ .title = "Cabin Booking", .tagline = "A booking form of steppers, switches, chips, a dialog and toasts", .lane = .field_case, .features = &.{ "numberStepper", "dialog", "toasts" } },
-                .manifest => .{ .title = "Manifest", .tagline = "A million containers in a table, a tree of holds, a toolbar and a command palette", .lane = .field_case, .features = &.{ "table", "tree", "commandPalette" } },
-                .voyage => .{ .title = "Voyage", .tagline = "A voyage's dates, departure, livery and papers, each from a picker", .lane = .field_case, .features = &.{ "calendar", "colorPicker", "dropZone" } },
-                .bridge => .{ .title = "Bridge", .tagline = "A ship's log, gauges, cargo, sonar and routing, each a view", .lane = .field_case, .features = &.{ "codeView", "chart", "nodeGraph" } },
-                .clickable_chaos => .{ .title = "Clickable Chaos", .tagline = "Hundreds of turning cards, each hit where drawn", .lane = .spectacle, .features = &.{ "Transform", "hit inversion" } },
-                .preferences => .{ .title = "Tokens", .tagline = "What the preferences on the top bar resolved to, for the whole tour", .lane = .start, .features = &.{ "zui_design", "Tokens", "Preferences" } },
+                .harbor => .{ .title = "Harbor", .tagline = "An operations console built on zui", .section = .operations, .features = &.{ "sources", "virtual scroll", "floating", "focus" } },
+                .x_ray => .{ .title = "Harbor X-ray", .tagline = "The same console, with every feature pointed out", .section = .operations, .features = &.{ "rectOf", "attach_to", "live counts" } },
+                .kanban => .{ .title = "Kanban", .tagline = "Cards dragged between lists, or moved by keys", .section = .operations, .features = &.{ "drag and drop", "focus", "actions" } },
+                .gesture_arena => .{ .title = "Gesture Arena", .tagline = "Nested gestures, each going to its owner", .section = .operations, .features = &.{ "Gestures", "momentum", "claim" } },
+                .light_lab => .{ .title = "Light Lab", .tagline = "Gradients, shadows, frost, materials and corners, or their fallbacks", .section = .operations, .features = &.{ "Effects", "Material", "CornerShape" } },
+                .manifest => .{ .title = "Manifest", .tagline = "A million containers in a table, a tree of holds, a toolbar and a command palette", .section = .cargo, .features = &.{ "table", "tree", "commandPalette" } },
+                .photo_cull => .{ .title = "Photo Culling", .tagline = "Thousands of photos, loaded only when seen", .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
+                .voyage => .{ .title = "Voyage", .tagline = "A voyage's dates, departure, livery and papers, each from a picker", .section = .cargo, .features = &.{ "calendar", "colorPicker", "dropZone" } },
+                .cabin_booking => .{ .title = "Cabin Booking", .tagline = "A booking form of steppers, switches, chips, a dialog and toasts", .section = .cargo, .features = &.{ "numberStepper", "dialog", "toasts" } },
+                .bridge => .{ .title = "Bridge", .tagline = "A ship's log, gauges, cargo, sonar and routing, each a view", .section = .cargo, .features = &.{ "codeView", "chart", "nodeGraph" } },
+                .log_tail => .{ .title = "Log Tail", .tagline = "Follow a busy service's log without stalling", .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
+                .time_machine => .{ .title = "Time Machine", .tagline = "Scrub a session back and forth, frame by frame", .section = .systems, .features = &.{ "determinism", "replay", "scrubbing" } },
+                .break_it => .{ .title = "Break It", .tagline = "Push every limit and watch nothing corrupt", .section = .systems, .features = &.{ "Limits", "Diagnostics", "graceful" } },
+                .quiet_machine => .{ .title = "Quiet Machine", .tagline = "A busy page that declares almost no frames", .section = .systems, .features = &.{ "requestFrameAt", "NextFrame", "idle" } },
+                .settings => .{ .title = "Settings", .tagline = "Everything Berthline lets you set, in one place", .section = .more, .features = &.{ "navigationList", "groupBox", "labeledRowWith" } },
+                .field_guide => .{ .title = "Field Guide", .tagline = "A docs browser's section tabs, trail, cards, menus and popovers", .section = .more, .features = &.{ "tabs", "menu", "popover" } },
+                .overview => .{ .title = "Overview", .tagline = "Four ways to see zui, drawn by " ++ renderer_name, .section = .more, .features = &.{ "flagship", "field cases", "spectacles" } },
+                .preferences => .{ .title = "Tokens", .tagline = "What the choices in Settings resolved to, for the whole tour", .section = .more, .features = &.{ "zui_design", "Tokens", "Preferences" } },
+                .settings_form => .{ .title = "Settings Form", .tagline = "A form that holds up at any size and direction", .section = .more, .features = &.{ "textField", "validation", "right-to-left" } },
+                .one_declaration => .{ .title = "One Declaration", .tagline = "The same UI in every theme, size and direction", .section = .more, .features = &.{ "Environment", "right-to-left", "contrast" } },
+                .clickable_chaos => .{ .title = "Clickable Chaos", .tagline = "Hundreds of turning cards, each hit where drawn", .section = .more, .features = &.{ "Transform", "hit inversion" } },
             };
         }
 
@@ -159,14 +162,18 @@ pub fn Kit(comptime spec: Spec) type {
             }
         };
 
-        /// What the user chose in the preferences menu over what the
-        /// environment reports. A null contrast or text scale follows the
+        /// What the user chose in Settings over what the environment
+        /// reports. A null contrast, text scale or accent follows the
         /// environment's.
         pub const PreferenceChoices = struct {
             density: zui.design.Density = .comfortable,
             color_vision: zui_design.ColorVision = .typical,
             contrast: ?zui.Environment.Contrast = null,
             text_scale: ?f32 = null,
+            accent: ?zui.Color = null,
+            /// `.touch` makes every target as large as a finger needs.
+            pointer: zui.design.Target = .pointer,
+            corners: zui_design.CornerPreference = .as_designed,
         };
 
         /// The text scales the tour's layout still fits.
@@ -175,7 +182,7 @@ pub fn Kit(comptime spec: Spec) type {
         /// The environment's preferences with the user's `choices`, the
         /// text scale held where the tour's layout still fits.
         pub fn preferencesOf(environment: *const zui.Environment, choices: PreferenceChoices) zui_design.Preferences {
-            var preferences: zui_design.Preferences = .from(environment, .{ .density = choices.density, .color_vision = choices.color_vision });
+            var preferences: zui_design.Preferences = .from(environment, .{ .density = choices.density, .color_vision = choices.color_vision, .corners = choices.corners, .pointer = choices.pointer, .accent = choices.accent });
             if (choices.contrast) |contrast| preferences.contrast = contrast;
             preferences.text_scale = std.math.clamp(choices.text_scale orelse environment.text_scale, text_scale_range[0], text_scale_range[1]);
             return preferences;
@@ -217,8 +224,10 @@ pub fn Kit(comptime spec: Spec) type {
             colors: Colors,
             /// The preferences the tokens were resolved for.
             preferences: zui_design.Preferences,
-            /// The tour's, which the preferences menu changes.
+            /// The tour's, which the Settings page changes.
             preference_choices: *PreferenceChoices,
+            /// How the port's readouts show their values.
+            units: Units,
             widgets: Widgets,
             fonts: Fonts,
             text_scale: f32,
@@ -232,7 +241,7 @@ pub fn Kit(comptime spec: Spec) type {
             requested_screen: *?Screen,
 
             /// `appearance` has followed the preferences of this frame.
-            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, perf: *const Perf, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
+            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, perf: *const Perf, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
                 const environment = ui.environment();
                 const preferences = appearance.preferences orelse preferencesOf(environment, preference_choices.*);
                 return .{
@@ -241,6 +250,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .colors = appearance.colors(),
                     .preferences = preferences,
                     .preference_choices = preference_choices,
+                    .units = units,
                     .widgets = .{ .skin = .{ .tokens = &appearance.tokens } },
                     .fonts = fonts,
                     .text_scale = preferences.text_scale,
@@ -314,27 +324,6 @@ pub fn Kit(comptime spec: Spec) type {
                 card.decoration = .{ .background = self.colors.get(.surface), .border = .{ .color = self.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = panel_corner_shape };
                 ui.open(card);
                 if (title.len != 0) self.label(ui, .heading, title);
-            }
-
-            /// A page's opening: a small colored eyebrow, its title, and a
-            /// sentence saying what it is for.
-            pub fn pageHeading(self: *const Shell, ui: *Ui, eyebrow: []const u8, title: []const u8, description: []const u8) void {
-                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 4 } });
-                defer ui.close();
-                self.labelColored(ui, .caption, self.colors.get(.on_surface_accent), eyebrow);
-                self.label(ui, .title, title);
-                self.labelColored(ui, .body, self.colors.get(.on_surface_muted), description);
-            }
-
-            /// The lane's name in a quiet pill of its color.
-            pub fn lanePill(self: *const Shell, ui: *Ui, lane: Lane) void {
-                const emphasis = lane.emphasis();
-                ui.open(.{
-                    .layout = .{ .padding = .symmetric(8, 2) },
-                    .decoration = .{ .background = emphasis.container(self.colors), .corner_radius = .all(9) },
-                });
-                self.labelColored(ui, .tiny, emphasis.onContainer(self.colors), lane.name());
-                ui.close();
             }
 
             /// Shows `screen` from the next frame on.

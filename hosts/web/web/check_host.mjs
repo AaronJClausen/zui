@@ -7,14 +7,16 @@
 // size; idle, take no turns but the tour's once-a-second heartbeat while
 // the display runs on; take the input the page sends it, so the mouse over
 // a row of the rail shows the pointer the tour asks for on the page's
-// canvas, and Ctrl+PageDown draws the next screen; when its WebGL context is lost
+// canvas, Ctrl+PageDown draws the next screen and the command palette,
+// which Ctrl+K opens, shows a page by its title; when its WebGL context is lost
 // through `WEBGL_lose_context` and restored, draw that screen again; hear
 // the page's settings first, its system accent color among them, then
 // each change: an emulated dark scheme darkens the canvas and a light one
 // lightens it, more contrast and a right-to-left document change it, and
 // reduced motion stills Clickable Chaos's wall; while another tab hides the page, draw nothing; place the
-// page's hidden text field at the caret of Settings' Port field, through
-// which a typed key and an IME's composition reach the tour once each; and
+// page's hidden text field at the caret of a field of Settings Form, which
+// a click in the field focuses again and through which a typed key and an
+// IME's composition reach the tour once each; and
 // copy to and read from the page's clipboard, with the permission granted.
 
 import { readdir } from "node:fs/promises";
@@ -199,6 +201,41 @@ async function chord(key, code, windowsVirtualKeyCode) {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17 });
 }
 
+const screenChangeFewest = 0.05;
+
+// A frame drawn after a chord can be the heartbeat's, before the worker
+// took the chord, and the tour takes one screen change from a record:
+// the next chord waits until the canvas shows another screen.
+async function expectScreenChangedBy(what, act) {
+  await inWorker("keepPixels('before the chord')");
+  await expectDrawnAfter(what, act);
+  await waitUntil(async () => (await inWorker("differingFrom('before the chord')")) > screenChangeFewest, `the canvas showed the same screen after ${what}`);
+}
+
+const textFieldFocused = () => evaluate(`document.activeElement?.tagName === "TEXTAREA"`);
+async function pressKey(key, code, windowsVirtualKeyCode) {
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode });
+}
+
+// Shows the page titled `title` wherever the rail lists it: Ctrl+K opens
+// the command palette with its query focused, the title typed leaves that
+// page first, and Enter chooses it, closing the palette and its text field.
+async function showPage(title) {
+  await chord("k", "KeyK", 75);
+  await waitUntil(textFieldFocused, `Ctrl+K did not focus the command palette's query, to show ${title}`);
+  const drawnBefore = await inWorker("zuiHost.framesDrawn");
+  await send("Input.insertText", { text: title });
+  await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > drawnBefore, `the tour drew no frame after ${title} was typed into the command palette`);
+  await pause(animationSettleMilliseconds);
+  await inWorker("keepPixels('the palette')");
+  await pressKey("Enter", "Enter", 13);
+  await waitUntil(async () => !(await textFieldFocused()), `the command palette did not close after Enter chose ${title}`);
+  await waitUntil(async () => (await inWorker("differingFrom('the palette')")) > screenChangeFewest, `the canvas did not change after the command palette chose ${title}`);
+}
+
+// The tour opens on Harbor, which runs live; the Overview waits for its user.
+await showPage("Overview");
 const overviewIdle = await idleTurns("the Overview");
 
 // Down the rail's column, wherever its rows lie, until one shows the pointer.
@@ -221,24 +258,12 @@ await idleTurns("the Overview, under the mouse");
 
 await inWorker("keepPixels('overview')");
 await expectDrawnAfter("Ctrl+PageDown", () => chord("PageDown", "PageDown", 34));
-const screenChangeFewest = 0.05;
 await waitUntil(async () => (await inWorker("differingFrom('overview')")) > screenChangeFewest, "the canvas still showed the Overview after Ctrl+PageDown");
 const nextScreenChange = await inWorker("differingFrom('overview')");
 
-// A frame drawn after a chord can be the heartbeat's, before the worker
-// took the chord, and the tour takes one screen change from a record:
-// the next chord waits until the canvas shows another screen.
-async function expectScreenChangedBy(what, act) {
-  await inWorker("keepPixels('before the chord')");
-  await expectDrawnAfter(what, act);
-  await waitUntil(async () => (await inWorker("differingFrom('before the chord')")) > screenChangeFewest, `the canvas showed the same screen after ${what}`);
-}
-
-// Harbor, the next screen, runs live; Settings, the seventh, waits for its
-// user.
-const toSettings = () => chord("7", "Digit7", 55);
-await expectScreenChangedBy("Ctrl+7", toSettings);
-const settingsIdle = await idleTurns("Settings");
+// Settings Form waits for its user too.
+await showPage("Settings Form");
+const settingsIdle = await idleTurns("Settings Form");
 
 await inWorker("keepPixels('before the loss')");
 await inWorker("(globalThis.loseContext = zuiHost.drawers.get(0).gl.getExtension('WEBGL_lose_context'), loseContext.loseContext(), true)");
@@ -328,10 +353,8 @@ const shownChange = await inWorker("differingFrom('before hidden')");
 if (shownChange > keptScreenChangeMost) await fail(`once the page was shown again, ${(shownChange * 100).toFixed(1)}% of the canvas differs from before it was hidden`);
 await send("Target.closeTarget", { targetId: otherTab });
 
-// Clickable Chaos, two screens back from the Overview, turns its wall in a
-// wave unless motion is reduced.
-await expectScreenChangedBy("Ctrl+1", () => chord("1", "Digit1", 49));
-for (let step = 0; step < 2; step += 1) await expectScreenChangedBy("Ctrl+PageUp", () => chord("PageUp", "PageUp", 33));
+// Clickable Chaos turns its wall in a wave unless motion is reduced.
+await showPage("Clickable Chaos");
 // How often the worker draws the wall is the machine's: CI's software
 // rendering draws it a few times a second, a twentieth of the display's
 // rate. That it moves is not: the worker takes more turns than the
@@ -363,20 +386,32 @@ if (stillWallChange > keptScreenChangeMost) await fail(`${(stillWallChange * 100
 await expectSetting("reduced_motion", "false", () => emulateMedia({ "prefers-reduced-motion": "no-preference" }));
 const movingAgain = await expectWallMoving(" once motion was no longer reduced");
 
-// Back on Settings, a click in its Port field gives it the focus, and the
-// page its hidden field.
-const portField = { x: 540, y: 434 };
+// Back on Settings Form, Tab reaches its first field, whose caret the page
+// places its hidden text field at; once a press on the title bar has taken
+// the focus away, a click in that field gives it the focus again, and the
+// page its hidden field there.
 async function click({ x, y }) {
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
 }
-await expectDrawnAfter("Ctrl+7", toSettings);
+const placedTextField = () => evaluate(`(({ left, top }, bounds) => [parseFloat(left) - bounds.left, parseFloat(top) - bounds.top])(document.activeElement.style, host.canvas.getBoundingClientRect())`);
+await showPage("Settings Form");
 await pause(animationSettleMilliseconds);
-await expectDrawnAfter("a click in the Port field", () => click(portField));
-await waitUntil(() => evaluate(`document.activeElement?.tagName === "TEXTAREA"`), "the page did not focus its hidden text field after a click in the Port field");
-const placedField = await evaluate(`(({ left, top }, bounds) => [parseFloat(left) - bounds.left, parseFloat(top) - bounds.top])(document.activeElement.style, host.canvas.getBoundingClientRect())`);
-const portFieldReach = 200;
-if (Math.abs(placedField[0] - portField.x) > portFieldReach || Math.abs(placedField[1] - portField.y) > 20) await fail(`the hidden text field is at ${placedField}, not at the Port field's caret near ${[portField.x, portField.y]}`);
+const tabsToAFieldMost = 40;
+for (let presses = 0; !(await textFieldFocused()); presses += 1) {
+  if (presses === tabsToAFieldMost) await fail(`${tabsToAFieldMost} presses of Tab reached no text field of Settings Form`);
+  await expectDrawnAfter("Tab", () => pressKey("Tab", "Tab", 9));
+}
+const [caretX, caretY] = await placedTextField();
+const titleBarWordmark = { x: 40, y: 24 };
+await expectDrawnAfter("a press on the title bar", () => click(titleBarWordmark));
+await waitUntil(async () => !(await textFieldFocused()), "a press on the title bar did not take the focus from the text field");
+const fieldPoint = { x: caretX + 2, y: caretY + 8 };
+await expectDrawnAfter("a click in the field", () => click(fieldPoint));
+await waitUntil(textFieldFocused, "the page did not focus its hidden text field after a click in the field");
+const placedField = await placedTextField();
+const fieldReach = 200;
+if (Math.abs(placedField[0] - fieldPoint.x) > fieldReach || Math.abs(placedField[1] - fieldPoint.y) > 20) await fail(`the hidden text field is at ${placedField}, not at the field's caret near ${[fieldPoint.x, fieldPoint.y]}`);
 
 const textReceived = () =>
   inWorker(`new TextDecoder().decode(new Uint8Array(zuiHost.memory.buffer, zuiHost.module.zuiTourTextReceived() >>> 0, zuiHost.module.zuiTourTextReceivedBytes() >>> 0).slice())`);
@@ -415,12 +450,12 @@ clearTimeout(watchdog);
 await page.close();
 const perSecond = ({ turns, animation }) => `${(turns / (idleMilliseconds / 1000)).toFixed(1)} turns a second of the display's ${(animation / (idleMilliseconds / 1000)).toFixed(0)}`;
 console.log(
-  `check_host: the worker drew ${distinctColors} colors at 1600×1000; idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(settingsIdle)} on Settings; ` +
+  `check_host: the worker drew ${distinctColors} colors at 1600×1000; idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(settingsIdle)} on Settings Form; ` +
     `the mouse over the rail showed the pointer and Ctrl+PageDown changed ${(nextScreenChange * 100).toFixed(0)}% of the canvas; ` +
-    `after a lost context came back, ${(restoredChange * 100).toFixed(2)}% of Settings differs from before; ` +
+    `after a lost context came back, ${(restoredChange * 100).toFixed(2)}% of Settings Form differs from before; ` +
     `the canvas's luminance went from ${darkLuminance.toFixed(0)} dark to ${lightLuminance.toFixed(0)} light, more contrast changed ${(contrastChange * 100).toFixed(1)}% of it ` +
     `and right to left ${(mirroredChange * 100).toFixed(0)}%; hidden, the worker drew no frame and took ${turnsWhileHidden} turns in ${hiddenMilliseconds / 1000} s; ` +
     `on Clickable Chaos it took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
     `${reducedMotionIdle.turns} in ${idleMilliseconds / 1000} s with reduced motion, changing ${(stillWallChange * 100).toFixed(2)}% in ${quietMilliseconds / 1000} s, and ${movingAgain.turns} after; ` +
-    `the Port field's hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
+    `Settings Form's hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
 );

@@ -1,11 +1,12 @@
 //! What every screen of the tour shares, whatever draws it: its sources,
-//! screens and lanes, typefaces and colors, and the text it measures with.
+//! screens and sections, typefaces and colors, and the text it measures with.
 
 const std = @import("std");
 const zui_glyphs = @import("zui_glyphs");
 const zui_fonts = @import("zui_fonts");
 pub const zui = @import("zui");
 pub const zui_widgets = @import("zui_widgets");
+pub const zui_widgets_data = @import("zui_widgets_data");
 pub const zui_reflect = @import("zui_reflect");
 pub const zui_async = @import("zui_async");
 pub const Perf = @import("perf.zig").Perf;
@@ -24,64 +25,141 @@ pub const Sources = struct {
     quiet_reading: quiet_machine.ReadingSource = .{},
 };
 
-/// Every screen of the tour, in the order Ctrl+PgDn steps through them; the
-/// rail groups them by lane. A renderer that does not draw what a screen
-/// needs is not offered it: `Kit.offered_screens`.
+/// Every screen of the tour, in the order the rail lists them, which
+/// Ctrl+1 to Ctrl+0 and Ctrl+PgUp/PgDn follow. A renderer that does not
+/// draw what a screen needs is not offered it: `Kit.offered_screens`.
 pub const Screen = enum {
-    overview,
     harbor,
     x_ray,
-    photo_cull,
-    log_tail,
     kanban,
-    settings_form,
-    field_guide,
-    quiet_machine,
-    time_machine,
-    break_it,
     gesture_arena,
     light_lab,
-    one_declaration,
-    cabin_booking,
     manifest,
+    photo_cull,
     voyage,
+    cabin_booking,
     bridge,
-    clickable_chaos,
+    log_tail,
+    time_machine,
+    break_it,
+    quiet_machine,
+    settings,
+    field_guide,
+    overview,
     preferences,
+    settings_form,
+    one_declaration,
+    clickable_chaos,
 
     pub const Info = struct {
         title: []const u8,
         tagline: []const u8,
         features: []const []const u8,
-        lane: Lane,
+        section: Section,
     };
 };
 
-/// The four ways the tour shows zui: where to start, a product built on it,
-/// real problems solved plainly, and pages built to impress.
-pub const Lane = enum {
-    start,
-    flagship,
-    field_case,
-    spectacle,
+/// The rail's headed sections, in its order.
+pub const Section = enum {
+    operations,
+    cargo,
+    systems,
+    more,
 
-    pub fn name(lane: Lane) []const u8 {
-        return switch (lane) {
-            .start => "Start",
-            .flagship => "Flagship",
-            .field_case => "Field case",
-            .spectacle => "Spectacle",
-        };
-    }
-
-    pub fn emphasis(lane: Lane) Emphasis {
-        return switch (lane) {
-            .start => .neutral,
-            .flagship, .spectacle => .accent,
-            .field_case => .success,
+    pub fn name(section: Section) []const u8 {
+        return switch (section) {
+            .operations => "Operations",
+            .cargo => "Cargo",
+            .systems => "Systems",
+            .more => "More",
         };
     }
 };
+
+/// What the Settings page sets that the tokens do not follow: the profile,
+/// the notifications, the units and where the performance readout shows.
+pub const Settings = struct {
+    profile: Profile = .{},
+    notifications: Notifications = .{},
+    units: Units = .{},
+    performance_readout: PerformanceReadout = .status_bar,
+
+    /// Points the profile's fields at their buffers; `settings` stays put
+    /// from here on.
+    pub fn init(settings: *Settings) void {
+        settings.* = .{};
+        settings.profile.name = .init(&settings.profile.name_bytes, "Alex Sorensen");
+        settings.profile.email = .init(&settings.profile.email_bytes, "a.sorensen@saltmere.port");
+    }
+};
+
+pub const Profile = struct {
+    name_bytes: [64]u8 = undefined,
+    name: zui_widgets.EditableText = undefined,
+    email_bytes: [96]u8 = undefined,
+    email: zui_widgets.EditableText = undefined,
+    role: Role = .harbourmaster,
+};
+
+/// Who is using Berthline: the duty harbourmaster, or a ship's master on
+/// the captain portal.
+pub const Role = enum {
+    harbourmaster,
+    captain,
+
+    pub fn name(role: Role) []const u8 {
+        return switch (role) {
+            .harbourmaster => "Harbourmaster",
+            .captain => "Captain",
+        };
+    }
+};
+
+pub const Notifications = struct {
+    delivery: std.EnumArray(NotificationCategory, Delivery) = .initFill(.in_app),
+    quiet_from: zui_widgets_data.Time = .{ .hour = 22, .minute = 0 },
+    quiet_until: zui_widgets_data.Time = .{ .hour = 6, .minute = 0 },
+};
+
+pub const NotificationCategory = enum {
+    requests,
+    incidents,
+    weather,
+    eta_changes,
+
+    pub fn name(category: NotificationCategory) []const u8 {
+        return switch (category) {
+            .requests => "Requests",
+            .incidents => "Incidents",
+            .weather => "Weather",
+            .eta_changes => "ETA changes",
+        };
+    }
+};
+
+pub const Delivery = enum { in_app, desktop, both, none };
+
+/// How the port's readouts show speed, depth and the time of day.
+pub const Units = struct {
+    speed: Speed = .knots,
+    depth: Depth = .metres,
+    clock: Clock = .port_time,
+    hours: Hours = .twenty_four,
+
+    pub const Speed = enum { knots, kilometres_per_hour };
+    pub const Depth = enum { metres, feet };
+    /// Port time is UTC+1.
+    pub const Clock = enum { port_time, utc };
+    pub const Hours = enum { twenty_four, twelve };
+
+    pub const speed_labels = [_][]const u8{ "Knots", "km/h" };
+    pub const depth_labels = [_][]const u8{ "Metres", "Feet" };
+    pub const clock_labels = [_][]const u8{ "Port time", "UTC" };
+    pub const hours_labels = [_][]const u8{ "24-hour", "12-hour" };
+};
+
+/// Where the frame's performance shows.
+pub const PerformanceReadout = enum { hidden, status_bar, status_bar_and_strip };
 
 /// A producer that runs only while the UI reads its source: the UI demands
 /// it each frame it reads, releases it once it stops, and the producer

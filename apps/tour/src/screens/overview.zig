@@ -1,7 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 
-const lanes_shown = [_]@import("../shared.zig").Lane{ .flagship, .field_case, .spectacle };
+const sections_shown = [_]@import("../shared.zig").Section{ .operations, .cargo, .systems };
 
 const FrameStep = struct { name: []const u8, detail: []const u8 };
 
@@ -15,12 +15,12 @@ const frame_steps = [_]FrameStep{
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
-    const Lane = kit.Lane;
+    const Section = kit.Section;
     const Screen = kit.Screen;
     return struct {
-        /// The landing page: what zui is, and every screen this renderer is
-        /// offered, by lane. It declares nothing that moves, so the tour
-        /// sleeps here between the strip's heartbeats.
+        /// About zui: what it is, and every screen this renderer is offered
+        /// in Berthline's sections. It declares nothing that moves, so the
+        /// tour sleeps here between the status bar's heartbeats.
         pub const Overview = struct {
             pub fn declare(_: *Overview, ui: *Ui, shell: *const Shell) void {
                 introduction(ui, shell);
@@ -28,7 +28,7 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
                     defer ui.close();
-                    for (lanes_shown) |lane| laneCard(ui, shell, lane);
+                    for (sections_shown) |section| sectionCard(ui, shell, section);
                 }
                 facts(ui, shell);
             }
@@ -59,27 +59,27 @@ pub fn Using(comptime kit: type) type {
             }
         }
 
-        fn laneDescription(lane: Lane) []const u8 {
-            return switch (lane) {
-                .start => "Where the tour begins.",
-                .flagship => "A product built on zui, then the same product with its workings pointed out.",
-                .field_case => "Real problems, each solved plainly.",
-                .spectacle => "Pages built to show what an immediate-mode engine can do.",
+        fn sectionDescription(section: Section) []const u8 {
+            return switch (section) {
+                .operations => "The harbour itself: berths, traffic and the map.",
+                .cargo => "What the vessels carry, and the papers that go with it.",
+                .systems => "The feeds, the replays and the limits behind the port.",
+                .more => "Settings, the handbook and the pages of zui itself.",
             };
         }
 
-        fn screensIn(lane: Lane) usize {
+        fn screensIn(section: Section) usize {
             var count: usize = 0;
             for (kit.offered_screens) |screen| {
-                if (kit.info(screen).lane == lane) count += 1;
+                if (kit.info(screen).section == section) count += 1;
             }
             return count;
         }
 
-        fn laneCard(ui: *Ui, shell: *const Shell, lane: Lane) void {
+        fn sectionCard(ui: *Ui, shell: *const Shell, section: Section) void {
             const colors = shell.colors;
             ui.open(.{
-                .id = .indexed("overview.lane", @intFromEnum(lane)),
+                .id = .indexed("overview.section", @intFromEnum(section)),
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow_equal, .height = .grow }, .padding = .all(16), .child_gap = 6 },
                 .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8) },
                 .scroll = .{},
@@ -88,16 +88,16 @@ pub fn Using(comptime kit: type) type {
             {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(18) } }, .decoration = .{ .background = lane.emphasis().fill(colors), .corner_radius = .all(1.5) } });
-                shell.label(ui, .heading, lane.name());
+                ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(18) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(1.5) } });
+                shell.label(ui, .heading, section.name());
                 shell.spacer(ui);
-                const count = screensIn(lane);
+                const count = screensIn(section);
                 shell.print(ui, .caption, "{d} {s}", .{ count, if (count == 1) "screen" else "screens" });
             }
-            shell.label(ui, .caption, laneDescription(lane));
+            shell.label(ui, .caption, sectionDescription(section));
             ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(4) } } });
             for (kit.offered_screens) |screen| {
-                if (kit.info(screen).lane == lane) screenRow(ui, shell, screen);
+                if (kit.info(screen).section == section) screenRow(ui, shell, screen);
             }
         }
 

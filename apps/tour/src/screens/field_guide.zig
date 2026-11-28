@@ -131,7 +131,7 @@ pub fn Using(comptime kit: type) type {
             notice_storage: [3]zui_widgets.ToastEntry = undefined,
             notices: zui_widgets.ToastQueue = .{ .entries = &.{} },
 
-            /// The toggles the top bar's menu offers while this screen is open.
+            /// The toggles the page header's View options offers while this screen is open.
             pub fn declareMenuToggles(self: *FieldGuide, ui: *Ui, shell: *const Shell) void {
                 _ = shell.widgets.checkbox(ui, .of("menu.field_guide.compact"), "Compact cards", &self.compact, .{});
                 _ = shell.widgets.checkbox(ui, .of("menu.field_guide.counts"), "Show how many guides a section holds", &self.show_counts, .{});
@@ -140,7 +140,6 @@ pub fn Using(comptime kit: type) type {
             pub fn declare(self: *FieldGuide, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 if (self.notices.entries.len == 0) self.notices = .init(&self.notice_storage);
-                shell.pageHeading(ui, "FIELD GUIDE", "Containers and navigation", "A documentation browser drawn from the tokens: sections on tabs, views in a groove, a trail back, cards and areas that scroll.");
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
                 self.trail(ui, shell);

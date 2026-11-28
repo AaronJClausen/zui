@@ -2,8 +2,8 @@
 //
 // Runs the tour in a worker, as the page will: on each tick, the
 // page's clock, a made-up time for drawing the frame before, and the
-// records the client wrote of the mouse crossing each of the tour's
-// thirteen screens, with Ctrl+PageDown between them. Then `tour-frames`
+// records the client wrote of the mouse crossing each of thirteen of the
+// tour's screens, each shown by its title through the command palette. Then `tour-frames`
 // runs the tour natively on the same ticks, and the worker's frames must be
 // its bytes, the tour's tasks must have run alike, and the client must
 // decode every frame. Both time the tour's frames on a steady stopwatch,
@@ -18,7 +18,10 @@ import { join } from "node:path";
 import { Inbox, startWorker } from "./worker_port.mjs";
 
 const watchdogMilliseconds = 300_000;
-const screens = 13;
+// Found by title, wherever the rail lists them. Manifest's tree is not
+// among them: its rows' ids differ between wasm32 and a 64-bit native build.
+const walked = ["Overview", "Harbor", "Harbor X-ray", "Photo Culling", "Log Tail", "Kanban", "Settings Form", "Field Guide", "Quiet Machine", "Time Machine", "Break It", "Gesture Arena", "Light Lab"];
+const screens = walked.length;
 const framesPerScreen = 24;
 const canvas = [1440, 900];
 const mouse = { id: 1, kind: 0 };
@@ -52,13 +55,35 @@ function clientError() {
 
 if (!client.zuiWebInit()) await fail(`the client could not reserve its memory: ${clientError()}`);
 
-function key(down, name, now) {
+function key(down, name, now, code = name, held = control) {
   const names = client.zuiWebKeyNames() >>> 0;
   const most = client.zuiWebKeyNameBytesMost() >>> 0;
   const memory = new Uint8Array(client.memory.buffer);
   const written = textEncoder.encodeInto(name, memory.subarray(names, names + most)).written;
-  textEncoder.encodeInto(name, memory.subarray(names + most, names + 2 * most));
-  client.zuiWebKey(down, written, written, down || name !== "Control" ? control : 0, false, now);
+  const codeWritten = textEncoder.encodeInto(code, memory.subarray(names + most, names + 2 * most)).written;
+  client.zuiWebKey(down, written, codeWritten, down || name !== "Control" ? held : 0, false, now);
+}
+
+function type(text) {
+  const at = client.zuiWebTypedText() >>> 0;
+  const written = textEncoder.encodeInto(text, new Uint8Array(client.memory.buffer, at, client.zuiWebTypedTextBytesMost() >>> 0)).written;
+  client.zuiWebTyped(written);
+}
+
+// Over a screen's first three ticks: Ctrl+K opens the command palette, its
+// title is typed into the palette's query, and Enter shows it.
+function showScreen(index, step, now) {
+  if (step === 0) {
+    key(true, "Control", now);
+    key(true, "k", now, "KeyK");
+    key(false, "k", now, "KeyK");
+    key(false, "Control", now);
+  } else if (step === 1) {
+    type(walked[index]);
+  } else if (step === 2) {
+    key(true, "Enter", now, "Enter", 0);
+    key(false, "Enter", now, "Enter", 0);
+  }
 }
 
 function takeRecord(now) {
@@ -97,12 +122,7 @@ try {
   for (let tick = 1; tick <= screens * framesPerScreen; tick += 1) {
     const now = (tick * 1000) / 60;
     const step = (tick - 1) % framesPerScreen;
-    if (step === 0 && tick > 1) {
-      key(true, "Control", now);
-      key(true, "PageDown", now);
-      key(false, "PageDown", now);
-      key(false, "Control", now);
-    }
+    showScreen(Math.floor((tick - 1) / framesPerScreen), step, now);
     const across = step / framesPerScreen;
     client.zuiWebPointerMove(mouse.id, mouse.kind, across * canvas[0], across * canvas[1], 0, 0, 0, now);
     const records = takeRecord(now);
