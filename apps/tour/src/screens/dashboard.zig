@@ -62,9 +62,12 @@ const ids = zui.ids(.{
     "dashboard.export",
     "dashboard.export.progress",
     "dashboard.copy",
+    "dashboard.watch",
     "dashboard.toasts",
 });
 
+/// The button that opens the watch above the status bar.
+pub const watch_id = ids.@"dashboard.watch";
 /// The page's scrolling content.
 pub const content_id = ids.dashboard;
 pub const greeting_id = ids.@"dashboard.greeting";
@@ -439,7 +442,7 @@ pub fn Using(comptime kit: type) type {
                     berthsPanel(ui, shell, tour);
                     page.activityPanel(ui, shell);
                 }
-                page.actions(ui, shell);
+                page.actions(ui, shell, tour);
                 area.end(ui);
                 if (shell.widgets.toasts(ui, toasts_id, &page.toasts)) |tag| {
                     if (tag == report_toast_tag) _ = page.toasts.push(.{ .message = "This host gives Berthline no clipboard yet; the report stays on the Dashboard." });
@@ -755,10 +758,11 @@ pub fn Using(comptime kit: type) type {
                 if (last != page.activity_count) ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(@as(f32, @floatFromInt(page.activity_count - last)) * row_height) } } });
             }
 
-            fn actions(page: *Dashboard, ui: *Ui, shell: *const Shell) void {
+            fn actions(page: *Dashboard, ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const widgets = shell.widgets;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
+                if (widgets.button(ui, watch_id, "Watch", .{ .variant = .secondary })) tour.openWatch();
                 shell.spacer(ui);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(export_progress_width) }, .child_alignment = .{ .y = .center } } });
                 switch (page.export_phase) {

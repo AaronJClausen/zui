@@ -135,7 +135,6 @@ pub fn Kit(comptime spec: Spec) type {
                 .cargo_flow => .{ .title = "Cargo flow", .tagline = "Where cargo is moving right now, quay to yard to gate", .section = .cargo, .features = &.{ "nodeGraph", "drag", "Port commands" } },
                 .telemetry => .{ .title = "Telemetry", .tagline = "What the port's systems say, and the grid's balance", .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
                 .incidents => .{ .title = "Incidents", .tagline = "What happened, and what would have prevented it", .section = .systems, .features = &.{ "timeline", "replay", "determinism" } },
-                .quiet_machine => .{ .title = "Quiet Machine", .tagline = "A busy page that declares almost no frames", .section = .systems, .features = &.{ "requestFrameAt", "NextFrame", "idle" } },
                 .settings => .{ .title = "Settings", .tagline = "Everything Berthline lets you set, in one place", .section = .more, .features = &.{ "navigationList", "groupBox", "labeledRowWith" } },
                 .field_guide => .{ .title = "Field Guide", .tagline = "A docs browser's section tabs, trail, cards, menus and popovers", .section = .more, .features = &.{ "tabs", "menu", "popover" } },
                 .overview => .{ .title = "Overview", .tagline = "Four ways to see zui, drawn by " ++ renderer_name, .section = .more, .features = &.{ "flagship", "field cases", "spectacles" } },

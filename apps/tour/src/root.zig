@@ -64,6 +64,11 @@ pub const settings_sections_id = @import("screens/settings.zig").sections_id;
 pub const status_bar_id = @import("tour.zig").status_bar_id;
 pub const port_status_ids = @import("tour.zig").port_status_ids;
 pub const diagnostics_warning_id = @import("tour.zig").diagnostics_warning_id;
+pub const watch_id = @import("tour.zig").watch_id;
+pub const watch_close_id = @import("tour.zig").watch_close_id;
+pub const watch_compare_id = @import("tour.zig").watch_compare_id;
+pub const watch_readout_ids = @import("tour.zig").watch_readout_ids;
+pub const FramesPerMinute = @import("tour.zig").FramesPerMinute;
 pub const scenario_dropdown_id = @import("tour.zig").scenario_dropdown_id;
 pub const port_switcher_id = @import("tour.zig").port_switcher_id;
 pub const performance_readout_id = @import("tour.zig").performance_readout_id;
@@ -96,6 +101,7 @@ pub const Config = struct {
 /// --frames <count>       quit after this many frames, printing whether every frame was ok
 /// --cycle <frames>       move to the next screen every this many frames, in live mode
 /// --zui-debug            open zui_debug's inspector, which F12 toggles
+/// --watch                open the watch above the status bar
 /// --measure-idle         print the CPU time an idle tour uses over 10 s, then quit
 /// --hidden               for the target: keep the window hidden
 /// --screenshot <path>    for the target: save the window once the tour settles, then quit
@@ -110,8 +116,9 @@ pub const Options = struct {
     screenshot_path: ?[:0]const u8 = null,
     measure_idle: bool = false,
     measure_startup: bool = false,
+    watch: bool = false,
 
-    pub const usage = "--screen <name>, --frames <count>, --cycle <frames>, --zui-debug, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
+    pub const usage = "--screen <name>, --frames <count>, --cycle <frames>, --zui-debug, --watch, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
 
     /// The options `arguments` give, the program's name first.
     pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScreen, InvalidCharacter, Overflow }!Options {
@@ -143,6 +150,8 @@ pub const Options = struct {
                 options.measure_startup = true;
             } else if (std.mem.eql(u8, argument, "--zui-debug")) {
                 options.zui_debug = true;
+            } else if (std.mem.eql(u8, argument, "--watch")) {
+                options.watch = true;
             } else {
                 return error.UnknownArgument;
             }
@@ -230,6 +239,7 @@ pub fn App(comptime config: Config) type {
             if (options.screen) |screen| app.tour.show(screen);
             app.tour.cycle_every = options.cycle_every;
             app.tour.zui_debug_open = options.zui_debug;
+            if (options.watch) app.tour.openWatch();
             if (options.measure_idle) {
                 app.tour.heartbeat = false;
                 app.idle_measurement = .{ .launched_at = app.now() };

@@ -21,6 +21,7 @@ test {
     _ = @import("telemetry_tests.zig");
     _ = @import("incidents_tests.zig");
     _ = @import("stress_tests.zig");
+    _ = @import("watch_tests.zig");
 }
 
 const testing = std.testing;
@@ -595,6 +596,9 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try driven.press(&.{.space});
     try testing.expect(app.zui_debug_open);
     try driven.press(&.{.space});
+    try testing.expect(try driven.tabReaches(.of("settings.watch.open"), most));
+    try driven.press(&.{.enter});
+    try testing.expect(app.watch_open);
     try testing.expect(try driven.tabReaches(.of("settings.stress.vessels"), most));
     try driven.press(&.{.right});
     try testing.expectEqual(@as(u32, 100), app.settings.stress.extra_vessels);
@@ -703,7 +707,6 @@ test "View options shows a screen's own toggles only on that screen, and they wo
     const toggles = [_]struct { tour.Screen, zui.Id }{
         .{ .telemetry, .of("menu.telemetry.follow") },
         .{ .field_guide, .of("menu.field_guide.compact") },
-        .{ .quiet_machine, .of("menu.quiet_machine.game_loop") },
         .{ .clickable_chaos, .of("menu.clickable_chaos.layout_boxes") },
     };
     for (kit.offered_screens) |screen| {
@@ -1001,7 +1004,7 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     try testing.expectEqual(kit.offered_screens.len - captain_pages, listed);
     try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
     try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(kit.offered_screens[0])].shortcut);
-    try testing.expectEqualStrings("Ctrl+0", rail.items[rail.rowOf(kit.offered_screens[9])].shortcut);
+    try testing.expectEqualStrings("Ctrl+9", rail.items[rail.rowOf(kit.offered_screens[8])].shortcut);
     try testing.expectEqualStrings("Ctrl+,", rail.items[rail.rowOf(.settings)].shortcut);
     try testing.expectEqualStrings("", rail.items[rail.rowOf(.clickable_chaos)].shortcut);
 
@@ -1288,12 +1291,12 @@ test "zui_app runs the tour through every screen it is offered, and stops at the
 fn ignoreNotice(_: zui_app.Notice) void {}
 
 test "the options take the targets' flags" {
-    const arguments = [_][:0]const u8{ "tour", "--screen", "inspections", "--frames", "600", "--cycle", "50", "--zui-debug", "--screenshot", "tour.png" };
+    const arguments = [_][:0]const u8{ "tour", "--screen", "inspections", "--frames", "600", "--cycle", "50", "--zui-debug", "--watch", "--screenshot", "tour.png" };
     const options: tour.Options = try .parse(&arguments);
     try testing.expectEqual(tour.Screen.inspections, options.screen.?);
     try testing.expectEqual(@as(u64, 600), options.frame_limit.?);
     try testing.expectEqual(@as(u32, 50), options.cycle_every.?);
-    try testing.expect(options.zui_debug and options.hidden);
+    try testing.expect(options.zui_debug and options.hidden and options.watch);
     try testing.expectEqualStrings("tour.png", options.screenshot_path.?);
     try testing.expectError(error.UnknownScreen, tour.Options.parse(&.{ "tour", "--screen", "nowhere" }));
     try testing.expectError(error.UnknownArgument, tour.Options.parse(&.{ "tour", "--fast" }));

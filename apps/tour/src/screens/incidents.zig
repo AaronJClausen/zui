@@ -24,6 +24,7 @@ pub const most_tugs_kept = 2;
 pub const branch_most_ticks = 3 * 3600 / port.tick_seconds;
 const replay_seconds_per_second = 60;
 const most_markers = 8;
+const most_live_incidents = port_feed.capacity.incidents;
 const channel_metres = @as(u32, @intCast(port.pilot_station_decimetres[1] - port.turning_basin_decimetres[1])) / 10;
 const berthing_metres = 400;
 const list_width = 300;
@@ -251,15 +252,59 @@ pub fn Using(comptime kit: type) type {
             outcome: ?Outcome = null,
             /// 0 for the recorded incident, then the live run's from 1.
             selected: usize = 0,
+            /// The live run's incidents, from its events.
+            live: [most_live_incidents]port.Incident = undefined,
+            live_count: usize = 0,
+            live_run: u32 = 0,
+            events_taken: bool = false,
 
             pub fn declare(self: *Incidents, ui: *Ui, shell: *const Shell) void {
                 if (!self.recorded) self.startRecording();
+                self.takeIncidents(shell);
+                self.events_taken = true;
                 self.play(ui);
 
                 ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
                 self.incidentList(ui, shell);
                 if (self.selected == 0) self.recordedIncident(ui, shell) else self.liveIncident(ui, shell);
+            }
+
+            /// Keeps the live run's incidents while another page is shown.
+            pub fn afterFrame(self: *Incidents, _: *const Ui, shell: *const Shell) void {
+                if (!self.events_taken) self.takeIncidents(shell);
+                self.events_taken = false;
+            }
+
+            /// The live run's incidents, oldest first.
+            pub fn liveIncidents(self: *const Incidents) []const port.Incident {
+                return self.live[0..self.live_count];
+            }
+
+            fn takeIncidents(self: *Incidents, shell: *const Shell) void {
+                const snapshot = shell.port.snapshot;
+                if (snapshot.run != self.live_run) {
+                    self.live_run = snapshot.run;
+                    self.live_count = 0;
+                    self.selected = 0;
+                }
+                for (shell.port.events) |event| {
+                    if (self.live_count == most_live_incidents) return;
+                    const incident: port.Incident = switch (event.kind) {
+                        .allision => .{
+                            .at = event.at,
+                            .kind = .allision,
+                            .vessel = event.vessel,
+                            .berth = if (snapshot.vesselBySerial(event.vessel)) |struck| struck.berth orelse 0 else 0,
+                            .impact_millimetres_per_second = @intCast(@max(0, event.value)),
+                            .wind = snapshot.weather.gust,
+                        },
+                        .breaker_tripped => .{ .at = event.at, .kind = .breaker_trip, .wind = snapshot.weather.gust },
+                        else => continue,
+                    };
+                    self.live[self.live_count] = incident;
+                    self.live_count += 1;
+                }
             }
 
             fn startRecording(self: *Incidents) void {
@@ -316,7 +361,7 @@ pub fn Using(comptime kit: type) type {
                 }
                 shell.divider(ui);
                 shell.label(ui, .caption, "IN THIS RUN");
-                const live = shell.port.snapshot.incidentList();
+                const live = self.liveIncidents();
                 if (live.len == 0) shell.label(ui, .body, "None yet.");
                 for (live, 1..) |incident, row| {
                     var label_bytes: [96]u8 = undefined;
@@ -334,7 +379,7 @@ pub fn Using(comptime kit: type) type {
 
             fn liveIncident(self: *const Incidents, ui: *Ui, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
-                const incident = snapshot.incidentList()[self.selected - 1];
+                const incident = self.live[self.selected - 1];
                 shell.openScrollingCard(ui, ids.@"incidents.detail", "", .{ .width = .grow, .height = .grow });
                 defer ui.close();
                 switch (incident.kind) {

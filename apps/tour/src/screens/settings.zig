@@ -12,6 +12,7 @@ const extra_vessels_id: shared.zui.Id = .of("settings.stress.vessels");
 const stress_rings_id: shared.zui.Id = .of("settings.stress.rings");
 const stress_reset_id: shared.zui.Id = .of("settings.stress.reset");
 const open_harbour_map_id: shared.zui.Id = .of("settings.stress.open_map");
+const open_watch_id: shared.zui.Id = .of("settings.watch.open");
 
 /// The `navigationList` of the Settings page's sections; its row for a
 /// section is `sections_id.indexedChild("item", @intFromEnum(section))`.
@@ -321,6 +322,15 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 tools.end(ui);
             }
+
+            const watch = widgets.groupBox(ui, .of("settings.watch"), "Watch", .{ .description = "The port clock, the tide, the wind, the next arrival and the grid, in a panel pinned above the status bar on every page. Each updates only when its value changes." });
+            widgets.labeledRowWith(ui, "Watch window", .{ .description = "Its foot counts the frames of the last minute against a 60 Hz loop's." });
+            if (widgets.button(ui, open_watch_id, "Watch", .{ .variant = .secondary, .size = .small, .disabled = tour.watch_open })) {
+                tour.openWatch();
+                changed = true;
+            }
+            ui.close();
+            watch.end(ui);
 
             const stress = &tour.settings.stress;
             const group = widgets.groupBox(ui, .of("settings.stress"), "Stress scenarios", .{ .description = "Loads the Harbour map past what it draws and what a frame holds. The map draws what fits and says what it left out; the status bar's Diagnostics say what the frame dropped. Nothing else is touched." });

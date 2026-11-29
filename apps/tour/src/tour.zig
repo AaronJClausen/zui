@@ -83,6 +83,15 @@ const ids = zui.ids(.{
     "performance.frame_rate",
     "performance.panel",
     "performance.scroll",
+    "watch",
+    "watch.close",
+    "watch.compare",
+    "watch.clock",
+    "watch.tide",
+    "watch.wind",
+    "watch.arrival",
+    "watch.grid",
+    "watch.frames",
 });
 
 /// The id of the area every screen lays out in.
@@ -142,6 +151,46 @@ pub const performance_panel_id = ids.@"performance.panel";
 /// The id of the performance panel's `scrollArea`, which holds its counters.
 pub const performance_counters_id = ids.@"performance.scroll";
 
+/// The watch's pinned `popover` above the status bar; its panel is
+/// `watch_id.child("panel")`.
+pub const watch_id = ids.watch;
+pub const watch_close_id = ids.@"watch.close";
+/// The watch's *Compare* toggle, which declares a frame at every refresh.
+pub const watch_compare_id = ids.@"watch.compare";
+/// The watch's readouts: the port clock, the tide, the wind, the next
+/// arrival's countdown and the grid's load.
+pub const watch_readout_ids = [_]zui.Id{ ids.@"watch.clock", ids.@"watch.tide", ids.@"watch.wind", ids.@"watch.arrival", ids.@"watch.grid" };
+
+/// The frames declared in each of the last 60 seconds of the tour's
+/// clock, as the watch counts them.
+pub const FramesPerMinute = struct {
+    per_second: [60]u32 = @splat(0),
+    /// The whole second the newest count is of.
+    second: u64 = 0,
+
+    pub fn count(frames: *FramesPerMinute, seconds: f64) void {
+        const now: u64 = @intFromFloat(@max(0, @floor(seconds)));
+        if (now >= frames.second + frames.per_second.len) {
+            frames.per_second = @splat(0);
+        } else {
+            var cleared = frames.second + 1;
+            while (cleared <= now) : (cleared += 1) frames.per_second[slotOf(cleared)] = 0;
+        }
+        frames.second = @max(frames.second, now);
+        frames.per_second[slotOf(now)] += 1;
+    }
+
+    fn slotOf(second: u64) usize {
+        return @intCast(second % 60);
+    }
+
+    pub fn total(frames: *const FramesPerMinute) u32 {
+        var sum: u32 = 0;
+        for (frames.per_second) |counted| sum += counted;
+        return sum;
+    }
+};
+
 /// What a custom title bar's caption button asks of the window, for
 /// whoever holds the host.
 pub const WindowRequest = enum { minimize, toggle_maximized, close };
@@ -177,7 +226,6 @@ pub fn Tour(comptime kit: type) type {
         cargo_flow: ScreenOf(.cargo_flow, "CargoFlow", @import("screens/cargo_flow.zig")),
         telemetry: ScreenOf(.telemetry, "Telemetry", @import("screens/telemetry.zig")),
         incidents: ScreenOf(.incidents, "Incidents", @import("screens/incidents.zig")),
-        quiet_machine: ScreenOf(.quiet_machine, "QuietMachine", @import("screens/quiet_machine.zig")),
         settings: ScreenOf(.settings, "SettingsPage", @import("screens/settings.zig")),
         field_guide: ScreenOf(.field_guide, "FieldGuide", @import("screens/field_guide.zig")),
         overview: ScreenOf(.overview, "Overview", @import("screens/overview.zig")),
@@ -271,6 +319,13 @@ pub fn Tour(comptime kit: type) type {
         view_options_open: bool = false,
         /// Dismissed for the rest of the session.
         banner_dismissed: bool = false,
+        /// The watch, a panel pinned above the status bar where the tour
+        /// opens no window of its own.
+        watch_open: bool = false,
+        /// Declares a frame at every refresh while the watch is open, as a
+        /// game loop would.
+        watch_compare: bool = false,
+        watch_frames: FramesPerMinute = .{},
         toast_storage: [4]zui_widgets.ToastEntry = undefined,
         toasts: zui_widgets.ToastQueue = undefined,
         /// What a caption button asked of the window in this frame, for
@@ -313,6 +368,13 @@ pub fn Tour(comptime kit: type) type {
             tour.current = if (std.mem.indexOfScalar(Screen, kit.offered_screens, screen) != null) screen else kit.offered_screens[0];
             tour.frames_on_screen = 0;
             tour.view_options_open = false;
+        }
+
+        /// Opens the watch: the port clock, the tide, the wind, the next
+        /// arrival and the grid, in a panel pinned above the status bar.
+        pub fn openWatch(tour: *Self) void {
+            if (!tour.watch_open) tour.watch_frames = .{};
+            tour.watch_open = true;
         }
 
         /// Shows the Settings page, at `section` when one is given.
@@ -382,11 +444,12 @@ pub fn Tour(comptime kit: type) type {
             if (tour.settings.performance_readout == .status_bar_and_strip) tour.strip(ui, &frame_shell);
             tour.statusBar(ui, &frame_shell);
             tour.overlays(ui, &frame_shell);
+            tour.watch(ui, &frame_shell);
             if (comptime kit.offers(.harbour_map)) if (tour.current == .harbour_map) tour.screens.harbour_map.declareStressRings(ui, &frame_shell);
             ui.close();
             if (kit.Inspector != void and tour.zui_debug_open) tour.zui_debug_inspector.declare(ui);
 
-            if (tour.live) ui.requestFrame();
+            if (tour.live or (tour.watch_open and tour.watch_compare)) ui.requestFrame();
             tour.port_feed.followHeartbeat(if (tour.heartbeat) tour.started_at else null);
             if (tour.port_feed.nextChangeAt(ui.now())) |change| ui.requestFrameAt(change);
             if (tour.heartbeat) {
@@ -886,6 +949,93 @@ pub fn Tour(comptime kit: type) type {
             }
 
             _ = widgets.toasts(ui, ids.toasts, &tour.toasts);
+        }
+
+        /// The readings a duty officer glances at, each in a slot of its
+        /// own width, and how few frames showing them took.
+        fn watch(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            if (!tour.watch_open) return;
+            tour.watch_frames.count(frame_shell.seconds);
+            const widgets = frame_shell.widgets;
+            const snapshot = frame_shell.port.snapshot;
+            const units = frame_shell.units;
+            const panel = widgets.popover(ui, ids.watch, ids.status_bar, &tour.watch_open, .{ .placement = .above, .pinned = true, .label = "Watch" }) orelse return;
+            defer panel.end(ui);
+            {
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
+                defer ui.close();
+                widgets.labelWith(ui, "Watch", .{ .role = .title });
+                frame_shell.spacer(ui);
+                _ = widgets.toggle(ui, ids.@"watch.compare", "Compare", &tour.watch_compare, .{ .label = "Compare with a game loop" });
+                if (widgets.button(ui, ids.@"watch.close", "Close", .{ .variant = .tertiary, .size = .small })) tour.watch_open = false;
+            }
+
+            const clock = clockOf(snapshot.timeOfDay(), units);
+            watchRow(ui, frame_shell, "Port clock");
+            switch (units.hours) {
+                .twenty_four => widgets.readout(ui, ids.@"watch.clock", .{ .widest = "88:88", .unit = clock.zone, .label = "Port clock" }, "{d:0>2}:{d:0>2}", .{ clock.hour, clock.minute }),
+                .twelve => widgets.readout(ui, ids.@"watch.clock", .{ .widest = "88:88 PM", .unit = clock.zone, .label = "Port clock" }, "{d}:{d:0>2} {s}", .{ if (clock.hour % 12 == 0) 12 else clock.hour % 12, clock.minute, if (clock.hour < 12) "AM" else "PM" }),
+            }
+            ui.close();
+
+            const tide_millimetres: f32 = @floatFromInt(snapshot.tide_millimetres);
+            watchRow(ui, frame_shell, "Tide");
+            widgets.readout(ui, ids.@"watch.tide", .{ .widest = "flood 88.8", .unit = if (units.depth == .metres) "m" else "ft", .label = "Tide" }, "{s} {d:.1}", .{ if (snapshot.tide_rising) "flood" else "ebb", tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
+            ui.close();
+
+            const knots = @as(f32, @floatFromInt(snapshot.weather.wind)) / 10;
+            watchRow(ui, frame_shell, "Wind");
+            widgets.readout(ui, ids.@"watch.wind", .{ .widest = "NW 888", .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = "high", .label = "Wind" }, "{s} {d:.0}", .{ compass_points[(@as(u32, snapshot.weather.direction_degrees) + 22) / 45 % compass_points.len], if (units.speed == .knots) knots else knots * 1.852 });
+            ui.close();
+
+            watchRow(ui, frame_shell, "Next arrival");
+            if (nextArrival(snapshot)) |arriving| {
+                const minutes = (arriving.estimated_eta -| snapshot.now) / std.time.s_per_min;
+                widgets.readout(ui, ids.@"watch.arrival", .{ .widest = "in 88 h 88", .overflow = "in 99+ h", .label = "Next arrival" }, "in {d} h {d:0>2}", .{ minutes / 60, minutes % 60 });
+            } else widgets.readout(ui, ids.@"watch.arrival", .{ .widest = "in 88 h 88", .label = "Next arrival" }, "{s}", .{"none due"});
+            ui.close();
+            if (nextArrival(snapshot)) |arriving| frame_shell.print(ui, .caption, "MV {f}", .{arriving.name});
+
+            watchRow(ui, frame_shell, "Grid");
+            widgets.readout(ui, ids.@"watch.grid", .{ .widest = "100", .unit = "%", .overflow = "999+", .label = "Grid load" }, "{d}", .{snapshot.gridPercent()});
+            ui.close();
+
+            frame_shell.divider(ui);
+            const frames = tour.watch_frames.total();
+            ui.open(.{ .id = ids.@"watch.frames", .layout = .{ .child_gap = 4 } });
+            defer ui.close();
+            frame_shell.print(ui, .tiny, "{d} {s} in the last minute · a 60 Hz loop would have drawn 3,600", .{ frames, if (frames == 1) "frame" else "frames" });
+        }
+
+        /// Opens a row of the watch with its name; declare the reading, then
+        /// `ui.close()`.
+        fn watchRow(ui: *Ui, frame_shell: *const Shell, name: []const u8) void {
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16, .child_alignment = .{ .y = .center } } });
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
+            frame_shell.label(ui, .caption, name);
+            ui.close();
+        }
+
+        /// The vessel at sea due first at the pilot station.
+        fn nextArrival(snapshot: *const port_feed.Snapshot) ?*const port_model.Vessel {
+            var soonest: ?*const port_model.Vessel = null;
+            for (snapshot.vesselList()) |*vessel| {
+                if (@intFromEnum(vessel.phase) > @intFromEnum(port_model.Phase.cleared)) continue;
+                if (vessel.motion != .at_sea and vessel.motion != .underway) continue;
+                if (vessel.estimated_eta <= snapshot.now) continue;
+                if (soonest == null or vessel.estimated_eta < soonest.?.estimated_eta) soonest = vessel;
+            }
+            return soonest;
+        }
+
+        const WatchClock = struct { hour: u32, minute: u32, zone: []const u8 };
+
+        fn clockOf(time_of_day: u32, units: shared.Units) WatchClock {
+            const shown = switch (units.clock) {
+                .port_time => time_of_day,
+                .utc => time_of_day + seconds_per_day - port_time_ahead_of_utc,
+            } % seconds_per_day;
+            return .{ .hour = shown / std.time.s_per_hour, .minute = shown / std.time.s_per_min % 60, .zone = if (units.clock == .utc) "UTC" else "" };
         }
 
         fn runCommand(tour: *Self, index: usize) void {

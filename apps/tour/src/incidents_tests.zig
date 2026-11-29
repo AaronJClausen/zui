@@ -184,8 +184,9 @@ test "an allision in the live run is listed beside the recorded one, and opens i
         fixture.harness.frame_number += 40 * frames_per_tick;
         for (0..10) |_| fixture.harness.ui.release(fixture.harness.frame(window));
     }
-    const snapshot = fixture.harness.tour.port_snapshot;
-    try testing.expectEqual(@as(usize, 1), snapshot.incidentList().len);
+    try testing.expectEqual(@as(u16, 1), fixture.harness.tour.port_snapshot.incident_count);
+    try testing.expectEqual(@as(usize, 1), fixture.page().liveIncidents().len);
+    try testing.expectEqual(port.IncidentKind.allision, fixture.page().liveIncidents()[0].kind);
     try testing.expect(fixture.shows("Allision at B4 · 03:15:10"));
     try fixture.harness.click(F.parts.incidentRowId(1));
     try testing.expectEqual(@as(usize, 1), fixture.page().selected);
