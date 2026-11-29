@@ -78,6 +78,80 @@ pub fn clear(target: anytype, color: anytype) void {
     @memset(target.texels[0 .. target.width * target.height], texel);
 }
 
+/// What drew a pixel, for a suite that holds another drawing to the
+/// reference's within a tolerance for each kind: a solid rectangle's fill
+/// wholly covering the pixel or only partly, a border, a gradient, a
+/// glyph, an image or a shadow.
+pub const CoverageKind = enum(u3) { rectangle_interior, rectangle_edge, border, gradient, glyph, image, shadow };
+
+/// Every kind that drew a pixel, and the last of them.
+pub const PixelKinds = packed struct(u16) {
+    rectangle_interior: bool = false,
+    rectangle_edge: bool = false,
+    border: bool = false,
+    gradient: bool = false,
+    glyph: bool = false,
+    image: bool = false,
+    shadow: bool = false,
+    topmost: CoverageKind = .rectangle_interior,
+    padding: u6 = 0,
+
+    pub const none: PixelKinds = .{};
+
+    pub fn isEmpty(kinds: PixelKinds) bool {
+        return @as(u16, @bitCast(kinds)) & 0x7f == 0;
+    }
+
+    fn with(kinds: PixelKinds, kind: CoverageKind) PixelKinds {
+        var marked = kinds;
+        switch (kind) {
+            inline else => |each| @field(marked, @tagName(each)) = true,
+        }
+        marked.topmost = kind;
+        return marked;
+    }
+};
+
+/// What drew each of `width × height` pixels, the top row first, which
+/// the caller owns.
+pub const KindMap = struct {
+    kinds: []PixelKinds,
+    width: u32,
+    height: u32,
+
+    pub fn at(self: KindMap, x: u32, y: u32) PixelKinds {
+        return self.kinds[y * self.width + x];
+    }
+
+    pub fn clear(self: KindMap) void {
+        @memset(self.kinds[0 .. self.width * self.height], .none);
+    }
+};
+
+/// A deliberate mistake in one kind's drawing, for a test that shows a
+/// suite catches it; `.none` is the reference.
+pub const Mutation = enum {
+    none,
+    /// A solid rectangle's corners a quarter rounder.
+    corner_radius,
+    /// A border half as wide.
+    border_width,
+    /// A gradient run from its end to its start.
+    gradient_direction,
+    /// A glyph a pixel to the right.
+    glyph_offset,
+    /// An image's texels past its edges transparent, not clamped.
+    image_sampling,
+    /// A shadow faded linearly, not by smoothstep.
+    shadow_fade,
+    /// A translucent color premultiplied by its alpha twice.
+    blend,
+};
+
+pub const DrawOptions = struct {
+    mutation: Mutation = .none,
+};
+
 /// Executes every primitive of `scene`, a `Scene`, in paint order into
 /// `target`, an `SdrTarget` or a `HalfFloatTarget`, over what it holds.
 /// Pixels past either the scene's target or `target` are not drawn. A
@@ -87,13 +161,28 @@ pub fn clear(target: anytype, color: anytype) void {
 /// scene's handles are `Image`s, or have no images, and otherwise a value
 /// with `fn imageOf(images, handle) zui_draw.reference.Image`.
 pub fn drawScene(scene: anytype, target: anytype, images: anytype) void {
-    const format = @TypeOf(target).format;
+    executeScene(scene, target, images, .{});
+}
+
+/// `drawScene` with `options`' mistake made, for a test of a suite.
+pub fn drawSceneWith(scene: anytype, target: anytype, images: anytype, comptime options: DrawOptions) void {
+    executeScene(scene, target, images, options);
+}
+
+/// Marks in `map` every kind each primitive of `scene` draws over each
+/// pixel with a coverage and an alpha above zero, as `drawScene` would
+/// draw it, over what `map` holds.
+pub fn markKinds(scene: anytype, map: KindMap, images: anytype) void {
+    executeScene(scene, map, images, .{});
+}
+
+fn executeScene(scene: anytype, target: anytype, images: anytype, comptime options: DrawOptions) void {
     const Scene = @TypeOf(scene);
     const Primitive = @typeInfo(@FieldType(Scene, "primitives")).pointer.child;
     const Color = @FieldType(@FieldType(Primitive, "rectangle"), "first");
     const ImageHandle = @FieldType(@typeInfo(@FieldType(Scene, "textures")).pointer.child, "image");
     comptime checkImages(ImageHandle, @TypeOf(images));
-    const Executor = PrimitiveExecutor(format, Color);
+    const Executor = PrimitiveExecutor(@TypeOf(target), Color, options);
     const width = @min(scene.target_size[0], target.width);
     const height = @min(scene.target_size[1], target.height);
     for (scene.primitives) |*primitive| {
@@ -144,13 +233,16 @@ fn within(box: PixelBox, width: u32, height: u32) PixelBox {
     };
 }
 
-/// Draws one primitive's touched pixels into a target of `format`.
-fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) type {
+/// Draws one primitive's touched pixels into `Destination`, a `Target`, or
+/// marks what drew them in a `KindMap`.
+fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime options: DrawOptions) type {
     const Records = primitives.Primitives(Color);
+    const marks_kinds = Destination == KindMap;
+    const mutation: Mutation = if (marks_kinds) .none else options.mutation;
     return struct {
         const Self = @This();
 
-        target: Target(format),
+        target: Destination,
         clip: primitives.Clip,
         to_local: ?AffineMap,
         touched: PixelBox,
@@ -166,9 +258,10 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
         fn solidRectangle(self: Self, rectangle: *const Records.Rectangle, shape: zui.CornerShape) void {
             const fill = workingColor(rectangle.first);
             const border = workingColor(rectangle.second);
-            const widths = rectangle.edge.border_widths;
+            const widths = if (mutation == .border_width) halved(rectangle.edge.border_widths) else rectangle.edge.border_widths;
+            const radii = if (mutation == .corner_radius) rounder(rectangle.radii, rectangle.bounds) else rectangle.radii;
             const has_border = !std.mem.allEqual(f32, &widths, 0);
-            const inner = innerShape(rectangle.bounds, rectangle.radii, widths, shape);
+            const inner = innerShape(rectangle.bounds, radii, widths, shape);
             var y = self.touched.top;
             while (y < self.touched.bottom) : (y += 1) {
                 var x = self.touched.left;
@@ -178,12 +271,17 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
                     if (clip == 0) continue;
                     const p = self.localPoint(centre);
                     const fill_coverage = shapeCoverage(p, inner.bounds, inner.radii, shape, self.to_local);
-                    const border_coverage = if (has_border) @max(0, shapeCoverage(p, rectangle.bounds, rectangle.radii, shape, self.to_local) - fill_coverage) else 0;
+                    const border_coverage = if (has_border) @max(0, shapeCoverage(p, rectangle.bounds, radii, shape, self.to_local) - fill_coverage) else 0;
                     const fill_level = quantize(fill_coverage * clip);
                     const border_level = quantize(border_coverage * clip);
                     if (fill_level == 0 and border_level == 0) continue;
                     const fill_alpha = fill[3] * unorm[fill_level];
                     const border_alpha = border[3] * unorm[border_level];
+                    if (marks_kinds) {
+                        if (fill_alpha > 0) self.mark(x, y, if (fill_level == 255) .rectangle_interior else .rectangle_edge);
+                        if (border_alpha > 0) self.mark(x, y, .border);
+                        continue;
+                    }
                     const alpha = @min(1, fill_alpha + border_alpha);
                     self.over(x, y, .{
                         fill[0] * fill_alpha + border[0] * border_alpha,
@@ -209,12 +307,13 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
                     const p = self.localPoint(centre);
                     const level = quantize(shapeCoverage(p, rectangle.bounds, rectangle.radii, shape, self.to_local) * clip);
                     if (level == 0) continue;
-                    const amount = clamp((step_x * p[0] + step_y * p[1]) + start, 0, 1);
+                    const along = clamp((step_x * p[0] + step_y * p[1]) + start, 0, 1);
+                    const amount = if (mutation == .gradient_direction) 1 - along else along;
                     if (last_amount != amount) {
                         last_amount = amount;
                         last_color = workingColor(rectangle.first.mixOklab(rectangle.second, amount));
                     }
-                    self.overCovered(x, y, last_color, unorm[level]);
+                    self.overCovered(x, y, last_color, unorm[level], .gradient);
                 }
             }
         }
@@ -225,6 +324,7 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
             const rectangle: TexelRectangle = .{ .x = record.atlas[0], .y = record.atlas[1], .width = record.atlas[2], .height = record.atlas[3] };
             const width: f32 = @floatFromInt(rectangle.width);
             const height: f32 = @floatFromInt(rectangle.height);
+            const shift: f32 = if (mutation == .glyph_offset) 1 else 0;
             var y = self.touched.top;
             while (y < self.touched.bottom) : (y += 1) {
                 var x = self.touched.left;
@@ -233,12 +333,12 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
                     const clip = clipCoverage(centre, self.clip);
                     if (clip == 0) continue;
                     const p = self.localPoint(centre);
-                    const u = (p[0] - left) * width / (right - left) - 0.5;
+                    const u = (p[0] - shift - left) * width / (right - left) - 0.5;
                     const v = (p[1] - top) * height / (bottom - top) - 0.5;
                     const sample = bilinear(u, v, rectangle, atlas, glyphCoverageTexel);
                     const level = quantize(sample[0] / 255 * clip);
                     if (level == 0) continue;
-                    self.overCovered(x, y, color, unorm[level]);
+                    self.overCovered(x, y, color, unorm[level], .glyph);
                 }
             }
         }
@@ -249,6 +349,7 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
             const source = record.source;
             const width: f32 = @floatFromInt(texels.width);
             const height: f32 = @floatFromInt(texels.height);
+            const texelAt = if (mutation == .image_sampling) imageTexelTransparentOutside else imageTexel;
             var y = self.touched.top;
             while (y < self.touched.bottom) : (y += 1) {
                 var x = self.touched.left;
@@ -261,13 +362,13 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
                     if (level == 0) continue;
                     const u = (source[0] + (source[2] - source[0]) * ((p[0] - left) / (right - left))) * width - 0.5;
                     const v = (source[1] + (source[3] - source[1]) * ((p[1] - top) / (bottom - top))) * height - 0.5;
-                    const sample = bilinear(u, v, texels, {}, imageTexel);
+                    const sample = bilinear(u, v, texels, {}, texelAt);
                     self.overCovered(x, y, .{
                         tint[0] * (sample[0] / 255),
                         tint[1] * (sample[1] / 255),
                         tint[2] * (sample[2] / 255),
                         tint[3] * (sample[3] / 255),
-                    }, unorm[level]);
+                    }, unorm[level], .image);
                 }
             }
         }
@@ -286,19 +387,32 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
                     const coverage = if (record.blur == 0)
                         shapeCoverage(p, record.bounds, record.radii, shape, self.to_local)
                     else
-                        1 - smoothstep(clamp(shadowDistance(p, record.bounds, record.radii, shape) / reach, 0, 1));
+                        1 - fade(clamp(shadowDistance(p, record.bounds, record.radii, shape) / reach, 0, 1));
                     const level = quantize(coverage * clip);
                     if (level == 0) continue;
-                    self.overCovered(x, y, color, unorm[level]);
+                    self.overCovered(x, y, color, unorm[level], .shadow);
                 }
             }
         }
 
+        fn fade(x: f32) f32 {
+            return if (mutation == .shadow_fade) x else smoothstep(x);
+        }
+
         /// `color`, straight, covering `coverage` of the pixel: its alpha
         /// times the coverage, and its color premultiplied by that.
-        fn overCovered(self: Self, x: i32, y: i32, color: [4]f32, coverage: f32) void {
+        fn overCovered(self: Self, x: i32, y: i32, color: [4]f32, coverage: f32, comptime kind: CoverageKind) void {
             const alpha = color[3] * coverage;
+            if (marks_kinds) {
+                if (alpha > 0) self.mark(x, y, kind);
+                return;
+            }
             self.over(x, y, .{ color[0] * alpha, color[1] * alpha, color[2] * alpha, alpha });
+        }
+
+        fn mark(self: Self, x: i32, y: i32, kind: CoverageKind) void {
+            const index = @as(usize, @intCast(y)) * self.target.width + @as(usize, @intCast(x));
+            self.target.kinds[index] = self.target.kinds[index].with(kind);
         }
 
         /// The premultiplied `source` over the pixel at `x`, `y`.
@@ -307,12 +421,25 @@ fn PrimitiveExecutor(comptime format: zui.OutputFormat, comptime Color: type) ty
             const texel = &self.target.texels[index];
             const remaining = 1 - source[3];
             var blended: [4]f32 = undefined;
-            for (&blended, source, texel.*) |*channel, from_source, held| {
-                channel.* = from_source + loaded(held) * remaining;
+            for (&blended, source, texel.*, 0..) |*channel, from_source, held, channel_index| {
+                const premultiplied = if (mutation == .blend and channel_index < 3) from_source * source[3] else from_source;
+                channel.* = premultiplied + loaded(held) * remaining;
             }
-            texel.* = stored(format, blended);
+            texel.* = stored(Destination.format, blended);
         }
     };
+}
+
+fn halved(widths: [4]f32) [4]f32 {
+    return .{ widths[0] * 0.5, widths[1] * 0.5, widths[2] * 0.5, widths[3] * 0.5 };
+}
+
+/// Each radius a quarter larger, kept within half the shorter side.
+fn rounder(radii: [4]f32, bounds: [4]f32) [4]f32 {
+    const half_shorter = @min(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 0.5;
+    var grown: [4]f32 = undefined;
+    for (&grown, radii) |*radius, declared| radius.* = @min(declared * 1.25, half_shorter);
+    return grown;
 }
 
 fn loaded(held: anytype) f32 {
@@ -385,6 +512,11 @@ fn glyphCoverageTexel(rectangle: TexelRectangle, atlas: *const GlyphAtlas, colum
     const atlas_x = @as(usize, rectangle.x) + @as(usize, @intCast(column));
     const atlas_y = @as(usize, rectangle.y) + @as(usize, @intCast(row));
     return .{@floatFromInt(atlas.texels[atlas_y * GlyphAtlas.side + atlas_x][1])};
+}
+
+fn imageTexelTransparentOutside(texels: Image, _: void, column: i32, row: i32) [4]f32 {
+    if (column < 0 or row < 0 or column >= texels.width or row >= texels.height) return .{ 0, 0, 0, 0 };
+    return imageTexel(texels, {}, column, row);
 }
 
 fn imageTexel(texels: Image, _: void, column: i32, row: i32) [4]f32 {

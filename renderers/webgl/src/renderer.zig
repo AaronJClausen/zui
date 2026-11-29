@@ -333,6 +333,25 @@ test "a canvas that cannot blur has its backdrop blurs laid out as their tint" {
     try std.testing.expect(renderer.page.frame.vertex_count > 0);
 }
 
+test "rows clipped alike share one batch, however many there are" {
+    var renderer: TestRenderer = .{};
+    try renderer.init(.{ .web = .{ .canvas = 0 } }, &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    const row_count = 3 * DrawList.max_batches;
+    const list: zui.Rect = .{ .x = 0, .y = 0, .width = 40, .height = 30 };
+    var commands: [3 * row_count]TestUi.RenderCommand = undefined;
+    for (0..row_count) |row| {
+        const bounds: zui.Rect = .{ .x = 0, .y = @floatFromInt(row % 30), .width = 40, .height = 1 };
+        commands[3 * row] = .{ .bounds = list, .id = 1, .payload = .{ .clip_begin = list } };
+        commands[3 * row + 1] = .{ .bounds = bounds, .id = 2, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } };
+        commands[3 * row + 2] = .{ .bounds = list, .id = 1, .payload = .clip_end };
+    }
+    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 40, 40 } }, .list = &commands });
+    try std.testing.expectEqual(0, renderer.drawListOverflows());
+    try std.testing.expectEqual(2, renderer.draw_list.batch_count);
+    try std.testing.expectEqual(row_count * 6, renderer.draw_list.batches()[0].vertex_count);
+}
+
 test "a surface of another kind is refused" {
     var renderer: TestRenderer = .{};
     try std.testing.expectError(error.UnsupportedSurface, renderer.init(.{ .offscreen = .{ .size = .{ 1, 1 } } }, &zui_glyphs.Fonts.none));

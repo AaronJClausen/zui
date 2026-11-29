@@ -11,7 +11,7 @@
         .zui_fonts = .{ .path = "../../text/fonts" },
         .zui_tour = .{ .path = "../../apps/tour" },
         .zui_review = .{ .path = "../../apps/review" },
-        .zui_sokol = .{ .path = "../../renderers/sokol", .lazy = true },
+        .zui_draw = .{ .path = "../../draw" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "tools", "web", "examples" },
 }

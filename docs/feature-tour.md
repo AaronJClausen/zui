@@ -3732,6 +3732,22 @@ declarations a harness needs is listed in the doc comments of
 `renderers/sokol/` and `renderers/terminal/` each have a
 `src/conformance.zig` you can copy.
 
+A harness may also hand the renderer suite a reference,
+`zui_draw.ConformanceReference`, the CPU reference drawing the same
+frames. Then each scene is drawn at scales of 1, 1.25, 1.5 and 2, text
+included, and every pixel is compared with the reference's within
+`zui_testing.reference_tolerances`: 1 level for a rectangle's interior,
+4 for an edge or a border, 2 for a gradient, a glyph, an image or a
+shadow. A violation names the kind of primitive, the scale, the pixel
+and both colors. `zui_draw.CpuRenderer` passes this way; the GPU
+renderers adopt it as they move onto `zui_draw`.
+
+```zig
+pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
+    return &harness.cpu_reference; // try harness.cpu_reference.init(gpa, &fonts, zui_testing.largest_reference_target);
+}
+```
+
 <a id="tooling"></a>
 
 ## 07. Testing, remote rendering and profiling

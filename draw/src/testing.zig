@@ -1,8 +1,16 @@
 const std = @import("std");
 const scene_ = @import("scene.zig");
 const scene_builder = @import("scene_builder.zig");
+const reference = @import("reference.zig");
+const cpu_renderer = @import("cpu_renderer.zig");
 
 const testing = std.testing;
+
+/// `CpuRenderer` with one kind's drawing deliberately wrong, for a test
+/// that shows a suite names that kind.
+pub fn MutatedCpuRenderer(comptime mutation: reference.Mutation) type {
+    return cpu_renderer.CpuRendererWith(.{ .mutation = mutation });
+}
 
 /// What the builder guarantees an executor, checked of every table and
 /// primitive of `scene`, a `Scene`.

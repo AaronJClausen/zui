@@ -399,7 +399,9 @@ roadmap item named:
 | `zui_draw` builds every frame's commands into primitives, but no renderer draws through it: each turns the commands into its library's calls by itself, `renderers/webgl/src/draw_list.zig` copying `renderers/sokol/src/renderer.zig`'s outline tracer, clip and transform stacks, gradient, shadow and border, and `renderers/raylib/` having a third tracer | one drawing stage, `zui_draw`, that every output drawing pixels uses (SPEC.md §1, §3.1) | `renderers/sokol/`, `renderers/webgl/`, `renderers/raylib/` | `17-draw:05-renderers-on-zui-draw` |
 | every shape is tessellated on the CPU each frame through sokol_gl's immediate mode, its corners traced as 8 segments and smoothed only by 4× multisampling, and nothing is kept between frames; sokol_gl's vertex and command limits and a failed atlas are not reported. `zui_draw` builds the 64-byte primitives within fixed memory and counts each overflow by name, but nothing executes them yet | one 64-byte primitive for each shape, its coverage the exact area computed at each pixel, built within fixed memory, an overflow counted in `Diagnostics` (SPEC.md §13.6) | `renderers/sokol/src/renderer.zig`, `renderers/webgl/src/draw_list.zig` | `17-draw:03-cpu-reference` to `17-draw:05-renderers-on-zui-draw` |
 | a shadow is its shape and six rings of fading triangles; a gradient is drawn in bands 4 units long, its color interpolated between their ends; an image is sampled by the application's sampler; an `scrgb_fp16` target blends in linear light, where an SDR target blends in the sRGB encoding | a shadow's smoothstep fade and a gradient's OKLab color at each pixel, images sampled bilinearly, and every target blending in the sRGB encoding, so an HDR frame differs from SDR only above SDR white (SPEC.md §13.6.4, §13.6.5) | `renderers/sokol/src/renderer.zig`, `renderers/sokol/src/destination.zig`, `renderers/webgl/` | `17-draw:05-renderers-on-zui-draw`, `17-draw:06-effects` |
-| the CPU reference draws the test card's approved images the same on every machine, but nothing compares a backend with it: the renderer suite allows a color to differ by 32 in 255 and checks text by its presence, and `test-draw` compares with sokol drawn by the machine's rasterizer | every backend compared with the CPU reference's pixels (SPEC.md §3.1) | `core/zui_testing/renderer_conformance.zig`, `hosts/web/` | `17-draw:04-conformance-on-the-reference` |
+| the renderer suite compares a backend with the CPU reference only when its harness supplies one, which draw's harness alone does: the sokol, raylib, WebGL, terminal and native hosts' harnesses still check colors within 32 in 255 at a scale of 1 and text by its presence. With a reference, a declared backdrop blur or material differs from the reference, which draws a blur as its tint and a material as its fallback, and `zui_draw.ConformanceReference` takes only `reference.Image` handles | every backend compared with the CPU reference's pixels at scales of 1 to 2 within `zui_testing.reference_tolerances` (SPEC.md §3.1, §19.4) | `renderers/*/src/conformance.zig`, `hosts/native/`, `draw/src/conformance_reference.zig` | `17-draw:05-renderers-on-zui-draw`, `17-draw:06-effects` |
+| `test-draw` holds the WebGL drawing to the CPU reference's rectangle interiors alone, temporarily: every other kind is reported, not failed, since WebGL traces corners as 8 segments, smooths with 1 or 4 samples, bands gradients and rings shadows | the browser's drawing within `zui_testing.reference_tolerances` for every kind (SPEC.md §20.1) | `hosts/web/web/check_draw.mjs`, `renderers/webgl/` | `17-draw:05-renderers-on-zui-draw` |
+| on the reference path the suite's `.scrgb_fp16` checks blend in sRGB's encoding, as §13.6.5 says; without a reference they still expect linear light, as the sokol renderer blends today | one blending model for every target (SPEC.md §13.6.5) | `core/zui_testing/renderer_conformance.zig` | `17-draw:05-renderers-on-zui-draw` |
 | lowering is decided at comptime only for every renderer that draws today; `zui_draw` lowers at run time what its `Device` says this device cannot draw, corner shapes and extended colors, and lists each in its own `Diagnostics`, and a GPU backend reports what its device can do in `zui_gpu.Capabilities`, but no renderer makes one into the other: a material is a batch of its own on a device with `Device.materials`, and no GPU renderer draws it with its pipeline yet | comptime for what a renderer can ever draw, run time for what this device cannot, both in `Diagnostics` (SPEC.md §1, principle 12) | `core/src/commands.zig`, `core/zui_app/`, `draw/` | `17-draw:05-renderers-on-zui-draw` |
 | the GPU contract has only its recording backend, which rasterizes nothing: sokol_gfx, raylib and the page's JavaScript own the device, and an image handle is a sokol id, not a `zui_gpu.Image` | `zui_gpu`, a contract with a backend for each API, and images and materials as zui's handles (SPEC.md §3.1, §16.8) | `renderers/sokol/`, `renderers/raylib/`, `renderers/webgl/web/` | `18-gpu:03-direct3d` to `18-gpu:07-webgpu`, `17-draw:05-renderers-on-zui-draw` |
 | the GPU is reached through sokol_gfx and raylib, the shaders through sokol-shdc, and the Direct3D composition swapchain through `composition.c` | zui's own backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU, with one set of shaders (SPEC.md §1, §21 stage 18) | `renderers/sokol/`, `renderers/raylib/` | `18-gpu:02-shaders` to `18-gpu:08-retire-sokol` |
@@ -450,7 +452,7 @@ zui is one repository of packages, each with its own `build.zig` and
 | `renderers/terminal/` | `zui_terminal` | the terminal renderer, the terminal host, its input decoder and raw-mode terminal, its conformance harness, and the `tour` and `test-card` targets on them, in `zui_truetype`'s text laid out in cells |
 | `renderers/webgl/` | `zui_webgl` | the browser's drawing of a frame, laid out in WebAssembly as triangles, as the sokol renderer lays it out, and drawn through WebGL 2 with four samples per pixel: shapes, text from a `zui_glyphs` atlas, backdrop blurs and materials; and `Renderer`, which lays a frame out in the instance that declares it and hands it to the page's drawing of its `.web` canvas; no third-party library; its drawing becomes the WebGL 2 backend in `18-gpu:05-webgl2` |
 | `hosts/native/` | `zui_host` | native hosts, one directory per OS, chosen by target: `windows/` (`04-native-host:01-windows-host`) and `linux/`, on Wayland or X11, chosen at run time (`10-reach:01-linux-host`), their conformance harnesses, and their examples, drawn by the sokol renderer: the `tour` and `test-card` targets among them; sokol, fetched lazily through `renderers/sokol/` for the examples alone |
-| `hosts/web/` | `zui_web` | the browser, as a thin client over `zui_wire` (`09-seeing-the-ui:04-demo-in-browser`), then a web host (`10-reach:02-web-host`); today the client's decoder, in WebAssembly, which draws through `renderers/webgl/` and is checked against the sokol renderer drawing the tour's frames, and the page's input written back as records the tour takes, with the cursor its frames ask for shown on the canvas; and the tour in a Web Worker on an `Io` of its own, declared for `zui_webgl.Renderer`, whose tasks take turns on workers sharing its memory, drawing the frames it draws natively and timing them on the worker's clock; `Host`, the web host, which runs an application in a dedicated worker drawing on the canvas its page transferred, and the tour target on it, whose page is the one published to GitHub Pages from CI and made cross-origin isolated by a service worker of its own; the sokol renderer, reached lazily by path for `test-draw`'s reference alone |
+| `hosts/web/` | `zui_web` | the browser, as a thin client over `zui_wire` (`09-seeing-the-ui:04-demo-in-browser`), then a web host (`10-reach:02-web-host`); today the client's decoder, in WebAssembly, which draws through `renderers/webgl/` and is checked against the CPU reference drawing the tour's frames, and the page's input written back as records the tour takes, with the cursor its frames ask for shown on the canvas; and the tour in a Web Worker on an `Io` of its own, declared for `zui_webgl.Renderer`, whose tasks take turns on workers sharing its memory, drawing the frames it draws natively and timing them on the worker's clock; `Host`, the web host, which runs an application in a dedicated worker drawing on the canvas its page transferred, and the tour target on it, whose page is the one published to GitHub Pages from CI and made cross-origin isolated by a service worker of its own; `draw/`, by path, for `test-draw`'s reference |
 | `themes/` | `zui_themes` | the OS design languages as `zui.design.Design`s, data in the core's vocabulary: Fluent, libadwaita and Breeze (`11-polish:08-zui-themes`), each checked with `zui_design` in its tests |
 | `examples/` | `zui_examples` | samples (`11-polish:10-samples`); a skeleton today |
 | `examples/template/` | `zui_template` | the template project (`11-polish:09-template-project`): a counter on `zui_app` over `zui_host` and the sokol renderer in `zui_truetype`'s text, styled by `zui_design.default`, with a headless test; it names the root by path, so it is built as a user's app is, and is copied out by fetching `zui` in that entry's place |
@@ -634,20 +636,19 @@ font system; its `check` compiles its tests for `wasm32-freestanding`.
 
 The web host, `zui_web`, names `renderers/webgl/` by path for the
 client's drawing, `text/` by path for the client's text, `apps/tour/` by
-path for the tour, and `renderers/sokol/` by path, lazily, for
-`test-draw`'s reference. `src/text.zig` is the client's text: the
-TrueType fonts the page hands over, in the order the tour added them,
-into memory reserved at `init`, held by a `zui_truetype.Text` that has
-no default font, so the client embeds none. Once the page hands fonts
-over, the client's stream carries their fingerprint, and a stream
-measured with other fonts is refused. `src/browser.zig` is the client's
-WebAssembly exports, decoding a stream with `src/frame_stream.zig` and
-writing input records with `src/record_stream.zig` and
-`src/browser_input.zig`, for a context of the tour's shape
-(`src/demo_ui.zig`); `src/tour_worker.zig` runs the tour in a Web Worker
-through `src/tour_session.zig`, which steps a `zui_app.Session` of
-`zui_tour.App` on `src/stepped_io.zig`'s `Io`, on a stepped host over
-the page's records and a renderer that declares what
+path for the tour, and `draw/` by path for `test-draw`'s reference.
+`src/text.zig` is the client's text: the TrueType fonts the page hands
+over, in the order the tour added them, into memory reserved at `init`,
+held by a `zui_truetype.Text` that has no default font, so the client
+embeds none. Once the page hands fonts over, the client's stream carries
+their fingerprint, and a stream measured with other fonts is refused.
+`src/browser.zig` is the client's WebAssembly exports, decoding a stream
+with `src/frame_stream.zig` and writing input records with
+`src/record_stream.zig` and `src/browser_input.zig`, for a context of
+the tour's shape (`src/demo_ui.zig`); `src/tour_worker.zig` runs the
+tour in a Web Worker through `src/tour_session.zig`, which steps a
+`zui_app.Session` of `zui_tour.App` on `src/stepped_io.zig`'s `Io`, on a
+stepped host over the page's records and a renderer that declares what
 `zui_webgl.Renderer` declares and writes each frame as wire bytes for
 the page, folding the `Io`'s next wake into the session's with
 `NextFrame.sooner`. `src/host.zig` is the web host's logic,
@@ -660,9 +661,8 @@ on there, which the tour target, `examples/tour.zig`, names. `web/`
 holds the page, its service worker, the worker glue and the Node scripts
 the checks run, and `tools/` the native programs they run: the tour's
 stream (`demo_stream.zig`), its frames in a worker's ticks
-(`tour_frames.zig`), the sokol renderer's drawing of them
-(`draw_reference.zig`), which decodes them for `zui_sokol.Renderer`,
-field for field the same shape, and its replay of the page's records
+(`tour_frames.zig`), the CPU reference's drawing of them and what drew
+each pixel (`draw_reference.zig`), and its replay of the page's records
 (`replay_input.zig`). `test-draw` lives here, since it draws through the
-client and its page. Only the reference drawing links sokol; on Linux
-the tools link through LLVM and LLD, as the renderers' do.
+client and its page. On Linux the tools link through LLVM and LLD, as
+the renderers' do.

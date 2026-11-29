@@ -7,7 +7,7 @@ pub fn DescribedViolation(comptime Kind: type) type {
         const Self = @This();
 
         kind: Kind,
-        buffer: [160]u8 = undefined,
+        buffer: [192]u8 = undefined,
         len: usize = 0,
 
         pub fn init(kind: Kind, comptime format: []const u8, arguments: anytype) Self {

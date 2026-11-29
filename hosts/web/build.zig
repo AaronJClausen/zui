@@ -40,12 +40,12 @@ pub fn build(b: *std.Build) void {
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const client = browserModule(b, "zui-web", "src/browser.zig", browser_target, optimize, core_options);
     b.getInstallStep().dependOn(&b.addInstallArtifact(client, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
-    const check_step = b.step("check", "Compile the unit tests, the client, the tour and the appearance review on the web host and the tour's worker for the browser, and the native tools that run the tour, without running them");
+    const check_step = b.step("check", "Compile the unit tests, the client, the tour and the appearance review on the web host and the tour's worker for the browser, and the native tools that run or draw the tour, without running them");
     check_step.dependOn(&unit_tests.step);
     check_step.dependOn(&client.step);
 
     const test_demo = b.step("test-demo", "Stream the tour, headless, to the browser's client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one it draws natively");
-    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium, with one sample per pixel and with four, and check each against the sokol renderer drawing it alike; needs a display");
+    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium, with one sample per pixel and with four, and check each against the CPU reference within the renderer suite's tolerance for each kind of primitive; needs no display");
     const test_input = b.step("test-input", "Give the client input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records it writes, and check the tour took them and the page shows its cursor");
     const site_step = b.step("site", "Write the published page, the tour on the web host with its scripts, its module and its fonts' licences, to zig-out/site");
     const tour_step = b.step("tour", "Write the tour on the web host, its page, its worker's scripts and its module, to zig-out/tour");
@@ -140,17 +140,17 @@ pub fn build(b: *std.Build) void {
     input_in_browser.expectExitCode(0);
     test_input.dependOn(&input_in_browser.step);
 
-    // Only the reference `test-draw` compares with needs the sokol renderer.
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
     const draw_reference = tourTool(b, "draw-reference", "tools/draw_reference.zig", &.{
         .{ .name = "zui", .module = core_dependency.module("zui") },
         .{ .name = "zui_wire", .module = core_dependency.module("zui_wire") },
-        .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
-        .{ .name = "zui_truetype", .module = truetypeDeclaring(b, core_options.on(target, optimize)).?.module("zui_truetype") },
-        .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") },
+        .{ .name = "zui_testing", .module = core_dependency.module("zui_testing") },
+        .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
+        .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
+        .{ .name = "tour_session", .module = tour_session },
     }, target, optimize);
-    const one_sample_reference = drawReference(b, draw_reference, stream, "1", "with-text");
-    const four_sample_reference = drawReference(b, draw_reference, stream, "4", "without-text");
+    check_step.dependOn(&draw_reference.step);
+    const reference_with_text = drawReference(b, draw_reference, stream, "with-text");
+    const reference_without_text = drawReference(b, draw_reference, stream, "without-text");
 
     const draw_in_browser = b.addSystemCommand(&.{"node"});
     draw_in_browser.addFileArg(b.path("web/check_draw.mjs"));
@@ -158,8 +158,8 @@ pub fn build(b: *std.Build) void {
     draw_in_browser.addArtifactArg(client);
     draw_in_browser.addFileArg(webglDependency(b, target, optimize, core_options).path("web/frame_drawer.mjs"));
     draw_in_browser.addFileArg(stream);
-    draw_in_browser.addFileArg(one_sample_reference);
-    draw_in_browser.addFileArg(four_sample_reference);
+    draw_in_browser.addFileArg(reference_with_text);
+    draw_in_browser.addFileArg(reference_without_text);
     for (tour_fonts) |font| draw_in_browser.addFileArg(fontsDependency(b).path(font));
     for ([_][]const u8{ "web/check_draw.html", "web/client.mjs", "web/headless_page.mjs" }) |page_file| draw_in_browser.addFileInput(b.path(page_file));
     draw_in_browser.expectExitCode(0);
@@ -199,13 +199,13 @@ fn webglDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     return b.dependency("zui_webgl", core_options.on(target, optimize));
 }
 
-/// The sokol renderer drawing `compared_frames` of `stream` with
-/// `samples_per_pixel`, and its text only `"with-text"`.
-fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream: std.Build.LazyPath, samples_per_pixel: []const u8, text_choice: []const u8) std.Build.LazyPath {
+/// The CPU reference drawing `compared_frames` of `stream`, and its text
+/// only `"with-text"`.
+fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream: std.Build.LazyPath, text_choice: []const u8) std.Build.LazyPath {
     const write_reference = b.addRunArtifact(draw_reference);
     write_reference.addFileArg(stream);
-    const reference = write_reference.addOutputFileArg(b.fmt("tour-{s}-{s}.reference", .{ samples_per_pixel, text_choice }));
-    write_reference.addArgs(&.{ samples_per_pixel, text_choice });
+    const reference = write_reference.addOutputFileArg(b.fmt("tour-{s}.reference", .{text_choice}));
+    write_reference.addArg(text_choice);
     for (compared_frames) |frame_number| write_reference.addArg(b.fmt("{d}", .{frame_number}));
     return reference;
 }
@@ -370,14 +370,6 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
         compile.use_llvm = true;
         compile.use_lld = true;
     }
-}
-
-/// The sokol renderer's package, once it has declared `module_name`: until its
-/// own lazy libraries are fetched it returns from `build()` before declaring
-/// any, and asking for a module it lacks panics.
-fn sokolDeclaring(b: *std.Build, args: anytype, module_name: []const u8) ?*std.Build.Dependency {
-    const dependency = b.lazyDependency("zui_sokol", args) orelse return null;
-    return if (dependency.builder.modules.contains(module_name)) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

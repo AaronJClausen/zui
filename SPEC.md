@@ -2450,6 +2450,23 @@ frees it there. Without them a renderer draws any surface it is given as
 it is. One without the other is a compile error:
 `` "zui: SokolRenderer declares `zuiAttachSurface` without `zuiDetachSurface`; a renderer that keeps something per window declares both" ``.
 
+**Conformance.** A renderer passes `zui_testing.expectRendererConforms`
+(§19.4). Held to the CPU reference (§13.6), its pixels are within
+`zui_testing.reference_tolerances` of the reference's at scales of 1,
+1.25, 1.5 and 2, for each kind of primitive that drew a pixel:
+
+| Kind | Tolerance, in 8-bit levels of the sRGB encoding | Why |
+|---|---|---|
+| a rectangle's interior | 1 | its coverage is exactly 1, so only the blend rounds, which a GPU does in its own fixed-function unit |
+| a rectangle's edge, a border | 4 | the blend's level, a corner's coverage within 0.008 of the exact area from a radius of 16 pixels (§13.6.4: 2 levels), as a backend computing the exact area may, and the quantization's half level |
+| a gradient | 2 | the blend's level, and an OKLab mix in binary32 with a GPU's own `pow`, within one 8-bit step |
+| a glyph, an image | 2 | the blend's level, and a GPU's bilinear weights in steps of 1/256 |
+| a shadow | 2 | the blend's level, and its smoothstep and distance in binary32 with fused operations |
+
+A pixel several kinds drew takes the largest of their tolerances. In a
+`.scrgb_fp16` target each channel is compared in the same levels,
+encoded, past 255 above SDR white.
+
 `zui_app.contextConfig(Renderer, .{ ... })` builds a `Config` from a
 renderer's declarations (commands, payload types, and text unless the
 overrides name a `Text`), so the renderer's vocabulary and the core's
@@ -4416,6 +4433,29 @@ changed from its default.
     `ExtendedColor`, where HDR white must read back as declared,
     brighter than SDR white, and translucent colors blend in linear
     light.
+
+    **Against the reference.** A harness may also declare
+    `reference(self)`, a pointer to what draws as the CPU reference
+    does, such as `zui_draw.ConformanceReference`:
+    `draw(frame, size, format)` draws the frame the backend just drew
+    into a target of its own, `pixel` or `extendedPixel` reads it, and
+    `kindsAt(x, y)` names each `zui_testing.PixelKind` that drew the
+    pixel and the last of them. With one, every scene is drawn at
+    `zui_testing.reference_scales`, 1, 1.25, 1.5 and 2, into a target of
+    `targetSizeAt(scale)` pixels, up to `largest_reference_target`, with
+    a scene of shapes only a reference can check added: corners,
+    hairlines and translucent fills at fractional positions, a gradient
+    at an angle, a blurred shadow, a stretched image, text and a box
+    turned through an angle. Every pixel the reference drew is compared
+    with the backend's, text as drawn, within `reference_tolerances`
+    (§16.2), before the checks above, which run at a scale of 1; a pixel
+    the reference drew nothing on keeps the harness's clear color and is
+    not compared. A violation, `error.DiffersFromReference`, names the
+    pixel, the scale, both colors, the kind drawn last and the
+    tolerance, and counts the pixels beyond it. On this path a
+    `.scrgb_fp16` target blends in sRGB's encoding (§13.6.5). Without a
+    reference the suite is as above.
+
   - `expectHostConforms(Host, harness, .{ .io })` checks that a poll
     keeps the application's zoom and reports posted events in order,
     that `.immediately` does not wait, that a wake before a wait ends it
@@ -4443,6 +4483,7 @@ changed from its default.
     another thread, that the surface is one the host declares, and that
     posted events arrive in order. Each is a compile error for a host of
     another loop half.
+
   - `expectSourceConforms(Source, harness, .{ .io })` stresses publish,
     swap, inject and refusal under many producers, on any `Io`, with a
     harness that publishes, since publishing is not part of the
@@ -5959,6 +6000,19 @@ of the chain.
   aspect ratio, alignment, direction, wrap mode and floating option.
 - **Allocation discipline:** every test runs with a failing allocator
   after `init`.
+- **Against the reference.** The CPU reference (§13.6) is the oracle of
+  every drawing: its renderer passes the renderer suite against its own
+  reference at every scale, in SDR and half floats, and a deliberate
+  mistake in each kind's drawing (a corner's radius, a border's width, a
+  gradient's direction, a glyph's position, an image's sampling past its
+  edges, a shadow's fade, the blend) fails it, naming that kind.
+  `test-draw` draws the tour's frames in headless Chromium, with one
+  sample a pixel and with four, and compares each pixel with the CPU
+  reference's within the tolerance of the kinds that drew it; a full
+  draw list or glyph atlas fails it. Until
+  `17-draw:05-renderers-on-zui-draw` puts the page on `zui_draw`, it
+  fails only at a rectangle's interior, and reports every other kind's
+  largest difference and pixels beyond its tolerance, temporarily.
 - **Compile-error tests** for every message in this document.
 - **Sources under ThreadSanitizer,** with many producers against a
   reader that swaps at random intervals, and on a single-threaded `Io`

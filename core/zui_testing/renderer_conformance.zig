@@ -1,6 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
 const DescribedViolation = @import("violation.zig").DescribedViolation;
+const reference_comparison = @import("reference_comparison.zig");
+const PixelKind = reference_comparison.PixelKind;
 
 pub const RendererConformance = struct {
     gpa: std.mem.Allocator,
@@ -9,7 +11,7 @@ pub const RendererConformance = struct {
     tolerance: u8 = 32,
 };
 
-pub const RendererError = error{ SubmitFailed, WrongColor, TextNotDrawn };
+pub const RendererError = error{ SubmitFailed, WrongColor, TextNotDrawn, DiffersFromReference };
 pub const RendererViolation = DescribedViolation(RendererError);
 
 /// Every frame the suite draws is this size, in layout units at a scale
@@ -99,6 +101,18 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 /// - the reference scene again, which shows that nothing an earlier frame
 ///   set, such as a clip, outlived it.
 ///
+/// With a reference, each scene is drawn at every scale of
+/// `reference_scales`, into a target of `targetSizeAt(scale)` pixels, and
+/// a scene of shapes only a reference can check is drawn too: corners,
+/// hairlines and translucent fills at fractional positions, a gradient at
+/// an angle, a blurred shadow, a stretched image, text and a box turned
+/// through an angle. Each pixel the reference drew is compared with the
+/// backend's, text included, within `reference_tolerances` for the kinds
+/// that drew it; the violation names the pixel, the scale, both colors,
+/// the kind drawn last there and the tolerance, and counts the pixels
+/// beyond it. A pixel the reference drew nothing on keeps the target's
+/// clear color, which is the harness's own, and is not compared.
+///
 /// With `pixel`, every frame is read back: each clip cuts off exactly what
 /// lies outside it and is restored when the clip inside it ends, the
 /// scene's colors are where its layout put them, the image's tint is
@@ -114,14 +128,16 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 /// at least SDR white in an SDR target, and `hdr_white` in a `.scrgb_fp16`
 /// one; and, for a renderer that declares more corner shapes than `round`,
 /// each declared shape cuts its corners as its family does, and each it
-/// does not declare is drawn round. Without a way to read the target back, the suite checks only that
-/// each frame is drawn without an error.
+/// does not declare is drawn round. These checks run at a scale of 1.
+/// Without a way to read the target back, the suite checks only that each
+/// frame is drawn without an error.
 ///
 /// The target is in the format of the surface `beginDraw` returns. A
 /// `.sdr` target is read with `pixel`, and a translucent color blends into
 /// it in sRGB's encoding; a `.scrgb_fp16` target is read with
 /// `extendedPixel`, and a color blends into it, and a blur averages it, in
-/// linear light.
+/// linear light; with a reference, it blends in sRGB's encoding, as an SDR
+/// target does.
 ///
 /// The scene is declared in `zui.ExtendedColor`. A renderer that declares
 /// `zui_extended_color` is given it as declared, and must encode it for its
@@ -135,7 +151,8 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 /// - `fn renderer(self) *Renderer`;
 /// - `fn text(self) *config.Text`, when `config.Text` is not `void`;
 /// - `fn beginDraw(self, size: [2]u32) zui.Surface`: prepare a target of
-///   `size` pixels and return the surface to submit into;
+///   `size` pixels and return the surface to submit into; with a
+///   reference, up to `largest_reference_target`;
 /// - optionally `fn endDraw(self) void`, called after each `zuiSubmit`;
 /// - optionally `fn pixel(self, x: u32, y: u32) zui.Color`: the color drawn
 ///   at that pixel of a `.sdr` target, counted from the top left, after
@@ -147,7 +164,21 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 /// - `fn custom(self) config.CustomData`, when `config.CustomData` is not `void`;
 /// - `fn material(self, color: zui.Color) config.MaterialHandle`: a
 ///   material that draws one opaque color, when `config.MaterialHandle` is
-///   not `void`.
+///   not `void`;
+/// - optionally `fn reference(self) *Reference`, which draws as the CPU
+///   reference does, `zui_draw.ConformanceReference` among them, and
+///   declares `fn draw(self, frame, size: [2]u32, format: zui.OutputFormat)
+///   !void`, drawing the frame the backend just drew into a target of its
+///   own; `fn pixel(self, x, y) zui.Color` or `fn extendedPixel(self, x, y)
+///   zui.ExtendedColor` for the formats the harness reads; and `fn
+///   kindsAt(self, x, y)`, a value with a `bool` field named after each
+///   `PixelKind` that drew the pixel and `topmost`, the last of them.
+///
+/// ```zig
+/// pub fn reference(harness: *WindowHarness) *zui_draw.ConformanceReference {
+///     return &harness.cpu_reference;
+/// }
+/// ```
 ///
 /// ```zig
 /// test "the renderer conforms" {
@@ -168,6 +199,7 @@ const Scene = enum {
     out_of_bounds,
     empty,
     corner_shapes,
+    compared_shapes,
 
     fn description(scene: Scene) []const u8 {
         return switch (scene) {
@@ -176,14 +208,21 @@ const Scene = enum {
             .out_of_bounds => "commands of no size or out of bounds",
             .empty => "an empty frame",
             .corner_shapes => "the corner shapes",
+            .compared_shapes => "the compared shapes",
         };
+    }
+
+    /// Drawn only for a harness with a reference, which says what each of
+    /// its pixels must be.
+    fn needsReference(scene: Scene) bool {
+        return scene == .compared_shapes;
     }
 };
 
-const scenes = [_]Scene{ .reference, .deep_clips, .out_of_bounds, .empty, .corner_shapes, .reference };
+const scenes = [_]Scene{ .reference, .deep_clips, .out_of_bounds, .empty, .corner_shapes, .compared_shapes, .reference };
 const deep_clip_count = 100;
 
-const ids = zui.ids(.{ "panel", "fill", "frame", "outer", "inner", "picture", "custom", "gradient", "raised", "stripes", "turned", "material", "hdr", "nest", "after_nest", "round_corners", "continuous_corners", "chamfered_corners" });
+const ids = zui.ids(.{ "panel", "fill", "frame", "outer", "inner", "picture", "custom", "gradient", "raised", "stripes", "turned", "material", "hdr", "nest", "after_nest", "round_corners", "continuous_corners", "chamfered_corners", "compared" });
 
 fn suiteConfig(comptime Renderer: type, comptime backend: zui.Config) zui.Config {
     var config = backend;
@@ -220,41 +259,126 @@ pub fn findRendererViolation(comptime Renderer: type, harness: anytype, conforma
     };
     const renderer: *Renderer = harness.renderer();
 
-    for (scenes, 0..) |scene, frame_number| {
-        ui.beginFrame(&.{ .params = .{
-            .now = .fromNanoseconds(@as(u64, frame_number) * std.time.ns_per_s / 60),
-            .viewport = .{ @floatFromInt(renderer_viewport[0]), @floatFromInt(renderer_viewport[1]) },
-        } });
-        switch (scene) {
-            .reference => declareReference(&ui, config, payloads),
-            .deep_clips => declareDeepClips(&ui),
-            .out_of_bounds => declareOutOfBounds(&ui),
-            .empty => {},
-            .corner_shapes => declareCornerShapes(&ui),
+    const has_reference = @hasDecl(Harness, "reference");
+    const scales: []const f32 = if (has_reference) &reference_comparison.reference_scales else &.{1};
+    var frame_number: u64 = 0;
+    for (scenes) |scene| {
+        if (scene.needsReference() and !has_reference) continue;
+        for (scales) |scale| {
+            defer frame_number += 1;
+            ui.beginFrame(&.{ .params = .{
+                .now = .fromNanoseconds(frame_number * std.time.ns_per_s / 60),
+                .viewport = .{ @floatFromInt(renderer_viewport[0]), @floatFromInt(renderer_viewport[1]) },
+                .scale = scale,
+            } });
+            switch (scene) {
+                .reference => declareReference(&ui, config, payloads),
+                .deep_clips => declareDeepClips(&ui),
+                .out_of_bounds => declareOutOfBounds(&ui),
+                .empty => {},
+                .corner_shapes => declareCornerShapes(&ui),
+                .compared_shapes => declareComparedShapes(&ui, config, payloads),
+            }
+            const frame = ui.endFrame();
+            defer ui.release(frame);
+            try frame.diagnostics.check();
+
+            const size = targetSizeAt(scale);
+            const surface = harness.beginDraw(size);
+            renderer.zuiSubmit(surface, frame) catch |err| {
+                return .init(error.SubmitFailed, "returned error.{t} drawing {s} at a scale of {d}", .{ err, scene.description(), scale });
+            };
+            if (@hasDecl(Harness, "endDraw")) harness.endDraw();
+            const format = surface.outputFormat();
+            if (!PixelCheck(Harness).canRead(format)) continue;
+
+            if (has_reference) {
+                const reference = harness.reference();
+                try reference.draw(frame, size, format);
+                if (differenceFromReference(harness, reference, size, format, scene, scale)) |violation| return violation;
+            }
+            if (scale == 1) {
+                const pixels: PixelCheck(Harness) = .{ .harness = harness, .tolerance = conformance.tolerance, .scene = scene, .format = format, .blends_in_srgb_encoding = has_reference };
+                const found = switch (scene) {
+                    .reference => pixels.reference(frame, config),
+                    .deep_clips => pixels.deepClips(frame),
+                    .corner_shapes => if (comptime config.corner_shapes.count() > 1) pixels.cornerShapes(frame, config.corner_shapes) else null,
+                    .out_of_bounds, .empty, .compared_shapes => null,
+                };
+                if (found) |violation| return violation;
+            }
         }
-        const frame = ui.endFrame();
-        defer ui.release(frame);
-        try frame.diagnostics.check();
-
-        const surface = harness.beginDraw(renderer_viewport);
-        renderer.zuiSubmit(surface, frame) catch |err| {
-            return .init(error.SubmitFailed, "returned error.{t} drawing {s}", .{ err, scene.description() });
-        };
-        if (@hasDecl(Harness, "endDraw")) harness.endDraw();
-        const format = surface.outputFormat();
-        if (!PixelCheck(Harness).canRead(format)) continue;
-
-        const pixels: PixelCheck(Harness) = .{ .harness = harness, .tolerance = conformance.tolerance, .scene = scene, .format = format };
-        const found = switch (scene) {
-            .reference => pixels.reference(frame, config),
-            .deep_clips => pixels.deepClips(frame),
-            .corner_shapes => if (comptime config.corner_shapes.count() > 1) pixels.cornerShapes(frame, config.corner_shapes) else null,
-            .out_of_bounds, .empty => null,
-        };
-        if (found) |violation| return violation;
     }
     return null;
 }
+
+/// `renderer_viewport` in pixels at `scale`.
+pub fn targetSizeAt(scale: f32) [2]u32 {
+    return .{
+        @intFromFloat(@round(@as(f32, @floatFromInt(renderer_viewport[0])) * scale)),
+        @intFromFloat(@round(@as(f32, @floatFromInt(renderer_viewport[1])) * scale)),
+    };
+}
+
+/// The largest target the suite draws, at its largest scale.
+pub const largest_reference_target: [2]u32 = targetSizeAt(reference_comparison.reference_scales[reference_comparison.reference_scales.len - 1]);
+
+/// Every pixel the reference drew, compared with the backend's within the
+/// tolerance of the kinds that drew it there; the first beyond it is the
+/// violation, which counts every other.
+fn differenceFromReference(harness: anytype, reference: anytype, size: [2]u32, format: zui.OutputFormat, scene: Scene, scale: f32) ?RendererViolation {
+    var first: ?struct { x: u32, y: u32, kind: PixelKind, tolerance: u8, found: [3]f32, expected: [3]f32 } = null;
+    var beyond_tolerance: usize = 0;
+    for (0..size[1]) |row| for (0..size[0]) |column| {
+        const x: u32 = @intCast(column);
+        const y: u32 = @intCast(row);
+        const kinds, const topmost = reference_comparison.kindsOf(reference.kindsAt(x, y));
+        if (kinds.count() == 0) continue;
+        const found, const expected = switch (format) {
+            .sdr => .{ reference_comparison.encodedLevels(readSdr(harness, x, y)), reference_comparison.encodedLevels(readSdr(reference, x, y)) },
+            .scrgb_fp16 => .{ reference_comparison.encodedLevels(readExtended(harness, x, y)), reference_comparison.encodedLevels(readExtended(reference, x, y)) },
+        };
+        const tolerance = reference_comparison.toleranceOf(kinds);
+        if (reference_comparison.levelDifference(found, expected) <= @as(f32, @floatFromInt(tolerance))) continue;
+        beyond_tolerance += 1;
+        if (first == null) first = .{ .x = x, .y = y, .kind = topmost, .tolerance = tolerance, .found = found, .expected = expected };
+    };
+    const difference = first orelse return null;
+    return .init(error.DiffersFromReference, "drew {f} at ({d}, {d}) in {s} at a scale of {d}, where the reference's {s} is {f}, beyond {d}; {d} pixels so", .{
+        Levels{ .channels = difference.found },    difference.x,         difference.y,
+        scene.description(),                       scale,                difference.kind.description(),
+        Levels{ .channels = difference.expected }, difference.tolerance, beyond_tolerance,
+    });
+}
+
+fn readSdr(harness: anytype, x: u32, y: u32) zui.Color {
+    if (!@hasDecl(@typeInfo(@TypeOf(harness)).pointer.child, "pixel")) unreachable;
+    return harness.pixel(x, y);
+}
+
+fn readExtended(harness: anytype, x: u32, y: u32) zui.ExtendedColor {
+    if (!@hasDecl(@typeInfo(@TypeOf(harness)).pointer.child, "extendedPixel")) unreachable;
+    return harness.extendedPixel(x, y);
+}
+
+/// Channels in levels of the sRGB encoding: `#rrggbb` within SDR, and
+/// each level as a number past it.
+const Levels = struct {
+    channels: [3]f32,
+
+    pub fn format(levels: Levels, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        const within_sdr = for (levels.channels) |channel| {
+            if (channel < 0 or channel > 255 or channel != @round(channel)) break false;
+        } else true;
+        if (within_sdr) {
+            const r: u24 = @intFromFloat(levels.channels[0]);
+            const g: u24 = @intFromFloat(levels.channels[1]);
+            const b: u24 = @intFromFloat(levels.channels[2]);
+            return writer.print("#{x:0>6}", .{r << 16 | g << 8 | b});
+        }
+        return writer.print("({d:.1}, {d:.1}, {d:.1})", .{ levels.channels[0], levels.channels[1], levels.channels[2] });
+    }
+};
 
 fn fixedSize(width: f32, height: f32) zui.Sizing2 {
     return .{ .width = .fixed(width), .height = .fixed(height) };
@@ -373,6 +497,69 @@ fn declareCornerShapes(ui: anytype) void {
     ui.close();
 }
 
+/// What only a reference says the pixels of: corners, a hairline border
+/// and translucent fills at fractional positions, a gradient at an angle,
+/// a blurred shadow, an image stretched over its texels, text, and a box
+/// turned through an angle that is not a quarter.
+fn declareComparedShapes(ui: anytype, comptime config: zui.Config, payloads: anytype) void {
+    ui.open(.{ .id = ids.compared, .decoration = .{ .background = declared(scene_colors.background) }, .layout = .{
+        .sizing = fixedSize(renderer_viewport[0], renderer_viewport[1]),
+        .padding = .all(13),
+        .child_gap = 11,
+        .direction = .top_to_bottom,
+    } });
+    {
+        ui.open(.{ .layout = .{ .child_gap = 11 } });
+        ui.box(.{ .layout = .{ .sizing = fixedSize(57, 41) }, .decoration = .{
+            .background = declared(scene_colors.fill),
+            .corner_radius = .all(10),
+            .border = .{ .color = declared(.rgba(0xffffffa0)), .widths = .all(1.5) },
+        } });
+        ui.box(.{ .layout = .{ .sizing = fixedSize(70, 41) }, .decoration = .{ .corner_radius = .all(8) }, .effects = &.{
+            .gradient = .{ .from = declared(scene_colors.gradient_from), .to = declared(scene_colors.gradient_to), .angle = 0.6 },
+        } });
+        ui.box(.{
+            .layout = .{ .sizing = fixedSize(41, 41) },
+            .decoration = .{ .background = declared(scene_colors.raised), .corner_radius = .all(8) },
+            .effects = &.{ .shadow = .{ .color = declared(.rgba(0x000000c0)), .offset = .{ 5, 7 }, .blur = 12, .spread = 1 } },
+        });
+        ui.box(.{ .layout = .{ .sizing = fixedSize(45, 41) }, .decoration = .{
+            .background = declared(scene_colors.inner_clip),
+            .corner_radius = .all(14),
+            .corner_shape = .continuous,
+        } });
+        ui.box(.{ .layout = .{ .sizing = fixedSize(45, 41) }, .decoration = .{
+            .background = declared(scene_colors.outer_clip),
+            .corner_radius = .all(12),
+            .corner_shape = .chamfer,
+        } });
+        ui.close();
+    }
+    {
+        ui.open(.{ .layout = .{ .child_gap = 11 } });
+        ui.open(.{ .layout = .{ .sizing = fixedSize(70, 45), .padding = .all(7) }, .decoration = .{ .background = declared(scene_colors.fill) } });
+        ui.box(.{ .layout = .{ .sizing = fixedSize(70, 45) }, .decoration = .{ .background = declared(.rgba(0xffff0080)), .corner_radius = .all(5) } });
+        ui.close();
+        if (config.ImageHandle != void) ui.image(.{
+            .handle = payloads.image,
+            .tint = declared(scene_colors.image_tint),
+            .corner_radius = .all(6),
+        }, .{ .layout = .{ .sizing = fixedSize(47, 29) } });
+        if (config.Text != void) ui.text("zui MMW", .{ .color = declared(scene_colors.text), .size = 13 });
+        ui.close();
+    }
+    ui.box(.{
+        .layout = .{ .sizing = fixedSize(60, 30) },
+        .decoration = .{
+            .background = declared(scene_colors.turned_start),
+            .corner_radius = .all(6),
+            .border = .{ .color = declared(scene_colors.turned_end), .widths = .all(2) },
+        },
+        .effects = &.{ .transform = .{ .rotation = 0.5 } },
+    });
+    ui.close();
+}
+
 fn PixelCheck(comptime Harness: type) type {
     return struct {
         const Self = @This();
@@ -381,6 +568,9 @@ fn PixelCheck(comptime Harness: type) type {
         tolerance: u8,
         scene: Scene,
         format: zui.OutputFormat,
+        /// With a reference, a `.scrgb_fp16` target blends in sRGB's
+        /// encoding as an SDR one does; without one, in linear light.
+        blends_in_srgb_encoding: bool,
 
         fn canRead(format: zui.OutputFormat) bool {
             return switch (format) {
@@ -529,6 +719,7 @@ fn PixelCheck(comptime Harness: type) type {
 
         /// As the target blends `above` over `below`.
         fn blend(self: Self, below: zui.Color, above: zui.Color) zui.Color {
+            if (self.blends_in_srgb_encoding) return blendOver(below, above);
             return switch (self.format) {
                 .sdr => blendOver(below, above),
                 .scrgb_fp16 => blendOver(zui.ExtendedColor.fromColor(below), .fromColor(above)).toColor(),
@@ -537,6 +728,7 @@ fn PixelCheck(comptime Harness: type) type {
 
         /// As the target averages `from` and `to`.
         fn mix(self: Self, from: zui.Color, to: zui.Color, amount: f32) zui.Color {
+            if (self.blends_in_srgb_encoding) return from.mix(to, amount);
             return switch (self.format) {
                 .sdr => from.mix(to, amount),
                 .scrgb_fp16 => zui.ExtendedColor.fromColor(from).mix(.fromColor(to), amount).toColor(),
@@ -1091,4 +1283,55 @@ test "a renderer that draws every corner shape it declares passes the suite, the
 
 test "a renderer that declares corner shapes but draws every corner round fails the suite" {
     try expectViolation(PixelRenderer(.draws_every_corner_round, draws_effects, .initFull(), false), .sdr, "drew #203040 at (101, 21) in the corner shapes, where inside a continuous corner, where a round one leaves the background, should be #ff0000");
+}
+
+/// A drawing of one color everywhere, as a backend or as its reference,
+/// whose kinds are given.
+fn FlatDrawing(comptime DrawnKinds: type) type {
+    return struct {
+        const Self = @This();
+
+        color: zui.Color,
+        kinds: DrawnKinds,
+
+        pub fn pixel(self: *const Self, _: u32, _: u32) zui.Color {
+            return self.color;
+        }
+
+        pub fn kindsAt(self: *const Self, _: u32, _: u32) DrawnKinds {
+            return self.kinds;
+        }
+    };
+}
+
+const ReportedKinds = struct {
+    rectangle_interior: bool = false,
+    rectangle_edge: bool = false,
+    border: bool = false,
+    gradient: bool = false,
+    glyph: bool = false,
+    image: bool = false,
+    shadow: bool = false,
+    topmost: PixelKind = .rectangle_interior,
+};
+
+test "a pixel within the tolerance of every kind that drew it matches the reference, and one beyond it is the violation" {
+    const Flat = FlatDrawing(ReportedKinds);
+    const backend: Flat = .{ .color = .rgb(0x203043), .kinds = .{} };
+    const glyph_over_interior: Flat = .{ .color = .rgb(0x203040), .kinds = .{ .rectangle_interior = true, .glyph = true, .topmost = .glyph } };
+    try std.testing.expectEqual(null, differenceFromReference(&backend, &Flat{ .color = .rgb(0x203041), .kinds = glyph_over_interior.kinds }, .{ 4, 2 }, .sdr, .reference, 1));
+    const violation = differenceFromReference(&backend, &glyph_over_interior, .{ 4, 2 }, .sdr, .compared_shapes, 1.25).?;
+    try std.testing.expectEqual(error.DiffersFromReference, violation.kind);
+    try std.testing.expectEqualStrings("drew #203043 at (0, 0) in the compared shapes at a scale of 1.25, where the reference's glyph is #203040, beyond 2; 8 pixels so", violation.description());
+}
+
+test "a pixel the reference drew nothing on is not compared" {
+    const Flat = FlatDrawing(ReportedKinds);
+    try std.testing.expectEqual(null, differenceFromReference(&Flat{ .color = .white, .kinds = .{} }, &Flat{ .color = .black, .kinds = .{} }, .{ 4, 2 }, .sdr, .empty, 2));
+}
+
+test "the suite's targets grow with the scale, to twice the viewport" {
+    try std.testing.expectEqual([2]u32{ 400, 240 }, targetSizeAt(1.25));
+    try std.testing.expectEqual([2]u32{ 640, 384 }, largest_reference_target);
+    try std.testing.expectEqual(4, reference_comparison.toleranceOf(.initMany(&.{ .rectangle_interior, .border })));
 }

@@ -2796,6 +2796,12 @@ test "the D3D11 renderer passes zui's renderer suite" {
 }
 </script>
         <p>The harness method signatures above are simplified. The exact set of declarations a harness needs is listed in the doc comments of <code class="z">expectRendererConforms</code> and <code class="z">expectHostConforms</code>. <code>renderers/raylib/</code>, <code>renderers/sokol/</code> and <code>renderers/terminal/</code> each have a <code>src/conformance.zig</code> you can copy.</p>
+        <p>A harness may also hand the renderer suite a reference, <code class="z">zui_draw.ConformanceReference</code>, the CPU reference drawing the same frames. Then each scene is drawn at scales of 1, 1.25, 1.5 and 2, text included, and every pixel is compared with the reference's within <code class="z">zui_testing.reference_tolerances</code>: 1 level for a rectangle's interior, 4 for an edge or a border, 2 for a gradient, a glyph, an image or a shadow. A violation names the kind of primitive, the scale, the pixel and both colors. <code class="z">zui_draw.CpuRenderer</code> passes this way; the GPU renderers adopt it as they move onto <code class="z">zui_draw</code>.</p>
+<script type="text/x-zig" data-file="src/conformance.zig">
+pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
+    return &harness.cpu_reference; // try harness.cpu_reference.init(gpa, &fonts, zui_testing.largest_reference_target);
+}
+</script>
       </article>
     </section>
 

@@ -26,6 +26,18 @@ pub const renderer_viewport = renderer_conformance.renderer_viewport;
 pub const scene_colors = renderer_conformance.scene_colors;
 pub const expectRendererConforms = renderer_conformance.expectRendererConforms;
 pub const findRendererViolation = renderer_conformance.findRendererViolation;
+pub const targetSizeAt = renderer_conformance.targetSizeAt;
+pub const largest_reference_target = renderer_conformance.largest_reference_target;
+
+const reference_comparison = @import("reference_comparison.zig");
+pub const PixelKind = reference_comparison.PixelKind;
+pub const PixelKinds = reference_comparison.PixelKinds;
+pub const reference_tolerances = reference_comparison.reference_tolerances;
+pub const reference_scales = reference_comparison.reference_scales;
+pub const toleranceOf = reference_comparison.toleranceOf;
+pub const kindsOf = reference_comparison.kindsOf;
+pub const encodedLevels = reference_comparison.encodedLevels;
+pub const levelDifference = reference_comparison.levelDifference;
 
 const host_conformance = @import("host_conformance.zig");
 pub const HostConformance = host_conformance.HostConformance;

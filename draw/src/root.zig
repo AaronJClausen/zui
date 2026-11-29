@@ -51,6 +51,7 @@ pub const Diagnostics = diagnostics.Diagnostics;
 /// the same on every machine and in every optimize mode.
 pub const reference = @import("reference.zig");
 pub const CpuRenderer = @import("cpu_renderer.zig").CpuRenderer;
+pub const ConformanceReference = @import("conformance_reference.zig").ConformanceReference;
 pub const png = @import("png.zig");
 
 /// What a test of a scene, or of an executor of one, checks it with.
