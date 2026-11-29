@@ -73,6 +73,8 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:58-telemetry` Telemetry and the grid's balance | not started |
 | `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | not started |
 | `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | not started |
+| `11-polish:61-tour-host-services` Copy, Export and Import through the host | not started |
+| `11-polish:62-port-model-gaps` Damage claims, reefer set points and the yard's flows in the port model | not started |
 
 ### The design system
 
@@ -4418,7 +4420,8 @@ limits and report what they dropped; the watch window idles.
 **Plan.** `apps/tour/STORYBOARD.md` §4.2, §5.12's Port rules and
 Simulation, §5.15 to §5.17, and the vessel's *Papers* in six views (§6).
 The Overview, Tokens, Field Guide, Settings Form and One Declaration go,
-and `apps/tour/README.md` describes Berthline.
+`apps/tour/README.md` describes Berthline, and `docs/feature-tour.*` no
+longer name the retired Kanban, Cabin Booking and Voyage.
 
 **Done when.** Raising the under-keel clearance withdraws tide windows
 in the Schedule, the map and the portal, in a test; no screen of the old
@@ -4431,3 +4434,66 @@ tour is left; the terminal's dump of every page passes.
 **Spec.** §18, §19.
 
 **Status.** Not started.
+
+## 11-polish:61-tour-host-services — Copy, Export and Import through the host
+
+Berthline's *Copy IMO*, *Copy summary*, *Export shift report* and
+Manifests' *Import* use the host's clipboard and file dialogs where the
+host offers them.
+
+**Grounding** (at `56ece10`). The tour reaches no host service: these
+actions end in a toast saying the host gives Berthline no clipboard or
+file dialog (`apps/tour/src/screens/dashboard.zig`, `vessels.zig`,
+`manifests.zig`), and Import gives the inbound vessel the manifest the
+port generates instead of reading the file.
+
+**Plan.** A path from the tour's pages to the host's services through
+`zuiLoader` in `apps/tour/src/root.zig`, guarded by `ServicesOf(Host)`
+so a host without one keeps today's toast; Import's `.csv` read and
+parsed in its `Task` with progress.
+
+**Done when.**
+
+- [ ] a headless test with a host that offers a clipboard and file
+  dialogs copies the IMO, exports the shift report, and imports a `.csv`
+  whose rows reach Manifests
+- [ ] on a host without them, the toast stays, and the tour still
+  compiles for `wasm32-freestanding`
+
+**Waits for** `11-polish:57-operations-pages`.
+
+**Spec.** §16.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+
+## 11-polish:62-port-model-gaps — Damage claims, reefer set points and the yard's flows in the port model
+
+What Inspections, Manifests and Cargo flow show comes from the port
+model rather than from the page.
+
+**Grounding** (at `56ece10`). The port model (`apps/tour/src/port/`) has
+no event for a damage claim, so a *Damage* verdict in Inspections stays
+on that page and never reaches the vessel's History; no command for a
+reefer's set point, so Manifests keeps it as page state; and no yard,
+gate or rail flows, so Cargo flow derives the yard-to-gate (70%) and
+yard-to-rail split and the gate's 06:00–22:00 hours from the cranes'
+rates.
+
+**Plan.** In the model, deterministic in integers and importing only
+`std`: a damage-claim event, a set-point command that reefer telemetry
+(`11-polish:58-telemetry`) can read, and the yard's flows to the gate
+and the rail with the gate's hours; then the three pages read them.
+
+**Done when.**
+
+- [ ] the model's tests cover each, and its checksum over a scenario
+  stays deterministic
+- [ ] a *Damage* verdict shows in the vessel's History; a set point
+  changed in Manifests reaches the model; Cargo flow's yard, gate and
+  rail edges come from the snapshot
+
+**Waits for** `11-polish:57-operations-pages`.
+
+**Spec.** §14.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
