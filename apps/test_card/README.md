@@ -148,9 +148,9 @@ optional command and nothing else, in `zui_truetype`'s text. Each is
 `zui_testing.writeFrameSnapshot`'s: four lines of what drew it, its
 viewport, its placement, the fonts' fingerprint and, on the pixel grid,
 the count and hash of the glyphs it rasterizes into an atlas as a
-renderer does, so a change of font or of stb changes one line; then one
-line per command, every length to 1/64 unit, the card's regions and the
-elements its scenes reach named by id:
+renderer does, so a change of font or of the rasterizer changes one
+line; then one line per command, every length to 1/64 unit, the card's
+regions and the elements its scenes reach named by id:
 
 ```text
 viewport 640x384, 1 pixels a unit
@@ -209,8 +209,7 @@ scene whose pixels changed and leaves the rest untouched.
 
 ## Development
 
-Run from `apps/test_card/`; the first build fetches stb, since the tests
-measure with `zui_truetype`:
+Run from `apps/test_card/`; the tests measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|

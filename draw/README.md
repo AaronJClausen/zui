@@ -181,7 +181,7 @@ Run from `draw/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | the builder's and the reference's own tests, the reference's pixels held to hashes, zui's renderer suite on `CpuRenderer`, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none; the frames fetch stb, for `zui_truetype` |
+| `zig build test` | the builder's and the reference's own tests, the reference's pixels held to hashes, zui's renderer suite on `CpuRenderer`, and every scene of the test card and screen of the tour built on renderers that draw every optional command and none, measured with `zui_truetype` |
 | `zig build conformance` | zui's renderer suite alone, on `CpuRenderer` compared with `ConformanceReference` at every scale, in SDR and half floats, and on each `reference.Mutation`, which must fail naming its kind |
 | `zig build test-exactness` | only the tests that hold the reference's pixels exactly, its hashes and the test card's approved images, for the target given: `-Dtarget=x86-linux`, or `-Dtarget=aarch64-linux -fqemu` with `qemu-aarch64` on the `PATH` |
 | `zig build test-wasm` | the same, built for `wasm32-wasi` and run in Node |

@@ -87,10 +87,7 @@ pub fn build(b: *std.Build) void {
     const wasm_unit_tests = b.addTest(.{ .name = "zui-draw-wasm", .root_module = unitTestsModule(b, wasm_target, optimize, core_options) });
     wasm_step.dependOn(&runInNode(b, wasm_unit_tests).step);
 
-    // The frames of the test card and the tour measure with zui_truetype,
-    // whose stb a package depending on zui_draw must not be made to fetch.
-    if (b.pkg_hash.len != 0) return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const card = testCardModules(b, target, optimize, core_options, truetype_dependency);
     const frame_tests = b.addTest(.{ .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, card) });
     test_step.dependOn(&b.addRunArtifact(frame_tests).step);
@@ -108,13 +105,13 @@ pub fn build(b: *std.Build) void {
     b.step("approve", "Write each scene of the test card, drawn by the reference, into apps/test_card/snapshots/ as <scene>.reference.png, where its pixels changed").dependOn(&write_images.step);
     check_step.dependOn(&approve_images.step);
 
-    const release_truetype = truetypeDeclaring(b, core_options.on(target, .ReleaseFast)) orelse return;
+    const release_truetype = b.dependency("zui_truetype", core_options.on(target, .ReleaseFast));
     const reference_bench = b.addExecutable(.{ .name = "zui-draw-reference-bench", .root_module = referenceBenchModule(b, target, core_options, release_truetype) });
     const run_reference_bench = b.addRunArtifact(reference_bench);
     if (b.args) |arguments| run_reference_bench.addArgs(arguments);
     b.step("bench-reference", "Time the CPU reference drawing every screen of the tour at 1440x900, building and executing, in ReleaseFast: -- [--frames <count>]").dependOn(&run_reference_bench.step);
 
-    const wasm_truetype = truetypeDeclaring(b, core_options.on(wasm_target, optimize)) orelse return;
+    const wasm_truetype = b.dependency("zui_truetype", core_options.on(wasm_target, optimize));
     const wasm_card = testCardModules(b, wasm_target, optimize, core_options, wasm_truetype);
     const wasm_draw_module = b.createModule(drawModuleOptions(b, wasm_target, optimize, core_options));
     const wasm_approved_images_tests = b.addTest(.{ .name = "zui-draw-approved-images-wasm", .root_module = approvedImagesModule(b, wasm_card, wasm_draw_module, true) });
@@ -289,14 +286,6 @@ fn referenceBenchModule(b: *std.Build, target: std.Build.ResolvedTarget, core_op
 
 fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, name: []const u8) *std.Build.Module {
     return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
-}
-
-/// The font system the frames measure with, once it has declared its
-/// module: until stb is fetched it returns from `build()` before
-/// declaring it.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

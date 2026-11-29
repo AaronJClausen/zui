@@ -38,10 +38,7 @@ pub fn build(b: *std.Build) void {
     _ = freestanding_port.getEmittedBin();
     check_step.dependOn(&freestanding_port.step);
 
-    // The tests measure with zui_truetype, whose stb a package depending
-    // on the tour must not be made to fetch.
-    if (b.pkg_hash.len != 0) return;
-    const truetype_dependency = truetypeDeclaring(b, core_options.on(target, optimize)) orelse return;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
 
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
@@ -77,7 +74,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
-    const browser_truetype_dependency = truetypeDeclaring(b, core_options.on(browser_target, optimize)) orelse return;
+    const browser_truetype_dependency = b.dependency("zui_truetype", core_options.on(browser_target, optimize));
     const freestanding_tour = b.addExecutable(.{
         .name = "zui-tour-freestanding",
         .root_module = b.createModule(.{
@@ -109,14 +106,6 @@ fn tourModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     imports[11] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
     imports[12] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
-}
-
-/// The font system the tests measure with, once it has declared its
-/// module: until stb is fetched it returns from `build()` before
-/// declaring it.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

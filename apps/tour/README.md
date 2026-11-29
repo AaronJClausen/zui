@@ -174,8 +174,7 @@ to watch the costs live, and Tab moves focus.
 
 ## Development
 
-Run from `apps/tour/`; the first build fetches stb, since the tests
-measure with `zui_truetype`:
+Run from `apps/tour/`; the tests measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|

@@ -14,11 +14,10 @@ compiles for `wasm32-freestanding`.
 
 ## Development
 
-Run from `hosts/web/`. The first build fetches stb; `test-demo` needs
-Node on the `PATH`, with `worker_threads`; `test-draw`, `test-input`,
-`test-site` and `test-host` also need Chromium or Google Chrome
-(`chromium` on the `PATH`, or `-Dbrowser=<path>`), run headless, and
-none of them needs a display:
+Run from `hosts/web/`. `test-demo` needs Node on the `PATH`, with
+`worker_threads`; `test-draw`, `test-input`, `test-site` and `test-host`
+also need Chromium or Google Chrome (`chromium` on the `PATH`, or
+`-Dbrowser=<path>`), run headless, and none of them needs a display:
 
 | Command | What it does |
 |---|---|

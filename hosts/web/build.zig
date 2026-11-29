@@ -14,7 +14,6 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    if (truetypeDeclaring(b, core_options.on(target, optimize)) == null) return;
     const web_module = webModule(b, "src/root.zig", target, optimize, core_options);
     web_module.addImport("zui_testing", b.dependency("zui_core", core_options.on(target, optimize)).module("zui_testing"));
     web_module.sanitize_thread = core_options.sanitize_thread;
@@ -58,7 +57,7 @@ pub fn build(b: *std.Build) void {
         .os_tag = .freestanding,
         .cpu_features_add = std.Target.wasm.featureSet(&.{ .atomics, .bulk_memory }),
     });
-    const worker_truetype_dependency = truetypeDeclaring(b, core_options.on(worker_target, optimize)) orelse return;
+    const worker_truetype_dependency = b.dependency("zui_truetype", core_options.on(worker_target, optimize));
     const tour_worker = tourWorker(b, worker_truetype_dependency, worker_target, optimize, core_options);
     b.getInstallStep().dependOn(&b.addInstallArtifact(tour_worker, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
     check_step.dependOn(&tour_worker.step);
@@ -96,7 +95,7 @@ pub fn build(b: *std.Build) void {
     test_host.dependOn(&open_review.step);
 
     const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
-    const tour_session = b.createModule(.{ .root_source_file = b.path("src/tour_session.zig"), .target = target, .optimize = optimize, .imports = tourSessionImports(b, truetypeDeclaring(b, core_options.on(target, optimize)).?, target, optimize, core_options) });
+    const tour_session = b.createModule(.{ .root_source_file = b.path("src/tour_session.zig"), .target = target, .optimize = optimize, .imports = tourSessionImports(b, b.dependency("zui_truetype", core_options.on(target, optimize)), target, optimize, core_options) });
     const tour_imports: []const std.Build.Module.Import = &.{
         .{ .name = "zui", .module = core_dependency.module("zui") },
         .{ .name = "zui_wire", .module = core_dependency.module("zui_wire") },
@@ -178,7 +177,7 @@ fn webModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Reso
             .{ .name = "zui_wire", .module = core_dependency.module("zui_wire") },
             .{ .name = "zui_webgl", .module = webglDependency(b, target, optimize, core_options).module("zui_webgl") },
             .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
-            .{ .name = "zui_truetype", .module = truetypeDeclaring(b, core_options.on(target, optimize)).?.module("zui_truetype") },
+            .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", core_options.on(target, optimize)).module("zui_truetype") },
             .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") },
         }) catch @panic("out of memory"),
     });
@@ -186,13 +185,6 @@ fn webModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Reso
 
 fn fontsDependency(b: *std.Build) *std.Build.Dependency {
     return b.dependency("zui_fonts", .{});
-}
-
-/// The font system the client's text adds the page's fonts to, or null when
-/// its build declared no module, which every step here needs.
-fn truetypeDeclaring(b: *std.Build, args: anytype) ?*std.Build.Dependency {
-    const dependency = b.dependency("zui_truetype", args);
-    return if (dependency.builder.modules.contains("zui_truetype")) dependency else null;
 }
 
 fn webglDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Dependency {
