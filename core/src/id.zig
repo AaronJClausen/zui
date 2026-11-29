@@ -41,7 +41,17 @@ pub const Id = struct {
     /// `parent.child(name)` for each item of a list, e.g. the options of
     /// one dropdown, which must not collide with another dropdown's.
     pub fn indexedChild(parent: Id, comptime name: []const u8, index: usize) Id {
-        return .{ .hash = nonZero(mix(mix(parent.hash, comptime fnv1a(name)), index)), .debug_name = debugName(name) };
+        return parent.keyedChild(name, index);
+    }
+
+    /// `indexedChild` for a 64-bit key, such as a database row's, whose id
+    /// is the same on every target, however wide its `usize`.
+    ///
+    /// ```zig
+    /// ui.open(.{ .id = vessels_id.keyedChild("vessel", vessel.registry_number) });
+    /// ```
+    pub fn keyedChild(parent: Id, comptime name: []const u8, key: u64) Id {
+        return .{ .hash = nonZero(mix(mix(parent.hash, comptime fnv1a(name)), key)), .debug_name = debugName(name) };
     }
 
     pub fn isNone(self: Id) bool {
@@ -150,6 +160,12 @@ test "indexed and child ids are distinct and stable" {
     try std.testing.expect(!list_a.indexedChild("item", 0).eql(list_b.indexedChild("item", 0)));
     try std.testing.expect(!list_a.indexedChild("item", 0).eql(list_a.indexedChild("item", 1)));
     try std.testing.expect(!list_a.indexedChild("item", 0).eql(list_a.child("item")));
+}
+
+test "a keyed child keeps all 64 bits of its key, and agrees with an indexed one on the low ones" {
+    const vessels: Id = .of("vessels");
+    try std.testing.expect(!vessels.keyedChild("vessel", 1).eql(vessels.keyedChild("vessel", 1 + (1 << 32))));
+    try std.testing.expect(vessels.keyedChild("vessel", 7).eql(vessels.indexedChild("vessel", 7)));
 }
 
 test "ids handles a realistic number of names" {

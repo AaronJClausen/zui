@@ -1264,6 +1264,7 @@ pub const Id = struct {
     pub fn dynamic(name: []const u8) Id                                  // a run-time name, e.g. a file path
     pub fn child(parent: Id, comptime name: []const u8) Id               // inside a repeated component
     pub fn indexedChild(parent: Id, comptime name: []const u8, index: usize) Id
+    pub fn keyedChild(parent: Id, comptime name: []const u8, key: u64) Id   // a 64-bit key, the same id on every target
     pub const none: Id;                                                  // zui assigns an internal id
 };
 

@@ -39,7 +39,7 @@ slices it then.
 | `16-defects:06-environment-on-linux-and-web` The environment the Linux and web hosts leave out | done |
 | `16-defects:07-warm-glyphs` A warm text's glyphs laid out once, not every frame | not started |
 | `16-defects:08-flat-sparkline` A flat sparkline above about 8 draws NaN geometry | not started |
-| `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | not started |
+| `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | done |
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | not started |
@@ -492,15 +492,28 @@ every target, as `zui.Id` does for other keys.
 
 **Done when.**
 
-- [ ] a test of `treeRowId` passes under
+- [x] a test of `treeRowId` passes under
   `zig build test -Dtarget=x86-linux` with the ids a 64-bit build gives
-- [ ] `check_worker.mjs` walks Manifests and `test-demo` passes
+- [x] `check_worker.mjs` walks Manifests and `test-demo` passes
 
 **Waits for** nothing.
 
 **Spec.** §5, §19.2.2.
 
-**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+**Status.** Done. `zui.Id.keyedChild` mixes a full 64-bit key as
+`indexedChild` mixes a `usize` one, and `indexedChild` is now
+`keyedChild` on its index, so every 64-bit id is unchanged. `treeRowId`
+is `tree_id.keyedChild("row", key)`, with no `"high"` part on narrow
+targets. A test pins five row ids, keys `0` to `0xdead_beef_0000_0042`,
+to the hashes a 64-bit build gave before the change; it failed on
+`-Dtarget=x86-linux` with the old `treeRowId` and passes there now.
+`check_worker.mjs` walks Manifests, and `hosts/web` `test-demo` matches
+the native frames byte for byte in Debug and ReleaseSafe. Core's
+`zig build test` passes in Debug, ReleaseSafe and on x86-linux (956 of
+958, 2 skipped) and in ReleaseFast (958 of 958); `apps/tour`
+`zig build test` 108 of 108. No other widget truncates a 64-bit key into
+an id: the toasts' keys are `u32` and every other `indexedChild` takes a
+`usize` index.
 
 ## 16-defects:10-tall-scroll-content — A scrolling element's content height is not its preferred height
 

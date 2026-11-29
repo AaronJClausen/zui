@@ -517,6 +517,15 @@ fn treeRow(key: u64) zui.Id {
     return zui_widgets_data.treeRowId(tree_id, key);
 }
 
+test "treeRowId gives every target the ids a 64-bit build gives, whatever the key's high bits" {
+    const folder_tree: zui.Id = .of("folders");
+    try testing.expectEqual(0x0def7677ae3ae220, zui_widgets_data.treeRowId(folder_tree, 0).hash);
+    try testing.expectEqual(0xc12ce37103d68646, zui_widgets_data.treeRowId(folder_tree, 7).hash);
+    try testing.expectEqual(0xaf82e5b4e74a448f, zui_widgets_data.treeRowId(folder_tree, 0xffff_ffff).hash);
+    try testing.expectEqual(0x1bddd0157cdf9b49, zui_widgets_data.treeRowId(folder_tree, 0x1_0000_0000).hash);
+    try testing.expectEqual(0x6b3634c09120dbed, zui_widgets_data.treeRowId(folder_tree, 0xdead_beef_0000_0042).hash);
+}
+
 test "a tree shows its roots, and Right expands a row and then moves into it" {
     var fixture: Fixture = .{};
     try fixture.init();

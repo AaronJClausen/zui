@@ -762,7 +762,7 @@ fn highlightSwatch(ui: *Ui, photo: *const Photo) void {
 
       <article class="feature" id="ids" data-title="Ids">
         <div class="feature-head"><h3>Ids</h3><span class="pill shipped">Shipped</span></div>
-        <p>Ids are hashes, built at comptime where they can be. <code class="z">.of</code> names one element, <code class="z">.indexed</code> names one per list item, <code class="z">child</code> and <code class="z">indexedChild</code> scope ids under a parent so two dropdowns' options never collide, and <code class="z">.dynamic</code> hashes a runtime string. <code class="z">zui.ids</code> builds a struct of ids and fails to compile on a repeated name or a hash collision. Build with <code class="z">-Dzui-debug=true</code> and duplicate-id panics name the element.</p>
+        <p>Ids are hashes, built at comptime where they can be. <code class="z">.of</code> names one element, <code class="z">.indexed</code> names one per list item, <code class="z">child</code> and <code class="z">indexedChild</code> scope ids under a parent so two dropdowns' options never collide, <code class="z">keyedChild</code> takes a 64-bit key that names the same element on every target, and <code class="z">.dynamic</code> hashes a runtime string. <code class="z">zui.ids</code> builds a struct of ids and fails to compile on a repeated name or a hash collision. Build with <code class="z">-Dzui-debug=true</code> and duplicate-id panics name the element.</p>
 <script type="text/x-zig" data-file="src/ui/ids.zig">
 pub const ids = zui.ids(.{ "window", "toolbar", "albums", "grid", "viewer", "import" });
 

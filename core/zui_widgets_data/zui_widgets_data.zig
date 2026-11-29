@@ -2420,9 +2420,7 @@ pub const Command = struct {
 /// const archive_rect = ui.rectOf(zui_widgets_data.treeRowId(.of("folders"), archive.id));
 /// ```
 pub fn treeRowId(tree_id: zui.Id, key: u64) zui.Id {
-    const row = tree_id.indexedChild("row", @truncate(key));
-    if (@bitSizeOf(usize) >= @bitSizeOf(u64)) return row;
-    return row.indexedChild("high", @truncate(key >> 32));
+    return tree_id.keyedChild("row", key);
 }
 
 /// `widgets`' data components.

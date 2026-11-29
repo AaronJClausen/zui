@@ -600,10 +600,12 @@ fn highlightSwatch(ui: *Ui, photo: *const Photo) void {
 
 Ids are hashes, built at comptime where they can be. `.of` names one
 element, `.indexed` names one per list item, `child` and `indexedChild`
-scope ids under a parent so two dropdowns' options never collide, and
-`.dynamic` hashes a runtime string. `zui.ids` builds a struct of ids and
-fails to compile on a repeated name or a hash collision. Build with
-`-Dzui-debug=true` and duplicate-id panics name the element.
+scope ids under a parent so two dropdowns' options never collide,
+`keyedChild` takes a 64-bit key that names the same element on every
+target, and `.dynamic` hashes a runtime string. `zui.ids` builds a
+struct of ids and fails to compile on a repeated name or a hash
+collision. Build with `-Dzui-debug=true` and duplicate-id panics name
+the element.
 
 `src/ui/ids.zig`
 

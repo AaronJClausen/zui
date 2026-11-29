@@ -147,7 +147,6 @@ next. An item's entry is in the file its group names.
 | `11-polish:49-more-designs-from-tokens` | `themes/`, `text/fonts/` | `11-polish:48-designs-for-kinds-of-application` | |
 | `16-defects:07-warm-glyphs` | `text/glyphs/`, `draw/` | | |
 | `16-defects:08-flat-sparkline` | `core/zui_widgets_views/`, `apps/tour/` | | |
-| `16-defects:09-tree-row-ids-on-32-bit` | `core/zui_widgets_data/`, `hosts/web/` | | |
 | `16-defects:10-tall-scroll-content` | `core/src/`, `apps/tour/` | | |
 | `16-defects:11-node-graph-label-contrast` | `core/zui_widgets_views/`, `apps/tour/` | | |
 | `16-defects:12-scripted-text-on-wayland` | `hosts/native/linux/` | | |
