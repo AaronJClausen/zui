@@ -142,7 +142,7 @@ next. An item's entry is in the file its group names.
 | `26-profile:02-collector` | `core/zui_profile/`, `apps/tour/` | `26-profile:01-profiler-in-spec` | in progress: the collector is built; the tour's run remains |
 | `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
-| `17-draw:08-stacking-contexts` | `SPEC.md`, `core/src/`, `core/zui_widgets*/`, `core/bench/` | the owner's decision | waiting on the decision (`roadmap/decisions.md`, *Open*), wanted before `17-draw:10-vector-research` starts |
+| `17-draw:08-stacking-contexts` | `SPEC.md`, `core/src/`, `core/zui_widgets*/`, `core/bench/` | | |
 | `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-zui-draw` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
@@ -253,8 +253,9 @@ each row waits for, "The queue, audited" under *Made*:
   `18-gpu:05-webgl2`. `17-draw:10-vector-research` follows
   `17-draw:05-renderers-on-zui-draw` at once, so that what paths need of
   a backend is known before the backends are written, and
-  `17-draw:08-stacking-contexts` waits above it for the owner's
-  decision, which the research and `17-draw:09-color-filter` lean on.
+  `17-draw:08-stacking-contexts` comes between them, where the owner
+  placed it on choosing contexts, since the research and
+  `17-draw:09-color-filter` build on its rule.
 - **`26-profile`'s analyzer and viewer** after wave 1, so wave 2's
   backends are measured with them; its startup, scripted and guided runs
   after the present and input contracts they need.

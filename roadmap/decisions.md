@@ -192,6 +192,7 @@ item that raised it.
 | The journal's default retention (`30-assist:06-retention`) | chosen by the owner as planned, when the users' agents' section was written: 30 days, which the application may change (`Config.retention_days`, 1 to 3,650) and the user sees on every grant and plan page before a run (SPEC.md §19.15.8). Not taken: no default, so that each application must choose |
 | What the users' agents' section settled (`30-assist:01-assist-in-spec`) | settled with the section, as the module graph and the rules allow: `zui_assist` names `zui_agent`, `zui_reflect`, `zui_widgets` and `zui_widgets_data`, and `zui_app` names it; declared, it is in every build, compiling the parts of `zui_agent` it serves through grants and never the development channel, so it needs no build option; a build that keeps no id's names writes a plan's targets as `#=<hash>`, a selector `zui_agent` gains; the core keeps each node's exposure and area and offers `ui.personOnly()`, where it takes only events of the host's origin, the application's refused too, as the item planned, behind `features.assist`, and the semantics gain `agent`, `area` and `state.concealed` with `20-input:01-contract`, so the wire's version changes once; an application's actions are named and typed as `zuiAgent`'s commands are, but declared at compile time, so an inverse not offered or a plan that does not parse fails the build, where `29-agents:08-probes` offers commands at run time; a plan is a script with a `plan` line and `says` clauses, sealed by SHA-256; the stop key is Escape and a confirmation takes no press for 500 ms; the journal is kept by a new optional host service, `zuiStorage`, in a format of sections like the profiler's trace, and the indicator also by an optional `zuiActivity`; the model's conformance suite is `zui_assist.testing`'s, since `zui_testing` lies beneath `zui_assist` (SPEC.md §19.15) |
 | The queue, audited (2026-11-29) | chosen by the owner on 2026-11-29, after an audit of the queue's order found no row ahead of what it waits for and seven places where the order cost work. Wave 2 finishes before the drawing added that day: `18-gpu:08-retire-sokol` follows `18-gpu:05-webgl2` at once and `19-present:02-the-app-loop` follows it, ahead of `28-embed:02-shared-textures`, `17-draw:09-color-filter` and the paths, so that no renderer about to leave is taught them. `17-draw:06-effects` also waits for `18-gpu:03-direct3d` and `18-gpu:04-opengl`, so an effect is written once. `18-gpu:07-webgpu`, `19-present:05-damage` and `28-embed:03-across-processes`, which nothing or one row waits on, follow `20-input`, which half the queue waits on. `23-accessibility:01-semantics` comes ahead of `29-agents`, which reads and acts by semantics. `30-assist` follows text and its editing. `26-profile:02-collector` and `27-locale:04-pseudo-locale`, small and waiting for nothing, move to the top. The row of `17-draw:08-stacking-contexts` waits above `17-draw:10-vector-research`, which leans on its decision. `11-polish:63-color-adjustments-and-high-contrast` keeps the dropdown `11-polish:51-follow-the-system` built for contrast, which landed ahead of it. Not taken: the order as the waves and the dates of each addition had left it |
+| Stacking contexts (`17-draw:08-stacking-contexts`) | chosen by the owner on 2026-11-29, as planned, closing SPEC.md §22's question: the root, every floating element, an element declaring `.isolate = true` and an element with group opacity start a stacking context; a floating element's `z` orders it within the nearest enclosing context, whose commands stay contiguous in paint order; `.stack = .frame` on a floating element puts it in the root's context, for a scrim, a dialog, a toast or a tooltip that must paint above everything. The widgets' `overlayLayer`, `enterOverlay`, `leaveOverlay` and `inEnclosingLayer` go. What floats inside an element `17-draw:09-color-filter` exempts is in its context, so is exempt with it unless it declares `.stack = .frame`. It is built where its row stands, after `17-draw:05-renderers-on-zui-draw` and ahead of `17-draw:10-vector-research`, so the research and the color filter build on the rule. Not taken: keeping the frame's `z` and the widgets' helpers, with a rule of its own for group opacity, a floating descendant on another layer leaving the group; and contexts with no escape, as CSS had before its top layer, so a tooltip inside an isolated card could not paint above the card's siblings |
 
 ## Open
 
@@ -218,27 +219,3 @@ the spec.
    option keeps §19.13.1 as written. `27-locale:04-pseudo-locale` and
    any later catalog work take the planned option unless the owner
    chooses the other.
-
-3. **Stacking contexts** (`17-draw:08-stacking-contexts`, SPEC.md §22).
-   A floating element's `z` is the frame's, so a part floating inside an
-   overlay paints beneath it unless its `z` is counted from the
-   overlay's, which `zui_widgets` does by hand through `overlayLayer`,
-   `enterOverlay`, `leaveOverlay` and `inEnclosingLayer`
-   (`core/zui_widgets/zui_widgets.zig:6871-6924`) and an application's
-   own floating element must remember to do. Group opacity
-   (`17-draw:07-vocabulary`) needs a subtree whose commands lie
-   together, which a floating descendant on a higher layer of the frame
-   leaves. Planned: every floating element, an element declaring
-   `.isolate = true`, and an element with group opacity start a stacking
-   context; a floating element's `z` orders it within the nearest
-   enclosing context, whose commands stay contiguous in paint order;
-   `.stack = .frame` on a floating element puts it in the root's context
-   instead, for a scrim, a dialog, a toast or a tooltip that must paint
-   above everything. The other options: keep the frame's `z` and the
-   widgets' helpers, and give group opacity a rule of its own, a
-   floating descendant on another layer leaving the group; or contexts
-   with no escape, as CSS had before its top layer, so a tooltip inside
-   an isolated card could not paint above the card's siblings.
-   `17-draw:07-vocabulary` waits on it, and `17-draw:10-vector-research`
-   and `17-draw:09-color-filter` lean on it, so it is wanted before the
-   research starts.

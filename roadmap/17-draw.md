@@ -35,7 +35,7 @@ slices it then.
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
-| `17-draw:08-stacking-contexts` Stacking contexts | not started: waiting on the decision |
+| `17-draw:08-stacking-contexts` Stacking contexts | not started |
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |
 | `17-draw:10-vector-research` Research: lines, curves, shapes and trails | not started |
 | `17-draw:11-paths-in-spec` Paths and their mathematics, in the spec | not started |
@@ -601,9 +601,9 @@ that must paint above everything says so.
 
 **Done when.**
 
+- [x] the decision is under *Made* and its §22 question is gone
 - [ ] SPEC.md §8.4, §10.1, §11.1, §13.2, §13.6.3, §19.2 and §19.14.3
-  state contexts, `.isolate`, `.stack = .frame` and the order; the
-  decision is under *Made* and its §22 question is gone
+  state contexts, `.isolate`, `.stack = .frame` and the order
 - [ ] a floating element with `z = 1` inside a dialog paints and is hit
   above the dialog with no layer arithmetic, and one with
   `.stack = .frame` inside an isolated card paints above the card's
@@ -615,18 +615,18 @@ that must paint above everything says so.
 - [ ] the counts grow by no more than 2%, and `bench-compare` shows no
   slowdown
 
-**Waits for** the owner's decision (`roadmap/decisions.md`, *Open*,
-"Stacking contexts").
+**Waits for** nothing. The owner chose contexts with the escape on
+2026-11-29 ("Stacking contexts" under *Made* in `roadmap/decisions.md`).
 
-**Spec.** §8.4, §10.1, §11.1, §13.2, §13.6.3, §19.2, §19.4, §19.14.3,
-§22.
+**Spec.** §8.4, §10.1, §11.1, §13.2, §13.6.3, §19.2, §19.4, §19.14.3.
 
-**Status.** Not started: waiting on the decision.
+**Status.** Not started. The decision is made, and SPEC.md §22 no longer
+asks; the sections the *Spec* names are written with the code. The owner
+placed it after `17-draw:05-renderers-on-zui-draw` and ahead of
 `17-draw:10-vector-research`, which asks how a path sits in a stacking
-context and which context paints a shape between elements, and
-`17-draw:09-color-filter`, which asks whether what floats inside an
-exempt element is exempt, both lean on it, so its row waits above the
-research and the decision is wanted before the research starts.
+context and which context paints a shape between elements, and of
+`17-draw:09-color-filter`, whose exempt element takes what floats in its
+context with it, so both build on the rule.
 
 ## 17-draw:09-color-filter — A color filter over everything zui draws
 
