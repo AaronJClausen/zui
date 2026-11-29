@@ -380,6 +380,34 @@ test "a table of rows in a slice selects through its own key" {
     try testing.expect(textCommand(frame, "70") != null);
 }
 
+const NarrowHarbor = struct {
+    fleet: Fleet = .{ .ships = 6 },
+
+    fn declare(harbor: *NarrowHarbor, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(240), .height = .fixed(300) } } });
+        _ = data.table(ui, table_id, Ship, harbor.fleet, .{ .columns = &ship_columns, .label = "Ships" });
+        ui.close();
+    }
+};
+
+test "columns wider together than their table keep their widths and scroll sideways, cutting no text short" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var harbor: NarrowHarbor = .{};
+    _ = try fixture.driver.frame(&harbor, NarrowHarbor.declare, &.{});
+    const frame = try fixture.driver.frame(&harbor, NarrowHarbor.declare, &.{});
+    const table = frame.rectOf(table_id).?;
+    try testing.expect(frame.rectOf(table_id.child("columns")).?.width > table.width);
+    for (ship_columns[1..], 1..) |column, index| {
+        try testing.expectApproxEqAbs(column.width.?, frame.rectOf(table_id.indexedChild("column", index)).?.width, 0.5);
+    }
+    try testing.expect(frame.rectOf(table_id.child("horizontal_track")) != null);
+    var room: [8]zui_design.Finding = undefined;
+    const findings = zui_design.audit(frame, .fromTokens(&tokens, .normal), &room);
+    try testing.expectEqual(0, findings.countOf(.text_cut_short));
+}
+
 test "a numeric cell sits at its column's trailing edge, and the columns line up under their titles" {
     var fixture: Fixture = .{};
     try fixture.init();

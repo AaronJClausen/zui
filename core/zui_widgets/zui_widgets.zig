@@ -1218,7 +1218,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .icon_button => skin.button(.icon_button, state),
                 .icon_button_filled => skin.button(.icon_button_filled, state),
                 .icon_button_tonal => skin.button(.icon_button_tonal, state),
-                .link => sized(skin.styled(.link, state), .{ 0, tokens.target_floors.get(.pointer) }),
+                .link => sized(skin.styled(.link, state), @splat(tokens.target_floors.get(.pointer))),
                 .link_underline => underline: {
                     var underline = sized(skin.styled(.link_underline, state), .{ 0, link_underline_thickness });
                     const hovered = state == .hovered or state == .pressed;
@@ -4908,8 +4908,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// Edits the integer or float behind `value` between − and +
         /// buttons, each disabled at its limit. While focused, Up and Down
         /// step and typing replaces the value; dragging the value sideways
-        /// scrubs it a step for every few units. Returns whether the value
-        /// changed.
+        /// scrubs it a step for every few units. It grows past its control
+        /// height when large text makes its value taller. Returns whether
+        /// the value changed.
         ///
         /// ```zig
         /// _ = widgets.numberStepper(ui, .of("nights"), &booking.nights, .{ .min = 1, .max = 30, .unit = "nights", .label = "Nights" });
@@ -4990,7 +4991,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .actions = .initOne(.adjust),
                 },
                 .decoration = decorationOf(container, ui.focused(id)),
-                .layout = .{ .sizing = .{ .height = .fixed(container.size[1]) }, .child_alignment = .{ .y = .center } },
+                .layout = .{ .sizing = .{ .height = .fitBetween(container.size[1], std.math.inf(f32)) }, .child_alignment = .{ .y = .center } },
             });
             self.stepperButton(ui, decrement_id, .number_stepper_decrement, options.disabled or current <= options.min, "Decrease");
             var digits: [32]u8 = undefined;
@@ -5118,7 +5119,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// Text that leads elsewhere, underlined, true in the frame it is
         /// clicked or activated with Enter or Space. Opening `url` is the
         /// application's, through its host's `open_url` service; the link
-        /// reports it to an assistive technology.
+        /// reports it to an assistive technology. A link shorter than its
+        /// target is hit across the whole target, its text and underline
+        /// centred in it at their own width.
         ///
         /// ```zig
         /// if (widgets.link(ui, .of("policy"), "Cancellation policy", "https://example.com/cancellation")) try services.open_url(url);
@@ -5134,13 +5137,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .semantics = .{ .role = .link, .label = content, .value = .{ .text = url } },
                 .decoration = .{ .border = if (focusShown(ui, id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
                 .layout = .{
-                    .direction = .top_to_bottom,
-                    .sizing = .{ .height = .fitBetween(look.size[1], std.math.inf(f32)) },
-                    .child_alignment = .{ .y = .center },
+                    .sizing = .{ .width = .fitBetween(look.size[0], std.math.inf(f32)), .height = .fitBetween(look.size[1], std.math.inf(f32)) },
+                    .child_alignment = .{ .x = .center, .y = .center },
                 },
             });
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom } });
             ui.text(content, singleLine(look.text));
             ui.box(.{ .decoration = .{ .background = underline.background }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(underline.size[1]) } } });
+            ui.close();
             ui.close();
             return ui.clicked(id);
         }

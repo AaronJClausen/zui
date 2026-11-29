@@ -3999,9 +3999,12 @@ A radio group and a segmented control keep only the chosen option in the
 Tab order, and the arrow keys move the choice and the focus with it. A
 number stepper steps with its − and + buttons, each disabled at its
 limit, and with Up and Down; typing replaces its value, and dragging the
-value sideways scrubs it a step for every 4 units. A search field shows
-its shortcut while empty and unfocused and a clear button while it has
-text; Escape clears it, and a second Escape leaves it. An icon button's
+value sideways scrubs it a step for every 4 units. It is its size's
+height, or its value's when large text makes the value taller. A link is
+hit across at least the pointer's target floor each way, its text and
+underline centred in it at their own width. A search field shows its
+shortcut while empty and unfocused and a clear button while it has text;
+Escape clears it, and a second Escape leaves it. An icon button's
 accessible label is required. A chip is selectable, toggling a `*bool`,
 or closable, by its close button, Delete, Backspace or a `dismiss`
 action. A toggle's thumb slides through `motion.toggle` and widens while
@@ -4149,9 +4152,10 @@ sortable column's title, or Enter or Space on it, sorts by it, and a
 second reverses the order; the application sorts the rows. The handle at
 each column's trailing edge resizes it, dragged or with the arrows while
 focused, down to the column's least width; a column's own widths grow
-with the text scale. The table reports the `list_box` role, each row an
-`option`, each sortable title a `button` selected while the rows are
-sorted by it, and each handle a `slider`.
+with the text scale, and columns wider together than the table scroll
+sideways under their header rather than squeeze. The table reports the
+`list_box` role, each row an `option`, each sortable title a `button`
+selected while the rows are sorted by it, and each handle a `slider`.
 
 A tree's nodes are the application's, reached through its `label`,
 `children` and `key`. Up and Down move the selection through the rows

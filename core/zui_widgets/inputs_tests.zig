@@ -922,6 +922,64 @@ test "a link is underlined faintly until hovered, reports its address, and is fo
     try testing.expectEqual(@as(u32, 2), app.follows);
 }
 
+const ShortLink = struct {
+    const id: zui.Id = .of("short_link");
+
+    fn declare(_: *ShortLink, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .padding = .all(10) } });
+        _ = widgets.link(ui, id, "?", "https://example.com/help");
+        ui.close();
+    }
+};
+
+test "a link shorter than the pointer's floor is hit across the whole floor, its text centred at its own width" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: ShortLink = .{};
+    const frame = try fixture.driver.frame(&app, ShortLink.declare, &.{});
+    const floor = tokens.target_floors.get(.pointer);
+    const target = frame.rectOf(ShortLink.id).?;
+    const drawn = textCommand(frame, "?").?.bounds;
+    try testing.expect(drawn.width < floor);
+    try testing.expect(target.width >= floor and target.height >= floor);
+    try testing.expectApproxEqAbs(target.x + (target.width - drawn.width) / 2, drawn.x, 0.5);
+}
+
+const steppers_text_scale = 3;
+const large_text_tokens = TokensIn(Ui, false, .{ .theme = .dark, .density = .compact, .text_scale = steppers_text_scale });
+const large_text_widgets: Widgets = .{ .skin = .{ .tokens = &large_text_tokens } };
+
+const StackedSteppers = struct {
+    const first: zui.Id = .of("first");
+    const second: zui.Id = .of("second");
+    adults: u8 = 2,
+    children: u8 = 1,
+
+    fn declare(app: *StackedSteppers, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .padding = .all(10) } });
+        _ = large_text_widgets.numberStepper(ui, first, &app.adults, .{ .min = 0, .max = 9, .label = "Adults" });
+        _ = large_text_widgets.numberStepper(ui, second, &app.children, .{ .min = 0, .max = 9, .label = "Children" });
+        ui.close();
+    }
+};
+
+test "a number stepper grows to its value's height under large text, so stacked steppers never overlap" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: StackedSteppers = .{};
+    const frame = try fixture.driver.frame(&app, StackedSteppers.declare, &.{});
+    for ([_]zui.Id{ StackedSteppers.first, StackedSteppers.second }) |stepper| {
+        const outer = frame.rectOf(stepper).?;
+        const value = frame.rectOf(stepper.child("value")).?;
+        try testing.expect(value.height > large_text_tokens.control_heights.get(.medium));
+        try testing.expect(value.y >= outer.y and value.y + value.height <= outer.y + outer.height);
+    }
+    const first = frame.rectOf(StackedSteppers.first.child("value")).?;
+    try testing.expect(first.y + first.height <= frame.rectOf(StackedSteppers.second).?.y);
+}
+
 // =============================================================
 // Chip
 // =============================================================

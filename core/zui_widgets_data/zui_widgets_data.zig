@@ -181,7 +181,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         /// Rows under a header that stays as they scroll, of which only
         /// those in view are declared, so a table of a million rows
-        /// declares as much as one of a hundred. A click selects a row,
+        /// declares as much as one of a hundred. Columns wider together
+        /// than the table, as large text makes them, scroll sideways with
+        /// their header rather than squeeze. A click selects a row,
         /// and the arrows, Page Up and Down, Home and End move the
         /// selection while the table is focused; with Ctrl they move only
         /// the keyboard's row, and Ctrl+Space adds it to the selection or
@@ -214,7 +216,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const overflows = heightOf(count, row_height) > view_height;
             const gutter = if (overflows) self.widgets.style(ui, .scroll_track, .idle).size[0] else 0;
 
-            ui.open(.{ .id = id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = options.width, .height = options.height } } });
+            const columns_id = id.child("columns");
+            ui.open(.{ .id = id, .scroll = .{ .horizontal = true, .vertical = false }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = options.width, .height = options.height } } });
+            ui.open(.{ .id = columns_id, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
             self.tableHeader(ui, id, Row, options, state, gutter, &result);
             ui.open(.{
                 .id = body_id,
@@ -234,6 +238,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
             self.widgets.scrollbar(ui, body_id, rows_id, .y, Widgets.inEnclosingLayer(ui, 0));
             ui.close();
+            ui.close();
+            self.widgets.scrollbar(ui, id, columns_id, .x, Widgets.inEnclosingLayer(ui, 0));
             ui.close();
             return result;
         }
