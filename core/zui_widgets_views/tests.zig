@@ -289,10 +289,11 @@ const Readings = struct {
     values: []const f32,
     area: bool = true,
     baseline: ?f32 = null,
+    width: f32 = 240,
 
     fn declare(readings: *Readings, ui: *Ui) void {
-        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(300), .height = .fixed(200) } } });
-        views.sparkline(ui, sparkline_id, readings.values, .{ .area = readings.area, .baseline = readings.baseline, .label = "Latency", .width = .fixed(240), .height = 40 });
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(readings.width + 60), .height = .fixed(200) } } });
+        views.sparkline(ui, sparkline_id, readings.values, .{ .area = readings.area, .baseline = readings.baseline, .label = "Latency", .width = .fixed(readings.width), .height = 40 });
         ui.close();
     }
 };
@@ -339,6 +340,24 @@ test "a sparkline shades the area beneath its line and dashes its baseline, each
     const dash = widgets.skin.zuiStyle(.sparkline_baseline, .idle, &.{});
     const dashes = rectanglesOf(frame, dash.background.?);
     try testing.expectEqual(@as(usize, @intFromFloat(@ceil(240 / (dash.size[0] + dash.gap)))), dashes);
+}
+
+test "a sparkline's line, area and baseline clip in a few layers at any width and for any number of values" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var values: [300]f32 = undefined;
+    for (&values, 0..) |*value, index| value.* = @floatFromInt(index % 17);
+    var readings: Readings = .{ .values = &values, .baseline = 8 };
+    for ([_]f32{ 120, 240, 600, 2000 }) |width| {
+        readings.width = width;
+        const frame = try sparklineFrame(&fixture, &readings);
+        var clips: usize = 0;
+        for (frame.commands()) |command| clips += @intFromBool(command.payload == .clip_begin);
+        const baseline_area_line_and_endpoint = 4;
+        try testing.expect(clips <= baseline_area_line_and_endpoint + 1);
+        try testing.expect(rectanglesOf(frame, skinColor(.sparkline_line)) >= 50);
+    }
 }
 
 test "a sparkline of a flat series draws a level line at any magnitude, mid-height alone and at its value beside a baseline" {

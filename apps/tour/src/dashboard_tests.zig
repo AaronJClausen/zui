@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_design = @import("zui_design");
 const tour = @import("zui_tour");
 const tests = @import("tests.zig");
+const telemetry_tests = @import("telemetry_tests.zig");
 
 const testing = std.testing;
 const window = tests.default_window;
@@ -299,6 +300,22 @@ test "Export shift report runs a task with a progress bar, then keeps the report
     try testing.expect(std.mem.startsWith(u8, report, "Berthline shift report, Spring tides"));
     try testing.expect(std.mem.indexOf(u8, report, "B1 ") != null);
     try testing.expect(done.diagnostics.ok());
+}
+
+test "the Dashboard draws in a few hundred layers at any window size once its trends have filled" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    for (0..6 * 6) |_| fixture.step(60);
+    try testing.expectEqual(@as(usize, 36), fixture.page().history.count);
+    const most_layers = 512;
+    for ([_][2]f32{ .{ 1100, 700 }, window, .{ 1920, 1080 }, .{ 2560, 1440 } }) |viewport| {
+        const settled = fixture.harness.settledFrame(.dashboard, viewport);
+        defer fixture.harness.ui.release(settled);
+        const layers = telemetry_tests.layersStartedAtClips(settled);
+        try testing.expect(layers <= most_layers);
+    }
 }
 
 test "the Dashboard declares within its limits and fits beneath the shell, in pixels and in cells, and audits clean in light and dark" {

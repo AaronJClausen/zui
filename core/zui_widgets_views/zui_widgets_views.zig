@@ -336,7 +336,9 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         /// `values` as a line across its width, from the lowest at the
         /// bottom to the highest at the top, with a dot at the last. It
         /// declares a box per column of the line, at most
-        /// `most_line_columns`, whatever the number of values.
+        /// `most_line_columns`, whatever the number of values. The columns
+        /// are a row in flow, so a renderer that starts a layer at each clip
+        /// draws a line and its area in two, however wide.
         ///
         /// ```zig
         /// views.sparkline(ui, .of("p95"), app.p95_history[0..], .{ .label = "p95 latency", .baseline = app.p95_target });
@@ -385,36 +387,44 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .sizing = .{ .width = options.width, .height = .fixed(options.height) }, .mirrored = .no },
             });
             if (values.len != 0) {
-                if (options.area) lineArea(ui, values, scale, self.widgets.style(ui, .sparkline_area, .idle).background, options.height);
-                if (options.baseline) |baseline| self.dashedLine(ui, scale.y(baseline), width);
-                polyline(ui, values, scale, line.background, line.size[0]);
+                const size: [2]f32 = .{ width, options.height };
+                if (options.area) lineArea(ui, values, scale, self.widgets.style(ui, .sparkline_area, .idle).background, size);
+                if (options.baseline) |baseline| self.dashedLine(ui, scale.y(baseline), size);
+                polyline(ui, values, scale, line.background, line.size[0], size);
                 const last = values.len - 1;
                 dot(ui, endpoint, endpoint.background, .{ scale.x(@floatFromInt(last)), scale.y(values[last]) }, 2);
             }
             ui.close();
         }
 
-        /// The area beneath the line, flat in `color`, a box per column.
-        fn lineArea(ui: *Ui, values: []const f32, scale: Scale, color: ?Ui.Color, bottom: f32) void {
+        /// The area beneath the line, flat in `color`, a column per box in a
+        /// row of `size`.
+        fn lineArea(ui: *Ui, values: []const f32, scale: Scale, color: ?Ui.Color, size: [2]f32) void {
             if (values.len < 2) return;
             const start = scale.x(0);
             const span = scale.x(@floatFromInt(values.len - 1)) - start;
             const columns = columnCount(span);
             const column_width = span / @as(f32, @floatFromInt(columns));
+            columnRow(ui, size, start, 0, 0, 0);
+            defer ui.close();
             for (0..columns) |column| {
                 const left = start + @as(f32, @floatFromInt(column)) * column_width;
                 const top = yAlong(values, scale, (left + column_width / 2 - start) / scale.step);
-                floatingBox(ui, .{ left, top }, .{ column_width, bottom - top }, .{ .background = color }, 0);
+                columnBox(ui, column_width, top, .grow, .{ .background = color });
             }
         }
 
-        fn dashedLine(self: Self, ui: *Ui, y: f32, width: f32) void {
+        fn dashedLine(self: Self, ui: *Ui, y: f32, size: [2]f32) void {
             const dash = self.widgets.style(ui, .sparkline_baseline, .idle);
             const length = @max(dash.size[0], 1);
-            const period = length + dash.gap;
+            columnRow(ui, size, 0, y - dash.size[1] / 2, dash.gap, 0);
+            defer ui.close();
             var x: f32 = 0;
-            while (x < width) : (x += period) {
-                floatingBox(ui, .{ x, y - dash.size[1] / 2 }, .{ @min(length, width - x), dash.size[1] }, .{ .background = dash.background }, 0);
+            while (x < size[0]) : (x += length + dash.gap) {
+                ui.box(.{
+                    .decoration = .{ .background = dash.background },
+                    .layout = .{ .sizing = .{ .width = .fixed(@min(length, size[0] - x)), .height = .fixed(dash.size[1]) } },
+                });
             }
         }
 
@@ -534,7 +544,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .bar => self.chartBars(ui, all, scale),
                 .line => for (all, 0..) |one, index| {
                     const fill = self.widgets.style(ui, series_parts[index], .idle);
-                    polyline(ui, one.values, centered(scale), fill.background, fill.size[0]);
+                    polyline(ui, one.values, centered(scale), fill.background, fill.size[0], .{ plot.width, plot.height });
                 },
             }
             if (shown) |point| {
@@ -1180,9 +1190,32 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             floatingBox(ui, .{ center[0] - side / 2, center[1] - side / 2 }, .{ side, side }, .{ .background = fill, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape }, z);
         }
 
+        /// A floating row of fixed boxes of `size`, in flow from `left` and
+        /// `top` and `gap` apart. The row clips once, where each floating box
+        /// of its own would clip, and a renderer that starts a layer at each
+        /// clip draws the row in one.
+        fn columnRow(ui: *Ui, size: [2]f32, left: f32, top: f32, gap: f32, z: i16) void {
+            ui.open(.{
+                .floating = floatingAt(ui, .{ 0, 0 }, z),
+                .layout = .{
+                    .sizing = .{ .width = .fixed(@max(size[0], 0)), .height = .fixed(@max(size[1], 0)) },
+                    .padding = .{ .left = left, .top = @max(top, 0) },
+                    .child_gap = gap,
+                    .mirrored = .no,
+                },
+            });
+        }
+
+        /// A column of `width` in a row, `top` from its top, whose box is `height` tall.
+        fn columnBox(ui: *Ui, width: f32, top: f32, height: zui.Sizing, decoration: Ui.Decoration) void {
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(@max(width, 0)), .height = .grow }, .padding = .{ .top = @max(top, 0) } } });
+            defer ui.close();
+            ui.box(.{ .decoration = decoration, .layout = .{ .sizing = .{ .width = .grow, .height = height } } });
+        }
+
         /// The line through `values` at `scale`, as columns each covering
-        /// the line across it, `thickness` tall beyond it.
-        fn polyline(ui: *Ui, values: []const f32, scale: Scale, color: ?Ui.Color, thickness: f32) void {
+        /// the line across it, `thickness` tall beyond it, in a row of `size`.
+        fn polyline(ui: *Ui, values: []const f32, scale: Scale, color: ?Ui.Color, thickness: f32, size: [2]f32) void {
             if (values.len == 0) return;
             const decoration: Ui.Decoration = .{ .background = color };
             if (values.len == 1) {
@@ -1194,6 +1227,8 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const span = scale.x(@floatFromInt(values.len - 1)) - start;
             const columns = columnCount(span);
             const column_width = span / @as(f32, @floatFromInt(columns));
+            columnRow(ui, size, start, 0, 0, 1);
+            defer ui.close();
             for (0..columns) |column| {
                 const left = start + @as(f32, @floatFromInt(column)) * column_width;
                 const from = (left - start) / scale.step;
@@ -1205,7 +1240,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     top = @min(top, scale.y(values[vertex]));
                     bottom = @max(bottom, scale.y(values[vertex]));
                 }
-                floatingBox(ui, .{ left, top - thickness / 2 }, .{ column_width, bottom - top + thickness }, decoration, 1);
+                columnBox(ui, column_width, top - thickness / 2, .fixed(bottom - top + thickness), decoration);
             }
         }
 

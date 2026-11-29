@@ -52,7 +52,7 @@ slices it then.
 | `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | done: the text wall in 102 µs, the box tree in 12.6 µs, in benchmarking mode |
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | done: 36 audits of the selected preview, none with a finding |
 | `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | done: a source of 300 fields, and of 2,000 measured once |
-| `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | not started |
+| `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | done: 46 layers at 1440×900 and above, from 1,248 |
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
 | `16-defects:19-cells-audit` Dashboard and Harbour map audit clean in cells | not started |
 
@@ -995,8 +995,26 @@ The second is `zui_widgets_views`'s, and it helps every page.
 
 **Spec.** §13.6, §17.2.
 
-**Status.** Not started. Found on 2026-11-29 while fixing Telemetry's
-layers for `11-polish:58-telemetry`.
+**Status.** Done. Found on 2026-11-29 while fixing Telemetry's layers
+for `11-polish:58-telemetry`. The Dashboard's test, "the Dashboard draws
+in a few hundred layers at any window size once its trends have filled"
+(`apps/tour/src/dashboard_tests.zig`), steps six simulated hours, until
+each KPI's history holds its 36 samples, and counts layers with
+`telemetry_tests.layersStartedAtClips`. Counted so, the Dashboard took
+865 layers at 1100×700 and 1,248 at 1440×900, 1920×1080 and 2560×1440;
+now it takes 45 at 1100×700 and 46 at the others, under the test's 512.
+The 1,248 were the five KPI sparklines, each 83 boxes for its line and
+83 for its area, and the tide chart's two lines of 191 boxes, every box
+a floating element and so a clip. The fix is the sparkline's and the
+chart's, so it helps every page: `zui_widgets_views` lays a line's
+columns, an area's and a baseline's dashes out as boxes in flow inside
+one floating row, which clips once, instead of a floating box each. The
+look is the same, 2 units a column and at most 240, and a sparkline or
+chart line is now at most two layers however wide (`tests.zig` counts a
+sparkline's clips at widths 120 to 2000). The sparkline is in no counted
+scenario of `core/bench/`. A column is now two elements, its column and
+its box, where a floating box was one, so a full-width line takes up to
+480 elements, which the tour's 16,384 holds.
 
 ## 16-defects:18-idle-check-and-the-minute-wake — The web page's idle check holds while the port's clock turns
 
