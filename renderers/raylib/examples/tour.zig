@@ -2,7 +2,8 @@
 //!
 //! ```sh
 //! zig build tour                                     # interactive window
-//! zig build tour -- --screen break_it                # start on one screen
+//! zig build tour -- --screen incidents               # start on one screen
+//! zig build tour -- --watch                          # open the watch above the status bar
 //! zig build tour -- --hidden --frames 600 --cycle 50 # visit every screen, 50 frames each, then quit
 //! zig build tour -- --screenshot $PWD/tour.png --screen inspections # render offscreen, save a PNG and quit
 //! zig build tour -- --measure-idle                   # report the CPU time used over 10 idle seconds
