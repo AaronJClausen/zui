@@ -102,12 +102,14 @@ the user points, and the interaction settings the OS gives, which
 `20-input:05-system-settings` lists, so that none of them needs a later
 change to the record. Frame: each content stream's placement, which
 `28-embed:01-embedding-in-spec` needs reported to its producer and host.
-Every event's origin: the host, the application or an agent, which
-`29-agents` and `30-assist` need so that an agent's input is told apart
-from a person's. Requests: window operations, popup surfaces, pointer
-lock, the text-input session. Semantics: the roles, text and live
-regions `23-accessibility` needs, sent as changes. The wire's version
-changes once.
+Every event's origin, as SPEC.md §19.14.10 states it: the host, the
+application or an agent, set by the record builder as `zui_app` hands it
+to each, kept by relay, replay, the wire and a session's recording, and
+named by an interaction query, which `29-agents` and `30-assist` need so
+that an agent's input is told apart from a person's. Requests: window
+operations, popup surfaces, pointer lock, the text-input session.
+Semantics: the roles, text and live regions `23-accessibility` needs,
+sent as changes. The wire's version changes once.
 
 **Done when.**
 
@@ -119,13 +121,16 @@ changes once.
 - [ ] the environment holds every setting `20-input:05-system-settings`
   lists, and the frame the placement `28-embed:01-embedding-in-spec`
   needs
-- [ ] an event carries its origin, which `30-assist:03-a-person-first`
-  refuses on what only a person answers
+- [ ] an event carries its origin, the host, the application or an
+  agent, set by the record builder alone and kept through relay, replay,
+  the wire and a recording, as SPEC.md §19.14.10 asks, which
+  `30-assist:03-a-person-first` refuses on what only a person answers
 - [ ] the notes say what an application and a host change to move to it
 
 **Waits for** `19-present:01-contract`.
 
-**Spec.** §7, §13, §19.6, which this item rewrites.
+**Spec.** §7, §13, §19.6, which this item rewrites; §19.14.10, the
+origin it gives each event.
 
 **Status.** Not started.
 

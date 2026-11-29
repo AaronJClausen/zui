@@ -19,13 +19,14 @@ session as a script and as a `zui_testing` test, and both pass;
 that ignores its press and a label cut short, each with a shrunk script
 that reproduces it; and a build in a release mode contains none of it.
 
-**Status.** Not started.
+**Status.** In progress: the spec is written
+(`29-agents:01-agents-in-spec`); the rest is not started.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `29-agents:01-agents-in-spec` Agents in development, in the spec | not started |
+| `29-agents:01-agents-in-spec` Agents in development, in the spec | done |
 | `29-agents:02-attach-and-outline` Attaching, the outline and semantic actions | not started |
 | `29-agents:03-changes-and-problems` What changed, the other views, and problems | not started |
 | `29-agents:04-time` Steps, settling and waiting on a condition | not started |
@@ -62,15 +63,14 @@ them. Every reply ends with the problems the frame has, and says nothing
 of them when it has none.
 
 ```text
-> outline
+> outline @12
 @12 dialog "Save changes?"
-  @13 text "You have 3 unsaved vessels"
-  @14 button "Save" focused [invoke]
-  @15 button "Discard" [invoke]
+  @13 label "You have 3 unsaved vessels"
+  @14 button "Save" focused [invoke focus]
+  @15 button "Discard" [invoke focus]
 > invoke @14; settle
-invoke @14: dialog @12 closed (4 nodes gone); toast "Saved" @31 appeared; focus @9 list "Vessels"
+invoke @14 (semantic): @12 dialog "Save changes?" gone, with 4 nodes; @31 status "Saved" appeared; focus @14 to @9 list_box "Vessels"
 settled after 18 frames, 300 ms
-problems: none
 ```
 
 ---
@@ -80,7 +80,7 @@ problems: none
 SPEC.md states `zui_agent`, its protocol, its views, its selectors, its
 actions, its time, its scripts, `zui-agent` and what a build contains.
 
-**Grounding** (at `46e0842`).
+**Grounding** (at `d552051`).
 
 - A frame already says what an agent needs to see: `Frame.semantics()`
   lists each node's role, label, value, bounds, state and actions in
@@ -105,8 +105,8 @@ actions, its time, its scripts, `zui-agent` and what a build contains.
   named to an agent by its semantics or not at all.
 - The text tools an agent can already run are per target: the terminal's
   `--dump --every-screen` fails on text cut short
-  (`renderers/terminal/examples/tour.zig:9`), the test card's `--script`
-  runs `script.steps` through a host's own input
+  (`renderers/terminal/examples/tour.zig:11`), the test card's
+  `--script` runs `script.steps` through a host's own input
   (`apps/test_card/src/script.zig:54`), and `zui_testing`'s snapshots
   print a frame's commands (`core/zui_testing/snapshot.zig:213`).
 - `zui_draw.CpuRenderer` draws any frame with no GPU, the same on every
@@ -158,18 +158,35 @@ ARCHITECTURE.md §6 and `zui_agent` to the module graph.
 
 **Done when.**
 
-- [ ] SPEC.md has the section, with every request, view, selector,
+- [x] SPEC.md has the section, with every request, view, selector,
   action and reply, the script format and the build option, each with an
   example
-- [ ] `20-input:01-contract` carries an event's origin
-- [ ] SPEC.md §21 and ARCHITECTURE.md §6 list the stage, and
+- [x] `20-input:01-contract` carries an event's origin
+- [x] SPEC.md §21 and ARCHITECTURE.md §6 list the stage, and
   `roadmap/decisions.md` records what was settled
 
 **Waits for** nothing.
 
 **Spec.** §3.2, §3.4, §19, §21, which this item writes.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.14 states `zui_agent` and `zui-agent`:
+what a build contains (`-Dzui-agent`, on by default in Debug only;
+`--agent stdio`, `--agent unix:<path>` and `ZUI_AGENT`; headless runs on
+`zui_agent.Host` and `zui_draw.CpuRenderer`); the protocol (JSON Lines,
+versioned, a request of many steps answered once, its errors, and MCP
+tools over it); the five views; handles and selectors; what changed;
+problems; the four kinds of action, with the environment and sources;
+time; scripts, with `expect`, `requires` and their three exports; the
+origin of events; `zui-agent`'s commands; the later parts (explanations,
+what an application offers, the audit, going back); and its limits,
+compile errors and costs, each with an example. §3.2, §3.3 and §3.4 name
+`agent/`, the module graph's new edges and `-Dzui-agent`; §16.2 and
+§16.3 add the optional `zuiReadBack` and `zuiInject`; and §19.12.13's
+scripted and guided runs take §19.14.9's format. ARCHITECTURE.md §6's
+row for stage 29 says where each part lives, `20-input:01-contract`
+carries an event's origin, and `roadmap/decisions.md` records *Open* 3
+and 4 as made, with what the section settled. SPEC.md §21 already listed
+the stage, and §19.14 keeps to it. Documents only; nothing was measured.
 
 ## 29-agents:02-attach-and-outline — Attaching, the outline and semantic actions
 

@@ -596,9 +596,9 @@ so a session recorded before it would not replay after it.
 `zui-profile run --script <session>` replays it in the real host and
 renderer at its recorded times, or as fast as frames come, with the
 collector on; a script may also be written as a list of steps, in
-`29-agents:06-scripts`' format (`roadmap/decisions.md`, *Open* 4). Each
-run is named by its commit, so `--compare` judges a change by the same
-session on both.
+`29-agents:06-scripts`' format (*One script format* under *Made* in
+`roadmap/decisions.md`). Each run is named by its commit, so `--compare`
+judges a change by the same session on both.
 
 **Done when.**
 

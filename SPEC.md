@@ -192,6 +192,7 @@ does not exist yet; the stage that adds it is named.
 | `examples/` | samples and the template project |
 | `renderers/` | renderers, one package each: today `raylib/` (`zui_raylib`, which also holds an adapter host), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: one for each output family, the GPU renderer and the CPU renderer beside the terminal's; `raylib/` leaves with `17-draw:05-renderers-on-zui-draw`, `sokol/` with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
 | `profile/` *(planned: stage 26)* | `zui-profile`, the profiler's analyzer, a native program; the collector it reads is the module `zui_profile`, in `core/zui_profile/` (§19.12) |
+| `agent/` *(planned: stage 29)* | `zui-agent`, the agents' program, which starts and attaches to applications, sends them requests, runs and exports scripts, audits and serves MCP tools, and the headless targets of zui's apps; the side inside the application is the module `zui_agent`, in `core/zui_agent/` (§19.14) |
 | `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-on-its-own-wire`, `21-windowing:05-x11-on-its-own-wire`), and the mobile hosts join it (stage 24) |
 
 ### 3.3 The module boundary
@@ -211,8 +212,10 @@ names, so an `@import` of any other module fails to compile, and it
 refuses a graph with a cycle or a name it does not declare. So
 `zui_design` takes its color math from `zui_color`, and
 `zui_widgets_data` and `zui_widgets_views` name the
-`zui_widgets.Widgets` they draw through. A module may also import its
-own build options (`zui_tracy_options`, `zui_profile_options`) and a
+`zui_widgets.Widgets` they draw through, and *(planned: stage 29)*
+`zui_app` names `zui_agent`, which names `zui_testing`, `zui_design`,
+`zui_reflect` and `zui_wire` (§19.14). A module may also import its own
+build options (`zui_tracy_options`, `zui_profile_options`) and a
 third-party library it binds, never another part of zui.
 
 ### 3.4 Build options
@@ -221,6 +224,7 @@ third-party library it binds, never another part of zui.
 |---|---|---|
 | `-Dzui-debug=bool` | `false` | `Id.of` keeps its name, so panics and diagnostics name elements. Off, those paths are never analyzed. It is a build option, not a `Config` field, because ids are created outside any `Context`. |
 | `-Dzui-profile=bool` | `false` | `zui_profile` collects (§19.12): its `Tracer` records zones, `zone(@src())` and `mark` record the application's, and `zui_app` writes a trace. Off, `zui_profile.Tracer` is `void` and every call compiles to nothing. |
+| `-Dzui-agent=bool` *(planned: stage 29)* | `true` in Debug, `false` in the release modes | `zui_agent` builds (§19.14): `zui_app` attaches an agent when the run asks (`--agent`, `ZUI_AGENT`), and ids keep their names as with `-Dzui-debug`. Off, nothing of `zui_agent` is analyzed and `zui_app` opens no channel, so a release build reaches agents only through `zui_assist`'s grants. |
 
 Everything else is per-`Context` configuration (§4).
 
@@ -2453,6 +2457,14 @@ frees it there. Without them a renderer draws any surface it is given as
 it is. One without the other is a compile error:
 `` "zui: SokolRenderer declares `zuiAttachSurface` without `zuiDetachSurface`; a renderer that keeps something per window declares both" ``.
 
+`zuiReadBack(self, surface, origin, size, into) error{Unavailable}!void`
+(optional, *planned: stage 29*) copies the pixels of the last frame
+drawn into `surface`, `size` pixels from `origin`, into `into`, sRGB
+with straight alpha and the top row first, on the thread that submits,
+after that frame is drawn. `zui_agent`'s `picture` reads it (§19.14.3);
+a renderer without it draws as before, and a picture of its frames is
+unsupported.
+
 **Conformance.** A renderer passes `zui_testing.expectRendererConforms`
 (§19.4). Held to the CPU reference (§13.6), its pixels are within
 `zui_testing.reference_tolerances` of the reference's at scales of 1,
@@ -2690,6 +2702,13 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
   It keeps a copy in fixed room, keeping the regions that fit from the
   first, and answers the window manager from that copy on whatever
   thread the OS asks on. `checkHost` checks its signature.
+
+- **`zuiInject(window, event) bool`**, optional *(planned: stage 29)*,
+  makes `event` arrive as the host's own input does, through the path
+  its own events take (a display server's, or a terminal's decoder), so
+  `zui_agent`'s `via host` checks the host's translation too (§19.14.7).
+  It returns false for an event the host cannot make. `checkHost` checks
+  its signature.
 
 - **The composition root checks the pair.** `checkHostAndRenderer` is
   called by the application or `zui_app`, the one place naming both:
@@ -5488,16 +5507,17 @@ what the run had.
   `Lifecycle` terminate request to the process's end, with what could be
   done after the window is hidden.
 - **Scripted runs** *(planned: `26-profile:09-scripted-runs`)*. A
-  session recorded by `zui-profile record`, or written as a list of
-  steps, replayed by `zui-profile run --script` with the profiler on,
-  each run named by its commit, so `--compare` judges a change by the
-  same session on both.
+  session recorded by `zui-profile record`, or written as a script of
+  §19.14.9's format, replayed by `zui-profile run --script` with the
+  profiler on, each run named by its commit, so `--compare` judges a
+  change by the same session on both.
 - **Guided runs** *(planned: `26-profile:10-guided-runs`)*. A guide, a
-  list of steps the application keeps beside its code, each ended by a
-  key, a mark or a time, shown in a small floating layer whose own zones
-  are left out of the analysis. Each step is a window of the trace
-  between two marks, analyzed by itself and against the run's idle
-  stretches, and repeated steps are compared by their spread.
+  script of §19.14.9's format the application keeps beside its code,
+  whose steps a person takes, each ended by a key, a mark or a time and
+  shown in a small floating layer whose own zones are left out of the
+  analysis. Each step is a window of the trace between two marks,
+  analyzed by itself and against the run's idle stretches, and repeated
+  steps are compared by their spread.
 
 ### 19.13 `zui_locale`
 
@@ -5978,6 +5998,840 @@ table of one entry a key, and the run-time catalogs' room; in a frame,
 one index for a message without placeholders and a pass over its bytes
 for one with them; and, at each change of locale, one pass over the keys
 of the chain.
+
+### 19.14 `zui_agent` and `zui-agent`
+
+A default way for a coding agent to run, see, drive, debug and check an
+application on zui as easily as a person uses it, in development.
+`zui_agent` is a module on the public API, in `core/zui_agent/`: the
+side inside the application, which serves the protocol, shows views of a
+frame, resolves handles and selectors, turns actions into events, steps
+the clock and records the session. `zui_app` attaches it when the build
+has it and the run asks for it, so an application on `zui_app` needs no
+code to be used by an agent. `zui-agent`, a native program in `agent/`,
+a package of its own as `profile/` is, starts an application with or
+without a window or attaches to one running, sends it requests from a
+shell, runs and exports scripts, audits, and serves the protocol as MCP
+tools.
+
+Every answer is made for an agent, so that each costs it as little as it
+can: the cheapest view that answers the question, what changed rather
+than everything, and the frame's problems said without being asked.
+Whatever an agent finds by exploring becomes a script that runs again
+with no decision left in it (§19.14.9).
+
+In the module graph (§3.3), `zui_agent` names `zui_testing`, whose
+`Driver` builds the input its actions need, whose `Selector` parses its
+selectors and whose snapshot format is its `commands` view;
+`zui_design`, whose `audit` finds a frame's problems; `zui_reflect`,
+which reads the state an application offers (§19.14.13); and `zui_wire`,
+which writes a session as a recording. `zui_app` names `zui_agent`. The
+tests of `zui_wire` that turn a `zui_app.Session` are `zui_app`'s, which
+names `zui_wire` for its tests alone, so the graph keeps no cycle.
+`zui_agent` compiles for `wasm32-freestanding`: it opens nothing itself,
+and reads and writes only through the channel `zui_app` gives it.
+
+The agents of an application's users, in a build made for release, are
+`zui_assist`'s *(planned: `30-assist:01-assist-in-spec`)*: grants a
+person gives, plans written as scripts of §19.14.9, and a layer no agent
+sees. **A release build reaches agents only through `zui_assist`'s
+grants, never through this channel.**
+
+#### 19.14.1 What a build contains
+
+`-Dzui-agent` (§3.4) is on by default in Debug and off in ReleaseSafe,
+ReleaseFast and ReleaseSmall. Without it, `zui_agent.enabled` is
+`false`, nothing of the module is analyzed, `zui_app` reads no `--agent`
+and opens no channel, and the instruction counts are those of a build
+that never had it. Given explicitly, it builds in any mode, as a
+profiled run that replays a script in ReleaseFast needs (§19.12.13); a
+build made for release leaves it off.
+
+With it, ids keep their names as with `-Dzui-debug` (§10.2), so an agent
+names an element by the name its id was made from. `Id.dynamic` still
+keeps none, since its buffer may not outlive the frame: an element made
+from data is named to an agent by its semantics or by a handle
+(§19.14.4).
+
+At run time, nothing listens until the run asks:
+
+```sh
+zig build tour -- --agent stdio                           # the protocol on standard input and output
+zig build tour -- --agent unix:/run/user/1000/tour.sock   # on a Unix socket, which Windows also has
+ZUI_AGENT=unix:/run/user/1000/tour.sock zig build tour    # the same, for a program whose arguments are its own
+```
+
+- **Asking.** `zui_app` takes `--agent <channel>` from the process's
+  arguments, and gives the application its arguments without them, or
+  else reads `ZUI_AGENT`. A run that asks reserves `zui_agent`'s memory
+  (§19.14.14) and opens the channel through the application's `Io`
+  before its first frame; one that does not reserves nothing, and each
+  turn costs one comparison. A channel that cannot be opened ends the
+  run before its first frame: "zui_app: cannot open the agent channel
+  unix:/run/user/1000/tour.sock: its directory does not exist".
+- **The channel.** With `stdio`, the protocol owns standard input and
+  output, `zui_app` reports on standard error, and an application that
+  writes to standard output breaks the channel; `unix:` keeps them
+  apart. One client is attached at a time; another is answered `busy`
+  and closed. Where a process has neither, as in a browser, the host
+  gives the channel *(planned: `29-agents:11-the-web`)*.
+- **Where it stands.** `zui_app` attaches it at its two places: after
+  the host's poll and the application's `zuiRecord`, where it appends
+  the agent's events to the record after theirs, and with each frame,
+  where it reads the frame as `zuiObserve` does, before the frame is
+  submitted. Requests are read on a task of the `Io`, which wakes the
+  host's wait through its `Waker`; each is answered on the UI thread,
+  between frames.
+- **Its configuration.** An application declares
+  `pub const agent: zui_agent.Config` to change the limits (§19.14.14);
+  without it, the defaults hold.
+
+**A headless run** has no window. Its host is `zui_agent.Host`, a pulled
+host whose records are the agent's, whose surface is `.offscreen` at the
+size the agent sets (1280 × 720 at a scale of 1 until it sets one), and
+whose clock is the agent's (§19.14.8). Its renderer is one that draws
+`.offscreen` surfaces, `zui_draw.CpuRenderer`. A target that names them
+is the step `<step>-headless` of its package: `agent/` has
+`tour-headless` and `test-card-headless`, and an application generic
+over its host and renderer, as the template is, offers one the same way.
+A headless run needs no display, no GPU and no compositor, and draws the
+same pixels on every machine. `zui_agent.Host` in a build without
+`-Dzui-agent` is a compile error (§19.14.15).
+
+#### 19.14.2 The protocol
+
+The protocol is JSON Lines: each message is one JSON object on one line
+of UTF-8, ended by a line feed. The application speaks first, with a
+hello naming the protocol's version, the run and its clock:
+
+```json
+{"zui_agent":1,"application":"tour","build":"Debug","host":"zui_agent.Host","renderer":"zui_draw.CpuRenderer","headless":true,"clock":"agent","windows":["main"],"frame":0}
+```
+
+A client that does not know the version closes the channel, and a field
+is added only with a new version. A request carries an `id` of the
+client's, which its reply carries back, and its steps in the line format
+of scripts (§19.14.9), joined by `;` in one string or given as an array
+of strings:
+
+```json
+{"id":7,"do":"invoke @14; settle"}
+```
+
+**A request of many steps is answered once,** when its last step has run
+or one has failed: the steps run in order, and a step that fails ends
+the request there, its reply saying which. A reply is text unless the
+request asks for JSON with `"as":"json"`. As text, the reply is the
+lines `zui-agent do` prints:
+
+```text
+> invoke @14; settle
+invoke @14 (semantic): @12 dialog "Save changes?" gone, with 4 nodes; @31 status "Saved" appeared; focus @14 to @9 list_box "Vessels"
+settled after 18 frames, 300 ms
+```
+
+```json
+{"id":7,"ok":true,"frame":19,"text":"invoke @14 (semantic): @12 dialog \"Save changes?\" gone, with 4 nodes; @31 status \"Saved\" appeared; focus @14 to @9 list_box \"Vessels\"\nsettled after 18 frames, 300 ms"}
+```
+
+As JSON, each step has its own entry, shown here across lines:
+
+```json
+{"id":8,"ok":true,"frame":19,"steps":[
+  {"step":"invoke @14","path":"semantic","frames":1,"changes":{
+    "gone":[{"node":"@12","role":"dialog","label":"Save changes?","nodes":4}],
+    "appeared":[{"node":"@31","role":"status","label":"Saved","nodes":1}],
+    "focus":{"from":"@14","to":"@9"}}},
+  {"step":"settle","frames":18,"clock_ms":300,"settled":true}]}
+```
+
+A step that fails makes the reply `"ok":false`, with the index of the
+step, from 0, the error and what the error needs:
+
+```json
+{"id":9,"ok":false,"frame":19,"failed":0,"error":"ambiguous","text":"invoke button[Save]: 2 nodes match: @14 button \"Save\" in @12 dialog \"Save changes?\"; @52 button \"Save\" in @50 group \"Toolbar\"; name one by a path or its handle"}
+```
+
+| `error` | When | The reply also holds |
+|---|---|---|
+| `parse` | a step that does not parse | the step, the column, and what could stand there |
+| `no_match` | a selector that matches nothing where a node is needed | its nearest matches (§19.14.4) |
+| `ambiguous` | a selector that matches more than one where one is needed | its candidates (§19.14.4) |
+| `gone` | a handle whose element is no longer declared | its role and label when last seen, and that frame |
+| `not_offered` | a semantic action the node does not report | the actions it does report, none when it is disabled |
+| `timed_out` | a bound that ran out (§19.14.8) | what was there instead |
+| `failed` | an expectation or a precondition that does not hold (§19.14.9) | what was there instead |
+| `unsupported` | what this run cannot do: a picture on a renderer without read-back, the host's path on a host without it, a delivery that holds a pointer | why, naming the declaration that would allow it |
+| `too_large` | a request past `max_request_bytes` or `max_steps` | the limit; nothing of it ran |
+| `busy` | a request past `max_queued_requests`, or a second client | nothing; nothing of it ran |
+
+**MCP** *(planned: `29-agents:10-mcp-and-skill`)*. `zui-agent mcp`
+serves the Model Context Protocol over standard input and output. Each
+tool is a thin layer over one request or command, and its result is the
+reply's text, a picture as an image:
+
+| Tool | Parameters | Is |
+|---|---|---|
+| `zui_start` | `step`, `headless`, `arguments` | `zui-agent start` |
+| `zui_attach` | `channel` | `zui-agent attach` |
+| `zui_do` | `steps`, `json` | one request: views, actions, time and expectations |
+| `zui_picture` | `selector`, `scale` | the `picture` view, as an image |
+| `zui_export` | `as`, `path` | `zui-agent export` |
+| `zui_run` | `script` | `zui-agent run` |
+| `zui_audit` | `step`, `environments` | `zui-agent audit` |
+| `zui_stop` | none | `zui-agent stop` |
+
+Everything a tool does, a request or a command of `zui-agent` does, so a
+script and CI never need MCP.
+
+#### 19.14.3 The views
+
+From the cheapest:
+
+| View | Shows | Request |
+|---|---|---|
+| `outline` | the frame's semantics (§13.5), one line a node, indented by the tree | `outline [<selector>] [depth <n>]` |
+| `layout` | its elements, each with its rectangle and configs, from `Frame.inspect` | `layout [<selector>] [depth <n>]` |
+| `commands` | its commands, in `zui_testing`'s snapshot format (§19.4) | `commands [<selector>]` |
+| `picture` | its pixels, cropped to an element and scaled | `picture [<selector>] [scale <s>] [max <w>x<h>]` |
+| `describe` | the map an agent reads first | `describe` |
+
+A view of a selector shows each match and what is inside it, to `depth`
+levels when given; without one it shows the whole frame.
+
+**`outline`** gives each node its handle, its role, its label in quotes,
+its value after `=`, its state, and the actions it reports in brackets;
+a heading carries its level. An element without semantics is not in it,
+and `layout` shows every element.
+
+```text
+> outline
+@1 group "Tour"
+  @2 heading(1) "Overview"
+  @3 list_box "Screens" [scroll]
+    @4 option "Overview" selected [invoke]
+    @5 option "Vessels" [invoke]
+  @6 text_field "Search" = "" [focus]
+  @7 slider "Zoom" = 1 of 0.5..4 step 0.25 [adjust focus]
+  @8 checkbox "Night shift" checked [invoke focus]
+  @9 button "Export" disabled
+```
+
+**`layout`** gives each element its handle, its id's name, its size and
+position in layout units, its layer, and the configs it declared that
+differ from their defaults:
+
+```text
+> layout @12 depth 2
+@12 #save_dialog 420×180 at 430,270 layer 1 floating(root, center) clip
+  @40 column 420×180 at 430,270 padding 16 gap 12 fit×fit
+    @13 text "You have 3 unsaved vessels" 388×20 at 446,286 size 16
+```
+
+**`commands`** is the snapshot of §19.4, each element named by its id's
+name, or by its handle when its id keeps none:
+
+```text
+> commands @14
+rectangle id=save x=734 y=402 w=96 h=32 color=#2563eb radius=8
+text id=save x=765 y=408 w=34 h=20 size=16 color=#ffffff "Save"
+```
+
+**`picture`** is the frame's pixels, read back from the run's renderer
+after it drew the frame, through the renderer's optional `zuiReadBack`
+(§16.2), cropped to the selector's node and scaled by a box filter to
+`scale`, or to fit `max` (512 × 512 unless given), and sent as a PNG in
+the reply, sRGB with straight alpha. In a headless run on
+`zui_draw.CpuRenderer` the pixels are the CPU reference's, the same on
+every machine; with a window they are the renderer's own, held within
+§16.2's tolerances of the reference. A renderer that declares no
+`zuiReadBack` answers `unsupported`.
+
+```text
+> picture @12 scale 2
+picture @12: 840×360 at scale 2, 21,408 bytes of PNG
+```
+
+```json
+{"id":11,"ok":true,"frame":19,"steps":[{"step":"picture @12 scale 2","size":[840,360],"scale":2,"png":"iVBORw0KGgoAAAANSUhEUgAAA0gAAAFo…"}]}
+```
+
+**`describe`** is what an agent reads before anything else: the run,
+each window and its environment, what is open and focused, the headings,
+the actions on offer, the features the context declares, the commands
+lowered, the sources and their status, the services the host has, and
+what the application offers an agent (§19.14.13):
+
+```text
+> describe
+tour, Debug, zui_agent 1; headless on zui_agent.Host and zui_draw.CpuRenderer; clock: the agent's, at 0 ms, frame 1
+window main: 1280×720 at scale 1, zoom 1; light, normal contrast, en-US, left to right
+open: no dialog, no menu; focus: none; headings: @2 "Overview" (1)
+offered: 38 nodes; invoke 30, focus 34, adjust 2, scroll 3, show_menu 1
+features: semantics, chrome_regions; commands: gradient, shadow, transform; lowered: none
+sources: port ready, vessels running, incidents idle
+services: clipboard, open_url; lacking: notifications, file_dialogs, menus, file_watch
+offers: state port; commands reset, seed_fixtures
+```
+
+#### 19.14.4 Handles and selectors
+
+**A handle,** `@n`, names one element for the session. `zui_agent` gives
+one the first time a view or a reply shows the element, numbered from 1
+in that order, and keeps it while the element's id is declared. A handle
+whose element is no longer declared answers `gone`; its number is never
+given to another element. An element without an id of its own has the
+internal one its parent and place give it (§10.2), so its handle lasts
+while it keeps its place. Handles belong to one session and never appear
+in a script.
+
+**A selector** names elements by what they are:
+
+| Selector | Matches |
+|---|---|
+| `@14` | the element of the handle |
+| `button` | every node of the role |
+| `button[Save]` | a node of the role whose label is `Save` |
+| `[Save]` | a node of any role whose label is `Save` |
+| `button["Save as…"]` | a label with spaces, brackets or quotes, written as a JSON string |
+| `button[~save]` | a node of the role whose label contains `save`, in any case |
+| `#save` | the element whose id was made from the name `save`, by `Id.of`, `indexed`, `child` or `keyedChild` |
+| `option:3` | the third match, counted from 1 in tree order |
+| `dialog/button[Save]` | a path: a match of its last step inside a match of each step before it, at any depth |
+| `#save&button[Save]` | an element that matches both: its id, and its role and label |
+
+A step of a role and a label matches in the semantics, where inside is
+by each node's nearest node around it; a step of an id's name matches in
+the elements, where inside is by the element tree. A path may mix them,
+as `#vessels/button[Delete]`. A target named both by its id and by its
+role and label, `#save&button[Save]`, is how an exported script and a
+plan name it: the id finds it, and the role and label check that it is
+still what was meant. `zui_testing.Selector` parses a selector and
+`zui_testing.select(frame, selector)` finds it, so a test names elements
+as an agent does.
+
+Where one node is needed, as by an action, a selector must match one.
+More than one is `ambiguous`, answered with up to `max_listed`
+candidates in tree order, each with its handle, role, label and the
+nearest dialog, menu or labelled group around it, and a count of the
+rest. None is `no_match`, answered with up to `max_listed` nearest
+matches: nodes of the role whose labels are closest in edit distance,
+ignoring case, then nodes of other roles with the label, then elements
+whose id has the name but which declare no semantics. A view takes a
+selector of any number of matches.
+
+```text
+> invoke button[Save]
+invoke button[Save]: 2 nodes match: @14 button "Save" in @12 dialog "Save changes?"; @52 button "Save" in @50 group "Toolbar"
+> invoke dialog/button[Sav]
+invoke dialog/button[Sav]: no match; nearest: @14 button "Save" in @12 dialog, @15 button "Discard" in @12 dialog
+> invoke #save&button[Save]
+invoke #save&button[Save] (semantic): @12 dialog "Save changes?" gone, with 4 nodes
+```
+
+#### 19.14.5 What changed
+
+After every action and every step of time, the reply says what changed
+between the frame before the step and the last frame it ran, by id: the
+nodes that appeared, went, moved or changed, the containers that
+scrolled, and where focus went, then the frame's new problems
+(§19.14.6).
+
+- **Appeared and gone.** A subtree that appeared or went is one entry,
+  its root's, with the count of nodes in it.
+- **Moved.** A node whose bounds changed, reported for the outermost
+  node that moved, with its offset, and its new size when that changed
+  too; a node that moved with it is not listed.
+- **Changed.** A node whose label, value, state or actions changed, each
+  with its value before and after.
+- **Scrolled.** A container whose view's offset changed (§13.5's
+  `SemanticScroll`).
+- **Focus.** From the node that held it to the node that holds it.
+- **Nothing.** When nothing changed, the reply says `nothing changed`,
+  which is often the answer: a press that did nothing.
+- **Other origins.** Events the host or the application reported in the
+  same frames, as a person's input in a run with a window, are counted
+  at the end by origin (§19.14.10), so a change the agent did not make
+  is not taken for its own.
+
+```text
+> invoke @8
+invoke @8 (semantic): @8 checkbox "Night shift" checked to unchecked; @20 group "Night roster" gone, with 12 nodes; @3 list_box "Screens" moved by 0,-240
+> adjust @7 2
+adjust @7 2 (semantic): @7 slider "Zoom" = 1 to 1.5
+> invoke @9
+invoke @9: not offered; @9 button "Export" is disabled and reports no actions
+> invoke @5
+invoke @5 (semantic): nothing changed; also 3 events from the host
+```
+
+In JSON, `changes` holds `appeared`, `gone`, `moved`, `changed`,
+`scrolled` and `focus`, each left out when empty, and `other_origins`:
+
+```json
+{"changes":{"changed":[{"node":"@8","role":"checkbox","label":"Night shift","state":{"checked":[true,false]}}],"gone":[{"node":"@20","role":"group","label":"Night roster","nodes":12}],"moved":[{"node":"@3","by":[0,-240]}]}}
+```
+
+A change costs bytes in proportion to what changed, not to the frame, so
+closing a dialog is told in fewer bytes than the outline after it. The
+difference is made from a copy of the semantics of the frame before,
+kept in memory reserved at attach (§19.14.14).
+
+#### 19.14.6 Problems
+
+Every reply ends with the problems of the frame it ends on, and says
+nothing of them when there are none, so a frame without problems adds no
+bytes. A problem new since the last reply is told in full; those still
+there from before are one line with their count, and the request
+`problems` lists every one.
+
+| Problem | From | Tells |
+|---|---|---|
+| `limit` | `Diagnostics.exceeded` and `needed` | the limit, what the frame needed, its value, and the first element dropped |
+| `refused` | `Diagnostics.refused_publishes` | the count and the first source that refused |
+| `duplicate_ids` | `Diagnostics.duplicate_ids` | the count |
+| `unbalanced` | `Diagnostics.unbalanced` | that the tree was closed for the application |
+| `sweep` | `Frame.sweep()` | the invariant broken |
+| `cut_short` | `zui_design.audit`'s `text_cut_short` | the node, its line's width and how much is shown |
+| `contrast` | `text_contrast` and `focus_ring_contrast` | the node, the contrast measured and its target, and both colors |
+| `target_size` | `target_size` | the node, its size and the floor |
+| `overlap` | `overlapping_controls` | both nodes and where they overlap |
+| `missing_icons` | `Diagnostics.missing_icons` | the count |
+| `font_fallback` | the text contract, once it reports a fallback (stage 12) | the text, the character and the face that drew it |
+| `agent_limit` | `zui_agent`'s own limits (§19.14.14) | the limit, and what it cost the reply |
+
+Commands lowered, corner shapes drawn round and colors clamped are not
+problems; `describe` says what is lowered. The audit runs on the frame a
+reply ends on, not on every frame, with `Config.audit`, a
+`zui_design.AuditOptions` such as `.fromTokens` of the application's
+tokens; without it, the page is the color of the first rectangle that
+covers the viewport, black when there is none, and no focus ring is
+checked.
+
+```text
+> invoke option[Vessels]
+invoke option[Vessels] (semantic): @2 heading(1) "Overview" to "Vessels"; @30 list_box "Vessels" appeared, with 41 nodes
+problems:
+  cut_short @44 label "Harbour master's remarks on…": 312 wide, 240 shown
+  limit max_render_commands: needed 4380 of 4096, first dropped #harbour_map
+  2 still there (problems)
+```
+
+In JSON, a reply with problems holds `"problems"`, the new ones, each
+with `kind` and what it tells, and `"problems_still"`, the count of the
+rest.
+
+#### 19.14.7 Actions
+
+Actions are of four kinds, and each reply names the path it took:
+`semantic`, `pointer`, `input` or `host`.
+
+1. **Semantic actions,** sent as the `action` event a host's
+   accessibility bridge sends (§13.5): `invoke <selector>`,
+   `focus <selector>`, `adjust <selector> <steps>`,
+   `scroll <selector> <dx> <dy>`, `show_menu <selector>` and
+   `dismiss <selector>`. One the node does not report is answered
+   `not_offered`, and nothing is sent.
+2. **Pointer actions on an element,** at fractions of its last
+   rectangle, its center unless `at <fx> <fy>` says otherwise, made as
+   `zui_testing.Driver` makes them: `hover`, `click`, `double_click`,
+   `right_click`, `press`, `release`, `tap`, `long_press`,
+   `drag <selector> to <selector>` or `by <dx> <dy>`,
+   `pinch <selector> <factor>` and `wheel <selector> <dx> <dy>`, as a
+   mouse unless `as touch` or `as pen`, and holding the modifiers of
+   `with ctrl+shift`. A pointer action is sent even where nothing takes
+   it; what changed then says nothing, and `explain hit` says why
+   (§19.14.12).
+3. **Raw input,** at positions in layout units: `pointer move <x> <y>`,
+   `pointer down <x> <y> [<button>]`, `pointer up <x> <y>`,
+   `wheel <x> <y> <dx> <dy> [lines]`, `key <chord>` (`key ctrl+s`,
+   `key enter`), `type "<text>"`, `compose "<preedit>" [caret <n>]`,
+   `drop <x> <y> "<path>"…` and `lifecycle <event>`; touch, pen and
+   gamepads as the hosts bring them (stage 21).
+4. **Through the host's own path:** a pointer action or raw input
+   followed by `via host` is given to the host's optional `zuiInject`
+   (§16.3), which makes it as the host's own events (a display server's,
+   or the terminal's decoder's), so the host's translation is part of
+   what is checked. A host without it answers `unsupported`, never
+   another path in its place.
+
+`fill <selector> "<text>"` focuses a text field by its semantic action,
+selects its text with the platform's chord and types the text; its path
+is `semantic, input`.
+
+**The environment** is set by `set <field> <value>`: `theme dark`,
+`contrast high`, `reduced_motion on`, `text_scale 1.25`, `locale fr-CA`,
+`direction right_to_left` and any other field of §7.2, each sent as an
+`environment` event; and, in a headless run, `size 800x600`, `scale 2`
+and `zoom 1.5`, the record's parameters. With a window, `size` and
+`scale` are the host's, and answered `unsupported`.
+
+**A source's state** is set by `source <field> <delivery>`, the delivery
+written as JSON in the shape of the source's `Delivery`, parsed into it
+by a parser made at comptime, as `Driver.frameDelivering` sets one
+(§19.4): the next frame takes it, every other source receives nothing in
+that frame, and what producers published waits for the next swap. A
+delivery that holds a pointer is answered `unsupported`, naming the
+field.
+
+```text
+> fill text_field[Name] "Harbour Light"; invoke dialog/button[Save]
+fill text_field[Name] "Harbour Light" (semantic, input): @21 text_field "Name" = "" to "Harbour Light"; focus @14 to @21
+invoke dialog/button[Save] (semantic): @12 dialog "New vessel" gone, with 6 nodes; focus @21 to @9 list_box "Vessels"
+> click @5 at 0.1 0.5 via host
+click @5 at 0.1 0.5 (host): @4 option "Overview" selected to unselected; @5 option "Vessels" unselected to selected
+> set theme dark
+set theme dark (environment): nothing changed
+problems:
+  contrast @70 status "Saved": Lc 52, needs 60; #8c97a8 on #1c2230
+> source port {"failed":"ConnectionRefused"}
+source port (delivery): @60 status "Port unreachable: connection refused" appeared
+```
+
+#### 19.14.8 Time
+
+An agent never sleeps: it steps frames, advances the clock, settles, or
+waits for a condition, each with a bound. In a headless run the clock is
+the agent's: no frame runs unless a step asks for one, and each record's
+`now` is the agent's instant, 0 at attach. A run with a window keeps the
+host's clock and paces its frames as the host does, which its hello says
+(`"clock":"host"`); its steps of time then wait in real time, within the
+same bounds.
+
+| Step | Runs |
+|---|---|
+| `step [<n>]` | `n` frames, one unless given, the clock moving one frame interval (`Config.frame_interval_ns`, 1/60 s) before each |
+| `advance <duration>` | the clock forward by `duration`, with a frame at each instant the application asks for one on the way: one frame interval on for `.immediately`, its instant for `.at`, none for `.on_event` (§6.6); so a tween finishes in as many frames as at 60 Hz, and no wall-clock time passes |
+| `settle [within <bound>]` | frames as `advance` runs them, until `nextFrame` is `.on_event` and no source is pending |
+| `until <condition> [within <bound>]` | frames as `advance` runs them, until the condition holds after one |
+
+- **Bounds.** A bound is a duration of the clock, a count of frames, or
+  both, `within 2s 120 frames`; a step without one has 10 s and 600
+  frames, and no step runs more than `max_frames_per_step`. A duration
+  is written in `ms` or `s`.
+- **Sources.** A source's work runs on the application's `Io`, in real
+  time. While a source is pending, `settle` and `until` also wait in
+  real time, up to the bound's duration, for its publish, and then run
+  the frame that swaps it; the reply says how long they waited.
+- **Running out.** A step whose bound runs out fails `timed_out` with
+  what was there instead: for `settle`, what still asks for frames (an
+  instant `nextFrame` keeps asking for, a source still pending); for
+  `until`, the nearest matches of its selector, or the value and state
+  its node has.
+
+```text
+> invoke button[Refresh]; settle
+invoke button[Refresh] (semantic): @60 progress_bar "Loading vessels" appeared
+settled after 7 frames, 116 ms of the clock and 41 ms waiting for source vessels: @60 progress_bar gone; @30 list_box "Vessels" changed, with 41 nodes
+> advance 250ms
+advance 250ms: 15 frames; @70 status "Saved" moved by 0,-48
+> until status[Exported] within 2s
+until status[Exported] within 2s: timed out after 120 frames, 2 s of the clock; nearest: @70 status "Export failed: the disk is full"
+```
+
+**A condition,** which `until`, `expect` and `requires` take, is one of:
+
+| Condition | Holds when |
+|---|---|
+| `<selector>` | a node matches |
+| `no <selector>` | none does |
+| `<selector> is <state>` | its one match is `focused`, `checked`, `unchecked`, `expanded`, `collapsed`, `selected`, `disabled` or `enabled` |
+| `<selector> = "<text>"`, `<selector> = <number>` | its one match's value is the text, or the range's value is the number |
+| `<selector> ~ "<text>"` | its one match's value or label contains the text, in any case |
+| `problems none`, `no <problem>` | the frame has no problem, or none of the kind (§19.14.6) |
+| `<condition> and <condition>` | both hold |
+
+#### 19.14.9 Scripts
+
+A script is a text file of steps, one a line, in the format a request
+carries, so whatever an agent did runs again with no decision left in
+it. It begins with its version, `zui-agent script 1`; `#` begins a
+comment to the end of its line, a blank line is skipped, and `;` joins
+steps on one line. `zui-agent` refuses a version it does not know:
+"zui-agent: save-vessel.script is a script of version 2; this zui-agent
+reads versions 1 to 1".
+
+Its steps are those of a request, and three more:
+
+- **`expect <condition>`** fails the script unless the condition holds
+  on the current frame.
+- **`expect snapshot <selector> <file>`** fails it unless the commands
+  of the selector's node, in the snapshot format, are the file's, a path
+  from the script's directory; `zui-agent run --approve` writes them.
+- **`requires <condition>`,** after a step, is what must hold before it:
+  it is checked on the frame before the step, and when it does not hold
+  the step fails `failed` there and does nothing.
+
+A step names its target by any selector. A handle names an element of
+one session, so a script that holds one is refused: "zui-agent:
+save-vessel.script, line 4: @14 is a handle, which names an element of
+one session; name it by a selector". A view in a script changes nothing
+and is allowed. A plan of `zui_assist` *(planned:
+`30-assist:01-assist-in-spec`)* is a script whose every step names its
+target both by id and by role and label, and carries a `requires`.
+
+```text
+zui-agent script 1
+# Add a vessel through the tour's form, and check the list and the toast.
+set size 1280x720
+invoke #nav_vessels&option[Vessels]; settle
+invoke #new_vessel&button["New vessel"]; settle
+fill #vessel_name&text_field[Name] "Harbour Light"
+fill #vessel_length&text_field["Length (m)"] "42"
+invoke #save&button[Save] requires #vessel_name&text_field[Name] = "Harbour Light"
+until status[~saved] within 2s
+expect no dialog
+expect #vessel_list&list_box/option["Harbour Light"]
+expect problems none
+expect snapshot #vessel_list vessel-list.snapshot
+```
+
+**`zui-agent run`** runs each script in a fresh application of the step,
+and prints a pass or the failing step with what changed instead:
+
+```text
+$ zui-agent run save-vessel.script --step tour --headless
+save-vessel.script: pass, 11 steps, 64 frames, 1.07 s of the clock
+$ zui-agent run save-vessel.script --step tour --headless
+save-vessel.script: fail at line 9: until status[~saved] within 2s: timed out after 120 frames, 2 s of the clock; nearest: none
+  line 8, invoke #save&button[Save] (semantic): nothing changed
+```
+
+Its exit status is 0 when every script passed, 1 when a step failed, and
+2 when a script could not be read or the step could not start.
+
+**Every attached session is recorded:** each step the agent sent, with
+the frame it ran in, in `session_step_bytes`, and each record the
+context applies, as `zui_testing.Recording` keeps them, in
+`session_record_bytes` (§19.14.14). It is exported three ways, each sent
+in replies of at most `max_reply_bytes`, which `zui-agent export` asks
+for in turn and writes:
+
+| Export | Is |
+|---|---|
+| `export script` | the session's steps as a script: each target by `#<name>&<role>[<label>]` where its id keeps a name, by the shortest path that matches it alone otherwise; views left out; time as the steps that ran it; and the events of other origins in the session as raw input at their frames, so it replays |
+| `export test` | a Zig test on `zui_testing.Driver`, whose setup the export is given (`--fixture`): each step a call of the driver, each target by `zui_testing.select` of the script's selector, each expectation `zui_testing.expectMatch` or `expectSnapshot`; `Driver` has `settle`, `until` and `fill` for the steps of those names |
+| `export wire` | the session's records as `zui_wire` writes them (§19.6), after a header with the fonts' fingerprint, which replay to the same commands (§6.8) |
+
+```zig
+test "add a vessel" {
+    var fixture: tour_tests.Fixture = undefined; // --fixture tour_tests.Fixture: init(gpa), deinit, app and driver
+    try fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const app = &fixture.app;
+    const driver = &fixture.driver;
+    var frame = try driver.frame(app, Tour.zuiDeclare, &.{});
+    frame = try driver.action(app, Tour.zuiDeclare, try zui_testing.select(frame, "#nav_vessels&option[Vessels]"), .invoke);
+    frame = try driver.settle(app, Tour.zuiDeclare, .{ .clock_ns = 10 * std.time.ns_per_s, .frames = 600 });
+    frame = try driver.fill(app, Tour.zuiDeclare, try zui_testing.select(frame, "#vessel_name&text_field[Name]"), "Harbour Light");
+    try zui_testing.expectMatch(frame, "#vessel_list&list_box/option[\"Harbour Light\"]");
+}
+```
+
+A step or a record that does not fit is dropped whole and counted, and
+an export after one says to which step and frame it is exact: "export
+script: the session is exact to frame 4,212, where session_record_bytes
+ran out; raise it in zui_agent.Config".
+
+#### 19.14.10 Origin
+
+*(With `20-input:01-contract`, the second breaking change.)* Every event
+in the record carries its origin: `host`, what the host's poll reported;
+`application`, what the application appended in `zuiRecord`; or `agent`,
+what `zui_agent` appended. The record builder sets it, as `zui_app`
+hands the builder to each in turn, so no host or application can append
+an event of another origin. Relay, replay, the wire's records and a
+session's recording keep it, so a replayed session knows whose input
+each event was. The core applies an event the same whatever its origin,
+except where a layer takes input of one origin alone, as `zui_assist`'s
+confirmations take only the host's; and an interaction query can say
+which origin answered it, which `20-input:01-contract` specifies with
+the record.
+
+#### 19.14.11 `zui-agent`
+
+| Command | What it does |
+|---|---|
+| `zui-agent start <step> [--headless] [--package <dir>] [--name <session>] [-- <argument>…]` | builds the step in Debug with `zig build` in the package, the current directory unless given, or `<step>-headless` with `--headless`; runs it with `--agent unix:<socket>`, the session's; waits for the hello and prints it; and returns, the application running on |
+| `zui-agent attach <channel> [--name <session>]` | names a session for an application already running with `--agent unix:<path>`, or a page's `ws://…` *(planned: `29-agents:11-the-web`)* |
+| `zui-agent do [--session <name>] [--json] <steps>` | sends one request and prints its reply; exits 0 when every step held, 1 when one failed, 2 when no session answered |
+| `zui-agent sessions` | lists the sessions running, each with its step, its application and its frame |
+| `zui-agent stop [--session <name>]` | asks the application to close, as a `terminate_requested` (§7.1), and waits for it to end |
+| `zui-agent run <script>… [--step <step>] [--headless] [--approve]` | runs each script in a fresh application of the step (§19.14.9) |
+| `zui-agent export [--session <name>] --as script\|test\|wire --out <path> [--fixture <declaration>]` | writes the session as a script, a test or a recording (§19.14.9) |
+| `zui-agent audit <step> […]` | visits the states the application reaches and reports each defect with a shrunk script *(planned: `29-agents:09-audit`)* (§19.14.13) |
+| `zui-agent mcp` | serves the protocol as MCP tools *(planned: `29-agents:10-mcp-and-skill`)* (§19.14.2) |
+
+A session's socket is `$XDG_RUNTIME_DIR/zui-agent/<session>.sock`, or
+`%LOCALAPPDATA%\zui-agent\<session>.sock` on Windows; its name is the
+step's unless `--name` gives one. A command without `--session` takes
+the only session running, and with several refuses, listing them: so an
+agent drives an application from a shell, one command a request:
+
+```sh
+zui-agent start tour --headless
+zui-agent do 'describe'
+zui-agent do 'invoke option[Vessels]; settle; outline list_box[Vessels] depth 1'
+zui-agent export --as script --out add-vessel.script
+zui-agent stop
+zui-agent run add-vessel.script --step tour --headless
+```
+
+#### 19.14.12 Explanations
+
+*(planned: `29-agents:07-explanations`)*. An agent asks why, and is
+answered from what the frame decided. `explain hit <selector>` says what
+lies at the node's center and above it, and whether the node is
+disabled, clipped, outside the window, not interactive, or lost its
+press to a gesture (§11.4); `explain size <selector>` says its rule on
+each axis, its content's size, what its parent gave it, and what grew or
+shrank it (§8.2). The core keeps these reasons only in builds with
+`-Dzui-agent`, in arrays sized by the context's `max_elements`, so a
+build without it has the instruction counts it had.
+
+```text
+> explain hit button[Save]
+@14 button "Save" at 734,402, 96×32: its center lies under @80 group "Inspector", floating in layer 2, which captures the pointer
+> explain size @44
+@44 label "Harbour master's remarks on…": width fit, needs 312; its parent @43 column is fixed at 240, so the line is cut at 240
+```
+
+#### 19.14.13 What an application offers, the audit, and going back
+
+**What an application offers** *(planned: `29-agents:08-probes`)*. An
+application may declare `zuiAgent`, named state an agent may read,
+commands with typed parameters it may call between frames, and marks it
+records, none of which needs a UI. `describe` lists them. State is read
+through `zui_reflect`'s view of its fields; a command's parameters are a
+struct of plain data with defaults, written as JSON. `zui_assist`'s
+actions are declared the same way.
+
+```zig
+pub fn zuiAgent(app: *App, offer: *zui_agent.Offer) void {
+    offer.state("port", &app.port);
+    offer.command("reset", app, App.reset);                    // fn (*App) void
+    offer.command("seed_fixtures", app, App.seedFixtures);     // fn (*App, struct { vessels: u16 = 40 }) void
+}
+```
+
+```text
+> read port; call seed_fixtures {"vessels":12}; settle
+read port: {"berths":24,"occupied":17,"tide_m":1.8}
+call seed_fixtures (offered): @30 list_box "Vessels" changed, with 12 nodes
+settled after 2 frames, 33 ms
+```
+
+A command changes the application's own state, which is in no record, so
+a script that calls one replays only because it calls it again.
+
+**The audit** *(planned: `29-agents:09-audit`)*. `zui-agent audit` walks
+the states an application reaches breadth first, by the semantic actions
+each state offers, bounded in states and frames, in each environment
+asked for: sizes, zoom, light and dark, high contrast, the
+pseudo-locale, right to left. At each state it checks the problems of
+§19.14.6, the sweeps, that Tab reaches every focusable control and is
+caught nowhere but a focus scope, that every interactive element
+declares semantics, that a press changes something, that the frame stops
+asking for the next, that a replay of the way there gives the same
+commands, and that nothing is allocated after `init`. Each finding is
+shrunk, by removing steps while it still shows, and written as a script;
+random input may be added under the same checks.
+
+```text
+$ zui-agent audit test-card --environments light,dark --out audit
+audit test-card: 31 states, 2,140 frames, in light and dark
+1. ignored_press: @3 button "Press me" changes nothing when invoked: audit/ignored-press-1.script, 2 steps
+2. cut_short: @9 label "Level 0.75 of 1": 182 wide, 160 shown, in dark: audit/cut-short-1.script, 3 steps
+```
+
+**Going back** *(planned: `29-agents:12-time-travel`)*. A frame is a
+function of the records before it (§6.8), so a session can return to any
+of its frames by replaying into a fresh application: `goto <frame>`;
+`branch`, a new session from there; `bisect <condition>`, the first
+frame where the condition holds; and `watch <selector>`, a report in
+every reply whenever the node's value or bounds change.
+
+```text
+> bisect status[Saved]
+bisect status[Saved]: first holds at frame 412, found in 10 replays
+> goto 411; branch; invoke button[Discard]
+goto 411: replayed 411 frames
+branch: session tour-2 from frame 411
+invoke button[Discard] (semantic): @12 dialog "Save changes?" gone, with 4 nodes
+```
+
+#### 19.14.14 Limits
+
+Every limit is fixed when the run attaches, and fails as §17.2 says:
+what fits is kept, the rest is counted and reported, nothing is
+corrupted, and the application's frames never wait on the agent.
+
+```zig
+pub const Config = struct {
+    max_handles: u32 = 4096,                 // elements given a handle in a session; 1 to 1 << 20
+    max_queued_requests: u8 = 8,             // requests read and not yet answered; 1 to 64
+    max_request_bytes: u32 = 64 * 1024,      // one request's line; 1024 to 1 << 24
+    max_steps: u16 = 256,                    // steps in one request; 1 to 4096
+    max_reply_bytes: u32 = 256 * 1024,       // one reply's line; 4096 to 1 << 26
+    max_listed: u8 = 5,                      // candidates or nearest matches in a reply; 1 to 32
+    max_problems: u16 = 64,                  // problems kept for a frame, the audit's findings among them; 1 to 4096
+    max_frames_per_step: u32 = 36_000,       // frames one step may run, whatever its bound; 1 to 1 << 24
+    frame_interval_ns: u64 = std.time.ns_per_s / 60,
+    session_step_bytes: u32 = 1 << 20,       // the session's steps, kept for its exports; 0 keeps none
+    session_record_bytes: u32 = 4 << 20,     // the session's records, kept for its exports; 0 keeps none
+    picture_pixels: u32 = 1 << 20,           // the largest picture read back before it is scaled down; 0 reads none
+    audit: ?zui_design.AuditOptions = null,  // §19.14.6
+};
+```
+
+| Capacity | Default | Past it |
+|---|---|---|
+| `max_handles` | 4,096 | an element shown is given no handle and is shown by the shortest selector that matches it alone; counted, as an `agent_limit` problem |
+| `max_queued_requests` | 8 | the request is answered `busy` and nothing of it runs |
+| `max_request_bytes` | 64 KiB | the line is refused whole, `too_large` |
+| `max_steps` | 256 | the request is refused whole, `too_large` |
+| `max_reply_bytes` | 256 KiB | the reply is cut at the last whole line that fits and ends `cut: 1,204 lines more; ask for less, as outline @30 depth 1`, with `"cut":true` |
+| `max_listed` | 5 | the rest are counted, `and 7 more` |
+| `max_problems` | 64 | the rest are counted, `and 12 more` |
+| `max_frames_per_step` | 36,000 | a larger bound is held to it, and the reply says so |
+| `session_step_bytes` | 1 MiB | a step runs but is not kept; an export says to which step it is exact |
+| `session_record_bytes` | 4 MiB | a record is dropped whole, as `Recording` drops one; an export says to which frame it is exact |
+| `picture_pixels` | 1,048,576 | a larger picture is read back scaled down until it fits, and says its scale |
+
+#### 19.14.15 Compile errors
+
+Each is pinned by a compile-error case:
+
+- `zui_agent.Host` in a build without the option: "zui_agent:
+  zui_agent.Host needs a build with -Dzui-agent, which is on by default
+  in Debug only".
+- An application's `agent` of another type: "zui_app: demo.App.agent
+  must be a zui_agent.Config, got comptime_int".
+- A capacity out of its range: "zui_agent: Config.max_handles must be
+  from 1 to 1048576, got 0", and in the same words for every capacity of
+  §19.14.14.
+- A renderer's `zuiReadBack` of another type:
+  `"zui: demo.Renderer.zuiReadBack must be fn (*demo.Renderer, zui.Surface, [2]u32, [2]u32, [][4]u8) error{Unavailable}!void"`.
+- A host's `zuiInject` of another type:
+  `"zui: demo.Host.zuiInject must be fn (*demo.Host, zui.WindowId, zui.Event) bool"`.
+- *(With `29-agents:08-probes`.)* A `zuiAgent` of another type:
+  `"zui_app: demo.App.zuiAgent must be fn (*demo.App, *zui_agent.Offer) void"`;
+  and state an agent cannot read:
+  `"zui_agent: state port is *demo.Socket, which an agent cannot read; offer plain data"`.
+
+#### 19.14.16 What it costs
+
+A build without `-Dzui-agent` pays nothing: no code, no memory, the same
+instruction counts. A Debug build that is not attached pays one
+comparison a turn, and ids that keep their names. An attached run
+reserves, with the defaults, about 10 MiB when it attaches: 4 MiB of
+records, 4 MiB for a picture, 1 MiB of steps, the request and reply
+lines, the handles, and a copy of one frame's semantics, sized by the
+context's `max_elements` and `max_text_bytes`; nothing after it. In a
+frame it pays for nothing until a reply: a reply's changes cost one pass
+over the frame's semantic nodes and one over the frame before's, its
+problems one audit of the frame (§19.11's cost), and a picture one
+read-back.
 
 ---
 
