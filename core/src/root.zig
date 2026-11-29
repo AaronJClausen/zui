@@ -286,6 +286,7 @@ test {
     _ = @import("tests/segmentation.zig");
     _ = @import("tests/mirroring.zig");
     _ = @import("tests/wrapping.zig");
+    _ = @import("tests/scrolling.zig");
     _ = @import("tests/gestures.zig");
     _ = @import("tests/drag_drop.zig");
     _ = @import("tests/effects.zig");

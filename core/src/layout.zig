@@ -329,10 +329,30 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
                 used = content_box;
             }
         } else if (remaining < -tolerance and !scrolls) {
-            used -= shrink(Ui, frame, .init(frame, parent), frame.child_counts[parent].all, axis, -remaining);
+            if (used > finely_summed_most) used = @call(.never_inline, holdToContentBox, .{ Ui, frame, FlowChildren(Ui).init(frame, parent), axis, content_box, gapsFor(parent_layout.child_gap, frame.child_counts[parent].in_flow) });
+            used -= shrink(Ui, frame, .init(frame, parent), frame.child_counts[parent].all, axis, used - content_box);
         }
         frame.content_size[parent][a] = used + padding;
     }
+}
+
+/// Past this, an `f32` sum of sizes keeps less than a 128th of a unit, so
+/// the rounding of its additions can add up past the layout's tolerance.
+const finely_summed_most = 0x1p16;
+
+/// Brings each shrinkable child larger than the content box down to it, or
+/// to its minimum, as shrinking would anyway, and returns the flow's size
+/// summed again. A child as tall as a million rows then adds none of its
+/// rounding to the overflow that shrinking takes back.
+fn holdToContentBox(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis, content_box: f32, gaps: f32) f32 {
+    const a = @intFromEnum(axis);
+    var used = gaps;
+    var children = flow;
+    while (children.next()) |child| {
+        if (frame.size[child][a] > content_box and frame.sizingOf(child, axis).rule != .fixed) frame.size[child][a] = larger(frame.min_size[child][a], content_box);
+        used += frame.size[child][a];
+    }
+    return used;
 }
 
 /// What a line's children ask of its axis before free space is handed out.

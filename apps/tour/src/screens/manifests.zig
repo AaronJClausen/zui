@@ -32,10 +32,6 @@ const caption_row_height = 20;
 /// table rather than beneath it.
 const papers_beside_least_window = 1280;
 const papers_beneath_height = 220;
-/// Held below a window's height: a million rows' height, passed up as the
-/// table's own, would leave the page's sums of sizes short of the
-/// precision they need.
-const table_most_height = 1 << 14;
 
 const ids = zui.ids(.{
     "manifests.toolbar",
@@ -823,7 +819,7 @@ pub fn Using(comptime kit: type) type {
                     .widths = &page.column_widths,
                     .key = Row.key,
                     .label = "Containers",
-                    .height = .{ .rule = .grow, .amount = 1, .max = table_most_height },
+                    .height = .grow,
                 });
                 if (papers_placement == .beneath) page.properties(ui, shell, data, vessel, .beneath);
             }

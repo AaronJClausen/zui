@@ -16,15 +16,12 @@ unit tests compile and run in under 45 seconds after an edit.
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
 `16-defects:05-glyph-atlas` are done, and so is
 `16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
-`16-defects:07-warm-glyphs`, `16-defects:08-flat-sparkline`,
-`16-defects:09-tree-row-ids-on-32-bit`,
-`16-defects:11-node-graph-label-contrast` and
-`16-defects:12-scripted-text-on-wayland` are done;
-`16-defects:10-tall-scroll-content`, added on 2026-11-29, is not
-started; `16-defects:02-windows-host` is built and cross-checked on
-Linux, and waits on Windows for its tests;
-`16-defects:13-test-compile-time`, added on 2026-11-28, is done, and
-`16-defects:14-builder-glyph-path`, added on 2026-11-28, is not started.
+`16-defects:07-warm-glyphs` to `16-defects:12-scripted-text-on-wayland`,
+added on 2026-11-28 and 2026-11-29, are done;
+`16-defects:02-windows-host` is built and cross-checked on Linux, and
+waits on Windows for its tests; `16-defects:13-test-compile-time`, added
+on 2026-11-28, is done, and `16-defects:14-builder-glyph-path`, added on
+2026-11-28, is not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -43,7 +40,7 @@ slices it then.
 | `16-defects:07-warm-glyphs` A warm text's glyphs laid out once, not every frame | done; its budget moved to `16-defects:14-builder-glyph-path` |
 | `16-defects:08-flat-sparkline` A flat sparkline above about 8 draws NaN geometry | done |
 | `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | done |
-| `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
+| `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | done |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | done |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
@@ -589,15 +586,33 @@ grow-sized page.
 
 **Done when.**
 
-- [ ] that test sweeps clean in pixels and cells
-- [ ] Manifests' `table_most_height` can be removed with the tour's
+- [x] that test sweeps clean in pixels and cells
+- [x] Manifests' `table_most_height` can be removed with the tour's
   tests and cycles passing
 
 **Waits for** nothing.
 
 **Spec.** §9, §17.2.
 
-**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+**Status.** Done. The sizes were summed too coarsely, not preferred
+wrongly: a `fit` scroll container prefers its content, as §8.1 says, and
+the fix keeps that. A flow that overflows past 2¹⁶ units first holds
+each shrinkable child larger than its content box to that box, or to its
+minimum, as shrinking would bring it anyway, and sums the flow again
+(`holdToContentBox` in `core/src/layout.zig`), so a child as tall as a
+million rows leaves none of its rounding in the overflow that shrinking
+takes back. `core/src/tests/scrolling.zig` declares a page of a title, a
+table of 10⁶ rows of 20 units behind a scrolling body and a footer, at
+1440×900 at a scale of 2 and at 640×384 (80×24 cells), scrolled to the
+top, the middle and the end; before the fix it broke
+`overflow_while_shrinkable`, and now the page, the table and its body
+fill the viewport to the unit. With `table_most_height` removed, the
+tour's tests (which broke the same invariant at frame 162 without the
+fix) and the raylib cycle pass. Counts against `934cba1`: the largest
+growth is the depth-64 tree's `endFrame`, +0.65%, the box tree's +0.59%;
+every declaration is unchanged. Holding every oversized child in the
+distribution loop instead cost the box tree's `endFrame` 3.0%, and
+holding on every overflow 3.4%.
 
 ## 16-defects:11-node-graph-label-contrast — A selected node's port labels pass the contrast audit
 
