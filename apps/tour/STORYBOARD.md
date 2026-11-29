@@ -736,13 +736,13 @@ easter egg starts (§5.17).
 
 F1, or *? Handbook* on the rail: the port's operator handbook, the
 standard operating procedures a real platform links to. Sections on
-`tabs` (Getting started, Berthing, Cargo, Weather, Systems, For
-developers), `breadcrumbs`, interactive `card`s, `scrollArea`s whose bar
-widens under the pointer. *For developers* is where the app admits what
-it is: how Berthline is built, which zui feature each page leans on, and
-the gesture log of the Gesture Arena, kept on a pad of its own. It is
-the one place the tour explains itself, and the user has to go looking
-for it.
+`tabs` (Start here, Berthing, Cargo, Weather, Systems, For developers),
+`breadcrumbs`, interactive `card`s, `scrollArea`s whose bar widens under
+the pointer. *For developers* is where the app admits what it is: how
+Berthline is built, which zui feature each page leans on, and the
+gesture log of the Gesture Arena, kept on a pad of its own. It is the
+one place the tour explains itself, and the user has to go looking for
+it.
 
 ### 5.17 The easter egg (Clickable Chaos, kept as it is)
 

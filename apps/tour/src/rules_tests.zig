@@ -5,7 +5,7 @@ const tests = @import("tests.zig");
 
 const testing = std.testing;
 /// A tenth of the tour's second: three seconds of the port's at 30×, so
-/// three frames step it a tick.
+/// four frames step it at least a tick.
 const frame_interval_ns = std.time.ns_per_s / 10;
 const most_under_keel_clearance = "3";
 const no_water_for_her = "No tide in the next two days gives her the water she needs.";

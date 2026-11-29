@@ -3,7 +3,7 @@ const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 
 /// The handbook's sections, each a tab.
-pub const Section = enum { getting_started, berthing, cargo, weather, systems, for_developers };
+pub const Section = enum { start_here, berthing, cargo, weather, systems, for_developers };
 /// What a section shows, each a tab in the groove below the sections.
 const View = enum { procedures, example, settings };
 
@@ -20,15 +20,15 @@ const Contents = struct {
 /// Each section's procedures, its worked example and the update it can be
 /// followed for.
 const contents = std.EnumArray(Section, Contents).init(.{
-    .getting_started = .{
-        .title = "Getting started",
+    .start_here = .{
+        .title = "Start here",
         .guides = &.{
             .{ .title = "Your shift", .summary = "The Dashboard says what the shift needs to know: the arrivals, the berths, the grid and the weather." },
             .{ .title = "Finding a vessel", .summary = "Ctrl+K searches the pages and commands; the Vessels register holds every ship the regional AIS knows." },
             .{ .title = "The training environment", .summary = "Everything here is simulated, and a scenario restarts the same each time, from Settings' Simulation." },
         },
         .example = .{ .title = "A morning at Saltmere", .body = "Spring tides: four vessels in, Aster Meridian due at the afternoon's high water and a front from 11:00.", .note = "The banner's Scenario starts another day." },
-        .follow = "Email me when Getting started changes",
+        .follow = "Email me when Start here changes",
     },
     .berthing = .{
         .title = "Berthing",
@@ -162,7 +162,7 @@ pub fn Using(comptime kit: type) type {
         /// developers, how Berthline is built, what each page leans on and
         /// a log of the gestures made on a pad.
         pub const Handbook = struct {
-            section: Section = .getting_started,
+            section: Section = .start_here,
             view: View = .procedures,
             opened: ?usize = null,
             compact: bool = false,
@@ -232,7 +232,7 @@ pub fn Using(comptime kit: type) type {
                 _ = actions.item(ui, "Print", .{ .shortcut = "Ctrl+P", .disabled = true });
                 actions.separator(ui);
                 if (actions.item(ui, "Back to the start", .{ .danger = true })) {
-                    self.section = .getting_started;
+                    self.section = .start_here;
                     self.view = .procedures;
                     self.opened = null;
                 }
@@ -243,9 +243,9 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn trail(self: *Handbook, ui: *Ui, shell: *const Shell) void {
-                const crumbs = [_][]const u8{ "Berthline", "Handbook", contents.get(self.section).title, viewTitle(self.view) };
+                const crumbs = [_][]const u8{ "Help", "Handbook", contents.get(self.section).title, viewTitle(self.view) };
                 const chosen = shell.widgets.breadcrumbs(ui, ids.@"handbook.path", &crumbs, .{ .label = "Location" }) orelse return;
-                if (chosen < 2) self.section = .getting_started;
+                if (chosen < 2) self.section = .start_here;
                 self.view = .procedures;
                 self.opened = null;
             }
