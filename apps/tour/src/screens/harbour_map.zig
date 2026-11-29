@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
+const zui_design = @import("zui_design");
 const groupedThousands = @import("telemetry.zig").groupedThousands;
 
 /// What the Harbour map draws of the effects a renderer may offer, as
@@ -694,12 +695,14 @@ pub fn Using(comptime kit: type) type {
                 zoomButtons(ui, shell);
             }
 
+            /// In cells the sea is its deep color alone, since no text color keeps
+            /// its contrast along a whole gradient.
             fn water(self: *const HarbourMap, ui: *Ui, map_rect: zui.Rect, look: Look, light: Light) void {
                 const at = self.camera.rectToLocal(map_rect, .{ .x = chart_world.x, .y = chart_world.y, .width = chart_world.width, .height = -chart_world.y });
                 const gradient: Ui.Gradient = .{ .from = light.sea(true), .to = light.sea(false), .angle = std.math.pi / 2.0 };
-                var decoration: Ui.Decoration = .{ .background = if (look.gradient) gradient.from else gradient.meanColor() };
+                var decoration: Ui.Decoration = .{ .background = if (look.gradient or in_cells) gradient.from else gradient.meanColor() };
                 var effects: Ui.Effects = .{};
-                if (look.gradient) effects.gradient = gradient;
+                if (look.gradient and !in_cells) effects.gradient = gradient;
                 if (comptime kit.draws_material_patterns) {
                     if (self.map_style == .satellite and look.material) {
                         decoration.background = gradient.meanColor();
@@ -719,7 +722,7 @@ pub fn Using(comptime kit: type) type {
                 const columns: usize = @min(row_bytes.len, @as(usize, @intFromFloat(@max(0, @floor(map_rect.width / glyph[0])))));
                 if (columns == 0) return;
                 for (row_bytes[0..columns], 0..) |*byte, column| byte.* = if (column % 4 == 1) '~' else ' ';
-                const style = withoutWrap(shell.style(.body, if (light.isDark()) shell.colors.get(.on_surface_muted) else shell.colors.get(.on_accent)));
+                const style = withoutWrap(shell.style(.body, mostLegibleOn(light.sea(true), &.{ shell.colors.get(.surface), shell.colors.get(.on_surface) })));
                 for (0..most_wave_rows) |row| {
                     const y = glyph[1] * (2 * @as(f32, @floatFromInt(row)) + 1);
                     if (y + glyph[1] > @min(quay, map_rect.height)) break;
@@ -1031,7 +1034,7 @@ pub fn Using(comptime kit: type) type {
                     },
                     .effects = if (effects.shadow != null) &effects else null,
                 });
-                marker(ui, shell, look, listed, markerColor(colors, listed));
+                marker(ui, shell, look, listed);
                 ui.close();
                 shell.widgets.tooltip(ui, id, label, .{});
                 if (!selected and self.camera.zoom < label_zoom) return;
@@ -1236,9 +1239,6 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// AIS's triangle turned to the heading where transforms are drawn;
-        /// otherwise an eight-way glyph: a hull and its bow, or an arrow in
-        /// cells.
         /// The range rings the last frame's element limit dropped: those
         /// past it, since the rings are the frame's last elements.
         fn stressRingsDropped(shell: *const Shell) u32 {
@@ -1247,12 +1247,19 @@ pub fn Using(comptime kit: type) type {
             return @min(shell.stress.overlays, diagnostics.needed.get(.max_elements) -| @as(u32, @intCast(Ui.limits.max_elements)));
         }
 
-        fn marker(ui: *Ui, shell: *const Shell, look: Look, listed: *const Vessel, color: zui.Color) void {
+        /// AIS's triangle turned to the heading where transforms are drawn;
+        /// otherwise an eight-way glyph: a hull and its bow, or an arrow in
+        /// cells, on a fill of its own.
+        fn marker(ui: *Ui, shell: *const Shell, look: Look, listed: *const Vessel) void {
             const eighth = eighthOf(listed.heading);
             if (in_cells) {
-                ui.text(eighth_arrows[eighth], withoutWrap(shell.style(.body, color)));
+                const arrow_colors = cellMarkerColors(shell.colors, listed);
+                ui.open(.{ .decoration = .{ .background = arrow_colors.fill } });
+                ui.text(eighth_arrows[eighth], withoutWrap(shell.style(.body, arrow_colors.arrow)));
+                ui.close();
                 return;
             }
+            const color = markerColor(shell.colors, listed);
             if (look.transforms) {
                 const effects: Ui.Effects = .{ .transform = .{ .rotation = rotationOf(listed.heading) } };
                 ui.open(.{
@@ -1435,6 +1442,25 @@ pub fn Using(comptime kit: type) type {
                 .working => colors.get(.success),
                 .departing, .departed => colors.get(.outline),
             };
+        }
+
+        const CellMarkerColors = struct { fill: zui.Color, arrow: zui.Color };
+
+        fn cellMarkerColors(colors: kit.Colors, listed: *const Vessel) CellMarkerColors {
+            return switch (listed.phase) {
+                .announced, .requested, .accepted, .queued => .{ .fill = colors.get(.warning), .arrow = colors.get(.on_warning) },
+                .cleared, .berthing => .{ .fill = colors.get(.accent), .arrow = colors.get(.on_accent) },
+                .working => .{ .fill = colors.get(.success), .arrow = colors.get(.on_success) },
+                .departing, .departed => .{ .fill = colors.get(.secondary_container), .arrow = colors.get(.on_secondary_container) },
+            };
+        }
+
+        fn mostLegibleOn(background: zui.Color, candidates: []const zui.Color) zui.Color {
+            var best = candidates[0];
+            for (candidates[1..]) |candidate| {
+                if (zui_design.Contrast.of(candidate, background).ratio > zui_design.Contrast.of(best, background).ratio) best = candidate;
+            }
+            return best;
         }
 
         fn kindName(kind: port.Kind) []const u8 {

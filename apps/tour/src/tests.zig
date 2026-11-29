@@ -372,13 +372,9 @@ test "the status bar's readout and Ctrl+I open the performance panel inside the 
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectThePerformancePanelFits();
 }
 
-/// Declared in cells with clean diagnostics, and audited only in pixels.
-const screens_not_yet_audited_in_cells = [_]tour.Screen{ .dashboard, .harbour_map };
-
 test "every screen audits clean in every design, in light and dark, after Tab focuses a control, in pixels and in cells" {
     inline for (renderers) |Renderer| {
         const kit = KitFor(Renderer);
-        const in_cells = Renderer.glyph_placement == .cells;
         var harness: Harness(kit) = .{};
         try harness.init();
         defer harness.deinit();
@@ -394,7 +390,6 @@ test "every screen audits clean in every design, in light and dark, after Tab fo
                     try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
                     try testing.expectEqual(design_index, harness.tour.appearance.design);
                     try testing.expect(audited.diagnostics.ok());
-                    if (in_cells and std.mem.indexOfScalar(tour.Screen, &screens_not_yet_audited_in_cells, screen) != null) continue;
                     const tokens = &harness.tour.appearance.tokens;
                     const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
                     try testing.expectEqual(0, findings.dropped);

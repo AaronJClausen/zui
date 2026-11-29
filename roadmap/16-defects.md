@@ -26,7 +26,7 @@ on 2026-11-28, and `16-defects:14-builder-glyph-path`, added on
 `16-defects:15-node-graph-focus-ring-on-an-edge`,
 `16-defects:16-wire-payload-check-quota` and
 `16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
-done; `16-defects:19-cells-audit`, added on 2026-11-29, is not started.
+done; `16-defects:19-cells-audit`, added on 2026-11-29, is done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -54,7 +54,7 @@ slices it then.
 | `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | done: a source of 300 fields, and of 2,000 measured once |
 | `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | done: 46 layers at 1440×900 and above, from 1,248 |
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
-| `16-defects:19-cells-audit` Dashboard and Harbour map audit clean in cells | not started |
+| `16-defects:19-cells-audit` Dashboard and Harbour map audit clean in cells | done: 0 findings in 19 designs, light and dark, in cells |
 
 ---
 
@@ -1080,11 +1080,11 @@ in every design, zui's default included, in light and dark:
   under the pointer's floor of 24: a row is `berth_row_height_in_cells`,
   one cell, tall (`apps/tour/src/screens/dashboard.zig:26`, `:685`);
 - the Harbour map's wave rows inside `harbour_map.map`, drawn in cells
-  by `waveGlyphs` (`apps/tour/src/screens/harbour_map.zig:715`), are
+  by `waveGlyphs` (`apps/tour/src/screens/harbour_map.zig:718`), are
   #53555a on the sea's #4e6068, 1.14:1, in the default's light theme;
 - its vessel tags, `harbour_map.vessel`, drawn as arrows in cells by
-  `marker` (`:1250`, `:1253`), are 4.38:1 in light (#00823a on #def8e2)
-  and 2.80:1 in dark (#06823b on #0f3419), and one is #2269cd on itself,
+  `marker` (`:1253`), are 4.38:1 in light (#00823a on #def8e2) and
+  2.80:1 in dark (#06823b on #0f3419), and one is #2269cd on itself,
   1:1.
 
 In pixels both pages audit clean in every design. The tour's
@@ -1100,12 +1100,20 @@ plates do, and keep the 1:1 tag from drawing on its own color.
 
 **Done when.**
 
-- [ ] the tour's audit test audits both pages in cells in every design,
+- [x] the tour's audit test audits both pages in cells in every design,
   with no finding, and `screens_not_yet_audited_in_cells` is gone
 
 **Waits for** nothing.
 
 **Spec.** §18.3, §19.9.
 
-**Status.** Not started. Found on 2026-11-29 by
-`11-polish:47-design-switcher`.
+**Status.** Done. Found on 2026-11-29 by `11-polish:47-design-switcher`.
+A berth row in cells is two cells, 32 units, tall, so its target clears
+the floor of 24. In cells the sea is its deep color alone, since no text
+color keeps its contrast along a whole gradient, and a wave row is drawn
+in whichever of the page's surface and text colors has the more contrast
+on it. A vessel's arrow in cells sits on a fill of its own, a phase's
+color with its partner role for the arrow, so no tag is drawn on its own
+color. The pixel drawing is unchanged. The audit test lists both pages
+in cells with the rest, in every design, light and dark, and
+`screens_not_yet_audited_in_cells` is gone.
