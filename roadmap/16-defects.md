@@ -20,8 +20,8 @@ unit tests compile and run in under 45 seconds after an edit.
 added on 2026-11-28 and 2026-11-29, are done;
 `16-defects:02-windows-host` is built and cross-checked on Linux, and
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
-on 2026-11-28, is done; `16-defects:14-builder-glyph-path`, added on
-2026-11-28, is in progress; and
+on 2026-11-28, and `16-defects:14-builder-glyph-path`, added on
+2026-11-28, are done; and
 `16-defects:15-node-graph-focus-ring-on-an-edge` to
 `16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
 not started.
