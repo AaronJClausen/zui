@@ -171,7 +171,7 @@ pub fn Tour(comptime kit: type) type {
         manifests: ScreenOf(.manifests, "Manifests", @import("screens/manifests.zig")),
         inspections: ScreenOf(.inspections, "Inspections", @import("screens/inspections.zig")),
         cargo_flow: ScreenOf(.cargo_flow, "CargoFlow", @import("screens/cargo_flow.zig")),
-        log_tail: ScreenOf(.log_tail, "LogTail", @import("screens/log_tail.zig")),
+        telemetry: ScreenOf(.telemetry, "Telemetry", @import("screens/telemetry.zig")),
         time_machine: ScreenOf(.time_machine, "TimeMachine", @import("screens/time_machine.zig")),
         break_it: ScreenOf(.break_it, "BreakIt", @import("screens/break_it.zig")),
         quiet_machine: ScreenOf(.quiet_machine, "QuietMachine", @import("screens/quiet_machine.zig")),
@@ -418,7 +418,7 @@ pub fn Tour(comptime kit: type) type {
         /// The loaders: start what this frame asked for, stop what it
         /// stopped reading, and keep the model stepping.
         pub fn afterFrame(tour: *Self, ui: *const Ui) void {
-            tour.port_feed.telemetry_demanded.store(ui.framesSinceRead(.port_telemetry) <= port_feed.unread_frames_before_pausing, .monotonic);
+            tour.port_feed.followTelemetryDemand(tour.waker(), ui.framesSinceRead(.port_telemetry));
             if (tour.port_restart) |scenario_index| {
                 tour.port_restart = null;
                 tour.port_feed.restart(scenario_index);

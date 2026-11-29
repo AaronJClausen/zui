@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { Inbox, startWorker } from "./worker_port.mjs";
 
 const watchdogMilliseconds = 300_000;
-const walked = ["Overview", "Dashboard", "Vessels", "Inspections", "Cargo flow", "Log Tail", "Schedule", "Settings Form", "Field Guide", "Quiet Machine", "Time Machine", "Break It", "Harbour", "Request a berth", "Manifests"];
+const walked = ["Overview", "Dashboard", "Vessels", "Inspections", "Cargo flow", "Telemetry", "Schedule", "Settings Form", "Field Guide", "Quiet Machine", "Time Machine", "Break It", "Harbour", "Request a berth", "Manifests"];
 const screens = walked.length;
 const framesPerScreen = 24;
 const canvas = [1440, 900];

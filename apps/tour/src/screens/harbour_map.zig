@@ -593,9 +593,8 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn readWeather(self: *HarbourMap, ui: *Ui, shell: *const Shell) void {
-                var readings = shell.port.readings(ui);
+                var readings = shell.port.readingsOf(ui, .initOne(.weather));
                 while (readings.next()) |reading| {
-                    if (reading.source != .weather) continue;
                     self.wind_tenths = @intCast(std.math.clamp(reading.value, 0, std.math.maxInt(u16)));
                     self.gust_tenths = @intCast(std.math.clamp(reading.detail, 0, std.math.maxInt(u16)));
                     self.weather_readings +%= 1;

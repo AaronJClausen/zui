@@ -14,6 +14,9 @@ pub const telemetry_stream_capacity = 512;
 /// A frame that has not read the telemetry for this many frames lets the
 /// feed stop publishing it.
 pub const unread_frames_before_pausing = 2;
+/// The readings the stepper holds for one feed source's producer that it
+/// has not yet published.
+pub const source_mailbox_capacity = telemetry_stream_capacity;
 /// The most ticks one catch-up steps; time owed beyond them is dropped and
 /// counted, so a stepper woken after a long sleep does not stall the frame.
 pub const most_ticks_per_catch_up = 360;
@@ -68,7 +71,18 @@ pub const PortReading = struct { run: u32, reading: port.Telemetry };
 
 pub const SnapshotSource = zui_async.Latest(Snapshot);
 pub const EventSource = zui_async.Stream(PortEvent, .{ .capacity = event_stream_capacity });
-pub const TelemetrySource = zui_async.Stream(PortReading, .{ .capacity = telemetry_stream_capacity });
+/// Each feed source's producer publishes into it alongside the others.
+pub const TelemetrySource = zui_async.Stream(PortReading, .{ .capacity = telemetry_stream_capacity, .producers = .many });
+pub const TelemetrySources = std.EnumSet(port.TelemetrySource);
+
+/// What one feed source's producer published into the telemetry stream,
+/// and dropped because the stream or its mailbox was full, since the run
+/// began. Its producer counts; any thread reads.
+pub const SourceCounts = struct {
+    published: std.atomic.Value(u32) = .init(0),
+    dropped: std.atomic.Value(u32) = .init(0),
+};
+pub const SourceCountsBySource = std.EnumArray(port.TelemetrySource, SourceCounts);
 
 pub const TideWindow = struct { opens: u32, closes: u32 };
 
@@ -225,8 +239,11 @@ pub const PortView = struct {
     events: []const port.Event,
     /// No frame reads the telemetry, so the feed stopped publishing it.
     telemetry_paused: bool,
+    /// What each feed source's producer published and dropped this run.
+    source_counts: *const SourceCountsBySource,
     commands: *CommandRing,
     motion_followed: *bool,
+    sources_read: *TelemetrySources,
     nudge: *std.Io.Event,
     io: std.Io,
 
@@ -247,27 +264,84 @@ pub const PortView = struct {
     }
 
     /// This run's readings in this frame, read through `ui`, so the feed
-    /// keeps publishing them.
+    /// keeps every source's producer publishing them.
     ///
     /// ```zig
     /// var readings = shell.port.readings(ui);
     /// while (readings.next()) |reading| if (reading.source == .ais) self.plot(reading);
     /// ```
     pub fn readings(view: PortView, ui: anytype) Readings {
-        return .{ .items = ui.source(.port_telemetry).items(), .run = view.snapshot.run };
+        return view.readingsOf(ui, .initFull());
+    }
+
+    /// This run's readings from `sources` in this frame, read through
+    /// `ui`. The producers of the sources no page reads stop publishing.
+    ///
+    /// ```zig
+    /// var readings = shell.port.readingsOf(ui, .initOne(.weather));
+    /// while (readings.next()) |reading| self.wind = reading.value;
+    /// ```
+    pub fn readingsOf(view: PortView, ui: anytype, sources: TelemetrySources) Readings {
+        view.sources_read.setUnion(sources);
+        return .{ .items = ui.source(.port_telemetry).items(), .run = view.snapshot.run, .sources = sources };
     }
 
     pub const Readings = struct {
         items: TelemetrySource.Iterator,
         run: u32,
+        sources: TelemetrySources,
 
         pub fn next(left: *Readings) ?port.Telemetry {
             while (left.items.next()) |tagged| {
-                if (tagged.run == left.run) return tagged.reading;
+                if (tagged.run == left.run and left.sources.contains(tagged.reading.source)) return tagged.reading;
             }
             return null;
         }
     };
+};
+
+/// A feed source's producer: a task that publishes the source's readings
+/// into the telemetry stream while a page reads them, beside the other
+/// sources' tasks. The stepper posts the readings to its mailbox, which it
+/// alone writes and the task alone reads.
+const SourceProducer = struct {
+    task: DemandedProducer = .{},
+    route: std.atomic.Value(Route) = .init(.unread),
+    mailbox: [source_mailbox_capacity]PortReading = undefined,
+    posted: std.atomic.Value(u32) = .init(0),
+    taken: std.atomic.Value(u32) = .init(0),
+    arrived: std.Io.Event = .unset,
+
+    /// Where the stepper hands the source's readings.
+    const Route = enum(u8) {
+        /// No page reads them, so they are skipped.
+        unread,
+        to_task,
+        /// No task could start, so the stepper publishes them itself.
+        to_stream,
+    };
+
+    comptime {
+        std.debug.assert(std.math.isPowerOfTwo(source_mailbox_capacity));
+    }
+
+    /// The stepper. False when the mailbox is full.
+    fn post(producer: *SourceProducer, reading: PortReading) bool {
+        const posted = producer.posted.load(.monotonic);
+        if (posted -% producer.taken.load(.acquire) == source_mailbox_capacity) return false;
+        producer.mailbox[posted % source_mailbox_capacity] = reading;
+        producer.posted.store(posted +% 1, .release);
+        return true;
+    }
+
+    /// The source's task.
+    fn take(producer: *SourceProducer) ?PortReading {
+        const taken = producer.taken.load(.monotonic);
+        if (taken == producer.posted.load(.acquire)) return null;
+        const reading = producer.mailbox[taken % source_mailbox_capacity];
+        producer.taken.store(taken +% 1, .release);
+        return reading;
+    }
 };
 
 /// The sources the feed publishes into, which the tour's `Sources` hold.
@@ -283,12 +357,15 @@ pub const Stepper = enum { producer, frames };
 
 /// The port model running for the tour. It owns the model, steps it by the
 /// time its `Io` reads at `speed`, takes commands through a ring, and
-/// publishes a snapshot and the model's events and readings, waking the
-/// frame only when something shown changed. Every byte is reserved here.
+/// publishes a snapshot and the model's events, waking the frame only when
+/// something shown changed. Each feed source's readings go out through a
+/// producer of their own, while a page reads them. Every byte is reserved
+/// here.
 ///
 /// ```zig
 /// feed.init(io, .{ .snapshot = &sources.port_snapshot, .events = &sources.port_events, .telemetry = &sources.port_telemetry }, 0);
 /// // after each frame, on the UI thread:
+/// feed.followTelemetryDemand(waker, ui.framesSinceRead(.port_telemetry));
 /// feed.keepStepping(waker, ui.now());
 /// // on another scenario:
 /// feed.restart(3);
@@ -304,7 +381,12 @@ pub const PortFeed = struct {
     commands: CommandRing = .{},
     /// Set by the UI thread after each frame, for the stepper.
     motion_followed: std.atomic.Value(bool) = .init(false),
-    telemetry_demanded: std.atomic.Value(bool) = .init(false),
+    source_producers: std.EnumArray(port.TelemetrySource, SourceProducer) = .initFill(.{}),
+    source_counts: SourceCountsBySource = .initFill(.{}),
+    /// The sources this frame's pages read, and those the frames read
+    /// last, whose producers publish. The UI thread.
+    sources_read_this_frame: TelemetrySources = .initEmpty(),
+    sources_demanded: TelemetrySources = .initEmpty(),
     /// Set when a command or a new speed should not wait for the minute.
     nudge: std.Io.Event = .unset,
 
@@ -400,6 +482,47 @@ pub const PortFeed = struct {
         feed.stepper = .frames;
     }
 
+    /// The UI thread, after each frame: starts the producer of each feed
+    /// source the frame's pages read, and stops the others once the frames
+    /// have not read the telemetry for `unread_frames_before_pausing`.
+    pub fn followTelemetryDemand(feed: *PortFeed, waker: zui.Waker, telemetry_frames_unread: u64) void {
+        if (telemetry_frames_unread == 0) {
+            feed.sources_demanded = feed.sources_read_this_frame;
+        } else if (telemetry_frames_unread > unread_frames_before_pausing) {
+            feed.sources_demanded = .initEmpty();
+        }
+        feed.sources_read_this_frame = .initEmpty();
+        for (std.enums.values(port.TelemetrySource)) |source| {
+            const producer = feed.source_producers.getPtr(source);
+            if (!feed.sources_demanded.contains(source)) {
+                if (producer.route.swap(.unread, .acq_rel) == .to_task) {
+                    producer.task.release();
+                    producer.arrived.set(feed.io);
+                }
+                continue;
+            }
+            if (producer.route.load(.monotonic) == .to_stream) continue;
+            if (feed.stepper == .frames) {
+                producer.route.store(.to_stream, .release);
+                continue;
+            }
+            if (producer.task.demand()) {
+                feed.tasks.concurrent(feed.io, produceSource, .{ feed, source, waker }) catch {
+                    producer.task.release();
+                    _ = producer.task.keepGoing();
+                    producer.route.store(.to_stream, .release);
+                    continue;
+                };
+            }
+            producer.route.store(.to_task, .release);
+        }
+    }
+
+    /// Whether a page reads the readings of any feed source.
+    pub fn telemetryDemanded(feed: *const PortFeed) bool {
+        return feed.sources_demanded.count() != 0;
+    }
+
     /// While the frames step the model: the instant the shown minute turns,
     /// for the frame to ask for; null while paused or on a producer.
     pub fn nextChangeAt(feed: *const PortFeed, now: zui.Instant) ?zui.Instant {
@@ -433,8 +556,10 @@ pub const PortFeed = struct {
             .snapshot = snapshot,
             .events = feed.frame_events[0..feed.frame_event_count],
             .telemetry_paused = telemetry_frames_unread > unread_frames_before_pausing,
+            .source_counts = &feed.source_counts,
             .commands = &feed.commands,
             .motion_followed = &feed.motion_followed_this_frame,
+            .sources_read = &feed.sources_read_this_frame,
             .nudge = &feed.nudge,
             .io = feed.io,
         };
@@ -495,6 +620,7 @@ pub const PortFeed = struct {
         feed.producer.release();
         _ = feed.producer.keepGoing();
         feed.nudge.reset();
+        for (&feed.source_producers.values) |*producer| producer.* = .{};
     }
 
     fn load(feed: *PortFeed, scenario_index: u8) void {
@@ -505,6 +631,7 @@ pub const PortFeed = struct {
         feed.event_cursor = 0;
         feed.telemetry_cursor = 0;
         feed.counts = .{};
+        feed.source_counts = .initFill(.{});
         feed.frames_stepped_at = null;
         while (feed.commands.pop()) |_| {}
         _ = feed.commands.refused.swap(0, .monotonic);
@@ -552,22 +679,57 @@ pub const PortFeed = struct {
         };
     }
 
+    /// Hands each reading of a source a page reads to its producer, and
+    /// skips the rest. True when one published should wake the frame.
     fn publishTelemetry(feed: *PortFeed) bool {
-        if (!feed.telemetry_demanded.load(.monotonic)) {
-            feed.telemetry_cursor = feed.model.telemetry.written;
-            return false;
-        }
         var readings = feed.model.telemetry.read(&feed.telemetry_cursor);
         feed.counts.telemetry_missed += readings.missed;
         var wake = false;
+        var posted: TelemetrySources = .initEmpty();
         while (readings.next()) |reading| {
-            const published = feed.outlets.telemetry.publish(.{ .run = feed.run, .reading = reading }) catch {
-                feed.telemetry_cursor -= 1;
-                break;
-            };
-            if (published == .needed) wake = true;
+            const tagged: PortReading = .{ .run = feed.run, .reading = reading };
+            const producer = feed.source_producers.getPtr(reading.source);
+            switch (producer.route.load(.acquire)) {
+                .unread => {},
+                .to_task => if (producer.post(tagged)) {
+                    posted.insert(reading.source);
+                } else {
+                    _ = feed.source_counts.getPtr(reading.source).dropped.fetchAdd(1, .monotonic);
+                },
+                .to_stream => if (feed.publishReading(tagged)) |published| {
+                    if (published == .needed) wake = true;
+                },
+            }
         }
+        var to_wake = posted.iterator();
+        while (to_wake.next()) |source| feed.source_producers.getPtr(source).arrived.set(feed.io);
         return wake;
+    }
+
+    /// Publishes `tagged` for its source's producer, or counts it dropped
+    /// when the stream is full: a reading published late would show a
+    /// state already gone, so none is kept to publish again.
+    fn publishReading(feed: *PortFeed, tagged: PortReading) ?zui.Wake {
+        const counts = feed.source_counts.getPtr(tagged.reading.source);
+        const wake = feed.outlets.telemetry.publish(tagged) catch {
+            _ = counts.dropped.fetchAdd(1, .monotonic);
+            return null;
+        };
+        _ = counts.published.fetchAdd(1, .monotonic);
+        return wake;
+    }
+
+    /// A feed source's producer: publishes what the stepper posts to its
+    /// mailbox until no page reads the source.
+    fn produceSource(feed: *PortFeed, source: port.TelemetrySource, waker: zui.Waker) std.Io.Cancelable!void {
+        const producer = feed.source_producers.getPtr(source);
+        while (producer.task.keepGoing()) {
+            while (producer.take()) |tagged| {
+                if (feed.publishReading(tagged)) |wake| waker.wakeIf(wake);
+            }
+            try producer.arrived.wait(feed.io);
+            producer.arrived.reset();
+        }
     }
 
     fn buildSnapshot(feed: *const PortFeed, snapshot: *Snapshot) void {

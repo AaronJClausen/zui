@@ -18,6 +18,7 @@ test {
     _ = @import("manifests_tests.zig");
     _ = @import("inspections_tests.zig");
     _ = @import("cargo_flow_tests.zig");
+    _ = @import("telemetry_tests.zig");
 }
 
 const testing = std.testing;
@@ -670,7 +671,7 @@ test "View options shows a screen's own toggles only on that screen, and they wo
     try harness.init();
     defer harness.deinit();
     const toggles = [_]struct { tour.Screen, zui.Id }{
-        .{ .log_tail, .of("menu.log_tail.follow") },
+        .{ .telemetry, .of("menu.telemetry.follow") },
         .{ .field_guide, .of("menu.field_guide.compact") },
         .{ .quiet_machine, .of("menu.quiet_machine.game_loop") },
         .{ .clickable_chaos, .of("menu.clickable_chaos.layout_boxes") },
@@ -691,11 +692,11 @@ test "View options shows a screen's own toggles only on that screen, and they wo
         defer harness.ui.release(opened);
         for (toggles) |toggle| try testing.expectEqual(toggle[0] == screen, opened.rectOf(toggle[1]) != null);
     }
-    harness.ui.release(harness.settledFrame(.log_tail, default_window));
-    try testing.expect(harness.tour.screens.log_tail.following);
+    harness.ui.release(harness.settledFrame(.telemetry, default_window));
+    try testing.expect(harness.tour.screens.telemetry.following);
     try harness.click(tour.view_options_id);
-    try harness.click(.of("menu.log_tail.follow"));
-    try testing.expect(!harness.tour.screens.log_tail.following);
+    try harness.click(.of("menu.telemetry.follow"));
+    try testing.expect(!harness.tour.screens.telemetry.following);
 }
 
 test "the title bar's clock, tide and wind follow Units and time, and the readout choice hides the readout or docks the strip" {
@@ -864,7 +865,7 @@ test "the status bar says the port is connected, how many vessels it tracks and 
     try testing.expect(textOf(shown, try std.fmt.bufPrint(&count_bytes, "{d}", .{snapshot.vessel_count})));
     try testing.expect(textOf(shown, try std.fmt.bufPrint(&grid_bytes, "{d}", .{snapshot.gridPercent()})));
     try testing.expect(textOf(shown, "· Telemetry paused: not on screen"));
-    try testing.expect(!harness.tour.port_feed.telemetry_demanded.load(.monotonic));
+    try testing.expect(!harness.tour.port_feed.telemetryDemanded());
 }
 
 test "the training banner is dismissed for the session" {

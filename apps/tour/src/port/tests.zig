@@ -36,6 +36,8 @@ fn runWithCommands(scenario: *const port.Scenario) !u64 {
         if (model.tick == 100) try testing.expect(model.submit(.{ .request_berth = .{ .vessel = announced, .eta = model.now + hours(8), .tugs = 2 } }));
         if (model.tick == 2_000) try testing.expect(model.submit(.{ .pause_crane_shift = .{ .paused = true } }));
         if (model.tick == 2_300) try testing.expect(model.submit(.{ .pause_crane_shift = .{ .paused = false } }));
+        if (model.tick == 2_600) try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = true } }));
+        if (model.tick == 3_000) try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = false } }));
         model.step();
     }
     return model.checksum();
@@ -229,5 +231,105 @@ test "a day of Spring tides ends in the same state on every target and in every 
     const model = try made(&scenarios.spring_tides);
     defer testing.allocator.destroy(model);
     stepUntil(model, scenarios.spring_tides.starts_at + port.seconds_per_day);
-    try testing.expectEqual(@as(u64, 0xae34f586afb83463), model.checksum());
+    try testing.expectEqual(@as(u64, 0xa1428f491a57fa2d), model.checksum());
+}
+
+fn workingCrane(model: *const Port) ?usize {
+    for (model.crane_berths, 0..) |berth, crane| {
+        const serial = model.berths[berth].occupant;
+        for (model.vessels, model.vessel_in_use) |candidate, in_use| {
+            if (in_use and candidate.serial == serial and serial != 0 and candidate.phase == .working and candidate.discharged < candidate.released) return crane;
+        }
+    }
+    return null;
+}
+
+fn countReadings(model: *const Port, cursor: *u64, source: port.TelemetrySource) u32 {
+    var count: u32 = 0;
+    var readings = model.telemetry.read(cursor);
+    while (readings.next()) |reading| count += @intFromBool(reading.source == source);
+    return count;
+}
+
+test "pausing the crane shift lowers the grid's load, stops the cranes' readings and stalls their discharge" {
+    const paused = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(paused);
+    const running = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(running);
+    while (workingCrane(paused) == null and paused.now < scenarios.spring_tides.starts_at + port.seconds_per_day) {
+        paused.step();
+        running.step();
+    }
+    try testing.expect(workingCrane(paused) != null);
+    try testing.expect(paused.submit(.{ .pause_crane_shift = .{ .paused = true } }));
+    const moves_before = paused.crane_moves;
+    var paused_cursor = paused.telemetry.written;
+    var running_cursor = running.telemetry.written;
+    var paused_load: u64 = 0;
+    var running_load: u64 = 0;
+    for (0..60) |_| {
+        paused.step();
+        running.step();
+        paused_load += paused.grid.load_kilowatts;
+        running_load += running.grid.load_kilowatts;
+    }
+    try testing.expect(paused_load < running_load);
+    try testing.expectEqual(moves_before, paused.crane_moves);
+    try testing.expect(!std.meta.eql(moves_before, running.crane_moves));
+    try testing.expectEqual(@as(u32, 0), countReadings(paused, &paused_cursor, .crane));
+    try testing.expect(countReadings(running, &running_cursor, .crane) > 0);
+}
+
+test "with the reefers first the controller sheds cranes instead of deferring reefers, and puts them back as the load falls" {
+    const model = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(model);
+    var rules = model.rules;
+    rules.grid_soft_cap_kilowatts = 3_500;
+    try testing.expect(model.submit(.{ .set_rules = rules }));
+    try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = true } }));
+    var cursor = model.events.written;
+    var deferrals: u32 = 0;
+    var most_shed: u8 = 0;
+    var all_restored = false;
+    while (model.now < scenarios.spring_tides.starts_at + port.seconds_per_day) {
+        model.step();
+        most_shed = @max(most_shed, model.grid.shedCraneCount());
+        var events = model.events.read(&cursor);
+        while (events.next()) |event| {
+            deferrals += @intFromBool(event.kind == .reefers_deferred);
+            if (event.kind == .cranes_shed and event.value == 0) all_restored = true;
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), deferrals);
+    try testing.expect(most_shed > 0);
+    try testing.expect(all_restored);
+
+    try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = false } }));
+    model.step();
+    try testing.expectEqual(@as(u8, 0), model.grid.shedCraneCount());
+}
+
+test "a soft cap above the substation's rating lets the load trip its breaker, which stops the cranes" {
+    const model = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(model);
+    var rules = model.rules;
+    rules.grid_soft_cap_kilowatts = rules.grid_rating_kilowatts + 1_000;
+    try testing.expect(model.submit(.{ .set_rules = rules }));
+    try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = true } }));
+    while (model.incident_count == 0 and model.now < scenarios.spring_tides.starts_at + 2 * port.seconds_per_day) model.step();
+    try testing.expectEqual(@as(u16, 1), model.incident_count);
+    try testing.expectEqual(port.IncidentKind.breaker_trip, model.incidentList()[0].kind);
+    try testing.expect(model.grid.breaker_open_until > model.now);
+    const moves_at_trip = model.crane_moves;
+    model.step();
+    try testing.expectEqual(moves_at_trip, model.crane_moves);
+}
+
+test "under the rules as they stand the grid's breaker never trips" {
+    for (scenarios.all) |scenario| {
+        const model = try made(scenario);
+        defer testing.allocator.destroy(model);
+        while (model.now < scenario.starts_at + 2 * port.seconds_per_day) model.step();
+        for (model.incidentList()) |incident| try testing.expect(incident.kind != .breaker_trip);
+    }
 }

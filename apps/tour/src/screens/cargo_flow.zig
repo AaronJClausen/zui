@@ -186,7 +186,7 @@ pub const Flows = struct {
                 flows.crane_targets[crane] = yardNode(crane / 2);
                 flows.yard_in[crane / 2] += rate;
             }
-            flows.jams[craneNode(crane)] = craneJam(snapshot, berth);
+            flows.jams[craneNode(crane)] = craneJam(snapshot, crane, berth);
         }
         for (flows.yard_in) |inflow| {
             const by_road = if (flows.gate_open) inflow * road_share_percent / 100 else 0;
@@ -211,11 +211,12 @@ pub const Flows = struct {
         return null;
     }
 
-    fn craneJam(snapshot: *const port_feed.Snapshot, berth: u8) ?[]const u8 {
+    fn craneJam(snapshot: *const port_feed.Snapshot, crane: usize, berth: u8) ?[]const u8 {
         const vessel = snapshot.vesselBySerial(snapshot.berths[berth].occupant) orelse return null;
         if (vessel.phase != .working or vessel.discharged >= vessel.released) return null;
         if (snapshot.crane_shift_paused) return "shift paused";
         if (snapshot.grid.breaker_open_until > snapshot.now) return "breaker open";
+        if (snapshot.grid.craneShed(crane)) return "shed by the grid";
         if (snapshot.grid.cranes_throttled) return "slowed by the grid";
         return null;
     }

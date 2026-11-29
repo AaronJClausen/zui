@@ -14,7 +14,7 @@ const dashboard = @import("screens/dashboard.zig");
 const vessels = @import("screens/vessels.zig");
 const manifests = @import("screens/manifests.zig");
 const inspections = @import("screens/inspections.zig");
-const log_tail = @import("screens/log_tail.zig");
+const telemetry = @import("screens/telemetry.zig");
 const quiet_machine = @import("screens/quiet_machine.zig");
 const port_feed = @import("port_feed.zig");
 
@@ -25,8 +25,7 @@ pub const Sources = struct {
     manifest_import: manifests.ImportTask = .{},
     gate_photos: inspections.PhotoLoads = .{},
     gate_photo_outcomes: inspections.PhotoOutcomesSource = .{},
-    log_rate: log_tail.RateSource = .{},
-    log_lines: log_tail.LineSource = .{},
+    telemetry_rates: telemetry.RateSource = .{},
     quiet_reading: quiet_machine.ReadingSource = .{},
     port_snapshot: port_feed.SnapshotSource = .{},
     port_events: port_feed.EventSource = .{},
@@ -44,7 +43,7 @@ pub const Screen = enum {
     manifests,
     inspections,
     cargo_flow,
-    log_tail,
+    telemetry,
     time_machine,
     break_it,
     quiet_machine,

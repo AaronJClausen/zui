@@ -308,11 +308,11 @@ test "with the Weather layer off the map stops reading the telemetry, and the st
     try page.init();
     defer page.deinit();
     page.advance(6);
-    try testing.expect(page.harness.tour.port_feed.telemetry_demanded.load(.monotonic));
+    try testing.expect(page.harness.tour.port_feed.telemetryDemanded());
     try page.harness.click(P.HarbourMap.layer_id(.weather));
     try testing.expect(!page.map().layers.get(.weather));
     page.advance(6);
-    try testing.expect(!page.harness.tour.port_feed.telemetry_demanded.load(.monotonic));
+    try testing.expect(!page.harness.tour.port_feed.telemetryDemanded());
     const shown = page.frame();
     defer page.harness.ui.release(shown);
     try testing.expect(tests.textOf(shown, "· Telemetry paused: not on screen"));

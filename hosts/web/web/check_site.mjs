@@ -9,7 +9,7 @@
 // does, drawing only the tour's once-a-second heartbeat while the display
 // runs on, until input wakes it: the mouse over a row of the rail turns the
 // cursor to the pointer the tour asks for, Ctrl+PageDown draws the next
-// screen, and Log Tail, shown through the command palette Ctrl+K opens,
+// screen, and Telemetry, shown through the command palette Ctrl+K opens,
 // starts its producers' tasks, whose frames keep coming without input. On
 // Inspections, its gate photos must all load without input, and the worker
 // then sleep again.
@@ -212,9 +212,9 @@ await expectDrawnAfter("Ctrl+PageDown", nextScreen);
 await waitUntil(async () => (await inWorker("canvasDigest()")) !== overviewDigest, "the canvas still showed the Overview after Ctrl+PageDown");
 
 const tasksBefore = await inWorker("tasks().started");
-await showPage("Log Tail");
-await waitUntil(async () => (await inWorker("tasks().started")) > tasksBefore, "the tour started no tasks once it showed Log Tail");
-const logTasks = await inWorker("tasks()");
+await showPage("Telemetry");
+await waitUntil(async () => (await inWorker("tasks().started")) > tasksBefore, "the tour started no tasks once it showed Telemetry");
+const telemetryTasks = await inWorker("tasks()");
 
 // How fast the worker draws is the machine's: a runner's software GPU draws
 // a few frames a second. What the host decides is not: it must schedule
@@ -227,18 +227,18 @@ const schedulesSince = (from) =>
     tasksLeft: tasks.started - tasks.finished,
   }))`);
 
-// Log Tail's rate publishes 30 times a second, so each of the host's waits
+// Telemetry's rates publish 30 times a second, so each of the host's waits
 // ends by the next publication.
 const producerMilliseconds = 2_000;
 const producerPeriodMilliseconds = 1000 / 30;
 const producedFramesFewest = 2;
-const logFramesBefore = await inWorker("zuiHost.framesDrawn");
+const telemetryFramesBefore = await inWorker("zuiHost.framesDrawn");
 await pause(producerMilliseconds);
-const logFrames = (await inWorker("zuiHost.framesDrawn")) - logFramesBefore;
-const logSchedules = await schedulesSince(0);
-if (logFrames < producedFramesFewest) await fail(`Log Tail drew ${logFrames} frames in ${producerMilliseconds / 1000} s of its producers publishing`);
-const logLongestWait = Math.max(...logSchedules.map((schedule) => schedule.waitMilliseconds));
-if (logLongestWait > producerPeriodMilliseconds + 1) await fail(`the host waited ${logLongestWait.toFixed(1)} ms between Log Tail's publications, ${producerPeriodMilliseconds.toFixed(1)} ms apart`);
+const telemetryFrames = (await inWorker("zuiHost.framesDrawn")) - telemetryFramesBefore;
+const telemetrySchedules = await schedulesSince(0);
+if (telemetryFrames < producedFramesFewest) await fail(`Telemetry drew ${telemetryFrames} frames in ${producerMilliseconds / 1000} s of its producers publishing`);
+const telemetryLongestWait = Math.max(...telemetrySchedules.map((schedule) => schedule.waitMilliseconds));
+if (telemetryLongestWait > producerPeriodMilliseconds + 1) await fail(`the host waited ${telemetryLongestWait.toFixed(1)} ms between Telemetry's publications, ${producerPeriodMilliseconds.toFixed(1)} ms apart`);
 
 // The port model's producer steps the model for as long as the tour runs,
 // so it is the one task that never finishes.
@@ -247,15 +247,15 @@ const photoSchedulesFrom = (await inWorker("schedulesSeen.length")) - 1;
 await showPage("Inspections");
 const loadsFinished = async () => {
   const { started, finished } = await inWorker("tasks()");
-  return started > logTasks.started && finished === started - tasksForTheTourLifetime;
+  return started > telemetryTasks.started && finished === started - tasksForTheTourLifetime;
 };
 for (let finishedBefore = -1, unchangedSince = Date.now(); !(await loadsFinished()); await pause(50)) {
   const { started, finished } = await inWorker("tasks()");
   if (finished !== finishedBefore) [finishedBefore, unchangedSince] = [finished, Date.now()];
-  if (Date.now() - unchangedSince > settleMilliseconds) await fail(`no task of the gate photos or Log Tail's producers finished for ${settleMilliseconds / 1000} s, ${finished} of ${started}`);
+  if (Date.now() - unchangedSince > settleMilliseconds) await fail(`no task of the gate photos or Telemetry's producers finished for ${settleMilliseconds / 1000} s, ${finished} of ${started}`);
 }
 const photoSchedules = await schedulesSince(photoSchedulesFrom);
-if (photoSchedules.some((schedule) => schedule.tasksLeft > 0 && schedule.waitMilliseconds === Infinity)) await fail("the host waited for input while the gate photos or Log Tail's producers were left");
+if (photoSchedules.some((schedule) => schedule.tasksLeft > 0 && schedule.waitMilliseconds === Infinity)) await fail("the host waited for input while the gate photos or Telemetry's producers were left");
 const photoTasks = await inWorker("tasks()");
 const photoIdle = await idleFrames("Inspections, its gate photos loaded");
 const failed = await failures();
@@ -268,6 +268,6 @@ console.log(
   `check_site: isolated by its service worker after one reload; ${distinctColors} colors, the newest frame declared in ${frameMicroseconds.toFixed(0)} µs; ` +
     `idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(photoIdle)} on Inspections; ` +
     `woken and drawn by the mouse over the rail, which shows the pointer, and by Ctrl+PageDown; ` +
-    `${logTasks.started} tasks started once the command palette showed Log Tail, ${(logFrames / (producerMilliseconds / 1000)).toFixed(0)} frames a second of its producers, ` +
-    `and ${photoTasks.finished - logTasks.finished} tasks finished without input on Inspections`,
+    `${telemetryTasks.started} tasks started once the command palette showed Telemetry, ${(telemetryFrames / (producerMilliseconds / 1000)).toFixed(0)} frames a second of its producers, ` +
+    `and ${photoTasks.finished - telemetryTasks.finished} tasks finished without input on Inspections`,
 );

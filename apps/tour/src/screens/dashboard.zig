@@ -333,6 +333,8 @@ pub fn describe(buffer: []u8, kind: port.EventKind, value: i32, units: Units) ?[
         .cranes_throttled => "cranes throttled by the grid",
         .cranes_restored => "cranes back to full speed",
         .crane_shift_changed => if (value != 0) "crane shift paused" else "crane shift resumed",
+        .reefer_priority_changed => if (value != 0) "reefers put before the cranes" else "reefers deferred again when the grid is full",
+        .cranes_shed => if (value == 0) "every crane back on the grid" else std.fmt.bufPrint(buffer, "{d} cranes shed by the grid", .{value}) catch null,
         .breaker_tripped => "grid breaker tripped",
         .allision => "allision at the berth",
         .rules_changed => "port rules changed",

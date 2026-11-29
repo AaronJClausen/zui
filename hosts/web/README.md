@@ -318,7 +318,7 @@ its frames timed above 0 µs; idle, it must draw at most 3 frames and
 take at most 3 turns in 2 s on the Overview, the heartbeat alone, while
 the display runs on; the mouse over the rail must show the pointer
 cursor the tour asks for, and Ctrl+PageDown draw the next screen; a
-click on Log Tail must start its producers' tasks, whose frames keep
+click on Telemetry must start its producers' tasks, whose frames keep
 coming without input, the host never scheduling a turn later than their
 next publication; and on Inspections every capture's load must finish
 without input, the host never waiting for input while a task is left,

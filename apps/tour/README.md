@@ -73,7 +73,7 @@ sections, and the tour opens on the first, Harbor:
 | Cargo flow | Cargo | the terminal as a `nodeGraph`: berths, cranes, yard blocks, reefer stack, gate, rail and trucks, each edge as thick as its boxes an hour and labelled with them, a jammed node glowing amber; dragging a crane onto a berth reassigns it in the port |
 | Request a berth | Captain portal | a master's request for a berth: her vessel, arrival and tide window, cargo, services, dangerous goods and contact, *Submit* only when valid, and *My requests* following it to the harbourmaster's confirmation |
 | Voyage plan | Captain portal | her passage in a calendar, her progress from the model, a delay reported and what it does to her tide window, planned against sailed speed, and her line color for the Harbour map |
-| Log Tail | Systems | a busy service's log through a `Stream`, with its rate through a `Latest` 30 times a second: a 4,096-line ring in a virtual list, level chips, a filter, follow-tail that holds when scrolled up, and a 10,000-line burst that shows what the stream refused |
+| Telemetry | Systems | the port model's raw feeds (AIS, weather, cranes, reefers, grid, tide, markets) through one `Stream` with a producer per feed, quiet between tides and busy as ships arrive and cranes start: a 4,096-line ring in a virtual list with INFO and WARN tags, a chip per feed that hides its lines and stops its producer, a filter, follow-tail that holds when scrolled up with *Jump to latest*, each feed's lines a second as `sparkline`s from a `Latest` 30 times a second, the grid's load against its soft cap in a `chart`, and a status line that says how many lines a burst past the stream's capacity dropped. *Pause crane shift*, *Restore reefers* (the grid's controller then sheds cranes rather than defer reefers) and the grid's soft cap change the port it reports on; above the breaker's 5,000 kW rating a peak trips it |
 | Time Machine | Systems | a small deterministic world of flung balls, a pure function of its input log: a scrubber replays it to any step, interacting in the past branches, and a checksum proves the replay matches the live run |
 | Break It | Systems | sliders that push elements, depth, text bytes, render commands, effects and state slots past their limits, with the frame's `Diagnostics`: what was kept and dropped, and nothing corrupted |
 | Quiet Machine | Systems | a busy page (a clock, a sensor, a countdown, a ticker) that declares a frame only when something changes, counted against a 60 Hz loop, with why each frame was declared and what `nextFrame` says; a toggle compares it with a game loop |
@@ -109,7 +109,7 @@ Every page sits in Berthline's shell:
   and a *Scenario* `dropdown` of the four scenarios, which starts the
   model again on the one chosen; dismissible for the session.
 - **The page header:** the page's title and tagline, and, for a page
-  with toggles of its own (Log Tail's following, the Field Guide's
+  with toggles of its own (Telemetry's following, the Field Guide's
   cards, the Quiet Machine's game loop, the Clickable Chaos wave), a
   **View options** button opening them in a `popover`.
 - **The command palette** (`zui_widgets_data`' `commandPalette`), which

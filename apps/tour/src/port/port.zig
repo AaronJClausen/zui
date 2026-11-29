@@ -168,16 +168,38 @@ pub const ReeferStack = struct {
 
 pub const reefer_stack_names = [_][]const u8{ "A", "B", "C", "D" };
 const reefer_hysteresis_decidegrees = 15;
-const reefer_kilowatts_per_unit = 4;
-const crane_kilowatts = 350;
-const base_kilowatts = 1500;
+pub const reefer_kilowatts_per_unit = 4;
+pub const crane_kilowatts = 350;
+/// What the quay draws with every crane and reefer off.
+pub const base_kilowatts = 1500;
 const reefer_deferral_seconds = 90;
 
 pub const Grid = struct {
     load_kilowatts: u32 = 0,
     cranes_throttled: bool = false,
     breaker_open_until: u32 = 0,
+    /// The controller sheds cranes, not reefers, while the load is over
+    /// the soft cap.
+    reefers_first: bool = false,
+    /// A bit per crane, by its index, that the controller has shed.
+    shed_cranes: u8 = 0,
+
+    comptime {
+        std.debug.assert(crane_count <= @bitSizeOf(u8));
+    }
+
+    pub fn craneShed(grid: Grid, crane: usize) bool {
+        return grid.shed_cranes & craneBit(crane) != 0;
+    }
+
+    pub fn shedCraneCount(grid: Grid) u8 {
+        return @popCount(grid.shed_cranes);
+    }
 };
+
+fn craneBit(crane: usize) u8 {
+    return @as(u8, 1) << @intCast(crane);
+}
 
 pub const Commodity = enum(u8) { bunker_fuel, freight_index, grain, iron_ore };
 
@@ -193,7 +215,7 @@ pub const Rules = struct {
     high_wind: u16 = 250,
     tugs_in_high_wind: u8 = 0,
     grid_soft_cap_kilowatts: u32 = 4_500,
-    grid_rating_kilowatts: u32 = 6_500,
+    grid_rating_kilowatts: u32 = 5_000,
     /// How far above its set point a deferred reefer stack may warm.
     reefer_allowance_decidegrees: i16 = 40,
     /// The model accepts, queues, clears and releases vessels itself.
@@ -223,6 +245,9 @@ pub const Command = union(enum) {
     report_delay: struct { vessel: u32, seconds: u32 },
     assign_crane: struct { crane: u8, berth: u8 },
     pause_crane_shift: struct { paused: bool },
+    /// Restores every deferred reefer stack and has the grid's controller
+    /// shed cranes instead, or, with `first` false, defer reefers again.
+    put_reefers_first: struct { first: bool },
     set_rules: Rules,
 };
 
@@ -264,6 +289,10 @@ pub const EventKind = enum(u8) {
     cranes_throttled,
     cranes_restored,
     crane_shift_changed,
+    /// Its value is 1 once the reefers come first, 0 once they no longer do.
+    reefer_priority_changed,
+    /// Its value is how many cranes are shed now.
+    cranes_shed,
     breaker_tripped,
     allision,
     rules_changed,
@@ -455,6 +484,7 @@ pub fn Port(comptime capacity: Capacity) type {
             port.scheduleNextArrival();
             for (scenario.fleet) |starting| port.place(starting);
             port.updateWeather();
+            port.grid.load_kilowatts = port.gridLoad();
         }
 
         /// Takes a command for the next tick; false when the queue is full,
@@ -553,7 +583,7 @@ pub fn Port(comptime capacity: Capacity) type {
             var hasher = std.hash.Wyhash.init(port.scenario.seed);
             const hash = HashWriter{ .hasher = &hasher };
             hash.ints(.{ port.now, port.tick, port.next_serial, port.next_arrival_at, port.tugs_in_use, port.pilots_in_use, port.grid.load_kilowatts, port.grid.breaker_open_until, port.events.written, port.telemetry.written, port.incident_count, port.refused_vessels, port.refused_commands });
-            hash.ints(.{ port.weather.wind, port.weather.gust, port.weather.waves_centimetres, @intFromBool(port.grid.cranes_throttled), @intFromBool(port.crane_shift_paused) });
+            hash.ints(.{ port.weather.wind, port.weather.gust, port.weather.waves_centimetres, @intFromBool(port.grid.cranes_throttled), @intFromBool(port.crane_shift_paused), @intFromBool(port.grid.reefers_first), port.grid.shed_cranes });
             for (port.vessels, port.vessel_in_use) |hashed, in_use| {
                 if (!in_use) continue;
                 hash.ints(.{ hashed.serial, @intFromEnum(hashed.phase), @intFromEnum(hashed.motion), hashed.position_decimetres[0], hashed.position_decimetres[1], hashed.voyage_remaining_decimetres, hashed.speed_centimetres_per_second, hashed.estimated_eta, hashed.booked_eta, hashed.berth orelse 0xff, hashed.tugs_fast, hashed.berthing_distance_millimetres, hashed.closing_speed_millimetres_per_second, hashed.released, hashed.discharged, hashed.customs_holds, @intFromBool(hashed.damaged) });
@@ -697,6 +727,16 @@ pub fn Port(comptime capacity: Capacity) type {
                 .pause_crane_shift => |shift| {
                     port.crane_shift_paused = shift.paused;
                     port.emit(.crane_shift_changed, 0, @intFromBool(shift.paused));
+                },
+                .put_reefers_first => |priority| {
+                    port.grid.reefers_first = priority.first;
+                    if (priority.first) {
+                        for (&port.reefers) |*stack| stack.deferred_until = @min(stack.deferred_until, port.now);
+                    } else if (port.grid.shed_cranes != 0) {
+                        port.grid.shed_cranes = 0;
+                        port.emit(.cranes_shed, 0, 0);
+                    }
+                    port.emit(.reefer_priority_changed, 0, @intFromBool(priority.first));
                 },
                 .set_rules => |rules| {
                     port.rules = rules;
@@ -1114,7 +1154,7 @@ pub fn Port(comptime capacity: Capacity) type {
             var crane_served: [berth_count]bool = @splat(false);
             for (port.crane_berths, &port.crane_progress, &port.crane_moves, 0..) |berth_index, *progress, *moves, crane| {
                 crane_served[berth_index] = true;
-                if (!port.cranesWorking()) continue;
+                if (!port.cranesWorking() or port.grid.craneShed(crane)) continue;
                 const working = port.workingVesselAt(berth_index) orelse continue;
                 progress.* += tick_seconds;
                 if (progress.* < crane_seconds) continue;
@@ -1136,8 +1176,23 @@ pub fn Port(comptime capacity: Capacity) type {
         fn activeCranes(port: *Self) u32 {
             if (!port.cranesWorking()) return 0;
             var active: u32 = 0;
-            for (port.crane_berths) |berth_index| active += @intFromBool(port.workingVesselAt(berth_index) != null);
+            for (port.crane_berths, 0..) |berth_index, crane| active += @intFromBool(!port.grid.craneShed(crane) and port.workingVesselAt(berth_index) != null);
             return active;
+        }
+
+        /// The working crane the controller sheds next: the last by index.
+        fn lastActiveCrane(port: *Self) ?usize {
+            if (!port.cranesWorking()) return null;
+            var crane: usize = crane_count;
+            while (crane > 0) {
+                crane -= 1;
+                if (!port.grid.craneShed(crane) and port.workingVesselAt(port.crane_berths[crane]) != null) return crane;
+            }
+            return null;
+        }
+
+        fn kilowattsPerCrane(port: *const Self) u32 {
+            return if (port.grid.cranes_throttled) crane_kilowatts / 2 else crane_kilowatts;
         }
 
         fn gridLoad(port: *Self) u32 {
@@ -1151,6 +1206,7 @@ pub fn Port(comptime capacity: Capacity) type {
         /// Reefers cycle around their set points; when they and the cranes
         /// draw more than the soft cap, the controller defers the coldest
         /// stack, then slows the cranes, and restores both as load falls.
+        /// With the reefers first it defers none, and sheds cranes instead.
         fn balanceGrid(port: *Self) void {
             for (&port.reefers, 0..) |*stack, index| {
                 const deferred = stack.deferred_until > port.now;
@@ -1170,7 +1226,7 @@ pub fn Port(comptime capacity: Capacity) type {
 
             var load = port.gridLoad();
             const cap = port.rules.grid_soft_cap_kilowatts;
-            if (load > cap) {
+            if (load > cap and !port.grid.reefers_first) {
                 if (port.coldestCoolingStack()) |index| {
                     port.reefers[index].deferred_until = port.now + reefer_deferral_seconds;
                     port.reefers[index].cooling = false;
@@ -1182,10 +1238,11 @@ pub fn Port(comptime capacity: Capacity) type {
                 port.grid.cranes_throttled = true;
                 port.emit(.cranes_throttled, 0, @intCast(load));
                 load = port.gridLoad();
-            } else if (port.grid.cranes_throttled and load + crane_kilowatts * 2 < cap) {
+            } else if (port.grid.cranes_throttled and port.grid.shed_cranes == 0 and load + crane_kilowatts * 2 < cap) {
                 port.grid.cranes_throttled = false;
                 port.emit(.cranes_restored, 0, @intCast(load));
             }
+            if (port.grid.reefers_first) load = port.shedOrRestoreCrane(load, cap);
             if (load > port.rules.grid_rating_kilowatts and port.grid.breaker_open_until <= port.now) {
                 port.grid.breaker_open_until = port.now + 300;
                 port.recordIncident(.{ .at = port.now, .kind = .breaker_trip, .wind = port.weather.wind });
@@ -1194,6 +1251,21 @@ pub fn Port(comptime capacity: Capacity) type {
             }
             if (port.grid.load_kilowatts > cap and load <= cap) port.emit(.reefers_restored, 0, @intCast(load));
             port.grid.load_kilowatts = load;
+        }
+
+        /// Sheds one more working crane while the load is over the cap, or
+        /// puts the first shed one back once another crane fits under it;
+        /// the grid's load after.
+        fn shedOrRestoreCrane(port: *Self, load: u32, cap: u32) u32 {
+            if (load > cap) {
+                const crane = port.lastActiveCrane() orelse return load;
+                port.grid.shed_cranes |= craneBit(crane);
+            } else {
+                if (port.grid.shed_cranes == 0 or load + port.kilowattsPerCrane() >= cap) return load;
+                port.grid.shed_cranes &= ~craneBit(@ctz(port.grid.shed_cranes));
+            }
+            port.emit(.cranes_shed, 0, port.grid.shedCraneCount());
+            return port.gridLoad();
         }
 
         fn coldestCoolingStack(port: *const Self) ?usize {
