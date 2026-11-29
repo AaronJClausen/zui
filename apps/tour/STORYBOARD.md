@@ -614,15 +614,15 @@ system it reports on:
 **For:** understanding what happened, and what would have prevented it.
 
 The training scenario *Night gale* contains a recorded incident: at
-03:12 the bulk carrier **Kestrel Ore** struck the quay at berth 4 while
+03:15 the bulk carrier **Kestrel Ore** struck the quay at berth 4 while
 berthing in a 31-knot gust with one tug made fast instead of two.
 
 ```text
-┌ Incidents › Allision at B4 · 03:12 · Kestrel Ore ────────── [Report ▾][Export] ┐
+┌ Incidents › Allision at B4 · 03:15 · Kestrel Ore ────────── [Report ▾][Export] ┐
 │ ┌ replay (the Harbour map at that time, zoomed on B4) ───────────────────────┐ │
 │ │          ▶ Kestrel Ore  →→→  ▌quay        wind ↘ 31 kn                     │ │
 │ └────────────────────────────────────────────────────────────────────────────┘ │
-│ 02:58 ●──────────●────●──────────────●━━━━━━━━━━┃━━━━ 03:20                     │
+│ 02:40 ●──────────●────●──────────────●━━━━━━━━━━┃━━━━ 03:20                     │
 │     pilot     tug 2 cast off  gust 31 kn   contact  (markers)  [◀◀][▶][▶▶]     │
 │ Replay matches the recorded run · checksum 7f3a…c2 ✓                           │
 │ ┌ What if ───────────────────────────────────────────┐                         │

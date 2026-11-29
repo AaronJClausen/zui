@@ -284,7 +284,7 @@ test "Telemetry audits clean in light and dark, and fits the default window and 
 
 /// The layers a renderer that starts one at each clip after drawing, as
 /// the sokol renderer does, draws `frame` in.
-fn layersStartedAtClips(frame: anytype) usize {
+pub fn layersStartedAtClips(frame: anytype) usize {
     var layers: usize = 1;
     var drawn = false;
     for (frame.commands()) |command| switch (command.payload) {

@@ -19,6 +19,7 @@ test {
     _ = @import("inspections_tests.zig");
     _ = @import("cargo_flow_tests.zig");
     _ = @import("telemetry_tests.zig");
+    _ = @import("incidents_tests.zig");
 }
 
 const testing = std.testing;

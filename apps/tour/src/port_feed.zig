@@ -113,11 +113,17 @@ pub const Snapshot = struct {
     tide_millimetres: i32 = 0,
     tide_rising: bool = false,
     incident_count: u16 = 0,
+    /// The first `incident_count` are the run's incidents, oldest first.
+    incidents: [capacity.incidents]port.Incident = undefined,
     refused_vessels: u32 = 0,
     feed: FeedCounts = .{},
 
     pub fn scenario(snapshot: *const Snapshot) *const port.Scenario {
         return port.scenarios.all[snapshot.scenario_index];
+    }
+
+    pub fn incidentList(snapshot: *const Snapshot) []const port.Incident {
+        return snapshot.incidents[0..snapshot.incident_count];
     }
 
     pub fn vesselList(snapshot: *const Snapshot) []const port.Vessel {
@@ -788,6 +794,7 @@ pub const PortFeed = struct {
         snapshot.tide_millimetres = model.tideMillimetres();
         snapshot.tide_rising = model.scenario.tide.isRising(model.now);
         snapshot.incident_count = model.incident_count;
+        @memcpy(snapshot.incidents[0..model.incident_count], model.incidentList());
         snapshot.refused_vessels = model.refused_vessels;
         snapshot.feed = feed.counts;
         snapshot.feed.commands_refused = feed.commands.refused.load(.monotonic) + model.refused_commands;

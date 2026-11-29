@@ -44,7 +44,7 @@ pub const Screen = enum {
     inspections,
     cargo_flow,
     telemetry,
-    time_machine,
+    incidents,
     break_it,
     quiet_machine,
     settings,

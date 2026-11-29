@@ -133,7 +133,7 @@ pub fn Kit(comptime spec: Spec) type {
                 .inspections => .{ .title = "Inspections", .tagline = "Clearing the containers customs or the gate flagged, from their photos", .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
                 .cargo_flow => .{ .title = "Cargo flow", .tagline = "Where cargo is moving right now, quay to yard to gate", .section = .cargo, .features = &.{ "nodeGraph", "drag", "Port commands" } },
                 .telemetry => .{ .title = "Telemetry", .tagline = "What the port's systems say, and the grid's balance", .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
-                .time_machine => .{ .title = "Time Machine", .tagline = "Scrub a session back and forth, frame by frame", .section = .systems, .features = &.{ "determinism", "replay", "scrubbing" } },
+                .incidents => .{ .title = "Incidents", .tagline = "What happened, and what would have prevented it", .section = .systems, .features = &.{ "timeline", "replay", "determinism" } },
                 .break_it => .{ .title = "Break It", .tagline = "Push every limit and watch nothing corrupt", .section = .systems, .features = &.{ "Limits", "Diagnostics", "graceful" } },
                 .quiet_machine => .{ .title = "Quiet Machine", .tagline = "A busy page that declares almost no frames", .section = .systems, .features = &.{ "requestFrameAt", "NextFrame", "idle" } },
                 .settings => .{ .title = "Settings", .tagline = "Everything Berthline lets you set, in one place", .section = .more, .features = &.{ "navigationList", "groupBox", "labeledRowWith" } },

@@ -71,7 +71,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:56-captain-portal` The captain portal | done |
 | `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | done |
 | `11-polish:58-telemetry` Telemetry and the grid's balance | done |
-| `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | not started |
+| `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | in progress |
 | `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | not started |
 | `11-polish:61-tour-host-services` Copy, Export and Import through the host | not started |
 | `11-polish:62-port-model-gaps` Damage claims, reefer set points and the yard's flows in the port model | done |
@@ -4488,11 +4488,54 @@ and Quiet Machine go.
 the branch avoid contact; the stress scenario's frames keep within their
 limits and report what they dropped; the watch window idles.
 
+- [x] The replay's checksum matches the recording, in a test that drives
+  the Incidents page.
+- [x] Two tugs kept fast in a branch from before 03:08 avoid contact, in
+  a test.
+- [ ] A stress scenario past the limits keeps every frame within them,
+  reports what it dropped, and recovers.
+- [ ] The watch window idles.
+
 **Waits for** `11-polish:55-schedule-and-harbour`.
 
 **Spec.** §6.6, §6.8, §17.2.
 
-**Status.** Not started.
+**Status.** In progress: slice 1 of 3 done. The Incidents page
+(`apps/tour/src/screens/incidents.zig`) replaces Time Machine. It
+records *Night gale* once, the first time it is shown: 240 ticks of a
+copy of the port model, 02:40 to 03:20, on rings sized for the page
+(`replay_capacity`, the tour's 96 vessels), keeping each tick's checksum
+and what the replay draws of Kestrel Ore, and the markers her events
+make: cleared 02:41:00, tugs fast 03:03:50, one tug cast off 03:08:00
+and contact 03:15:10 at 1.42 m/s in a 31.4 kn gust (the storyboard said
+03:12; the model puts it at 03:15:10, and the storyboard now does too).
+A `timeline` scrubs it, Ctrl+Left and Right jump between the markers, a
+button per marker jumps to it, and Play runs it at 60×, asking for a
+frame only at each tick. Every seek steps the replay on, or again from
+the scenario's start when it goes back, and a line under it says whether
+its checksum is the recording's. *What if* copies the run to the
+scrubber's instant with only the commands scripted before it, then keeps
+the `numberStepper`'s tugs fast (1 or 2) instead of the rest, and runs
+on for up to three hours: from 03:04:00 two tugs bring her alongside at
+no more than 0.15 m/s and one strikes the quay again. The snapshot now
+carries the run's incidents, which the page lists beside the recorded
+one with their account; their replay, which needs the live model's
+command log, is left for later. The storyboard's *Propose rule* is left
+out until `11-polish:60-rules-that-spread` adds Settings › Port rules,
+the approach is drawn as a schematic of the channel and the last 400 m
+rather than by the Harbour map, which draws only the live snapshot, and
+the approach speed is not offered, since in the model it changes how
+long she takes and not whether she touches. Tests
+(`apps/tour/src/incidents_tests.zig`): at each marker, forward and back,
+the replay's checksum is the recording's and that of the tour's own
+`Model` stepped alone; a branch from 03:04:00 with two tugs has no
+contact and with one has, and one from 02:40:00 begins at the
+recording's checksum; Ctrl+Right and Left on the focused track jump
+marker to marker; Play advances at most a tick a frame and stops at
+03:20; an allision of the live run, on *Night gale*, is listed and
+opens; and the page audits clean in light and dark, within 256 layers
+from 1100×700 to 2560×1440. Remaining: Stress scenarios (Break It goes)
+and the watch window (Quiet Machine goes).
 
 ## 11-polish:60-rules-that-spread — Port rules that spread, the handbook, About zui and the easter egg
 

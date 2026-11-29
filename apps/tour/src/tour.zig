@@ -172,7 +172,7 @@ pub fn Tour(comptime kit: type) type {
         inspections: ScreenOf(.inspections, "Inspections", @import("screens/inspections.zig")),
         cargo_flow: ScreenOf(.cargo_flow, "CargoFlow", @import("screens/cargo_flow.zig")),
         telemetry: ScreenOf(.telemetry, "Telemetry", @import("screens/telemetry.zig")),
-        time_machine: ScreenOf(.time_machine, "TimeMachine", @import("screens/time_machine.zig")),
+        incidents: ScreenOf(.incidents, "Incidents", @import("screens/incidents.zig")),
         break_it: ScreenOf(.break_it, "BreakIt", @import("screens/break_it.zig")),
         quiet_machine: ScreenOf(.quiet_machine, "QuietMachine", @import("screens/quiet_machine.zig")),
         settings: ScreenOf(.settings, "SettingsPage", @import("screens/settings.zig")),
