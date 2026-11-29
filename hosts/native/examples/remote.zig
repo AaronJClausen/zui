@@ -161,7 +161,7 @@ const Script = struct {
 
     const Step = struct { screen: zui_tour.Screen, key: ?zui.Key };
     const steps = [_]Step{
-        .{ .screen = .overview, .key = null },
+        .{ .screen = .dashboard, .key = null },
         shortcut(.digit_2),
         shortcut(.digit_4),
         shortcut(.digit_9),

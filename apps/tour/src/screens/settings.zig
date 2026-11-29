@@ -14,6 +14,8 @@ const stress_reset_id: shared.zui.Id = .of("settings.stress.reset");
 const open_harbour_map_id: shared.zui.Id = .of("settings.stress.open_map");
 const open_watch_id: shared.zui.Id = .of("settings.watch.open");
 const rules_reset_id: shared.zui.Id = .of("settings.rules.reset");
+const about_zui_id: shared.zui.Id = .of("settings.about.zui");
+const berthline_version = "Version 1.0, training environment";
 const scenario_id: shared.zui.Id = .of("settings.simulation.scenario");
 const speed_id: shared.zui.Id = .of("settings.simulation.speed");
 const weather_severity_id: shared.zui.Id = .of("settings.simulation.weather");
@@ -52,6 +54,7 @@ pub fn Using(comptime kit: type) type {
             performance,
             accessibility,
             developer,
+            about,
 
             pub fn title(section: Section) []const u8 {
                 return switch (section) {
@@ -64,6 +67,7 @@ pub fn Using(comptime kit: type) type {
                     .performance => "Performance",
                     .accessibility => "Accessibility",
                     .developer => "Developer",
+                    .about => "About",
                 };
             }
         };
@@ -118,6 +122,7 @@ pub fn Using(comptime kit: type) type {
                     .performance => performance(ui, shell, tour),
                     .accessibility => accessibility(ui, shell),
                     .developer => developer(ui, shell, tour),
+                    .about => about(ui, shell, tour),
                 };
                 if (changed) ui.requestFrame();
             }
@@ -561,6 +566,20 @@ pub fn Using(comptime kit: type) type {
             ui.close();
             group.end(ui);
             return changed;
+        }
+
+        fn about(ui: *Ui, shell: *const Shell, tour: anytype) bool {
+            const widgets = shell.widgets;
+            const group = widgets.groupBox(ui, .of("settings.about"), "About", .{ .description = "Berthline is the Port of Saltmere's operations platform, here in its training environment." });
+            defer group.end(ui);
+            widgets.labeledRowWith(ui, "Berthline", .{ .description = "The training environment's simulator and every page of the platform." });
+            shell.label(ui, .body, berthline_version);
+            ui.close();
+            widgets.labeledRowWith(ui, "zui", .{ .description = "The UI engine Berthline is built with.", .divider_above = true });
+            const opened = widgets.button(ui, about_zui_id, "About zui", .{ .variant = .secondary, .size = .small });
+            if (opened) tour.openAbout();
+            ui.close();
+            return opened;
         }
 
         /// A card, a button and status chips in the tokens just resolved.

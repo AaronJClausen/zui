@@ -46,14 +46,14 @@ pub const Screen = enum {
     telemetry,
     incidents,
     settings,
-    field_guide,
-    overview,
+    handbook,
     preferences,
     settings_form,
     one_declaration,
-    clickable_chaos,
     request_berth,
     voyage_plan,
+    /// Sea state 9, the easter egg, which no rail lists.
+    clickable_chaos,
 
     pub const Info = struct {
         title: []const u8,
@@ -72,6 +72,8 @@ pub const Section = enum {
     /// The captain portal's pages, which the rail shows alone, with More,
     /// while a ship's master uses Berthline.
     captain,
+    /// What no rail and no list of pages shows.
+    easter_egg,
 
     pub fn name(section: Section) []const u8 {
         return switch (section) {
@@ -80,6 +82,7 @@ pub const Section = enum {
             .systems => "Systems",
             .more => "More",
             .captain => "Captain portal",
+            .easter_egg => "Sea state",
         };
     }
 };

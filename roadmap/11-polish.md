@@ -4693,7 +4693,7 @@ tour is left; the terminal's dump of every page passes.
 
 **Spec.** §18, §19.
 
-**Status.** In progress. The first slice is done: *Settings › Port
+**Status.** In progress. Two slices of three are done. *Settings › Port
 rules* is a `propertyGrid` over the port's rules (under-keel clearance,
 the berthing wind limit, which the model holds for every berth alike,
 the tugs by length and in high wind, the grid's priority and its soft
@@ -4703,9 +4703,13 @@ it withdrew from the vessels bound in, a line Telemetry keeps even while
 another page is shown. *Settings › Simulation* chooses the scenario, the
 speed, the weather's severity and the traffic's volume
 (`port.Conditions`, a new `set_conditions` command, kept for each
-restart) and restarts the scenario from a `banner`. Next: the Handbook,
-About zui and the easter egg; then the Papers' six views and the old
-screens' retirement.
+restart) and restarts the scenario from a `banner`. The Handbook (F1)
+replaces the Field Guide, and *About zui*, a `dialog` from the account
+menu, the command palette and *Settings › About*, replaces the Overview;
+three clicks on its wave, or "make waves" in the palette, show Sea state
+9 where the renderer draws `.transform`, and Escape goes back. Next: the
+Papers' six views, and the Tokens, Settings Form and One Declaration
+screens go.
 
 ## 11-polish:61-tour-host-services — Copy, Export and Import through the host
 

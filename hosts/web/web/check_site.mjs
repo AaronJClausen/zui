@@ -185,9 +185,9 @@ async function showPage(title) {
   await waitUntil(async () => (await inWorker("canvasDigest()")) !== paletteDigest, `the canvas did not change after the command palette chose ${title}`);
 }
 
-// The tour opens on the Dashboard; the Overview waits for its user.
-await showPage("Overview");
-const overviewIdle = await idleFrames("the Overview");
+// The tour opens on the Dashboard; the Handbook waits for its user.
+await showPage("Handbook");
+const handbookIdle = await idleFrames("the Handbook");
 
 // Down the rail's column, wherever its rows lie, until one shows the pointer.
 const railColumn = 50;
@@ -205,11 +205,11 @@ async function moveOntoARailRow() {
   await fail("the canvas did not show the pointer cursor over any row of the rail");
 }
 await expectDrawnAfter("the mouse moved over the rail", moveOntoARailRow);
-await idleFrames("the Overview, under the mouse");
+await idleFrames("the Handbook, under the mouse");
 
-const overviewDigest = await inWorker("canvasDigest()");
+const handbookDigest = await inWorker("canvasDigest()");
 await expectDrawnAfter("Ctrl+PageDown", nextScreen);
-await waitUntil(async () => (await inWorker("canvasDigest()")) !== overviewDigest, "the canvas still showed the Overview after Ctrl+PageDown");
+await waitUntil(async () => (await inWorker("canvasDigest()")) !== handbookDigest, "the canvas still showed the Handbook after Ctrl+PageDown");
 
 const tasksBefore = await inWorker("tasks().started");
 await showPage("Telemetry");
@@ -266,7 +266,7 @@ await page.close();
 const perSecond = ({ drawn, animation }) => `${(drawn / (idleMilliseconds / 1000)).toFixed(1)} frames a second of the display's ${(animation / (idleMilliseconds / 1000)).toFixed(0)}`;
 console.log(
   `check_site: isolated by its service worker after one reload; ${distinctColors} colors, the newest frame declared in ${frameMicroseconds.toFixed(0)} µs; ` +
-    `idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(photoIdle)} on Inspections; ` +
+    `idle, ${perSecond(handbookIdle)} on the Handbook and ${perSecond(photoIdle)} on Inspections; ` +
     `woken and drawn by the mouse over the rail, which shows the pointer, and by Ctrl+PageDown; ` +
     `${telemetryTasks.started} tasks started once the command palette showed Telemetry, ${(telemetryFrames / (producerMilliseconds / 1000)).toFixed(0)} frames a second of its producers, ` +
     `and ${photoTasks.finished - telemetryTasks.finished} tasks finished without input on Inspections`,

@@ -59,6 +59,12 @@ pub const account_id = @import("tour.zig").account_id;
 pub const account_menu_id = @import("tour.zig").account_menu_id;
 pub const shortcuts_dialog_id = @import("tour.zig").shortcuts_dialog_id;
 pub const sign_out_dialog_id = @import("tour.zig").sign_out_dialog_id;
+pub const about_dialog_id = @import("tour.zig").about_dialog_id;
+pub const about_wave_id = @import("tour.zig").about_wave_id;
+pub const wave_clicks_to_make_waves = @import("tour.zig").wave_clicks_to_make_waves;
+pub const make_waves_query = @import("tour.zig").make_waves_query;
+/// The Handbook's ids: its sections, views, trail, cards and gesture pad.
+pub const handbook = @import("screens/handbook.zig");
 pub const view_options_id = @import("tour.zig").view_options_id;
 pub const view_options_panel_id = @import("tour.zig").view_options_panel_id;
 pub const strip_id = @import("tour.zig").strip_id;

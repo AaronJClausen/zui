@@ -36,7 +36,7 @@ pub fn main(init: std.process.Init) !void {
             std.log.err("{t}; --dump takes --screen <name>, --design <name> or --every-screen", .{err});
             return err;
         };
-        const screen = options.screen orelse .overview;
+        const screen = options.screen orelse .dashboard;
         if (std.mem.indexOfScalar(zui_tour.Screen, App.kit.offered_screens, screen) == null) {
             std.log.err("a terminal does not draw everything {t} needs, so the tour does not offer it", .{screen});
             return error.ScreenNotOffered;

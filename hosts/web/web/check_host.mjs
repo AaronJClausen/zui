@@ -13,8 +13,8 @@
 // the page's settings first, its system accent color among them, then
 // each change: an emulated dark scheme darkens the canvas and a light one
 // lightens it, more contrast and a right-to-left document change it, and
-// reduced motion stills Clickable Chaos's wall; while another tab hides the page, draw nothing; place the
-// page's hidden text field at the caret of a field of Settings Form, which
+// reduced motion stills Sea state 9's wall; while another tab hides the page, draw nothing; place the
+// page's hidden text field at the caret of a field of Settings, which
 // a click in the field focuses again and through which a typed key and an
 // IME's composition reach the tour once each; and
 // copy to and read from the page's clipboard, with the permission granted.
@@ -237,9 +237,9 @@ async function showPage(title) {
   await waitUntil(async () => (await inWorker("differingFrom('the palette')")) > screenChangeFewest, `the canvas did not change after the command palette chose ${title}`);
 }
 
-// The tour opens on the Dashboard; the Overview waits for its user.
-await showPage("Overview");
-const overviewIdle = await idleTurns("the Overview");
+// The tour opens on the Dashboard; the Handbook waits for its user.
+await showPage("Handbook");
+const handbookIdle = await idleTurns("the Handbook");
 
 // Down the rail's column, wherever its rows lie, until one shows the pointer.
 const railColumn = 50;
@@ -257,16 +257,16 @@ async function moveOntoARailRow() {
   await fail("the canvas did not show the pointer cursor over any row of the rail");
 }
 await expectDrawnAfter("the mouse moved over the rail", moveOntoARailRow);
-await idleTurns("the Overview, under the mouse");
+await idleTurns("the Handbook, under the mouse");
 
-await inWorker("keepPixels('overview')");
+await inWorker("keepPixels('handbook')");
 await expectDrawnAfter("Ctrl+PageDown", () => chord("PageDown", "PageDown", 34));
-await waitUntil(async () => (await inWorker("differingFrom('overview')")) > screenChangeFewest, "the canvas still showed the Overview after Ctrl+PageDown");
-const nextScreenChange = await inWorker("differingFrom('overview')");
+await waitUntil(async () => (await inWorker("differingFrom('handbook')")) > screenChangeFewest, "the canvas still showed the Handbook after Ctrl+PageDown");
+const nextScreenChange = await inWorker("differingFrom('handbook')");
 
-// Settings Form waits for its user too.
-await showPage("Settings Form");
-const settingsIdle = await idleTurns("Settings Form");
+// Settings waits for its user too.
+await showPage("Settings");
+const settingsIdle = await idleTurns("Settings");
 
 await inWorker("keepPixels('before the loss')");
 await inWorker("(globalThis.loseContext = zuiHost.drawers.get(0).gl.getExtension('WEBGL_lose_context'), loseContext.loseContext(), true)");
@@ -278,10 +278,10 @@ await waitUntil(() => inWorker("zuiHost.contextsRestored === 1"), "the worker di
 await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > drawnWhileLost, "the worker drew no frame after its context was restored");
 await pause(500);
 const restoredChange = await inWorker("differingFrom('before the loss')");
-const restoredFromOverview = await inWorker("differingFrom('overview')");
+const restoredFromHandbook = await inWorker("differingFrom('handbook')");
 const keptScreenChangeMost = 0.02;
 if (restoredChange > keptScreenChangeMost) await fail(`after the context came back, ${(restoredChange * 100).toFixed(1)}% of the canvas differs from the screen before it was lost`);
-if (restoredFromOverview <= screenChangeFewest) await fail("after the context came back, the canvas shows the Overview, not the screen the tour was on");
+if (restoredFromHandbook <= screenChangeFewest) await fail("after the context came back, the canvas shows the Handbook, not the screen the tour was on");
 const restoredColors = await inWorker("distinctColors()");
 if (restoredColors < fewestDistinctColors) await fail(`after the context came back, the canvas shows ${restoredColors} colors`);
 
@@ -358,8 +358,9 @@ const shownChange = await inWorker("differingFrom('before hidden')");
 if (shownChange > keptScreenChangeMost) await fail(`once the page was shown again, ${(shownChange * 100).toFixed(1)}% of the canvas differs from before it was hidden`);
 await send("Target.closeTarget", { targetId: otherTab });
 
-// Clickable Chaos turns its wall in a wave unless motion is reduced.
-await showPage("Clickable Chaos");
+// Sea state 9, which "make waves" in the command palette shows, turns its
+// wall in a wave unless motion is reduced.
+await showPage("make waves");
 // How often the worker draws the wall is the machine's: CI's software
 // rendering draws it a few times a second, a twentieth of the display's
 // rate. That it moves is not: the worker takes more turns than the
@@ -377,21 +378,21 @@ async function wallMovement() {
 async function expectWallMoving(when) {
   const movement = await wallMovement();
   const seconds = movingMilliseconds / 1000;
-  if (movement.turns < movingTurnsFewest) await fail(`the worker took ${movement.turns} turns in ${seconds} s on Clickable Chaos${when}, so its wall does not move`);
-  if (movement.moved < wallMovedFewest) await fail(`${(movement.moved * 100).toFixed(1)}% of the canvas changed in ${seconds} s on Clickable Chaos${when}, so its wall does not move`);
+  if (movement.turns < movingTurnsFewest) await fail(`the worker took ${movement.turns} turns in ${seconds} s on Sea state 9${when}, so its wall does not move`);
+  if (movement.moved < wallMovedFewest) await fail(`${(movement.moved * 100).toFixed(1)}% of the canvas changed in ${seconds} s on Sea state 9${when}, so its wall does not move`);
   return movement;
 }
 const moving = await expectWallMoving("");
 await expectSetting("reduced_motion", "true", () => emulateMedia({ "prefers-reduced-motion": "reduce" }));
-const reducedMotionIdle = await idleTurns("Clickable Chaos, with reduced motion");
+const reducedMotionIdle = await idleTurns("Sea state 9, with reduced motion");
 await inWorker("keepPixels('the still wall')");
 await pause(quietMilliseconds);
 const stillWallChange = await inWorker("differingFrom('the still wall')");
-if (stillWallChange > keptScreenChangeMost) await fail(`${(stillWallChange * 100).toFixed(1)}% of the canvas changed in ${quietMilliseconds / 1000} s on Clickable Chaos with reduced motion, so its wall still moves`);
+if (stillWallChange > keptScreenChangeMost) await fail(`${(stillWallChange * 100).toFixed(1)}% of the canvas changed in ${quietMilliseconds / 1000} s on Sea state 9 with reduced motion, so its wall still moves`);
 await expectSetting("reduced_motion", "false", () => emulateMedia({ "prefers-reduced-motion": "no-preference" }));
 const movingAgain = await expectWallMoving(" once motion was no longer reduced");
 
-// Back on Settings Form, Tab reaches its first field, whose caret the page
+// Back on Settings, Tab reaches its first field, whose caret the page
 // places its hidden text field at; once a press on the title bar has taken
 // the focus away, a click in that field gives it the focus again, and the
 // page its hidden field there.
@@ -400,11 +401,11 @@ async function click({ x, y }) {
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
 }
 const placedTextField = () => evaluate(`(({ left, top }, bounds) => [parseFloat(left) - bounds.left, parseFloat(top) - bounds.top])(document.activeElement.style, host.canvas.getBoundingClientRect())`);
-await showPage("Settings Form");
+await showPage("Settings");
 await pause(animationSettleMilliseconds);
 const tabsToAFieldMost = 40;
 for (let presses = 0; !(await textFieldFocused()); presses += 1) {
-  if (presses === tabsToAFieldMost) await fail(`${tabsToAFieldMost} presses of Tab reached no text field of Settings Form`);
+  if (presses === tabsToAFieldMost) await fail(`${tabsToAFieldMost} presses of Tab reached no text field of Settings`);
   await expectDrawnAfter("Tab", () => pressKey("Tab", "Tab", 9));
 }
 const [caretX, caretY] = await placedTextField();
@@ -455,12 +456,12 @@ clearTimeout(watchdog);
 await page.close();
 const perSecond = ({ turns, animation }) => `${(turns / (idleMilliseconds / 1000)).toFixed(1)} turns a second of the display's ${(animation / (idleMilliseconds / 1000)).toFixed(0)}`;
 console.log(
-  `check_host: the worker drew ${distinctColors} colors at 1600×1000; idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(settingsIdle)} on Settings Form; ` +
+  `check_host: the worker drew ${distinctColors} colors at 1600×1000; idle, ${perSecond(handbookIdle)} on the Handbook and ${perSecond(settingsIdle)} on Settings; ` +
     `the mouse over the rail showed the pointer and Ctrl+PageDown changed ${(nextScreenChange * 100).toFixed(0)}% of the canvas; ` +
-    `after a lost context came back, ${(restoredChange * 100).toFixed(2)}% of Settings Form differs from before; ` +
+    `after a lost context came back, ${(restoredChange * 100).toFixed(2)}% of Settings differs from before; ` +
     `the canvas's luminance went from ${darkLuminance.toFixed(0)} dark to ${lightLuminance.toFixed(0)} light, more contrast changed ${(contrastChange * 100).toFixed(1)}% of it ` +
     `and right to left ${(mirroredChange * 100).toFixed(0)}%; hidden, the worker drew no frame and took ${turnsWhileHidden} turns in ${hiddenMilliseconds / 1000} s; ` +
-    `on Clickable Chaos it took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
+    `on Sea state 9 it took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
     `${reducedMotionIdle.turns} in ${idleMilliseconds / 1000} s with reduced motion, changing ${(stillWallChange * 100).toFixed(2)}% in ${quietMilliseconds / 1000} s, and ${movingAgain.turns} after; ` +
-    `Settings Form's hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
+    `Settings' hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
 );

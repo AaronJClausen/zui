@@ -77,7 +77,7 @@ test "with the watch open the tour declares a frame only to show a value that ch
     try harness.init();
     defer harness.deinit();
     harness.tour.heartbeat = false;
-    harness.ui.release(harness.settledFrame(.overview, window));
+    harness.ui.release(harness.settledFrame(.handbook, window));
     harness.tour.openWatch();
     for (0..120) |_| harness.ui.release(harness.frame(window));
 
@@ -130,7 +130,7 @@ test "the watch audits clean in light and dark, and draws in a few layers more t
     var harness: tests.Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    const calm = harness.settledFrame(.overview, window);
+    const calm = harness.settledFrame(.handbook, window);
     const calm_layers = telemetry_tests.layersStartedAtClips(calm);
     harness.ui.release(calm);
     harness.tour.openWatch();
@@ -138,16 +138,16 @@ test "the watch audits clean in light and dark, and draws in a few layers more t
     defer testing.allocator.free(room);
     var finding_count: usize = 0;
     for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
-        const audited = harness.frameToAudit(.overview, theme);
+        const audited = harness.frameToAudit(.handbook, theme);
         defer harness.ui.release(audited);
         const tokens = &harness.tour.appearance.tokens;
         const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-        for (findings.slice()) |finding| tests.printFinding(theme, .overview, finding);
+        for (findings.slice()) |finding| tests.printFinding(theme, .handbook, finding);
         finding_count += findings.slice().len + findings.dropped;
     }
     try testing.expectEqual(0, finding_count);
     for ([_][2]f32{ window, .{ 1100, 700 }, .{ 1920, 1080 }, .{ 2560, 1440 } }) |viewport| {
-        const settled = harness.settledFrame(.overview, viewport);
+        const settled = harness.settledFrame(.handbook, viewport);
         defer harness.ui.release(settled);
         try testing.expect(telemetry_tests.layersStartedAtClips(settled) <= calm_layers + 16);
     }

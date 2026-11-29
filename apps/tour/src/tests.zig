@@ -25,6 +25,7 @@ test {
     _ = @import("host_services_tests.zig");
     _ = @import("designs_tests.zig");
     _ = @import("rules_tests.zig");
+    _ = @import("about_tests.zig");
 }
 
 const testing = std.testing;
@@ -281,7 +282,7 @@ pub fn Harness(comptime kit: type) type {
             try testing.expect(!harness.tour.performance_open);
 
             harness.tour.performance_open = true;
-            harness.ui.release(harness.settledFrame(.overview, .{ 1100, 700 }));
+            harness.ui.release(harness.settledFrame(.handbook, .{ 1100, 700 }));
             const small = harness.frame(.{ 1100, 700 });
             defer harness.ui.release(small);
             const panel = small.rectOf(panel_id).?;
@@ -644,6 +645,12 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(.of("settings.stress.reset"), most));
     try driven.press(&.{.enter});
     try testing.expect(!app.settings.stress.active());
+
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 8), most));
+    try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(.of("settings.about.zui"), most));
+    try driven.press(&.{.enter});
+    try testing.expect(app.about_open);
 }
 
 test "the Settings page audits clean in every design, in light and dark, with each section open" {
@@ -697,7 +704,8 @@ test "Ctrl+K and the search box open the command palette, and choosing a page sh
 
     try harness.click(tour.search_id);
     try testing.expect(harness.tour.palette_open);
-    for (0..kit.offered_screens.len + 2) |_| harness.pressKey(.down);
+    const pages_listed = kit.offered_screens.len - 1;
+    for (0..pages_listed + 2) |_| harness.pressKey(.down);
     harness.pressKey(.enter);
     try testing.expect(harness.tour.shortcuts_open);
 }
@@ -731,7 +739,15 @@ test "the avatar's menu shows Settings at Profile, switches the role, lists the 
                 harness.pressKey(.escape);
                 try testing.expect(!harness.tour.shortcuts_open);
             },
-            .about => try testing.expectEqual(tour.Screen.overview, harness.tour.current),
+            .about => {
+                try testing.expect(harness.tour.about_open);
+                const shown = harness.frame(default_window);
+                defer harness.ui.release(shown);
+                try testing.expect(shown.rectOf(tour.about_dialog_id.child("panel")) != null);
+                try testing.expect(textOf(shown, "About zui"));
+                harness.pressKey(.escape);
+                try testing.expect(!harness.tour.about_open);
+            },
             .sign_out => {
                 try testing.expect(harness.tour.sign_out_open);
                 harness.pressKey(.enter);
@@ -748,7 +764,7 @@ test "View options shows a screen's own toggles only on that screen, and they wo
     defer harness.deinit();
     const toggles = [_]struct { tour.Screen, zui.Id }{
         .{ .telemetry, .of("menu.telemetry.follow") },
-        .{ .field_guide, .of("menu.field_guide.compact") },
+        .{ .handbook, .of("menu.handbook.compact") },
         .{ .clickable_chaos, .of("menu.clickable_chaos.layout_boxes") },
     };
     for (kit.offered_screens) |screen| {
@@ -779,7 +795,7 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    const first = harness.settledFrame(.overview, default_window);
+    const first = harness.settledFrame(.handbook, default_window);
     try testing.expect(textOf(first, "05:40"));
     try testing.expect(textOf(first, "kn") and textOf(first, "m"));
     try testing.expect(first.rectOf(tour.strip_id) == null);
@@ -788,7 +804,7 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     harness.tour.settings.units = .{ .speed = .kilometres_per_hour, .depth = .feet, .clock = .utc, .hours = .twelve };
     harness.tour.settings.performance_readout = .status_bar_and_strip;
     harness.frame_number += 30;
-    const changed = harness.settledFrame(.overview, default_window);
+    const changed = harness.settledFrame(.handbook, default_window);
     try testing.expect(textOf(changed, "4:40 AM") and textOf(changed, "UTC"));
     try testing.expect(textOf(changed, "km/h") and textOf(changed, "ft"));
     try testing.expect(changed.rectOf(tour.strip_id).?.y + changed.rectOf(tour.strip_id).?.height <= changed.rectOf(tour.status_bar_id).?.y + 0.01);
@@ -796,7 +812,7 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     harness.ui.release(changed);
 
     harness.tour.settings.performance_readout = .hidden;
-    const hidden = harness.settledFrame(.overview, default_window);
+    const hidden = harness.settledFrame(.handbook, default_window);
     defer harness.ui.release(hidden);
     try testing.expect(hidden.rectOf(tour.performance_readout_id) == null);
     try testing.expect(hidden.rectOf(tour.strip_id) == null);
@@ -847,7 +863,7 @@ test "the shell shows the model stepped on the frames, the same every run and as
         var harness: Harness(kit) = .{};
         try harness.init();
         defer harness.deinit();
-        harness.ui.release(harness.settledFrame(.overview, default_window));
+        harness.ui.release(harness.settledFrame(.handbook, default_window));
         for (0..7) |_| {
             harness.frame_number += 600;
             harness.ui.release(harness.frame(default_window));
@@ -883,7 +899,7 @@ test "a command sent through the shell's port reaches the model, and a refused o
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.ui.release(harness.settledFrame(.handbook, default_window));
     const view = harness.tour.port_feed.viewOf(harness.tour.port_snapshot, 0);
     const aster_meridian = for (view.snapshot.vesselList()) |vessel| {
         if (vessel.master_files_request) break vessel;
@@ -915,7 +931,7 @@ test "a full command ring refuses and counts, and the snapshot reports it" {
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.ui.release(harness.settledFrame(.handbook, default_window));
     const view = harness.tour.port_feed.viewOf(harness.tour.port_snapshot, 0);
     for (0..tour.port_feed.command_ring_capacity) |_| try testing.expect(view.submit(.{ .pause_crane_shift = .{ .paused = false } }));
     try testing.expect(!view.submit(.{ .pause_crane_shift = .{ .paused = true } }));
@@ -932,7 +948,7 @@ test "the port switcher and the banner's Scenario dropdown start the model again
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.ui.release(harness.settledFrame(.handbook, default_window));
     harness.frame_number += 1200;
     harness.ui.release(harness.frame(default_window));
     harness.ui.release(harness.frame(default_window));
@@ -966,7 +982,7 @@ test "the status bar says the port is connected, how many vessels it tracks and 
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.ui.release(harness.settledFrame(.handbook, default_window));
     harness.frame_number += 600;
     harness.ui.release(harness.frame(default_window));
     const shown = harness.frame(default_window);
@@ -989,7 +1005,7 @@ test "the training banner is dismissed for the session" {
     harness.ui.release(harness.settledFrame(.dashboard, default_window));
     try harness.click(tour.banner_id.child("close"));
     try testing.expect(harness.tour.banner_dismissed);
-    const after = harness.settledFrame(.overview, default_window);
+    const after = harness.settledFrame(.handbook, default_window);
     defer harness.ui.release(after);
     try testing.expect(after.rectOf(tour.banner_id) == null);
 }
@@ -1043,12 +1059,14 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
         try testing.expectEqualStrings(kit.info(screen).title, item.label);
         listed += 1;
     }
-    try testing.expectEqual(kit.offered_screens.len - captain_pages, listed);
+    const easter_eggs = 1;
+    try testing.expectEqual(kit.offered_screens.len - captain_pages - easter_eggs, listed);
     try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
     try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(kit.offered_screens[0])].shortcut);
     try testing.expectEqualStrings("Ctrl+9", rail.items[rail.rowOf(kit.offered_screens[8])].shortcut);
     try testing.expectEqualStrings("Ctrl+,", rail.items[rail.rowOf(.settings)].shortcut);
-    try testing.expectEqualStrings("", rail.items[rail.rowOf(.clickable_chaos)].shortcut);
+    try testing.expectEqualStrings("F1", rail.items[rail.rowOf(.handbook)].shortcut);
+    try testing.expectEqual(@as(?usize, null), rail.findRow(.clickable_chaos));
 
     var harness: Harness(kit) = .{};
     try harness.init();
@@ -1084,12 +1102,12 @@ test "the rail's rows are the xs tier apart at every density, and every one a ta
     defer harness.deinit();
     for (std.enums.values(zui.design.Density)) |density| {
         harness.tour.preference_choices.density = density;
-        const settled = harness.settledFrame(.overview, default_window);
+        const settled = harness.settledFrame(.handbook, default_window);
         defer harness.ui.release(settled);
         try testing.expectEqual(expected_gaps.get(density), harness.tour.appearance.tokens.space(.xs));
-        const overview = settled.rectOf(tour.rail_screens_id.indexedChild("item", rail.rowOf(.overview))).?;
-        const preferences = settled.rectOf(tour.rail_screens_id.indexedChild("item", rail.rowOf(.preferences))).?;
-        try testing.expectApproxEqAbs(expected_gaps.get(density), preferences.y - (overview.y + overview.height), 0.01);
+        const settings = settled.rectOf(tour.rail_screens_id.indexedChild("item", rail.rowOf(.settings))).?;
+        const handbook = settled.rectOf(tour.rail_screens_id.indexedChild("item", rail.rowOf(.handbook))).?;
+        try testing.expectApproxEqAbs(expected_gaps.get(density), handbook.y - (settings.y + settings.height), 0.01);
         for (rail.items, 0..) |item, row| {
             if (item.heading) continue;
             const placed = settled.rectOf(tour.rail_screens_id.indexedChild("item", row)).?;
@@ -1120,15 +1138,15 @@ fn semanticLabel(frame: anytype, element_id: zui.Id) ?[]const u8 {
     return null;
 }
 
-test "each section of the field guide shows its own guides, counted truly, and the trail follows the selection" {
+test "each section of the handbook shows its own procedures, counted truly, and the trail follows the selection" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.field_guide, default_window));
-    const sections: zui.Id = .of("field_guide.sections");
-    const views: zui.Id = .of("field_guide.views");
-    const path: zui.Id = .of("field_guide.path");
+    harness.ui.release(harness.settledFrame(.handbook, default_window));
+    const sections: zui.Id = .of("handbook.sections");
+    const views: zui.Id = .of("handbook.views");
+    const path: zui.Id = .of("handbook.path");
     const section_count = 6;
 
     var first_guides: [section_count][]const u8 = undefined;
@@ -1137,13 +1155,13 @@ test "each section of the field guide shows its own guides, counted truly, and t
         const shown = harness.frame(default_window);
         defer harness.ui.release(shown);
         var guides: usize = 0;
-        while (shown.rectOf(.indexed("field_guide.guide", guides)) != null) guides += 1;
+        while (shown.rectOf(.indexed("handbook.guide", guides)) != null) guides += 1;
         try testing.expect(guides >= 3);
-        first_guides[section] = semanticLabel(shown, .indexed("field_guide.guide", 0)).?;
+        first_guides[section] = semanticLabel(shown, .indexed("handbook.guide", 0)).?;
 
         const title = semanticLabel(shown, sections.indexedChild("tab", section)).?;
         var expected_count: [64]u8 = undefined;
-        try testing.expectEqualStrings(try std.fmt.bufPrint(&expected_count, "{d} guides in {s}", .{ guides, title }), textStartingWith(shown, try std.fmt.bufPrint(&expected_count, "{d} guide", .{guides})).?);
+        try testing.expectEqualStrings(try std.fmt.bufPrint(&expected_count, "{d} procedures in {s}", .{ guides, title }), textStartingWith(shown, try std.fmt.bufPrint(&expected_count, "{d} procedure", .{guides})).?);
         try testing.expectEqualStrings(title, semanticLabel(shown, path.indexedChild("crumb", 2)).?);
     }
     for (first_guides[0 .. section_count - 1], 1..) |guide, next| {
@@ -1153,11 +1171,11 @@ test "each section of the field guide shows its own guides, counted truly, and t
     try harness.click(views.indexedChild("tab", 1));
     const examples = harness.frame(default_window);
     defer harness.ui.release(examples);
-    try testing.expect(examples.rectOf(.of("field_guide.example")) != null);
-    try testing.expect(examples.rectOf(.indexed("field_guide.guide", 0)) == null);
+    try testing.expect(examples.rectOf(.of("handbook.example")) != null);
+    try testing.expect(examples.rectOf(.indexed("handbook.guide", 0)) == null);
     var examples_shown: usize = 0;
     for (examples.commands()) |command| {
-        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, "Examples")) examples_shown += 1;
+        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, "Example")) examples_shown += 1;
     }
     try testing.expectEqual(@as(usize, 2), examples_shown);
 }
@@ -1212,7 +1230,7 @@ test "F12 opens zui_debug's panel over the overview, listing its elements, and c
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.overview, default_window));
+    harness.ui.release(harness.settledFrame(.handbook, default_window));
 
     const f12: zui.Event = .{ .key_down = .{ .key = .f12, .at = .zero } };
     harness.ui.release(harness.frameWith(default_window, &.{f12}));

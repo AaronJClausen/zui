@@ -27,6 +27,11 @@ const performance_panel_least_room = 120;
 const performance_panel_chrome = 120;
 const strip_sparkline_height = 28;
 const shortcut_keys_width = 190;
+const frame_step_link_width = 12;
+const wave_height = 28;
+const wave_bars = 24;
+const frame_steps = [_][]const u8{ "Declare", "Lay out", "Draw", "Sleep" };
+const about_zui_paragraph = "Berthline is built with zui, an immediate-mode UI engine for Zig. The application describes its whole interface every frame; zui lays it out, draws it on any renderer and host, and sleeps until something changes.";
 
 const port_time_ahead_of_utc = std.time.s_per_hour;
 const seconds_per_day = std.time.s_per_day;
@@ -70,6 +75,9 @@ const ids = zui.ids(.{
     "shortcuts",
     "sign_out",
     "sign_out.stay",
+    "about",
+    "about.wave",
+    "about.close",
     "toasts",
     "strip",
     "status_bar",
@@ -121,6 +129,16 @@ pub const account_menu_id = ids.@"account.menu";
 pub const shortcuts_dialog_id = ids.shortcuts;
 /// The id of the dialog *Sign out* opens.
 pub const sign_out_dialog_id = ids.sign_out;
+/// The id of the *About zui* dialog, which the account menu, the command
+/// palette and Settings › About open.
+pub const about_dialog_id = ids.about;
+/// The wave in *About zui*: three clicks show Sea state 9 where the
+/// renderer draws transforms.
+pub const about_wave_id = ids.@"about.wave";
+/// How many clicks on the wave show Sea state 9.
+pub const wave_clicks_to_make_waves = 3;
+/// What, typed into the command palette, offers Sea state 9.
+pub const make_waves_query = "make waves";
 /// The id of the page header's button that opens the screen's own
 /// toggles, in the popover `view_options_panel_id`.
 pub const view_options_id = ids.view_options;
@@ -196,11 +214,13 @@ pub const FramesPerMinute = struct {
 pub const WindowRequest = enum { minimize, toggle_maximized, close };
 
 /// The keys that reach `screen`, as the rail and the command palette
-/// show them: Ctrl+, for Settings, a digit for the first ten.
+/// show them: Ctrl+, for Settings, F1 for the Handbook, a digit for the
+/// first ten.
 pub fn ShortcutOf(comptime kit: type) type {
     return struct {
         pub fn of(comptime screen: Screen) []const u8 {
             if (screen == .settings) return "Ctrl+,";
+            if (screen == .handbook) return "F1";
             return if (kit.shortcutDigit(screen)) |digit| std.fmt.comptimePrint("Ctrl+{d}", .{digit}) else "";
         }
     };
@@ -227,8 +247,7 @@ pub fn Tour(comptime kit: type) type {
         telemetry: ScreenOf(.telemetry, "Telemetry", @import("screens/telemetry.zig")),
         incidents: ScreenOf(.incidents, "Incidents", @import("screens/incidents.zig")),
         settings: ScreenOf(.settings, "SettingsPage", @import("screens/settings.zig")),
-        field_guide: ScreenOf(.field_guide, "FieldGuide", @import("screens/field_guide.zig")),
-        overview: ScreenOf(.overview, "Overview", @import("screens/overview.zig")),
+        handbook: ScreenOf(.handbook, "Handbook", @import("screens/handbook.zig")),
         preferences: ScreenOf(.preferences, "Preferences", @import("screens/preferences.zig")),
         settings_form: ScreenOf(.settings_form, "SettingsForm", @import("screens/settings_form.zig")),
         one_declaration: ScreenOf(.one_declaration, "OneDeclaration", @import("screens/one_declaration.zig")),
@@ -242,22 +261,26 @@ pub fn Tour(comptime kit: type) type {
         }
     };
 
-    const ShellCommand = enum { live_mode, performance_panel, keyboard_shortcuts };
+    const ShellCommand = enum { live_mode, performance_panel, keyboard_shortcuts, about_zui };
 
+    const palette_screens = listedPages(kit);
     const commands = commands: {
-        var listed: [kit.offered_screens.len]Command = undefined;
-        for (kit.offered_screens, &listed) |screen, *command| command.* = .{ .label = kit.info(screen).title, .shortcut = shortcut.of(screen), .group = "Pages" };
+        var listed: [palette_screens.len]Command = undefined;
+        for (palette_screens, &listed) |screen, *command| command.* = .{ .label = kit.info(screen).title, .shortcut = shortcut.of(screen), .group = "Pages" };
         break :commands listed ++ [_]Command{
             .{ .label = "Live mode", .shortcut = "Ctrl+L", .group = "Commands" },
             .{ .label = "Performance panel", .shortcut = "Ctrl+I", .group = "Commands" },
             .{ .label = "Keyboard shortcuts", .group = "Commands" },
+            .{ .label = "About zui", .group = "Help" },
         };
     };
+    const make_waves_commands = [_]Command{.{ .label = "Make waves", .group = "Sea state 9" }};
 
     const KeyboardShortcut = struct { keys: []const u8, action: []const u8 };
     const keyboard_shortcuts = [_]KeyboardShortcut{
         .{ .keys = "Ctrl+K", .action = "Search pages and commands" },
         .{ .keys = "Ctrl+,", .action = "Settings" },
+        .{ .keys = "F1", .action = "The Handbook" },
         .{ .keys = "Ctrl+1 to Ctrl+9, Ctrl+0", .action = "The first ten pages, in the rail's order" },
         .{ .keys = "Ctrl+PgUp / Ctrl+PgDn", .action = "The previous or next page" },
         .{ .keys = "Ctrl+= / Ctrl+-", .action = "Zoom in or out" },
@@ -316,6 +339,14 @@ pub fn Tour(comptime kit: type) type {
         account_menu_open: bool = false,
         shortcuts_open: bool = false,
         sign_out_open: bool = false,
+        about_open: bool = false,
+        /// The command palette chose *About zui*, which opens once the
+        /// palette has given the focus back.
+        about_chosen: bool = false,
+        /// Clicks on About zui's wave since it opened.
+        wave_clicks: u8 = 0,
+        /// The page Escape on Sea state 9 goes back to.
+        returns_to: Screen = kit.offered_screens[0],
         view_options_open: bool = false,
         /// Dismissed for the rest of the session.
         banner_dismissed: bool = false,
@@ -378,6 +409,21 @@ pub fn Tour(comptime kit: type) type {
         pub fn openWatch(tour: *Self) void {
             if (!tour.watch_open) tour.watch_frames = .{};
             tour.watch_open = true;
+        }
+
+        /// Opens the *About zui* dialog.
+        pub fn openAbout(tour: *Self) void {
+            tour.about_open = true;
+            tour.wave_clicks = 0;
+        }
+
+        /// Shows Sea state 9 where the renderer draws transforms, until
+        /// Escape goes back to the page shown now; elsewhere, nothing.
+        pub fn makeWaves(tour: *Self) void {
+            if (comptime !kit.offers(.clickable_chaos)) return;
+            if (tour.current != .clickable_chaos) tour.returns_to = tour.current;
+            tour.about_open = false;
+            tour.requested_screen = .clickable_chaos;
         }
 
         /// Shows the Settings page, at `section` when one is given.
@@ -524,6 +570,14 @@ pub fn Tour(comptime kit: type) type {
             tour.requested_screen = offeredAfter(tour.current, 1);
         }
 
+        /// The page `steps` places further along the pages a list shows,
+        /// wrapping around, past the easter egg.
+        fn pageAfter(screen: Screen, steps: isize) Screen {
+            const count: isize = @intCast(palette_screens.len);
+            const position: isize = @intCast(std.mem.indexOfScalar(Screen, palette_screens, screen) orelse 0);
+            return palette_screens[@intCast(@mod(position + steps, count))];
+        }
+
         /// The screen `steps` places further along `kit.offered_screens`, wrapping
         /// around.
         fn offeredAfter(screen: Screen, steps: isize) Screen {
@@ -549,8 +603,11 @@ pub fn Tour(comptime kit: type) type {
             for (digit_keys[0..@min(digit_keys.len, kit.offered_screens.len)], kit.offered_screens[0..@min(digit_keys.len, kit.offered_screens.len)]) |key, screen| {
                 if (ui.chordPressed(.{ .key = key, .modifiers = control })) tour.requested_screen = screen;
             }
-            if (ui.chordPressed(.{ .key = .page_down, .modifiers = control })) tour.requested_screen = offeredAfter(tour.current, 1);
-            if (ui.chordPressed(.{ .key = .page_up, .modifiers = control })) tour.requested_screen = offeredAfter(tour.current, -1);
+            if (ui.chordPressed(.{ .key = .page_down, .modifiers = control })) tour.requested_screen = pageAfter(tour.current, 1);
+            if (ui.chordPressed(.{ .key = .page_up, .modifiers = control })) tour.requested_screen = pageAfter(tour.current, -1);
+            if (ui.chordPressed(.{ .key = .f1 })) tour.requested_screen = .handbook;
+            const overlay_open = tour.palette_open or tour.view_options_open or tour.performance_open or tour.about_open;
+            if (tour.current == .clickable_chaos and !overlay_open and ui.chordPressed(.{ .key = .escape })) tour.requested_screen = tour.returns_to;
             if (ui.chordPressed(.{ .key = .equals, .modifiers = control })) tour.setZoom(tour.zoom + 0.1);
             if (ui.chordPressed(.{ .key = .minus, .modifiers = control })) tour.setZoom(tour.zoom - 0.1);
             if (ui.chordPressed(.{ .key = .i, .modifiers = control })) tour.performance_open = !tour.performance_open;
@@ -670,7 +727,7 @@ pub fn Tour(comptime kit: type) type {
             if (opened.item(ui, "Settings", .{ .shortcut = "Ctrl+," })) tour.openSettings(null);
             if (opened.item(ui, "Keyboard shortcuts", .{})) tour.shortcuts_open = true;
             opened.separator(ui);
-            if (opened.item(ui, "About zui", .{})) tour.requested_screen = .overview;
+            if (opened.item(ui, "About zui", .{})) tour.openAbout();
             if (opened.item(ui, "Sign out", .{})) tour.sign_out_open = true;
         }
 
@@ -940,7 +997,15 @@ pub fn Tour(comptime kit: type) type {
         /// account menu opens and the toasts.
         fn overlays(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
-            if (kit.zui_widgets_data.of(widgets).commandPalette(ui, ids.palette, &tour.palette_open, &commands, .{ .query = &tour.palette_query, .placeholder = "Search pages and commands" })) |index| tour.runCommand(index);
+            const about_chosen = tour.about_chosen;
+            tour.about_chosen = false;
+            const making_waves = kit.offers(.clickable_chaos) and std.ascii.eqlIgnoreCase(std.mem.trim(u8, tour.palette_query.slice(), " "), make_waves_query);
+            const listed: []const Command = if (making_waves) &make_waves_commands else &commands;
+            if (kit.zui_widgets_data.of(widgets).commandPalette(ui, ids.palette, &tour.palette_open, listed, .{ .query = &tour.palette_query, .placeholder = "Search pages and commands" })) |index| {
+                if (making_waves) tour.makeWaves() else tour.runCommand(index);
+            }
+            if (about_chosen) tour.openAbout();
+            tour.aboutDialog(ui, frame_shell);
 
             if (widgets.dialog(ui, ids.shortcuts, &tour.shortcuts_open, .{ .title = "Keyboard shortcuts" })) |dialog| {
                 for (keyboard_shortcuts) |row| {
@@ -1056,15 +1121,69 @@ pub fn Tour(comptime kit: type) type {
         }
 
         fn runCommand(tour: *Self, index: usize) void {
-            if (index < kit.offered_screens.len) {
-                tour.requested_screen = kit.offered_screens[index];
+            if (index < palette_screens.len) {
+                tour.requested_screen = palette_screens[index];
                 return;
             }
-            switch (@as(ShellCommand, @enumFromInt(index - kit.offered_screens.len))) {
+            switch (@as(ShellCommand, @enumFromInt(index - palette_screens.len))) {
                 .live_mode => tour.live = !tour.live,
                 .performance_panel => tour.performance_open = true,
                 .keyboard_shortcuts => tour.shortcuts_open = true,
+                .about_zui => tour.about_chosen = true,
             }
+        }
+
+        /// One paragraph on zui, a picture of its frame, and the wave
+        /// where Sea state 9 starts.
+        fn aboutDialog(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
+            const widgets = frame_shell.widgets;
+            const dialog = widgets.dialog(ui, ids.about, &tour.about_open, .{ .title = "About zui", .description = about_zui_paragraph, .initial_focus = ids.@"about.close" }) orelse return;
+            defer dialog.end(ui);
+            frameLoop(ui, frame_shell);
+            if (wave(ui, frame_shell)) {
+                tour.wave_clicks += 1;
+                if (tour.wave_clicks >= wave_clicks_to_make_waves) tour.makeWaves();
+            }
+            dialog.actions(ui);
+            if (widgets.button(ui, ids.@"about.close", "Close", .{})) tour.about_open = false;
+            ui.close();
+        }
+
+        /// Declare, lay out, draw and sleep, each a step of the frame.
+        fn frameLoop(ui: *Ui, frame_shell: *const Shell) void {
+            const colors = frame_shell.colors;
+            ui.open(.{ .semantics = .{ .role = .image, .label = "A frame: declare, lay out, draw, then sleep until something changes" }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
+            defer ui.close();
+            for (frame_steps, 0..) |step, index| {
+                if (index != 0) ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(frame_step_link_width), .height = .fixed(2) } }, .decoration = .{ .background = colors.get(.outline) } });
+                ui.open(.{
+                    .layout = .{ .sizing = .{ .width = .grow_equal }, .padding = .symmetric(8, 6), .child_alignment = .{ .x = .center } },
+                    .decoration = .{ .background = shared.Emphasis.accent.container(colors), .corner_radius = .all(6) },
+                });
+                frame_shell.labelColored(ui, .caption, shared.Emphasis.accent.onContainer(colors), step);
+                ui.close();
+            }
+        }
+
+        /// The wave beneath the picture; a click on it counts where the
+        /// renderer draws Sea state 9, and does nothing elsewhere.
+        fn wave(ui: *Ui, frame_shell: *const Shell) bool {
+            const colors = frame_shell.colors;
+            const clickable = comptime kit.offers(.clickable_chaos);
+            ui.open(.{
+                .id = ids.@"about.wave",
+                .interactive = clickable,
+                .cursor = if (clickable) .pointer else null,
+                .semantics = .{ .role = .image, .label = "A wave" },
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(wave_height) }, .child_gap = 2, .child_alignment = .{ .y = .end } },
+            });
+            defer ui.close();
+            for (0..wave_bars) |bar| {
+                const phase = @as(f32, @floatFromInt(bar)) / wave_bars * 2 * std.math.pi;
+                const height = wave_height * (0.55 + 0.4 * @sin(phase));
+                ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(2) } });
+            }
+            return clickable and ui.clicked(ids.@"about.wave");
         }
 
         /// The loop's state, the last frame's time and the frames of the
@@ -1373,6 +1492,16 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
             return null;
         }
     };
+}
+
+/// The pages `kit` offers that the command palette lists, which leaves
+/// out the easter egg.
+fn listedPages(comptime kit: type) []const Screen {
+    var pages: []const Screen = &.{};
+    for (kit.offered_screens) |screen| {
+        if (kit.info(screen).section != .easter_egg) pages = pages ++ .{screen};
+    }
+    return pages;
 }
 
 fn scenarioIndex(comptime scenario: *const port_model.Scenario) u8 {
