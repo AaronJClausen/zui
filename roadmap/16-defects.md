@@ -22,9 +22,8 @@ added on 2026-11-28 and 2026-11-29, are done;
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
 on 2026-11-28, is done; `16-defects:14-builder-glyph-path`, added on
 2026-11-28, is in progress; and
-`16-defects:15-node-graph-focus-ring-on-an-edge` and
-`16-defects:16-wire-payload-check-quota`, added on 2026-11-29, are not
-started.
+`16-defects:15-node-graph-focus-ring-on-an-edge` to
+`16-defects:17-dashboard-layers`, added on 2026-11-29, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -50,6 +49,7 @@ slices it then.
 | `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | in progress: built, 36 instructions a glyph from 272; waits on benchmarking mode |
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
 | `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | not started |
+| `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | not started |
 
 ---
 
@@ -923,3 +923,33 @@ memo; then a test with a source of a struct of a few hundred fields.
 
 **Status.** Not started. Found on 2026-11-29 by
 `11-polish:62-port-model-gaps`.
+
+## 16-defects:17-dashboard-layers — The Dashboard draws within the sokol renderer's layers once its trends fill
+
+**Grounding** (at `6ddb93f`). The sokol renderer starts a layer at each
+clip after drawing and keeps 1,024. A sparkline draws a floating box for
+every two units of its width, for its line and again for its shaded
+area, so its layers grow with the window. Counted as the renderer starts
+them, the Dashboard takes about 1,250 layers at 1440×900 and 1920×1080
+after six simulated hours, from its KPI sparklines and charts. The
+cycles leave too little time on the Dashboard to build that history, so
+they print 0 overflows. Telemetry had the same fault, fixed in `6ddb93f`
+with sparklines of a fixed width and a test that counts its layers
+(`apps/tour/src/telemetry_tests.zig`).
+
+**Plan.** Count the Dashboard's layers the same way after six hours at
+1100×700 to 2560×1440. Then either draw its trends within a fixed number
+of layers, or have the sparkline draw its line and area in fewer boxes.
+The second is `zui_widgets_views`'s, and it helps every page.
+
+**Done when.**
+
+- [ ] a tour test holds the Dashboard to 512 layers after six simulated
+  hours at every window size from 1100×700 to 2560×1440
+
+**Waits for** nothing.
+
+**Spec.** §13.6, §17.2.
+
+**Status.** Not started. Found on 2026-11-29 while fixing Telemetry's
+layers for `11-polish:58-telemetry`.
