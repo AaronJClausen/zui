@@ -607,7 +607,8 @@ def main():
     try:
         for future in [pool.submit(run_and_report, index, leg) for index, leg in enumerate(legs)]:
             future.result()
-    except KeyboardInterrupt:
+    # A broken pipe is the reader of this report gone, as `zig build ci` is when `timeout` stops it.
+    except (KeyboardInterrupt, BrokenPipeError):
         pool.shutdown(wait=False, cancel_futures=True)
         for container in list(docker.running_containers if docker else []):
             docker.kill(container)
