@@ -22,8 +22,9 @@ added on 2026-11-28 and 2026-11-29, are done;
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
 on 2026-11-28, is done; `16-defects:14-builder-glyph-path`, added on
 2026-11-28, is in progress; and
-`16-defects:15-node-graph-focus-ring-on-an-edge`, added on 2026-11-29,
-is not started.
+`16-defects:15-node-graph-focus-ring-on-an-edge` and
+`16-defects:16-wire-payload-check-quota`, added on 2026-11-29, are not
+started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -48,6 +49,7 @@ slices it then.
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
 | `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | in progress: the Plan is built, 89 instructions a glyph from 272; the budget is still missed |
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
+| `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | not started |
 
 ---
 
@@ -879,3 +881,33 @@ node's ring. Then audit the case.
 
 **Status.** Not started. Found on 2026-11-29 by
 `16-defects:11-node-graph-label-contrast`.
+
+## 16-defects:16-wire-payload-check-quota — The wire's payload check takes a source of any size
+
+An application's source of a large struct, such as the tour's port
+snapshot, compiles over the wire as a small one does.
+
+**Grounding** (at `6a5eb6e`). `zui_wire` checks every delivered type for
+pointers in one compile-time pass, `checkPayloads` and `pointerIn`
+(`core/zui_wire/zui_wire.zig:621`, `:649`), under Zig's default limit of
+1,000 branches. The tour's `Snapshot` is at that limit:
+`11-polish:62-port-model-gaps` kept its yard to a flat `[5]YardPart` to
+fit, and one more field fails `hosts/web`'s `check` and `test-demo`,
+first in `demo-stream` and `replay-input`.
+
+**Plan.** Give the check a branch quota that grows with the fields it
+walks, with `@setEvalBranchQuota`, or walk each type once through a
+memo; then a test with a source of a struct of a few hundred fields.
+
+**Done when.**
+
+- [ ] a `zui_wire` test delivers a source of a struct of 300 fields
+- [ ] the tour's `Snapshot` can gain fields without failing
+  `hosts/web`'s `check`
+
+**Waits for** nothing.
+
+**Spec.** §15.
+
+**Status.** Not started. Found on 2026-11-29 by
+`11-polish:62-port-model-gaps`.

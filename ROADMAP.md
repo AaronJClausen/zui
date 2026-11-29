@@ -145,6 +145,7 @@ next. An item's entry is in the file its group names.
 | `11-polish:49-more-designs-from-tokens` | `themes/`, `text/fonts/` | `11-polish:48-designs-for-kinds-of-application` | |
 | `16-defects:14-builder-glyph-path` | `draw/`, `text/glyphs/` | | in progress: the Plan is built, 89 instructions a glyph from 272, 320 µs in normal mode; the budget needs work beyond the Plan |
 | `16-defects:15-node-graph-focus-ring-on-an-edge` | `core/zui_widgets_views/`, `core/zui_widgets/` | | |
+| `16-defects:16-wire-payload-check-quota` | `core/zui_wire/` | | |
 | `17-draw:02-scene-builder` | `draw/` | `17-draw:01-primitives-in-spec`, `16-defects:14-builder-glyph-path` | in progress: everything is built; the text wall's budget waits on `16-defects:14-builder-glyph-path` |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
