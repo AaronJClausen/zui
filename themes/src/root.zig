@@ -2,8 +2,10 @@
 //! `zui_design.default`, each a `zui.design.Design` made from seeds, type,
 //! shapes, density and motion alone: the design languages of the desktops
 //! zui runs on, Windows' Fluent, GNOME's libadwaita and KDE's Breeze; and
-//! six for kinds of application, professional, tooling, colourful, for
-//! children, nerdy and social. Each keeps the default's tones, so every
+//! fifteen for kinds of software: professional, tooling, colourful, for
+//! children, nerdy, social, angular, boring and hobby for applications,
+//! fun, maximalist and niche for websites, and futuristic, dystopian and
+//! alien for games. Each keeps the default's tones, so every
 //! one meets the same contrast targets in light, dark and high contrast,
 //! and follows the system's accent through `zui_design.Preferences`.
 //!
@@ -58,6 +60,24 @@ pub const for_children = @import("for_children.zig").for_children;
 pub const nerdy = @import("nerdy.zig").nerdy;
 /// Round avatars and chips with a bright accent, for social software.
 pub const social = @import("social.zig").social;
+/// Every corner a 45 degree cut, in a hot orange on grey.
+pub const angular = @import("angular.zig").angular;
+/// Grey on grey with a flat type scale and no animation, for plain software.
+pub const boring = @import("boring.zig").boring;
+/// Walnut and linen with earth-toned categories, for a hobbyist's software.
+pub const hobby = @import("hobby.zig").hobby;
+/// A sunny orange on a pale sky, with big headings and squashing controls.
+pub const fun = @import("fun.zig").fun;
+/// The most saturated accent, tinted surfaces and towering headings, for exuberant pages.
+pub const maximalist = @import("maximalist.zig").maximalist;
+/// Chartreuse on mauve with status hues off the traffic light, for a subculture's pages.
+pub const niche = @import("niche.zig").niche;
+/// Electric cyan on a cold white with squircle corners and crisp motion, for a game set in a bright future.
+pub const futuristic = @import("futuristic.zig").futuristic;
+/// Sulfur on concrete in typewriter monospace, with heavy motion, for a game under a regime.
+pub const dystopian = @import("dystopian.zig").dystopian;
+/// Acid green on violet with organic corners and swaying motion, for a game on another world.
+pub const alien = @import("alien.zig").alien;
 
 /// Each design's `Profile`, under its design's name.
 ///
@@ -74,6 +94,15 @@ pub const profiles = struct {
     pub const for_children: Profile = @import("for_children.zig").profile;
     pub const nerdy: Profile = @import("nerdy.zig").profile;
     pub const social: Profile = @import("social.zig").profile;
+    pub const angular: Profile = @import("angular.zig").profile;
+    pub const boring: Profile = @import("boring.zig").profile;
+    pub const hobby: Profile = @import("hobby.zig").profile;
+    pub const fun: Profile = @import("fun.zig").profile;
+    pub const maximalist: Profile = @import("maximalist.zig").profile;
+    pub const niche: Profile = @import("niche.zig").profile;
+    pub const futuristic: Profile = @import("futuristic.zig").profile;
+    pub const dystopian: Profile = @import("dystopian.zig").profile;
+    pub const alien: Profile = @import("alien.zig").profile;
 };
 
 test "every design has a profile" {

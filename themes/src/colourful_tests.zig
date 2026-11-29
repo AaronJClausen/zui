@@ -17,15 +17,10 @@ test "Colourful meets every contrast target in every scheme, density and color v
     try checks.expectAll(language, .{ .accent = 0xc026d3, .neutral = 0xf0fff7, .danger = null, .warning = null, .success = null }, 0x0078d4);
 }
 
-fn hueDistance(first: f32, second: f32) f32 {
-    const apart = @abs(first - second);
-    return @min(apart, 360 - apart);
-}
-
 test "Colourful's accent is vivid, and its tinted neutral is a second color on a hue far from the accent's" {
     try testing.expect(language.seeds.accent.chroma >= 0.22);
     try testing.expect(language.seeds.neutral.chroma >= 0.015);
-    try testing.expect(hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) >= 90);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) >= 90);
 }
 
 test "Colourful's seven hued categories are vivid and 40 degrees apart, and each fill is a color of its own in light and dark" {
@@ -33,7 +28,7 @@ test "Colourful's seven hued categories are vivid and 40 degrees apart, and each
     for (hued, 0..) |category, index| {
         const seed = language.categories.get(category);
         try testing.expect(seed.chroma >= 0.22);
-        for (hued[index + 1 ..]) |other| try testing.expect(hueDistance(seed.hue, language.categories.get(other).hue) >= 40);
+        for (hued[index + 1 ..]) |other| try testing.expect(checks.hueDistance(seed.hue, language.categories.get(other).hue) >= 40);
     }
     const least_fill_distance = 0.1;
     for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {

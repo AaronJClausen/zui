@@ -3075,19 +3075,27 @@ pub const designs: []const zui.design.Design = listed: {
 
 ### `zui_themes`: designs for kinds of application · *shipped*
 
-Beside the desktops' languages, `zui_themes` has six designs made from
-seeds, type and shape alone, each pushing a different part of the
-vocabulary: `professional` (compact and neutral, a restrained accent),
-`tooling` (compact, square corners, monospace for data), `colourful`
-(high chroma, an accent in every role), `for_children` (roomy, round,
-large targets, in Comic Neue), `nerdy` (monospace throughout,
-terminal-like tones) and `social` (round avatars and chips, a bright
-accent). Each meets every contrast target in light, dark and high
-contrast, under every color vision and at every density, with nothing
-repaired. A design is data and embeds no font, so each declares a
-`profile` beside it in `zui_themes.profiles`: the kind of software it is
-for, which a list of designs groups by, and the face it sets its text
-in, which you map to fonts you have.
+Beside the desktops' languages, `zui_themes` has fifteen designs made
+from seeds, type and shape alone, each pushing a different part of the
+vocabulary. For applications: `professional` (compact and neutral, a
+restrained accent), `tooling` (compact, square corners, monospace for
+data), `colourful` (high chroma, an accent in every role),
+`for_children` (roomy, round, large targets, in Comic Neue), `nerdy`
+(monospace throughout, terminal-like tones), `social` (round avatars and
+chips, a bright accent), `angular` (every corner a 45 degree cut),
+`boring` (grey on grey, no animation) and `hobby` (walnut and linen,
+earth-toned categories). For websites: `fun` (a sunny orange, squashing
+controls), `maximalist` (the most saturated accent, towering headings)
+and `niche` (chartreuse on mauve, status hues off the traffic light).
+For games: `futuristic` (electric cyan, crisp squircles), `dystopian`
+(sulfur on concrete, in monospace, with heavy motion) and `alien` (acid
+green on violet, organic corners, swaying motion). Each meets every
+contrast target in light, dark and high contrast, under every color
+vision and at every density, with nothing repaired. A design is data and
+embeds no font, so each declares a `profile` beside it in
+`zui_themes.profiles`: the kind of software it is for, which a list of
+designs groups by, and the face it sets its text in, which you map to
+fonts you have.
 
 `src/appearance.zig`
 

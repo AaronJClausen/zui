@@ -15,9 +15,9 @@ fn tokensIn(comptime kit: type, app: *const tour.Tour(kit), design: usize) kit.T
     return tokens;
 }
 
-test "the designs are zui's default, then every design zui_themes declares, the desktops' before the applications'" {
+test "the designs are zui's default, then every design zui_themes declares, grouped by kind: the desktops', the applications', the websites' and the games'" {
     const designs = tour.designs;
-    const names = [_][]const u8{ "fluent", "libadwaita", "breeze", "professional", "tooling", "colourful", "for_children", "nerdy", "social" };
+    const names = [_][]const u8{ "fluent", "libadwaita", "breeze", "professional", "tooling", "colourful", "for_children", "nerdy", "social", "angular", "boring", "hobby", "fun", "maximalist", "niche", "futuristic", "dystopian", "alien" };
     try testing.expectEqual(names.len + 1, designs.all.len);
     try testing.expectEqualStrings("default", designs.all[0].name);
     for (designs.all[1..], names) |named, name| {

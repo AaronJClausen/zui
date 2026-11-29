@@ -8,4 +8,13 @@ test {
     _ = @import("for_children_tests.zig");
     _ = @import("nerdy_tests.zig");
     _ = @import("social_tests.zig");
+    _ = @import("angular_tests.zig");
+    _ = @import("boring_tests.zig");
+    _ = @import("hobby_tests.zig");
+    _ = @import("fun_tests.zig");
+    _ = @import("maximalist_tests.zig");
+    _ = @import("niche_tests.zig");
+    _ = @import("futuristic_tests.zig");
+    _ = @import("dystopian_tests.zig");
+    _ = @import("alien_tests.zig");
 }

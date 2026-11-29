@@ -1,0 +1,41 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_design = @import("zui_design");
+const zui_themes = @import("zui_themes");
+const checks = @import("design_checks.zig");
+
+const testing = std.testing;
+const design = zui.design;
+const language = zui_themes.boring;
+
+test "Boring resolves at comptime in every scheme and density with nothing repaired" {
+    try testing.expectEqual(0, checks.repairsAtComptime(language));
+}
+
+test "Boring meets every contrast target in every scheme, density and color vision, keeps the default's tones, and follows the system's accent" {
+    try checks.expectAll(language, .{ .accent = 0x5f6b7a, .neutral = 0xf4f4f5, .danger = null, .warning = null, .success = null }, 0xc42b1c);
+}
+
+test "Boring's accent and neutral are all but grey, and its type scale is flatter than the default's" {
+    try testing.expect(language.seeds.accent.chroma <= 0.03);
+    try testing.expect(language.seeds.neutral.chroma <= 0.005);
+    try testing.expect(language.type.ratio < zui_design.default.type.ratio);
+    var tokens: checks.Tokens = .{};
+    _ = zui_design.resolve(language, .{}, &tokens);
+    try testing.expect(tokens.text_styles.get(.display).size < 2 * tokens.text_styles.get(.body).size);
+}
+
+test "Boring animates nothing: every tween lands at once, every spring is stiff and no control scales" {
+    for (checks.tweensOf(language.motion)) |tween| try testing.expectEqual(0, tween.duration);
+    for (checks.springsOf(language.motion)) |spring| try testing.expect(spring.angular_frequency >= 60);
+    try testing.expectEqual(1, language.motion.press_scale);
+}
+
+test "Boring shapes and spaces as the default does" {
+    for (std.enums.values(design.ShapeRole)) |role| {
+        try testing.expectEqual(zui_design.default.shapes.get(role), language.shapes.get(role));
+    }
+    for (std.enums.values(design.Density)) |density| {
+        try testing.expectEqual(zui_design.default.density.get(density), language.density.get(density));
+    }
+}

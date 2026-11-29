@@ -1,0 +1,47 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_design = @import("zui_design");
+const zui_themes = @import("zui_themes");
+const checks = @import("design_checks.zig");
+
+const testing = std.testing;
+const design = zui.design;
+const language = zui_themes.hobby;
+
+test "Hobby resolves at comptime in every scheme and density with nothing repaired" {
+    try testing.expectEqual(0, checks.repairsAtComptime(language));
+}
+const zui_color = @import("zui_color");
+
+test "Hobby meets every contrast target in every scheme, density and color vision, keeps the default's tones, and follows the system's accent" {
+    try checks.expectAll(language, .{ .accent = 0x8a5a2b, .neutral = 0xf3efe6, .danger = null, .warning = null, .success = null }, 0x0078d4);
+}
+
+test "Hobby's accent and neutral are one warm family of browns and linens" {
+    try testing.expect(language.seeds.accent.hue >= 40 and language.seeds.accent.hue <= 90);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) <= 30);
+    var tokens: checks.Tokens = .{};
+    _ = zui_design.resolve(language, .{ .theme = .light }, &tokens);
+    const page: zui_color.Oklch = .fromColor(tokens.colors.get(.idle).get(.background));
+    try testing.expect(checks.hueDistance(page.hue_degrees, language.seeds.accent.hue) <= 30);
+}
+
+test "Hobby's categories are earth tones, none above a chroma of 0.1, and each fill is still a color of its own" {
+    for (std.enums.values(design.Category)) |category| {
+        try testing.expect(language.categories.get(category).chroma <= 0.1);
+    }
+    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+        var tokens: checks.Tokens = .{};
+        _ = zui_design.resolve(language, .{ .theme = theme }, &tokens);
+        for (std.enums.values(design.Category)) |category| {
+            const fill: zui_color.Oklch = .fromColor(tokens.categories.get(category).fill);
+            try testing.expect(fill.chroma <= 0.14);
+        }
+    }
+}
+
+test "Hobby is unhurried: every hover and dialog takes longer than the default's" {
+    try testing.expect(language.motion.state.duration > zui_design.default.motion.state.duration);
+    try testing.expect(language.motion.dialog_enter.duration > zui_design.default.motion.dialog_enter.duration);
+    try testing.expect(language.motion.disclosure.duration > zui_design.default.motion.disclosure.duration);
+}

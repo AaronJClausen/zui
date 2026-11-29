@@ -100,6 +100,23 @@ pub fn expectTheStatusRolesApartForEveryColorVision(language: design.Design) !vo
     }
 }
 
+/// The hue of `first` and of `second` apart, the short way round, in
+/// degrees.
+pub fn hueDistance(first: f32, second: f32) f32 {
+    const apart = @abs(first - second);
+    return @min(apart, 360 - apart);
+}
+
+/// Each tween of `motion`, in the order the struct declares them.
+pub fn tweensOf(motion: design.Motion) [9]zui.motion.TweenOptions {
+    return .{ motion.state, motion.press, motion.check, motion.popover_enter, motion.popover_exit, motion.dialog_enter, motion.dialog_exit, motion.toast_exit, motion.disclosure };
+}
+
+/// Each spring of `motion`, in the order the struct declares them.
+pub fn springsOf(motion: design.Motion) [4]zui.motion.SpringOptions {
+    return .{ motion.toggle, motion.toast_enter, motion.drawer, motion.reorder };
+}
+
 /// A design changes seeds, never a tone: each role keeps the default's
 /// lightness and alpha in every scheme.
 pub fn expectTheDefaultsTones(language: design.Design) !void {

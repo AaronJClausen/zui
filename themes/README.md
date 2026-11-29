@@ -13,8 +13,10 @@ The design languages of the desktops zui runs on:
 | `zui_themes.libadwaita` | GNOME's, as libadwaita draws it | #3584E4 | Adwaita Sans' 11 pt, 14.67, on a 1.18 scale | 8 for buttons, 16 for cards and popovers, pill chips |
 | `zui_themes.breeze` | KDE Plasma's Breeze | #3DAEE9 | Noto Sans' 10 pt, 13.33, on a 1.16 scale | 4 everywhere |
 
-And six for kinds of application, each pushing a different part of the
-vocabulary:
+And fifteen for kinds of software, each pushing a different part of the
+vocabulary. The first nine are `Kind.application`, then `fun`,
+`maximalist` and `niche` are `website`, and `futuristic`, `dystopian`
+and `alien` are `game`:
 
 | Design | For | Accent | Body text | Face | Corners | Density |
 |---|---|---|---|---|---|---|
@@ -24,6 +26,15 @@ vocabulary:
 | `zui_themes.for_children` | learning games, readers, drawing | #7C4DFF on a cream neutral | 18 on a 1.25 scale | Comic Neue | `soft` and pills, continuous | compact is the default's comfortable |
 | `zui_themes.nerdy` | terminal companions, package managers | #00C853 on a green-black neutral, success moved to cyan | 14 on a 1.2 scale | monospace throughout | `sharp` and `square`, chamfered | the default's |
 | `zui_themes.social` | chats, feeds, forums | #F7267A, chroma 0.24 | 15 on a 1.2 scale | the application's | pills for buttons, chips, avatars | the default's |
+| `zui_themes.angular` | tactical tools, dashboards, sports | #E4572E on grey | 15 on a 1.333 scale | the application's | `smooth` and `soft`, every corner chamfered, chips and indicators cut to hexagons and diamonds | the default's |
+| `zui_themes.boring` | admin panels, plain forms | #5F6B7A, chroma 0.028 | 14 on a 1.125 scale | the application's | the default's | the default's, no animation |
+| `zui_themes.hobby` | journals, planners, controllers | #8A5A2B on linen, earth-toned categories | 15 on a 1.2 scale | the application's | `smooth` | the default's, unhurried |
+| `zui_themes.fun` | quizzes, toys, landing pages | #FF7A1A on a pale sky | 16 on a 1.333 scale | the application's | `soft`, pill chips and indicators | the default's, pressed to 90% |
+| `zui_themes.maximalist` | festivals, portfolios, labels | #6A00F4, chroma 0.28, on a rose-lilac neutral | 16 on a 1.5 scale | the application's | pill controls on `sharp` cards, continuous | wider than the default's at every tier |
+| `zui_themes.niche` | forums, zines, wikis | #9ACD00 on mauve, all three status hues moved | 14 on a 1.5 scale | the application's | `square` boxes, pill chips, images and indicators | the default's |
+| `zui_themes.futuristic` | space and sci-fi games | #00A8E8 on a cold white | 15 on a 1.25 scale | the application's | `smooth`, continuous | the default's, crisp |
+| `zui_themes.dystopian` | regime, ruin and survival games | #A39A3B on concrete | 14 on a 1.333 scale | monospace throughout | `sharp` and `square` | the default's, heavy |
+| `zui_themes.alien` | first contact, exploration games | #7DDF3A on violet, all three status hues moved | 15 on a 1.25 scale | the application's | `soft` and pills, continuous | the default's, swaying |
 
 Each changes the default's seeds (its accent, its neutral and, where it
 says so, its status hues), its type scale, its shape roles and corner
@@ -36,9 +47,9 @@ libadwaita's stylesheets (`_colors.scss`, `_palette.scss`,
 `_common.scss`, `widgets/_labels.scss`), its CSS variables and
 `org.gnome.desktop.interface` for libadwaita; Breeze's colour schemes
 and `breezemetrics.h`, Kirigami's `Units` and `Heading`, and
-plasma-integration's default fonts for Breeze; and for the six, the sRGB
-color each seed is converted from and the reason for each choice. The
-accent seeds are the sRGB colors converted to OKLCH, which the tests
+plasma-integration's default fonts for Breeze; and for the fifteen, the
+sRGB color each seed is converted from and the reason for each choice.
+The accent seeds are the sRGB colors converted to OKLCH, which the tests
 check against `zui_color`'s conversion.
 
 ## Kinds and faces
@@ -130,7 +141,14 @@ directory in the application's `build.zig.zon`, and its module is
   application choosing `.pointer = .touch` for its users.
 - **Categories are not held apart under color vision.** Colourful's
   eight categories are told apart by hue in typical vision, and each is
-  named in text beside it.
+  named in text beside it; maximalist's are the same, and hobby's earth
+  tones, at a chroma of 0.1 or less, are told apart least of all.
+- **A look that needs drawing is not here.** Every design is seeds,
+  type, shape, density and motion. What a design cannot say in them, a
+  bevel, a texture, a frame or a pixel grid, waits for
+  `11-polish:50-decorated-designs`; futuristic and alien are a game's
+  colors, type and corners, not its panels' glow or its creatures'
+  ornament, and dystopian has no grime.
 - **Motion** takes each design's durations and the nearest of
   `zui.motion.Easing`'s curves.
 - macOS's design is `14-macos:03-macos-skin`; decorated designs, with
