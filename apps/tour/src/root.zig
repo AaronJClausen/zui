@@ -63,6 +63,7 @@ pub const WindowRequest = @import("tour.zig").WindowRequest;
 pub const settings_sections_id = @import("screens/settings.zig").sections_id;
 pub const status_bar_id = @import("tour.zig").status_bar_id;
 pub const port_status_ids = @import("tour.zig").port_status_ids;
+pub const diagnostics_warning_id = @import("tour.zig").diagnostics_warning_id;
 pub const scenario_dropdown_id = @import("tour.zig").scenario_dropdown_id;
 pub const port_switcher_id = @import("tour.zig").port_switcher_id;
 pub const performance_readout_id = @import("tour.zig").performance_readout_id;

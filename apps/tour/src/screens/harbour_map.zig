@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
+const groupedThousands = @import("telemetry.zig").groupedThousands;
 
 /// What the Harbour map draws of the effects a renderer may offer, as
 /// Settings › Appearance › Map rendering chooses.
@@ -57,6 +58,8 @@ pub const map_style_id: zui.Id = .of("harbour_map.map_style");
 /// The readouts of what the map left out this frame; the count of each
 /// row is `left_out_id.indexedChild("count", row)`.
 pub const left_out_id: zui.Id = .of("harbour_map.left_out");
+/// The line under the toolbar saying what a stress scenario left out.
+pub const stress_notice_id: zui.Id = .of("harbour_map.stress_notice");
 
 /// The chip that turns `layer` on and off.
 pub fn layerId(layer: Layer) zui.Id {
@@ -87,6 +90,10 @@ const least_pane_width = 240;
 
 /// Every vessel the model can hold.
 const most_vessels_drawn = 96;
+/// The stress scenarios' AIS targets the map draws at most: its display limit.
+pub const most_stress_targets_drawn = 4096;
+const stress_target_side = 4;
+const stress_ring_side = 28;
 const most_vessel_labels = 12;
 const most_selected_vessels = 16;
 const most_minimap_items = most_vessels_drawn + 8;
@@ -259,6 +266,18 @@ fn insidePolygon(point: [2]f32, polygon: []const [2]f32) bool {
 
 /// The one of eight ways, clockwise from north, nearest a heading in
 /// thousandths with north positive.
+/// Where the stress scenario's target `index` lies on the chart: the same
+/// place in every frame and every run.
+fn stressTargetWorld(index: u32) [2]f32 {
+    var mixed = index *% 0x9E37_79B1 +% 0x7F4A_7C15;
+    mixed ^= mixed >> 15;
+    mixed *%= 0x85EB_CA77;
+    mixed ^= mixed >> 13;
+    const across: f32 = @floatFromInt(mixed & 0xffff);
+    const down: f32 = @floatFromInt(mixed >> 16);
+    return .{ chart_world.x + chart_world.width * across / 0x10000, chart_world.y + chart_world.height * down / 0x10000 };
+}
+
 fn eighthOf(heading: [2]i16) u3 {
     const angle = std.math.atan2(@as(f32, @floatFromInt(heading[0])), @as(f32, @floatFromInt(heading[1])));
     const turns = angle / (2 * std.math.pi) + 1;
@@ -389,6 +408,11 @@ pub fn Using(comptime kit: type) type {
             labels_drawn: u32 = 0,
             /// Past `most_vessel_labels`, or with no room in the view.
             labels_left_out: u32 = 0,
+            /// The stress scenarios' AIS targets, inside the view.
+            stress_targets_drawn: u32 = 0,
+            stress_targets_out_of_view: u32 = 0,
+            /// Past `most_stress_targets_drawn`.
+            stress_targets_over_the_limit: u32 = 0,
         };
 
         const SpeedHistory = struct {
@@ -435,6 +459,8 @@ pub fn Using(comptime kit: type) type {
             pub const lasso_tool = lasso_tool_id;
             pub const map_style_control = map_style_id;
             pub const left_out = left_out_id;
+            pub const stress_notice = stress_notice_id;
+            pub const stress_targets_drawn_most = most_stress_targets_drawn;
             pub const vessel_id = vesselId;
             pub const berth_id = berthId;
             pub const layer_id = layerId;
@@ -480,6 +506,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
                 self.toolbar(ui, shell, light);
+                if (shell.stress.active()) self.stressNotice(ui, shell);
 
                 if (ui.rectOf(split_id)) |container| self.split_width = container.width - self.panel_width;
                 const data = kit.zui_widgets_data.of(shell.widgets);
@@ -898,8 +925,82 @@ pub fn Using(comptime kit: type) type {
                     self.placed.count += 1;
                 }
                 self.counts.vessels_drawn = @intCast(self.placed.count);
+                self.stressTargets(ui, shell, map_rect);
                 if (moving) shell.port.followMotion();
                 if (pulsing and look.glows and !shell.reduced_motion) ui.requestFrame();
+            }
+
+            /// The stress scenario's AIS targets, each where its number scatters
+            /// it on the chart, unclipped so that thousands of them start no
+            /// layer of their own on a renderer that starts one at each clip.
+            fn stressTargets(self: *HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect) void {
+                const color = shell.colors.get(.on_surface_muted);
+                const inset = stress_target_side;
+                for (0..shell.stress.extra_vessels) |index| {
+                    const local = self.camera.toLocal(map_rect, stressTargetWorld(@intCast(index)));
+                    if (local[0] < inset or local[1] < inset or local[0] > map_rect.width - inset or local[1] > map_rect.height - inset) {
+                        self.counts.stress_targets_out_of_view += 1;
+                        continue;
+                    }
+                    if (self.counts.stress_targets_drawn == most_stress_targets_drawn) {
+                        self.counts.stress_targets_over_the_limit += 1;
+                        continue;
+                    }
+                    ui.box(.{
+                        .floating = .{ .offset = .{ local[0] - stress_target_side / 2, local[1] - stress_target_side / 2 }, .z = vessel_layer, .capture = false },
+                        .layout = .{ .sizing = .{ .width = .fixed(stress_target_side), .height = .fixed(stress_target_side) } },
+                        .decoration = .{ .background = color },
+                    });
+                    self.counts.stress_targets_drawn += 1;
+                }
+            }
+
+            /// The vessels the map tracks against those it draws, and the
+            /// stress scenario's rings against those the frame kept.
+            fn stressNotice(self: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
+                const colors = shell.colors;
+                const counts = self.counts;
+                ui.open(.{ .id = stress_notice_id, .semantics = .{ .role = .status, .label = "Stress scenario" }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16 } });
+                defer ui.close();
+                var drawn_bytes: [16]u8 = undefined;
+                var tracked_bytes: [16]u8 = undefined;
+                const tracked = shell.port.snapshot.vessel_count + shell.stress.extra_vessels;
+                const drawn = counts.vessels_drawn + counts.stress_targets_drawn;
+                if (counts.stress_targets_over_the_limit != 0) {
+                    shell.printColored(ui, .caption, colors.get(.on_warning_container), "showing {s} of {s} vessels: display limit", .{ groupedThousands(&drawn_bytes, drawn), groupedThousands(&tracked_bytes, tracked) });
+                } else if (shell.stress.extra_vessels != 0) {
+                    shell.print(ui, .caption, "showing {s} of {s} vessels", .{ groupedThousands(&drawn_bytes, drawn), groupedThousands(&tracked_bytes, tracked) });
+                }
+                if (shell.stress.overlays == 0) return;
+                const dropped = stressRingsDropped(shell);
+                var kept_bytes: [16]u8 = undefined;
+                var asked_bytes: [16]u8 = undefined;
+                const kept = groupedThousands(&kept_bytes, shell.stress.overlays - dropped);
+                const asked = groupedThousands(&asked_bytes, shell.stress.overlays);
+                if (dropped != 0) {
+                    shell.printColored(ui, .caption, colors.get(.on_warning_container), "showing {s} of {s} range rings: the frame's element limit, in Diagnostics", .{ kept, asked });
+                } else {
+                    shell.print(ui, .caption, "showing {s} of {s} range rings", .{ kept, asked });
+                }
+            }
+
+            /// The stress scenario's range rings over the chart, which the
+            /// tour declares after the rest of its frame, so that the frame's
+            /// element limit drops them and nothing else.
+            pub fn declareStressRings(_: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
+                if (shell.stress.overlays == 0) return;
+                const map_rect = ui.rectOf(map_id) orelse return;
+                const color = shell.colors.get(.outline);
+                const rows = @max(1, @as(u32, @intFromFloat(map_rect.height / stress_ring_side)));
+                const columns = @max(1, @as(u32, @intFromFloat(map_rect.width / stress_ring_side)));
+                for (0..shell.stress.overlays) |index| {
+                    const cell: u32 = @intCast(index % (rows * columns));
+                    ui.box(.{
+                        .floating = .{ .attach_to = .{ .element = map_id }, .offset = .{ @as(f32, @floatFromInt(cell % columns)) * stress_ring_side, @as(f32, @floatFromInt(cell / columns)) * stress_ring_side }, .z = overlay_layer, .capture = false },
+                        .layout = .{ .sizing = .{ .width = .fixed(stress_ring_side), .height = .fixed(stress_ring_side) } },
+                        .decoration = .{ .border = .{ .color = color, .widths = .all(1) }, .corner_radius = .all(stress_ring_side / 2) },
+                    });
+                }
             }
 
             fn declareVessel(self: *HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect, look: Look, listed: *const Vessel, local: [2]f32, trouble: bool) void {
@@ -1113,7 +1214,7 @@ pub fn Using(comptime kit: type) type {
                     .{ "Vessels drawn", counts.vessels_drawn },
                     .{ "At sea, off the chart", counts.vessels_off_chart },
                     .{ "Out of view", counts.vessels_out_of_view },
-                    .{ "Past the limit", counts.vessels_over_the_limit },
+                    .{ "Past the limit", counts.vessels_over_the_limit + counts.stress_targets_over_the_limit },
                     .{ "Names left out", counts.labels_left_out },
                 };
                 for (rows, 0..) |row, index| {
@@ -1138,6 +1239,14 @@ pub fn Using(comptime kit: type) type {
         /// AIS's triangle turned to the heading where transforms are drawn;
         /// otherwise an eight-way glyph: a hull and its bow, or an arrow in
         /// cells.
+        /// The range rings the last frame's element limit dropped: those
+        /// past it, since the rings are the frame's last elements.
+        fn stressRingsDropped(shell: *const Shell) u32 {
+            const diagnostics = shell.perf.diagnostics;
+            if (!diagnostics.exceeded.contains(.max_elements)) return 0;
+            return @min(shell.stress.overlays, diagnostics.needed.get(.max_elements) -| @as(u32, @intCast(Ui.limits.max_elements)));
+        }
+
         fn marker(ui: *Ui, shell: *const Shell, look: Look, listed: *const Vessel, color: zui.Color) void {
             const eighth = eighthOf(listed.heading);
             if (in_cells) {

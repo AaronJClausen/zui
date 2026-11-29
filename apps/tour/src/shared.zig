@@ -45,7 +45,6 @@ pub const Screen = enum {
     cargo_flow,
     telemetry,
     incidents,
-    break_it,
     quiet_machine,
     settings,
     field_guide,
@@ -93,6 +92,7 @@ pub const Settings = struct {
     notifications: Notifications = .{},
     units: Units = .{},
     performance_readout: PerformanceReadout = .status_bar,
+    stress: Stress = .{},
 
     /// Points the profile's fields at their buffers; `settings` stays put
     /// from here on.
@@ -170,6 +170,26 @@ pub const Units = struct {
 
 /// Where the frame's performance shows.
 pub const PerformanceReadout = enum { hidden, status_bar, status_bar_and_strip };
+
+/// What *Settings › Developer › Stress scenarios* loads the Harbour map
+/// with, past the limits of what it draws and of the frame: the map draws
+/// what fits and says what it left out, and the frame's `Diagnostics`
+/// report what it dropped.
+pub const Stress = struct {
+    /// AIS targets tracked around the port besides its own vessels; the
+    /// map draws them up to its display limit.
+    extra_vessels: u32 = 0,
+    /// Range rings the map draws over the chart, declared after the rest
+    /// of the frame, so the frame's element limit drops them first.
+    overlays: u32 = 0,
+
+    pub const most_extra_vessels = 8_000;
+    pub const most_overlays = 24_000;
+
+    pub fn active(stress: Stress) bool {
+        return stress.extra_vessels != 0 or stress.overlays != 0;
+    }
+};
 
 /// A producer that runs only while the UI reads its source: the UI demands
 /// it each frame it reads, releases it once it stops, and the producer

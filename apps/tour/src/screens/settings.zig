@@ -5,6 +5,13 @@ const section_list_width = 220;
 const zoom_step_button_width = 28;
 const text_size_value_width = 48;
 const preview_emphases = [_]shared.Emphasis{ .accent, .success, .warning, .danger };
+const extra_vessels_step = 100;
+const stress_rings_step = 500;
+const stress_value_width = 64;
+const extra_vessels_id: shared.zui.Id = .of("settings.stress.vessels");
+const stress_rings_id: shared.zui.Id = .of("settings.stress.rings");
+const stress_reset_id: shared.zui.Id = .of("settings.stress.reset");
+const open_harbour_map_id: shared.zui.Id = .of("settings.stress.open_map");
 
 /// The `navigationList` of the Settings page's sections; its row for a
 /// section is `sections_id.indexedChild("item", @intFromEnum(section))`.
@@ -24,6 +31,7 @@ pub fn Using(comptime kit: type) type {
             units_and_time,
             performance,
             accessibility,
+            developer,
 
             pub fn title(section: Section) []const u8 {
                 return switch (section) {
@@ -33,6 +41,7 @@ pub fn Using(comptime kit: type) type {
                     .units_and_time => "Units and time",
                     .performance => "Performance",
                     .accessibility => "Accessibility",
+                    .developer => "Developer",
                 };
             }
         };
@@ -78,6 +87,7 @@ pub fn Using(comptime kit: type) type {
                     .units_and_time => unitsAndTime(ui, shell, &tour.settings.units),
                     .performance => performance(ui, shell, tour),
                     .accessibility => accessibility(ui, shell),
+                    .developer => developer(ui, shell, tour),
                 };
                 if (changed) ui.requestFrame();
             }
@@ -296,6 +306,42 @@ pub fn Using(comptime kit: type) type {
             ui.close();
             widgets.labeledRowWith(ui, "Corners", .{ .description = "Sharper or rounder than the design draws them.", .divider_above = true });
             changed = widgets.segmented(ui, .of("settings.corners"), &chosen.corners, .{ .label = "Corners" }) or changed;
+            ui.close();
+            group.end(ui);
+            return changed;
+        }
+
+        fn developer(ui: *Ui, shell: *const Shell, tour: anytype) bool {
+            const widgets = shell.widgets;
+            var changed = false;
+            if (kit.Inspector != void) {
+                const tools = widgets.groupBox(ui, .of("settings.developer"), "Developer", .{ .description = "For those who build on zui." });
+                widgets.labeledRowWith(ui, "zui_debug panel", .{ .description = "Each frame's elements, timings and limits over the page; F12 does the same." });
+                changed = widgets.toggle(ui, .of("settings.zui_debug"), "", &tour.zui_debug_open, .{ .label = "zui_debug panel" }) or changed;
+                ui.close();
+                tools.end(ui);
+            }
+
+            const stress = &tour.settings.stress;
+            const group = widgets.groupBox(ui, .of("settings.stress"), "Stress scenarios", .{ .description = "Loads the Harbour map past what it draws and what a frame holds. The map draws what fits and says what it left out; the status bar's Diagnostics say what the frame dropped. Nothing else is touched." });
+            widgets.labeledRowWith(ui, "Extra vessels tracked", .{ .description = "AIS targets around the port; the map draws 4,096 at most." });
+            changed = widgets.slider(ui, extra_vessels_id, &stress.extra_vessels, .{ .min = 0, .max = shared.Stress.most_extra_vessels, .step = extra_vessels_step, .label = "Extra vessels tracked" }) or changed;
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
+            shell.print(ui, .caption, "{d}", .{stress.extra_vessels});
+            ui.close();
+            ui.close();
+            widgets.labeledRowWith(ui, "Range rings on the map", .{ .description = "Declared after the rest of the frame, past its element limit.", .divider_above = true });
+            changed = widgets.slider(ui, stress_rings_id, &stress.overlays, .{ .min = 0, .max = shared.Stress.most_overlays, .step = stress_rings_step, .label = "Range rings on the map" }) or changed;
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
+            shell.print(ui, .caption, "{d}", .{stress.overlays});
+            ui.close();
+            ui.close();
+            widgets.labeledRowWith(ui, "", .{ .divider_above = true });
+            if (widgets.button(ui, open_harbour_map_id, "Open the Harbour map", .{ .variant = .secondary, .size = .small })) shell.requestScreen(.harbour_map);
+            if (widgets.button(ui, stress_reset_id, "Back to normal", .{ .variant = .secondary, .size = .small, .disabled = !stress.active() })) {
+                stress.* = .{};
+                changed = true;
+            }
             ui.close();
             group.end(ui);
             return changed;

@@ -76,6 +76,7 @@ const ids = zui.ids(.{
     "status.connection",
     "status.vessels",
     "status.grid",
+    "status.diagnostics",
     "performance",
     "performance.loop",
     "performance.frame_time",
@@ -119,6 +120,9 @@ pub const view_options_panel_id = ids.@"view_options.panel";
 pub const strip_id = ids.strip;
 /// The id of the status bar along the bottom of every screen.
 pub const status_bar_id = ids.status_bar;
+/// The status bar's amber warning, shown while the last frame's
+/// `Diagnostics` are not ok, which opens the performance panel.
+pub const diagnostics_warning_id = ids.@"status.diagnostics";
 /// The status bar's port readouts: the connection, the vessels tracked and
 /// the grid's load.
 pub const port_status_ids = [_]zui.Id{ ids.@"status.connection", ids.@"status.vessels", ids.@"status.grid" };
@@ -173,7 +177,6 @@ pub fn Tour(comptime kit: type) type {
         cargo_flow: ScreenOf(.cargo_flow, "CargoFlow", @import("screens/cargo_flow.zig")),
         telemetry: ScreenOf(.telemetry, "Telemetry", @import("screens/telemetry.zig")),
         incidents: ScreenOf(.incidents, "Incidents", @import("screens/incidents.zig")),
-        break_it: ScreenOf(.break_it, "BreakIt", @import("screens/break_it.zig")),
         quiet_machine: ScreenOf(.quiet_machine, "QuietMachine", @import("screens/quiet_machine.zig")),
         settings: ScreenOf(.settings, "SettingsPage", @import("screens/settings.zig")),
         field_guide: ScreenOf(.field_guide, "FieldGuide", @import("screens/field_guide.zig")),
@@ -337,7 +340,7 @@ pub fn Tour(comptime kit: type) type {
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
             tour.appearance.follow(kit.preferencesOf(ui.environment(), tour.preference_choices), tour.fonts);
-            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen);
+            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen);
         }
 
         /// The color the tour's page is drawn on, for a renderer to clear
@@ -379,6 +382,7 @@ pub fn Tour(comptime kit: type) type {
             if (tour.settings.performance_readout == .status_bar_and_strip) tour.strip(ui, &frame_shell);
             tour.statusBar(ui, &frame_shell);
             tour.overlays(ui, &frame_shell);
+            if (comptime kit.offers(.harbour_map)) if (tour.current == .harbour_map) tour.screens.harbour_map.declareStressRings(ui, &frame_shell);
             ui.close();
             if (kit.Inspector != void and tour.zui_debug_open) tour.zui_debug_inspector.declare(ui);
 
@@ -799,11 +803,36 @@ pub fn Tour(comptime kit: type) type {
             } else {
                 var problems: [48]u8 = undefined;
                 const count = diagnostics.exceeded.count() + diagnostics.duplicate_ids + diagnostics.refused_publishes;
-                data.statusText(ui, std.fmt.bufPrint(&problems, "Diagnostics: {d} problems", .{count}) catch "Diagnostics: problems");
+                const text = std.fmt.bufPrint(&problems, "Diagnostics: {d} {s}", .{ count, if (count == 1) "problem" else "problems" }) catch "Diagnostics: problems";
+                if (diagnosticsWarning(ui, frame_shell, text)) tour.performance_open = true;
             }
             frame_shell.spacer(ui);
             if (tour.settings.performance_readout != .hidden) tour.performanceReadout(ui, frame_shell);
             tour.performancePanel(ui, frame_shell);
+        }
+
+        /// The status bar's warning that the last frame dropped or refused
+        /// something, in amber; a click or Enter opens the performance
+        /// panel, which lists what.
+        fn diagnosticsWarning(ui: *Ui, frame_shell: *const Shell, text: []const u8) bool {
+            const colors = frame_shell.colors;
+            const focus_shown = ui.focused(ids.@"status.diagnostics") and ui.focusVisible();
+            ui.open(.{
+                .id = ids.@"status.diagnostics",
+                .interactive = true,
+                .focusable = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = text },
+                .layout = .{ .padding = .symmetric(8, 1), .child_alignment = .{ .y = .center } },
+                .decoration = .{
+                    .background = shared.Emphasis.warning.container(colors),
+                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else .{ .color = shared.Emphasis.warning.fill(colors), .widths = .all(1) },
+                    .corner_radius = .all(4),
+                },
+            });
+            frame_shell.labelColored(ui, .caption, shared.Emphasis.warning.onContainer(colors), text);
+            ui.close();
+            return ui.clicked(ids.@"status.diagnostics");
         }
 
         /// "● Connected · 41 vessels tracked · grid 72%", each number in a
@@ -818,7 +847,8 @@ pub fn Tour(comptime kit: type) type {
             data.statusText(ui, "Connected");
             ui.close();
             data.statusText(ui, "·");
-            widgets.readout(ui, ids.@"status.vessels", .{ .widest = "99", .overflow = "99+", .label = "Vessels tracked" }, "{d}", .{snapshot.vessel_count});
+            const tracked: kit.Widgets.ReadoutOptions = if (frame_shell.stress.extra_vessels == 0) .{ .widest = "99", .overflow = "99+", .label = "Vessels tracked" } else .{ .widest = "9999", .overflow = "9999+", .label = "Vessels tracked" };
+            widgets.readout(ui, ids.@"status.vessels", tracked, "{d}", .{snapshot.vessel_count + frame_shell.stress.extra_vessels});
             data.statusText(ui, "vessels tracked");
             data.statusText(ui, "·");
             data.statusText(ui, "grid");

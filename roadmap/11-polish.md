@@ -4492,7 +4492,7 @@ limits and report what they dropped; the watch window idles.
   the Incidents page.
 - [x] Two tugs kept fast in a branch from before 03:08 avoid contact, in
   a test.
-- [ ] A stress scenario past the limits keeps every frame within them,
+- [x] A stress scenario past the limits keeps every frame within them,
   reports what it dropped, and recovers.
 - [ ] The watch window idles.
 
@@ -4500,7 +4500,7 @@ limits and report what they dropped; the watch window idles.
 
 **Spec.** §6.6, §6.8, §17.2.
 
-**Status.** In progress: slice 1 of 3 done. The Incidents page
+**Status.** In progress: slices 1 and 2 of 3 done. The Incidents page
 (`apps/tour/src/screens/incidents.zig`) replaces Time Machine. It
 records *Night gale* once, the first time it is shown: 240 ticks of a
 copy of the port model, 02:40 to 03:20, on rings sized for the page
@@ -4534,8 +4534,30 @@ recording's checksum; Ctrl+Right and Left on the focused track jump
 marker to marker; Play advances at most a tick a frame and stops at
 03:20; an allision of the live run, on *Night gale*, is listed and
 opens; and the page audits clean in light and dark, within 256 layers
-from 1100×700 to 2560×1440. Remaining: Stress scenarios (Break It goes)
-and the watch window (Quiet Machine goes).
+from 1100×700 to 2560×1440.
+
+*Settings › Developer* replaces Break It: `zui_debug`'s panel, and
+*Stress scenarios*, two sliders the Harbour map follows. Up to 8,000
+extra AIS targets are scattered on the chart, each where its number puts
+it, and drawn to the map's display limit of 4,096, unclipped so that
+they start no layer of their own; up to 24,000 range rings are declared
+after the rest of the frame, so its element limit (16,384) drops them
+and nothing else. Under the toolbar the map says "showing 4,103 of 8,007
+vessels: display limit" and how many rings the last frame kept; the
+status bar's *Diagnostics* turn amber, and a click opens the performance
+panel, which lists the limit; *Back to normal* recovers. The
+storyboard's telemetry rate and container rows in view, and the *Peak
+season* scenario's own controls, are left out: Telemetry already shows a
+burst past its stream's capacity, and Manifests' table is virtual. Tests
+(`apps/tour/src/stress_tests.zig`): both sliders driven to their ends,
+in pixels and in cells, keep the frame within its element limit, the
+shell, the map and the port's vessels whole, with both notices and the
+warning shown and the panel opened by it, and after *Back to normal* the
+frame is ok and every count is back; 6,000 targets add no more than 16
+layers to the map's at any window size from 1100×700 to 2560×1440;
+Settings › Developer and the stressed map audit clean; and the keyboard
+reaches and changes the section's controls. Remaining: the watch window
+(Quiet Machine goes).
 
 ## 11-polish:60-rules-that-spread — Port rules that spread, the handbook, About zui and the easter egg
 

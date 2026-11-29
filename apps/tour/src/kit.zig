@@ -43,6 +43,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const Section = shared.Section;
         pub const Settings = shared.Settings;
         pub const Units = shared.Units;
+        pub const Stress = shared.Stress;
         pub const DemandedProducer = shared.DemandedProducer;
         pub const Typeface = shared.Typeface;
         pub const Colors = shared.Colors;
@@ -134,7 +135,6 @@ pub fn Kit(comptime spec: Spec) type {
                 .cargo_flow => .{ .title = "Cargo flow", .tagline = "Where cargo is moving right now, quay to yard to gate", .section = .cargo, .features = &.{ "nodeGraph", "drag", "Port commands" } },
                 .telemetry => .{ .title = "Telemetry", .tagline = "What the port's systems say, and the grid's balance", .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
                 .incidents => .{ .title = "Incidents", .tagline = "What happened, and what would have prevented it", .section = .systems, .features = &.{ "timeline", "replay", "determinism" } },
-                .break_it => .{ .title = "Break It", .tagline = "Push every limit and watch nothing corrupt", .section = .systems, .features = &.{ "Limits", "Diagnostics", "graceful" } },
                 .quiet_machine => .{ .title = "Quiet Machine", .tagline = "A busy page that declares almost no frames", .section = .systems, .features = &.{ "requestFrameAt", "NextFrame", "idle" } },
                 .settings => .{ .title = "Settings", .tagline = "Everything Berthline lets you set, in one place", .section = .more, .features = &.{ "navigationList", "groupBox", "labeledRowWith" } },
                 .field_guide => .{ .title = "Field Guide", .tagline = "A docs browser's section tabs, trail, cards, menus and popovers", .section = .more, .features = &.{ "tabs", "menu", "popover" } },
@@ -233,6 +233,8 @@ pub fn Kit(comptime spec: Spec) type {
             preference_choices: *PreferenceChoices,
             /// How the port's readouts show their values.
             units: Units,
+            /// What the stress scenarios load the Harbour map with.
+            stress: Stress,
             widgets: Widgets,
             fonts: Fonts,
             text_scale: f32,
@@ -249,7 +251,7 @@ pub fn Kit(comptime spec: Spec) type {
             requested_screen: *?Screen,
 
             /// `appearance` has followed the preferences of this frame.
-            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
+            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
                 const environment = ui.environment();
                 const preferences = appearance.preferences orelse preferencesOf(environment, preference_choices.*);
                 return .{
@@ -259,6 +261,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .preferences = preferences,
                     .preference_choices = preference_choices,
                     .units = units,
+                    .stress = stress,
                     .widgets = .{ .skin = .{ .tokens = &appearance.tokens } },
                     .fonts = fonts,
                     .text_scale = preferences.text_scale,

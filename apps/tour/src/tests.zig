@@ -20,6 +20,7 @@ test {
     _ = @import("cargo_flow_tests.zig");
     _ = @import("telemetry_tests.zig");
     _ = @import("incidents_tests.zig");
+    _ = @import("stress_tests.zig");
 }
 
 const testing = std.testing;
@@ -587,6 +588,22 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try driven.frames(2);
     try testing.expectEqual(zui.design.Target.touch, app.appearance.preferences.?.pointer);
     try testing.expectEqual(zui_design.touch_floor, app.appearance.tokens.target_floors.get(.pointer));
+
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 5), most));
+    try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(.of("settings.zui_debug"), most));
+    try driven.press(&.{.space});
+    try testing.expect(app.zui_debug_open);
+    try driven.press(&.{.space});
+    try testing.expect(try driven.tabReaches(.of("settings.stress.vessels"), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(@as(u32, 100), app.settings.stress.extra_vessels);
+    try testing.expect(try driven.tabReaches(.of("settings.stress.rings"), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(@as(u32, 500), app.settings.stress.overlays);
+    try testing.expect(try driven.tabReaches(.of("settings.stress.reset"), most));
+    try driven.press(&.{.enter});
+    try testing.expect(!app.settings.stress.active());
 }
 
 test "the Settings page audits clean in light and dark with each section open" {
