@@ -16,14 +16,15 @@ unit tests compile and run in under 45 seconds after an edit.
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
 `16-defects:05-glyph-atlas` are done, and so is
 `16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
-`16-defects:08-flat-sparkline`, `16-defects:09-tree-row-ids-on-32-bit`
-and `16-defects:12-scripted-text-on-wayland` are done;
-`16-defects:07-warm-glyphs`, added on 2026-11-28, is in progress, and
+`16-defects:07-warm-glyphs`, `16-defects:08-flat-sparkline`,
+`16-defects:09-tree-row-ids-on-32-bit` and
+`16-defects:12-scripted-text-on-wayland` are done;
 `16-defects:10-tall-scroll-content` and
 `16-defects:11-node-graph-label-contrast`, added on 2026-11-29, are not
 started; `16-defects:02-windows-host` is built and cross-checked on
 Linux, and waits on Windows for its tests;
-`16-defects:13-test-compile-time`, added on 2026-11-28, is done.
+`16-defects:13-test-compile-time`, added on 2026-11-28, is done, and
+`16-defects:14-builder-glyph-path`, added on 2026-11-28, is not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -39,13 +40,14 @@ slices it then.
 | `16-defects:04-terminal-host` The terminal host | done |
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
 | `16-defects:06-environment-on-linux-and-web` The environment the Linux and web hosts leave out | done |
-| `16-defects:07-warm-glyphs` A warm text's glyphs laid out once, not every frame | in progress: the store is built; the budget waits on the builder's own cost a glyph |
+| `16-defects:07-warm-glyphs` A warm text's glyphs laid out once, not every frame | done; its budget moved to `16-defects:14-builder-glyph-path` |
 | `16-defects:08-flat-sparkline` A flat sparkline above about 8 draws NaN geometry | done |
 | `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | done |
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
+| `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | not started |
 
 ---
 
@@ -431,7 +433,8 @@ find what each change saves, then time it.
 **Done when.**
 
 - [ ] `draw/`'s `zig build bench -- --check-targets`, in benchmarking
-  mode, meets "1,000 texts, warm: building primitives < 150 µs"
+  mode, meets "1,000 texts, warm: building primitives < 150 µs" (left to
+  `16-defects:14-builder-glyph-path`)
 - [x] the test card's approved images and the tour's draws are
   unchanged, and `zig build counts` grows by no row elsewhere
 
@@ -439,28 +442,30 @@ find what each change saves, then time it.
 
 **Spec.** §9.4, §13.6, §17.2, §20.2.
 
-**Status.** In progress. Proposed by lane B on 2026-11-28, with its
-approach approved by the owner; it closes `17-draw:02-scene-builder`.
+**Status.** Done, by the owner's decision of 2026-11-28, with the
+budget's box above unticked: `16-defects:14-builder-glyph-path` carries
+the text wall's budget. Proposed by lane B on 2026-11-28, with its
+approach approved by the owner.
 
-Slice 1, the store, is done: `zui_glyphs.RunStore` keeps each text's
-glyphs that cover a pixel, each its pen and its atlas entry, from one
-frame to the next, keyed by a hash of the run's bytes and its style's
-`font`, `size` and `letter_spacing` and the pixels per unit, and checked
-against the bytes it keeps, so a collision is a miss. Its
-`addFrameGlyphs` replaces the atlas's in the scene builder: a text it
-holds costs one lookup and adds no glyph, one it lacks is laid out once,
-its glyphs added to the atlas as it goes, and one the atlas has started
-over without (`Atlas.resets`) is laid out again. When the frame's glyphs
-do not fit, it counts its texts' glyphs as used before the atlas decides
-whether to start over, so the atlas fills and starts over as it did. Its
-memory is `zui_draw.Capacities.text_store`, reserved at `init`; texts no
-frame draws any more make way, once a frame, for those it does, and a
-text that still does not fit is drawn as `glyphQuads` draws it and
-counted in `Diagnostics.texts_not_stored`, which is not a failure. Its
-quads come from `glyphQuadAt`, the arithmetic `glyphQuads` uses, so they
-are the same bit for bit; the draw tests build the same primitives from
-a kept text, a text laid out and a text with no room, and the approved
-images and the reference's hashes are unchanged. Counted with `draw/`'s
+`zui_glyphs.RunStore` keeps each text's glyphs that cover a pixel, each
+its pen and its atlas entry, from one frame to the next, keyed by a hash
+of the run's bytes and its style's `font`, `size` and `letter_spacing`
+and the pixels per unit, and checked against the bytes it keeps, so a
+collision is a miss. Its `addFrameGlyphs` replaces the atlas's in the
+scene builder: a text it holds costs one lookup and adds no glyph, one
+it lacks is laid out once, its glyphs added to the atlas as it goes, and
+one the atlas has started over without (`Atlas.resets`) is laid out
+again. When the frame's glyphs do not fit, it counts its texts' glyphs
+as used before the atlas decides whether to start over, so the atlas
+fills and starts over as it did. Its memory is
+`zui_draw.Capacities.text_store`, reserved at `init`; texts no frame
+draws any more make way, once a frame, for those it does, and a text
+that still does not fit is drawn as `glyphQuads` draws it and counted in
+`Diagnostics.texts_not_stored`, which is not a failure. Its quads come
+from `glyphQuadAt`, the arithmetic `glyphQuads` uses, so they are the
+same bit for bit; the draw tests build the same primitives from a kept
+text, a text laid out and a text with no room, and the approved images
+and the reference's hashes are unchanged. Counted with `draw/`'s
 `zig build counts` against `eff7a0e`, and timed with `zig build bench`
 in normal mode (Turbo Boost on, other work on the machine), so the times
 are indicative:
@@ -470,16 +475,8 @@ are indicative:
 | 1,000 texts, warm caches (34,497 glyphs) | 16,602,013 | 9,387,360, −43.5% | 1,774.5 µs | 880.9 µs |
 | 4,096 boxes, depth 8 | 268,997 | 263,886, −1.9% | 16.5 µs | 16.0 µs |
 
-What remains is the builder's own work a glyph, about 270 instructions
-of which the store is about 26 (a Wyhash of each text's bytes and its
-lookup, about 300 instructions a text): under Callgrind, appending each
-glyph's record (`addTexturedPrimitive`, `openBatch`, `appendTo` and
-zeroing the record) is about 50, `pixelBounds` and `touchesAnyPixel`
-with their NaN and limit clamps about 65, turning the quad's texture
-coordinates back into texels with four `@round`s about 25, and the quad
-itself, `glyphQuadAt`'s `snapToPixel`, about 20. The budget allows about
-4 ns a glyph. Meeting it means reworking the builder's glyph path, which
-this item's plan does not cover; that waits on the owner.
+What remains, about 245 instructions a glyph, is the builder's own work,
+which `16-defects:14-builder-glyph-path`'s Grounding breaks down.
 
 ## 16-defects:08-flat-sparkline — A flat sparkline above about 8 draws NaN geometry
 
@@ -740,3 +737,56 @@ runs as many tests as before: 954 pass and 2 are skipped in Debug, and
 `test-unit-2`'s eight binaries run 61, 36, 19, 18, 147, 56, 29 and 16.
 The benchmarks do not reach `zui_widgets`, so the instruction counts
 cannot move.
+
+## 16-defects:14-builder-glyph-path — A warm glyph built into a primitive in a few dozen instructions
+
+A warm glyph costs the scene builder a few dozen instructions from its
+stored quad to its written record, and the warm text wall meets its
+budget.
+
+**Grounding** (at `af17157`, under Callgrind on the 1,000-text wall,
+34,497 glyphs, per glyph a frame). The wall takes 9,387,360 instructions
+a frame, about 272 a glyph, and 880.9 µs in normal mode against SPEC.md
+§20.2's 150 µs. The text store finds a text in about 26 a glyph, mostly
+a Wyhash of each text's bytes and its comparison
+(`text/glyphs/src/run_store.zig:256`, `:273`), about 300 instructions a
+text. The rest is `drawGlyphQuads` (`draw/src/scene_builder.zig:604`):
+the quad, `glyphQuadAt` (`text/glyphs/src/pixel_grid.zig:69`) and its
+`snapToPixel` (`:17`), about 18; its coverage turned back into pixel
+bounds by `pixelBounds` (`draw/src/scene_builder.zig:614`, `:762`) with
+`boundsOf` and `finite`'s NaN and limit clamps (`:849`, `:827`) and
+culled by `touchesAnyPixel` (`:618`, `:670`), about 65; the record
+appended by `addTexturedPrimitive` (`:623`, `:708`), `openBatch`
+(`:730`), `appendTo` (`:718`) and `zeroed` (`:817`), about 50, of which
+about 7 are Valgrind's client requests in the counts' build alone; the
+quad's texture coordinates turned back into texels with four `@round`s
+(`:628`), about 25, though the atlas's integers are the same values; and
+about 28 on lines Callgrind does not attribute. The budget allows about
+4 ns a glyph.
+
+**Plan.** Write each glyph's atlas rectangle from the atlas's integers,
+not from its texture coordinates. Cull and bound a glyph more cheaply: a
+glyph's coverage is finite and small once its run's reach has passed
+`touchesAnyPixel`, so its bounds need neither the NaN nor the limit
+clamps, and the clip test can be done once a run where the whole run
+lies inside the clip. Append a run's records at once: open the batch and
+find its texture slot once a run, check the primitives' room for the
+whole run, and write each record whole rather than zeroing it first. If
+the store's lookup is still a significant share once those land, find a
+text more cheaply, hashing fewer bytes or keeping the last frame's run
+for each command in order. The primitives stay the same bit for bit.
+Measure each change with `draw/`'s `zig build counts`, then time it.
+
+**Done when.**
+
+- [ ] `draw/`'s `zig build bench -- --check-targets`, in benchmarking
+  mode, meets "1,000 texts, warm: building primitives < 150 µs"
+- [ ] the test card's approved images are unchanged, and
+  `zig build counts` grows by no row elsewhere
+
+**Waits for** nothing.
+
+**Spec.** §13.6, §20.2.
+
+**Status.** Not started. Proposed after `16-defects:07-warm-glyphs` on
+2026-11-28; it closes `17-draw:02-scene-builder`.

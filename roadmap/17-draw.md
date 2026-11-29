@@ -27,7 +27,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
-| `17-draw:02-scene-builder` The scene builder | in progress: the text wall's budget is missed in `zui_glyphs` |
+| `17-draw:02-scene-builder` The scene builder | in progress: the text wall's budget waits on `16-defects:14-builder-glyph-path` |
 | `17-draw:03-cpu-reference` The CPU reference renderer | done |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | done; `test-draw` holds WebGL to interiors alone until `17-draw:05` |
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
@@ -219,11 +219,12 @@ builder's own share, about 180 instructions a glyph, is the next to cut
 once it lands. What remains: the text wall's budget, and both times
 measured in benchmarking mode.
 
-`16-defects:07-warm-glyphs`'s store, its first slice, cut the text wall
-from 16,602,013 instructions a frame to 9,387,360 and its median build
-in normal mode from 1,774.5 µs to 880.9 µs; what is left is the
-builder's own work a glyph, about 245 instructions, which that item's
-Status breaks down.
+`16-defects:07-warm-glyphs`, now done, keeps each text's glyphs between
+frames: it cut the text wall from 16,602,013 instructions a frame to
+9,387,360 and its median build in normal mode from 1,774.5 µs to 880.9
+µs. What is left is the builder's own work a glyph, about 245
+instructions, and the budget now waits on
+`16-defects:14-builder-glyph-path`, whose Grounding breaks it down.
 
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 
