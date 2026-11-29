@@ -219,11 +219,13 @@ const tour_fonts = [_][]const u8{
     "LiberationMono-Regular.ttf",
     "AtkinsonHyperlegible-Italic.ttf",
     "AtkinsonHyperlegible-BoldItalic.ttf",
+    "ComicNeue-Regular.ttf",
+    "ComicNeue-Bold.ttf",
 };
 
 /// The licences of `tour_fonts`, which the tour target embeds, published
 /// with it.
-const tour_font_licences = [_][]const u8{ "OFL.txt", "LiberationMono-LICENSE.txt" };
+const tour_font_licences = [_][]const u8{ "OFL.txt", "LiberationMono-LICENSE.txt", "ComicNeue-OFL.txt" };
 
 fn tourSessionImports(b: *std.Build, truetype_dependency: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) []const std.Build.Module.Import {
     const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));

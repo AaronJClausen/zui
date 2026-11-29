@@ -128,7 +128,7 @@ test "a frame drawn at a scale of 2 makes the same primitives as at 1, twice as 
     defer harness.deinit();
     var builder: zui_draw.SceneBuilder(Harness.Ui.RenderCommand) = try .init(testing.allocator, .{});
     defer builder.deinit(testing.allocator);
-    const settled = harness.settledFrame(.overview, .{ 1440, 900 });
+    const settled = harness.settledFrame(.dashboard, .{ 1440, 900 });
     defer harness.ui.release(settled);
     var doubled = settled.params;
     doubled.scale = 2;
