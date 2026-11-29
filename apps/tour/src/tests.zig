@@ -103,6 +103,7 @@ pub fn Harness(comptime kit: type) type {
             var events: [16]zui.Event = undefined;
             @memcpy(events[0..input.len], input);
             var event_count: usize = input.len;
+            harness.tour.followSystem(input);
             for (harness.tour.environment_changes.drain()) |change| {
                 events[event_count] = .{ .environment = change };
                 event_count += 1;
@@ -187,11 +188,11 @@ pub fn Harness(comptime kit: type) type {
             return .{ @max(0, content[0] - stage.width), @max(0, content[1] - stage.height) };
         }
 
-        /// `screen` in `theme`, settled, with Tab pressed so the first
-        /// control is focused and shows its ring; the caller releases it.
-        /// The first frame takes the theme the tour asks for when it starts,
-        /// so `theme` is given after it.
+        /// `screen` in `theme`, the system's, which the tour follows, settled,
+        /// with Tab pressed so the first control is focused and shows its
+        /// ring; the caller releases it.
         pub fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
+            harness.tour.preference_choices.theme = null;
             harness.tour.show(screen);
             harness.ui.release(harness.frame(default_window));
             harness.ui.release(harness.frameWith(default_window, &.{.{ .environment = .{ .theme = theme } }}));
@@ -391,7 +392,7 @@ test "every screen audits clean in every design, in light and dark, after Tab fo
                 for (kit.offered_screens) |screen| {
                     const audited = harness.frameToAudit(screen, theme);
                     defer harness.ui.release(audited);
-                    try testing.expectEqual(theme, harness.ui.environment().theme);
+                    try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
                     try testing.expectEqual(design_index, harness.tour.appearance.design);
                     try testing.expect(audited.diagnostics.ok());
                     if (in_cells and std.mem.indexOfScalar(tour.Screen, &screens_not_yet_audited_in_cells, screen) != null) continue;
@@ -455,6 +456,21 @@ pub fn Driven(comptime kit: type) type {
             try driven.frames(1);
         }
 
+        /// A frame whose record carries `reported`, as a host reports a
+        /// change of the system's environment, followed by what the tour
+        /// queued; returns the frame.
+        pub fn systemReports(driven: *Self, reported: []const zui.EnvironmentChange) !*const kit.Ui.Frame {
+            var events: [32]zui.Event = undefined;
+            for (reported, events[0..reported.len]) |change, *event| event.* = .{ .environment = change };
+            driven.tour.followSystem(events[0..reported.len]);
+            var event_count = reported.len;
+            for (driven.tour.environment_changes.drain()) |change| {
+                events[event_count] = .{ .environment = change };
+                event_count += 1;
+            }
+            return driven.driver.frame(driven.tour, Tour.declare, events[0..event_count]);
+        }
+
         pub fn focused(driven: *const Self, element_id: zui.Id) bool {
             return driven.ui.focused(element_id);
         }
@@ -504,12 +520,11 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 0), most));
     try driven.press(&.{.down});
     try testing.expectEqual(@as(usize, 1), @intFromEnum(app.screens.settings.section));
-    const theme_index = @intFromEnum(driven.ui.environment().theme);
-    try testing.expect(try driven.tabReaches(zui.Id.of("settings.theme").indexedChild("segment", theme_index), most));
-    const other_theme: zui.Environment.Theme = if (theme_index == 0) .dark else .light;
-    const themes_before = queuedCount(&app.environment_changes, .{ .theme = other_theme });
-    try driven.press(&.{.right});
-    try testing.expectEqual(themes_before + 1, queuedCount(&app.environment_changes, .{ .theme = other_theme }));
+    try testing.expectEqual(@as(?zui.Environment.Theme, .dark), app.preference_choices.theme);
+    try testing.expect(try driven.tabReaches(.of("settings.theme"), most));
+    try driven.press(&.{.up});
+    try testing.expectEqual(@as(?zui.Environment.Theme, .light), app.preference_choices.theme);
+    try testing.expectEqual(@as(usize, 0), queuedCount(&app.environment_changes, .{ .theme = .light }));
 
     try testing.expect(try driven.tabReaches(.of("settings.accent"), most));
     try driven.press(&.{.enter});
@@ -615,8 +630,13 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 6), most));
     try driven.press(&.{.down});
     try testing.expect(try driven.tabReaches(.of("settings.reduced_motion"), most));
-    try driven.press(&.{.space});
+    try driven.press(&.{.down});
+    try driven.press(&.{.down});
+    try testing.expectEqual(@as(?bool, true), app.preference_choices.reduced_motion);
     try testing.expectEqual(@as(usize, 1), queuedCount(&app.environment_changes, .{ .reduced_motion = true }));
+    try testing.expect(try driven.tabReaches(.of("settings.reduced_transparency"), most));
+    try driven.press(&.{.down});
+    try testing.expectEqual(@as(?bool, false), app.preference_choices.reduced_transparency);
     try testing.expect(try driven.tabReaches(.of("settings.larger_targets"), most));
     try driven.press(&.{.space});
     try testing.expectEqual(zui.design.Target.touch, app.preference_choices.pointer);
@@ -651,6 +671,94 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(.of("settings.about.zui"), most));
     try driven.press(&.{.enter});
     try testing.expect(app.about_open);
+}
+
+test "a theme fixed by the user and set back to the system's follows the next change of the system's theme" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var driven: Driven(kit) = .{};
+    try driven.init();
+    defer driven.deinit();
+    const app = driven.tour;
+    _ = try driven.systemReports(&.{.{ .theme = .light }});
+    try driven.frames(2);
+    try testing.expectEqual(zui.Environment.Theme.dark, app.appearance.preferences.?.theme);
+
+    try driven.chord(.comma);
+    app.screens.settings.section = .appearance;
+    try driven.frames(2);
+    try testing.expect(try driven.tabReaches(.of("settings.theme"), 60));
+    try driven.press(&.{.up});
+    try driven.press(&.{.up});
+    try testing.expectEqual(@as(?zui.Environment.Theme, null), app.preference_choices.theme);
+    try driven.frames(1);
+    try testing.expectEqual(zui.Environment.Theme.light, app.appearance.preferences.?.theme);
+
+    _ = try driven.systemReports(&.{.{ .theme = .dark }});
+    _ = try driven.frames(1);
+    try testing.expectEqual(zui.Environment.Theme.dark, app.appearance.preferences.?.theme);
+    try testing.expectEqual(zui.Environment.Theme.dark, driven.ui.environment().theme);
+    _ = try driven.systemReports(&.{.{ .theme = .light }});
+    _ = try driven.frames(1);
+    try testing.expectEqual(zui.Environment.Theme.light, app.appearance.preferences.?.theme);
+}
+
+test "reduced motion fixed by the user holds through the system's changes, and set back follows the system's" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var driven: Driven(kit) = .{};
+    try driven.init();
+    defer driven.deinit();
+    const app = driven.tour;
+    try driven.frames(2);
+    try driven.chord(.comma);
+    app.screens.settings.section = .accessibility;
+    try driven.frames(2);
+    try testing.expect(try driven.tabReaches(.of("settings.reduced_motion"), 60));
+    try driven.press(&.{.down});
+    try driven.press(&.{.down});
+    try testing.expectEqual(@as(?bool, true), app.preference_choices.reduced_motion);
+    _ = try driven.systemReports(&.{});
+    try testing.expect(driven.ui.environment().reduced_motion);
+
+    _ = try driven.systemReports(&.{.{ .reduced_motion = false }});
+    try testing.expect(!app.system_environment.reduced_motion);
+    _ = try driven.systemReports(&.{});
+    try testing.expect(driven.ui.environment().reduced_motion);
+
+    _ = try driven.systemReports(&.{.{ .reduced_motion = true }});
+    try driven.press(&.{.up});
+    try driven.press(&.{.up});
+    try testing.expectEqual(@as(?bool, null), app.preference_choices.reduced_motion);
+    _ = try driven.systemReports(&.{});
+    try testing.expect(driven.ui.environment().reduced_motion);
+    _ = try driven.systemReports(&.{.{ .reduced_motion = false }});
+    try testing.expect(!driven.ui.environment().reduced_motion);
+    try testing.expect(!app.appearance.preferences.?.reduced_motion);
+}
+
+test "every preference the system reports offers the system's first, saying what the system says" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var driven: Driven(kit) = .{};
+    try driven.init();
+    defer driven.deinit();
+    const app = driven.tour;
+    app.preference_choices.theme = null;
+    _ = try driven.systemReports(&.{ .{ .theme = .dark }, .{ .contrast = .high }, .{ .text_scale = 1.25 }, .{ .reduced_motion = true }, .{ .accent = .rgb(0x3584e4) } });
+    try driven.chord(.comma);
+    app.screens.settings.section = .appearance;
+    _ = try driven.frames(2);
+    const appearance = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+    inline for (.{ "System (Dark)", "System (#3584e4)", "System (High)", "System (125%)" }) |expected| {
+        if (!textOf(appearance, expected)) {
+            std.debug.print("no \"{s}\" in Appearance\n", .{expected});
+            return error.NoSystemOption;
+        }
+    }
+    app.screens.settings.section = .accessibility;
+    _ = try driven.frames(2);
+    const accessibility = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+    try testing.expect(textOf(accessibility, "System (On)"));
+    try testing.expect(textOf(accessibility, "System (Off)"));
+    try testing.expect(!textOf(accessibility, "System"));
 }
 
 test "the Settings page audits clean in every design, in light and dark, with each section open" {

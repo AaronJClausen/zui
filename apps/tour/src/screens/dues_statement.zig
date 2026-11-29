@@ -130,7 +130,7 @@ pub fn Using(comptime kit: type) type {
                     shell.spacer(ui);
                     ui.text(view.parameter, .{ .font = shell.fonts.mono, .size = 12 * shell.text_scale, .color = colors.get(.on_surface_muted), .wrap = .none });
                 }
-                const look: Look = .of(ui.environment(), view, shell, &self.appearances[view_index]);
+                const look: Look = .of(view, shell, &self.appearances[view_index]);
                 ui.open(.{
                     .id = viewId(view_index),
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(look.gap), .mirrored = if (view.mirrored) .yes else .inherit },
@@ -199,13 +199,11 @@ pub fn Using(comptime kit: type) type {
             fonts: kit.Fonts,
             tokens: *const kit.Tokens,
 
-            fn of(environment: *const zui.Environment, view: View, shell: *const Shell, appearance: *kit.Appearance) Look {
-                var view_environment = environment.*;
-                if (view.theme) |theme| view_environment.theme = theme;
-                if (view.contrast) |contrast| view_environment.contrast = contrast;
+            fn of(view: View, shell: *const Shell, appearance: *kit.Appearance) Look {
                 const compact = view.density == .compact;
                 const text_scale = shell.text_scale * view.text_factor;
-                var preferences = kit.preferencesOf(&view_environment, shell.preference_choices.*);
+                var preferences = kit.preferencesOf(shell.system_environment, shell.preference_choices.*);
+                if (view.theme) |theme| preferences.theme = theme;
                 if (view.contrast) |contrast| preferences.contrast = contrast;
                 preferences.text_scale = text_scale;
                 if (compact) preferences.density = .compact;

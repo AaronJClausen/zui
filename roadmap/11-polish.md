@@ -63,7 +63,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:48-designs-for-kinds-of-application` Six designs from tokens | done: six designs, each in the tour and clean in the review, with the Table, Link and NumberStepper fixed |
 | `11-polish:49-more-designs-from-tokens` More designs from tokens | done: nine designs, none moved to `11-polish:50-decorated-designs` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started; waits on `17-draw:07-vocabulary` |
-| `11-polish:51-follow-the-system` Every preference can follow the system | not started |
+| `11-polish:51-follow-the-system` Every preference can follow the system | done |
 | `11-polish:52-port-model` The port the tour simulates | done |
 | `11-polish:53-readouts` Readouts that keep their width, and the status bar | done |
 | `11-polish:54-tour-shell` Berthline's shell and its settings | done |
@@ -4132,14 +4132,17 @@ paint (dystopian).
 Each preference the OS reports can be the system's, or fixed by the
 user, and set back to the system's.
 
-**Grounding** (at `9647de6`). `zui_design.Preferences.from` takes the
-environment and the user's choices of density and color vision alone
-(SPEC.md §18.3, `apps/tour/src/kit.zig:195`). The tour's
-`PreferenceChoices` follows the system for contrast and text scale by
-leaving them `null` (`apps/tour/src/kit.zig:182`), but its light and
-dark switch pushes an environment change
-(`11-polish:37-tour-preferences-menu`'s Grounding), so once used the
-theme no longer follows the system's.
+**Grounding** (at `a29dd8f`). `zui_design.Preferences.from` takes the
+environment and the user's choices of density, color vision, corners,
+pointer and accent alone (SPEC.md §18.3, `apps/tour/src/kit.zig:194`).
+The tour's `PreferenceChoices` follows the system for contrast and text
+scale by leaving them `null` (`apps/tour/src/kit.zig:180`), but its
+light and dark switch pushes an environment change
+(`apps/tour/src/screens/settings.zig:142`), as do its reduced motion
+toggle (`:510`) and its start in dark (`apps/tour/src/tour.zig:385`), so
+once used the theme no longer follows the system's. Core's motion and
+the widgets read reduced motion from `ui.environment()`
+(`core/src/motion.zig:67`), not from the preferences.
 
 **Plan.** `zui_design`'s choices hold every preference the environment
 reports (theme, contrast, text scale, reduced motion, reduced
@@ -4151,15 +4154,44 @@ it, and its theme switch becomes the theme's choice.
 
 **Done when.**
 
-- [ ] a theme fixed by the user and set back to the system's follows the
+- [x] a theme fixed by the user and set back to the system's follows the
   next change of the system's theme, in a `zui_testing` test
-- [ ] every preference in the tour has its "System" option
+- [x] every preference in the tour has its "System" option
 
 **Waits for** nothing.
 
 **Spec.** §7.2, §18.3.
 
-**Status.** Not started.
+**Status.** Done. `zui_design.Choices` holds the theme, contrast, text
+scale, reduced motion, reduced transparency and accent as optionals,
+null following the system's, and `Preferences.from` fills each one left
+null from the `zui.Environment` field of its name, so a field
+`20-input:05-system-settings` adds joins with a line in `Choices` and
+one in `Preferences`. `Preferences` gains `reduced_motion`, which no
+resolve reads: core's motion and the widgets read the environment's, so
+an application that fixes it sends it there too, which the doc comments
+and SPEC.md §18.3 say. The tour keeps the environment the host reported,
+`Tour.system_environment`, filled in `followSystem` from the record's
+events in `zuiRecord` (and in the headless harnesses) before its own
+changes are appended, and resolves from it; each preference in Settings
+offers "System (Dark)", "System (High)", "System (125%)", "System
+(#3584e4)" or "System (On)" first, and Accessibility gains *Reduce
+transparency*. The theme is a choice, no longer an environment change;
+the tour's start in dark became the starting choice `.theme = .dark`, so
+it still opens dark, and picking *System* follows the system's theme
+from then on. Reduced motion fixed by the user is sent to the
+environment and sent again after each change the host reports; set back
+to *System*, the system's kept value is sent.
+`hosts/native/examples/remote.zig`, `hosts/web/tools/demo_stream.zig`
+and `replay_input.zig` empty the tour's queue without calling
+`followSystem`, so knowingly do not track the system's environment.
+Tests: three in `core/zui_design/tests.zig` (each choice fixed over the
+system's, a choice set back following the system's next change), and
+three `zui_testing.Driver` tests in `apps/tour/src/tests.zig`: a theme
+fixed and set back follows the next change of the system's theme,
+reduced motion fixed holds through the system's changes and set back
+follows them, and every preference the system reports shows its *System*
+option with what the system says.
 
 ## 11-polish:52-port-model — The port the tour simulates
 

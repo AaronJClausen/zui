@@ -294,6 +294,7 @@ pub fn App(comptime config: Config) type {
             const polled_zoom = record.params.zoom;
             record.params.zoom = app.tour.zoom;
             record.params.viewport = .{ record.params.viewport[0] * polled_zoom / app.tour.zoom, record.params.viewport[1] * polled_zoom / app.tour.zoom };
+            app.tour.followSystem(record.events());
             for (app.tour.environment_changes.drain()) |change| record.append(.{ .environment = change });
             app.tour.perf.dropped_input_events +|= record.dropped_events;
             app.reason = app.frameReason(record);

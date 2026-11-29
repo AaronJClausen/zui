@@ -79,7 +79,36 @@ pub fn Using(comptime kit: type) type {
             break :items listed;
         };
 
-        const ContrastChoice = enum { system, normal, high };
+        fn Fixed(comptime T: type) type {
+            return struct { value: T, label: []const u8 };
+        }
+
+        const fixed_themes = [_]Fixed(zui.Environment.Theme){ .{ .value = .light, .label = "Light" }, .{ .value = .dark, .label = "Dark" } };
+        const fixed_contrasts = [_]Fixed(zui.Environment.Contrast){ .{ .value = .normal, .label = "Normal" }, .{ .value = .high, .label = "High" } };
+        const fixed_switches = [_]Fixed(bool){ .{ .value = false, .label = "Off" }, .{ .value = true, .label = "On" } };
+
+        /// A dropdown whose first option, "System (<what the system
+        /// says>)", sets `chosen` to null, and whose others fix it.
+        fn systemDropdown(ui: *Ui, widgets: kit.Widgets, id: zui.Id, comptime T: type, chosen: *?T, system: T, comptime fixed: []const Fixed(T), name: []const u8) bool {
+            var labels: [fixed.len + 1][]const u8 = undefined;
+            var system_label_bytes: [32]u8 = undefined;
+            labels[0] = "System";
+            var selected: usize = 0;
+            inline for (fixed, 1..) |option, index| {
+                labels[index] = option.label;
+                if (option.value == system) labels[0] = std.fmt.bufPrint(&system_label_bytes, "System ({s})", .{option.label}) catch "System";
+                if (chosen.*) |value| if (value == option.value) {
+                    selected = index;
+                };
+            }
+            if (!widgets.dropdown(ui, id, &selected, &labels, .{ .label = name })) return false;
+            chosen.* = if (selected == 0) null else fixed[selected - 1].value;
+            return true;
+        }
+
+        fn sendReducedMotion(shell: *const Shell) void {
+            shell.changeEnvironment(.{ .reduced_motion = shell.preference_choices.reduced_motion orelse shell.system_environment.reduced_motion });
+        }
 
         /// Every setting Berthline has, a section at a time: a list of the
         /// sections beside a group box of the open one's settings, each on a
@@ -137,13 +166,19 @@ pub fn Using(comptime kit: type) type {
                 changed = widgets.dropdown(ui, design_id, &chosen.design, kit.designs.labels, .{ .label = "Design" }) or changed;
                 ui.close();
 
-                var theme = ui.environment().theme;
-                widgets.labeledRowWith(ui, "Theme", .{ .description = "Light or dark, as the system would report it.", .divider_above = true });
-                if (widgets.segmented(ui, .of("settings.theme"), &theme, .{ .label = "Theme" })) shell.changeEnvironment(.{ .theme = theme });
+                const system = shell.system_environment;
+                widgets.labeledRowWith(ui, "Theme", .{ .description = "Light or dark; System follows the system's.", .divider_above = true });
+                changed = systemDropdown(ui, widgets, .of("settings.theme"), zui.Environment.Theme, &chosen.theme, system.theme, &fixed_themes, "Theme") or changed;
                 ui.close();
 
                 widgets.labeledRowWith(ui, "Accent", .{ .description = "The color of selections, links and the primary buttons.", .divider_above = true });
                 var hex_bytes: [8]u8 = undefined;
+                var system_accent_bytes: [24]u8 = undefined;
+                const system_accent_label = if (system.accent) |system_accent| std.fmt.bufPrint(&system_accent_bytes, "System (#{x:0>2}{x:0>2}{x:0>2})", .{ system_accent.r, system_accent.g, system_accent.b }) catch "System" else "System (none)";
+                if (widgets.button(ui, .of("settings.accent.reset"), system_accent_label, .{ .variant = .tertiary, .size = .small, .disabled = chosen.accent == null })) {
+                    chosen.accent = null;
+                    changed = true;
+                }
                 const accent = shell.colors.get(.accent);
                 const opening = ui.clicked(accent_id) and !page.accent_open;
                 if (opening) page.accent = accent;
@@ -156,25 +191,10 @@ pub fn Using(comptime kit: type) type {
                     if (opening) ui.requestFocus(accent_picker_id.child("hue"));
                     panel.end(ui);
                 }
-                if (widgets.button(ui, .of("settings.accent.reset"), "System's", .{ .variant = .tertiary, .size = .small, .disabled = chosen.accent == null })) {
-                    chosen.accent = null;
-                    changed = true;
-                }
                 ui.close();
 
-                var contrast: ContrastChoice = if (chosen.contrast) |contrast| switch (contrast) {
-                    .normal => .normal,
-                    .high => .high,
-                } else .system;
                 widgets.labeledRowWith(ui, "Contrast", .{ .description = "System follows what the system reports.", .divider_above = true });
-                if (widgets.dropdownEnum(ui, .of("settings.contrast"), &contrast, .{ .label = "Contrast" })) {
-                    chosen.contrast = switch (contrast) {
-                        .system => null,
-                        .normal => .normal,
-                        .high => .high,
-                    };
-                    changed = true;
-                }
+                changed = systemDropdown(ui, widgets, .of("settings.contrast"), zui.Environment.Contrast, &chosen.contrast, system.contrast, &fixed_contrasts, "Contrast") or changed;
                 ui.close();
 
                 widgets.labeledRowWith(ui, "Density", .{ .description = "How tightly controls and rows are spaced.", .divider_above = true });
@@ -183,6 +203,14 @@ pub fn Using(comptime kit: type) type {
 
                 var follows_system_text = chosen.text_scale == null;
                 widgets.labeledRowWith(ui, "Text size", .{ .description = "Every text, and the controls around it.", .divider_above = true });
+                var system_text_bytes: [24]u8 = undefined;
+                const system_text_label = std.fmt.bufPrint(&system_text_bytes, "System ({d:.0}%)", .{system.text_scale * 100}) catch "System";
+                if (widgets.checkbox(ui, .of("settings.system_text"), system_text_label, &follows_system_text, .{})) {
+                    chosen.text_scale = if (follows_system_text) null else page.text_scale;
+                    changed = true;
+                }
+                ui.close();
+                widgets.labeledRowWith(ui, "", .{});
                 if (widgets.slider(ui, .of("settings.text_scale"), &page.text_scale, .{ .min = kit.text_scale_range[0], .max = kit.text_scale_range[1], .step = 0.05, .disabled = follows_system_text, .label = "Text size" })) {
                     chosen.text_scale = page.text_scale;
                     changed = true;
@@ -190,12 +218,6 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(text_size_value_width) }, .child_alignment = .{ .x = .end } } });
                 shell.print(ui, .caption, "{d:.0}%", .{shell.preferences.text_scale * 100});
                 ui.close();
-                ui.close();
-                widgets.labeledRowWith(ui, "", .{});
-                if (widgets.checkbox(ui, .of("settings.system_text"), "Use the system's text size", &follows_system_text, .{})) {
-                    chosen.text_scale = if (follows_system_text) null else page.text_scale;
-                    changed = true;
-                }
                 ui.close();
 
                 widgets.labeledRowWith(ui, "Color vision", .{ .description = "Status colors stay apart for the color vision you choose.", .divider_above = true });
@@ -225,7 +247,9 @@ pub fn Using(comptime kit: type) type {
 
                 widgets.labeledRowWith(ui, "", .{ .divider_above = true });
                 if (widgets.button(ui, .of("settings.reset"), "Reset appearance", .{ .variant = .secondary, .size = .small, .disabled = std.meta.eql(chosen.*, kit.PreferenceChoices{}) })) {
+                    const motion_was_fixed = chosen.reduced_motion != null;
                     chosen.* = .{};
+                    if (motion_was_fixed) sendReducedMotion(shell);
                     changed = true;
                 }
                 ui.close();
@@ -505,9 +529,15 @@ pub fn Using(comptime kit: type) type {
             const chosen = shell.preference_choices;
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.accessibility"), "Accessibility", .{});
-            var reduced_motion = ui.environment().reduced_motion;
+            const system = shell.system_environment;
             widgets.labeledRowWith(ui, "Reduce motion", .{ .description = "Animations land at once, and nothing moves on its own." });
-            if (widgets.toggle(ui, .of("settings.reduced_motion"), "", &reduced_motion, .{ .label = "Reduce motion" })) shell.changeEnvironment(.{ .reduced_motion = reduced_motion });
+            if (systemDropdown(ui, widgets, .of("settings.reduced_motion"), bool, &chosen.reduced_motion, system.reduced_motion, &fixed_switches, "Reduce motion")) {
+                sendReducedMotion(shell);
+                changed = true;
+            }
+            ui.close();
+            widgets.labeledRowWith(ui, "Reduce transparency", .{ .description = "Translucent surfaces become nearly opaque.", .divider_above = true });
+            changed = systemDropdown(ui, widgets, .of("settings.reduced_transparency"), bool, &chosen.reduced_transparency, system.reduced_transparency, &fixed_switches, "Reduce transparency") or changed;
             ui.close();
             var larger_targets = chosen.pointer == .touch;
             widgets.labeledRowWith(ui, "Larger targets", .{ .description = "Every control as large as a finger needs.", .divider_above = true });

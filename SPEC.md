@@ -3481,6 +3481,7 @@ pub const Preferences = struct {
     theme: zui.Environment.Theme = .light,
     contrast: zui.Environment.Contrast = .normal,
     text_scale: f32 = 1,
+    reduced_motion: bool = false,        // read by no resolve: core's motion reads the environment's
     reduced_transparency: bool = false,
     accent: ?zui.Color = null,          // the user's, else the system's, as it is; else the design's seed
     density: Density = .comfortable,     // zui.design.Density: enum { compact, comfortable, roomy }
@@ -3489,6 +3490,21 @@ pub const Preferences = struct {
     pointer: Target = .pointer,          // `.touch` raises every target floor
 };
 
+pub const Choices = struct {
+    theme: ?zui.Environment.Theme = null,  // null: the system's
+    contrast: ?zui.Environment.Contrast = null,
+    text_scale: ?f32 = null,
+    reduced_motion: ?bool = null,
+    reduced_transparency: ?bool = null,
+    accent: ?zui.Color = null,
+    density: Density = .comfortable,
+    color_vision: ColorVision = .typical,
+    corners: CornerPreference = .as_designed,
+    pointer: Target = .pointer,
+};
+
+app.choices.theme = .dark;   // fixed by the user
+app.choices.theme = null;    // the system's again, whatever it says by then
 const preferences: zui_design.Preferences = .from(ui.environment(), app.choices);
 if (!std.meta.eql(preferences, app.preferences)) {
     app.preferences = preferences;
@@ -3496,9 +3512,19 @@ if (!std.meta.eql(preferences, app.preferences)) {
 }
 ```
 
-- **What the OS reports comes from the environment** (§7.2), including
-  `accent`. Density, color vision, the corner preference and the pointer
-  are the user's choices in the application, which `choices` carries.
+- **What the OS reports comes from the environment** (§7.2): the theme,
+  contrast, text scale, reduced motion, reduced transparency and accent,
+  each the system's while its field of `Choices` is null and the user's
+  once set. `Preferences.from` matches the two by field name, so a
+  preference the environment gains joins `Choices` with one line, its
+  `Environment` field made optional, and `Preferences` with another.
+  Density, color vision, the corner preference and the pointer are the
+  user's alone.
+- **Reduced motion is applied by the environment.** Core's motion and
+  the widgets read `ui.environment().reduced_motion`, not the
+  preferences, so an application that fixes it also sends the user's
+  value as an `EnvironmentChange` in its next record, and the system's,
+  kept from what the host reported, when it is set back.
 - **`resolve` is a free function,** since `Design` is the core's and a
   module cannot give it methods. It takes the tokens as a pointer to any
   `zui.design.Tokens(Ui, ExtraRoles)`.

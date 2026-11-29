@@ -44,15 +44,37 @@ pub const ColorVision = color_vision.ColorVision;
 /// gives it; `square` and `bubble` go no further.
 pub const CornerPreference = enum { sharper, as_designed, rounder };
 
-/// What the user chose in the application, which no OS reports.
+/// What the user chose in the application. Each preference the system
+/// also reports is null while it follows the system's, and the user's
+/// value while they fix it; set back to null, it follows the system's
+/// again, whatever the system says by then.
+///
+/// ```zig
+/// app.choices.theme = .dark; // fixed by the user
+/// app.choices.theme = null; // the system's again
+/// const preferences: zui_design.Preferences = .from(ui.environment(), app.choices);
+/// ```
+///
+/// A preference the environment gains joins with one line, its
+/// `zui.Environment` field's name and type made optional, and a field of
+/// the same name in `Preferences`; `Preferences.from` finds it by name.
 pub const Choices = struct {
+    theme: ?zui.Environment.Theme = null,
+    contrast: ?zui.Environment.Contrast = null,
+    text_scale: ?f32 = null,
+    /// Core's motion and the widgets read reduced motion from
+    /// `ui.environment()`, not from the preferences, so an application
+    /// that fixes it also sends the user's value to the environment as a
+    /// `zui.EnvironmentChange` in its next record, and the system's
+    /// again when it is set back to null.
+    reduced_motion: ?bool = null,
+    reduced_transparency: ?bool = null,
+    /// Replaces the design's accent seed's hue and chroma.
+    accent: ?zui.Color = null,
     density: Density = .comfortable,
     color_vision: ColorVision = .typical,
     corners: CornerPreference = .as_designed,
     pointer: Target = .pointer,
-    /// Replaces the design's accent seed's hue and chroma, and overrides
-    /// the system's accent.
-    accent: ?zui.Color = null,
 };
 
 /// Everything a resolve reads besides the design. Two are equal when
@@ -62,6 +84,8 @@ pub const Preferences = struct {
     contrast: zui.Environment.Contrast = .normal,
     /// What text is multiplied by, 1 at the user's normal size.
     text_scale: f32 = 1,
+    /// Read by no resolve: core's motion reads the environment's.
+    reduced_motion: bool = false,
     reduced_transparency: bool = false,
     /// The user's accent, which replaces the design's seed's hue and chroma.
     accent: ?zui.Color = null,
@@ -71,25 +95,22 @@ pub const Preferences = struct {
     /// `.touch` raises every target floor to a finger's.
     pointer: Target = .pointer,
 
-    /// The environment's theme, contrast, text scale, transparency and
-    /// accent, with the user's `choices`. An accent in `choices` wins over
-    /// the system's.
+    /// The user's `choices`, each one left null taken from the
+    /// environment: its theme, contrast, text scale, reduced motion,
+    /// reduced transparency and accent.
     ///
     /// ```zig
-    /// const preferences: zui_design.Preferences = .from(ui.environment(), .{ .density = .compact });
+    /// const preferences: zui_design.Preferences = .from(ui.environment(), .{ .theme = .dark, .density = .compact });
     /// ```
     pub fn from(environment: *const zui.Environment, choices: Choices) Preferences {
-        return .{
-            .theme = environment.theme,
-            .contrast = environment.contrast,
-            .text_scale = environment.text_scale,
-            .reduced_transparency = environment.reduced_transparency,
-            .accent = choices.accent orelse environment.accent,
-            .density = choices.density,
-            .color_vision = choices.color_vision,
-            .corners = choices.corners,
-            .pointer = choices.pointer,
-        };
+        var preferences: Preferences = .{};
+        inline for (@typeInfo(Choices).@"struct".fields) |field| {
+            @field(preferences, field.name) = if (comptime @hasField(zui.Environment, field.name))
+                @field(choices, field.name) orelse @field(environment, field.name)
+            else
+                @field(choices, field.name);
+        }
+        return preferences;
     }
 };
 

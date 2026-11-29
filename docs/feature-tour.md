@@ -2873,6 +2873,15 @@ confuse, or the fills held further apart. Pairs your components list in
 `zui_design.checkDistinguished`, and one that would look alike without
 color fails to compile unless a part names its `.cue`.
 
+Each preference the system reports, the theme, contrast, text size,
+reduced motion, reduced transparency and accent, follows the system
+while its field of `zui_design.Choices` is null and is the user's once
+set: `choices.theme = .dark` fixes the theme, and `choices.theme = null`
+follows the system's again from the next `Preferences.from`, whatever
+the system says by then. Core's motion and the widgets read reduced
+motion from the environment, so an application that fixes it also sends
+it there, as a `zui.EnvironmentChange` in its next record.
+
 `src/appearance.zig`
 
 ```zig
@@ -2894,6 +2903,11 @@ pub const Appearance = struct {
         self.preferences = preferences;
         const repairs = zui_design.resolve(darkroom, preferences, &self.tokens);
         for (repairs.slice()) |repair| log.info("{t} on {t} repaired in {t}", .{ repair.foreground, repair.background, repair.scheme });
+    }
+
+    /// Settings' theme menu: null is its "System" item.
+    pub fn chooseTheme(self: *Appearance, theme: ?zui.Environment.Theme) void {
+        self.choices.theme = theme;
     }
 };
 

@@ -66,12 +66,13 @@ fn expectEveryFieldWritten(tokens: *const Tokens) !void {
 }
 
 test "Preferences.from takes the environment's settings and the user's choices" {
-    const environment: zui.Environment = .{ .theme = .dark, .contrast = .high, .text_scale = 1.5, .reduced_transparency = true };
+    const environment: zui.Environment = .{ .theme = .dark, .contrast = .high, .text_scale = 1.5, .reduced_motion = true, .reduced_transparency = true };
     const preferences: zui_design.Preferences = .from(&environment, .{ .density = .roomy, .color_vision = .deutan, .corners = .rounder, .pointer = .touch, .accent = .rgb(0xff8800) });
     try testing.expectEqual(zui_design.Preferences{
         .theme = .dark,
         .contrast = .high,
         .text_scale = 1.5,
+        .reduced_motion = true,
         .reduced_transparency = true,
         .accent = .rgb(0xff8800),
         .density = .roomy,
@@ -80,6 +81,28 @@ test "Preferences.from takes the environment's settings and the user's choices" 
         .pointer = .touch,
     }, preferences);
     try testing.expectEqual(zui_design.Preferences{}, zui_design.Preferences.from(&.{}, .{}));
+}
+
+test "Preferences.from keeps every preference the user fixed over the system's" {
+    const environment: zui.Environment = .{ .theme = .dark, .contrast = .high, .text_scale = 1.5, .reduced_motion = true, .reduced_transparency = true, .accent = .rgb(0x0078d4) };
+    const fixed: zui_design.Choices = .{ .theme = .light, .contrast = .normal, .text_scale = 0.75, .reduced_motion = false, .reduced_transparency = false, .accent = .rgb(0xff8800) };
+    const preferences: zui_design.Preferences = .from(&environment, fixed);
+    try testing.expectEqual(zui.Environment.Theme.light, preferences.theme);
+    try testing.expectEqual(zui.Environment.Contrast.normal, preferences.contrast);
+    try testing.expectEqual(@as(f32, 0.75), preferences.text_scale);
+    try testing.expect(!preferences.reduced_motion);
+    try testing.expect(!preferences.reduced_transparency);
+    try testing.expectEqual(zui.Color.rgb(0xff8800), preferences.accent.?);
+}
+
+test "a preference set back to the system's follows the system's next change" {
+    var environment: zui.Environment = .{ .theme = .light };
+    var choices: zui_design.Choices = .{ .theme = .dark };
+    try testing.expectEqual(zui.Environment.Theme.dark, zui_design.Preferences.from(&environment, choices).theme);
+    choices.theme = null;
+    try testing.expectEqual(zui.Environment.Theme.light, zui_design.Preferences.from(&environment, choices).theme);
+    environment.apply(.{ .theme = .dark });
+    try testing.expectEqual(zui.Environment.Theme.dark, zui_design.Preferences.from(&environment, choices).theme);
 }
 
 test "resolve writes every field in every theme and contrast at every density" {

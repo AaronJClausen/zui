@@ -308,6 +308,9 @@ pub fn Tour(comptime kit: type) type {
         fonts: kit.Fonts,
         appearance: kit.Appearance = .{},
         preference_choices: kit.PreferenceChoices = .{},
+        /// The environment as the host reported it, the system's, which
+        /// the tour's own environment changes do not reach.
+        system_environment: zui.Environment = .{},
         settings: shared.Settings = .{},
         /// The role the rail last showed the pages of.
         shown_role: shared.Role = .harbourmaster,
@@ -382,7 +385,20 @@ pub fn Tour(comptime kit: type) type {
                 if (field.type != void) @field(tour.screens, field.name) = .{};
                 if (comptime hasHook(field.type, "init")) @field(tour.screens, field.name).init();
             }
-            tour.environment_changes.push(.{ .theme = .dark });
+        }
+
+        /// Keeps the environment the host reports in `events`, before the
+        /// tour's own changes are appended to them, and follows each change
+        /// of reduced motion the user fixed with the user's value, since
+        /// core reads it from the environment.
+        pub fn followSystem(tour: *Self, events: []const zui.Event) void {
+            for (events) |event| switch (event) {
+                .environment => |change| {
+                    tour.system_environment.apply(change);
+                    if (change == .reduced_motion) if (tour.preference_choices.reduced_motion) |fixed| tour.environment_changes.push(.{ .reduced_motion = fixed });
+                },
+                else => {},
+            };
         }
 
         /// Stops every producer, so the sources outlive them.
@@ -447,8 +463,8 @@ pub fn Tour(comptime kit: type) type {
 
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
-            tour.appearance.follow(tour.preference_choices.design, kit.preferencesOf(ui.environment(), tour.preference_choices), tour.fonts);
-            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
+            tour.appearance.follow(tour.preference_choices.design, kit.preferencesOf(&tour.system_environment, tour.preference_choices), tour.fonts);
+            return .init(tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, &tour.system_environment, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
         }
 
         /// The color the tour's page is drawn on, for a renderer to clear
