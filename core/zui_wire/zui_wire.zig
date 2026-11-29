@@ -647,21 +647,37 @@ fn declaresSerialize(comptime T: type) bool {
 
 /// The first pointer `T` holds outside a type that serializes itself.
 fn pointerIn(comptime T: type) ?type {
-    if (declaresSerialize(T)) return null;
-    return switch (@typeInfo(T)) {
-        .pointer, .@"fn", .@"opaque" => T,
-        .optional => |optional| pointerIn(optional.child),
-        .array => |array| pointerIn(array.child),
-        .vector => |vector| pointerIn(vector.child),
-        .error_union => |error_union| pointerIn(error_union.payload),
-        .@"struct" => |info| for (info.fields) |field| {
-            if (pointerIn(field.type)) |Pointer| break Pointer;
-        } else null,
-        .@"union" => |info| for (info.fields) |field| {
-            if (pointerIn(field.type)) |Pointer| break Pointer;
-        } else null,
-        else => null,
+    return PointerSearch(T).first_pointer;
+}
+
+/// Each type is searched once, in a declaration of its own, so the
+/// compiler's branch limit applies to one type's fields at a time and
+/// never to everything a large delivery reaches.
+fn PointerSearch(comptime T: type) type {
+    return struct {
+        const first_pointer: ?type = if (declaresSerialize(T)) null else switch (@typeInfo(T)) {
+            .pointer, .@"fn", .@"opaque" => T,
+            .optional => |optional| pointerIn(optional.child),
+            .array => |array| pointerIn(array.child),
+            .vector => |vector| pointerIn(vector.child),
+            .error_union => |error_union| pointerIn(error_union.payload),
+            .@"struct" => |info| firstPointerInFields(info.fields),
+            .@"union" => |info| firstPointerInFields(info.fields),
+            else => null,
+        };
     };
+}
+
+/// Enough of the compiler's branch limit for one field of a type the wire
+/// walks, so a struct of any size is checked and sent.
+const eval_branches_per_field = 10;
+
+fn firstPointerInFields(comptime fields: anytype) ?type {
+    @setEvalBranchQuota(1000 + eval_branches_per_field * fields.len);
+    for (fields) |field| {
+        if (pointerIn(field.type)) |Pointer| return Pointer;
+    }
+    return null;
 }
 
 /// Little-endian and compact: integers as LEB128, floats as their bits,
@@ -685,8 +701,11 @@ fn encodeValue(writer: *std.Io.Writer, value: anytype) WriteError!void {
         .@"enum" => try encodeValue(writer, @intFromEnum(value)),
         .@"struct" => |info| if (info.layout == .@"packed") {
             try encodeValue(writer, @as(info.backing_integer.?, @bitCast(value)));
-        } else inline for (info.fields) |field| {
-            if (!field.is_comptime) try encodeValue(writer, @field(value, field.name));
+        } else {
+            @setEvalBranchQuota(1000 + eval_branches_per_field * info.fields.len);
+            inline for (info.fields) |field| {
+                if (!field.is_comptime) try encodeValue(writer, @field(value, field.name));
+            }
         },
         .@"union" => |info| {
             if (info.tag_type == null) @compileError("zui_wire: cannot send " ++ @typeName(T) ++ ", a union without a tag");
@@ -759,8 +778,11 @@ fn decodeInto(comptime T: type, value: *T, reader: *std.Io.Reader, storage: *Sto
         },
         .@"struct" => |info| if (info.layout == .@"packed") {
             value.* = @bitCast(try decodeValue(info.backing_integer.?, reader, storage));
-        } else inline for (info.fields) |field| {
-            if (!field.is_comptime) try decodeInto(field.type, &@field(value, field.name), reader, storage);
+        } else {
+            @setEvalBranchQuota(1000 + eval_branches_per_field * info.fields.len);
+            inline for (info.fields) |field| {
+                if (!field.is_comptime) try decodeInto(field.type, &@field(value, field.name), reader, storage);
+            }
         },
         .@"union" => |info| switch (try decodeValue(info.tag_type.?, reader, storage)) {
             inline else => |tag| {

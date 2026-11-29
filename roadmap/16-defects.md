@@ -22,9 +22,10 @@ added on 2026-11-28 and 2026-11-29, are done;
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
 on 2026-11-28, and `16-defects:14-builder-glyph-path`, added on
 2026-11-28, are done; `16-defects:15-node-graph-focus-ring-on-an-edge`
-to `16-defects:17-dashboard-layers`, added on 2026-11-29, are not
-started; and `16-defects:18-idle-check-and-the-minute-wake`, added on
-2026-11-29, is done.
+and `16-defects:17-dashboard-layers`, added on 2026-11-29, are not
+started; and `16-defects:16-wire-payload-check-quota` and
+`16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
+done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -49,7 +50,7 @@ slices it then.
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
 | `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | done: the text wall in 102 µs, the box tree in 12.6 µs, in benchmarking mode |
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
-| `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | not started |
+| `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | done: a source of 300 fields, and of 2,000 measured once |
 | `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | not started |
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
 
@@ -909,13 +910,15 @@ node's ring. Then audit the case.
 An application's source of a large struct, such as the tour's port
 snapshot, compiles over the wire as a small one does.
 
-**Grounding** (at `6a5eb6e`). `zui_wire` checks every delivered type for
-pointers in one compile-time pass, `checkPayloads` and `pointerIn`
-(`core/zui_wire/zui_wire.zig:621`, `:649`), under Zig's default limit of
-1,000 branches. The tour's `Snapshot` is at that limit:
-`11-polish:62-port-model-gaps` kept its yard to a flat `[5]YardPart` to
-fit, and one more field fails `hosts/web`'s `check` and `test-demo`,
-first in `demo-stream` and `replay-input`.
+**Grounding** (at `6a5eb6e`, confirmed at `c63c895`). `zui_wire` checks
+every delivered type for pointers in one compile-time pass,
+`checkPayloads` and `pointerIn` (`core/zui_wire/zui_wire.zig:621`,
+`:649`), under Zig's default limit of 1,000 branches, counted against
+the function that names `Encoder(Ui)` or `Decoder(Ui)`. The tour's
+`Snapshot` is at that limit: `11-polish:62-port-model-gaps` kept its
+yard to a flat `[5]YardPart` to fit, and one more field fails
+`hosts/web`'s `check` and `test-demo`, first in `demo-stream` and
+`replay-input`.
 
 **Plan.** Give the check a branch quota that grows with the fields it
 walks, with `@setEvalBranchQuota`, or walk each type once through a
@@ -923,15 +926,29 @@ memo; then a test with a source of a struct of a few hundred fields.
 
 **Done when.**
 
-- [ ] a `zui_wire` test delivers a source of a struct of 300 fields
-- [ ] the tour's `Snapshot` can gain fields without failing
+- [x] a `zui_wire` test delivers a source of a struct of 300 fields
+- [x] the tour's `Snapshot` can gain fields without failing
   `hosts/web`'s `check`
 
 **Waits for** nothing.
 
 **Spec.** §15.
 
-**Status.** Not started. Found on 2026-11-29 by
+**Status.** Done. Each type is searched for a pointer once, in a
+declaration of its own, `PointerSearch(T).first_pointer`, which Zig
+analyses under a branch limit of its own; the search of a type's fields
+raises that limit by ten branches a field, and so do the encoding and
+decoding of a struct's fields. So the cost no longer adds up in the
+function that names the encoder, and a source of any width compiles. The
+check's three compile errors keep their messages
+(`zig build test-compile-errors` passes). The test "a source of a struct
+of 300 fields round-trips" delivers a `Latest` of a generated struct of
+300 fields, of four types, and a null, and passes in Debug, ReleaseFast
+and ReleaseSafe; at 2,000 fields, tried once and not kept, the wire
+compiled and only the test's own comparison reached the limit. The
+tour's `Snapshot` with one more field, tried and not committed, passes
+`hosts/web`'s `check`, and fails it without the change in `demo-stream`,
+"evaluation exceeded 1000 backwards branches". Found on 2026-11-29 by
 `11-polish:62-port-model-gaps`.
 
 ## 16-defects:17-dashboard-layers — The Dashboard draws within the sokol renderer's layers once its trends fill

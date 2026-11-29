@@ -219,6 +219,65 @@ test "every kind of delivery round-trips, and one holding a pointer sends what i
     }
 }
 
+const wide_snapshot_field_count = 300;
+
+fn WideSnapshotField(comptime index: usize) type {
+    return switch (index % 4) {
+        0 => u32,
+        1 => f32,
+        2 => ?u16,
+        else => [2]i8,
+    };
+}
+
+const WideSnapshot = wide: {
+    @setEvalBranchQuota(1000 * wide_snapshot_field_count);
+    var names: [wide_snapshot_field_count][]const u8 = undefined;
+    var types: [wide_snapshot_field_count]type = undefined;
+    for (0..wide_snapshot_field_count) |index| {
+        names[index] = std.fmt.comptimePrint("field_{d}", .{index});
+        types[index] = WideSnapshotField(index);
+    }
+    break :wide @Struct(.auto, null, &names, &types, &@splat(.{}));
+};
+
+fn wideSnapshotNumbered(seed: u16) WideSnapshot {
+    var snapshot: WideSnapshot = undefined;
+    inline for (@typeInfo(WideSnapshot).@"struct".fields, 0..) |field, index| {
+        const number: u16 = seed +% @as(u16, index);
+        @field(snapshot, field.name) = switch (field.type) {
+            u32 => number,
+            f32 => @floatFromInt(number),
+            ?u16 => if (number % 3 == 0) null else number,
+            else => .{ @truncate(@as(i16, @bitCast(number))), -1 },
+        };
+    }
+    return snapshot;
+}
+
+const WideSnapshotUi = zui.Context(.{ .limits = small_limits, .Text = Text, .Sources = struct { snapshot: zui_async.Latest(WideSnapshot) = .{} } });
+
+test "a source of a struct of 300 fields round-trips" {
+    const deliveries: WideSnapshotUi.Deliveries = .{ .snapshot = wideSnapshotNumbered(41) };
+    const records = [_]WideSnapshotUi.FrameRecord{
+        .{ .params = .{ .now = at(0), .viewport = .{ 100, 100 } }, .deliveries = &deliveries },
+        .{ .params = .{ .now = at(16), .viewport = .{ 100, 100 } }, .deliveries = &.{ .snapshot = null } },
+    };
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(WideSnapshotUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    for (&records) |*record| try encoder.writeRecord(stream.writer(), record);
+
+    var reader = stream.reader();
+    var decoder: zui_wire.Decoder(WideSnapshotUi) = try .init(testing.allocator, .of(WideSnapshotUi));
+    defer decoder.deinit(testing.allocator);
+    for (&records) |*record| {
+        const decoded = (try decoder.next(&reader)).?.record;
+        try testing.expectEqualDeep(record.deliveries.?.snapshot, decoded.deliveries.?.snapshot);
+    }
+}
+
 test "a delivery's own decoding error means the stream is malformed" {
     const unknown_catalog: Catalog = .{ .number = 7, .title = "gloves" };
     const deliveries: DeliveringUi.Deliveries = .{ .battery = null, .log = .empty, .export_job = null, .thumbnails = .empty, .catalog = .{ .catalog = &unknown_catalog }, .theme_files = .empty, .service_replies = .empty };
