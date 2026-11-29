@@ -5,9 +5,11 @@ Stage 17 of SPEC.md §21, in waves 1, 2 and 6 of the platform plan
 primitives and each shape's coverage in the spec, the scene builder, the
 CPU reference, conformance against the reference, every renderer on the
 stage; effects on it; a larger vocabulary: group opacity, rounded and
-rotated clips, more gradients, image source rectangles, paths. One place
-turns a frame's commands into what an output executes, and a CPU
-renderer says what the right pixels are. Nothing here needs a platform.
+rotated clips, more gradients, image source rectangles; a color filter
+over everything drawn; and paths, lines, curves, shapes and trails, from
+research into how to draw them. One place turns a frame's commands into
+what an output executes, and a CPU renderer says what the right pixels
+are. Nothing here needs a platform.
 
 **Done when:** every pixel on every target comes through `zui_draw`; the
 reference's pixels are identical on every machine and optimize mode; the
@@ -34,6 +36,12 @@ slices it then.
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:08-stacking-contexts` Stacking contexts | not started: waiting on the decision |
+| `17-draw:09-color-filter` A color filter over everything zui draws | not started |
+| `17-draw:10-vector-research` Research: lines, curves, shapes and trails | not started |
+| `17-draw:11-paths-in-spec` Paths and their mathematics, in the spec | not started |
+| `17-draw:12-paths-in-the-reference` Paths in the scene builder and the CPU reference | not started |
+| `17-draw:13-paths-on-the-gpu` Paths in every backend | not started |
+| `17-draw:14-views-on-paths` The views drawn with paths | not started |
 
 ---
 
@@ -502,9 +510,9 @@ The commands can express what the components' approved designs draw.
 **Plan.** Each addition is an optional command or field with its
 lowering, so no renderer breaks: opacity and blending for a group; clips
 with rounded corners and under rotation; gradients with more stops and
-radial ones; a source rectangle and a fit for images; filled and stroked
-paths, which the text rasterizer also fills, so an icon need not be a
-font glyph.
+radial ones; a source rectangle and a fit for images; and an icon drawn
+from the paths of `17-draw:10-vector-research` to
+`17-draw:13-paths-on-the-gpu`, so an icon need not be a font glyph.
 
 **Done when.**
 
@@ -515,7 +523,7 @@ font glyph.
 - [ ] an icon is drawn from a path with no icon font loaded
 
 **Waits for** `17-draw:06-effects`, `18-gpu:08-retire-sokol`,
-`17-draw:08-stacking-contexts`.
+`17-draw:08-stacking-contexts`, `17-draw:13-paths-on-the-gpu`.
 
 **Spec.** §13.1, §13.3.
 
@@ -610,3 +618,299 @@ that must paint above everything says so.
 §22.
 
 **Status.** Not started: waiting on the decision.
+
+## 17-draw:09-color-filter — A color filter over everything zui draws
+
+A user who chose a color adjustment can have it applied to every pixel
+zui puts on screen, whatever drew it, or to all but what the application
+marks as a scene, as well as or instead of to the theme's colors.
+
+**Grounding** (at `31c1edc`).
+
+- **The adjustment reaches the theme alone.** `Preferences.color_vision`
+  moves the status roles' hues and lightness, and "images and custom
+  drawing are not recolored" (SPEC.md §18.3, `SPEC.md:3605`;
+  `core/zui_design/zui_design.zig:354-358`). A chart's series take
+  `Tokens.categories`, which a color vision leaves as they are.
+- **The matrices zui has simulate, they do not correct.**
+  `machado_matrices` (`core/zui_design/color_vision.zig:31`) show a
+  color as a dichromat sees it, for the audit. Applied to the screen
+  they would remove differences, not restore them; a filter that helps
+  moves what is lost into what is seen (daltonization), which is again
+  one 3×3 matrix in linear light per adjustment and strength.
+- **No pass touches every pixel of an SDR frame.** Every target blends
+  in the sRGB encoding (§13.6.5), so a matrix in linear light cannot be
+  applied to each primitive and give the same result; only the
+  `scrgb_fp16` target has a present pass over the composited frame
+  (SPEC.md:2097). The terminal's cells and the page's drawer
+  (`renderers/webgl/web/frame_drawer.mjs`) have none.
+- **Some pixels never pass through zui:** a layer the system composites
+  (`28-embed:01-embedding-in-spec`), the OS's cursor and its own window
+  decorations.
+
+**Plan.**
+
+- **The choice, three switches.** The theme's adaptation becomes a
+  choice of its own beside the adjustment, `Preferences` keeping
+  `color_adjustment` and gaining `adjust_theme_colors: bool = true`; the
+  filter is
+  `zui.ColorFilter { adjustment, strength: f32 = 1, scope: enum { off, everything, all_but_exempt } }`,
+  the adjustment moving into the core's vocabulary (`zui.design`) so the
+  frame can carry it and `zui_design` re-exporting it. The application
+  sets it each frame, and the frame carries it, so the wire, the web
+  host and an agent's picture see what the user sees.
+- **What a scene declares.** An element declaring
+  `.color_filter = .exempt`, such as a game's 3D view, a video or a
+  photograph being edited, is left as drawn under `all_but_exempt`. Its
+  shape and clip are emitted as an exempt region, and the pass blends
+  filtered and unfiltered by that region's coverage, so its edge is as
+  smooth as any shape's.
+- **One pass, at the end.** `zui_draw` adds the pass after the frame is
+  composited: decode, the matrix, encode, per pixel, in the reference
+  and in each backend, the SDR target gaining a pass only while a filter
+  is on. The terminal applies the matrix to each cell's colors; the page
+  draws the same pass in WebGL 2.
+- **Strength.** The matrices are interpolated by severity, 0 to 1, since
+  most color vision differences are partial.
+- **What it cannot reach is reported,** once, in `Diagnostics`: a
+  system-composited layer, which `28-embed` marks as such.
+- **Pictures for checks.** Read-back, `zui_testing`'s comparisons and
+  the approved images take the frame before the filter, so a test does
+  not depend on a user's choice.
+- **The tour.** Settings gains, under "Color adjustments", "Theme
+  colors" (a switch), "Whole display" (Off, Everything, Everything but
+  scenes) and "Strength"; one of its pages marks an element exempt, so
+  the third choice shows.
+- **Measured.** The pass's GPU time at 4K on this machine; `counts` and
+  `bench-compare` with the filter off, which must show no change.
+
+**To settle.** The daltonization: planned, the error between a color and
+its simulation at the chosen severity moved onto the channels left
+(Fidaner, Lin and Ozguven), chosen by measuring how far apart the status
+roles and the eight categories are under simulation after the filter,
+against Viénot, Brettel and Mollon's LMS projection and others the
+research finds. What `monochrome` filters, since no matrix gives color
+to someone who sees none: planned, nothing beyond the theme's
+adaptation, its `Whole display` choices disabled. Whether a floating
+descendant of an exempt element is exempt too, which
+`17-draw:08-stacking-contexts` decides with the rest of a context. When
+`20-input:05-system-settings` reports a filter the OS applies itself
+(Windows has one), a System choice follows it, so the two never stack.
+
+**Done when.**
+
+- [ ] SPEC.md §13.6 states the pass, its matrices with their sources,
+  the exempt region and what is reported; §18.3 the three switches
+- [ ] the reference filters each of the test card's scenes for every
+  adjustment, with the same pixels on every machine and in every
+  optimize mode, and every backend matches it at the renderer suite's
+  four scales
+- [ ] an exempt element's pixels are unchanged, and its edge blends by
+  its coverage, in a test of `core/src/tests/` and of the suite
+- [ ] with the filter off, no pass runs and the counts are unchanged
+- [ ] the tour offers the three switches, each changed by keyboard in
+  its test; the terminal's dump shows filtered cells
+
+**Waits for** `11-polish:63-color-adjustments-and-high-contrast`,
+`17-draw:05-renderers-on-zui-draw`, `19-present:01-contract`,
+`18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2`.
+
+**Spec.** §13.6, §17.2, §18.3.
+
+**Status.** Not started.
+
+## 17-draw:10-vector-research — Research: lines, curves, shapes and trails
+
+Before zui draws a line, the research says how it should: which
+techniques, which primitives, what API, what memory and what it costs,
+each answered with prototypes measured on this machine, and whether
+shapes anchored between elements are worth having.
+
+**Grounding** (at `31c1edc`).
+
+- **The commands draw no line or curve.** "The views draw theirs in
+  boxes: a line of values as a column of boxes every 2 units, at most
+  240 to a line, and a curve as boxes along short segments of it"
+  (SPEC.md §19.2.2, `SPEC.md:4299`). `sparkline`, `chart`, `timeline`
+  and `nodeGraph` do so
+  (`core/zui_widgets_views/zui_widgets_views.zig:1213`,
+  `most_line_columns` at `:1754`, `most_curve_segments` of 64 at
+  `:1773`), which shows as stairs on a slope.
+- **Paths are one bullet of `17-draw:07-vocabulary`'s Plan,** "filled
+  and stroked paths, which the text rasterizer also fills", with no
+  primitive, API or budget behind it.
+- **What zui has to build on.** A primitive is one record of 64 bytes
+  (§13.6.2), its coverage the exact area of a pixel cut by straight
+  edges (§13.6.4). `zui_truetype`'s rasterizer flattens quadratic
+  outlines and accumulates their area per cell on the CPU
+  (`text/truetype/src/raster.zig:28`, `:55`, `:112`).
+- **Edges between elements are placed by hand.** `nodeGraph` runs each
+  edge from a port's rim, which it computes from the layout itself
+  (`core/zui_widgets_views/tests.zig:662`).
+
+**Plan.** A report, `VECTOR-RESEARCH-<date>-<commit>.md` at the
+repository's root as the platform audit is, answering each question with
+what was read, what was prototyped and what was measured. Prototypes are
+throwaway, on `zui_draw`'s reference and on whatever GPU path exists
+when the research is done.
+
+1. **Techniques.** Expanding strokes and filling into triangles on the
+   CPU (Lyon, tiny-skia); analytic coverage per segment, as zui's
+   rectangles have, for lines, polylines and trails; curves evaluated in
+   a shader (Loop and Blinn; Slug's bands); stencil, then cover; signed
+   distances; and compute rasterizers in tiles (Vello, Pathfinder), with
+   what each needs of a backend in `18-gpu`, and what each costs at 1,
+   1.25, 1.5 and 2 times scale.
+2. **Primitives.** Lines and polylines, quadratic, cubic and rational
+   quadratic curves (exact circles, ellipses and arcs), polygons, and
+   what reduces to them: Catmull-Rom, Hermite and B-splines, and NURBS,
+   split into rational pieces at their knots, and whether NURBS earn
+   their place. Strokes: width, joins, caps, dashes, a gradient along
+   the stroke, and trails, whose width, color and alpha vary per point.
+   Fills: even-odd and non-zero.
+3. **Data and memory.** Points and segment kinds in columns, pools fixed
+   at `init` from `Config`, a path that does not fit left out whole and
+   counted (§17.2); what is kept between frames, such as an icon's
+   flattened outline by its hash; how a chart of more points than pixels
+   is reduced (per-column min and max, largest-triangle-three- buckets),
+   and by whom; the precision of `f32` at a chart's extremes.
+4. **The API.** How an application declares a path: inside an element's
+   box, in its units, so layout, clipping, transforms and the stacking
+   contexts hold; a builder, slices of points, or both; hit testing on a
+   stroke, so an edge can be clicked; semantics and what an agent's
+   outline says of a path; its size on the wire; its lowering for a
+   renderer that draws none, and the terminal's cells (braille dots).
+5. **Shapes between elements.** A shape anchored to elements rather than
+   to coordinates: an anchor as an element, a point on its box or border
+   (a side and a fraction along it, a corner, the centre) and an offset,
+   snapping to points the element declares, routed straight,
+   orthogonally or as a curve, for node graphs, diagrams, callouts and a
+   tutorial's arrows. The questions: anchors resolved by the core at
+   emission, once layout is known, or a module on the public API reading
+   the last frame's rectangles, a frame late while anything moves; what
+   happens across scrolling, clips, transforms, floating elements and
+   stacking contexts, and which context paints it; whether `nodeGraph`
+   is simpler on it. The research may conclude it is not worth building,
+   and says why.
+6. **The scenes measured,** added to `core/bench/bench.zig`: a chart of
+   16 series of 2,000 points, a wall of 200 sparklines, 500 node-graph
+   edges, 300 icons, a trail of 1,000 points, and 100 shapes between
+   elements; each for building the primitives, their bytes, the memory
+   fixed at `init`, and GPU time.
+
+**Done when.**
+
+- [ ] the report answers the six questions with its measurements, and
+  recommends a technique, a set of primitives, an API and budgets
+- [ ] `17-draw:11-paths-in-spec` to `17-draw:14-views-on-paths` are
+  rewritten from it, items added or retired as it finds, and what needs
+  the owner's choice is under *Open* in `roadmap/decisions.md` and in
+  SPEC.md §22
+
+**Waits for** `17-draw:05-renderers-on-zui-draw`.
+
+**Spec.** §13.6, §17.2, §19.2.2, §20.2.
+
+**Status.** Not started.
+
+## 17-draw:11-paths-in-spec — Paths and their mathematics, in the spec
+
+SPEC.md defines what `17-draw:10-vector-research` recommends: the
+commands and primitives for paths, their coverage, their API, their
+limits and their budgets.
+
+**Grounding.** `17-draw:10-vector-research`'s report.
+
+**Plan.** As `17-draw:01-primitives-in-spec` did for rectangles: the
+path commands and what each lowers to (§13.1, §13.3); the primitives and
+the coverage of each as code, with its tolerance (§13.6.2, §13.6.4); the
+API in the declaration; `Config`'s limits and what happens past them;
+budgets proposed for the owner in §20.2.
+
+**Done when.**
+
+- [ ] SPEC.md states each, and the owner has approved the budgets
+- [ ] every new public API is exercised in `core/tests/instantiate.zig`,
+  and each configuration mistake's message pinned by a compile-error
+  case, as stubs where the code is not yet written
+
+**Waits for** `17-draw:10-vector-research`.
+
+**Spec.** §13.1, §13.3, §13.6, §17.2, §20.2.
+
+**Status.** Not started.
+
+## 17-draw:12-paths-in-the-reference — Paths in the scene builder and the CPU reference
+
+The scene builder turns path commands into primitives, and the reference
+draws them, the same pixels on every machine and in every optimize mode.
+
+**Grounding.** `17-draw:11-paths-in-spec`.
+
+**Plan.** The core's commands and declaration, the builder's lowering,
+and the reference's coverage, reusing `zui_truetype`'s accumulation
+where the research found it fits; the research's scenes in
+`core/bench/bench.zig`, within their budgets.
+
+**Done when.**
+
+- [ ] the test card gains a scene of paths, approved from the reference
+- [ ] the research's scenes meet their §20.2 budgets in benchmarking
+  mode, and allocate nothing after `init`
+- [ ] a path past a limit is left out whole and counted
+
+**Waits for** `17-draw:11-paths-in-spec`.
+
+**Spec.** §13.6, §20.2.
+
+**Status.** Not started.
+
+## 17-draw:13-paths-on-the-gpu — Paths in every backend
+
+Every GPU backend draws paths, matching the reference.
+
+**Grounding.** `17-draw:12-paths-in-the-reference`.
+
+**Plan.** The shaders and pipelines the research chose, in every
+language `18-gpu:02-shaders` writes, for Direct3D, OpenGL and WebGL 2; a
+backend added later (`18-gpu:06-vulkan`, `18-gpu:07-webgpu`,
+`14-macos:05-metal`) passes the same suite, so draws them too.
+
+**Done when.**
+
+- [ ] each backend passes the renderer suite's scene of paths against
+  the reference at its four scales
+- [ ] the research's GPU times are met on this machine
+
+**Waits for** `17-draw:12-paths-in-the-reference`, `18-gpu:03-direct3d`,
+`18-gpu:04-opengl`, `18-gpu:05-webgl2`.
+
+**Spec.** §13.6, §16.8.
+
+**Status.** Not started.
+
+## 17-draw:14-views-on-paths — The views drawn with paths
+
+`zui_widgets_views` draws its lines and curves as paths, not boxes.
+
+**Grounding.** SPEC.md §19.2.2's boxes (`SPEC.md:4299`);
+`core/zui_widgets_views/zui_widgets_views.zig:1213`, `:1754`, `:1773`.
+
+**Plan.** `sparkline`, `chart`, `timeline` and `nodeGraph` declare
+paths; a chart's series reduced as the research says; the terminal's
+lowering of a line. If the research recommends shapes between elements,
+`nodeGraph`'s edges take them, and that work is an item of its own.
+
+**Done when.**
+
+- [ ] no view draws a line or curve in boxes, and §19.2.2 says so
+- [ ] the tour's Telemetry and Dashboard are compared before and after
+  in screenshots, commands per frame and `bench-compare`, and `counts`
+  grows by no more than CI's 2% or falls
+- [ ] the terminal's dump of every screen cuts nothing short
+
+**Waits for** `17-draw:13-paths-on-the-gpu`.
+
+**Spec.** §19.2.2.
+
+**Status.** Not started.

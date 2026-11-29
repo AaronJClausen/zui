@@ -17,7 +17,7 @@ queue, and how items are labelled and judged. Everything else is in
 | [`roadmap/14-macos.md`](roadmap/14-macos.md) | macOS, set aside until the owner takes it up, and stage 14, its Metal backend |
 | [`roadmap/15-charter.md`](roadmap/15-charter.md) | stage 15, the charter: the platform plan's scope in the spec, its items in the roadmap, and the module graph |
 | [`roadmap/16-defects.md`](roadmap/16-defects.md) | stage 16, standing defects: the core's limits, the Windows, Linux and terminal hosts, the glyph atlas |
-| [`roadmap/17-draw.md`](roadmap/17-draw.md) | stage 17, drawing: `zui_draw`, the CPU reference, conformance against it, the renderers on it, effects and a larger vocabulary |
+| [`roadmap/17-draw.md`](roadmap/17-draw.md) | stage 17, drawing: `zui_draw`, the CPU reference, conformance against it, the renderers on it, effects, a larger vocabulary, a color filter over everything drawn, and paths after research into them |
 | [`roadmap/18-gpu.md`](roadmap/18-gpu.md) | stage 18, the GPU: `zui_gpu`, its shaders, and zui's own Direct3D, OpenGL, WebGL 2, Vulkan and WebGPU backends; sokol retired |
 | [`roadmap/19-present.md`](roadmap/19-present.md) | stage 19, presentation: the present contract, the loop by the frame clock, hosts that keep time, loss and resize, damage, cells as units |
 | [`roadmap/20-input.md`](roadmap/20-input.md) | stage 20, input: the second breaking change, designed once and adopted by the core, the modules, the wire and the hosts |
@@ -138,10 +138,12 @@ next. An item's entry is in the file its group names.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
+| `11-polish:63-color-adjustments-and-high-contrast` | `core/zui_design/`, `apps/tour/`, `apps/review/` | | |
 | `11-polish:51-follow-the-system` | `core/zui_design/`, `apps/tour/` | | |
 | `16-defects:17-dashboard-layers` | `apps/tour/`, `core/zui_widgets_views/` | | |
 | `16-defects:19-cells-audit` | `apps/tour/` | | |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
+| `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-zui-draw` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
 | `26-profile:02-collector` | `core/zui_profile/` | `26-profile:01-profiler-in-spec` | in progress: the collector is built; the tour's run remains |
@@ -156,6 +158,11 @@ next. An item's entry is in the file its group names.
 | `18-gpu:04-opengl` | `gpu/gl/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | |
 | `28-embed:02-shared-textures` | `gpu/`, `renderers/` | `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `18-gpu:05-webgl2` | `gpu/`, `renderers/webgl/`, `hosts/web/`, `apps/test_card/` | `18-gpu:04-opengl` | |
+| `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-zui-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
+| `17-draw:11-paths-in-spec` | `SPEC.md` | `17-draw:10-vector-research` | |
+| `17-draw:12-paths-in-the-reference` | `core/src/`, `draw/`, `core/bench/`, `apps/test_card/` | `17-draw:11-paths-in-spec` | |
+| `17-draw:13-paths-on-the-gpu` | `gpu/` | `17-draw:12-paths-in-the-reference`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
+| `17-draw:14-views-on-paths` | `core/zui_widgets_views/`, `renderers/terminal/` | `17-draw:13-paths-on-the-gpu` | |
 | `19-present:02-the-app-loop` | `core/zui_app/` | `19-present:01-contract` | |
 | `18-gpu:08-retire-sokol` | `renderers/sokol/`, `core/src/surface.zig`, `.github/` | `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2`, `19-present:01-contract` | |
 | `11-polish:10-samples` | `examples/` | `11-polish:09-template-project`, `18-gpu:08-retire-sokol` | waiting on `18-gpu:08-retire-sokol` |

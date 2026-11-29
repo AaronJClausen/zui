@@ -75,6 +75,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | done |
 | `11-polish:61-tour-host-services` Copy, Export and Import through the host | done |
 | `11-polish:62-port-model-gaps` Damage claims, reefer set points and the yard's flows in the port model | done |
+| `11-polish:63-color-adjustments-and-high-contrast` Color adjustments and high contrast, named as choices | not started |
 
 ### The design system
 
@@ -4965,3 +4966,79 @@ terminal's `--every-screen` cuts nothing short; the raylib cycle (600
 frames) and the native one (300) print 0 layer overflows, 0 glyph atlas
 overflows, diagnostics ok: true; `hosts/web`'s `check` and `test-demo`
 in Debug and ReleaseSafe pass.
+
+## 11-polish:63-color-adjustments-and-high-contrast — Color adjustments and high contrast, named as choices
+
+Two preferences are named as what a user may turn on, not as how the
+user differs: the colors the theme holds apart are a *color adjustment*
+that is off by default, and contrast is *high contrast*, off, on or the
+system's.
+
+**Grounding** (at `31c1edc`).
+
+- **Color vision is named against a norm.** `zui_design.ColorVision` is
+  `enum { typical, protan, deutan, tritan, achromat }`
+  (`core/zui_design/color_vision.zig:13`, SPEC.md §18.3), the default
+  `.typical` in `Preferences` (`core/zui_design/zui_design.zig:50`,
+  `:69`), the permutations' axis (`core/zui_design/permutations.zig:30`)
+  and the tour's choices (`apps/tour/src/kit.zig:179`). The tour's row
+  is "Color vision" with a dropdown of the tags
+  (`apps/tour/src/screens/settings.zig:201-202`), labeled by
+  `labelFromIdentifier`, so it reads "Typical"; the storyboard draws it
+  so (`apps/tour/STORYBOARD.md:664`).
+- **The name reaches stored keys.** A permutation's key spells the axis,
+  `color_vision=typical`, in 46 verdicts of
+  `apps/review/snapshots/session.verdicts.zon`, in
+  `core/zui_design/permutations_tests.zig:130` and in the review's
+  README.
+- **Contrast is a dropdown of three words.** `ContrastChoice` is
+  `enum { system, normal, high }`
+  (`apps/tour/src/screens/settings.zig:82`), shown as "Contrast"
+  (`:165-178`). The core's `Environment.Contrast` is
+  `enum { normal, high }` (`core/src/input.zig:344`), what the OS
+  reports.
+
+**Plan.**
+
+- **`ColorAdjustment`.** `zui_design.ColorVision` becomes
+  `zui_design.ColorAdjustment = enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }`,
+  `Preferences.color_vision` becomes `.color_adjustment`, defaulting to
+  `.off`, and the axis and its key become `color_adjustment=off`. What
+  each does to the status roles is unchanged. The simulations'
+  `Deficiency` keeps its clinical names: it is the audit's vocabulary,
+  and no user chooses it.
+- **The stored keys are rewritten,** not left to fail: the verdicts'
+  keys are renamed in place, their hashes unchanged, since no drawing
+  changes.
+- **The tour's rows.** "Color adjustments", described as "Hold the
+  colors that carry meaning apart, for the colors you tell apart least",
+  a dropdown labeled Off, Red–green (protan), Red–green (deutan),
+  Blue–yellow (tritan) and Monochrome, given as labels of its own rather
+  than the tags'. "High contrast", a `radioGroup` in a row of System,
+  Off and On, `ContrastChoice` becoming `enum { system, off, on }`;
+  System shows what the system reports beside it. The core's
+  `Environment.Contrast` stays, as what the OS reports. The words match
+  the code's spelling; `zui_locale` translates them later.
+- **The pattern for the rest.** System, Off, On is how
+  `11-polish:51-follow-the-system` then offers every preference the
+  environment reports as a switch.
+
+**Done when.**
+
+- [ ] no `typical` is left in an API, a key or a label, and
+  `rg -n "color_vision|ColorVision"` finds nothing in the code, its
+  tests, SPEC.md or the documents a user reads
+- [ ] the review's verdicts load under their new keys, every one still
+  matching, and `zui_design`'s tests of the adaptation pass unchanged
+  but for the names
+- [ ] the tour's Settings shows "Color adjustments" and "High contrast"
+  with their choices, each changed by keyboard in the tour's test, in
+  pixels and in cells
+- [ ] SPEC.md §18.3, the feature tour, the storyboard and the review's
+  README name the new choices
+
+**Waits for** nothing.
+
+**Spec.** §7.2, §18.3.
+
+**Status.** Not started.
