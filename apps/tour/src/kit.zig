@@ -176,8 +176,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const PreferenceChoices = struct {
             /// Its place in `designs.all`; zui's default is the first.
             design: usize = 0,
-            /// The tour opens dark until the user picks the system's.
-            theme: ?zui.Environment.Theme = .dark,
+            theme: ?zui.Environment.Theme = null,
             contrast: ?zui.Environment.Contrast = null,
             text_scale: ?f32 = null,
             /// Sent to the environment too, which core's motion reads.

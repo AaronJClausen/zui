@@ -309,8 +309,9 @@ pub fn Tour(comptime kit: type) type {
         appearance: kit.Appearance = .{},
         preference_choices: kit.PreferenceChoices = .{},
         /// The environment as the host reported it, the system's, which
-        /// the tour's own environment changes do not reach.
-        system_environment: zui.Environment = .{},
+        /// the tour's own environment changes do not reach. Dark until a
+        /// host reports a theme, so the tour opens dark where none does.
+        system_environment: zui.Environment = .{ .theme = .dark },
         settings: shared.Settings = .{},
         /// The role the rail last showed the pages of.
         shown_role: shared.Role = .harbourmaster,

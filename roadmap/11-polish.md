@@ -4177,21 +4177,23 @@ changes are appended, and resolves from it; each preference in Settings
 offers "System (Dark)", "System (High)", "System (125%)", "System
 (#3584e4)" or "System (On)" first, and Accessibility gains *Reduce
 transparency*. The theme is a choice, no longer an environment change;
-the tour's start in dark became the starting choice `.theme = .dark`, so
-it still opens dark, and picking *System* follows the system's theme
-from then on. Reduced motion fixed by the user is sent to the
-environment and sent again after each change the host reports; set back
-to *System*, the system's kept value is sent.
-`hosts/native/examples/remote.zig`, `hosts/web/tools/demo_stream.zig`
-and `replay_input.zig` empty the tour's queue without calling
-`followSystem`, so knowingly do not track the system's environment.
-Tests: three in `core/zui_design/tests.zig` (each choice fixed over the
-system's, a choice set back following the system's next change), and
-three `zui_testing.Driver` tests in `apps/tour/src/tests.zig`: a theme
-fixed and set back follows the next change of the system's theme,
-reduced motion fixed holds through the system's changes and set back
-follows them, and every preference the system reports shows its *System*
-option with what the system says.
+the tour's start in dark, an environment change it made up, became a
+kept system environment that is dark until the host reports a theme,
+with the theme's choice on *System*: the tour opens dark where no host
+reports one (the headless tests, the terminal's dumps, the web streams)
+and follows the system everywhere else, so a light desktop now opens the
+tour light. Reduced motion fixed by the user is sent to the environment
+and sent again after each change the host reports; set back to *System*,
+the system's kept value is sent. `hosts/native/examples/remote.zig`,
+`hosts/web/tools/demo_stream.zig` and `replay_input.zig` empty the
+tour's queue without calling `followSystem`, so knowingly do not track
+the system's environment. Tests: three in `core/zui_design/tests.zig`
+(each choice fixed over the system's, a choice set back following the
+system's next change), and three `zui_testing.Driver` tests in
+`apps/tour/src/tests.zig`: a theme fixed and set back follows the next
+change of the system's theme, reduced motion fixed holds through the
+system's changes and set back follows them, and every preference the
+system reports shows its *System* option with what the system says.
 
 ## 11-polish:52-port-model — The port the tour simulates
 

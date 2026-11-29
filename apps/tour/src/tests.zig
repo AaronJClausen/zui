@@ -192,7 +192,6 @@ pub fn Harness(comptime kit: type) type {
         /// with Tab pressed so the first control is focused and shows its
         /// ring; the caller releases it.
         pub fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
-            harness.tour.preference_choices.theme = null;
             harness.tour.show(screen);
             harness.ui.release(harness.frame(default_window));
             harness.ui.release(harness.frameWith(default_window, &.{.{ .environment = .{ .theme = theme } }}));
@@ -520,9 +519,9 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 0), most));
     try driven.press(&.{.down});
     try testing.expectEqual(@as(usize, 1), @intFromEnum(app.screens.settings.section));
-    try testing.expectEqual(@as(?zui.Environment.Theme, .dark), app.preference_choices.theme);
+    try testing.expectEqual(@as(?zui.Environment.Theme, null), app.preference_choices.theme);
     try testing.expect(try driven.tabReaches(.of("settings.theme"), most));
-    try driven.press(&.{.up});
+    try driven.press(&.{.down});
     try testing.expectEqual(@as(?zui.Environment.Theme, .light), app.preference_choices.theme);
     try testing.expectEqual(@as(usize, 0), queuedCount(&app.environment_changes, .{ .theme = .light }));
 
@@ -679,14 +678,22 @@ test "a theme fixed by the user and set back to the system's follows the next ch
     try driven.init();
     defer driven.deinit();
     const app = driven.tour;
-    _ = try driven.systemReports(&.{.{ .theme = .light }});
     try driven.frames(2);
     try testing.expectEqual(zui.Environment.Theme.dark, app.appearance.preferences.?.theme);
+    _ = try driven.systemReports(&.{.{ .theme = .light }});
+    _ = try driven.frames(1);
+    try testing.expectEqual(zui.Environment.Theme.light, app.appearance.preferences.?.theme);
 
     try driven.chord(.comma);
     app.screens.settings.section = .appearance;
     try driven.frames(2);
     try testing.expect(try driven.tabReaches(.of("settings.theme"), 60));
+    try driven.press(&.{.down});
+    try driven.press(&.{.down});
+    try testing.expectEqual(@as(?zui.Environment.Theme, .dark), app.preference_choices.theme);
+    _ = try driven.systemReports(&.{.{ .theme = .light }});
+    _ = try driven.frames(1);
+    try testing.expectEqual(zui.Environment.Theme.dark, app.appearance.preferences.?.theme);
     try driven.press(&.{.up});
     try driven.press(&.{.up});
     try testing.expectEqual(@as(?zui.Environment.Theme, null), app.preference_choices.theme);
@@ -741,7 +748,6 @@ test "every preference the system reports offers the system's first, saying what
     try driven.init();
     defer driven.deinit();
     const app = driven.tour;
-    app.preference_choices.theme = null;
     _ = try driven.systemReports(&.{ .{ .theme = .dark }, .{ .contrast = .high }, .{ .text_scale = 1.25 }, .{ .reduced_motion = true }, .{ .accent = .rgb(0x3584e4) } });
     try driven.chord(.comma);
     app.screens.settings.section = .appearance;

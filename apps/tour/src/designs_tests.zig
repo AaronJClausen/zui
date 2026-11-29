@@ -57,7 +57,7 @@ test "the Settings page's design dropdown restyles the running tour from the nex
         const expected = tokensIn(kit, app, design);
         try testing.expect(std.meta.eql(expected, app.appearance.tokens));
         try testing.expect(!std.meta.eql(previous, app.appearance.tokens));
-        try testing.expectEqual(kit.backgroundWith(driven.ui.environment(), app.preference_choices), app.background());
+        try testing.expectEqual(kit.backgroundWith(&app.system_environment, app.preference_choices), app.background());
         previous = app.appearance.tokens;
     }
 }
