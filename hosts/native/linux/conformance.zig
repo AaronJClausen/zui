@@ -10,6 +10,7 @@ const zui = @import("zui");
 const zui_testing = @import("zui_testing");
 const Host = zui_host.linux.WaylandHost;
 const keys = zui_host.linux.keys;
+const xkb = zui_host.linux.xkb;
 const TitleBar = zui_host.linux.TitleBar;
 const desktop_bus = zui_host.linux.desktop_bus;
 const locale = zui_host.linux.locale;
@@ -421,6 +422,39 @@ test "keys type their text, but not with Control held, and Enter types nothing" 
     _ = polled.poll(window_host);
     try testing.expectEqualStrings("", typedText(&polled, &buffer));
     try testing.expect(polled.find(.key_down).?.modifiers.control);
+}
+
+test "without a keymap a key types nothing, and once the system's default keymap is handed over, as to a harness without a seat, it types its letter" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    forgetKeymap(window_host);
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    var buffer: [32]u8 = undefined;
+    const evdev_code_of_o = evdevCodeOf(window_host, .o).?;
+
+    window_host.onKey(evdev_code_of_o, true);
+    window_host.onKey(evdev_code_of_o, false);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(zui.Key.o, polled.find(.key_down).?.key);
+    try testing.expectEqualStrings("", typedText(&polled, &buffer));
+
+    try window_host.useKeymap(null);
+    window_host.onKey(evdev_code_of_o, true);
+    window_host.onKey(evdev_code_of_o, false);
+    _ = polled.poll(window_host);
+    try testing.expectEqualStrings("o", typedText(&polled, &buffer));
+}
+
+/// As a compositor with no seat leaves the host: no keymap was ever sent.
+fn forgetKeymap(window_host: *Host) void {
+    if (window_host.key_state) |state| xkb.xkb_state_unref(state);
+    if (window_host.keymap) |keymap| xkb.xkb_keymap_unref(keymap);
+    window_host.key_state = null;
+    window_host.keymap = null;
 }
 
 test "the close button closes the window at the next poll" {

@@ -42,7 +42,7 @@ slices it then.
 | `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | done |
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
-| `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | not started |
+| `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
 
 ---
@@ -578,34 +578,53 @@ selected and hovered node's surface, in every scheme and density.
 The test card's script passes on the Linux host under Weston, as it does
 on the terminal and raylib hosts.
 
-**Grounding** (at `46f1803`). CI's "hosts/native: examples and targets"
+**Grounding** (at `eff7a0e`). CI's "hosts/native: examples and targets"
 job runs `zig build test-card -- --script` through the Wayland host
-under a headless Weston (`.github/workflows/ci.yml:581`). It fails at
+under a headless Weston (`.github/workflows/ci.yml:581`). It failed at
 step 16, "type into the text field"
 (`apps/test_card/src/script.zig:74`): the step types " ok" and expects
-the field to read "zui ok", and it reads "zui". It failed at `d2450e6`,
-before the four lanes of 2026-11-28, and every lane's local CI saw the
-same; the step after it on X11, under `xvfb-run`, was not reached in
-those runs.
+the field to read "zui ok", and it read "zui". That Weston has no input
+devices, so it offers no seat (`.github/workflows/ci.yml:544`): no
+`wl_keyboard`, so no `keymap` event, and the host's `key_state` stays
+null. `WaylandHost.typeKey` (`hosts/native/linux/wayland_host.zig:1439`)
+then types nothing, while `keyOf` still names each key from its US
+place, which is why Tab, Enter, Escape and Space worked. A compositor
+sends `wl_keyboard.keymap` before any key; the script's driver,
+`ScriptThroughDisplayServerEvents` in
+`hosts/native/examples/test_card.zig`, struck keys without one. The host
+offers `useKeymap(null)` (`wayland_host.zig:1333`) for a harness without
+a seat, and the host suite already calls it
+(`hosts/native/linux/conformance.zig:60`). On a desktop (Hyprland),
+whose seat sends a keymap, the script passed, and on X11, whose server
+always has a keymap, it passed too.
 
-**Plan.** Find where the typed text is lost between the script's `.text`
-action (`apps/test_card/src/script.zig:240`), the Wayland host's
-keyboard or text-input handling and the field. Run the same step on X11
-to tell a Wayland-only loss from one in the host's shared input path.
-Fix the host, never the script's expectation.
+**Plan.** The driver does what a compositor's seat would: before its
+first key or text on Wayland, with no keymap received, it hands the host
+the system's default through `useKeymap(null)`. A host test pins the
+contract the driver relies on: without a keymap a key types nothing, and
+once the default is handed over the same key types its letter. The host
+and the script's expectation are unchanged.
 
 **Done when.**
 
-- [ ] `zig build test-card -- --script` passes from `hosts/native/`
+- [x] `zig build test-card -- --script` passes from `hosts/native/`
   under Weston, and with `ZUI_HOST_BACKEND=x11` under `xvfb-run`
-- [ ] the "hosts/native: examples and targets" leg passes in
+- [x] the "hosts/native: examples and targets" leg passes in
   `zig build ci`
+- [x] a host test pins that a key types nothing without a keymap and its
+  letter once `useKeymap(null)` has handed over the system's default
 
 **Waits for** nothing.
 
 **Spec.** §7, §16.
 
-**Status.** Not started. Found by every lane's local CI on 2026-11-28.
+**Status.** Done. The driver hands over the system's default keymap when
+the compositor sent none, as a seat would; the test "without a keymap a
+key types nothing, …" in `hosts/native/linux/conformance.zig` pins the
+contract. The script passes all 16 steps under the CI container's
+headless Weston and under its Xvfb with `ZUI_HOST_BACKEND=x11`, and on
+Hyprland and Xwayland here. Found by every lane's local CI on
+2026-11-28.
 
 ## 16-defects:13-test-compile-time — The tests that take minutes to compile
 

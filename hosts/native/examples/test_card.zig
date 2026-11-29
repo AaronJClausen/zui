@@ -51,6 +51,9 @@ const ScriptThroughDisplayServerEvents = struct {
 
     fn deliverToWayland(host: *zui_host.linux.WaylandHost, input: zui_test_card.script.Input) void {
         const window = host.windowById(.main) orelse return;
+        if (host.keymap == null and (input == .key or input == .text)) {
+            host.useKeymap(null) catch |err| return std.log.err("a compositor without a seat sends no keymap, and the system's default would not load: {t}", .{err});
+        }
         const per_unit = host.surfaceCoordinatesPerUnit(.main);
         switch (input) {
             .pointer_move => |position| {
