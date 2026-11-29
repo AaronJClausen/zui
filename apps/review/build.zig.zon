@@ -8,6 +8,7 @@
         .zui_glyphs = .{ .path = "../../text/glyphs" },
         .zui_fonts = .{ .path = "../../text/fonts" },
         .zui_truetype = .{ .path = "../../text/truetype" },
+        .zui_draw = .{ .path = "../../draw" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "tools", "snapshots" },
 }

@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zon = @import("zon.zig");
 
 /// The longest key a verdict keeps.
 pub const max_key_bytes = 384;
@@ -49,11 +50,7 @@ pub const ReadOutcome = struct {
     in_file: u32 = 0,
     problem: ?Problem = null,
 
-    pub const Problem = struct {
-        line: u32,
-        column: u32,
-        expected: []const u8,
-    };
+    pub const Problem = zon.Problem;
 };
 
 /// The verdicts of a review, in room given at `init`, sorted by key. A
@@ -164,10 +161,9 @@ pub const Verdicts = struct {
     /// Replaces the verdicts with those `source`, a verdict file, holds.
     pub fn read(verdicts: *Verdicts, source: [:0]const u8) ReadOutcome {
         verdicts.clear();
-        var parser: Parser = .{ .source = source, .tokenizer = .init(source), .verdicts = verdicts };
-        parser.advance();
+        var parser: Parser = .{ .cursor = .init(source), .verdicts = verdicts };
         parser.file() catch {};
-        return parser.outcome;
+        return .{ .in_file = parser.in_file, .problem = parser.cursor.problem };
     }
 };
 
@@ -190,73 +186,36 @@ fn withoutPartialCharacter(text: []const u8) []const u8 {
     return if (start + length > text.len) text[0..start] else text;
 }
 
-const Token = std.zig.Token;
-
 const Parser = struct {
-    source: [:0]const u8,
-    tokenizer: std.zig.Tokenizer,
-    token: Token = undefined,
+    cursor: zon.Cursor,
     verdicts: *Verdicts,
-    outcome: ReadOutcome = .{},
+    in_file: u32 = 0,
 
-    const Malformed = error{Malformed};
-
-    fn advance(parser: *Parser) void {
-        parser.token = parser.tokenizer.next();
-    }
-
-    fn text(parser: *const Parser) []const u8 {
-        return parser.source[parser.token.loc.start..parser.token.loc.end];
-    }
-
-    fn fail(parser: *Parser, expected: []const u8) Malformed {
-        var line: u32 = 1;
-        var column: u32 = 1;
-        for (parser.source[0..parser.token.loc.start]) |byte| {
-            if (byte == '\n') {
-                line += 1;
-                column = 1;
-            } else {
-                column += 1;
-            }
-        }
-        parser.outcome.problem = .{ .line = line, .column = column, .expected = expected };
-        return error.Malformed;
-    }
-
-    fn expect(parser: *Parser, tag: Token.Tag, expected: []const u8) Malformed!void {
-        if (parser.token.tag != tag) return parser.fail(expected);
-        parser.advance();
-    }
-
-    fn skipped(parser: *Parser, tag: Token.Tag) bool {
-        if (parser.token.tag != tag) return false;
-        parser.advance();
-        return true;
-    }
+    const Malformed = zon.Cursor.Malformed;
 
     fn file(parser: *Parser) Malformed!void {
-        try parser.expect(.period, "`.{` opening the file");
-        try parser.expect(.l_brace, "`.{` opening the file");
-        if (!parser.skipped(.r_brace)) {
+        const cursor = &parser.cursor;
+        try cursor.expect(.period, "`.{` opening the file");
+        try cursor.expect(.l_brace, "`.{` opening the file");
+        if (!cursor.skipped(.r_brace)) {
             try parser.fieldName("verdicts", "`.verdicts =`");
-            try parser.expect(.period, "`.{` opening the verdicts");
-            try parser.expect(.l_brace, "`.{` opening the verdicts");
-            while (!parser.skipped(.r_brace)) {
+            try cursor.expect(.period, "`.{` opening the verdicts");
+            try cursor.expect(.l_brace, "`.{` opening the verdicts");
+            while (!cursor.skipped(.r_brace)) {
                 try parser.verdict();
-                if (!parser.skipped(.comma) and parser.token.tag != .r_brace) return parser.fail("`,` or `}` after a verdict");
+                if (!cursor.skipped(.comma) and cursor.token.tag != .r_brace) return cursor.fail("`,` or `}` after a verdict");
             }
-            _ = parser.skipped(.comma);
-            try parser.expect(.r_brace, "`}` closing the file");
+            _ = cursor.skipped(.comma);
+            try cursor.expect(.r_brace, "`}` closing the file");
         }
-        try parser.expect(.eof, "the end of the file");
+        try cursor.expect(.eof, "the end of the file");
     }
 
     fn fieldName(parser: *Parser, name: []const u8, expected: []const u8) Malformed!void {
-        try parser.expect(.period, expected);
-        if (parser.token.tag != .identifier or !std.mem.eql(u8, parser.text(), name)) return parser.fail(expected);
-        parser.advance();
-        try parser.expect(.equal, expected);
+        try parser.cursor.expect(.period, expected);
+        if (parser.cursor.token.tag != .identifier or !std.mem.eql(u8, parser.cursor.text(), name)) return parser.cursor.fail(expected);
+        parser.cursor.advance();
+        try parser.cursor.expect(.equal, expected);
     }
 
     fn verdict(parser: *Parser) Malformed!void {
@@ -270,15 +229,15 @@ const Parser = struct {
         var remark_cut = false;
         var region: ?zui.Rect = null;
 
-        try parser.expect(.period, "`.{` opening a verdict");
-        try parser.expect(.l_brace, "`.{` opening a verdict");
-        while (!parser.skipped(.r_brace)) {
-            try parser.expect(.period, "a verdict's field, `.key`, `.hash`, `.judgement`, `.remark` or `.region`");
-            if (parser.token.tag != .identifier) return parser.fail("a verdict's field, `.key`, `.hash`, `.judgement`, `.remark` or `.region`");
-            const field = std.meta.stringToEnum(enum { key, hash, judgement, remark, region }, parser.text()) orelse
-                return parser.fail("a verdict's field, `.key`, `.hash`, `.judgement`, `.remark` or `.region`");
-            parser.advance();
-            try parser.expect(.equal, "`=` after a verdict's field");
+        try parser.cursor.expect(.period, "`.{` opening a verdict");
+        try parser.cursor.expect(.l_brace, "`.{` opening a verdict");
+        while (!parser.cursor.skipped(.r_brace)) {
+            try parser.cursor.expect(.period, "a verdict's field, `.key`, `.hash`, `.judgement`, `.remark` or `.region`");
+            if (parser.cursor.token.tag != .identifier) return parser.cursor.fail("a verdict's field, `.key`, `.hash`, `.judgement`, `.remark` or `.region`");
+            const field = std.meta.stringToEnum(enum { key, hash, judgement, remark, region }, parser.cursor.text()) orelse
+                return parser.cursor.fail("a verdict's field, `.key`, `.hash`, `.judgement`, `.remark` or `.region`");
+            parser.cursor.advance();
+            try parser.cursor.expect(.equal, "`=` after a verdict's field");
             switch (field) {
                 .key => {
                     const decoded = try parser.string(&key_bytes);
@@ -286,15 +245,15 @@ const Parser = struct {
                     key_too_long = decoded.cut;
                 },
                 .hash => {
-                    if (parser.token.tag != .number_literal) return parser.fail("a verdict's hash, a number");
-                    hash = std.fmt.parseInt(u64, parser.text(), 0) catch return parser.fail("a verdict's hash, a number of 64 bits");
-                    parser.advance();
+                    if (parser.cursor.token.tag != .number_literal) return parser.cursor.fail("a verdict's hash, a number");
+                    hash = std.fmt.parseInt(u64, parser.cursor.text(), 0) catch return parser.cursor.fail("a verdict's hash, a number of 64 bits");
+                    parser.cursor.advance();
                 },
                 .judgement => {
-                    try parser.expect(.period, "`.accepted` or `.flagged`");
-                    if (parser.token.tag != .identifier) return parser.fail("`.accepted` or `.flagged`");
-                    judgement = std.meta.stringToEnum(Judgement, parser.text()) orelse return parser.fail("`.accepted` or `.flagged`");
-                    parser.advance();
+                    try parser.cursor.expect(.period, "`.accepted` or `.flagged`");
+                    if (parser.cursor.token.tag != .identifier) return parser.cursor.fail("`.accepted` or `.flagged`");
+                    judgement = std.meta.stringToEnum(Judgement, parser.cursor.text()) orelse return parser.cursor.fail("`.accepted` or `.flagged`");
+                    parser.cursor.advance();
                 },
                 .remark => {
                     const decoded = try parser.string(&remark_bytes);
@@ -303,10 +262,10 @@ const Parser = struct {
                 },
                 .region => region = try parser.rect(),
             }
-            if (!parser.skipped(.comma) and parser.token.tag != .r_brace) return parser.fail("`,` or `}` after a verdict's field");
+            if (!parser.cursor.skipped(.comma) and parser.cursor.token.tag != .r_brace) return parser.cursor.fail("`,` or `}` after a verdict's field");
         }
-        if (key == null or hash == null or judgement == null) return parser.fail("a verdict with `.key`, `.hash` and `.judgement`");
-        parser.outcome.in_file += 1;
+        if (key == null or hash == null or judgement == null) return parser.cursor.fail("a verdict with `.key`, `.hash` and `.judgement`");
+        parser.in_file += 1;
         if (key_too_long) {
             parser.verdicts.keys_too_long += 1;
             return;
@@ -317,31 +276,31 @@ const Parser = struct {
     const Decoded = struct { text: []const u8, cut: bool };
 
     fn string(parser: *Parser, buffer: []u8) Malformed!Decoded {
-        if (parser.token.tag != .string_literal) return parser.fail("a string");
+        if (parser.cursor.token.tag != .string_literal) return parser.cursor.fail("a string");
         var writer: std.Io.Writer = .fixed(buffer);
-        const cut = if (std.zig.string_literal.parseWrite(&writer, parser.text())) |result| switch (result) {
+        const cut = if (std.zig.string_literal.parseWrite(&writer, parser.cursor.text())) |result| switch (result) {
             .success => false,
-            .failure => return parser.fail("a string with valid escapes"),
+            .failure => return parser.cursor.fail("a string with valid escapes"),
         } else |_| true;
-        parser.advance();
+        parser.cursor.advance();
         return .{ .text = if (cut) withoutPartialCharacter(writer.buffered()) else writer.buffered(), .cut = cut };
     }
 
     fn rect(parser: *Parser) Malformed!zui.Rect {
         const expected = "a region, `.{ x, y, width, height }`";
-        try parser.expect(.period, expected);
-        try parser.expect(.l_brace, expected);
+        try parser.cursor.expect(.period, expected);
+        try parser.cursor.expect(.l_brace, expected);
         var values: [4]f32 = undefined;
         for (&values, 0..) |*value, index| {
-            const negative = parser.skipped(.minus);
-            if (parser.token.tag != .number_literal) return parser.fail(expected);
-            const magnitude = std.fmt.parseFloat(f32, parser.text()) catch return parser.fail(expected);
+            const negative = parser.cursor.skipped(.minus);
+            if (parser.cursor.token.tag != .number_literal) return parser.cursor.fail(expected);
+            const magnitude = std.fmt.parseFloat(f32, parser.cursor.text()) catch return parser.cursor.fail(expected);
             value.* = if (negative) -magnitude else magnitude;
-            parser.advance();
-            if (index < 3) try parser.expect(.comma, expected);
+            parser.cursor.advance();
+            if (index < 3) try parser.cursor.expect(.comma, expected);
         }
-        _ = parser.skipped(.comma);
-        try parser.expect(.r_brace, expected);
+        _ = parser.cursor.skipped(.comma);
+        try parser.cursor.expect(.r_brace, expected);
         return .{ .x = values[0], .y = values[1], .width = values[2], .height = values[3] };
     }
 };

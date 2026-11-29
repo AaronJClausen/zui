@@ -82,6 +82,24 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
 
         pub const count = starts[component_count];
 
+        /// The most permutations one component has.
+        pub const most_permutations_of_a_component: usize = most: {
+            var most: usize = 0;
+            for (0..component_count) |component| most = @max(most, starts[component + 1] - starts[component]);
+            break :most most;
+        };
+
+        /// The first component whose type name is `name` or ends in `.`
+        /// and `name`, so `Button` names `zui_widgets.previews.Button`.
+        pub fn componentNamed(name: []const u8) ?usize {
+            for (0..component_count) |component| {
+                const full = componentName(component);
+                if (std.mem.eql(u8, full, name)) return component;
+                if (full.len > name.len and std.mem.endsWith(u8, full, name) and full[full.len - name.len - 1] == '.') return component;
+            }
+            return null;
+        }
+
         /// The component of permutation `index`, by its place in `components`.
         pub fn componentOf(index: usize) usize {
             std.debug.assert(index < count);

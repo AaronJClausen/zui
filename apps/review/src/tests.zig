@@ -222,3 +222,177 @@ test "options name the target's files" {
     try testing.expect((try zui_review.Options.parse(&.{ "review", "--images", "images" })).hidden);
     try testing.expectError(error.UnknownArgument, zui_review.Options.parse(&.{ "review", "--level" }));
 }
+
+const WorkbenchHarness = scripted.HarnessOf(scripted.WorkbenchReview);
+
+fn startedWorkbench(component: []const u8) !*WorkbenchHarness {
+    const harness = try testing.allocator.create(WorkbenchHarness);
+    errdefer testing.allocator.destroy(harness);
+    harness.* = .{ .gpa = testing.allocator, .io = io };
+    try harness.initWith(.{ .workbench_component = component, .design_path = "designs/workbench.zon" });
+    return harness;
+}
+
+fn stopWorkbench(harness: *WorkbenchHarness) void {
+    harness.deinit();
+    testing.allocator.destroy(harness);
+}
+
+/// A frame's tiles and badges, as the workbench drew them.
+const WorkbenchSeen = struct {
+    tiles: std.StaticBitSet(64) = .initEmpty(),
+    badges: std.StaticBitSet(64) = .initEmpty(),
+
+    pub fn see(seen: *WorkbenchSeen, frame: anytype) void {
+        seen.* = .{};
+        for (0..64) |slot| {
+            seen.tiles.setValue(slot, frame.rectOf(.indexed("zui_review.workbench_tile", slot)) != null);
+            seen.badges.setValue(slot, frame.rectOf(zui_review.workbenchBadgeId(slot)) != null);
+        }
+    }
+};
+
+const restyled_design_file =
+    \\.{
+    \\    .seeds = .{ .neutral = .{ .lightness = 0.5, .chroma = 0.05, .hue = 30 } },
+    \\    .shapes = .{ .control = .square },
+    \\}
+;
+
+const oversized_type_design_file = ".{ .type = .{ .body_size = 90 } }";
+
+test "the workbench restyles every permutation when its design file is saved, and badges each that fails a check in the same frame" {
+    const harness = try startedWorkbench("Button");
+    defer stopWorkbench(harness);
+    const review = &harness.review;
+    const bench = review.workbench.?;
+    const count = bench.imageCount();
+    try testing.expectEqual(Reviewed.componentNamed("Button").?, bench.component);
+    for (0..count) |slot| review.setImage(slot, @intCast(slot));
+    var seen: WorkbenchSeen = .{};
+    harness.frameSeen(&.{}, &seen);
+    try testing.expectEqualStrings("designs", harness.host.watchedDirectory());
+    try testing.expectEqual(count, seen.tiles.count());
+    try testing.expectEqual(0, seen.badges.count());
+    try testing.expect(!review.designCheckDue());
+
+    const drawn_before = try testing.allocator.dupe([4]u8, bench.texels);
+    defer testing.allocator.free(drawn_before);
+    try testing.expectEqual(.needed, harness.host.save("workbench.zon"));
+    try testing.expectEqual(.already_pending, harness.host.save("workbench.zon"));
+    try testing.expect(review.designCheckDue());
+    try testing.expect(!review.designCheckDue());
+    try testing.expectEqual(.already_pending, harness.host.save("another.zon"));
+    try testing.expect(!review.designCheckDue());
+
+    const wakes_before = harness.wakes;
+    try testing.expectEqual(null, review.loadDesign(restyled_design_file));
+    try testing.expect(harness.wakes > wakes_before);
+    try testing.expectEqual(2, bench.generation);
+    for (0..count) |slot| {
+        const before = drawn_before[slot * bench.grid.texelsPerImage() ..][0..bench.grid.texelsPerImage()];
+        try testing.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(before), std.mem.sliceAsBytes(bench.imageTexels(slot))));
+    }
+    harness.frameSeen(&.{}, &seen);
+    try testing.expectEqual(bench.generation, review.declared_generation);
+    try testing.expectEqual(0, seen.badges.count());
+
+    try testing.expectEqual(.needed, harness.host.save("workbench.zon"));
+    try testing.expect(review.designCheckDue());
+    try testing.expectEqual(null, review.loadDesign(oversized_type_design_file));
+    harness.frameSeen(&.{}, &seen);
+    try testing.expectEqual(bench.generation, review.declared_generation);
+    var failing: usize = 0;
+    for (0..count) |slot| {
+        const fails = review.examination().results[bench.first() + slot].failsAudit();
+        failing += @intFromBool(fails);
+        try testing.expectEqual(fails, seen.badges.isSet(slot));
+    }
+    try testing.expect(failing > 0 and failing < count);
+    try testing.expect(review.diagnosticsOk());
+    try testing.expectEqual(0, bench.frames_drawn_incompletely);
+}
+
+test "a design file that is not one keeps the last good design, and the workbench says where the problem is" {
+    const harness = try startedWorkbench("Chip");
+    defer stopWorkbench(harness);
+    const review = &harness.review;
+    const bench = review.workbench.?;
+    try testing.expectEqual(null, review.loadDesign(restyled_design_file));
+    const drawn = try testing.allocator.dupe([4]u8, bench.texels);
+    defer testing.allocator.free(drawn);
+    const generation = bench.generation;
+
+    const problem = review.loadDesign(
+        \\.{
+        \\    .shapes = .{ .chip = .round },
+        \\}
+    ).?;
+    try testing.expectEqual(2, problem.line);
+    try testing.expectEqual(27, problem.column);
+    try testing.expectEqualStrings("`.square`, `.sharp`, `.smooth`, `.soft` or `.bubble`", problem.expected);
+    try testing.expectEqual(generation, bench.generation);
+    try testing.expect(std.mem.eql(u8, std.mem.sliceAsBytes(drawn), std.mem.sliceAsBytes(bench.texels)));
+    try testing.expectEqual(zui.design.CornerSize.square, bench.design.shapes.get(.control));
+    harness.frame(&.{});
+    try testing.expectEqual(problem, bench.problem.?);
+
+    try testing.expectEqual(null, review.loadDesign(".{}"));
+    try testing.expectEqual(null, bench.problem);
+    try testing.expectEqual(generation + 1, bench.generation);
+}
+
+test "a design file sets any part of the design, the rest kept, and names what it expected where it is not one" {
+    const read = zui_review.readDesign(zui_design.default,
+        \\.{
+        \\    .seeds = .{ .accent = .{ .hue = 30, .chroma = 0.2 }, .danger_hue = -20 },
+        \\    .type = .{ .ratio = 1.25, .fonts = .{ .italic = 3 } },
+        \\    .shapes = .{ .chip = .smooth, .control = .soft, },
+        \\    .corner_shape = .chamfer,
+        \\    .density = .{ .compact = .{ .s = 6 } },
+        \\    .motion = .{ .press = .{ .easing = .linear }, .press_scale = 0.95 },
+        \\    .categories = .{ .teal = .{ .hue = 180 } },
+        \\}
+    );
+    const design = read.design;
+    const default = zui_design.default;
+    try testing.expectEqual(zui.design.Oklch{ .lightness = default.seeds.accent.lightness, .chroma = 0.2, .hue = 30 }, design.seeds.accent);
+    try testing.expectEqual(default.seeds.neutral, design.seeds.neutral);
+    try testing.expectEqual(-20, design.seeds.danger_hue.?);
+    try testing.expectEqual(1.25, design.type.ratio);
+    try testing.expectEqual(3, design.type.fonts.italic.?);
+    try testing.expectEqual(default.type.body_size, design.type.body_size);
+    try testing.expectEqual(.smooth, design.shapes.get(.chip));
+    try testing.expectEqual(.soft, design.shapes.get(.control));
+    try testing.expectEqual(default.shapes.get(.container), design.shapes.get(.container));
+    try testing.expectEqual(.chamfer, design.corner_shape);
+    try testing.expectEqual(6, design.density.get(.compact).get(.s));
+    try testing.expectEqual(default.density.get(.compact).get(.m), design.density.get(.compact).get(.m));
+    try testing.expectEqual(.linear, design.motion.press.easing);
+    try testing.expectEqual(default.motion.press.duration, design.motion.press.duration);
+    try testing.expectEqual(0.95, design.motion.press_scale);
+    try testing.expectEqual(180, design.categories.get(.teal).hue);
+    try testing.expectEqualStrings(default.name, design.name);
+
+    try testing.expectEqual(default, zui_review.readDesign(default, ".{}").design);
+    const named = zui_review.readDesign(default, ".{ .name = \"mine\" }").problem;
+    try testing.expectEqual(1, named.line);
+    try testing.expectEqual(5, named.column);
+    try testing.expect(std.mem.startsWith(u8, named.expected, "one of `.seeds`, `.type`, `.shapes`"));
+    const not_a_number = zui_review.readDesign(default, ".{ .seeds = .{ .accent = .{ .hue = .red } } }").problem;
+    try testing.expectEqual(36, not_a_number.column);
+    try testing.expectEqualStrings("a number", not_a_number.expected);
+    try testing.expectEqualStrings("the end of the file", zui_review.readDesign(default, ".{} .{}").problem.expected);
+    try testing.expectEqualStrings("`.{` opening `.ratio`, `.body_size`, `.x_height`, `.fonts` or `.faces`", zui_review.readDesign(default, ".{ .type = 2 }").problem.expected);
+}
+
+test "a workbench's component is named by its type name or the last part of it" {
+    try testing.expectEqual(componentNamed("zui_widgets.previews.Chip"), Reviewed.componentNamed("Chip").?);
+    try testing.expectEqual(componentNamed("zui_widgets.previews.Chip"), Reviewed.componentNamed("previews.Chip").?);
+    try testing.expectEqual(componentNamed("zui_widgets.previews.Chip"), Reviewed.componentNamed("zui_widgets.previews.Chip").?);
+    try testing.expectEqual(null, Reviewed.componentNamed("hip"));
+    const options = try zui_review.Options.parse(&.{ "review", "--workbench", "Chip", "--design", "design.zon", "--measure-restyle", "20" });
+    try testing.expectEqualStrings("Chip", options.workbench_component.?);
+    try testing.expectEqualStrings("design.zon", options.design_path.?);
+    try testing.expectEqual(20, options.restyle_measurements.?);
+}

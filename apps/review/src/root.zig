@@ -30,6 +30,9 @@ const session_file = @import("session.zig");
 const examination_file = @import("examination.zig");
 const describe = @import("describe.zig");
 const report_file = @import("report.zig");
+const design_file = @import("design_file.zig");
+const workbench_file = @import("workbench.zig");
+const zon = @import("zon.zig");
 
 pub const Typeface = text_file.Typeface;
 pub const Text = text_file.Text;
@@ -63,6 +66,11 @@ pub const writeMarkdownReport = report_file.writeMarkdown;
 pub const writeHtmlReport = report_file.writeHtml;
 pub const writeCheck = report_file.writeCheck;
 pub const imageFileName = report_file.imageFileName;
+pub const DesignRead = design_file.DesignRead;
+pub const readDesign = design_file.readDesign;
+pub const Workbench = workbench_file.Workbench;
+pub const WorkbenchGrid = workbench_file.Grid;
+pub const Problem = zon.Problem;
 
 /// Every component `zui_widgets`, `zui_widgets_data` and
 /// `zui_widgets_views` preview: what the
@@ -94,6 +102,13 @@ pub const Config = struct {
     finding_capacity: usize = 8192,
 };
 
+/// The longest design file a target reads for the workbench.
+pub const max_design_file_bytes = 64 * 1024;
+
+/// How often the workbench asks for a frame, for its target to look at
+/// the design file, on a host without a file watch.
+pub const design_poll_interval_ns = 10 * std.time.ns_per_ms;
+
 /// How a run of the review behaves, as its flags say:
 ///
 /// ```sh
@@ -103,6 +118,9 @@ pub const Config = struct {
 /// --verdicts <path>    for the target: read the verdicts from this file, and write them back as they change
 /// --report <dir>       for the target: write review.md and review.html into this directory as the review ends
 /// --images <dir>       for the target: save an image of each permutation into this directory, then quit
+/// --workbench <name>   show one component's permutations in a grid, by its type name or its last part, such as Button
+/// --design <path>      for the target: the workbench's design file, read again each time it is saved
+/// --measure-restyle <count>  for the target: save the design file this many times, then print how soon each save was drawn, and quit
 /// ```
 pub const Options = struct {
     frame_limit: ?u64 = null,
@@ -111,8 +129,11 @@ pub const Options = struct {
     verdicts_path: ?[:0]const u8 = null,
     report_directory: ?[:0]const u8 = null,
     images_directory: ?[:0]const u8 = null,
+    workbench_component: ?[]const u8 = null,
+    design_path: ?[:0]const u8 = null,
+    restyle_measurements: ?u32 = null,
 
-    pub const usage = "--frames <count>, --hidden, --screenshot <path>, --verdicts <path>, --report <dir> or --images <dir>";
+    pub const usage = "--frames <count>, --hidden, --screenshot <path>, --verdicts <path>, --report <dir>, --images <dir>, --workbench <component>, --design <path> or --measure-restyle <count>";
 
     /// The options `arguments` give, the program's name first.
     pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, InvalidCharacter, Overflow }!Options {
@@ -138,6 +159,15 @@ pub const Options = struct {
                 index += 1;
                 options.images_directory = arguments[index];
                 options.hidden = true;
+            } else if (std.mem.eql(u8, argument, "--workbench") and has_value) {
+                index += 1;
+                options.workbench_component = arguments[index];
+            } else if (std.mem.eql(u8, argument, "--design") and has_value) {
+                index += 1;
+                options.design_path = arguments[index];
+            } else if (std.mem.eql(u8, argument, "--measure-restyle") and has_value) {
+                index += 1;
+                options.restyle_measurements = try std.fmt.parseInt(u32, arguments[index], 10);
             } else if (std.mem.eql(u8, argument, "--hidden")) {
                 options.hidden = true;
             } else {
@@ -163,6 +193,15 @@ pub const frames_per_image = examination_file.clearing_frames + examination_file
 /// and reading direction. Its `init` takes its `Options` from the
 /// process's arguments; a target that does more holds an `App` and calls
 /// `initWith`, with `startOf` its own `Start`.
+///
+/// With `Options.workbench_component`, it is the workbench instead: that
+/// component's permutations in a grid, each drawn by zui's CPU reference
+/// into an image, under a design the target reads from a file and hands to
+/// `loadDesign` each time it is saved, with a badge on each permutation
+/// the audit finds fault with. The target shows the images through
+/// `setImage`, on a renderer with images; on a host with a file watch, the
+/// review watches the design file's directory and `designCheckDue` says
+/// when it changed.
 pub fn App(comptime config: Config) type {
     return struct {
         const Self = @This();
@@ -175,6 +214,13 @@ pub fn App(comptime config: Config) type {
         pub const Reviewed = Catalog(config.components, config.level);
         pub const Examined = Examination(Reviewed, config.Text);
         pub const ReviewSession = Session(Reviewed);
+        pub const Bench = Workbench(Reviewed, Examined);
+
+        const services = zui_app.ServicesOf(Host);
+        /// True when the renderer draws images, so the workbench's grid
+        /// shows its permutations' images.
+        pub const shows_images = @hasDecl(Renderer, "ImageHandle");
+        const ImageHandle = if (shows_images) Renderer.ImageHandle else void;
 
         /// What the review keeps beside the context, allocated at `init`.
         pub const Storage = struct {
@@ -203,6 +249,15 @@ pub fn App(comptime config: Config) type {
         diagnostics_ok: bool = true,
         layer_overflows: u32 = 0,
         glyph_overflows: u32 = 0,
+        waker: zui.Waker,
+        io: std.Io,
+        /// The component under work, with `Options.workbench_component`.
+        workbench: ?*Bench = null,
+        images: [Bench.most_images]?ImageHandle = @splat(null),
+        /// The workbench's restyle the last frame declared.
+        declared_generation: u64 = 0,
+        design_watch: if (services.has_file_watch) DesignFileWatch else void = if (services.has_file_watch) .{} else {},
+        design_watch_started: bool = false,
 
         const counts_layer_overflows = @hasField(Renderer, "layer_overflows");
         const counts_glyph_overflows = @hasDecl(Renderer, "glyphOverflows");
@@ -230,11 +285,17 @@ pub fn App(comptime config: Config) type {
                 .design = designInFonts(config.design, start.text.fonts),
                 .chrome_tokens = .{},
                 .stage_tokens = .{},
+                .waker = start.waker,
+                .io = start.io,
             };
             storage.verdicts = .init(&storage.verdict_room);
             storage.session = .{ .verdicts = &storage.verdicts, .hashes = &storage.hashes };
             _ = zui_design.resolve(app.design, .{}, &app.chrome_tokens);
-            app.examine(config.design);
+            if (options.workbench_component) |name| {
+                try app.openWorkbench(start.gpa, name);
+            } else {
+                app.examine(config.design);
+            }
             const page = encoded(app.chrome_tokens.colors.get(.idle).get(.background));
             if (@hasField(Renderer, "clear_color")) start.renderer.clear_color = page;
             if (@hasField(Renderer, "background")) start.renderer.background = page;
@@ -254,8 +315,72 @@ pub fn App(comptime config: Config) type {
                     std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames, app.diagnosticsOk() });
                 }
             }
+            if (app.workbench) |bench| {
+                bench.deinit(app.gpa);
+                app.gpa.destroy(bench);
+            }
             app.storage.examination.deinit(app.gpa);
             app.gpa.destroy(app.storage);
+        }
+
+        fn openWorkbench(app: *Self, gpa: std.mem.Allocator, name: []const u8) !void {
+            const component = Reviewed.componentNamed(name) orelse {
+                std.log.err("zui_review: no component is named {s}; the review has {f}", .{ name, ComponentNames(Reviewed){} });
+                return error.UnknownComponent;
+            };
+            const bench = try gpa.create(Bench);
+            errdefer gpa.destroy(bench);
+            bench.* = try .init(gpa, app.io, component, &app.storage.examination.text, workbenchArea(window_size));
+            app.workbench = bench;
+            bench.restyle(&app.storage.examination, config.design);
+            if (services.has_file_watch) if (app.options.design_path) |path| {
+                app.design_watch.name = std.fs.path.basename(path);
+            };
+        }
+
+        /// Reads `source`, a design file, over `Config.design`, and
+        /// restyles every permutation of the workbench by it: each examined,
+        /// audited and drawn again before the next frame. A file that is not
+        /// a design file keeps the design before it, and the workbench shows
+        /// its problem, which this returns.
+        pub fn loadDesign(app: *Self, source: [:0]const u8) ?Problem {
+            const bench = app.workbench orelse return null;
+            switch (readDesign(config.design, source)) {
+                .design => |design| bench.restyle(&app.storage.examination, design),
+                .problem => |problem| bench.problem = problem,
+            }
+            app.frames_since_change = 0;
+            app.waker.wake();
+            return bench.problem;
+        }
+
+        /// True when the target should look at the workbench's design file
+        /// again: on a host with a file watch, once after each change in
+        /// its directory that names it; on another, every frame, which the
+        /// workbench asks for every `design_poll_interval_ns`.
+        pub fn designCheckDue(app: *Self) bool {
+            if (app.workbench == null) return false;
+            if (services.has_file_watch) {
+                if (app.design_watch_started) return app.design_watch.changed.swap(false, .acq_rel);
+            }
+            return true;
+        }
+
+        /// Shows the workbench's image `slot`, counted from its
+        /// component's first permutation, as `handle`, which the target
+        /// fills from `Bench.imageTexels(slot)` after each restyle.
+        pub fn setImage(app: *Self, slot: usize, handle: ImageHandle) void {
+            app.images[slot] = handle;
+        }
+
+        fn watchDesignFile(app: *Self) void {
+            app.design_watch_started = true;
+            const path = app.options.design_path orelse return;
+            const directory = std.fs.path.dirname(path) orelse ".";
+            services.file_watch.watch(app.host, directory, .of(&app.design_watch)) catch |err| {
+                std.log.err("zui_review: could not watch {s}, so the workbench looks at {s} every frame: {t}", .{ directory, path, err });
+                app.design_watch_started = false;
+            };
         }
 
         /// True when every frame the review drew, and every permutation it
@@ -314,6 +439,10 @@ pub fn App(comptime config: Config) type {
         }
 
         pub fn zuiRecord(app: *Self, record: *zui.RecordBuilder) void {
+            if (app.workbench != null) {
+                keepEnvironmentUnpinned(record);
+                return;
+            }
             const review_session = &app.storage.session;
             if (app.options.images_directory != null) {
                 review_session.cursor = @intCast(@min(app.frames / frames_per_image, Reviewed.count - 1));
@@ -333,6 +462,12 @@ pub fn App(comptime config: Config) type {
             const index = app.storage.session.cursor;
             if (app.options.frame_limit != null or app.options.images_directory != null or app.frames_since_change < settling_frames) ui.requestFrame();
             app.frames_since_change +|= 1;
+            if (app.workbench) |bench| {
+                if (!services.has_file_watch or !app.design_watch_started) ui.requestFrameAt(ui.now().addNanoseconds(design_poll_interval_ns));
+                app.declareWorkbench(ui, bench);
+                app.declared_generation = bench.generation;
+                return;
+            }
             if (app.stage_tokens_for != index) {
                 _ = zui_design.resolve(app.design, Reviewed.permutation(index).axes.preferences(.{}), &app.stage_tokens);
                 app.stage_tokens_for = index;
@@ -350,9 +485,12 @@ pub fn App(comptime config: Config) type {
             app.stage_origin = if (frame.rectOf(stage_id)) |rect| .{ rect.x, rect.y } else null;
         }
 
-        /// Counts the frame and closes the host at the frame limit.
+        /// Counts the frame and closes the host at the frame limit; in the
+        /// workbench, on a host with a file watch, it starts watching the
+        /// design file's directory.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
             app.frames += 1;
+            if (services.has_file_watch and app.workbench != null and !app.design_watch_started) app.watchDesignFile();
             if (counts_layer_overflows) app.layer_overflows = app.renderer.layer_overflows;
             if (counts_glyph_overflows) app.glyph_overflows = app.renderer.glyphOverflows();
             if (app.options.frame_limit) |limit| if (app.frames == limit) app.closeHost();
@@ -477,6 +615,85 @@ pub fn App(comptime config: Config) type {
             if (unshown > 0) app.print(ui, .caption, .on_surface_muted, "and {d} more", .{unshown});
         }
 
+        fn declareWorkbench(app: *Self, ui: *Ui, bench: *const Bench) void {
+            ui.open(.{
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow, .height = .grow }, .padding = .all(workbench_padding), .child_gap = 12, .mirrored = .no },
+                .decoration = .{ .background = app.color(.background) },
+            });
+            defer ui.close();
+            const first = bench.first();
+            const count = bench.imageCount();
+            var failing: usize = 0;
+            for (app.storage.examination.results[first..][0..count]) |result| failing += @intFromBool(result.failsAudit());
+            const source = app.options.design_path orelse "the review's design";
+            app.print(ui, .title, .on_surface, "Workbench: {s}, {d} permutations at {t}, on {s}", .{ Reviewed.componentName(bench.component), count, Reviewed.level, config.renderer_name });
+            app.print(ui, .body, .on_surface_muted, "{s}, restyled {d} times; {d} fail the audit", .{ source, bench.generation, failing });
+            if (bench.problem) |problem| {
+                app.print(ui, .body_strong, .danger, "{s}:{d}:{d}: expected {s}; the last good design is kept", .{ source, problem.line, problem.column, problem.expected });
+            }
+            {
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow, .height = .grow }, .child_gap = workbench_file.tile_gap }, .clip = .both });
+                defer ui.close();
+                var slot: usize = 0;
+                while (slot < count) {
+                    ui.open(.{ .layout = .{ .direction = .left_to_right, .child_gap = workbench_file.tile_gap } });
+                    defer ui.close();
+                    const row_end = @min(count, slot + bench.grid.columns);
+                    while (slot < row_end) : (slot += 1) app.declareTile(ui, bench, slot);
+                }
+            }
+            app.print(ui, .caption, .on_surface_muted, "Save the design file to restyle every permutation; a badge marks each the audit finds fault with", .{});
+        }
+
+        fn declareTile(app: *Self, ui: *Ui, bench: *const Bench, slot: usize) void {
+            const index = bench.first() + slot;
+            const size: [2]f32 = .{ @floatFromInt(bench.grid.image_size[0]), @floatFromInt(bench.grid.image_size[1]) };
+            const outline = workbench_file.tile_outline;
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size[0] + 2 * outline) }, .child_gap = 4 }, .clip = .horizontal });
+            defer ui.close();
+            {
+                var buffer: [256]u8 = undefined;
+                var writer: std.Io.Writer = .fixed(&buffer);
+                writeAxesAwayFromDefaults(&writer, Reviewed.permutation(index).axes) catch {};
+                ui.text(writer.buffered(), app.textStyle(.caption, .on_surface_muted));
+            }
+            ui.open(.{
+                .id = .indexed("zui_review.workbench_tile", slot),
+                .layout = .{ .sizing = .{ .width = .fixed(size[0] + 2 * outline), .height = .fixed(size[1] + 2 * outline) }, .padding = .all(outline) },
+                .decoration = .{ .border = .{ .color = app.color(.outline), .widths = .all(outline) } },
+            });
+            defer ui.close();
+            if (shows_images) {
+                if (app.images[slot]) |handle| {
+                    ui.image(.{ .handle = handle }, .{ .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) } } });
+                } else {
+                    app.print(ui, .caption, .on_surface_muted, "drawn, with no image to show it in", .{});
+                }
+            } else {
+                app.print(ui, .caption, .on_surface_muted, "drawn, on a renderer without images", .{});
+            }
+            const result = app.storage.examination.results[index];
+            if (result.failsAudit()) app.declareBadge(ui, slot, app.storage.examination.findingsOf(index), result.findings_dropped);
+        }
+
+        fn declareBadge(app: *Self, ui: *Ui, slot: usize, findings: []const StoredFinding, dropped: u16) void {
+            var checks: std.EnumSet(zui_design.AuditCheck) = .initEmpty();
+            for (findings) |stored| checks.insert(stored.finding.check());
+            var buffer: [192]u8 = undefined;
+            var writer: std.Io.Writer = .fixed(&buffer);
+            writer.print("{d} found:", .{findings.len + dropped}) catch {};
+            var iterator = checks.iterator();
+            while (iterator.next()) |check| writer.print(" {t}", .{check}) catch {};
+            ui.open(.{
+                .id = workbenchBadgeId(slot),
+                .layout = .{ .padding = .{ .left = 8, .right = 8, .top = 4, .bottom = 4 } },
+                .decoration = .{ .background = app.color(.danger), .corner_radius = .all(4) },
+                .floating = .{ .offset = .{ 6, 6 }, .capture = false, .z = 2 },
+            });
+            ui.text(writer.buffered(), app.textStyle(.caption, .on_danger));
+            ui.close();
+        }
+
         fn statusColor(status: Status) zui.design.ColorRole {
             return switch (status) {
                 .accepted => .on_surface,
@@ -524,4 +741,47 @@ fn keepEnvironmentUnpinned(record: *zui.RecordBuilder) void {
 
 fn encoded(color: anytype) zui.Color {
     return if (@TypeOf(color) == zui.Color) color else color.toColor();
+}
+
+/// The element of the badge on the workbench's permutation `slot`,
+/// counted from its component's first.
+pub fn workbenchBadgeId(slot: usize) zui.Id {
+    return .indexed("zui_review.workbench_badge", slot);
+}
+
+/// The title, the line under it, a problem's line and the caption below
+/// the grid, with the gaps between them.
+const workbench_header_height: f32 = 120;
+
+/// The space around the workbench's page.
+const workbench_padding: f32 = 24;
+
+/// Where the workbench's grid is laid out in a window of `size`.
+fn workbenchArea(size: [2]u32) [2]f32 {
+    return .{ @as(f32, @floatFromInt(size[0])) - 2 * workbench_padding, @as(f32, @floatFromInt(size[1])) - 2 * workbench_padding - workbench_header_height };
+}
+
+/// Where a host's file watch says a change in the design file's directory
+/// happened, from the host's thread: a flag the target's next look takes.
+const DesignFileWatch = struct {
+    /// The design file's name in its directory.
+    name: []const u8 = "",
+    changed: std.atomic.Value(bool) = .init(false),
+
+    pub fn publish(watch: *DesignFileWatch, change: zui.FileChange) zui.Wake {
+        const names_the_file = change.kind == .rescan or std.mem.eql(u8, change.pathBytes(), watch.name);
+        if (!names_the_file) return .already_pending;
+        return if (watch.changed.swap(true, .acq_rel)) .already_pending else .needed;
+    }
+};
+
+fn ComponentNames(comptime Reviewed: type) type {
+    return struct {
+        pub fn format(_: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            for (0..Reviewed.component_count) |component| {
+                if (component > 0) try writer.writeAll(", ");
+                try writer.writeAll(Reviewed.componentName(component));
+            }
+        }
+    };
 }

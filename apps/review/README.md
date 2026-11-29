@@ -134,6 +134,53 @@ unanswered, flagged or failing the audit, with its findings and the
 totals, and returns whether the review passes: what a CI step prints
 before it fails.
 
+## The workbench
+
+`--workbench <name>` (`Options.workbench_component`) opens the review as
+a workbench instead: one component, named by its type name or its last
+part (`Button` for `zui_widgets.previews.Button`), its glance
+permutations in a grid, each examined as the review examines it and
+drawn by `zui_draw`'s CPU reference into an image at the scale the grid
+shows it, the same on every machine. A badge on each permutation the
+audit finds fault with names its checks. Each time the design file is
+saved, every permutation is examined, audited and drawn again, and the
+next frame shows the new images and their badges together.
+
+The design file is ZON that sets any field of `zui.design.Design` but
+its name, each struct and table in part, over `Config.design`:
+
+```zig
+.{
+    .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.17, .hue = 30 } },
+    .shapes = .{ .chip = .smooth, .control = .soft },
+    .corner_shape = .round,
+    .density = .{ .compact = .{ .s = 6 } },
+    .motion = .{ .press_scale = 0.95 },
+}
+```
+
+`zui_review.readDesign(base, bytes)` reads one through
+`std.zig.Tokenizer`, allocating nothing, into a `DesignRead`: the
+design, or the problem's line, column and what was expected. A file that
+is not a design file keeps the last good design, and the workbench shows
+its problem above the grid.
+
+The module reads no file. A target hands the file's bytes, up to
+`max_design_file_bytes`, to `App.loadDesign`, which restyles and wakes
+the loop, and asks `App.designCheckDue()` between frames when to look
+again: on a host with a file watch (`zuiFileWatch`), the review watches
+the design file's directory and says so once after each change to it; on
+one without, every frame, which the workbench asks for every 10 ms
+(`design_poll_interval_ns`). On a renderer with images, the target makes
+an image of each permutation's texels, `Bench.imageTexels(slot)` at
+`Bench.grid.image_size`, gives it to `App.setImage`, and redraws it
+whenever `Bench.generation` moves.
+
+Raylib's target restyles within 21 ms of a save in Debug and 11 ms in
+ReleaseFast, with a component of 19 permutations, measured by
+`--measure-restyle` (see
+[its README](../../renderers/raylib/README.md#development)).
+
 ## Targets
 
 Its flags, which `zui_review.Options.parse` reads:
@@ -146,10 +193,13 @@ Its flags, which `zui_review.Options.parse` reads:
 | `--verdicts <path>` | for the target: read the verdicts from this file, if it exists, and write them back each time they change |
 | `--report <dir>` | for the target: write `review.md` and `review.html` into this directory as the review ends |
 | `--images <dir>` | for the target: show each permutation alone, a window the stage's size, and save an image of each into this directory, then quit |
+| `--workbench <name>` | show the workbench of the component of that name |
+| `--design <path>` | for the target: the workbench's design file, read at the start and each time it is saved |
+| `--measure-restyle <count>` | for the target: save the design file `<count>` times, each restyling every permutation, then print how soon after each save a frame showed it, and quit |
 
 | Target | Run from |
 |---|---|
-| raylib's window and renderer, with the verdict file, the report and the images | [renderers/raylib/](../../renderers/raylib/README.md#development), `zig build review` |
+| raylib's window and renderer, with the verdict file, the report and the images, and the workbench with its design file | [renderers/raylib/](../../renderers/raylib/README.md#development), `zig build review` |
 | the web host, in a browser; a page keeps no file, so its verdicts last while it is open | [hosts/web/](../../hosts/web/README.md#development), `zig build review` |
 
 ## Development
@@ -158,7 +208,7 @@ Run from `apps/review/`; the tests measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | run a scripted session through the review's own loop on a renderer that draws nothing: accept, flag and remark on a region of the stage, check the arrows and brackets, write the verdicts and read them back, change a chip's corners and find stale exactly the chip's permutations, whose hashes moved; compare the verdict file and the report, in Markdown and HTML, with `snapshots/`; run `check-verdicts` on a review not yet done, which must fail; and check the compile errors |
+| `zig build test` | run a scripted session through the review's own loop on a renderer that draws nothing: accept, flag and remark on a region of the stage, check the arrows and brackets, write the verdicts and read them back, change a chip's corners and find stale exactly the chip's permutations, whose hashes moved; compare the verdict file and the report, in Markdown and HTML, with `snapshots/`; run `check-verdicts` on a review not yet done, which must fail; open the workbench through a host whose file watch the test publishes into, save a design that restyles every permutation and one that fails the audit, and find the badges on exactly the failing permutations in the next frame, and a malformed file named by its line and column; read design files; and check the compile errors |
 | `zig build check` | compile the tests and the tools natively, and the tests for `wasm32-freestanding` |
 | `zig build approve` | write the scripted session's verdict file and report into `snapshots/` again |
 | `zig build check-verdicts -- <file> [--report <dir>]` | examine every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation at `glance` against a verdict file, print each one stale, unanswered, flagged or failing the audit, and fail when there is one; with `--report`, write the report there too |
@@ -175,5 +225,8 @@ CI, naming its components and its design in place of zui's.
   focus ring, is not drawn.
 - The review in a browser keeps its verdicts while the page is open.
 - `zui_review` holds the verdict file and the report, not `zui_design`.
-- The workbench, one component in a grid of its permutations restyled as
-  its design changes, is `11-polish:23-design-workbench`.
+- The workbench shows one component at a time, at glance, in the
+  window's size when it opened; the web host's review does not offer it,
+  since a page keeps no design file.
+- The workbench on a host without a file watch, such as raylib's, draws
+  a frame every 10 ms to look at the design file.

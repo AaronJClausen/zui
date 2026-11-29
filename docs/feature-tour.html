@@ -2418,6 +2418,29 @@ pub const AlbumChip = struct {
 </script>
       </article>
 
+      <article class="feature" id="workbench" data-title="design workbench">
+        <div class="feature-head"><h3>The design workbench</h3><span class="pill shipped">Shipped</span></div>
+        <p>The review's workbench shows one component's glance permutations in a grid, each drawn by zui's CPU reference into an image, under a design read from a ZON file that sets any part of your design over <code class="z">Config.design</code>. Save the file and every permutation is examined, audited and drawn again; the next frame shows the new images with a badge on each the audit finds fault with, naming its checks. A file that is not a design keeps the last good one and shows its line and column. On raylib a save is drawn within 21 ms in Debug. Run it with <code class="z">zig build review -- --workbench AlbumChip --design $PWD/darkroom.zon</code>; your own target hands the file's bytes to <code class="z">loadDesign</code> when <code class="z">designCheckDue</code> says so.</p>
+<script type="text/x-zig" data-file="darkroom.zon">
+.{
+    .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 32 } },
+    .shapes = .{ .chip = .smooth },
+    .density = .{ .compact = .{ .s = 6 } },
+}
+</script>
+<script type="text/x-zig" data-file="src/review_main.zig">
+pub fn zuiLoader(app: *DarkroomReview, ui: *const Review.Ui, io: std.Io) void {
+    app.review.zuiLoader(ui, io);
+    if (!app.review.designCheckDue()) return;
+    const bytes = std.Io.Dir.cwd().readFile(io, "darkroom.zon", app.design_bytes[0..zui_review.max_design_file_bytes]) catch return;
+    app.design_bytes[bytes.len] = 0;
+    if (app.review.loadDesign(app.design_bytes[0..bytes.len :0])) |problem| {
+        std.log.err("darkroom.zon:{d}:{d}: expected {s}", .{ problem.line, problem.column, problem.expected });
+    }
+}
+</script>
+      </article>
+
       <article class="feature" id="reflect" data-title="zui_reflect">
         <div class="feature-head"><h3><code>zui_reflect</code>: an editor from any struct</h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">inspector</code> walks a struct with <code class="z">@typeInfo</code> and declares an editor per field. A <code class="z">bool</code> gets a checkbox, a number with min and max gets a slider, other numbers get − and + buttons, an enum gets a dropdown, <code class="z">EditableText</code> gets a text field, a string is shown read-only, and a nested struct gets a collapsible section. Options live beside the type in <code class="z">zui_inspector</code>, and a misspelled field name there fails to compile.</p>
@@ -3176,7 +3199,7 @@ fn fillCache(cache: *ThumbnailCache) void {
         <li><b>The drawing stage, <code class="z">zui_draw</code></b><span><code class="z">SceneBuilder</code> builds any frame's commands into 64-byte primitives in batches, with clip, transform and texture tables, in memory fixed at <code class="z">init</code>, and reports what it left out and what it lowered for the device in its own <code class="z">Diagnostics</code>. The CPU reference executes its scenes on the processor (above), but no window's renderer draws through it yet, and no GPU backend executes them yet.</span></li>
         <li><b>The GPU contract, <code class="z">zui_gpu</code></b><span>a backend for each graphics API is checked by <code class="z">zui.checkGpu</code>; <code class="z">Gpu(.{ ... })</code> names a set of them and keeps the first that starts at run time, reporting why each earlier one failed; an image and a material are <code class="z">zui_gpu</code>'s own handles, made without naming any backend's types. Only the recording backend exists, which draws nothing; zui's own Direct3D 12, OpenGL, WebGL 2, Vulkan, WebGPU and Metal backends, and the renderer that drives them, are to come.</span></li>
         <li><b>The profiler's viewer and its later parts</b><span><code>zui-profile view</code>, <code>record</code> and <code>run</code>, and the reports' startup and closing, are to come; <code>zui-profile</code> names addresses only from DWARF, and on Windows nothing is sampled yet.</span></li>
-        <li><b>Still to come</b><span>Multi-line text editing, the rest of the design system (the workbench, a component's permutations restyled as its design is saved), the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
+        <li><b>Still to come</b><span>Multi-line text editing, the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
       </ul>
       <script type="text/x-zig" data-file="src/draw.zig">
 const zui_draw = @import("zui_draw");

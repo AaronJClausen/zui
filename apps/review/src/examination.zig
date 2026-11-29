@@ -137,10 +137,21 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
         /// Examines every permutation under `design`, forgetting what an
         /// earlier examination found.
         pub fn examineAll(examination: *Self, design: zui.design.Design) void {
+            examination.examineRange(design, 0, Reviewed.count, {});
+        }
+
+        /// Examines the permutations from `first` to before `end` under
+        /// `design`, forgetting what an earlier examination found of every
+        /// permutation, and hands each one's examined frame to
+        /// `painter.paint(index, frame)` before it is released, unless
+        /// `painter` is `{}`.
+        pub fn examineRange(examination: *Self, design: zui.design.Design, first: usize, end: usize, painter: anytype) void {
             examination.findings_kept = 0;
             examination.findings_dropped = 0;
+            for (examination.results[0..first]) |*result| result.* = .{};
+            for (examination.results[end..]) |*result| result.* = .{};
             const fonted = examination.designOf(design);
-            for (0..Reviewed.count) |index| examination.examine(fonted, index);
+            for (first..end) |index| examination.examine(fonted, index, painter);
         }
 
         /// The findings kept of permutation `index`.
@@ -156,7 +167,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
             return true;
         }
 
-        fn examine(examination: *Self, design: zui.design.Design, index: usize) void {
+        fn examine(examination: *Self, design: zui.design.Design, index: usize, painter: anytype) void {
             const axes = Reviewed.permutation(index).axes;
             _ = zui_design.resolve(design, axes.preferences(.{}), &examination.tokens);
             const frame = examination.settledFrame(index);
@@ -181,6 +192,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
                 examination.findings_kept += 1;
                 result.finding_count += 1;
             }
+            if (@TypeOf(painter) != void) painter.paint(index, frame);
         }
 
         fn stored(examination: *const Self, finding: zui_design.Finding, state: zui.WidgetState) StoredFinding {

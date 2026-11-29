@@ -138,7 +138,6 @@ next. An item's entry is in the file its group names.
 | `11-polish:59-incidents-and-stress` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
 | `11-polish:60-rules-that-spread` | `apps/tour/` | `11-polish:56-captain-portal`, `11-polish:57-operations-pages`, `11-polish:58-telemetry`, `11-polish:59-incidents-and-stress` | |
 | `11-polish:61-tour-host-services` | `apps/tour/` | `11-polish:57-operations-pages` | |
-| `11-polish:23-design-workbench` | `apps/review/` | `11-polish:22-appearance-review` | |
 | `11-polish:47-design-switcher` | `apps/tour/` | | |
 | `11-polish:51-follow-the-system` | `core/zui_design/`, `apps/tour/` | | |
 | `11-polish:48-designs-for-kinds-of-application` | `themes/`, `text/fonts/` | `11-polish:47-design-switcher` | |

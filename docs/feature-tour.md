@@ -3166,6 +3166,46 @@ pub const AlbumChip = struct {
 };
 ```
 
+<a id="workbench"></a>
+
+### The design workbench · *shipped*
+
+The review's workbench shows one component's glance permutations in a
+grid, each drawn by zui's CPU reference into an image, under a design
+read from a ZON file that sets any part of your design over
+`Config.design`. Save the file and every permutation is examined,
+audited and drawn again; the next frame shows the new images with a
+badge on each the audit finds fault with, naming its checks. A file that
+is not a design keeps the last good one and shows its line and column.
+On raylib a save is drawn within 21 ms in Debug. Run it with
+`zig build review -- --workbench AlbumChip --design $PWD/darkroom.zon`;
+your own target hands the file's bytes to `loadDesign` when
+`designCheckDue` says so.
+
+`darkroom.zon`
+
+```zig
+.{
+    .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 32 } },
+    .shapes = .{ .chip = .smooth },
+    .density = .{ .compact = .{ .s = 6 } },
+}
+```
+
+`src/review_main.zig`
+
+```zig
+pub fn zuiLoader(app: *DarkroomReview, ui: *const Review.Ui, io: std.Io) void {
+    app.review.zuiLoader(ui, io);
+    if (!app.review.designCheckDue()) return;
+    const bytes = std.Io.Dir.cwd().readFile(io, "darkroom.zon", app.design_bytes[0..zui_review.max_design_file_bytes]) catch return;
+    app.design_bytes[bytes.len] = 0;
+    if (app.review.loadDesign(app.design_bytes[0..bytes.len :0])) |problem| {
+        std.log.err("darkroom.zon:{d}:{d}: expected {s}", .{ problem.line, problem.column, problem.expected });
+    }
+}
+```
+
 <a id="reflect"></a>
 
 ### `zui_reflect`: an editor from any struct · *shipped*
@@ -4336,10 +4376,8 @@ These names compile, but they don't do anything yet. This list is from
   `zui-profile` names addresses only from DWARF, and on Windows nothing
   is sampled yet.
 
-- **Still to come**: Multi-line text editing, the rest of the design
-  system (the workbench, a component's permutations restyled as its
-  design is saved), the inspector over the wire, and more hosts (Linux
-  and web; macOS later).
+- **Still to come**: Multi-line text editing, the inspector over the
+  wire, and more hosts (Linux and web; macOS later).
 
 <a id="dx"></a>
 

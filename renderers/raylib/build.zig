@@ -112,7 +112,7 @@ pub fn build(b: *std.Build) void {
     check.compile(addAppExecutable(b, "review", review_module));
     const run_review = b.addRunArtifact(review);
     if (b.args) |arguments| run_review.addArgs(arguments);
-    b.step("review", "Run zui's appearance review of every zui_widgets permutation (`-- --hidden --frames 60` draws and quits; `-- --verdicts <path>` keeps the verdicts; `-- --images <dir> --report <dir>` writes the report)").dependOn(&run_review.step);
+    b.step("review", "Run zui's appearance review of every zui_widgets permutation (`-- --hidden --frames 60` draws and quits; `-- --verdicts <path>` keeps the verdicts; `-- --images <dir> --report <dir>` writes the report; `-- --workbench <component> --design <path>` opens the workbench)").dependOn(&run_review.step);
 }
 
 /// `check` compiles its own copy of each artifact, which nothing else runs

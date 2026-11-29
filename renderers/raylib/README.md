@@ -149,6 +149,8 @@ compiles it:
 | `zig build review -- --verdicts <absolute path>` | run the [appearance review](../../apps/review/README.md) of every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation at `glance`, reading the verdict file if it exists and writing it each time a verdict changes |
 | `zig build review -- --hidden --frames 30` | open the review in a hidden window, draw 30 frames and quit, printing whether every frame's and every examination's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build review -- --images <absolute dir>/images --report <absolute dir>` | save an image of each permutation, drawn offscreen in a window the stage's size, then write the report beside them, `review.md` and `review.html` |
+| `zig build review -- --workbench Button --design <absolute path>` | open the [workbench](../../apps/review/README.md#the-workbench) of one component, its glance permutations drawn by the CPU reference, reading the design file at the start and again whenever its modification time moves |
+| `zig build review -- --workbench Button --design <absolute path> --hidden --measure-restyle 40` | save the design file 40 times, each a new file renamed into place that restyles every permutation, and print the median and slowest time from a save to the end of the frame that showed it, and whether it was within 50 ms; the file is overwritten |
 
 Conformance and the targets open hidden windows, so they need a display;
 CI runs them under `xvfb-run`.
@@ -172,7 +174,11 @@ has no file watch. `examples/test_card.zig` runs the test card the same
 way, with its screenshots drawn offscreen too, and `examples/review.zig`
 the appearance review, reading and writing its verdict file and report,
 and saving the image of each permutation the report shows: 378 of them
-in about a minute.
+in about a minute. Its workbench looks at the design file every frame,
+10 ms apart, since this host has no file watch, and makes a texture of
+each permutation's image, updated after each restyle: a save of
+`Button`'s design is drawn within 21 ms in Debug and 11 ms in
+ReleaseFast.
 
 `--measure-idle` runs the tour in a hidden window and reads its own CPU
 time at two frames it asks for with `requestFrameAt`, 10 seconds apart,
