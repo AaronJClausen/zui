@@ -220,3 +220,25 @@ the spec.
    Planned: 30 days, which the application may change and the user sees
    before a run. The other option has no default, so each application
    must choose.
+
+4. **Stacking contexts** (`17-draw:08-stacking-contexts`, SPEC.md §22).
+   A floating element's `z` is the frame's, so a part floating inside an
+   overlay paints beneath it unless its `z` is counted from the
+   overlay's, which `zui_widgets` does by hand through `overlayLayer`,
+   `enterOverlay`, `leaveOverlay` and `inEnclosingLayer`
+   (`core/zui_widgets/zui_widgets.zig:6871-6924`) and an application's
+   own floating element must remember to do. Group opacity
+   (`17-draw:07-vocabulary`) needs a subtree whose commands lie
+   together, which a floating descendant on a higher layer of the frame
+   leaves. Planned: every floating element, an element declaring
+   `.isolate = true`, and an element with group opacity start a stacking
+   context; a floating element's `z` orders it within the nearest
+   enclosing context, whose commands stay contiguous in paint order;
+   `.stack = .frame` on a floating element puts it in the root's context
+   instead, for a scrim, a dialog, a toast or a tooltip that must paint
+   above everything. The other options: keep the frame's `z` and the
+   widgets' helpers, and give group opacity a rule of its own, a
+   floating descendant on another layer leaving the group; or contexts
+   with no escape, as CSS had before its top layer, so a tooltip inside
+   an isolated card could not paint above the card's siblings.
+   `17-draw:07-vocabulary` waits on it.

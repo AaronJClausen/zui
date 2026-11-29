@@ -212,7 +212,8 @@ next. An item's entry is in the file its group names.
 | `27-locale:05-every-script` | `apps/tour/`, `core/zui_locale/` | `27-locale:04-pseudo-locale`, `12-font-system:05-bidirectional-and-complex`, `12-font-system:06-fallback-and-system-fonts` | |
 | `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` | waiting on `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` |
 | `11-polish:31-rich-text-and-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |
-| `17-draw:07-vocabulary` | `core/src/`, `draw/`, `gpu/` | `17-draw:06-effects`, `18-gpu:08-retire-sokol` | |
+| `17-draw:08-stacking-contexts` | `SPEC.md`, `core/src/`, `core/zui_widgets*/`, `core/bench/` | the owner's decision | waiting on the decision (`roadmap/decisions.md`, *Open*) |
+| `17-draw:07-vocabulary` | `core/src/`, `draw/`, `gpu/` | `17-draw:06-effects`, `18-gpu:08-retire-sokol`, `17-draw:08-stacking-contexts` | |
 | `11-polish:50-decorated-designs` | `core/src/`, `draw/`, `themes/`, `text/fonts/` | `11-polish:49-more-designs-from-tokens`, `17-draw:07-vocabulary` | |
 | `21-windowing:04-wayland-on-its-own-wire` | `hosts/native/linux/` | `17-draw:03-cpu-reference`, `19-present:03-hosts-keep-time`, `18-gpu:06-vulkan` | |
 | `28-embed:04-compositor-layers` | `hosts/`, `gpu/` | `28-embed:01-embedding-in-spec`, `21-windowing:02-popup-surfaces`, `21-windowing:04-wayland-on-its-own-wire`, `18-gpu:03-direct3d` | |

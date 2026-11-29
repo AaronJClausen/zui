@@ -7065,3 +7065,14 @@ settled, and its outcome is recorded in `roadmap/decisions.md`.
    chain has, which frees `en-GB` and still makes `fr` complete, so
    French never falls back to English unnoticed. The other option keeps
    the rule as written (`roadmap/decisions.md`, *Open*).
+
+2. **Stacking contexts.** §8.4 makes a floating element's `z` the
+   frame's, so a part floating inside an overlay counts its layer from
+   the overlay's (§19.2), and a subtree is not kept together for group
+   opacity. Planned: every floating element, an element declaring
+   `.isolate = true` and an element with group opacity start a context,
+   a floating element's `z` orders it within the nearest one, whose
+   commands stay contiguous, and `.stack = .frame` puts a floating
+   element in the root's context. It would change §8.4, §10.1, §11.1,
+   §13.2, §13.6.3, §19.2 and §19.14.3 (`roadmap/decisions.md`, *Open*;
+   `17-draw:08-stacking-contexts`).
