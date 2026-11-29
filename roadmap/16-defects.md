@@ -21,7 +21,7 @@ unit tests compile and run in under 45 seconds after an edit.
 `16-defects:11-node-graph-label-contrast`, added on 2026-11-29, are not
 started; `16-defects:02-windows-host` is built and cross-checked on
 Linux, and waits on Windows for its tests;
-`16-defects:13-test-compile-time`, added on 2026-11-28, is not started.
+`16-defects:13-test-compile-time`, added on 2026-11-28, is done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -43,7 +43,7 @@ slices it then.
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | not started |
-| `16-defects:13-test-compile-time` The tests that take minutes to compile | not started |
+| `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
 
 ---
 
@@ -623,13 +623,33 @@ dropping a case. Then the same for the tour's harness.
 
 **Done when.**
 
-- [ ] after a one-line edit to `core/src/id.zig`, core's `test-unit`
+- [x] after a one-line edit to `core/src/id.zig`, core's `test-unit`
   compiles and runs in under 45 s in Debug, and no binary of it takes
   more than 15 s to compile
-- [ ] the tests check every case they checked before, by count
+- [x] the tests check every case they checked before, by count
 
 **Waits for** nothing.
 
 **Spec.** None; CLAUDE.md's *Verifying* says why it matters.
 
-**Status.** Not started.
+**Status.** Done. The time was not in the tests' bodies but in
+`DesignSkin`: `styled` and the sixteen helpers that call it took the
+part as a `comptime` parameter, so the compiler analysed `styled` once
+per part for every `Ui` a binary declares, 2,136 times in `zui_widgets`'
+tests, 94 of their 101 s of semantic analysis, as the compiler's
+`--time-report` gives it per declaration. The part is now a runtime
+argument, and the one fact `styled` read at comptime, whether a part has
+a target, is a set built once. `zui_locale`'s test of CLDR's samples
+unrolled an `inline for` over every generated locale, which LLVM took
+five minutes to optimize in ReleaseSafe; it now loops at run time over a
+table built at comptime. Measured on 2026-11-28 after a one-line edit to
+`core/src/id.zig`: in Debug, `test-unit` takes 12 s, from 149 s, its
+slowest binary `zui_widgets`' at 9 s to compile, from about 2 minutes,
+and `zui_widgets_views`' and `zui_widgets_data`' 3 s; `zig build test`
+takes 40 s, from 169 s; the tour's test binary compiles and runs in 12.5
+s, from about 78 s. In ReleaseSafe, `test-unit` takes 129 s, from 426 s,
+and `zui_locale`'s binary compiles in 17 s, from 5 minutes. Every binary
+runs as many tests as before: 954 pass and 2 are skipped in Debug, and
+`test-unit-2`'s eight binaries run 61, 36, 19, 18, 147, 56, 29 and 16.
+The benchmarks do not reach `zui_widgets`, so the instruction counts
+cannot move.

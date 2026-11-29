@@ -425,11 +425,34 @@ fn expectSamples(tag: []const u8, rule: []const u8, choose: *const fn (u64) zui_
     }
 }
 
-test "CLDR's integer samples choose their category in every generated locale" {
-    inline for (locales.tags, 0..) |tag, index| {
+const LocaleSamples = struct {
+    tag: []const u8,
+    cardinal: *const fn (u64) zui_locale.Category,
+    ordinal: *const fn (u64) zui_locale.Category,
+    cardinal_samples: locale_data.SampleRanges,
+    ordinal_samples: locale_data.SampleRanges,
+};
+
+const every_locale_samples = every: {
+    @setEvalBranchQuota(100_000);
+    var listed: [locales.tags.len]LocaleSamples = undefined;
+    for (&listed, locales.tags, 0..) |*samples, tag, index| {
         const rules = locales.table(index).rules;
-        try expectSamples(tag, "cardinal", rules.cardinal, rules.cardinal_samples);
-        try expectSamples(tag, "ordinal", rules.ordinal, rules.ordinal_samples);
+        samples.* = .{
+            .tag = tag,
+            .cardinal = rules.cardinal,
+            .ordinal = rules.ordinal,
+            .cardinal_samples = rules.cardinal_samples,
+            .ordinal_samples = rules.ordinal_samples,
+        };
+    }
+    break :every listed;
+};
+
+test "CLDR's integer samples choose their category in every generated locale" {
+    for (every_locale_samples) |locale| {
+        try expectSamples(locale.tag, "cardinal", locale.cardinal, locale.cardinal_samples);
+        try expectSamples(locale.tag, "ordinal", locale.ordinal, locale.ordinal_samples);
     }
 }
 

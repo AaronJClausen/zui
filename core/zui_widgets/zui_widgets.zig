@@ -1537,12 +1537,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         /// A strip of the color picker is the approved 12 tall, and takes
         /// the pointer across the pointer's target floor.
-        fn colorStrip(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn colorStrip(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             return sized(skin.styled(designed, state), .{ @max(color_strip_thickness, skin.tokens.target_floors.get(.pointer)), color_strip_thickness });
         }
 
         /// A dot `side` across, ringed outside that in the surface beneath it.
-        fn ringedDot(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, side: f32) Style(Ui) {
+        fn ringedDot(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, side: f32) Style(Ui) {
             var dot = sized(skin.styled(designed, state), @splat(side + 2 * surface_ring_width));
             if (dot.border) |*border| border.widths = .all(surface_ring_width);
             return dot;
@@ -1561,7 +1561,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         /// A node at `elevation`, its rows as tall as a small control.
-        fn graphNode(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation, border_width: f32) Style(Ui) {
+        fn graphNode(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation, border_width: f32) Style(Ui) {
             const tokens = skin.tokens;
             var node = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(.small) });
             node.shadow = tokens.elevations.get(elevation).shadow;
@@ -1569,7 +1569,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return node;
         }
 
-        fn dropZone(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, border_width: f32, fill_share: f32) Style(Ui) {
+        fn dropZone(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, border_width: f32, fill_share: f32) Style(Ui) {
             var zone = skin.styled(designed, state);
             if (zone.border) |*border| border.widths = .all(border_width);
             if (fill_share < 1) if (zone.background) |color| {
@@ -1581,7 +1581,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         /// A table's rows are as tall as a large control, and as a medium
         /// one at the compact density; the pointer over one tints it at half
         /// the hover's strength.
-        fn tableRow(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn tableRow(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             const compact = tokens.control_heights.get(.small) == small_control_compact_height;
             var row = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(if (compact) .medium else .large) });
@@ -1593,13 +1593,13 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         /// A tree indents each level by the `l` tier.
-        fn treeRow(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn treeRow(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             return sized(skin.styled(designed, state), .{ tokens.space(.l), tokens.control_heights.get(.medium) });
         }
 
         /// A badge is 18, 20 and 22 tall at the three densities.
-        fn badge(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn badge(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             return sized(skin.styled(designed, state), .{ 0, badge_least_height + (skin.tokens.control_heights.get(.small) - small_control_compact_height) / 2 });
         }
 
@@ -1631,7 +1631,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         /// A popup standing at `elevation`: that level's surface, rim and
         /// shadow.
-        fn lifted(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation) Style(Ui) {
+        fn lifted(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation) Style(Ui) {
             const tokens = skin.tokens;
             const lift = tokens.elevations.get(elevation);
             var panel = skin.styled(designed, state);
@@ -1644,7 +1644,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         /// The approved item is as tall as a medium control, its corners
         /// the panel's less the panel's padding.
-        fn menuItem(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn menuItem(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             var item = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(.medium) });
             item.corner_radius = nestedCorner(tokens.corner_radii.get(.popup), tokens.space(.xs));
@@ -1657,7 +1657,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             } };
         }
 
-        fn radioCircle(skin: *const Skin, comptime designed: Designed.Part, ring_width: f32, state: zui.WidgetState) Style(Ui) {
+        fn radioCircle(skin: *const Skin, designed: Designed.Part, ring_width: f32, state: zui.WidgetState) Style(Ui) {
             var circle = sized(skin.styled(designed, state), @splat(skin.checkboxSide()));
             if (circle.border) |*border| border.widths = .all(ring_width);
             return circle;
@@ -1665,14 +1665,14 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         /// The approved switch is 32 by 20, 40 by 24 and 48 by 28 at the
         /// three densities.
-        fn toggleTrack(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn toggleTrack(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const height = skin.toggleTrackHeight();
             var track = sized(skin.styled(designed, state), .{ 2 * height - 8, height });
             track.corner_radius = .all(height / 2);
             return track;
         }
 
-        fn toggleThumb(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn toggleThumb(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const side = skin.toggleTrackHeight() - 2 * toggle_thumb_inset;
             var thumb = sized(skin.styled(designed, state), @splat(side));
             thumb.corner_radius = .all(side / 2);
@@ -1704,7 +1704,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         /// level, on the raised surface at rest. A state lifts or presses
         /// the part rather than tinting it, so the muted text on it keeps
         /// its contrast.
-        fn raised(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation) Style(Ui) {
+        fn raised(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation) Style(Ui) {
             const tokens = skin.tokens;
             const resting = tokens.elevations.get(.raised);
             const lift = tokens.elevations.get(elevation);
@@ -1734,12 +1734,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return thumb;
         }
 
-        fn controlOfSize(skin: *const Skin, comptime designed: Designed.Part, size: zui.design.ControlSize, state: zui.WidgetState) Style(Ui) {
+        fn controlOfSize(skin: *const Skin, designed: Designed.Part, size: zui.design.ControlSize, state: zui.WidgetState) Style(Ui) {
             return sized(skin.styled(designed, state), .{ skin.tokens.icon_sizes.get(size), skin.tokens.control_heights.get(size) });
         }
 
         /// A pressed control shrinks to the design's press scale.
-        fn button(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn button(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             var pressable = skin.styled(designed, state);
             pressable.motion = .{ .tween = skin.tokens.motion.press };
             if (state == .pressed) pressable.scale = skin.tokens.motion.press_scale;
@@ -1755,22 +1755,23 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return skin.tokens.control_heights.get(.small) / 2 + 4;
         }
 
-        fn checkboxBox(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        fn checkboxBox(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             var box = sized(skin.styled(designed, state), @splat(skin.checkboxSide()));
             box.corner_radius = .all(checkbox_corner_radius);
             if (box.border) |*border| border.widths = .all(checkbox_border_width);
             return box;
         }
 
-        fn styled(skin: *const Skin, comptime designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+        // A comptime `designed` analyses this once per part for every `Ui`,
+        // which took minutes to compile in the widgets' tests.
+        fn styled(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             const look = tokens.look(Designed, designed, state);
-            const declared = comptime Designed.zuiAppearance.of(designed);
             const resting = if (state == .focused) tokens.look(Designed, designed, .idle) else look;
             return .{
                 .background = look.decoration.background,
                 .border = resting.decoration.border,
-                .focus_ring = if (declared.target == .none) null else focusRingOf(tokens.look(Designed, designed, .focused).decoration.border, tokens.focus_ring_width),
+                .focus_ring = if (targetless_parts.contains(designed)) null else focusRingOf(tokens.look(Designed, designed, .focused).decoration.border, tokens.focus_ring_width),
                 .corner_radius = look.decoration.corner_radius,
                 .corner_shape = look.decoration.corner_shape,
                 .text = look.text,
@@ -1972,6 +1973,15 @@ fn faded(color: anytype, share: f32) @TypeOf(color) {
     clear.a = 0;
     return clear.mix(color, share);
 }
+
+const targetless_parts = targetless: {
+    @setEvalBranchQuota(100_000);
+    var parts: std.EnumSet(Designed.Part) = .initEmpty();
+    for (std.enums.values(Designed.Part)) |part| {
+        if (Designed.zuiAppearance.of(part).target == .none) parts.insert(part);
+    }
+    break :targetless parts;
+};
 
 /// The roles and tiers each part of `DesignSkin` is drawn in. Text on the
 /// page is drawn `.on` `page`, the surface beneath every widget.

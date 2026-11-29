@@ -157,9 +157,8 @@ reused; *Labels* in `ROADMAP.md` explains how an item is named.
 ### While working, and at the end of a session
 
 Most of a check's time is compiling, not running: after an edit in
-`core/src/`, core's `zig build test` takes about three minutes, two of
-them compiling `zui_widgets`' tests, and a release mode more than twice
-that. So checks come in two tiers.
+`core/src/`, core's `zig build test` takes about forty seconds, and a
+release mode about three minutes. So checks come in two tiers.
 
 - **While working,** after each change: Debug, on this machine's target,
   in the package changed, with the narrowest step that covers the
@@ -286,7 +285,7 @@ natively print the same LLD noise.
 
 | Command | When |
 |---|---|
-| `zig build test` | at the end of a session, and while working when a change reaches all of core; about three minutes after an edit in `core/src/`, a few seconds when nothing changed |
+| `zig build test` | at the end of a session, and while working when a change reaches all of core; about forty seconds after an edit in `core/src/`, a few seconds when nothing changed |
 | `zig build test-unit-1` or `test-unit-2`, with `-Dtest-filter=<text>` | while working: the tests of what changed, in Debug |
 | `zig build test -Doptimize=ReleaseFast` and `-Doptimize=ReleaseSafe` | at the end of a session; CI runs all three |
 | `zig build check -Dtarget=wasm32-freestanding` and `-Dtarget=powerpc-linux` | any change to `core/src/` (freestanding and big-endian) |
