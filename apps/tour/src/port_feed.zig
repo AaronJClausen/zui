@@ -105,6 +105,7 @@ pub const Snapshot = struct {
     tugs_in_use: u8 = 0,
     pilots_in_use: u8 = 0,
     reefers: [port.reefer_stack_names.len]port.ReeferStack = undefined,
+    yard: [port.yard_part_count]port.YardPart = @splat(.{}),
     grid: port.Grid = .{},
     rules: port.Rules = .{},
     weather: port.Weather = .{},
@@ -132,6 +133,11 @@ pub const Snapshot = struct {
     /// The port clock: seconds since midnight.
     pub fn timeOfDay(snapshot: *const Snapshot) u32 {
         return snapshot.now % port.seconds_per_day;
+    }
+
+    /// Whether trucks leave by the gate now, under this snapshot's rules.
+    pub fn gateOpen(snapshot: *const Snapshot) bool {
+        return snapshot.rules.gateOpenAt(snapshot.timeOfDay());
     }
 
     /// The grid's load as a share of its soft cap, in percent.
@@ -751,6 +757,7 @@ pub const PortFeed = struct {
         snapshot.tugs_in_use = model.tugs_in_use;
         snapshot.pilots_in_use = model.pilots_in_use;
         snapshot.reefers = model.reefers;
+        snapshot.yard = model.yard;
         snapshot.grid = model.grid;
         snapshot.rules = model.rules;
         snapshot.weather = model.weather;

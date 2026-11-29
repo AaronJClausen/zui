@@ -17,7 +17,6 @@ pub const bays_per_hold = 3;
 pub const ledger_capacity = 64;
 const vessels_shown = 12;
 const selection_capacity = 64;
-const set_point_capacity = 32;
 const imported_capacity = 4;
 const seconds_per_crane_move = 90;
 const seconds_per_ramp_move = 60;
@@ -244,8 +243,7 @@ pub fn teuOf(kind: port.Kind, count: u32) u64 {
 
 const owner_codes = [_]*const [4]u8{ "MSKU", "TGHU", "CMAU", "HLXU", "OOLU", "SEGU", "TCNU", "BMOU", "CSQU", "TRHU" };
 const dry_goods = [_][]const u8{ "Machinery", "Textiles", "Steel coils", "Furniture", "Tyres", "Paper rolls", "Electronics", "Ceramic tiles", "Timber", "Auto parts" };
-const ReeferGoods = struct { name: []const u8, celsius: i8 };
-const reefer_goods = [_]ReeferGoods{ .{ .name = "Frozen fish", .celsius = -18 }, .{ .name = "Bananas", .celsius = 13 }, .{ .name = "Chilled meat", .celsius = -1 }, .{ .name = "Vaccines", .celsius = 5 }, .{ .name = "Ice cream", .celsius = -25 } };
+const reefer_goods = [_][]const u8{ "Frozen fish", "Frozen prawns", "Frozen meat", "Vaccines", "Ice cream" };
 /// The UN classes the manifests' dangerous goods are in.
 const hazmat_classes = [_]u8{ 2, 3, 4, 5, 6, 8, 9 };
 const hazmat_names = [_][]const u8{ "", "explosives", "gases", "flammable liquids", "flammable solids", "oxidizers", "toxic substances", "radioactive", "corrosives", "miscellaneous" };
@@ -299,14 +297,15 @@ pub const Container = struct {
     }
 
     pub fn contents(container: Container) []const u8 {
-        if (container.size().isReefer()) return reefer_goods[pick(container.bits() >> 32, reefer_goods.len)].name;
+        if (container.size().isReefer()) return reefer_goods[pick(container.bits() >> 32, reefer_goods.len)];
         return dry_goods[pick(container.bits() >> 32, dry_goods.len)];
     }
 
-    /// The temperature its goods are carried at; null for a dry box.
-    pub fn setPointCelsius(container: Container) ?i8 {
+    /// The reefer stack it plugs into in the yard, whose set point it is
+    /// kept at; null for a dry box.
+    pub fn reeferStack(container: Container) ?u8 {
         if (!container.size().isReefer()) return null;
-        return reefer_goods[pick(container.bits() >> 32, reefer_goods.len)].celsius;
+        return @intCast(pick(container.bits() >> 52, port.reefer_stack_names.len));
     }
 
     /// Its UN hazard class, or 0 for none.
@@ -557,7 +556,7 @@ const ReeferPapers = struct {
     pub const zui_inspector = .{ .fields = .{
         .id = .{ .label = "ID" },
         .gross_weight = .{ .label = "Gross weight" },
-        .set_point = .{ .label = "Set point, °C", .min = -30, .max = 20 },
+        .set_point = .{ .label = "Set point, °C", .min = @divExact(port.reefer_set_point_lowest_decidegrees, 10), .max = @divExact(port.reefer_set_point_highest_decidegrees, 10) },
     } };
 };
 
@@ -567,7 +566,8 @@ const PaperTexts = struct {
     hazmat_class: [40]u8 = undefined,
 };
 
-const SetPoint = struct { key: u64, celsius: i8 };
+/// A set point sent to the port, shown until the port's snapshot has it.
+const SentSetPoint = struct { stack: u8, celsius: i8, sent_at: u32 };
 
 const PapersPlacement = enum { beside, beneath };
 
@@ -598,7 +598,7 @@ pub fn Using(comptime kit: type) type {
         /// toolbar, which spills into *More* as the window narrows,
         /// releases cargo for discharge and holds containers for customs
         /// through the port's commands, and imports a manifest dropped on
-        /// it.
+        /// it. A reefer's papers set its stack's set point in the port.
         pub const Manifests = struct {
             /// The page's ids, its containers and its ledger, for a test
             /// that reaches into Manifests.
@@ -625,8 +625,7 @@ pub fn Using(comptime kit: type) type {
             papers: Papers = .{},
             reefer_papers: ReeferPapers = .{},
             paper_texts: PaperTexts = .{},
-            set_points: [set_point_capacity]SetPoint = undefined,
-            set_point_count: usize = 0,
+            sent_set_point: ?SentSetPoint = null,
             import_open: bool = false,
             import_phase: ImportPhase = .idle,
             import_run: ?ImportTask.Run = null,
@@ -734,7 +733,7 @@ pub fn Using(comptime kit: type) type {
                 page.selected.clear();
                 page.sealed.clear();
                 page.expanded.clear();
-                page.set_point_count = 0;
+                page.sent_set_point = null;
                 page.imported_count = 0;
             }
 
@@ -857,14 +856,17 @@ pub fn Using(comptime kit: type) type {
                 const decitonnes = container.grossDecitonnes();
                 const weight = std.fmt.bufPrint(&texts.gross_weight, "{d}.{d} t", .{ decitonnes / 10, decitonnes % 10 }) catch "";
                 const sealed = page.sealed.contains(container.key());
-                if (container.setPointCelsius()) |default_celsius| {
-                    page.reefer_papers = .{ .id = id, .size = container.size().code(), .gross_weight = weight, .contents = container.contents(), .set_point = page.setPointOf(container.key()) orelse default_celsius, .customs = customs, .sealed = sealed };
+                if (container.reeferStack()) |stack| {
+                    const set_point = page.shownSetPoint(shell.port.snapshot, stack);
+                    page.reefer_papers = .{ .id = id, .size = container.size().code(), .gross_weight = weight, .contents = container.contents(), .set_point = set_point, .customs = customs, .sealed = sealed };
                     if (data.propertyGrid(ui, properties_id, &page.reefer_papers)) {
-                        page.keepSetPoint(container.key(), page.reefer_papers.set_point);
+                        if (page.reefer_papers.set_point != set_point) page.sendSetPoint(shell, stack, page.reefer_papers.set_point);
                         page.changeCustoms(shell, container, customs, page.reefer_papers.customs);
                         page.keepSealed(container.key(), page.reefer_papers.sealed);
                     }
-                    shell.widgets.labelWith(ui, "The set point is kept by Berthline for the box; the stack's draw on the grid follows its units.", .{ .role = .caption, .tone = .muted, .wrap = .words });
+                    var caption_bytes: [120]u8 = undefined;
+                    const caption = std.fmt.bufPrint(&caption_bytes, "In the yard it plugs into reefer stack {s}: its set point is the stack's, which the grid's controller holds.", .{port.reefer_stack_names[stack]}) catch "Its set point is its reefer stack's.";
+                    shell.widgets.labelWith(ui, caption, .{ .role = .caption, .tone = .muted, .wrap = .words });
                 } else {
                     const class = container.hazmatClass();
                     const hazmat = if (class == 0) "—" else std.fmt.bufPrint(&texts.hazmat_class, "{d} · {s}", .{ class, hazmat_names[class] }) catch "";
@@ -1076,26 +1078,26 @@ pub fn Using(comptime kit: type) type {
                 if (sealed) _ = page.sealed.insert(key) else page.sealed.remove(key);
             }
 
-            fn setPointOf(page: *const Manifests, key: u64) ?i8 {
-                for (page.set_points[0..page.set_point_count]) |set_point| {
-                    if (set_point.key == key) return set_point.celsius;
+            /// The set point of reefer stack `stack`, in degrees: the one
+            /// sent, until the port has stepped past it, then the port's.
+            pub fn shownSetPoint(page: *Manifests, snapshot: *const port_feed.Snapshot, stack: u8) i8 {
+                const modelled: i8 = @intCast(@divTrunc(snapshot.reefers[stack].set_point_decidegrees, 10));
+                const sent = page.sent_set_point orelse return modelled;
+                if (sent.stack != stack) return modelled;
+                const settled = sent.celsius == modelled or snapshot.now >= sent.sent_at + 2 * port.tick_seconds;
+                if (settled) {
+                    page.sent_set_point = null;
+                    return modelled;
                 }
-                return null;
+                return sent.celsius;
             }
 
-            fn keepSetPoint(page: *Manifests, key: u64, celsius: i8) void {
-                for (page.set_points[0..page.set_point_count]) |*set_point| {
-                    if (set_point.key == key) {
-                        set_point.celsius = celsius;
-                        return;
-                    }
+            fn sendSetPoint(page: *Manifests, shell: *const Shell, stack: u8, celsius: i8) void {
+                if (!shell.port.submit(.{ .set_reefer_set_point = .{ .stack = stack, .set_point_decidegrees = @as(i16, celsius) * 10 } })) {
+                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the set point; try again." });
+                    return;
                 }
-                if (page.set_point_count == set_point_capacity) {
-                    std.mem.copyForwards(SetPoint, page.set_points[0 .. set_point_capacity - 1], page.set_points[1..]);
-                    page.set_point_count -= 1;
-                }
-                page.set_points[page.set_point_count] = .{ .key = key, .celsius = celsius };
-                page.set_point_count += 1;
+                page.sent_set_point = .{ .stack = stack, .celsius = celsius, .sent_at = shell.port.snapshot.now };
             }
 
             fn runCommand(page: *Manifests, ui: *Ui, shell: *const Shell, command: PaletteCommand, chosen: ?Scope, vessel: ?*const port.Vessel) void {

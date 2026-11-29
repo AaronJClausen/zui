@@ -7,6 +7,7 @@ const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Units = @import("../shared.zig").Units;
 const dashboard = @import("dashboard.zig");
+const Container = @import("manifests.zig").Container;
 const Clock = dashboard.Clock;
 const vessels_file = @This();
 
@@ -968,7 +969,10 @@ pub fn Using(comptime kit: type) type {
                     const event = page.events[(page.events_newest + history_capacity - age) % history_capacity];
                     if (event.vessel != entry.serial) continue;
                     var said_bytes: [96]u8 = undefined;
-                    const said = dashboard.describe(&said_bytes, event.kind, event.value, shell.units) orelse continue;
+                    const said = if (event.kind == .damage_claim_raised)
+                        std.fmt.bufPrint(&said_bytes, "damage claim raised on {f}", .{Container{ .serial = entry.serial, .index = @intCast(@max(0, event.value)), .kind = entry.kind }}) catch continue
+                    else
+                        dashboard.describe(&said_bytes, event.kind, event.value, shell.units) orelse continue;
                     shell.print(ui, .body, "{f}  {s}", .{ Clock.of(event.at % seconds_per_day, shell.units), said });
                     shown += 1;
                 }

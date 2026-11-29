@@ -301,8 +301,15 @@ fn describeRefusal(refusal: port.Refusal) []const u8 {
         .not_enough_tugs_in_port => "no tugs free",
         .wind_over_limit => "wind over the limit",
         .no_such_crane => "no such crane",
+        .no_such_reefer_stack => "no such reefer stack",
+        .set_point_out_of_range => "set point out of range",
         .log_full => "command log full",
     };
+}
+
+fn describeSetPointChange(buffer: []u8, change: port.SetPointChange) ?[]const u8 {
+    const stack_name = port.reefer_stack_names[@min(change.stack, port.reefer_stack_names.len - 1)];
+    return std.fmt.bufPrint(buffer, "reefer stack {s} set to {d:.1} °C", .{ stack_name, @as(f32, @floatFromInt(change.set_point_decidegrees)) / 10 }) catch null;
 }
 
 /// What an event says in the feed; null for a ship's report not worth a
@@ -335,6 +342,9 @@ pub fn describe(buffer: []u8, kind: port.EventKind, value: i32, units: Units) ?[
         .crane_shift_changed => if (value != 0) "crane shift paused" else "crane shift resumed",
         .reefer_priority_changed => if (value != 0) "reefers put before the cranes" else "reefers deferred again when the grid is full",
         .cranes_shed => if (value == 0) "every crane back on the grid" else std.fmt.bufPrint(buffer, "{d} cranes shed by the grid", .{value}) catch null,
+        .reefer_set_point_changed => describeSetPointChange(buffer, .fromValue(value)),
+        .damage_claim_raised => "damage claim raised",
+        .gate_changed => if (value != 0) "the gate opened" else "the gate closed for the night",
         .breaker_tripped => "grid breaker tripped",
         .allision => "allision at the berth",
         .rules_changed => "port rules changed",

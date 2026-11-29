@@ -38,6 +38,8 @@ fn runWithCommands(scenario: *const port.Scenario) !u64 {
         if (model.tick == 2_300) try testing.expect(model.submit(.{ .pause_crane_shift = .{ .paused = false } }));
         if (model.tick == 2_600) try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = true } }));
         if (model.tick == 3_000) try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = false } }));
+        if (model.tick == 3_200) try testing.expect(model.submit(.{ .set_reefer_set_point = .{ .stack = 2, .set_point_decidegrees = -120 } }));
+        if (model.tick == 3_400) try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 0, .container = 17 } }));
         model.step();
     }
     return model.checksum();
@@ -231,7 +233,152 @@ test "a day of Spring tides ends in the same state on every target and in every 
     const model = try made(&scenarios.spring_tides);
     defer testing.allocator.destroy(model);
     stepUntil(model, scenarios.spring_tides.starts_at + port.seconds_per_day);
-    try testing.expectEqual(@as(u64, 0xa1428f491a57fa2d), model.checksum());
+    try testing.expectEqual(@as(u64, 0xb8a49b3fdabb3698), model.checksum());
+}
+
+fn refusalsIn(model: *const Port, cursor: *u64, refusals: []port.Refusal) []port.Refusal {
+    var found: usize = 0;
+    var events = model.events.read(cursor);
+    while (events.next()) |event| {
+        if (event.kind != .command_refused or found == refusals.len) continue;
+        refusals[found] = @enumFromInt(event.value);
+        found += 1;
+    }
+    return refusals[0..found];
+}
+
+test "a damage claim is her event and counted, a claim on a box by road is the port's, and one on a vessel not here is refused" {
+    const model = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(model);
+    const working = for (model.vessels, model.vessel_in_use) |candidate, in_use| {
+        if (in_use and candidate.phase == .working) break candidate.serial;
+    } else return error.NoVesselWorking;
+    var cursor = model.events.written;
+    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = working, .container = 4_321 } }));
+    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 0, .container = 12 } }));
+    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 999, .container = 1 } }));
+    model.step();
+    var claims: [2]port.Event = undefined;
+    var claim_count: usize = 0;
+    var refused: ?port.Refusal = null;
+    var events = model.events.read(&cursor);
+    while (events.next()) |event| switch (event.kind) {
+        .damage_claim_raised => {
+            claims[claim_count] = event;
+            claim_count += 1;
+        },
+        .command_refused => refused = @enumFromInt(event.value),
+        else => {},
+    };
+    try testing.expectEqual(@as(usize, 2), claim_count);
+    try testing.expectEqual(working, claims[0].vessel);
+    try testing.expectEqual(@as(i32, 4_321), claims[0].value);
+    try testing.expectEqual(@as(u32, 0), claims[1].vessel);
+    try testing.expectEqual(@as(?port.Refusal, .no_such_vessel), refused);
+    try testing.expectEqual(@as(u32, 2), model.damage_claims);
+}
+
+test "a reefer stack's new set point is the one the grid controller holds it to, and one out of range or for no stack is refused" {
+    const model = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(model);
+    const stack = 1;
+    var cursor = model.events.written;
+    var reading_cursor = model.telemetry.written;
+    try testing.expect(model.submit(.{ .set_reefer_set_point = .{ .stack = stack, .set_point_decidegrees = -50 } }));
+    model.step();
+    try testing.expectEqual(@as(i16, -50), model.reefers[stack].set_point_decidegrees);
+    var change: ?port.SetPointChange = null;
+    var events = model.events.read(&cursor);
+    while (events.next()) |event| {
+        if (event.kind == .reefer_set_point_changed) change = .fromValue(event.value);
+    }
+    try testing.expectEqual(@as(?port.SetPointChange, .{ .stack = stack, .set_point_decidegrees = -50 }), change);
+    try testing.expect(countReadings(model, &reading_cursor, .reefer) >= 1);
+
+    var cooled_while_far_below = false;
+    for (0..360) |_| {
+        model.step();
+        const reefer = model.reefers[stack];
+        if (reefer.cooling and reefer.temperature_decidegrees < -50 - 20) cooled_while_far_below = true;
+    }
+    try testing.expect(!cooled_while_far_below);
+    try testing.expect(model.reefers[stack].temperature_decidegrees > -100);
+
+    try testing.expect(model.submit(.{ .set_reefer_set_point = .{ .stack = stack, .set_point_decidegrees = port.reefer_set_point_lowest_decidegrees - 1 } }));
+    try testing.expect(model.submit(.{ .set_reefer_set_point = .{ .stack = stack, .set_point_decidegrees = port.reefer_set_point_highest_decidegrees + 1 } }));
+    try testing.expect(model.submit(.{ .set_reefer_set_point = .{ .stack = port.reefer_stack_names.len, .set_point_decidegrees = -180 } }));
+    model.step();
+    var refusals: [4]port.Refusal = undefined;
+    try testing.expectEqualSlices(port.Refusal, &.{ .set_point_out_of_range, .set_point_out_of_range, .no_such_reefer_stack }, refusalsIn(model, &cursor, &refusals));
+    try testing.expectEqual(@as(i16, -50), model.reefers[stack].set_point_decidegrees);
+}
+
+fn yardTotal(model: *const Port) u64 {
+    var total: u64 = 0;
+    for (model.yard) |part| total += part.boxes + part.to_gate + part.to_rail;
+    return total;
+}
+
+fn sentToGate(model: *const Port) u64 {
+    var sent: u64 = 0;
+    for (model.yard) |part| sent += part.to_gate;
+    return sent;
+}
+
+fn sentToRail(model: *const Port) u64 {
+    var sent: u64 = 0;
+    for (model.yard) |part| sent += part.to_rail;
+    return sent;
+}
+
+test "the yard takes every box the cranes discharge and sends them by road only in the gate's hours, and by rail at any hour" {
+    const model = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(model);
+    const yard_before = yardTotal(model);
+    var cursor = model.events.written;
+    var gate_changes: [4]port.Event = undefined;
+    var gate_change_count: usize = 0;
+    var sent_by_road_while_shut: u64 = 0;
+    var sent_by_road: u64 = 0;
+    var sent_by_rail_while_shut: u64 = 0;
+    while (model.now < scenarios.spring_tides.starts_at + port.seconds_per_day) {
+        const gate_before = sentToGate(model);
+        const rail_before = sentToRail(model);
+        const open_before = model.rules.gateOpenAt(model.now % port.seconds_per_day);
+        model.step();
+        try testing.expectEqual(open_before, model.gate_open);
+        const by_road = sentToGate(model) - gate_before;
+        sent_by_road += by_road;
+        if (!model.gate_open) {
+            sent_by_road_while_shut += by_road;
+            sent_by_rail_while_shut += sentToRail(model) - rail_before;
+        }
+        var events = model.events.read(&cursor);
+        while (events.next()) |event| {
+            if (event.kind != .gate_changed or gate_change_count == gate_changes.len) continue;
+            gate_changes[gate_change_count] = event;
+            gate_change_count += 1;
+        }
+    }
+    var crane_moves: u64 = 0;
+    for (model.crane_moves) |moves| crane_moves += moves;
+    try testing.expectEqual(yard_before + crane_moves, yardTotal(model));
+    try testing.expectEqual(@as(u32, 0), model.yard[port.reefer_rows].to_rail);
+    try testing.expectEqual(@as(u64, 0), sent_by_road_while_shut);
+    try testing.expect(sent_by_road > 0);
+    try testing.expect(sent_by_rail_while_shut > 0);
+    try testing.expectEqual(@as(usize, 2), gate_change_count);
+    try testing.expectEqual(@as(u32, 6 * 3600), gate_changes[0].at % port.seconds_per_day);
+    try testing.expectEqual(@as(i32, 1), gate_changes[0].value);
+    try testing.expectEqual(@as(u32, 22 * 3600), gate_changes[1].at % port.seconds_per_day);
+    try testing.expectEqual(@as(i32, 0), gate_changes[1].value);
+
+    var rules = model.rules;
+    rules.gate_opens_at = 0;
+    rules.gate_closes_at = model.now % port.seconds_per_day;
+    try testing.expect(model.submit(.{ .set_rules = rules }));
+    model.step();
+    try testing.expect(!model.gate_open);
 }
 
 fn workingCrane(model: *const Port) ?usize {

@@ -165,6 +165,11 @@ fn reeferLine(reading: port.Telemetry, snapshot: *const port_feed.Snapshot) Line
     return .init(if (warm) .warn else .info, .reefer, reading.at, "reefer.{s}    {d:.1} °C, set point {d:.1} °C, cooling {s}", .{ port.reefer_stack_names[stack_index], tenths(reading.value), tenths(stack.set_point_decidegrees), if (reading.detail != 0) "on" else "off" });
 }
 
+fn reeferSetPointLine(at: u32, change: port.SetPointChange) Line {
+    const stack_name = port.reefer_stack_names[@min(change.stack, port.reefer_stack_names.len - 1)];
+    return .init(.info, .reefer, at, "reefer.{s}    set point now {d:.1} °C", .{ stack_name, tenths(change.set_point_decidegrees) });
+}
+
 /// What the grid's controller, the crane shift and the weather say of an
 /// event, as a line of the feed it belongs to; null for the rest.
 pub fn eventLine(event: port.Event, snapshot: *const port_feed.Snapshot) ?Line {
@@ -184,6 +189,7 @@ pub fn eventLine(event: port.Event, snapshot: *const port_feed.Snapshot) ?Line {
             .init(.info, .reefer, at, "reefers     restored, and put before the cranes", .{})
         else
             .init(.info, .reefer, at, "reefers     deferred again when the grid is full", .{}),
+        .reefer_set_point_changed => reeferSetPointLine(at, .fromValue(event.value)),
         .crane_shift_changed => .init(.info, .crane, at, "cranes      shift {s}", .{if (event.value != 0) "paused" else "resumed"}),
         .weather_warning => .init(.warn, .weather, at, "weather     a front is on the way", .{}),
         .weather_cleared => .init(.info, .weather, at, "weather     the front has passed", .{}),

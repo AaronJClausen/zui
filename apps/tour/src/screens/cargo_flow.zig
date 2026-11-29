@@ -3,22 +3,17 @@ const zui = @import("zui");
 const zui_widgets_views = @import("zui_widgets_views");
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
+const Clock = @import("dashboard.zig").Clock;
 const cargo_flow_file = @This();
 
-pub const yard_blocks = 4;
 /// The graph's nodes: the berths, the cranes and the yard's blocks in
 /// order, then the reefer stack, the gate, rail and trucks.
-pub const node_count = port.berth_count + port.crane_count + yard_blocks + 4;
-pub const reefer_node = port.berth_count + port.crane_count + yard_blocks;
+pub const node_count = port.berth_count + port.crane_count + port.yard_block_count + 4;
+pub const reefer_node = port.berth_count + port.crane_count + port.yard_block_count;
 pub const gate_node = reefer_node + 1;
 pub const rail_node = reefer_node + 2;
 pub const trucks_node = reefer_node + 3;
-/// The share of a yard block's boxes that leave by road while the gate is
-/// open; the rest go by rail.
-const road_share_percent = 70;
-const gate_opens = 6 * std.time.s_per_hour;
-const gate_closes = 22 * std.time.s_per_hour;
-const most_edges = port.crane_count * 2 + yard_blocks * 2 + 2;
+const most_edges = port.crane_count * 2 + port.yard_block_count * 2 + 2;
 const least_curve_reach = 40;
 const curve_segment_length = 8;
 const most_curve_segments = 32;
@@ -86,7 +81,11 @@ const crane_titles = titles: {
     for (&titles, 0..) |*title, index| title.* = std.fmt.comptimePrint("Crane {d}", .{index + 1});
     break :titles titles;
 };
-const yard_titles = [yard_blocks][]const u8{ "Yard A", "Yard B", "Yard C", "Yard D" };
+const yard_titles = titles: {
+    var titles: [port.yard_block_count][]const u8 = undefined;
+    for (&titles, port.yard_block_names) |*title, name| title.* = "Yard " ++ name;
+    break :titles titles;
+};
 const berth_names = names: {
     var names: [port.berth_count][]const u8 = undefined;
     for (&names, port.berth_plans) |*name, plan| name.* = plan.name;
@@ -124,14 +123,32 @@ fn initialNodes() [node_count]zui_widgets_views.GraphNode {
     return nodes;
 }
 
-/// The cranes' moves, a sample a minute over the last half hour, from
-/// which each crane's rate is read.
+/// What the port has counted of its boxes since the run began: the
+/// cranes' moves, and what each part of the yard sent on.
+const Counts = struct {
+    crane_moves: [port.crane_count]u32 = @splat(0),
+    yard_to_gate: [port.yard_block_count]u32 = @splat(0),
+    yard_to_rail: [port.yard_block_count]u32 = @splat(0),
+    reefers_to_gate: u32 = 0,
+
+    fn of(snapshot: *const port_feed.Snapshot) Counts {
+        var counts: Counts = .{ .crane_moves = snapshot.crane_moves, .reefers_to_gate = snapshot.yard[port.reefer_rows].to_gate };
+        for (snapshot.yard[0..port.yard_block_count], &counts.yard_to_gate, &counts.yard_to_rail) |block, *to_gate, *to_rail| {
+            to_gate.* = block.to_gate;
+            to_rail.* = block.to_rail;
+        }
+        return counts;
+    }
+};
+
+/// The port's counts, a sample a minute over the last half hour, from
+/// which each edge's boxes an hour are read.
 const FlowHistory = struct {
     const samples = 31;
 
     run: u32 = 0,
     minutes: [samples]u32 = undefined,
-    crane_moves: [samples][port.crane_count]u32 = undefined,
+    counts: [samples]Counts = undefined,
     newest: usize = samples - 1,
     count: usize = 0,
 
@@ -141,28 +158,40 @@ const FlowHistory = struct {
         if (history.count != 0 and history.minutes[history.newest] == minute) return;
         history.newest = (history.newest + 1) % samples;
         history.minutes[history.newest] = minute;
-        history.crane_moves[history.newest] = snapshot.crane_moves;
+        history.counts[history.newest] = .of(snapshot);
         history.count = @min(history.count + 1, samples);
     }
 
-    /// The crane's moves an hour over what the samples span.
-    fn craneRate(history: *const FlowHistory, crane: usize) u32 {
-        if (history.count < 2) return 0;
+    /// Each count's growth an hour over what the samples span.
+    fn perHour(history: *const FlowHistory) Counts {
+        if (history.count < 2) return .{};
         const oldest = (history.newest + samples + 1 - history.count) % samples;
-        const minutes = history.minutes[history.newest] - history.minutes[oldest];
-        const moves = history.crane_moves[history.newest][crane] -| history.crane_moves[oldest][crane];
-        return moves * 60 / @max(1, minutes);
+        const minutes = @max(1, history.minutes[history.newest] - history.minutes[oldest]);
+        const newest_counts = history.counts[history.newest];
+        const oldest_counts = history.counts[oldest];
+        var rates: Counts = .{ .reefers_to_gate = rateOver(newest_counts.reefers_to_gate, oldest_counts.reefers_to_gate, minutes) };
+        for (&rates.crane_moves, newest_counts.crane_moves, oldest_counts.crane_moves) |*rate, newest, oldest_count| rate.* = rateOver(newest, oldest_count, minutes);
+        for (&rates.yard_to_gate, newest_counts.yard_to_gate, oldest_counts.yard_to_gate) |*rate, newest, oldest_count| rate.* = rateOver(newest, oldest_count, minutes);
+        for (&rates.yard_to_rail, newest_counts.yard_to_rail, oldest_counts.yard_to_rail) |*rate, newest, oldest_count| rate.* = rateOver(newest, oldest_count, minutes);
+        return rates;
+    }
+
+    fn rateOver(newest: u32, oldest: u32, minutes: u32) u32 {
+        return (newest -| oldest) * 60 / minutes;
     }
 };
 
 /// What flows where, in boxes an hour, and what is jammed, from the
-/// model's cranes and berths at one instant.
+/// port's cranes, berths and yard over the last half hour.
 pub const Flows = struct {
     crane_rates: [port.crane_count]u32 = @splat(0),
     /// Where each crane's boxes go: a yard block's node or the reefer stack's.
     crane_targets: [port.crane_count]usize = @splat(0),
-    yard_in: [yard_blocks]u32 = @splat(0),
+    yard_in: [port.yard_block_count]u32 = @splat(0),
     reefer_in: u32 = 0,
+    yard_to_gate: [port.yard_block_count]u32 = @splat(0),
+    yard_to_rail: [port.yard_block_count]u32 = @splat(0),
+    reefers_to_gate: u32 = 0,
     gate_open: bool = true,
     road: u32 = 0,
     rail: u32 = 0,
@@ -170,11 +199,9 @@ pub const Flows = struct {
     jams: [node_count]?[]const u8 = @splat(null),
 
     fn of(snapshot: *const port_feed.Snapshot, history: *const FlowHistory) Flows {
-        var flows: Flows = .{};
-        const time_of_day = snapshot.timeOfDay();
-        flows.gate_open = time_of_day >= gate_opens and time_of_day < gate_closes;
-        for (snapshot.crane_berths, 0..) |berth, crane| {
-            const rate = history.craneRate(crane);
+        const rates = history.perHour();
+        var flows: Flows = .{ .gate_open = snapshot.gateOpen(), .yard_to_gate = rates.yard_to_gate, .yard_to_rail = rates.yard_to_rail, .reefers_to_gate = rates.reefers_to_gate };
+        for (snapshot.crane_berths, rates.crane_moves, 0..) |berth, rate, crane| {
             flows.crane_rates[crane] = rate;
             flows.quay += rate;
             const vessel = snapshot.vesselBySerial(snapshot.berths[berth].occupant);
@@ -183,22 +210,22 @@ pub const Flows = struct {
                 flows.crane_targets[crane] = reefer_node;
                 flows.reefer_in += rate;
             } else {
-                flows.crane_targets[crane] = yardNode(crane / 2);
-                flows.yard_in[crane / 2] += rate;
+                const block = port.yardBlockOfCrane(crane);
+                flows.crane_targets[crane] = yardNode(block);
+                flows.yard_in[block] += rate;
             }
             flows.jams[craneNode(crane)] = craneJam(snapshot, crane, berth);
         }
-        for (flows.yard_in) |inflow| {
-            const by_road = if (flows.gate_open) inflow * road_share_percent / 100 else 0;
-            flows.road += by_road;
-            flows.rail += inflow - by_road;
+        flows.road = flows.reefers_to_gate;
+        for (flows.yard_to_gate, flows.yard_to_rail) |to_gate, to_rail| {
+            flows.road += to_gate;
+            flows.rail += to_rail;
         }
-        if (flows.gate_open) flows.road += flows.reefer_in;
         for (0..port.berth_count) |berth| flows.jams[berthNode(berth)] = berthJam(snapshot, berth);
         flows.jams[reefer_node] = reeferJam(snapshot);
         var into_yard: u32 = flows.reefer_in;
         for (flows.yard_in) |inflow| into_yard += inflow;
-        if (!flows.gate_open and into_yard != 0) flows.jams[gate_node] = "closed for the night; the yard fills";
+        if (!flows.gate_open and into_yard != 0) flows.jams[gate_node] = "shut outside its hours; the yard fills";
         return flows;
     }
 
@@ -433,6 +460,13 @@ pub fn Using(comptime kit: type) type {
                     if (snapshot.vesselBySerial(snapshot.berths[selected].occupant)) |vessel| {
                         shell.print(ui, .caption, "MV {f}: {d} of {d} moves", .{ vessel.name, vessel.discharged, vessel.moves });
                     } else shell.label(ui, .caption, "Free");
+                } else if (selected >= yardNode(0) and selected < reefer_node) {
+                    shell.print(ui, .caption, "{d} boxes stacked", .{snapshot.yard[selected - yardNode(0)].boxes});
+                } else if (selected == reefer_node) {
+                    shell.print(ui, .caption, "{d} boxes plugged in, waiting for the gate", .{snapshot.yard[port.reefer_rows].boxes});
+                } else if (selected == gate_node) {
+                    const rules = snapshot.rules;
+                    shell.print(ui, .caption, "{s}; trucks leave from {f} to {f}", .{ if (flows.gate_open) "Open" else "Shut", Clock.of(rules.gate_opens_at, shell.units), Clock.of(rules.gate_closes_at, shell.units) });
                 }
                 if (flows.jams[selected]) |reason| shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), reason);
             }
@@ -501,14 +535,13 @@ fn edgesOf(snapshot: *const port_feed.Snapshot, flows: *const Flows, edges: *[mo
         edges[count] = .{ .from = craneNode(crane), .from_port = 0, .to = flows.crane_targets[crane], .to_port = 0, .rate = flows.crane_rates[crane] };
         count += 1;
     }
-    for (flows.yard_in, 0..) |inflow, block| {
-        const by_road = if (flows.gate_open) inflow * road_share_percent / 100 else 0;
-        edges[count] = .{ .from = yardNode(block), .from_port = 0, .to = gate_node, .to_port = 0, .rate = by_road };
+    for (flows.yard_to_gate, flows.yard_to_rail, 0..) |to_gate, to_rail, block| {
+        edges[count] = .{ .from = yardNode(block), .from_port = 0, .to = gate_node, .to_port = 0, .rate = to_gate };
         count += 1;
-        edges[count] = .{ .from = yardNode(block), .from_port = 1, .to = rail_node, .to_port = 0, .rate = inflow - by_road };
+        edges[count] = .{ .from = yardNode(block), .from_port = 1, .to = rail_node, .to_port = 0, .rate = to_rail };
         count += 1;
     }
-    edges[count] = .{ .from = reefer_node, .from_port = 0, .to = gate_node, .to_port = 1, .rate = if (flows.gate_open) flows.reefer_in else 0 };
+    edges[count] = .{ .from = reefer_node, .from_port = 0, .to = gate_node, .to_port = 1, .rate = flows.reefers_to_gate };
     count += 1;
     edges[count] = .{ .from = gate_node, .from_port = 0, .to = trucks_node, .to_port = 0, .rate = flows.road };
     count += 1;

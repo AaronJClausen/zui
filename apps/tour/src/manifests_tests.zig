@@ -189,6 +189,28 @@ test "releasing a vessel's containers for discharge in Manifests moves her Sched
     }
 }
 
+test "a reefer's set point changed in its papers reaches its stack in the port, and the papers show the port's" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const scope = fixture.page().chosenScope(fixture.snapshot()).?;
+    const vessel = fixture.vessel(scope.serial).?;
+    const container: parts.Container = .{ .serial = vessel.serial, .index = 8, .kind = vessel.kind };
+    const stack = container.reeferStack() orelse return error.NotAReefer;
+    try fixture.harness.click(parts.table_id.indexedChild("row", 8));
+    const before = fixture.snapshot().reefers[stack].set_point_decidegrees;
+    try testing.expectEqual(@as(i8, @intCast(@divTrunc(before, 10))), fixture.page().reefer_papers.set_point);
+    try fixture.harness.click(parts.properties_id.child("set_point"));
+    const sent = fixture.page().reefer_papers.set_point;
+    try testing.expect(@as(i16, sent) * 10 != before);
+    fixture.step(1);
+    try testing.expectEqual(@as(i16, sent) * 10, fixture.snapshot().reefers[stack].set_point_decidegrees);
+    try testing.expect(fixture.page().sent_set_point == null);
+    try testing.expectEqual(sent, fixture.page().reefer_papers.set_point);
+}
+
 test "Customs hold holds the selected containers in the port and the ledger, and their rows say so" {
     const kit = tests.KitFor(tests.renderers[0]);
     const parts = Fixture(kit).parts;

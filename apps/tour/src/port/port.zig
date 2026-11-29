@@ -167,6 +167,9 @@ pub const ReeferStack = struct {
 };
 
 pub const reefer_stack_names = [_][]const u8{ "A", "B", "C", "D" };
+/// The coldest and warmest set points a reefer stack takes.
+pub const reefer_set_point_lowest_decidegrees = -300;
+pub const reefer_set_point_highest_decidegrees = 200;
 const reefer_hysteresis_decidegrees = 15;
 pub const reefer_kilowatts_per_unit = 4;
 pub const crane_kilowatts = 350;
@@ -201,6 +204,77 @@ fn craneBit(crane: usize) u8 {
     return @as(u8, 1) << @intCast(crane);
 }
 
+/// What a `reefer_set_point_changed` event's value says: the stack and its
+/// new set point.
+///
+/// ```zig
+/// if (event.kind == .reefer_set_point_changed) {
+///     const change: port.SetPointChange = .fromValue(event.value);
+///     show(port.reefer_stack_names[change.stack], change.set_point_decidegrees);
+/// }
+/// ```
+pub const SetPointChange = struct {
+    stack: u8,
+    set_point_decidegrees: i16,
+
+    const stacks_per_value_step = 16;
+
+    comptime {
+        std.debug.assert(reefer_stack_names.len <= stacks_per_value_step);
+    }
+
+    pub fn toValue(change: SetPointChange) i32 {
+        return @as(i32, change.set_point_decidegrees) * stacks_per_value_step + change.stack;
+    }
+
+    pub fn fromValue(value: i32) SetPointChange {
+        return .{ .stack = @intCast(@mod(value, stacks_per_value_step)), .set_point_decidegrees = @intCast(@divFloor(value, stacks_per_value_step)) };
+    }
+};
+
+pub const yard_block_names = [_][]const u8{ "A", "B", "C", "D" };
+pub const yard_block_count = yard_block_names.len;
+const truck_box_seconds = 60;
+const train_box_seconds = 150;
+
+/// The yard block a crane stacks its boxes in, when they are not reefers.
+pub fn yardBlockOfCrane(crane: usize) usize {
+    return crane * yard_block_count / crane_count;
+}
+
+/// The yard's parts: a block for each pair of cranes, then the reefer
+/// rows, which leave by road alone. Trucks take boxes from each part while
+/// the gate is open; trains take from each block at any hour.
+pub const reefer_rows = yard_block_count;
+pub const yard_part_count = yard_block_count + 1;
+
+/// Boxes in a part of the yard, and how many it has sent on since the run
+/// began.
+pub const YardPart = struct {
+    boxes: u32 = 0,
+    to_gate: u32 = 0,
+    to_rail: u32 = 0,
+
+    fn loadTruck(part: *YardPart, progress: *u16) void {
+        if (!loaded(part, progress, truck_box_seconds)) return;
+        part.to_gate += 1;
+    }
+
+    fn loadTrain(part: *YardPart, progress: *u16) void {
+        if (!loaded(part, progress, train_box_seconds)) return;
+        part.to_rail += 1;
+    }
+
+    fn loaded(part: *YardPart, progress: *u16, box_seconds: u16) bool {
+        if (part.boxes == 0) return false;
+        progress.* += tick_seconds;
+        if (progress.* < box_seconds) return false;
+        progress.* = 0;
+        part.boxes -= 1;
+        return true;
+    }
+};
+
 pub const Commodity = enum(u8) { bunker_fuel, freight_index, grain, iron_ore };
 
 /// The port's rules, which the model, and so every page, follows.
@@ -220,6 +294,13 @@ pub const Rules = struct {
     reefer_allowance_decidegrees: i16 = 40,
     /// The model accepts, queues, clears and releases vessels itself.
     automatic_planning: bool = true,
+    /// Seconds after midnight, in port time; trucks leave only between.
+    gate_opens_at: u32 = 6 * 3600,
+    gate_closes_at: u32 = 22 * 3600,
+
+    pub fn gateOpenAt(rules: Rules, time_of_day: u32) bool {
+        return time_of_day >= rules.gate_opens_at and time_of_day < rules.gate_closes_at;
+    }
 
     pub fn minimumTugs(rules: Rules, length_metres: u16, wind: u16) u8 {
         const by_length = if (length_metres > rules.large_vessel_metres) rules.tugs_for_large_vessels else rules.tugs_for_small_vessels;
@@ -248,6 +329,11 @@ pub const Command = union(enum) {
     /// Restores every deferred reefer stack and has the grid's controller
     /// shed cranes instead, or, with `first` false, defer reefers again.
     put_reefers_first: struct { first: bool },
+    /// Refused unless between the lowest and highest set points.
+    set_reefer_set_point: struct { stack: u8, set_point_decidegrees: i16 },
+    /// For a box an inspector found damaged; `vessel` is 0 for a box that
+    /// came by road, and `container` its line of her manifest.
+    raise_damage_claim: struct { vessel: u32, container: u32 },
     set_rules: Rules,
 };
 
@@ -261,6 +347,8 @@ pub const Refusal = enum(u8) {
     not_enough_tugs_in_port,
     wind_over_limit,
     no_such_crane,
+    no_such_reefer_stack,
+    set_point_out_of_range,
     log_full,
 };
 
@@ -293,6 +381,12 @@ pub const EventKind = enum(u8) {
     reefer_priority_changed,
     /// Its value is how many cranes are shed now.
     cranes_shed,
+    /// Its value is a `SetPointChange`'s.
+    reefer_set_point_changed,
+    /// Its value is the box's line of her manifest.
+    damage_claim_raised,
+    /// Its value is 1 as the gate opens, 0 as it closes.
+    gate_changed,
     breaker_tripped,
     allision,
     rules_changed,
@@ -450,6 +544,11 @@ pub fn Port(comptime capacity: Capacity) type {
         tugs_in_use: u8 = 0,
         pilots_in_use: u8 = 0,
         reefers: [reefer_stack_names.len]ReeferStack,
+        yard: [yard_part_count]YardPart = .{ .{ .boxes = 420 }, .{ .boxes = 380 }, .{ .boxes = 510 }, .{ .boxes = 290 }, .{ .boxes = 60 } },
+        gate_open: bool,
+        truck_progress: [yard_part_count]u16 = @splat(0),
+        train_progress: [yard_block_count]u16 = @splat(0),
+        damage_claims: u32 = 0,
         grid: Grid = .{},
         prices_cents: [@typeInfo(Commodity).@"enum".fields.len]i32 = .{ 61_500, 182_000, 24_800, 10_950 },
 
@@ -480,6 +579,7 @@ pub fn Port(comptime capacity: Capacity) type {
                     .{ .units = 90, .temperature_decidegrees = -183 },
                     .{ .units = 160, .temperature_decidegrees = -166 },
                 },
+                .gate_open = scenario.rules.gateOpenAt(scenario.starts_at % seconds_per_day),
             };
             port.scheduleNextArrival();
             for (scenario.fleet) |starting| port.place(starting);
@@ -521,6 +621,7 @@ pub fn Port(comptime capacity: Capacity) type {
             }
             port.releaseDeparted();
             port.workCargo();
+            port.moveYard();
             port.balanceGrid();
             port.reportReadings();
             port.now += tick_seconds;
@@ -589,7 +690,10 @@ pub fn Port(comptime capacity: Capacity) type {
                 hash.ints(.{ hashed.serial, @intFromEnum(hashed.phase), @intFromEnum(hashed.motion), hashed.position_decimetres[0], hashed.position_decimetres[1], hashed.voyage_remaining_decimetres, hashed.speed_centimetres_per_second, hashed.estimated_eta, hashed.booked_eta, hashed.berth orelse 0xff, hashed.tugs_fast, hashed.berthing_distance_millimetres, hashed.closing_speed_millimetres_per_second, hashed.released, hashed.discharged, hashed.customs_holds, @intFromBool(hashed.damaged) });
             }
             for (port.berths) |hashed_berth| hash.ints(.{ hashed_berth.occupant, hashed_berth.closed_until });
-            for (port.reefers) |stack| hash.ints(.{ stack.temperature_decidegrees, @intFromBool(stack.cooling), stack.deferred_until });
+            for (port.reefers) |stack| hash.ints(.{ stack.set_point_decidegrees, stack.temperature_decidegrees, @intFromBool(stack.cooling), stack.deferred_until });
+            for (port.yard, port.truck_progress) |part, truck_progress| hash.ints(.{ part.boxes, part.to_gate, part.to_rail, truck_progress });
+            for (port.train_progress) |train_progress| hash.ints(.{train_progress});
+            hash.ints(.{ @intFromBool(port.gate_open), port.damage_claims });
             for (port.crane_berths, port.crane_moves) |berth, moves| hash.ints(.{ berth, moves });
             for (port.prices_cents) |price| hash.ints(.{price});
             return hasher.final();
@@ -737,6 +841,19 @@ pub fn Port(comptime capacity: Capacity) type {
                         port.emit(.cranes_shed, 0, 0);
                     }
                     port.emit(.reefer_priority_changed, 0, @intFromBool(priority.first));
+                },
+                .set_reefer_set_point => |change| {
+                    if (change.stack >= reefer_stack_names.len) return port.refuse(0, .no_such_reefer_stack);
+                    if (change.set_point_decidegrees < reefer_set_point_lowest_decidegrees or change.set_point_decidegrees > reefer_set_point_highest_decidegrees) return port.refuse(0, .set_point_out_of_range);
+                    const stack = &port.reefers[change.stack];
+                    stack.set_point_decidegrees = change.set_point_decidegrees;
+                    port.emit(.reefer_set_point_changed, 0, (SetPointChange{ .stack = change.stack, .set_point_decidegrees = change.set_point_decidegrees }).toValue());
+                    port.report(.reefer, change.stack, stack.temperature_decidegrees, @intFromBool(stack.cooling));
+                },
+                .raise_damage_claim => |claim| {
+                    if (claim.vessel != 0 and port.vesselBySerial(claim.vessel) == null) return port.refuse(claim.vessel, .no_such_vessel);
+                    port.damage_claims += 1;
+                    port.emit(.damage_claim_raised, claim.vessel, @intCast(@min(claim.container, std.math.maxInt(i32))));
                 },
                 .set_rules => |rules| {
                     port.rules = rules;
@@ -1161,6 +1278,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 progress.* = 0;
                 moves.* += 1;
                 working.discharged += 1;
+                port.yard[if (working.kind == .reefer) reefer_rows else yardBlockOfCrane(crane)].boxes += 1;
                 port.report(.crane, @intCast(crane), @intCast(moves.*), @intCast(working.serial));
             }
             for (&port.ramp_progress, crane_served, 0..) |*progress, served, berth_index| {
@@ -1171,6 +1289,18 @@ pub fn Port(comptime capacity: Capacity) type {
                 progress.* = 0;
                 working.discharged += 1;
             }
+        }
+
+        fn moveYard(port: *Self) void {
+            const gate_open = port.rules.gateOpenAt(port.now % seconds_per_day);
+            if (gate_open != port.gate_open) {
+                port.gate_open = gate_open;
+                port.emit(.gate_changed, 0, @intFromBool(gate_open));
+            }
+            if (gate_open) {
+                for (&port.yard, &port.truck_progress) |*part, *progress| part.loadTruck(progress);
+            }
+            for (port.yard[0..yard_block_count], &port.train_progress) |*block, *progress| block.loadTrain(progress);
         }
 
         fn activeCranes(port: *Self) u32 {

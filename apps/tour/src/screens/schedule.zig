@@ -257,6 +257,8 @@ pub fn describeRefusal(refusal: port.Refusal) []const u8 {
         .not_enough_tugs_in_port => "not enough tugs are free",
         .wind_over_limit => "the wind is over the berthing limit",
         .no_such_crane => "no such crane",
+        .no_such_reefer_stack => "no such reefer stack",
+        .set_point_out_of_range => "the set point is out of range",
         .log_full => "the port's command log is full",
     };
 }

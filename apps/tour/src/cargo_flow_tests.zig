@@ -9,6 +9,7 @@ const dragBetween = @import("inspections_tests.zig").dragBetween;
 const testing = std.testing;
 const window = tests.default_window;
 const ticks_per_hour = 360;
+const ticks_per_minute = 6;
 
 fn Fixture(comptime kit: type) type {
     return struct {
@@ -67,6 +68,40 @@ test "the graph shows the berths, cranes, yard, reefer stack, gate, rail and tru
         }
         try testing.expect(rate_shown);
     }
+}
+
+test "the yard's edges to the gate and the rail carry the port's yard flows, and the gate's edges empty once its hours end" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.tour_fixture.step(ticks_per_hour);
+    fixture.tour_fixture.step(ticks_per_hour);
+    try testing.expect(fixture.snapshot().gateOpen());
+    const first_yard_edge = tour.port.crane_count * 2;
+    {
+        const shown = fixture.harness().frame(window);
+        defer fixture.harness().ui.release(shown);
+        for (0..tour.port.yard_block_count) |block| {
+            try testing.expect(shown.rectOf(parts.edgeLabelId(first_yard_edge + block * 2)) != null);
+            try testing.expect(shown.rectOf(parts.edgeLabelId(first_yard_edge + block * 2 + 1)) != null);
+        }
+        try testing.expect(!tests.textOf(shown, "Out by road (gate shut)"));
+    }
+
+    var rules = fixture.snapshot().rules;
+    rules.gate_closes_at = fixture.snapshot().timeOfDay();
+    try fixture.tour_fixture.submit(.{ .set_rules = rules });
+    for (0..40) |_| fixture.tour_fixture.step(ticks_per_minute);
+    try testing.expect(!fixture.snapshot().gateOpen());
+    const shown = fixture.harness().frame(window);
+    defer fixture.harness().ui.release(shown);
+    for (0..tour.port.yard_block_count) |block| {
+        try testing.expect(shown.rectOf(parts.edgeLabelId(first_yard_edge + block * 2)) == null);
+        try testing.expect(shown.rectOf(parts.edgeLabelId(first_yard_edge + block * 2 + 1)) != null);
+    }
+    try testing.expect(tests.textOf(shown, "Out by road (gate shut)"));
 }
 
 test "dragging a crane onto another berth reassigns it in the port, and it goes back to its place" {

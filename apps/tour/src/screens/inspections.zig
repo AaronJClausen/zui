@@ -251,7 +251,8 @@ const UndoRing = struct {
     }
 };
 
-/// A damage claim raised on a capture.
+/// A damage claim raised on a capture, as the page lists it; the port
+/// keeps the claim itself.
 pub const Claim = struct {
     key: u64,
     serial: u32,
@@ -329,7 +330,8 @@ pub fn Using(comptime kit: type) type {
         /// cancelled once scrolled away; bins to drag a capture onto, or
         /// C, D and H, Ctrl+Z to undo, and Space for the loupe. Clearing a
         /// held box clears its customs hold in the port, so its vessel may
-        /// sail once her last is cleared.
+        /// sail once her last is cleared; finding one damaged raises a
+        /// claim in the port, which her History lists.
         pub const Inspections = struct {
             /// The page's ids and its captures, for a test that reaches
             /// into Inspections.
@@ -536,6 +538,10 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn raiseClaim(page: *Inspections, shell: *const Shell, capture: Capture) void {
+                if (!shell.port.submit(.{ .raise_damage_claim = .{ .vessel = capture.container.serial, .container = capture.container.index } })) {
+                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the claim; try again." });
+                    return;
+                }
                 page.claims_newest = (page.claims_newest + 1) % claim_capacity;
                 page.claims[page.claims_newest] = .{ .key = capture.key(), .serial = capture.container.serial, .at = shell.port.snapshot.now, .defect = capture.defect() orelse "damage seen by the inspector" };
                 page.claims_count = @min(page.claims_count + 1, claim_capacity);

@@ -212,6 +212,48 @@ test "a customs hold set in Manifests and cleared in Inspections lets the vessel
     }
 }
 
+test "a Damage verdict on a held box raises a claim in the port, and her History lists it" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const manifest_parts = manifests_tests.Fixture(kit).parts;
+    var fixture: manifests_tests.Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const working = for (fixture.snapshot().vesselList()) |vessel| {
+        if (vessel.phase == .working) break vessel;
+    } else return error.NoVesselWorking;
+    const serial = working.serial;
+    const kind = working.kind;
+    fixture.page().choose(.{ .serial = serial });
+    fixture.settle();
+    try fixture.harness.click(manifest_parts.table_id.indexedChild("row", 0));
+    try fixture.harness.click(manifest_parts.hold_id);
+    fixture.step(1);
+
+    fixture.harness.ui.release(fixture.harness.settledFrame(.inspections, window));
+    const inspections = &fixture.harness.tour.screens.inspections;
+    const held = inspections.captures().at(0);
+    try testing.expectEqual(serial, held.container.serial);
+    inspections.selected = 0;
+    fixture.harness.pressKey(.d);
+    fixture.step(1);
+    try testing.expectEqual(@as(u32, 1), fixture.harness.tour.port_feed.model.damage_claims);
+
+    fixture.harness.ui.release(fixture.harness.settledFrame(.vessels, window));
+    const vessels = &fixture.harness.tour.screens.vessels;
+    vessels.openLive(serial);
+    vessels.tab = .history;
+    fixture.settle();
+    const listed = fixture.harness.frame(window);
+    defer fixture.harness.ui.release(listed);
+    const claimed: manifest_parts.Container = .{ .serial = serial, .index = held.container.index, .kind = kind };
+    var said_bytes: [64]u8 = undefined;
+    const said = try std.fmt.bufPrint(&said_bytes, "  damage claim raised on {f}", .{claimed});
+    const listed_claim = for (listed.commands()) |command| {
+        if (command.payload == .text and std.mem.endsWith(u8, command.payload.text.content, said)) break true;
+    } else false;
+    try testing.expect(listed_claim);
+}
+
 test "Space opens the loupe over the grid and Escape closes it, and Inspections audits clean in light and dark with it open" {
     const kit = tests.KitFor(tests.renderers[0]);
     const parts = Fixture(kit).parts;
