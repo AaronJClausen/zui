@@ -6,6 +6,7 @@ const zui_widgets = @import("zui_widgets");
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Units = @import("../shared.zig").Units;
+const host_services = @import("../host_services.zig");
 const dashboard_file = @This();
 
 const seconds_per_day = std.time.s_per_day;
@@ -409,6 +410,10 @@ pub fn Using(comptime kit: type) type {
             report_bytes: [report_capacity]u8 = undefined,
             report_len: usize = 0,
             report_lines: u32 = 0,
+            /// Where the host's save dialog put the report, written after the frame.
+            save_path_bytes: [host_services.path_capacity]u8 = undefined,
+            save_path_len: usize = 0,
+            save_pending: bool = false,
             toast_storage: [4]zui_widgets.ToastEntry = undefined,
             toasts: zui_widgets.ToastQueue = undefined,
 
@@ -445,7 +450,7 @@ pub fn Using(comptime kit: type) type {
                 page.actions(ui, shell, tour);
                 area.end(ui);
                 if (shell.widgets.toasts(ui, toasts_id, &page.toasts)) |tag| {
-                    if (tag == report_toast_tag) _ = page.toasts.push(.{ .message = "This host gives Berthline no clipboard yet; the report stays on the Dashboard." });
+                    if (tag == report_toast_tag) page.copyReport(shell);
                 }
             }
 
@@ -458,6 +463,7 @@ pub fn Using(comptime kit: type) type {
                 page.events_taken = false;
                 page.history.sample(snapshot);
                 page.stepExport(ui, shell);
+                if (page.save_pending) page.saveReport(shell);
             }
 
             /// The events kept, newest first.
@@ -772,7 +778,7 @@ pub fn Using(comptime kit: type) type {
                             widgets.progressBar(ui, export_progress_id, fraction, .{ .label = "Exporting the shift report" });
                             ui.requestFrameAt(ui.now().addSeconds(export_frame_seconds));
                         },
-                        .ready => page.announceReport(),
+                        .ready => page.announceReport(shell),
                         else => {},
                     },
                     .idle, .announced => {},
@@ -782,18 +788,76 @@ pub fn Using(comptime kit: type) type {
                 if (widgets.button(ui, copy_id, "Copy summary", .{ .variant = .secondary })) page.copySummary(shell);
             }
 
-            fn announceReport(page: *Dashboard) void {
+            /// Asks the host where to save the finished report, or keeps it
+            /// for *Copy* on a host without a save dialog.
+            fn announceReport(page: *Dashboard, shell: *const Shell) void {
                 page.export_phase = .announced;
-                var message_bytes: [160]u8 = undefined;
-                const message = std.fmt.bufPrint(&message_bytes, "Shift report ready, {d} lines. This host offers Berthline no file dialog yet, so it is kept for Copy.", .{page.report_lines}) catch "Shift report ready.";
+                if (shell.host_services.showDialog(.save_report)) return;
+                page.keepReportForCopy("This host offers Berthline no file dialog, so it is kept for Copy.");
+            }
+
+            fn keepReportForCopy(page: *Dashboard, why: []const u8) void {
+                var message_bytes: [200]u8 = undefined;
+                const message = std.fmt.bufPrint(&message_bytes, "Shift report ready, {d} lines. {s}", .{ page.report_lines, why }) catch "Shift report ready.";
                 _ = page.toasts.push(.{ .message = message, .action = "Copy", .tone = .success, .tag = report_toast_tag });
             }
 
-            fn copySummary(page: *Dashboard, shell: *const Shell) void {
-                const counts: Counts = .of(shell.port.snapshot);
-                var message_bytes: [160]u8 = undefined;
-                const message = std.fmt.bufPrint(&message_bytes, "Summary: {d} in port, {d} waiting, berths {d}% used. This host gives Berthline no clipboard yet.", .{ counts.in_port, counts.waiting, counts.berth_use_percent }) catch "Summary kept.";
+            fn copyReport(page: *Dashboard, shell: *const Shell) void {
+                var message_bytes: [96]u8 = undefined;
+                const message = if (shell.host_services.copy(.copy_report, page.report()))
+                    std.fmt.bufPrint(&message_bytes, "Copied the shift report, {d} lines.", .{page.report_lines}) catch "Copied."
+                else
+                    "This host gives Berthline no clipboard; the report stays on the Dashboard.";
                 _ = page.toasts.push(.{ .message = message });
+            }
+
+            fn copySummary(page: *Dashboard, shell: *const Shell) void {
+                const snapshot = shell.port.snapshot;
+                const counts: Counts = .of(snapshot);
+                var summary_bytes: [160]u8 = undefined;
+                const summary = std.fmt.bufPrint(&summary_bytes, "{d} in port, {d} waiting, berths {d}% used", .{ counts.in_port, counts.waiting, counts.berth_use_percent }) catch "";
+                var copied_bytes: [200]u8 = undefined;
+                const copied = std.fmt.bufPrint(&copied_bytes, "Saltmere at {f}: {s}.", .{ Clock.of(snapshot.timeOfDay(), shell.units), summary }) catch summary;
+                var message_bytes: [200]u8 = undefined;
+                const message = if (shell.host_services.copy(.copy_summary, copied))
+                    std.fmt.bufPrint(&message_bytes, "Copied the summary: {s}.", .{summary}) catch "Copied."
+                else
+                    std.fmt.bufPrint(&message_bytes, "Summary: {s}. This host gives Berthline no clipboard.", .{summary}) catch "Summary kept.";
+                _ = page.toasts.push(.{ .message = message });
+            }
+
+            /// The host's answer to a copy or to the report's save dialog.
+            pub fn receiveHostReply(page: *Dashboard, request: host_services.Request, reply: *const host_services.Reply) void {
+                if (request != .save_report) {
+                    if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = "The host's clipboard did not take it." });
+                    return;
+                }
+                switch (reply.kind) {
+                    .files_chosen => {
+                        var paths = reply.paths();
+                        const path = paths.next() orelse return page.keepReportForCopy("It is kept for Copy.");
+                        @memcpy(page.save_path_bytes[0..path.len], path);
+                        page.save_path_len = path.len;
+                        page.save_pending = true;
+                    },
+                    .canceled => page.keepReportForCopy("It is kept for Copy."),
+                    .failed => page.keepReportForCopy("The host could not open a save dialog, so it is kept for Copy."),
+                    else => {},
+                }
+            }
+
+            fn saveReport(page: *Dashboard, shell: *const Shell) void {
+                page.save_pending = false;
+                const path = page.save_path_bytes[0..page.save_path_len];
+                const name = path[if (std.mem.lastIndexOfAny(u8, path, "/\\")) |slash| slash + 1 else 0..];
+                var message_bytes: [200]u8 = undefined;
+                const files = shell.host_services.files orelse return page.keepReportForCopy("This host writes no files for Berthline, so it is kept for Copy.");
+                files.write(path, page.report()) catch |err| {
+                    const why = std.fmt.bufPrint(&message_bytes, "Saving {s} failed ({t}), so it is kept for Copy.", .{ name, err }) catch "Saving it failed, so it is kept for Copy.";
+                    return page.keepReportForCopy(why);
+                };
+                const message = std.fmt.bufPrint(&message_bytes, "Saved the shift report, {d} lines, as {s}.", .{ page.report_lines, name }) catch "Saved the shift report.";
+                _ = page.toasts.push(.{ .tone = .success, .message = message });
             }
 
             fn stepExport(page: *Dashboard, ui: *const Ui, shell: *const Shell) void {
@@ -819,7 +883,7 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The report's text, for *Copy* once the host offers a clipboard.
+            /// The report's text, as *Copy* and the export give it.
             pub fn report(page: *const Dashboard) []const u8 {
                 return page.report_bytes[0..page.report_len];
             }

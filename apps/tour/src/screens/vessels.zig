@@ -6,6 +6,7 @@ const zui_widgets_data = @import("zui_widgets_data");
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Units = @import("../shared.zig").Units;
+const host_services = @import("../host_services.zig");
 const dashboard = @import("dashboard.zig");
 const Container = @import("manifests.zig").Container;
 const Clock = dashboard.Clock;
@@ -790,6 +791,23 @@ pub fn Using(comptime kit: type) type {
                 if (shown.activated) |index| if (index < page.order_len) page.openKey(entryOf(page.order[index], snapshot, .{}).key);
             }
 
+            /// Copies `imo` through the host's clipboard, or says the host has none.
+            fn copyImo(page: *Vessels, shell: *const Shell, imo: u32) void {
+                var imo_bytes: [16]u8 = undefined;
+                const imo_text = std.fmt.bufPrint(&imo_bytes, "{d}", .{imo}) catch unreachable;
+                var message_bytes: [96]u8 = undefined;
+                const message = if (shell.host_services.copy(.copy_imo, imo_text))
+                    std.fmt.bufPrint(&message_bytes, "Copied IMO {s}.", .{imo_text}) catch "Copied."
+                else
+                    std.fmt.bufPrint(&message_bytes, "IMO {s}: this host gives Berthline no clipboard.", .{imo_text}) catch "No clipboard on this host.";
+                _ = page.toasts.push(.{ .message = message });
+            }
+
+            /// The host's answer to *Copy IMO*: only a refusal needs saying.
+            pub fn receiveHostReply(page: *Vessels, reply: *const host_services.Reply) void {
+                if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = "The host's clipboard did not take the IMO." });
+            }
+
             fn departedPage(page: *Vessels, ui: *Ui, shell: *const Shell) void {
                 if (shell.widgets.breadcrumbs(ui, crumbs_id, &.{ "Vessels", "A vessel" }, .{ .label = "Location" })) |depth| if (depth == 0) {
                     page.open_key = null;
@@ -815,10 +833,7 @@ pub fn Using(comptime kit: type) type {
                         tour.screens.harbour_map.showVessel(entry.serial);
                         shell.requestScreen(.harbour_map);
                     }
-                    if (widgets.button(ui, copy_imo_id, "Copy IMO", .{ .variant = .secondary, .size = .small })) {
-                        var message_bytes: [96]u8 = undefined;
-                        _ = page.toasts.push(.{ .message = std.fmt.bufPrint(&message_bytes, "IMO {d}: this host gives Berthline no clipboard yet.", .{entry.imo}) catch "No clipboard on this host yet." });
-                    }
+                    if (widgets.button(ui, copy_imo_id, "Copy IMO", .{ .variant = .secondary, .size = .small })) page.copyImo(shell, entry.imo);
                 }
                 _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .label = "Vessel" });
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 10 } });

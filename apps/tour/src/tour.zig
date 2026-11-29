@@ -331,6 +331,9 @@ pub fn Tour(comptime kit: type) type {
         /// What a caption button asked of the window in this frame, for
         /// whoever holds the host to do and clear.
         window_request: ?WindowRequest = null,
+        /// What the pages asked of the host's clipboard and file dialogs,
+        /// for whoever holds the host to call.
+        host_services: shared.host_services.HostServices = .{},
         /// `zui_debug`'s panel over the tour, which F12 toggles.
         zui_debug_open: bool = false,
         zui_debug_inspector: kit.Inspector = if (kit.Inspector == void) {} else .{},
@@ -402,7 +405,7 @@ pub fn Tour(comptime kit: type) type {
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
             tour.appearance.follow(kit.preferencesOf(ui.environment(), tour.preference_choices), tour.fonts);
-            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen);
+            return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
         }
 
         /// The color the tour's page is drawn on, for a renderer to clear
@@ -413,6 +416,7 @@ pub fn Tour(comptime kit: type) type {
 
         pub fn declare(tour: *Self, ui: *Ui) void {
             tour.readPort(ui);
+            tour.receiveHostReplies(ui);
             var frame_shell = tour.shell(ui);
             tour.followRole();
             tour.countRequests(&frame_shell);
@@ -475,6 +479,19 @@ pub fn Tour(comptime kit: type) type {
             tour.telemetry_frames_unread = ui.framesSinceRead(.port_telemetry);
             const view = tour.port_feed.view(ui.source(.port_snapshot), ui.source(.port_events).items(), tour.telemetry_frames_unread);
             tour.port_snapshot = view.snapshot;
+        }
+
+        /// Hands each of the host's answers to the page that asked.
+        fn receiveHostReplies(tour: *Self, ui: *Ui) void {
+            var replies = ui.source(.host_replies).items();
+            while (replies.next()) |reply| {
+                const request = shared.host_services.Request.of(reply.request) orelse continue;
+                switch (request) {
+                    .copy_imo => if (comptime kit.offers(.vessels)) tour.screens.vessels.receiveHostReply(reply),
+                    .copy_summary, .copy_report, .save_report => if (comptime kit.offers(.dashboard)) tour.screens.dashboard.receiveHostReply(request, reply),
+                    .open_manifest => if (comptime kit.offers(.manifests)) tour.screens.manifests.receiveHostReply(reply),
+                }
+            }
         }
 
         /// Starts the model on a scenario after this frame; the port

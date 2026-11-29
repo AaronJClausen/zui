@@ -16,6 +16,7 @@ const manifests = @import("screens/manifests.zig");
 const inspections = @import("screens/inspections.zig");
 const telemetry = @import("screens/telemetry.zig");
 const port_feed = @import("port_feed.zig");
+pub const host_services = @import("host_services.zig");
 
 pub const Sources = struct {
     shift_report: dashboard.ShiftReportTask = .{},
@@ -28,6 +29,7 @@ pub const Sources = struct {
     port_snapshot: port_feed.SnapshotSource = .{},
     port_events: port_feed.EventSource = .{},
     port_telemetry: port_feed.TelemetrySource = .{},
+    host_replies: host_services.ReplySource = .{},
 };
 
 /// Every screen of the tour, in the order the rail lists them, which

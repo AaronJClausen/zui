@@ -139,7 +139,6 @@ next. An item's entry is in the file its group names.
 |---|---|---|---|
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `11-polish:60-rules-that-spread` | `apps/tour/` | | |
-| `11-polish:61-tour-host-services` | `apps/tour/` | `11-polish:57-operations-pages` | |
 | `29-agents:01-agents-in-spec` | `SPEC.md` | | |
 | `30-assist:01-assist-in-spec` | `SPEC.md` | `29-agents:01-agents-in-spec` | |
 | `11-polish:47-design-switcher` | `apps/tour/` | | |

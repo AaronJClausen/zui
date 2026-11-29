@@ -248,9 +248,11 @@ pub fn Kit(comptime spec: Spec) type {
             waker: zui.Waker,
             environment_changes: *EnvironmentQueue,
             requested_screen: *?Screen,
+            /// What the page asks of the host's clipboard and file dialogs.
+            host_services: *shared.host_services.HostServices,
 
             /// `appearance` has followed the preferences of this frame.
-            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen) Shell {
+            pub fn init(ui: *const Ui, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices) Shell {
                 const environment = ui.environment();
                 const preferences = appearance.preferences orelse preferencesOf(environment, preference_choices.*);
                 return .{
@@ -272,6 +274,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .waker = waker,
                     .environment_changes = environment_changes,
                     .requested_screen = requested_screen,
+                    .host_services = host_services,
                 };
             }
 

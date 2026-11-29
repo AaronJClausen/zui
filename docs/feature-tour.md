@@ -2123,7 +2123,11 @@ so it declares none. The web host reads and writes the clipboard through
 the page's `navigator.clipboard`, a read answered once the page has it,
 and opens URLs in a new tab, refusing what `zui.isOpenableUrl` refuses.
 the native hosts'`zig build services` calls every one of them from a
-button and shows each answer beside it.
+button and shows each answer beside it. The tour does the same for
+Berthline's *Copy IMO*, *Copy summary*, *Export shift report* and
+Manifests' *Import*: a page asks while it declares, the tour's
+`zuiLoader` calls the service, and the answer reaches the page through
+the tour's sources; on a host without the service, a toast says so.
 
 `src/app.zig`
 

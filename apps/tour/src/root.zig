@@ -24,6 +24,7 @@ const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_tracy = @import("zui_tracy");
 const shared = @import("shared.zig");
+const host_services = @import("host_services.zig");
 const perf = @import("perf.zig");
 
 pub const Screen = shared.Screen;
@@ -187,6 +188,8 @@ pub fn App(comptime config: Config) type {
         const counts_layer_overflows = @hasField(Renderer, "layer_overflows");
         const counts_glyph_overflows = @hasDecl(Renderer, "glyphOverflows");
         const reports_submit_time = @hasDecl(Renderer, "submitMicroseconds");
+        const services = zui_app.ServicesOf(Host);
+        const reads_files = services.has_file_dialogs and builtin.os.tag != .freestanding;
 
         tour: Tour(kit),
         sources: *Sources,
@@ -236,6 +239,8 @@ pub fn App(comptime config: Config) type {
             if (kit.ZoneTimer != void) kit.ZoneTimer.useClock(start.io);
             app.tour.init(start.io, .zero, start.text.fonts);
             app.tour.host_waker = start.waker;
+            app.tour.host_services.offers = .{ .clipboard = services.has_clipboard, .file_dialogs = reads_files };
+            if (reads_files) app.tour.host_services.files = .{ .context = app, .readFn = HostFiles.read, .writeFn = HostFiles.write };
             if (options.screen) |screen| app.tour.show(screen);
             app.tour.cycle_every = options.cycle_every;
             app.tour.zui_debug_open = options.zui_debug;
@@ -313,6 +318,7 @@ pub fn App(comptime config: Config) type {
         pub fn zuiLoader(app: *Self, ui: *const Ui, _: std.Io) void {
             app.recordPerf(ui);
             app.tour.afterFrame(ui);
+            app.callHostServices();
             zui_tracy.frameMark();
 
             app.frames += 1;
@@ -325,6 +331,49 @@ pub fn App(comptime config: Config) type {
                 else => 0,
             };
         }
+
+        /// Makes the clipboard and file dialog calls the pages asked for.
+        /// A call the host refuses is answered as failed, through the
+        /// source the host answers into.
+        fn callHostServices(app: *Self) void {
+            const asked = &app.tour.host_services;
+            if (comptime services.has_clipboard) if (asked.takeCopy()) |copy| {
+                services.clipboard.write(app.host, copy.text) catch app.answerRefused(copy.request);
+            };
+            if (comptime reads_files) if (asked.takeDialog()) |dialog| {
+                services.file_dialogs.show(app.host, .main, dialog.request().serviceRequest(), dialog.options(), .of(&app.sources.host_replies)) catch app.answerRefused(dialog.request());
+            };
+        }
+
+        fn answerRefused(app: *Self, request: host_services.Request) void {
+            app.tour.waker().wakeIf(app.sources.host_replies.publish(.{ .request = request.serviceRequest(), .kind = .failed }) catch .already_pending);
+        }
+
+        /// The files the host's dialogs chose, read and written in the
+        /// working directory's file system.
+        const HostFiles = struct {
+            fn read(context: *anyopaque, path: []const u8, buffer: []u8) host_services.FileError![]u8 {
+                const app: *Self = @ptrCast(@alignCast(context));
+                const bytes = std.Io.Dir.cwd().readFile(app.io, path, buffer) catch |err| return switch (err) {
+                    error.FileNotFound => error.FileNotFound,
+                    error.AccessDenied, error.PermissionDenied => error.AccessDenied,
+                    error.NameTooLong => error.PathTooLong,
+                    else => error.Failed,
+                };
+                if (bytes.len == buffer.len) return error.TooLarge;
+                return bytes;
+            }
+
+            fn write(context: *anyopaque, path: []const u8, bytes: []const u8) host_services.FileError!void {
+                const app: *Self = @ptrCast(@alignCast(context));
+                std.Io.Dir.cwd().writeFile(app.io, .{ .sub_path = path, .data = bytes }) catch |err| return switch (err) {
+                    error.FileNotFound => error.FileNotFound,
+                    error.AccessDenied, error.PermissionDenied => error.AccessDenied,
+                    error.NameTooLong => error.PathTooLong,
+                    else => error.Failed,
+                };
+            }
+        };
 
         /// Does what a caption button of the tour's title bar asked, on a
         /// host that can.

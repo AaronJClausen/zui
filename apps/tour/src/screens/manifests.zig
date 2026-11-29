@@ -6,6 +6,7 @@ const zui_widgets_data = @import("zui_widgets_data");
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Clock = @import("dashboard.zig").Clock;
+const host_services = @import("../host_services.zig");
 const manifests_file = @This();
 
 /// Every crane move works a thousand of the manifest's lines, so a big
@@ -22,6 +23,15 @@ const seconds_per_crane_move = 90;
 const seconds_per_ramp_move = 60;
 const import_seconds = 1.5;
 const import_frame_seconds = 0.1;
+/// The most lines of an imported manifest Berthline keeps; past them, her
+/// manifest stays as the port has it.
+pub const imported_lines_capacity = 256;
+/// The largest manifest file Berthline reads.
+pub const import_file_capacity = 16 * 1024;
+/// Lines parsed after each frame, so a long file shows its progress.
+const import_lines_per_step = 32;
+const imported_contents_capacity = 24;
+const byte_order_mark = "\xEF\xBB\xBF";
 const sidebar_least_width = 180;
 const properties_width = 290;
 /// A fixed row for the table's caption, so its text's height leaves the
@@ -324,6 +334,128 @@ pub const Container = struct {
     }
 };
 
+/// A line of an imported manifest: a container as the file names it.
+pub const ImportedLine = struct {
+    owner: [4]u8,
+    serial_number: u32,
+    check_digit: u8,
+    size: Size,
+    gross_decitonnes: u32,
+    contents_bytes: [imported_contents_capacity]u8,
+    contents_len: u8,
+
+    /// The container `text` names, its fields an ISO 6346 ID, a size code,
+    /// the gross weight in tonnes and the contents; null when it names none,
+    /// or its check digit is wrong. Contents past what a line keeps are cut
+    /// at a character.
+    ///
+    /// ```zig
+    /// const line = ImportedLine.parse("MSKU 418820 3,40HC,24.5,Machinery").?;
+    /// ```
+    pub fn parse(text: []const u8) ?ImportedLine {
+        var fields = std.mem.splitScalar(u8, text, ',');
+        const id = trimmed(fields.next() orelse return null);
+        const size_code = trimmed(fields.next() orelse return null);
+        const weight = trimmed(fields.next() orelse return null);
+        const contents_text = trimmed(fields.rest());
+        if (contents_text.len == 0) return null;
+
+        var compact: [11]u8 = undefined;
+        var compact_len: usize = 0;
+        for (id) |byte| {
+            if (byte == ' ') continue;
+            if (compact_len == compact.len) return null;
+            compact[compact_len] = byte;
+            compact_len += 1;
+        }
+        if (compact_len != compact.len) return null;
+        for (compact[0..4]) |letter| if (!std.ascii.isUpper(letter)) return null;
+        for (compact[4..]) |digit| if (!std.ascii.isDigit(digit)) return null;
+        const serial_number = std.fmt.parseInt(u32, compact[4..10], 10) catch return null;
+        const check_digit = compact[10] - '0';
+        if (checkDigitOf(compact[0..4], serial_number) != check_digit) return null;
+
+        var line: ImportedLine = .{
+            .owner = compact[0..4].*,
+            .serial_number = serial_number,
+            .check_digit = check_digit,
+            .size = sizeOfCode(size_code) orelse return null,
+            .gross_decitonnes = decitonnesOf(weight) orelse return null,
+            .contents_bytes = undefined,
+            .contents_len = 0,
+        };
+        var kept = @min(contents_text.len, imported_contents_capacity);
+        while (kept > 0 and kept < contents_text.len and contents_text[kept] & 0xC0 == 0x80) kept -= 1;
+        @memcpy(line.contents_bytes[0..kept], contents_text[0..kept]);
+        line.contents_len = @intCast(kept);
+        return line;
+    }
+
+    pub fn contents(line: *const ImportedLine) []const u8 {
+        return line.contents_bytes[0..line.contents_len];
+    }
+
+    /// "MSKU 418820 3".
+    pub fn format(line: ImportedLine, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("{s} {d:0>6} {d}", .{ &line.owner, line.serial_number, line.check_digit });
+    }
+
+    fn trimmed(field: []const u8) []const u8 {
+        return std.mem.trim(u8, field, " \t\r");
+    }
+
+    fn sizeOfCode(code: []const u8) ?Size {
+        for (std.enums.values(Size)) |size| {
+            if (std.ascii.eqlIgnoreCase(code, size.code())) return size;
+        }
+        return null;
+    }
+
+    /// "24.5" as 245: whole tonnes, and at most one place after the point.
+    fn decitonnesOf(weight: []const u8) ?u32 {
+        const most_tonnes = 100;
+        const point = std.mem.indexOfScalar(u8, weight, '.');
+        const tonnes = std.fmt.parseInt(u32, weight[0 .. point orelse weight.len], 10) catch return null;
+        if (tonnes > most_tonnes) return null;
+        const tenths: u32 = if (point) |at| tenths: {
+            const fraction = weight[at + 1 ..];
+            if (fraction.len != 1 or !std.ascii.isDigit(fraction[0])) return null;
+            break :tenths fraction[0] - '0';
+        } else 0;
+        return tonnes * 10 + tenths;
+    }
+};
+
+/// The lines a manifest file gave the vessel it was imported for, which
+/// take the place of the first of her manifest's lines.
+pub const ImportedLines = struct {
+    serial: u32 = 0,
+    count: u32 = 0,
+    lines: [imported_lines_capacity]ImportedLine = undefined,
+
+    pub fn of(imported: *const ImportedLines, serial: u32) []const ImportedLine {
+        return if (serial != 0 and imported.serial == serial) imported.lines[0..imported.count] else &.{};
+    }
+};
+
+/// Where an import's lines come from: the port's own manifest, where the
+/// host reads no files; the file, as it is parsed; or nowhere, the file
+/// unread.
+const ImportSource = union(enum) {
+    generated,
+    file: FileParse,
+    unreadable: host_services.FileError,
+};
+
+/// How far parsing a manifest file has got.
+const FileParse = struct {
+    file_len: usize,
+    offset: usize = 0,
+    past_first_line: bool = false,
+    refused: u32 = 0,
+    left_out: u32 = 0,
+};
+
 /// Where a container is stowed: a hold of its vessel, and a bay of it.
 pub const Place = struct { hold: u8, bay: u8 };
 
@@ -470,25 +602,31 @@ const bay_titles = titles: {
 pub const Row = struct {
     container: Container,
     status: Status,
+    /// The line of an imported manifest that names it, shown in place of
+    /// the line the port made.
+    imported: ?*const ImportedLine = null,
 
     fn key(row: *const Row) u64 {
         return row.container.key();
     }
 
     fn idText(row: *const Row, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+        if (row.imported) |line| return std.fmt.bufPrint(buffer, "{f}", .{line.*}) catch "";
         return std.fmt.bufPrint(buffer, "{f}", .{row.container}) catch "";
     }
 
     fn sizeText(row: *const Row, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+        if (row.imported) |line| return line.size.code();
         return row.container.size().code();
     }
 
     fn weightText(row: *const Row, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
-        const decitonnes = row.container.grossDecitonnes();
+        const decitonnes = if (row.imported) |line| line.gross_decitonnes else row.container.grossDecitonnes();
         return std.fmt.bufPrint(buffer, "{d}.{d} t", .{ decitonnes / 10, decitonnes % 10 }) catch "";
     }
 
     fn contentsText(row: *const Row, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+        if (row.imported) |line| return line.contents();
         return row.container.contents();
     }
 
@@ -512,6 +650,8 @@ pub const ContainerRows = struct {
     lines: Lines,
     descending: bool,
     ledger: *const CustomsLedger,
+    /// The vessel's imported lines, which stand for her first lines.
+    imported: []const ImportedLine = &.{},
 
     pub fn count(rows: ContainerRows) usize {
         return rows.lines.count;
@@ -520,7 +660,8 @@ pub const ContainerRows = struct {
     pub fn row(rows: ContainerRows, index: usize) Row {
         const offset: u32 = @intCast(if (rows.descending) rows.lines.count - 1 - index else index);
         const container: Container = .{ .serial = rows.vessel.serial, .index = rows.lines.first + offset, .kind = rows.vessel.kind };
-        return .{ .container = container, .status = statusOf(container, rows.vessel, rows.ledger) };
+        const imported = if (container.index < rows.imported.len) &rows.imported[container.index] else null;
+        return .{ .container = container, .status = statusOf(container, rows.vessel, rows.ledger), .imported = imported };
     }
 };
 
@@ -632,6 +773,12 @@ pub fn Using(comptime kit: type) type {
             import_started_at: zui.Instant = .zero,
             import_name_bytes: [64]u8 = undefined,
             import_name_len: usize = 0,
+            import_path_bytes: [host_services.path_capacity]u8 = undefined,
+            /// 0 for a path longer than `import_path_bytes`.
+            import_path_len: usize = 0,
+            import_source: ImportSource = .generated,
+            import_file_bytes: [import_file_capacity]u8 = undefined,
+            imported_lines: ImportedLines = .{},
             imported: [imported_capacity]u32 = undefined,
             imported_count: usize = 0,
             palette_open: bool = false,
@@ -693,14 +840,32 @@ pub fn Using(comptime kit: type) type {
                         page.import_run = run;
                         page.import_started_at = ui.now();
                         page.import_phase = .running;
+                        page.readImport(shell);
                     } else |_| {},
-                    .running => if (page.import_run) |run| {
-                        const elapsed: f32 = @floatCast(ui.now().secondsSince(page.import_started_at));
-                        if (elapsed >= import_seconds) {
+                    .running => if (page.import_run) |run| switch (page.import_source) {
+                        .generated => {
+                            const elapsed: f32 = @floatCast(ui.now().secondsSince(page.import_started_at));
+                            if (elapsed >= import_seconds) {
+                                page.import_run = null;
+                                run.finish({});
+                                page.finishImport(shell);
+                            } else run.progress(elapsed / import_seconds);
+                        },
+                        .file => |*parse| {
+                            page.parseSome(parse);
+                            if (parse.offset == parse.file_len) {
+                                page.import_run = null;
+                                run.finish({});
+                                page.finishImport(shell);
+                            } else run.progress(@as(f32, @floatFromInt(parse.offset)) / @as(f32, @floatFromInt(parse.file_len)));
+                        },
+                        .unreadable => |err| {
                             page.import_run = null;
                             run.finish({});
-                            page.finishImport(shell);
-                        } else run.progress(elapsed / import_seconds);
+                            page.import_phase = .announced;
+                            var message_bytes: [160]u8 = undefined;
+                            _ = page.toasts.push(.{ .tone = .danger, .message = std.fmt.bufPrint(&message_bytes, "Could not read {s} ({t}).", .{ page.import_name_bytes[0..page.import_name_len], err }) catch "Could not read the manifest." });
+                        },
                     },
                     .announced => if (task.clear() != null) {
                         page.import_phase = .idle;
@@ -735,6 +900,8 @@ pub fn Using(comptime kit: type) type {
                 page.expanded.clear();
                 page.sent_set_point = null;
                 page.imported_count = 0;
+                page.imported_lines.serial = 0;
+                page.imported_lines.count = 0;
             }
 
             fn listed(page: *const Manifests, snapshot: *const port_feed.Snapshot, serial: u32) bool {
@@ -810,7 +977,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(caption_row_height) }, .child_alignment = .{ .y = .center } } });
                 shell.print(ui, .caption, "Containers ({f}, {f} rows)", .{ shown_vessel.name, Thousands{ .value = lines.count } });
                 ui.close();
-                const rows: ContainerRows = .{ .vessel = shown_vessel, .lines = lines, .descending = page.sort.descending, .ledger = &page.ledger };
+                const rows: ContainerRows = .{ .vessel = shown_vessel, .lines = lines, .descending = page.sort.descending, .ledger = &page.ledger, .imported = page.imported_lines.of(shown_vessel.serial) };
                 _ = data.table(ui, table_id, Row, rows, .{
                     .columns = &columns,
                     .sort = &page.sort,
@@ -852,13 +1019,16 @@ pub fn Using(comptime kit: type) type {
                     else => .none,
                 };
                 const texts = &page.paper_texts;
-                const id = std.fmt.bufPrint(&texts.id, "{f}", .{container}) catch "";
-                const decitonnes = container.grossDecitonnes();
+                const imported = page.importedLineOf(container);
+                const id = (if (imported) |line| std.fmt.bufPrint(&texts.id, "{f}", .{line.*}) else std.fmt.bufPrint(&texts.id, "{f}", .{container})) catch "";
+                const decitonnes = if (imported) |line| line.gross_decitonnes else container.grossDecitonnes();
                 const weight = std.fmt.bufPrint(&texts.gross_weight, "{d}.{d} t", .{ decitonnes / 10, decitonnes % 10 }) catch "";
+                const size_code = if (imported) |line| line.size.code() else container.size().code();
+                const contents = if (imported) |line| line.contents() else container.contents();
                 const sealed = page.sealed.contains(container.key());
                 if (container.reeferStack()) |stack| {
                     const set_point = page.shownSetPoint(shell.port.snapshot, stack);
-                    page.reefer_papers = .{ .id = id, .size = container.size().code(), .gross_weight = weight, .contents = container.contents(), .set_point = set_point, .customs = customs, .sealed = sealed };
+                    page.reefer_papers = .{ .id = id, .size = size_code, .gross_weight = weight, .contents = contents, .set_point = set_point, .customs = customs, .sealed = sealed };
                     if (data.propertyGrid(ui, properties_id, &page.reefer_papers)) {
                         if (page.reefer_papers.set_point != set_point) page.sendSetPoint(shell, stack, page.reefer_papers.set_point);
                         page.changeCustoms(shell, container, customs, page.reefer_papers.customs);
@@ -870,7 +1040,7 @@ pub fn Using(comptime kit: type) type {
                 } else {
                     const class = container.hazmatClass();
                     const hazmat = if (class == 0) "—" else std.fmt.bufPrint(&texts.hazmat_class, "{d} · {s}", .{ class, hazmat_names[class] }) catch "";
-                    page.papers = .{ .id = id, .size = container.size().code(), .gross_weight = weight, .contents = container.contents(), .hazmat_class = hazmat, .customs = customs, .sealed = sealed };
+                    page.papers = .{ .id = id, .size = size_code, .gross_weight = weight, .contents = contents, .hazmat_class = hazmat, .customs = customs, .sealed = sealed };
                     if (data.propertyGrid(ui, properties_id, &page.papers)) {
                         page.changeCustoms(shell, container, customs, page.papers.customs);
                         page.keepSealed(container.key(), page.papers.sealed);
@@ -887,9 +1057,11 @@ pub fn Using(comptime kit: type) type {
                 if (data.dropZone(ui, drop_id, void, .{ .accept = &.{".csv"}, .message = "Drop a manifest (.csv) here, or", .browse = "choose a file" })) |drop| switch (drop) {
                     .files => |files| {
                         var paths = files.paths();
-                        if (paths.next()) |path| page.startImport(fileName(path));
+                        if (paths.next()) |path| page.startImport(path);
                     },
-                    .browse => _ = page.toasts.push(.{ .message = "This host offers Berthline no file dialog yet; drop the manifest on the zone instead." }),
+                    .browse => if (!shell.host_services.showDialog(.open_manifest)) {
+                        _ = page.toasts.push(.{ .message = "This host offers Berthline no file dialog; drop the manifest on the zone instead." });
+                    },
                     .payload => {},
                 };
                 switch (page.import_phase) {
@@ -916,20 +1088,99 @@ pub fn Using(comptime kit: type) type {
                 return path[slash + 1 ..];
             }
 
-            /// Starts parsing a manifest named `name`, as a drop on the
-            /// import panel does.
-            pub fn startImport(page: *Manifests, name: []const u8) void {
+            /// Starts importing the manifest at `path`, as a drop on the
+            /// import panel or the host's file dialog does.
+            pub fn startImport(page: *Manifests, path: []const u8) void {
                 if (page.import_phase != .idle) return;
+                const name = fileName(path);
                 page.import_name_len = @min(name.len, page.import_name_bytes.len);
                 @memcpy(page.import_name_bytes[0..page.import_name_len], name[0..page.import_name_len]);
+                page.import_path_len = if (path.len <= page.import_path_bytes.len) path.len else 0;
+                @memcpy(page.import_path_bytes[0..page.import_path_len], path[0..page.import_path_len]);
                 page.import_phase = .requested;
+            }
+
+            /// The host's answer to the import's file dialog.
+            pub fn receiveHostReply(page: *Manifests, reply: *const host_services.Reply) void {
+                switch (reply.kind) {
+                    .files_chosen => {
+                        var paths = reply.paths();
+                        if (paths.next()) |path| page.startImport(path);
+                    },
+                    .failed => _ = page.toasts.push(.{ .tone = .danger, .message = "The host could not open a file dialog; drop the manifest on the zone instead." }),
+                    else => {},
+                }
+            }
+
+            /// Reads the manifest's file where the host reads files for
+            /// the tour; elsewhere its lines are the port's own.
+            fn readImport(page: *Manifests, shell: *const Shell) void {
+                page.import_source = .generated;
+                const files = shell.host_services.files orelse return;
+                if (page.import_path_len == 0) {
+                    page.import_source = .{ .unreadable = error.PathTooLong };
+                    return;
+                }
+                const read = files.read(page.import_path_bytes[0..page.import_path_len], &page.import_file_bytes) catch |err| {
+                    page.import_source = .{ .unreadable = err };
+                    return;
+                };
+                page.imported_lines.serial = 0;
+                page.imported_lines.count = 0;
+                const offset: usize = if (std.mem.startsWith(u8, read, byte_order_mark)) byte_order_mark.len else 0;
+                page.import_source = .{ .file = .{ .file_len = read.len, .offset = offset } };
+            }
+
+            /// Parses the file's next lines into `imported_lines`. A first
+            /// line that names no container is its header; any other is
+            /// refused, and those past the lines kept are left out.
+            fn parseSome(page: *Manifests, parse: *FileParse) void {
+                const file = page.import_file_bytes[0..parse.file_len];
+                const imported = &page.imported_lines;
+                var parsed: usize = 0;
+                while (parsed < import_lines_per_step and parse.offset < file.len) : (parsed += 1) {
+                    const end = std.mem.indexOfScalarPos(u8, file, parse.offset, '\n') orelse file.len;
+                    const text = file[parse.offset..end];
+                    parse.offset = @min(file.len, end + 1);
+                    const first_line = !parse.past_first_line;
+                    parse.past_first_line = true;
+                    if (std.mem.trim(u8, text, " \t\r").len == 0) continue;
+                    const line = ImportedLine.parse(text) orelse {
+                        if (!first_line) parse.refused += 1;
+                        continue;
+                    };
+                    if (imported.count == imported_lines_capacity) {
+                        parse.left_out += 1;
+                        continue;
+                    }
+                    imported.lines[imported.count] = line;
+                    imported.count += 1;
+                }
+            }
+
+            /// The imported line that names `container`, if any.
+            fn importedLineOf(page: *const Manifests, container: Container) ?*const ImportedLine {
+                const lines = page.imported_lines.of(container.serial);
+                return if (container.index < lines.len) &lines[container.index] else null;
+            }
+
+            /// `vessel`'s TEU, her imported lines counted as the file sizes them.
+            fn manifestTeu(page: *const Manifests, vessel: *const port.Vessel) u64 {
+                const lines = page.imported_lines.of(vessel.serial);
+                var teu = teuOf(vessel.kind, containerCount(vessel)) - teuOf(vessel.kind, @intCast(lines.len));
+                for (lines) |line| teu += line.size.teu();
+                return teu;
             }
 
             fn finishImport(page: *Manifests, shell: *const Shell) void {
                 page.import_phase = .announced;
                 const snapshot = shell.port.snapshot;
                 const name = page.import_name_bytes[0..page.import_name_len];
-                var message_bytes: [160]u8 = undefined;
+                var message_bytes: [200]u8 = undefined;
+                if (page.import_source == .file and page.imported_lines.count == 0) {
+                    _ = page.toasts.push(.{ .tone = .danger, .message = std.fmt.bufPrint(&message_bytes, "Read {s}, but no line names a container: ID, size, weight in tonnes, contents.", .{name}) catch "No line names a container." });
+                    return;
+                }
                 var next: ?*const port.Vessel = null;
                 for (snapshot.vesselList()) |*candidate| {
                     if (inPort(candidate) or candidate.phase == .departed or page.listed(snapshot, candidate.serial)) continue;
@@ -947,7 +1198,20 @@ pub fn Using(comptime kit: type) type {
                 page.imported_count += 1;
                 page.choose(.{ .serial = vessel.serial });
                 page.import_open = false;
-                _ = page.toasts.push(.{ .tone = .success, .message = std.fmt.bufPrint(&message_bytes, "Parsed {s}: {f} lines for {f}. This host reads no files for Berthline yet, so they are her manifest as the port has it.", .{ name, Thousands{ .value = containerCount(vessel) }, vessel.name }) catch "Parsed." });
+                const parse = switch (page.import_source) {
+                    .file => |parse| parse,
+                    else => {
+                        _ = page.toasts.push(.{ .tone = .success, .message = std.fmt.bufPrint(&message_bytes, "Parsed {s}: {f} lines for {f}. This host reads no files for Berthline, so they are her manifest as the port has it.", .{ name, Thousands{ .value = containerCount(vessel) }, vessel.name }) catch "Parsed." });
+                        return;
+                    },
+                };
+                page.imported_lines.serial = vessel.serial;
+                var message: std.Io.Writer = .fixed(&message_bytes);
+                message.print("Read {s}: {d} containers for {f}", .{ name, page.imported_lines.count, vessel.name }) catch {};
+                if (parse.refused != 0) message.print(", {d} {s} refused", .{ parse.refused, if (parse.refused == 1) "line" else "lines" }) catch {};
+                if (parse.left_out != 0) message.print(", {d} past the {d} Berthline keeps", .{ parse.left_out, imported_lines_capacity }) catch {};
+                message.writeAll(".") catch {};
+                _ = page.toasts.push(.{ .tone = if (parse.refused == 0 and parse.left_out == 0) .success else .neutral, .message = message.buffered() });
             }
 
             fn statusBar(page: *const Manifests, ui: *Ui, shell: *const Shell, data: anytype, vessel: ?*const port.Vessel) void {
@@ -961,7 +1225,7 @@ pub fn Using(comptime kit: type) type {
                     return;
                 };
                 const snapshot = shell.port.snapshot;
-                widgets.readout(ui, status_readout_ids[1], .{ .widest = "8,888,888", .label = "TEU" }, "{f}", .{Thousands{ .value = teuOf(shown.kind, containerCount(shown)) }});
+                widgets.readout(ui, status_readout_ids[1], .{ .widest = "8,888,888", .label = "TEU" }, "{f}", .{Thousands{ .value = page.manifestTeu(shown) }});
                 var name_bytes: [64]u8 = undefined;
                 data.statusText(ui, std.fmt.bufPrint(&name_bytes, "TEU on {f} · discharge", .{shown.name}) catch "TEU · discharge");
                 widgets.readout(ui, status_readout_ids[2], .{ .widest = "100", .unit = "%", .label = "Discharged" }, "{d}", .{shown.discharged * 100 / @max(1, shown.moves)});
