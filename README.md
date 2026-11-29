@@ -196,7 +196,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_webgl` | [renderers/webgl/](renderers/webgl/README.md) | the browser's drawing of a frame through WebGL 2 |
 | `zui_host` | [hosts/native/](hosts/native/README.md) | the native hosts, for Windows and for Linux on Wayland or X11 |
 | `zui_web` | [hosts/web/](hosts/web/README.md) | the web host, the tour on it as the published page, and the thin client over `zui_wire` the checks compare it with |
-| `zui_tour` | [apps/tour/](apps/tour/README.md) | zui shown four ways: an operations console, the same console with its features pointed out, field cases and spectacles, for any host and renderer |
+| `zui_tour` | [apps/tour/](apps/tour/README.md) | Berthline, a harbour management platform on a simulated port that uses every zui feature, for any host and renderer |
 | `zui_test_card` | [apps/test_card/](apps/test_card/README.md) | a small, fixed application every backend draws for the checks that run it: seven regions in six scenes, each a pure function of its state |
 | `zui_review` | [apps/review/](apps/review/README.md) | the appearance review: every permutation of an application's components with the audit's findings, judged one at a time into a verdict file, a report of what needs work, and a check for CI |
 | `zui_themes` | [themes/](themes/) | the design languages of Windows (Fluent), GNOME (libadwaita) and KDE (Breeze), and six designs for kinds of application (professional, tooling, colourful, for children, nerdy, social), as `zui.design.Design`s |

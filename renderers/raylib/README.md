@@ -183,7 +183,7 @@ ReleaseFast.
 `--measure-idle` runs the tour in a hidden window and reads its own CPU
 time at two frames it asks for with `requestFrameAt`, 10 seconds apart,
 after 5 seconds of warm-up, with the strip's once-a-second refresh off.
-The overview asks for no frame, so it declares 1, and on Linux it used
-0.055% of one core over 10 s. `--measure-startup` reports how long after
-the OS created the process the first frame was presented (Windows only:
-it reads the process's creation time).
+On Linux the tour used 59.9 ms of CPU over 10 s, with 6 frames, in
+Debug. `--measure-startup` reports how long after the OS created the
+process the first frame was presented (Windows only: it reads the
+process's creation time).

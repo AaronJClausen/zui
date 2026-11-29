@@ -855,14 +855,13 @@ zig build tour -- --screenshot tour.bmp      # save the window after a few frame
 Idle, it uses no CPU: on an i9-10900K in ReleaseSafe, the old tour's
 Layout Lab screen used 0.0 ms of CPU over 10 s with no frames and no
 wakes in three runs of four (Windows counts CPU time in 15.6 ms ticks).
-On Linux, under Hyprland with an NVIDIA RTX 2060 SUPER, the overview
-used 4.6 ms over 10 s in Debug, with 1 frame and no wakes.
-`--screenshot` saves the window on Windows only so far. With `--frames`,
-it prints the frames drawn, the sokol renderer's layer and glyph atlas
-overflows, and whether every frame's diagnostics were clean
-(`diagnostics ok: true`), which CI checks on Linux under a headless
-Weston; the test card prints the same with `--frames 6`, after drawing
-every scene once.
+On Linux, under Hyprland with an NVIDIA RTX 2060 SUPER, the tour used
+26.5 ms over 10 s in Debug, with 6 frames. `--screenshot` saves the
+window on Windows only so far. With `--frames`, it prints the frames
+drawn, the sokol renderer's layer and glyph atlas overflows, and whether
+every frame's diagnostics were clean (`diagnostics ok: true`), which CI
+checks on Linux under a headless Weston; the test card prints the same
+with `--frames 6`, after drawing every scene once.
 
 With `--script`, the test card runs its script on the Linux host, on
 Wayland or X11, each input handed to the handler the host's listener
