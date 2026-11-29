@@ -20,8 +20,9 @@ unit tests compile and run in under 45 seconds after an edit.
 added on 2026-11-28 and 2026-11-29, are done;
 `16-defects:02-windows-host` is built and cross-checked on Linux, and
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
-on 2026-11-28, is done, and `16-defects:14-builder-glyph-path`, added on
-2026-11-28, is not started.
+on 2026-11-28, is done; `16-defects:14-builder-glyph-path`, added on
+2026-11-28, and `16-defects:15-node-graph-focus-ring-on-an-edge`, added
+on 2026-11-29, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -45,6 +46,7 @@ slices it then.
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
 | `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | not started |
+| `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
 
 ---
 
@@ -818,3 +820,30 @@ Measure each change with `draw/`'s `zig build counts`, then time it.
 
 **Status.** Not started. Proposed after `16-defects:07-warm-glyphs` on
 2026-11-28; it closes `17-draw:02-scene-builder`.
+
+## 16-defects:15-node-graph-focus-ring-on-an-edge — A node's focus ring stands out from a selected edge beneath it
+
+**Grounding** (at `f5d18fd`). In `nodeGraph`'s selected preview, in the
+default design's light scheme, clicking an unselected node (node 0) and
+pressing Tab focuses node 1, whose focus ring, #2a71d6, is drawn over
+the selected edge's accent, #2269cd: 1.12:1, which `zui_design.audit`
+reports. Found by `16-defects:11-node-graph-label-contrast`, whose test
+clicks the node already selected to avoid it
+(`core/zui_widgets_views/tests.zig`, the node graph's audit test).
+
+**Plan.** Find whether the ring or the edge is at fault: a focus ring
+that keeps its contrast against whatever lies under it (an outer halo of
+the surface's colour), or a selected edge that does not run beneath a
+node's ring. Then audit the case.
+
+**Done when.**
+
+- [ ] the node graph's audit test clicks an unselected node and tabs to
+  the next, and audits clean in every scheme and density
+
+**Waits for** nothing.
+
+**Spec.** §18.3, §19.9.
+
+**Status.** Not started. Found on 2026-11-29 by
+`16-defects:11-node-graph-label-contrast`.
