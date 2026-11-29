@@ -15,6 +15,7 @@ after a signal or a panic; one oversize glyph costs only itself.
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
 `16-defects:05-glyph-atlas` are done, and so is
 `16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
+`16-defects:07-warm-glyphs`, added on 2026-11-28, is not started;
 `16-defects:02-windows-host` is built and cross-checked on Linux, and
 waits on Windows for its tests.
 
@@ -32,6 +33,7 @@ slices it then.
 | `16-defects:04-terminal-host` The terminal host | done |
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
 | `16-defects:06-environment-on-linux-and-web` The environment the Linux and web hosts leave out | done |
+| `16-defects:07-warm-glyphs` A warm text's glyphs laid out once, not every frame | not started |
 
 ---
 
@@ -386,3 +388,44 @@ signalled; `check` natively and for x86_64-windows and aarch64-windows;
 the page's root font size to 20 px and hears `text_scale` 1.25, then 1
 again, `test-demo` in Debug and ReleaseSafe, and `test-site` in Debug
 and ReleaseSmall.
+
+## 16-defects:07-warm-glyphs — A warm text's glyphs laid out once, not every frame
+
+A frame whose texts have not changed finds each one's glyphs where the
+last frame left them, and the scene builder meets the warm text wall's
+budget.
+
+**Grounding** (at `54dc9bd`). The scene builder lays a frame's text out
+twice: `Atlas.addFrameGlyphs` (`text/glyphs/src/atlas.zig:188`), called
+from `draw/src/scene_builder.zig:221`, walks every run to rasterize what
+the atlas lacks, and `glyphQuads` (`text/glyphs/src/pixel_grid.zig:94`),
+called from `draw/src/scene_builder.zig:572`, walks it again to place
+each glyph. Each walk decodes UTF-8, asks the erased fonts for every
+advance and hashes every glyph's atlas key, about 300 instructions a
+warm glyph. On the 1,000-text wall, 34,497 glyphs, they are about 10.4 M
+of the builder's 16.5 M instructions a frame, and building primitives
+takes 1,857 µs against SPEC.md §20.2's 150 µs
+(`17-draw:02-scene-builder`'s Status).
+
+**Plan.** Keep each text's positioned glyphs, its atlas entries among
+them, from one frame to the next, keyed by what decides them: the run's
+bytes, its style and the pixels per unit. A warm frame then does one
+lookup per text and writes its glyphs; a text that changed, or one the
+atlas started over without, is laid out again. The store is reserved at
+`init`; a text that does not fit is laid out as today and counted, as
+SPEC.md §17.2 says. Measure with `draw/`'s `zig build counts` first, to
+find what each change saves, then time it.
+
+**Done when.**
+
+- [ ] `draw/`'s `zig build bench -- --check-targets`, in benchmarking
+  mode, meets "1,000 texts, warm: building primitives < 150 µs"
+- [ ] the test card's approved images and the tour's draws are
+  unchanged, and `zig build counts` grows by no row elsewhere
+
+**Waits for** nothing.
+
+**Spec.** §9.4, §13.6, §17.2, §20.2.
+
+**Status.** Not started. Proposed by lane B on 2026-11-28, with its
+approach approved by the owner; it closes `17-draw:02-scene-builder`.

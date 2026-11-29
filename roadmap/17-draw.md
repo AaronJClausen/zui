@@ -214,10 +214,10 @@ its 16.5 M instructions are the atlas's `addFrameGlyphs` and
 advance through the erased fonts, a hash of each glyph's atlas key), so
 a warm glyph costs about 300 instructions before the builder writes it,
 where the budget allows about 16. Meeting it needs each text's
-positioned glyphs kept between frames, an item for `text/glyphs/`, which
-the owner is asked to queue; the builder's own share, about 180
-instructions a glyph, is the next to cut once it lands. What remains:
-the text wall's budget, and both times measured in benchmarking mode.
+positioned glyphs kept between frames, `16-defects:07-warm-glyphs`; the
+builder's own share, about 180 instructions a glyph, is the next to cut
+once it lands. What remains: the text wall's budget, and both times
+measured in benchmarking mode.
 
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 
