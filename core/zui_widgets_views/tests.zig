@@ -659,7 +659,7 @@ test "a graph's nodes stand at the view's pan plus their position times its zoom
     try testing.expectEqual(320, texture.width);
 }
 
-test "a graph's edges run in segments from an output's port to an input's, and one naming a missing port is left out" {
+test "a graph's edges run in segments from the outer rim of an output's port to an input's, and one naming a missing port is left out" {
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
@@ -669,9 +669,11 @@ test "a graph's edges run in segments from an output's port to an input's, and o
     const edge = widgets.skin.zuiStyle(.node_graph_edge, .idle, &.{});
     const port = widgets.skin.zuiStyle(.node_graph_port, .idle, &.{});
     const drawn = extentOf(frame, edge.background.?, port.size[0]).?;
-    try testing.expectApproxEqAbs(canvas.x + 200 - edge.size[0] / 2, drawn.x, 0.5);
-    try testing.expectApproxEqAbs(canvas.x + 480 + edge.size[0] / 2, drawn.x + drawn.width, 0.5);
+    const port_radius = port.size[0] / 2;
+    try testing.expectApproxEqAbs(canvas.x + 200 + port_radius - edge.size[0] / 2, drawn.x, 0.5);
+    try testing.expectApproxEqAbs(canvas.x + 480 - port_radius + edge.size[0] / 2, drawn.x + drawn.width, 0.5);
     const texture = frame.rectOf(graphNodeId(0)).?;
+    try testing.expect(drawn.x > texture.x + texture.width);
     try testing.expect(paintedAt(frame, .{ texture.x + texture.width, texture.y + texture.height * 0.6 }, port.background.?));
 }
 
@@ -979,7 +981,7 @@ test "every view audits clean in every scheme and density" {
     }
 }
 
-test "a node graph audits clean with its selected node hovered, another hovered, and one clicked and tabbed past, in every scheme and density" {
+test "a node graph audits clean with its selected node hovered, another hovered, and an unselected one clicked and tabbed past, in every scheme and density" {
     const NodeGraph = zui_widgets_views.previews.NodeGraph;
     const preview_graph_id: zui.Id = .of("preview.node_graph");
     const selected_node_index = 1;
@@ -993,7 +995,7 @@ test "a node graph audits clean with its selected node hovered, another hovered,
             const pointers = [_]Pointer{
                 .{ .hovering = preview_graph_id.indexedChild("node", selected_node_index) },
                 .{ .hovering = preview_graph_id.indexedChild("node", unselected_node_index) },
-                .{ .clicked = preview_graph_id.indexedChild("node", selected_node_index) },
+                .{ .clicked = preview_graph_id.indexedChild("node", unselected_node_index) },
             };
             for (pointers) |pointer| try auditGlanceWithPointer(NodeGraph, permutation, NodeGraph.Content{ .selected = true }, pointer);
         }

@@ -941,6 +941,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             self.gridDots(ui, view, grid_step);
             const selected_edge = self.widgets.style(ui, .node_graph_edge_selected, .idle);
             const plain_edge = self.widgets.style(ui, .node_graph_edge, .idle);
+            const port_radius = self.widgets.style(ui, .node_graph_port, .idle).size[0] / 2;
             for (graph.edges) |edge| {
                 if (edge.from.node >= graph.nodes.len or edge.to.node >= graph.nodes.len) continue;
                 const from = graph.nodes[edge.from.node];
@@ -948,8 +949,8 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 if (edge.from.port >= from.outputs.len or edge.to.port >= to.inputs.len) continue;
                 const touches_selected = if (view.selected) |selected| selected == edge.from.node or selected == edge.to.node else false;
                 const look = if (touches_selected) selected_edge else plain_edge;
-                const start = onCanvas(view, portAt(from, node_look, row_height, edge.from.port, .output));
-                const end = onCanvas(view, portAt(to, node_look, row_height, edge.to.port, .input));
+                const start = onCanvas(view, outerRimOfPort(portAt(from, node_look, row_height, edge.from.port, .output), .output, port_radius));
+                const end = onCanvas(view, outerRimOfPort(portAt(to, node_look, row_height, edge.to.port, .input), .input, port_radius));
                 curve(ui, start, end, view.zoom, look.background, look.size[0]);
             }
             for (graph.nodes, 0..) |node, index| self.graphNode(ui, id.indexedChild("node", index), node, view, view.selected == index, row_height);
@@ -1278,6 +1279,14 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         fn portAt(node: GraphNode, look: SkinStyle, row_height: f32, row: usize, side: PortSide) [2]f32 {
             const y = look.padding.top + row_height * (1.5 + @as(f32, @floatFromInt(row)));
             return .{ node.position[0] + if (side == .output) node.width else 0, node.position[1] + y };
+        }
+
+        /// Where an edge leaves a port: the side of its dot away from the
+        /// node, so the edge ends under the dot and never runs beneath the
+        /// node's border or focus ring.
+        fn outerRimOfPort(port_center: [2]f32, side: PortSide, port_radius: f32) [2]f32 {
+            const outward: f32 = if (side == .output) 1 else -1;
+            return .{ port_center[0] + outward * port_radius, port_center[1] };
         }
 
         fn withinNode(point: [2]f32, origin: [2]f32, zoom: f32) [2]f32 {

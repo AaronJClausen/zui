@@ -21,9 +21,10 @@ added on 2026-11-28 and 2026-11-29, are done;
 `16-defects:02-windows-host` is built and cross-checked on Linux, and
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
 on 2026-11-28, and `16-defects:14-builder-glyph-path`, added on
-2026-11-28, are done; `16-defects:15-node-graph-focus-ring-on-an-edge`
-and `16-defects:17-dashboard-layers`, added on 2026-11-29, are not
-started; and `16-defects:16-wire-payload-check-quota` and
+2026-11-28, are done; `16-defects:17-dashboard-layers`, added on
+2026-11-29, is not started; and
+`16-defects:15-node-graph-focus-ring-on-an-edge`,
+`16-defects:16-wire-payload-check-quota` and
 `16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
 done.
 
@@ -49,7 +50,7 @@ slices it then.
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
 | `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | done: the text wall in 102 µs, the box tree in 12.6 µs, in benchmarking mode |
-| `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
+| `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | done: 36 audits of the selected preview, none with a finding |
 | `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | done: a source of 300 fields, and of 2,000 measured once |
 | `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | not started |
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
@@ -895,15 +896,30 @@ node's ring. Then audit the case.
 
 **Done when.**
 
-- [ ] the node graph's audit test clicks an unselected node and tabs to
+- [x] the node graph's audit test clicks an unselected node and tabs to
   the next, and audits clean in every scheme and density
 
 **Waits for** nothing.
 
 **Spec.** §18.3, §19.9.
 
-**Status.** Not started. Found on 2026-11-29 by
-`16-defects:11-node-graph-label-contrast`.
+**Status.** Done. The edge was at fault, not the ring: an edge ran to
+its port's centre, which lies on the node's border, so the selected
+edge's accent met the focus ring just outside it, where the audit
+measures the ring against what lies beneath it. The port's dot is drawn
+over the node's border and covers the edge's end, so `nodeGraph` now
+runs each edge from the outer rim of its output's dot to the outer rim
+of its input's (`outerRimOfPort`), and the graph looks the same with no
+edge beneath a node's border. The change stays in `zui_widgets_views`;
+the shared focus ring and the design's tokens are unchanged. The node
+graph's audit test in `core/zui_widgets_views/tests.zig` now clicks the
+unselected node 0 and presses Tab to focus node 1: 36 audits (four
+schemes, three densities, three pointers), none with a finding. Before
+the change it found the ring, #2a71d6, against the edge's #2269cd at
+1.12:1 (3:1 asked) in the light scheme. The edge test now checks that an
+edge starts a port's radius beyond its node. The review's scripted
+snapshots do not cover the node graph and did not move; Cargo flow's
+tests pass.
 
 ## 16-defects:16-wire-payload-check-quota — The wire's payload check takes a source of any size
 
