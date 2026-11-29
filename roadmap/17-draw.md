@@ -219,6 +219,12 @@ builder's own share, about 180 instructions a glyph, is the next to cut
 once it lands. What remains: the text wall's budget, and both times
 measured in benchmarking mode.
 
+`16-defects:07-warm-glyphs`'s store, its first slice, cut the text wall
+from 16,602,013 instructions a frame to 9,387,360 and its median build
+in normal mode from 1,774.5 µs to 880.9 µs; what is left is the
+builder's own work a glyph, about 245 instructions, which that item's
+Status breaks down.
+
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 
 A renderer in Zig that executes the primitives into pixels, exactly the

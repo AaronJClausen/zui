@@ -20,7 +20,7 @@ fn expectBuiltWhole(builder: anytype, frame: anytype, text: anytype) !void {
         return error.TestUnexpectedResult;
     }
     try testing.expectEqual(frame.commands().len, diagnostics.commands_consumed);
-    try testing.expectEqual(0, diagnostics.oversize_glyphs + diagnostics.refused_glyph_rasters + diagnostics.texts_without_font);
+    try testing.expectEqual(0, diagnostics.oversize_glyphs + diagnostics.refused_glyph_rasters + diagnostics.texts_without_font + diagnostics.texts_not_stored);
     try testing.expect(scene.primitives.len > 0);
     try zui_draw.testing.expectGuarantees(scene);
     var glyphs: usize = 0;

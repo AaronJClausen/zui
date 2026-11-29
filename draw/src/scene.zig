@@ -9,6 +9,8 @@ const Diagnostics = @import("diagnostics.zig").Diagnostics;
 /// The atlas a scene's glyphs sample: one page, `side` texels square, its
 /// coverage in the second byte of each texel.
 pub const GlyphAtlas = zui_glyphs.Atlas(.rg8);
+/// Each text's glyphs in `GlyphAtlas`, kept from one frame to the next.
+pub const TextStore = zui_glyphs.RunStore(GlyphAtlas);
 
 /// The texture slots one batch binds.
 pub const max_texture_slots = 8;

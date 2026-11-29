@@ -193,6 +193,7 @@ const BuilderStorage = struct {
     clip_stack: []u16,
     transform_stack: []align(8) u8,
     glyph_atlas: *scene_.GlyphAtlas,
+    text_store: *scene_.TextStore,
 
     fn init(gpa: std.mem.Allocator, capacities: scene_builder.Capacities) error{OutOfMemory}!BuilderStorage {
         const clip_count = @max(1, capacities.clips);
@@ -211,6 +212,11 @@ const BuilderStorage = struct {
         errdefer gpa.free(clip_stack);
         const transform_stack = try gpa.alignedAlloc(u8, alignment, @as(usize, transform_count) * largest_transform_level);
         errdefer gpa.free(transform_stack);
+        const glyph_atlas: *scene_.GlyphAtlas = try .create(gpa);
+        errdefer glyph_atlas.destroy(gpa);
+        const text_store = try gpa.create(scene_.TextStore);
+        errdefer gpa.destroy(text_store);
+        text_store.* = try .init(gpa, capacities.text_store);
         return .{
             .capacities = capacities,
             .primitives = primitive_bytes,
@@ -220,11 +226,14 @@ const BuilderStorage = struct {
             .batches = batches,
             .clip_stack = clip_stack,
             .transform_stack = transform_stack,
-            .glyph_atlas = try .create(gpa),
+            .glyph_atlas = glyph_atlas,
+            .text_store = text_store,
         };
     }
 
     fn deinit(self: *BuilderStorage, gpa: std.mem.Allocator) void {
+        self.text_store.deinit(gpa);
+        gpa.destroy(self.text_store);
         self.glyph_atlas.destroy(gpa);
         gpa.free(self.transform_stack);
         gpa.free(self.clip_stack);
@@ -236,7 +245,8 @@ const BuilderStorage = struct {
     }
 
     /// A builder of `Builder`'s commands over this memory. Its glyph atlas
-    /// is kept between frames, so a glyph is rasterized once.
+    /// and text store are kept between frames, so a glyph is rasterized
+    /// once and a text laid out once.
     fn builder(self: *const BuilderStorage, comptime Builder: type) Builder {
         if (Builder.ImageHandle != reference.Image and Builder.ImageHandle != void) {
             @compileError("zui_draw: CpuRenderer draws frames whose images are zui_draw.reference.Image, got " ++ @typeName(Builder.ImageHandle));
@@ -252,6 +262,7 @@ const BuilderStorage = struct {
             .clip_stack = self.clip_stack,
             .transform_stack = viewAs(TransformLevel, self.transform_stack, self.transforms.len),
             .glyph_atlas = self.glyph_atlas,
+            .text_store = self.text_store,
         };
     }
 

@@ -441,7 +441,7 @@ zui is one repository of packages, each with its own `build.zig` and
 |---|---|---|
 | the root | `zui` | the package users fetch, which re-exports core's modules, `zui_glyphs`, `zui_fonts`, `zui_tour`, `zui_test_card` and `zui_review`, forwards core's steps, and runs every package's steps in `test-all` and `check-all` |
 | `core/` | `zui_core` | the core, the contracts, and the modules: `zui_app`, `zui_async`, `zui_color`, `zui_debug`, `zui_design`, `zui_motion`, `zui_reflect`, `zui_testing`, `zui_tracy`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_wire` and `zui_icons`; Tracy, fetched lazily |
-| `text/glyphs/` | `zui_glyphs` | what font systems and renderers share: the codepoints of a run, the type-erased `Fonts` a renderer draws through, the `Placement` a renderer declares, the one `layOut` that places a run's glyphs for measuring and for drawing, the pixel grid's glyph quads, the `Atlas` that rasterized glyphs are drawn from, and the font systems' conformance suite; no third-party library, so the root re-exports it |
+| `text/glyphs/` | `zui_glyphs` | what font systems and renderers share: the codepoints of a run, the type-erased `Fonts` a renderer draws through, the `Placement` a renderer declares, the one `layOut` that places a run's glyphs for measuring and for drawing, the pixel grid's glyph quads, the `Atlas` that rasterized glyphs are drawn from, the `RunStore` that keeps each text's placed glyphs from one frame to the next, and the font systems' conformance suite; no third-party library, so the root re-exports it |
 | `text/truetype/` | `zui_truetype` | `Text`, the text contract on `Face`, zui's own TrueType reader (`sfnt.zig`), outlines (`outline.zig`) and rasterizer (`raster.zig`), every read checked against the font's bytes; its fonts added from embedded bytes or memory reserved for fonts that arrive at run time, any face of a collection among them, Atkinson Hyperlegible Regular as font 0 when none is added, and `zuiFingerprint` over its fonts and placement; the root re-exports it |
 | `text/fonts/` | `zui_fonts` | Atkinson Hyperlegible Regular, Bold, Italic and Bold Italic, Liberation Mono and a 51-glyph subset of Tabler Icons, each a `pub const` of its bytes, with their licences; no third-party library, so the root re-exports it |
 | `apps/tour/` | `zui_tour` | the tour, zui shown four ways (a landing page, Harbor and its X-ray, field cases and spectacles), `App(.{ .Host, .Renderer, .Text, .renderer_name })` for `zui_app` to run, which gives the font system the three `zui_fonts` typefaces, lays text out for the placement the renderer declares, and offers a screen only when the renderer draws its commands, and acts on its flags, its idle measurement among them; `Kit` and `Tour`, for a driver that begins and ends the frames itself; its headless test on renderers that draw every optional command and none, in pixels and in cells; no third-party library in the module, so the root re-exports it |
@@ -481,8 +481,10 @@ the quads `zui_glyphs.glyphQuads` gives it, each half a texel wider than
 its glyph's coverage, into the blank texels the atlas keeps between
 glyphs, so a pixel on a turned glyph's edge looks the same whichever way
 a rasterizer decides it; so no renderer names a font system's type, and
-no renderer advances a pen of its own. A renderer has no fonts of its
-own: text in a font id the fonts do not have is not drawn.
+no renderer advances a pen of its own. `zui_draw`'s scene builder keeps
+each text's quads' glyphs in a `zui_glyphs.RunStore` between frames, so
+a text that has not changed is not laid out again. A renderer has no
+fonts of its own: text in a font id the fonts do not have is not drawn.
 `zui_truetype` reads fonts and rasterizes glyphs in Zig, checking every
 read against the font's bytes and allocating only from the scratch the
 atlas reserves. Every package has its build and a CI job of its own, and

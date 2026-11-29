@@ -43,6 +43,10 @@ pub const Diagnostics = struct {
     /// Text in a font the text it was built with has no face for, which
     /// makes no glyphs. Not a failure.
     texts_without_font: u32 = 0,
+    /// Texts this frame laid out again because the texts kept from one
+    /// frame to the next filled their store: each was drawn the same, more
+    /// slowly. Not a failure.
+    texts_not_stored: u32 = 0,
     /// Primitives not made because they touch no pixel or are transparent.
     /// Not a failure.
     culled: u32 = 0,

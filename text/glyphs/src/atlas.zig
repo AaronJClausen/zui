@@ -99,6 +99,9 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
         /// `max_raster_side`. Each is kept as an empty glyph, so it is
         /// counted once until the atlas starts over.
         oversize_glyphs: u32,
+        /// The times the atlas started over, each moving every glyph: a
+        /// glyph found before the last one may no longer be where it was.
+        resets: u32,
 
         pub fn create(gpa: std.mem.Allocator) error{OutOfMemory}!*Self {
             const atlas = try gpa.create(Self);
@@ -106,6 +109,7 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             atlas.raster_refusals = 0;
             atlas.oversize_glyphs = 0;
             atlas.frame = 0;
+            atlas.resets = 0;
             atlas.reset();
             return atlas;
         }
@@ -123,6 +127,7 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             self.shelf_y = 0;
             self.shelf_height = 0;
             self.changed = true;
+            self.resets +%= 1;
         }
 
         pub fn find(self: *const Self, key: Key) ?Glyph {
@@ -143,14 +148,7 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
         /// and counted in `oversize_glyphs`; `error.Full` means there was
         /// no room left for it.
         pub fn findOrAdd(self: *Self, fonts: anytype, key: Key) error{Full}!Glyph {
-            if (self.slotIndex(key)) |index| {
-                const slot = &self.slots[index].?;
-                if (slot.last_used_frame != self.frame) {
-                    slot.last_used_frame = self.frame;
-                    self.glyphs_used_this_frame += 1;
-                }
-                return slot.glyph;
-            }
+            if (self.slotIndex(key)) |index| return self.useSlot(index);
             if (self.glyph_count * 4 >= slot_count * 3) return error.Full;
             const glyph_index = fonts.glyphIndex(key.font, key.codepoint);
             const pixel_size: f32 = @floatFromInt(key.pixel_size);
@@ -186,14 +184,42 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
         /// is counted in `overflows`; the next frame with the same glyphs
         /// rasterizes nothing.
         pub fn addFrameGlyphs(self: *Self, fonts: anytype, commands: anytype, pixels_per_unit: f32) void {
-            self.frame +%= 1;
-            self.glyphs_used_this_frame = 0;
+            self.startFrame();
             if (self.addGlyphs(fonts, commands, pixels_per_unit)) return;
-            if (self.glyphs_used_this_frame < self.glyph_count) {
+            if (self.holdsGlyphsThisFrameDoesNotUse()) {
                 self.reset();
                 if (self.addGlyphs(fonts, commands, pixels_per_unit)) return;
             }
             self.overflows += 1;
+        }
+
+        /// Begins a frame's use of glyphs, for a caller that adds them
+        /// itself instead of through `addFrameGlyphs`, with `findOrAdd`
+        /// and `markUsed`.
+        pub fn startFrame(self: *Self) void {
+            self.frame +%= 1;
+            self.glyphs_used_this_frame = 0;
+        }
+
+        /// Counts the glyph as one this frame uses, as `findOrAdd` does,
+        /// when the atlas holds it.
+        pub fn markUsed(self: *Self, key: Key) void {
+            if (self.slotIndex(key)) |index| _ = self.useSlot(index);
+        }
+
+        /// Whether starting over would make room: the atlas holds glyphs
+        /// that this frame has not used.
+        pub fn holdsGlyphsThisFrameDoesNotUse(self: *const Self) bool {
+            return self.glyphs_used_this_frame < self.glyph_count;
+        }
+
+        fn useSlot(self: *Self, index: usize) Glyph {
+            const slot = &self.slots[index].?;
+            if (slot.last_used_frame != self.frame) {
+                slot.last_used_frame = self.frame;
+                self.glyphs_used_this_frame += 1;
+            }
+            return slot.glyph;
         }
 
         /// False when any glyph did not fit; every other one was still added.

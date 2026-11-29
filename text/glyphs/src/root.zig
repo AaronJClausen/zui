@@ -1,13 +1,15 @@
 //! What font systems and renderers share, so that text is drawn where it
 //! was measured: the glyphs a run lays out into, the one pen that places
 //! them for measuring and for drawing, the placement a renderer declares,
-//! a type-erased handle to a font system's fonts, and the atlas that
-//! rasterized glyphs are drawn from.
+//! a type-erased handle to a font system's fonts, the atlas that
+//! rasterized glyphs are drawn from, and the store that keeps each text's
+//! glyphs from one frame to the next.
 
 const fonts = @import("fonts.zig");
 const layout = @import("layout.zig");
 const pixel_grid = @import("pixel_grid.zig");
 const atlas = @import("atlas.zig");
+const run_store = @import("run_store.zig");
 
 pub const FontId = fonts.FontId;
 pub const GlyphId = fonts.GlyphId;
@@ -30,9 +32,14 @@ pub const Edges = pixel_grid.Edges;
 pub const GlyphQuad = pixel_grid.GlyphQuad;
 pub const GlyphQuads = pixel_grid.GlyphQuads;
 pub const glyphQuads = pixel_grid.glyphQuads;
+pub const glyphQuadAt = pixel_grid.glyphQuadAt;
+pub const RunMetrics = pixel_grid.RunMetrics;
 
 pub const TexelLayout = atlas.TexelLayout;
 pub const Atlas = atlas.Atlas;
+
+pub const RunStore = run_store.RunStore;
+pub const RunStoreCapacities = run_store.RunStoreCapacities;
 
 pub const FontsViolation = @import("conformance.zig").FontsViolation;
 pub const expectFontsConform = @import("conformance.zig").expectFontsConform;
@@ -53,6 +60,7 @@ test {
     _ = layout;
     _ = pixel_grid;
     _ = atlas;
+    _ = run_store;
     _ = @import("codepoints.zig");
     _ = @import("conformance.zig");
     _ = @import("box_fonts.zig");

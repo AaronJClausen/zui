@@ -154,6 +154,26 @@ test "text in a font the text has no face for makes no glyphs, and is counted" {
     try testing.expectEqual(1, scene.diagnostics.texts_without_font);
 }
 
+test "a text kept from the last frame, or with no room to be kept, makes the primitives it made laid out" {
+    var roomy: Builder = try .init(testing.allocator, .{ .primitives = 256 });
+    defer roomy.deinit(testing.allocator);
+    var cramped: Builder = try .init(testing.allocator, .{ .primitives = 256, .text_store = .{ .runs = 1 } });
+    defer cramped.deinit(testing.allocator);
+    const commands = [_]Command{ line(1, rect(10.3, 10, 200, 20), "Hi"), line(2, rect(10, 40.7, 200, 20), "Wide"), line(3, rect(5.6, 80, 200, 20), "Hi") };
+    roomy.build(&commands, params, &fonts, .{});
+    var laid_out: [8]Builder.Primitive = undefined;
+    @memcpy(&laid_out, roomy.scene().primitives);
+    for (0..2) |_| {
+        roomy.build(&commands, params, &fonts, .{});
+        cramped.build(&commands, params, &fonts, .{});
+        try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&laid_out), std.mem.sliceAsBytes(roomy.scene().primitives));
+        try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&laid_out), std.mem.sliceAsBytes(cramped.scene().primitives));
+        try testing.expectEqual(0, roomy.scene().diagnostics.texts_not_stored);
+        try testing.expectEqual(2, cramped.scene().diagnostics.texts_not_stored);
+        try testing.expect(cramped.scene().diagnostics.ok());
+    }
+}
+
 test "an image is drawn with its tint and corners from all of its source, its handle given a texture the first time" {
     const builder = try sharedBuilder();
     const scene = built(builder, &.{

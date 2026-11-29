@@ -35,6 +35,8 @@ pub const Capacities = struct {
     transforms: u16 = 1024,
     textures: u16 = 256,
     batches: u32 = 1024,
+    /// The texts whose glyphs are kept from one frame to the next.
+    text_store: zui_glyphs.RunStoreCapacities = .{},
 };
 
 /// The largest magnitude of any coordinate, and of any radius or blur, a
@@ -116,6 +118,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         /// Kept between frames, so a glyph is rasterized once. Whoever
         /// uploads its texels clears its `changed`.
         glyph_atlas: *GlyphAtlas,
+        /// Kept between frames, so a text that has not changed is laid
+        /// out once.
+        text_store: *scene_.TextStore,
 
         primitive_count: u32 = 0,
         clip_count: u16 = 0,
@@ -142,6 +147,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             const transform_stack = try gpa.alloc(TransformLevel, transform_storage.len);
             errdefer gpa.free(transform_stack);
             const glyph_atlas: *GlyphAtlas = try .create(gpa);
+            errdefer glyph_atlas.destroy(gpa);
+            const text_store = try gpa.create(scene_.TextStore);
+            errdefer gpa.destroy(text_store);
+            text_store.* = try .init(gpa, capacities.text_store);
             return .{
                 .primitive_storage = primitive_storage,
                 .clip_storage = clip_storage,
@@ -151,10 +160,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 .clip_stack = clip_stack,
                 .transform_stack = transform_stack,
                 .glyph_atlas = glyph_atlas,
+                .text_store = text_store,
             };
         }
 
         pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
+            self.text_store.deinit(gpa);
+            gpa.destroy(self.text_store);
             self.glyph_atlas.destroy(gpa);
             gpa.free(self.transform_stack);
             gpa.free(self.clip_stack);
@@ -218,7 +230,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             const overflows = atlas.overflows;
             const oversize_glyphs = atlas.oversize_glyphs;
             const raster_refusals = atlas.raster_refusals;
-            atlas.addFrameGlyphs(fonts, commands, self.pixels_per_unit);
+            self.text_store.addFrameGlyphs(atlas, fonts, commands, self.pixels_per_unit);
+            self.diagnostics.texts_not_stored = self.text_store.texts_not_stored;
             self.diagnostics.glyph_atlas_full = atlas.overflows != overflows;
             self.diagnostics.oversize_glyphs = atlas.oversize_glyphs -% oversize_glyphs;
             self.diagnostics.refused_glyph_rasters = atlas.raster_refusals -% raster_refusals;
@@ -292,10 +305,16 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// The capacity a failed command ran out of.
             full_capacity: Capacity = .primitives,
             glyph_atlas_texture: ?u16 = null,
+            /// Text commands before the current one, which the text store
+            /// finds a frame's texts by.
+            text_ordinal: u32 = 0,
 
             fn consume(pass: *Pass, command: *const RenderCommand, index: u32) void {
                 const builder = pass.builder;
                 builder.diagnostics.commands_consumed += 1;
+                defer if (isText(command)) {
+                    pass.text_ordinal += 1;
+                };
                 if (pass.skip) |*skip| return pass.skipCommand(skip, command);
                 const before = builder.mark();
                 pass.draw(command, index) catch {
@@ -561,7 +580,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
             fn drawText(pass: *Pass, rect: zui.Rect, line: anytype) Full!void {
                 const builder = pass.builder;
-                if (pass.fonts.fontMetrics(line.style.font) == null) {
+                const stored_run = builder.text_store.frameRun(pass.text_ordinal);
+                if (stored_run == null and pass.fonts.fontMetrics(line.style.font) == null) {
                     builder.diagnostics.texts_without_font += 1;
                     return;
                 }
@@ -569,10 +589,20 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const reach = 2 * @abs(line.style.size);
                 const reached = pass.pixelBounds(.{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach }) orelse return pass.cull();
                 if (!pass.touchesAnyPixel(reached)) return pass.cull();
-                var quads = zui_glyphs.glyphQuads(pass.fonts, builder.glyph_atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return;
-                const half_texel_units = 0.5 * quads.units_per_raster_pixel;
                 var clamped = false;
                 const color = pass.deviceColor(line.style.color, &clamped);
+                if (stored_run) |run| {
+                    var quads = run.quads(rect, pass.pixels_per_unit);
+                    try pass.drawGlyphQuads(&quads, color);
+                } else {
+                    var quads = zui_glyphs.glyphQuads(pass.fonts, builder.glyph_atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return;
+                    try pass.drawGlyphQuads(&quads, color);
+                }
+                pass.countClamped(clamped);
+            }
+
+            fn drawGlyphQuads(pass: *Pass, quads: anytype, color: Color) Full!void {
+                const half_texel_units = 0.5 * quads.units_per_raster_pixel;
                 const side: f32 = GlyphAtlas.side;
                 while (quads.next()) |quad| {
                     const coverage: zui_glyphs.Edges = .{
@@ -603,7 +633,6 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     glyph.color = color;
                     glyph.page = page;
                 }
-                pass.countClamped(clamped);
             }
 
             fn glyphAtlasTexture(pass: *Pass) Full!u16 {
@@ -774,6 +803,12 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 if (Color == zui.ExtendedColor and clamped) pass.builder.diagnostics.lower(.extended_color);
             }
         };
+    };
+}
+
+fn isText(command: anytype) bool {
+    return switch (command.payload) {
+        inline else => |_, tag| comptime kindOf(@tagName(tag)) == .text,
     };
 }
 
