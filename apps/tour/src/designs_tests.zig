@@ -15,15 +15,18 @@ fn tokensIn(comptime kit: type, app: *const tour.Tour(kit), design: usize) kit.T
     return tokens;
 }
 
-test "the designs are zui's default, then every design zui_themes declares" {
+test "the designs are zui's default, then every design zui_themes declares, the desktops' before the applications'" {
     const designs = tour.designs;
-    try testing.expectEqual(4, designs.all.len);
+    const names = [_][]const u8{ "fluent", "libadwaita", "breeze", "professional", "tooling", "colourful", "for_children", "nerdy", "social" };
+    try testing.expectEqual(names.len + 1, designs.all.len);
     try testing.expectEqualStrings("default", designs.all[0].name);
-    for (designs.all[1..], [_][]const u8{ "fluent", "libadwaita", "breeze" }) |named, name| {
+    for (designs.all[1..], names) |named, name| {
         try testing.expectEqualStrings(name, named.name);
         try testing.expectEqual(designs.indexOf(name).?, designs.indexOf(named.name).?);
     }
     try testing.expectEqualStrings("Libadwaita", designs.labels[2]);
+    try testing.expectEqualStrings("For children", designs.labels[designs.indexOf("for_children").?]);
+    try testing.expectEqual(.comic_neue, designs.all[designs.indexOf("for_children").?].profile.face);
     try testing.expectEqual(@as(?usize, null), designs.indexOf("aqua"));
     const options: tour.Options = try .parse(&.{ "tour", "--design", "breeze" });
     try testing.expectEqual(@as(?usize, 3), options.design);
@@ -42,21 +45,16 @@ test "the Settings page's design dropdown restyles the running tour from the nex
     try testing.expect(try driven.tabReaches(design_id, 60));
 
     const Tour = @TypeOf(app.*);
-    const steps = [_]struct { key: zui.Key, design: usize }{
-        .{ .key = .down, .design = 1 },
-        .{ .key = .down, .design = 2 },
-        .{ .key = .down, .design = 3 },
-        .{ .key = .up, .design = 2 },
-        .{ .key = .up, .design = 1 },
-        .{ .key = .up, .design = 0 },
-    };
+    const last = tour.designs.all.len - 1;
     var previous = app.appearance.tokens;
-    for (steps) |step| {
-        _ = try driven.driver.pressKeys(app, Tour.declare, &.{step.key});
-        try testing.expectEqual(step.design, app.preference_choices.design);
+    for (0..2 * last) |step| {
+        const going_down = step < last;
+        const design = if (going_down) step + 1 else 2 * last - step - 1;
+        _ = try driven.driver.pressKeys(app, Tour.declare, &.{if (going_down) zui.Key.down else zui.Key.up});
+        try testing.expectEqual(design, app.preference_choices.design);
         _ = try driven.driver.frame(app, Tour.declare, &.{});
-        try testing.expectEqual(step.design, app.appearance.design);
-        const expected = tokensIn(kit, app, step.design);
+        try testing.expectEqual(design, app.appearance.design);
+        const expected = tokensIn(kit, app, design);
         try testing.expect(std.meta.eql(expected, app.appearance.tokens));
         try testing.expect(!std.meta.eql(previous, app.appearance.tokens));
         try testing.expectEqual(kit.backgroundWith(driven.ui.environment(), app.preference_choices), app.background());

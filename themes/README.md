@@ -1,9 +1,11 @@
 # zui_themes
 
-The design languages of the desktops zui runs on, each a
-`zui.design.Design` an application resolves with `zui_design` in place
-of `zui_design.default`. A design is data in the core's vocabulary, so
-the module imports only `zui`.
+Designs an application resolves with `zui_design` in place of
+`zui_design.default`, each a `zui.design.Design` made from seeds, type,
+shapes, density and motion alone. A design is data in the core's
+vocabulary, so the module imports only `zui`.
+
+The design languages of the desktops zui runs on:
 
 | Design | Language | Accent | Body text | Corners |
 |---|---|---|---|---|
@@ -11,19 +13,66 @@ the module imports only `zui`.
 | `zui_themes.libadwaita` | GNOME's, as libadwaita draws it | #3584E4 | Adwaita Sans' 11 pt, 14.67, on a 1.18 scale | 8 for buttons, 16 for cards and popovers, pill chips |
 | `zui_themes.breeze` | KDE Plasma's Breeze | #3DAEE9 | Noto Sans' 10 pt, 13.33, on a 1.16 scale | 4 everywhere |
 
-Each changes the default's seeds (its accent, its neutral and its status
-hues), its type scale, its shape roles and corner shape, its density
-table where the language spaces differently, and its motion, and keeps
-every tone, so each meets the same contrast targets as the default in
-light, dark and high contrast at every density. Each value's source is
-in its design's doc comment: learn.microsoft.com's Windows design pages
-for Fluent; libadwaita's stylesheets (`_colors.scss`, `_palette.scss`,
+And six for kinds of application, each pushing a different part of the
+vocabulary:
+
+| Design | For | Accent | Body text | Face | Corners | Density |
+|---|---|---|---|---|---|---|
+| `zui_themes.professional` | office software, a CRM, accounting | #3B5B8C, chroma 0.09 | 14 on a 1.15 scale | the application's | `sharp`, `smooth` menus and dialogs | comfortable is the default's compact |
+| `zui_themes.tooling` | editors, debuggers, profilers | #0E7C86 | 13 on a 1.125 scale, data in monospace | the application's | `square` but the indicator | roomy is the default's compact |
+| `zui_themes.colourful` | creative and playful software | #C026D3, chroma 0.26, on a mint neutral | 16 on a 1.25 scale | the application's | `smooth` and `soft`, continuous | the default's |
+| `zui_themes.for_children` | learning games, readers, drawing | #7C4DFF on a cream neutral | 18 on a 1.25 scale | Comic Neue | `soft` and pills, continuous | compact is the default's comfortable |
+| `zui_themes.nerdy` | terminal companions, package managers | #00C853 on a green-black neutral, success moved to cyan | 14 on a 1.2 scale | monospace throughout | `sharp` and `square`, chamfered | the default's |
+| `zui_themes.social` | chats, feeds, forums | #F7267A, chroma 0.24 | 15 on a 1.2 scale | the application's | pills for buttons, chips, avatars | the default's |
+
+Each changes the default's seeds (its accent, its neutral and, where it
+says so, its status hues), its type scale, its shape roles and corner
+shape, its density table where it spaces differently, and its motion,
+and keeps every tone, so each meets the same contrast targets as the
+default in light, dark and high contrast, at every density and for every
+color vision the user may choose. Each value's source is in its design's
+doc comment: learn.microsoft.com's Windows design pages for Fluent;
+libadwaita's stylesheets (`_colors.scss`, `_palette.scss`,
 `_common.scss`, `widgets/_labels.scss`), its CSS variables and
 `org.gnome.desktop.interface` for libadwaita; Breeze's colour schemes
 and `breezemetrics.h`, Kirigami's `Units` and `Heading`, and
-plasma-integration's default fonts for Breeze. The accent seeds are the
-sRGB colors converted to OKLCH, which the tests check against
-`zui_color`'s conversion.
+plasma-integration's default fonts for Breeze; and for the six, the sRGB
+color each seed is converted from and the reason for each choice. The
+accent seeds are the sRGB colors converted to OKLCH, which the tests
+check against `zui_color`'s conversion.
+
+## Kinds and faces
+
+A design bundles no font, so what it asks of the application beside its
+`Design` is its `Profile`, in `zui_themes.profiles` under the design's
+name: the `Kind` of software it is for (`desktop`, `application`,
+`website` or `game`), which an application offering several designs
+groups them by, and the `Face` it sets its text in, which the
+application maps to a font it has:
+
+| `Face` | Regular and strong | Bundled as |
+|---|---|---|
+| `application` | the application's own text face | |
+| `monospace` | the application's monospace font for every role | `zui_fonts.liberation_mono_regular` |
+| `comic_neue` | Comic Neue Regular and Bold, with no italic | `zui_fonts.comic_neue_regular`, `zui_fonts.comic_neue_bold` |
+
+`code` and `numeric` stay in the monospace font whatever the face.
+
+```zig
+var app_design = zui_themes.for_children;
+app_design.type.fonts = switch (zui_themes.profiles.for_children.face) {
+    .application => .{ .regular = @intFromEnum(FontId.body), .strong = @intFromEnum(FontId.body_bold), .monospace = @intFromEnum(FontId.mono) },
+    .monospace => .{ .regular = @intFromEnum(FontId.mono), .strong = @intFromEnum(FontId.mono), .monospace = @intFromEnum(FontId.mono) },
+    .comic_neue => .{ .regular = @intFromEnum(FontId.comic_neue), .strong = @intFromEnum(FontId.comic_neue_bold), .monospace = @intFromEnum(FontId.mono) },
+};
+```
+
+A new design is one file, `src/<name>.zig`, declaring
+`pub const <name>: zui.design.Design` and `pub const profile: Profile`,
+and one test file, `src/<name>_tests.zig` on `design_checks.zig`;
+`src/root.zig` exports both, the design and its entry in `profiles`, and
+`src/tests.zig` imports the tests. A face it needs that zui does not
+bundle is added to `text/fonts/` and to `Face`.
 
 ## Using one
 
@@ -61,26 +110,36 @@ directory in the application's `build.zig.zon`, and its module is
 
 ## Limits
 
-- **No fonts are bundled.** Segoe UI, Adwaita Sans and Noto Sans are the
-  systems' own, so each design sizes the application's fonts to the
-  language's x-height when it gives their faces (`Design.type.faces`),
-  or draws them at the language's body size when it does not.
+- **The desktops' fonts are not bundled.** Segoe UI, Adwaita Sans and
+  Noto Sans are the systems' own, so each design sizes the application's
+  fonts to the language's x-height when it gives their faces
+  (`Design.type.faces`), or draws them at the language's body size when
+  it does not.
 - **Corners come in five sizes.** A shape role takes a `CornerSize`, so
   libadwaita's 9-unit buttons draw at 8 and its 12- and 15-unit cards
   and popovers at 16; Breeze's 5 draws at 4.
 - **Tones are the resolver's.** A design changes seeds, never a tone, so
-  each language's surfaces and text take the default's lightness on the
-  language's hues. Fluent's success hue is moved from WinUI's 143 to 148
-  so that, at those tones, it stays apart from danger under tritanopia.
-- **Motion** takes the language's durations and the nearest of
-  `zui.motion.Easing`'s curves; the springs are the default's, and no
-  control scales when pressed, as none does in these languages.
-- macOS's design is `14-macos:03-macos-skin`.
+  each design's surfaces and text take the default's lightness on its
+  own hues: nerdy's page is green-black in dark and a pale green in
+  light, not a terminal's black in both. Fluent's success hue is moved
+  from WinUI's 143 to 148 so that, at those tones, it stays apart from
+  danger under tritanopia.
+- **Targets are the resolver's.** Control heights and target floors
+  follow the density and `Preferences.pointer`, not the design, so for
+  children's large targets come from its spacing, its text and an
+  application choosing `.pointer = .touch` for its users.
+- **Categories are not held apart under color vision.** Colourful's
+  eight categories are told apart by hue in typical vision, and each is
+  named in text beside it.
+- **Motion** takes each design's durations and the nearest of
+  `zui.motion.Easing`'s curves.
+- macOS's design is `14-macos:03-macos-skin`; decorated designs, with
+  bevels and textures, are `11-polish:50-decorated-designs`.
 
 ## Building
 
 ```sh
-zig build test    # resolves each design in every scheme and density, at comptime too
+zig build test    # resolves each design in every scheme and density, at comptime too, and checks each one's own claims
 zig build check
 ```
 

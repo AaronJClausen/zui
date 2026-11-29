@@ -14,9 +14,12 @@
         "AtkinsonHyperlegible-Italic.ttf",
         "AtkinsonHyperlegible-BoldItalic.ttf",
         "LiberationMono-Regular.ttf",
+        "ComicNeue-Regular.ttf",
+        "ComicNeue-Bold.ttf",
         "TablerIcons-Subset.ttf",
         "OFL.txt",
         "LiberationMono-LICENSE.txt",
+        "ComicNeue-OFL.txt",
         "TablerIcons-LICENSE.txt",
     },
 }

@@ -3,6 +3,8 @@ const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_design = @import("zui_design");
 const zui_review = @import("zui_review");
+const zui_themes = @import("zui_themes");
+const zui_truetype = @import("zui_truetype");
 const review_snapshots = @import("review_snapshots");
 const scripted = @import("scripted.zig");
 
@@ -158,6 +160,39 @@ test "examining twice hashes every permutation the same" {
     var distinct: usize = 0;
     for (first, 0..) |hash, index| distinct += @intFromBool(std.mem.indexOfScalar(u64, first[0..index], hash) == null);
     try testing.expect(distinct > Reviewed.count / 2);
+}
+
+test "every component's glance permutations pass the audit in zui's default and in each of zui_themes' designs" {
+    const WidgetPermutations = zui_review.Catalog(zui_review.widget_components, .glance);
+    const Examined = zui_review.Examination(WidgetPermutations, zui_truetype.Text);
+    const examination = try testing.allocator.create(Examined);
+    defer testing.allocator.destroy(examination);
+    const finding_room = try testing.allocator.alloc(zui_review.StoredFinding, 256);
+    defer testing.allocator.free(finding_room);
+    try examination.init(testing.allocator, io, finding_room);
+    defer examination.deinit(testing.allocator);
+
+    const designs = comptime listed: {
+        var listed: []const zui.design.Design = &.{zui_design.default};
+        for (@typeInfo(zui_themes).@"struct".decls) |declaration| {
+            const declared = @field(zui_themes, declaration.name);
+            if (@TypeOf(declared) == zui.design.Design) listed = listed ++ .{declared};
+        }
+        break :listed listed;
+    };
+    try testing.expect(designs.len >= 10);
+    inline for (designs) |design| {
+        examination.examineAll(design);
+        var failing: usize = 0;
+        for (examination.results, 0..) |result, index| {
+            if (!result.failsAudit()) continue;
+            failing += 1;
+            const permutation = WidgetPermutations.permutation(index);
+            std.debug.print("{s}: {s} preview {d}, {any}: {d} findings\n", .{ design.name, WidgetPermutations.componentName(WidgetPermutations.componentOf(index)), permutation.preview, permutation.axes, result.finding_count + result.findings_dropped });
+        }
+        try testing.expectEqual(0, failing);
+        try testing.expect(examination.diagnosticsOk());
+    }
 }
 
 test "verdicts past the room are left out and counted, and a long remark is cut at a character" {

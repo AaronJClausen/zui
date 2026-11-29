@@ -1,4 +1,5 @@
 const zui = @import("zui");
+const Profile = @import("profile.zig").Profile;
 
 /// GNOME's design language as libadwaita draws it, for an application
 /// that looks at home on GNOME. The system's accent, which GNOME's accent
@@ -72,3 +73,6 @@ pub const libadwaita: zui.design.Design = .{
         .press_scale = 1,
     },
 };
+
+/// GNOME's desktop, in the application's own face.
+pub const profile: Profile = .{ .kind = .desktop };

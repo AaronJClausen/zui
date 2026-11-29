@@ -1,4 +1,5 @@
 const zui = @import("zui");
+const Profile = @import("profile.zig").Profile;
 
 /// KDE Plasma's design language, Breeze, for an application that looks at
 /// home on KDE. The system's accent replaces the accent seed at run time.
@@ -72,3 +73,6 @@ pub const breeze: zui.design.Design = .{
         .press_scale = 1,
     },
 };
+
+/// KDE Plasma's desktop, in the application's own face.
+pub const profile: Profile = .{ .kind = .desktop };

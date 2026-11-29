@@ -233,6 +233,8 @@ pub const Typeface = enum {
     mono,
     italic,
     bold_italic,
+    comic_neue,
+    comic_neue_bold,
 
     /// The typeface's family name, as a screen shows it.
     pub fn name(typeface: Typeface) []const u8 {
@@ -242,6 +244,8 @@ pub const Typeface = enum {
             .mono => "Liberation Mono",
             .italic => "Atkinson Hyperlegible Italic",
             .bold_italic => "Atkinson Hyperlegible Bold Italic",
+            .comic_neue => "Comic Neue",
+            .comic_neue_bold => "Comic Neue Bold",
         };
     }
 
@@ -252,6 +256,8 @@ pub const Typeface = enum {
             .mono => zui_fonts.liberation_mono_regular,
             .italic => zui_fonts.atkinson_hyperlegible_italic,
             .bold_italic => zui_fonts.atkinson_hyperlegible_bold_italic,
+            .comic_neue => zui_fonts.comic_neue_regular,
+            .comic_neue_bold => zui_fonts.comic_neue_bold,
         };
     }
 };

@@ -3,6 +3,10 @@ const zui = @import("zui");
 const zui_design = @import("zui_design");
 const zui_themes = @import("zui_themes");
 
+/// The face a design sets its text in, which `Kit.designWith` maps to the
+/// tour's typefaces.
+pub const Face = zui_themes.Face;
+
 /// A design the tour can be drawn in, as its Settings page and `--design`
 /// name it.
 pub const Named = struct {
@@ -11,16 +15,22 @@ pub const Named = struct {
     /// The Settings page's.
     label: []const u8,
     design: zui.design.Design,
+    profile: zui_themes.Profile,
 };
 
-/// zui's default design, then every design `zui_themes` declares, in its
-/// order.
+/// zui's default design, then every design `zui_themes` declares, those of
+/// each `zui_themes.Kind` together in the kind's order and in
+/// `zui_themes`' order within it.
 pub const all: []const Named = listed: {
-    var named: []const Named = &.{.{ .name = "default", .label = "Default", .design = zui_design.default }};
-    for (@typeInfo(zui_themes).@"struct".decls) |declaration| {
-        const declared = @field(zui_themes, declaration.name);
-        if (@TypeOf(declared) != zui.design.Design) continue;
-        named = named ++ .{Named{ .name = declaration.name, .label = capitalized(declaration.name), .design = declared }};
+    var named: []const Named = &.{.{ .name = "default", .label = "Default", .design = zui_design.default, .profile = .{ .kind = .application } }};
+    for (std.enums.values(zui_themes.Kind)) |kind| {
+        for (@typeInfo(zui_themes).@"struct".decls) |declaration| {
+            const declared = @field(zui_themes, declaration.name);
+            if (@TypeOf(declared) != zui.design.Design) continue;
+            const profile: zui_themes.Profile = @field(zui_themes.profiles, declaration.name);
+            if (profile.kind != kind) continue;
+            named = named ++ .{Named{ .name = declaration.name, .label = labelOf(declaration.name), .design = declared, .profile = profile }};
+        }
     }
     break :listed named;
 };
@@ -41,10 +51,14 @@ pub fn indexOf(name: []const u8) ?usize {
     return null;
 }
 
-fn capitalized(comptime name: []const u8) []const u8 {
+/// `for_children` as "For children".
+fn labelOf(comptime name: []const u8) []const u8 {
     comptime {
         var label: [name.len]u8 = name[0..name.len].*;
         label[0] = std.ascii.toUpper(label[0]);
+        for (&label) |*character| {
+            if (character.* == '_') character.* = ' ';
+        }
         const frozen = label;
         return &frozen;
     }

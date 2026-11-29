@@ -1,0 +1,51 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_design = @import("zui_design");
+const zui_themes = @import("zui_themes");
+const checks = @import("design_checks.zig");
+
+const testing = std.testing;
+const design = zui.design;
+const language = zui_themes.for_children;
+
+test "For children resolves at comptime in every scheme and density with nothing repaired" {
+    try testing.expectEqual(0, checks.repairsAtComptime(language));
+}
+
+test "For children meets every contrast target in every scheme, density and color vision, keeps the default's tones, and follows the system's accent" {
+    try checks.expectAll(language, .{ .accent = 0x7c4dff, .neutral = 0xfff8e7, .danger = null, .warning = null, .success = null }, 0x0078d4);
+}
+
+test "For children spaces every density wider than the default's, its compact as the default's comfortable" {
+    const default_density = zui_design.default.density;
+    try testing.expectEqual(default_density.get(.comfortable), language.density.get(.compact));
+    for (std.enums.values(design.Density)) |density| {
+        for (std.enums.values(design.Space)) |tier| {
+            try testing.expect(language.density.get(density).get(tier) >= default_density.get(density).get(tier));
+        }
+    }
+}
+
+test "For children sets its text large in Comic Neue, rounds every corner and squashes what is pressed" {
+    var tokens: checks.Tokens = .{};
+    _ = zui_design.resolve(language, .{}, &tokens);
+    var default_tokens: checks.Tokens = .{};
+    _ = zui_design.resolve(zui_design.default, .{}, &default_tokens);
+    for (std.enums.values(design.TypeRole)) |role| {
+        try testing.expect(tokens.text_styles.get(role).size > default_tokens.text_styles.get(role).size);
+    }
+    for (std.enums.values(design.ShapeRole)) |role| {
+        try testing.expect(@intFromEnum(language.shapes.get(role)) >= @intFromEnum(design.CornerSize.soft));
+    }
+    try testing.expect(language.motion.press_scale < zui_design.default.motion.press_scale);
+    try testing.expectEqual(zui_themes.Face.comic_neue, zui_themes.profiles.for_children.face);
+}
+
+test "For children's targets are a finger's under a touch pointer at every density" {
+    for (std.enums.values(design.Density)) |density| {
+        var tokens: checks.Tokens = .{};
+        _ = zui_design.resolve(language, .{ .density = density, .pointer = .touch }, &tokens);
+        for (tokens.control_heights.values) |height| try testing.expect(height >= zui_design.touch_floor);
+        try testing.expectEqual(zui_design.touch_floor, tokens.target_floors.get(.pointer));
+    }
+}

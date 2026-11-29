@@ -217,17 +217,26 @@ pub fn Kit(comptime spec: Spec) type {
         }
 
         /// The design at `design` in `designs.all`, drawing its text in
-        /// the tour's `fonts`.
+        /// the tour's `fonts` of the face it asks for.
         pub fn designWith(fonts: Fonts, design: usize) zui.design.Design {
             var with_fonts = designs.all[design].design;
-            with_fonts.type.fonts = .{
-                .regular = fontIndex(fonts.body),
-                .strong = fontIndex(fonts.bold),
-                .monospace = fontIndex(fonts.mono),
-                .italic = fontIndex(fonts.italic),
-                .strong_italic = fontIndex(fonts.bold_italic),
-            };
+            with_fonts.type.fonts = fontsOfFace(fonts, designs.all[design].profile.face);
             return with_fonts;
+        }
+
+        fn fontsOfFace(fonts: Fonts, face: designs.Face) zui.design.Design.Fonts {
+            const mono = fontIndex(fonts.mono);
+            return switch (face) {
+                .application => .{
+                    .regular = fontIndex(fonts.body),
+                    .strong = fontIndex(fonts.bold),
+                    .monospace = mono,
+                    .italic = fontIndex(fonts.italic),
+                    .strong_italic = fontIndex(fonts.bold_italic),
+                },
+                .monospace => .{ .regular = mono, .strong = mono, .monospace = mono },
+                .comic_neue => .{ .regular = fontIndex(fonts.comic_neue), .strong = fontIndex(fonts.comic_neue_bold), .monospace = mono },
+            };
         }
 
         fn fontIndex(font: Ui.FontId) u32 {

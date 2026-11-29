@@ -1,4 +1,5 @@
 const zui = @import("zui");
+const Profile = @import("profile.zig").Profile;
 
 /// Windows 11's design language, Fluent 2 as WinUI 3 draws it, for an
 /// application that looks at home on Windows. The system's accent, which
@@ -66,3 +67,6 @@ pub const fluent: zui.design.Design = .{
         .press_scale = 1,
     },
 };
+
+/// Windows's desktop, in the application's own face.
+pub const profile: Profile = .{ .kind = .desktop };
