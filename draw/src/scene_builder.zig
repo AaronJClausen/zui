@@ -35,9 +35,8 @@ pub const Capacities = struct {
     transforms: u16 = 1024,
     textures: u16 = 256,
     batches: u32 = 1024,
-    /// The texts whose glyphs are kept from one frame to the next, and
-    /// whose records are: the primitives are reserved twice, so the last
-    /// frame's stay while the next is built.
+    /// The texts whose glyphs and records are kept from one frame to
+    /// the next.
     text_store: zui_glyphs.RunStoreCapacities = .{},
 };
 
@@ -112,6 +111,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             key: KeptTextKey,
             /// The frame that drew it, or `never`.
             frame: u64,
+            /// Where its records are; a frame reuses them in place, or
+            /// copies them toward the start, while it has written no record
+            /// past it.
             first_record: u32,
             /// The atlas's texture index its records hold.
             page: u16,
@@ -124,7 +126,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             atlas_resets: u32,
             pixels_per_unit: u32,
             header: primitives.Header,
-            color: [@sizeOf(Color)]u8,
+            color: std.meta.Int(.unsigned, @bitSizeOf(Color)),
             rect: [4]u32,
             clip_box: [4]u32,
             /// Zero when no transform moves the text.
@@ -151,12 +153,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         /// Kept between frames, so a text that has not changed is laid
         /// out once.
         text_store: *scene_.TextStore,
-        /// The last frame's primitives, which a text drawn the same way
-        /// copies; the two storages change places each frame. Empty, as
-        /// `init` never leaves it, keeps no frame's records.
-        previous_primitive_storage: []Primitive = &.{},
-        /// What each text command drew, by its text ordinal.
+        /// What each text command drew, by its text ordinal: a text drawn
+        /// the same way finds its records where the last frame left them.
+        /// Empty, as `init` never leaves it, keeps none.
         kept_texts: []KeptText = &.{},
+        /// Where this frame may have written records: the last frame's past
+        /// it are as it left them. All of them once a command was taken back.
+        rewritten_through: u32 = 0,
         /// Frames built.
         frame: u64 = 0,
 
@@ -190,12 +193,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             errdefer gpa.destroy(text_store);
             text_store.* = try .init(gpa, capacities.text_store);
             errdefer text_store.deinit(gpa);
-            const previous_primitive_storage = try gpa.alloc(Primitive, capacities.primitives);
-            errdefer gpa.free(previous_primitive_storage);
             const kept_texts = try gpa.alloc(KeptText, capacities.text_store.runs);
             for (kept_texts) |*kept| kept.frame = KeptText.never;
             return .{
-                .previous_primitive_storage = previous_primitive_storage,
                 .kept_texts = kept_texts,
                 .primitive_storage = primitive_storage,
                 .clip_storage = clip_storage,
@@ -211,7 +211,6 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
         pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
             gpa.free(self.kept_texts);
-            gpa.free(self.previous_primitive_storage);
             self.text_store.deinit(gpa);
             gpa.destroy(self.text_store);
             self.glyph_atlas.destroy(gpa);
@@ -258,10 +257,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         }
 
         fn reset(self: *Self, viewport: [2]f32, pixels_per_unit: f32) void {
-            if (self.frame > 0 and self.previous_primitive_storage.len == self.primitive_storage.len) {
-                std.mem.swap([]Primitive, &self.primitive_storage, &self.previous_primitive_storage);
-            }
             self.frame += 1;
+            self.rewritten_through = 0;
             self.pixels_per_unit = pixels_per_unit;
             for (&self.target_size, viewport) |*side, units| side.* = targetSide(units * pixels_per_unit);
             self.primitive_count = 0;
@@ -372,6 +369,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const before = builder.mark();
                 pass.draw(command, index) catch {
                     builder.rollBack(before);
+                    builder.rewritten_through = @intCast(builder.primitive_storage.len);
                     if (pass.glyph_atlas_texture) |texture| {
                         if (texture >= before.texture_count) pass.glyph_atlas_texture = null;
                     }
@@ -522,12 +520,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             fn fillRectangleAs(pass: *Pass, placement: Placement, rect: zui.Rect, corner_radius: zui.CornerRadius, corner_shape: zui.CornerShape, color: anytype) Full!void {
-                const bounds = pass.pixelBounds(rect) orelse return pass.cull();
+                const box: @Vector(4, f32) = pass.pixelBox(rect);
+                const surely_touches = pass.surelyTouchesAnyPixel(box);
+                const bounds: [4]f32 = if (surely_touches) box else pass.pixelBounds(rect) orelse return pass.cull();
                 if (isTransparent(color)) return pass.cull();
                 var clamped = false;
                 const radii = pass.pixelRadii(corner_radius, bounds);
                 const record = switch (placement) {
-                    .among_others => try pass.addPrimitive(bounds),
+                    .among_others => if (surely_touches) try pass.addTouchingPrimitive() else try pass.addPrimitive(bounds),
                     .material_batch => |command_index| try pass.addMaterialPrimitive(bounds, command_index),
                 } orelse return;
                 record.rectangle = .{
@@ -643,9 +643,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const color = pass.deviceColor(line.style.color, &clamped);
                 const records = builder.primitive_storage[builder.primitive_count..];
                 const first_record = builder.primitive_count;
-                const key = if (stored_run) |run| pass.keptTextKey(run.id, rect, color) else undefined;
-                if (stored_run != null) if (pass.keptText(key)) |kept| if (kept.placed.written <= records.len) {
-                    for (records[0..kept.placed.written], builder.previous_primitive_storage[kept.first_record..][0..kept.placed.written]) |*record, previous| record.* = previous;
+                if (stored_run) |run| if (pass.keptText(run.id, rect, color)) |kept| if (kept.first_record >= @max(first_record, builder.rewritten_through)) {
+                    if (kept.first_record != first_record) {
+                        for (records[0..kept.placed.written], builder.primitive_storage[kept.first_record..][0..kept.placed.written]) |*record, previous| record.* = previous;
+                    }
                     try pass.commitGlyphs(kept.placed, kept.page);
                     kept.frame = builder.frame;
                     kept.first_record = first_record;
@@ -661,7 +662,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     const quads = run.quads(rect, pass.pixels_per_unit);
                     const placed = placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, StoredGlyphs{ .glyphs = run.glyphs }, records);
                     try pass.commitGlyphs(placed, written_page);
-                    pass.keep(key, first_record, placed);
+                    pass.keep(pass.keptTextKey(run.id, rect, color), first_record, placed);
                 } else {
                     const quads = zui_glyphs.glyphQuads(pass.fonts, builder.glyph_atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return;
                     const placed = placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, LaidOutGlyphs(@TypeOf(quads)){ .quads = quads }, records);
@@ -681,7 +682,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     .atlas_resets = builder.glyph_atlas.resets,
                     .pixels_per_unit = @bitCast(pass.pixels_per_unit),
                     .header = pass.header(.glyph, .round, .solid),
-                    .color = std.mem.toBytes(color),
+                    .color = @bitCast(color),
                     .rect = @bitCast([4]f32{ rect.x, rect.y, rect.width, rect.height }),
                     .clip_box = @bitCast(pass.clip_box),
                     .to_device = @bitCast(if (pass.transform == 0) no_transform else builder.transform_storage[pass.transform].to_device),
@@ -689,14 +690,23 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             /// What the text command with as many before it drew in the
-            /// last frame, when `key` is the same: its records are still
-            /// in the last frame's storage.
-            fn keptText(pass: *const Pass, key: KeptTextKey) ?*KeptText {
+            /// last frame, when its key is the one `keptTextKey` makes now:
+            /// its records are where the last frame left them. Each part is
+            /// compared where it is, as a key built for the comparison would
+            /// be read back before its stores are done.
+            fn keptText(pass: *const Pass, run_id: u32, rect: zui.Rect, color: Color) ?*KeptText {
                 const builder = pass.builder;
                 if (pass.text_ordinal >= builder.kept_texts.len) return null;
                 const kept = &builder.kept_texts[pass.text_ordinal];
                 if (kept.frame != builder.frame - 1) return null;
-                if (!std.mem.eql(u8, std.mem.asBytes(&kept.key), std.mem.asBytes(&key))) return null;
+                const key = &kept.key;
+                if (key.run_id != run_id or key.atlas_resets != builder.glyph_atlas.resets or key.pixels_per_unit != @as(u32, @bitCast(pass.pixels_per_unit))) return null;
+                if (!std.meta.eql(key.header, pass.header(.glyph, .round, .solid)) or key.color != @as(@TypeOf(key.color), @bitCast(color))) return null;
+                if (!std.meta.eql(key.rect, @as([4]u32, @bitCast([4]f32{ rect.x, rect.y, rect.width, rect.height })))) return null;
+                if (!std.meta.eql(key.clip_box, @as([4]u32, @bitCast(pass.clip_box)))) return null;
+                const no_transform: [6]u32 = @splat(0);
+                const to_device: [6]u32 = if (pass.transform == 0) no_transform else @bitCast(builder.transform_storage[pass.transform].to_device);
+                if (!std.meta.eql(key.to_device, to_device)) return null;
                 return kept;
             }
 
@@ -794,15 +804,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 /// smallest of its high edges and the clip's. False when
                 /// it cannot tell.
                 inline fn surelyTouchesAnyPixel(placement: *const GlyphPlacement, box: @Vector(4, f32)) bool {
-                    const clip = placement.untransformed_clip;
-                    const grown = box + @Vector(4, f32){ -1, -1, 1, 1 };
-                    const lows = @shuffle(f32, grown, clip, @Vector(4, i32){ 0, 1, -1, -2 });
-                    const highs = @shuffle(f32, clip, grown, @Vector(4, i32){ 2, 3, -3, -4 });
-                    const touches_clip = lows < highs;
-                    const has_area = @shuffle(f32, box, undefined, @Vector(4, i32){ 0, 1, 0, 1 }) < @shuffle(f32, box, undefined, @Vector(4, i32){ 2, 3, 2, 3 });
-                    const within_limit = @abs(box) <= @as(@Vector(4, f32), @splat(coordinate_limit));
-                    const none: @Vector(4, bool) = @splat(false);
-                    return @reduce(.And, @select(bool, touches_clip, @select(bool, has_area, within_limit, none), none));
+                    return surelyTouchesClip(box, placement.untransformed_clip);
                 }
 
                 inline fn write(placement: *const GlyphPlacement, record: *Primitive, bounds: [4]f32, glyph: GlyphAtlas.Glyph) void {
@@ -927,10 +929,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             inline fn touchesAnyPixel(pass: *const Pass, painted_area: [4]f32) bool {
                 const device = if (pass.transform == 0) painted_area else scene_.deviceBoundingBox(painted_area, pass.builder.transform_storage[pass.transform].to_device);
                 const clip = pass.clip_box;
-                const low = @max(@Vector(2, f32){ device[0], device[1] } - @as(@Vector(2, f32), @splat(1)), @Vector(2, f32){ clip[0], clip[1] });
-                const high = @min(@Vector(2, f32){ device[2], device[3] } + @as(@Vector(2, f32), @splat(1)), @Vector(2, f32){ clip[2], clip[3] });
-                if (@reduce(.And, low < high)) return true;
-                return overlapsPixels(low[0], high[0]) and overlapsPixels(low[1], high[1]);
+                return overlapsPixels(@max(device[0] - 1, clip[0]), @min(device[2] + 1, clip[2])) and
+                    overlapsPixels(@max(device[1] - 1, clip[1]), @min(device[3] + 1, clip[3]));
             }
 
             /// A record at the end of the open batch, or null when it would
@@ -941,8 +941,23 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     pass.cull();
                     return null;
                 }
+                return pass.addTouchingPrimitive();
+            }
+
+            /// `addPrimitive` for a painted area known to touch a pixel.
+            fn addTouchingPrimitive(pass: *Pass) Full!?*Primitive {
                 const batch = try pass.openBatch();
                 return pass.appendTo(batch);
+            }
+
+            /// Whether `box`, a primitive's own pixels before
+            /// `pixelBounds`'s clamps, is bounds within the coordinate
+            /// limit that `touchesAnyPixel` finds touching a pixel, by
+            /// comparisons alone; false when it cannot tell.
+            inline fn surelyTouchesAnyPixel(pass: *const Pass, box: @Vector(4, f32)) bool {
+                const clip = pass.clip_box;
+                if (pass.transform != 0 or !(clip[0] < clip[2] and clip[1] < clip[3])) return false;
+                return surelyTouchesClip(box, clip);
             }
 
             /// A record alone in a batch the material of the command at
@@ -1116,6 +1131,22 @@ fn finite(value: f32) f32 {
 
 fn finiteBox(box: [4]f32) [4]f32 {
     return .{ finite(box[0]), finite(box[1]), finite(box[2]), finite(box[3]) };
+}
+
+/// Whether `box` has area within the coordinate limit, and grown by a
+/// pixel touches `clip`, which has area: the largest of its low edges
+/// and the clip's lies below the smallest of its high edges and the
+/// clip's, so `boundsOf` keeps it as it is and `touchesAnyPixel` finds
+/// it touching a pixel. False when it cannot tell, as for a NaN clip.
+inline fn surelyTouchesClip(box: @Vector(4, f32), clip: @Vector(4, f32)) bool {
+    const grown = box + @Vector(4, f32){ -1, -1, 1, 1 };
+    const lows = @shuffle(f32, grown, clip, @Vector(4, i32){ 0, 1, -1, -2 });
+    const highs = @shuffle(f32, clip, grown, @Vector(4, i32){ 2, 3, -3, -4 });
+    const touches_clip = lows < highs;
+    const has_area = @shuffle(f32, box, undefined, @Vector(4, i32){ 0, 1, 0, 1 }) < @shuffle(f32, box, undefined, @Vector(4, i32){ 2, 3, 2, 3 });
+    const within_limit = @abs(box) <= @as(@Vector(4, f32), @splat(coordinate_limit));
+    const none: @Vector(4, bool) = @splat(false);
+    return @reduce(.And, @select(bool, touches_clip, @select(bool, has_area, within_limit, none), none));
 }
 
 /// Whether a pixel's centre lies in the span from `low` to `high`,

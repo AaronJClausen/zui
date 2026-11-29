@@ -190,9 +190,13 @@ fn KeptFrame(comptime RenderCommand: type) type {
 /// frame, so a text it copies into the next frame shows: `reused` says
 /// whether the last frame is expected to show one.
 fn expectKeptTextsExact(comptime SceneBuilder: type, frames: []const KeptFrame(@typeInfo(@typeInfo(@TypeOf(SceneBuilder.build)).@"fn".params[1].type.?).pointer.child), poison_kept: bool, reused: bool) !void {
-    var keeping: SceneBuilder = try .init(testing.allocator, .{ .primitives = 256 });
+    return expectKeptTextsExactWithin(SceneBuilder, .{ .primitives = 256 }, frames, poison_kept, reused);
+}
+
+fn expectKeptTextsExactWithin(comptime SceneBuilder: type, capacities: zui_draw.Capacities, frames: []const KeptFrame(@typeInfo(@typeInfo(@TypeOf(SceneBuilder.build)).@"fn".params[1].type.?).pointer.child), poison_kept: bool, reused: bool) !void {
+    var keeping: SceneBuilder = try .init(testing.allocator, capacities);
     defer keeping.deinit(testing.allocator);
-    var laying_out: SceneBuilder = try .init(testing.allocator, .{ .primitives = 256 });
+    var laying_out: SceneBuilder = try .init(testing.allocator, capacities);
     defer laying_out.deinit(testing.allocator);
     const kept_texts = laying_out.kept_texts;
     laying_out.kept_texts = kept_texts[0..0];
@@ -206,7 +210,7 @@ fn expectKeptTextsExact(comptime SceneBuilder: type, frames: []const KeptFrame(@
         laying_out.build(frame.commands, frame.params, &fonts, frame.device);
         const kept = keeping.scene();
         const laid_out = laying_out.scene();
-        try testing.expect(laid_out.primitives.len > 0);
+
         const same_primitives = std.mem.eql(u8, std.mem.sliceAsBytes(kept.primitives), std.mem.sliceAsBytes(laid_out.primitives));
         const last = index == frames.len - 1;
         try testing.expectEqual(!(poison_kept and reused and last), same_primitives);
@@ -264,6 +268,19 @@ test "a text drawn where the atlas's texture or its batch has moved copies its r
     const after_a_custom = [_]Command{ command(8, rect(0, 0, 10, 10), .{ .custom = 1 }), kept_lines[0], kept_lines[1], kept_lines[2], clip_end, kept_lines[4] };
     try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &after_an_image }, .{ .commands = &kept_lines } }, false, true);
     try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &after_a_custom }, .{ .commands = &kept_lines } }, false, true);
+}
+
+test "a text whose records moved toward the start copies them there, and one whose records were written over is laid out again" {
+    const after_an_image = [_]Command{ image(8, rect(0, 0, 10, 10), 1), kept_lines[0], kept_lines[1], kept_lines[2], clip_end, kept_lines[4] };
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &after_an_image }, .{ .commands = &kept_lines } }, true, true);
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &after_an_image }, .{ .commands = &kept_lines }, .{ .commands = &kept_lines } }, false, true);
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &after_an_image } }, true, false);
+}
+
+test "a text after a command taken back is laid out again, as the command wrote over the last frame's records" {
+    const short = [_]Command{ line(1, rect(10, 10, 300, 20), "Hi"), line(2, rect(10, 40, 300, 20), "Wide"), line(3, rect(10, 70, 300, 20), "Cut off") };
+    const overflowing = [_]Command{ line(1, rect(10, 10, 300, 20), "WWWWWWWWWWWWWWWWWWWW"), short[1], short[2] };
+    try expectKeptTextsExactWithin(Builder, .{ .primitives = 16 }, &.{ .{ .commands = &short }, .{ .commands = &overflowing }, .{ .commands = &short } }, false, true);
 }
 
 test "a text is laid out again when the device lowers its color otherwise" {

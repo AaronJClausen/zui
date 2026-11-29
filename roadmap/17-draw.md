@@ -15,8 +15,8 @@ renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file
 calls sokol_gl, and raylib is gone.
 
 **Status.** In progress: `17-draw:01-primitives-in-spec`,
-`17-draw:03-cpu-reference` and `17-draw:04-conformance-on-the-reference`
-are done, and `17-draw:02-scene-builder` has its package and builder.
+`17-draw:02-scene-builder`, `17-draw:03-cpu-reference` and
+`17-draw:04-conformance-on-the-reference` are done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -27,7 +27,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
-| `17-draw:02-scene-builder` The scene builder | in progress: the text wall's budget waits on `16-defects:14-builder-glyph-path` |
+| `17-draw:02-scene-builder` The scene builder | done: the text wall in 102 µs and the box tree in 12.6 µs, in benchmarking mode |
 | `17-draw:03-cpu-reference` The CPU reference renderer | done |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | done; `test-draw` holds WebGL to interiors alone until `17-draw:05` |
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
@@ -155,13 +155,13 @@ lowers for it, and reports each lowering.
 
 **Done when.**
 
-- [ ] `zui_draw` builds for `wasm32-freestanding` and every target the
+- [x] `zui_draw` builds for `wasm32-freestanding` and every target the
   core does, and allocates nothing after `init`
-- [ ] every command the core can emit becomes primitives, checked on the
+- [x] every command the core can emit becomes primitives, checked on the
   test card and every screen of the tour
-- [ ] an overflow and a run-time lowering each appear in the frame's
+- [x] an overflow and a run-time lowering each appear in the frame's
   diagnostics by name
-- [ ] a benchmark scenario and instruction counts for building a frame's
+- [x] a benchmark scenario and instruction counts for building a frame's
   primitives are in CI, within the budgets
   `17-draw:01-primitives-in-spec` set
 
@@ -170,10 +170,10 @@ lowers for it, and reports each lowering.
 **Spec.** §3.1, §13.3, §17.2; the primitives as
 `17-draw:01-primitives-in-spec` writes them.
 
-**Status.** In progress: everything is built, and one budget is missed
-by code this item did not write. The Grounding's citations hold at
-`d2450e6`: `renderers/webgl/src/draw_list.zig` imports no backend, and
-`contextConfig` is at `core/zui_app/zui_app.zig:32`.
+**Status.** Done: every budget is met in benchmarking mode, as
+`16-defects:14-builder-glyph-path` measured. The Grounding's citations
+hold at `d2450e6`: `renderers/webgl/src/draw_list.zig` imports no
+backend, and `contextConfig` is at `core/zui_app/zui_app.zig:32`.
 
 Slice 1, the package and the builder, is done: `draw/` and its module
 `zui_draw`, re-exported by the root. `SceneBuilder(Ui.RenderCommand)`
@@ -226,8 +226,9 @@ frames: it cut the text wall from 16,602,013 instructions a frame to
 instructions, and the budget now waits on
 `16-defects:14-builder-glyph-path`, whose Grounding breaks it down. Its
 Plan, and the records each text keeps from the last frame, cut the text
-wall to 1,240,203 instructions a frame and its median build in normal
-mode to 143 µs; the budget waits on a measurement in benchmarking mode.
+wall to 1,090,940 instructions a frame; on the i9-10900K in benchmarking
+mode its fastest build is 102.1 µs and the box tree's 12.6 µs, against
+150 µs and 25 µs.
 
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 

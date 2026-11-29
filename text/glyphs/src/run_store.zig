@@ -184,7 +184,7 @@ pub fn RunStore(comptime AtlasType: type) type {
 
         /// The frame's text command with `text_ordinal` text commands
         /// before it, or null when the store does not hold it.
-        pub fn frameRun(self: *const Self, text_ordinal: u32) ?FrameRun {
+        pub inline fn frameRun(self: *const Self, text_ordinal: u32) ?FrameRun {
             if (text_ordinal >= @min(self.frame_text_count, self.frame_runs.len)) return null;
             const index = self.frame_runs[text_ordinal];
             if (index == no_run) return null;
