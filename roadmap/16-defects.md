@@ -16,8 +16,9 @@ unit tests compile and run in under 45 seconds after an edit.
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
 `16-defects:05-glyph-atlas` are done, and so is
 `16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
+`16-defects:08-flat-sparkline`, added on 2026-11-29, is done;
 `16-defects:07-warm-glyphs`, added on 2026-11-28, and
-`16-defects:08-flat-sparkline` to
+`16-defects:10-tall-scroll-content` and
 `16-defects:11-node-graph-label-contrast`, added on 2026-11-29, are not
 started; `16-defects:02-windows-host` is built and cross-checked on
 Linux, and waits on Windows for its tests;
@@ -38,7 +39,7 @@ slices it then.
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
 | `16-defects:06-environment-on-linux-and-web` The environment the Linux and web hosts leave out | done |
 | `16-defects:07-warm-glyphs` A warm text's glyphs laid out once, not every frame | not started |
-| `16-defects:08-flat-sparkline` A flat sparkline above about 8 draws NaN geometry | not started |
+| `16-defects:08-flat-sparkline` A flat sparkline above about 8 draws NaN geometry | done |
 | `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | done |
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
@@ -463,16 +464,30 @@ loss.
 
 **Done when.**
 
-- [ ] a test draws sparklines of flat series at 0, 50, 1e6 and -1e6,
+- [x] a test draws sparklines of flat series at 0, 50, 1e6 and -1e6,
   with and without a baseline, and every frame sweeps clean
-- [ ] the tour's `.baseline = 0` workarounds can be removed without a
+- [x] the tour's `.baseline = 0` workarounds can be removed without a
   failure
 
 **Waits for** nothing.
 
 **Spec.** §17.2, §19.2.2.
 
-**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+**Status.** Done. A flat scale no longer divides by its span: `Scale.y`
+puts every value of a scale whose span is not positive at mid-height, so
+the sparkline drops its widening by `flat_span`, and a flat series draws
+a level line at any magnitude: mid-height alone or beside a baseline at
+its value, at the top or bottom beside a baseline below or above it. The
+other uses of `flat_span` lose nothing: the chart's range always holds
+0, so it is flat only at 0, and the timeline's ticks and `niceStep` use
+it as a share in f64. A test draws flat series at 0, 50, 1e6 and -1e6,
+with no baseline and with one at 0 or at the value; each frame sweeps
+clean, every command's bounds are finite and the line sits where it
+should; without the fix it crashes. With the tour's two `.baseline = 0`
+workarounds removed, the tour's 108 tests pass; their removal lands with
+the tour's own work. Core's `zig build test` passes in Debug,
+ReleaseSafe, ReleaseFast and on x86-linux, and `check` on
+wasm32-freestanding.
 
 ## 16-defects:09-tree-row-ids-on-32-bit — A tree row's id is the same on 32-bit and 64-bit targets
 

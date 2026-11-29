@@ -515,7 +515,7 @@ pub fn Using(comptime kit: type) type {
                         .grid => widgets.readout(ui, kpiValueId(kpi), percent, "{d}", .{counts.grid_percent}),
                     }
                     const series = page.history.series(kpi);
-                    views_of(widgets).sparkline(ui, kpiTrendId(kpi), if (series.len < 2) &.{} else series, .{ .label = kpi.title(), .height = trend_height, .baseline = 0 });
+                    views_of(widgets).sparkline(ui, kpiTrendId(kpi), if (series.len < 2) &.{} else series, .{ .label = kpi.title(), .height = trend_height });
                     page.trendTooltip(ui, shell, kpi, series);
                 }
             }

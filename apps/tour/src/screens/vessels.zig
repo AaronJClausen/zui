@@ -863,7 +863,7 @@ pub fn Using(comptime kit: type) type {
                     defer ui.close();
                     shell.label(ui, .caption, "Speed");
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(220) } } });
-                    views_of(widgets).sparkline(ui, ids.@"vessels.voyage.speed_trend", if (page.speed.count < 2) &.{} else page.speed.slice(), .{ .label = "Speed, the last hour", .height = 28, .baseline = 0 });
+                    views_of(widgets).sparkline(ui, ids.@"vessels.voyage.speed_trend", if (page.speed.count < 2) &.{} else page.speed.slice(), .{ .label = "Speed, the last hour", .height = 28 });
                     ui.close();
                     widgets.readout(ui, ids.@"vessels.voyage.speed", .{ .widest = "88.8", .unit = "kn", .overflow = "99+", .label = "Speed" }, "{d:.1}", .{@as(f32, @floatFromInt(shown.speed_centimetres_per_second)) / centimetres_per_second_per_knot});
                     const weather = snapshot.weather;

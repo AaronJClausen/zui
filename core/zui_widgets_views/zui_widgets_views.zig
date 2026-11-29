@@ -361,10 +361,6 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 lowest = 0;
                 highest = 1;
             }
-            if (highest - lowest < flat_span) {
-                lowest -= flat_span;
-                highest += flat_span;
-            }
             const scale: Scale = .{
                 .left = inset,
                 .step = if (values.len > 1) (width - 2 * inset) / @as(f32, @floatFromInt(values.len - 1)) else 0,
@@ -1308,8 +1304,12 @@ const Scale = struct {
         return scale.left + index * scale.step;
     }
 
+    /// Mid-height on a flat scale, whose span would otherwise divide by
+    /// zero.
     fn y(scale: Scale, value: f32) f32 {
-        return scale.top + (1 - (value - scale.lowest) / (scale.highest - scale.lowest)) * scale.height;
+        const span = scale.highest - scale.lowest;
+        if (!(span > 0)) return scale.top + scale.height / 2;
+        return scale.top + (1 - (value - scale.lowest) / span) * scale.height;
     }
 };
 

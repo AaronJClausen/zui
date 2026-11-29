@@ -146,7 +146,6 @@ next. An item's entry is in the file its group names.
 | `11-polish:48-designs-for-kinds-of-application` | `themes/`, `text/fonts/` | `11-polish:47-design-switcher` | |
 | `11-polish:49-more-designs-from-tokens` | `themes/`, `text/fonts/` | `11-polish:48-designs-for-kinds-of-application` | |
 | `16-defects:07-warm-glyphs` | `text/glyphs/`, `draw/` | | |
-| `16-defects:08-flat-sparkline` | `core/zui_widgets_views/`, `apps/tour/` | | |
 | `16-defects:10-tall-scroll-content` | `core/src/`, `apps/tour/` | | |
 | `16-defects:11-node-graph-label-contrast` | `core/zui_widgets_views/`, `apps/tour/` | | |
 | `17-draw:02-scene-builder` | `draw/` | `17-draw:01-primitives-in-spec`, `16-defects:07-warm-glyphs` | in progress: everything is built; the text wall's budget waits on `16-defects:07-warm-glyphs` |

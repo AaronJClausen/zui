@@ -341,6 +341,43 @@ test "a sparkline shades the area beneath its line and dashes its baseline, each
     try testing.expectEqual(@as(usize, @intFromFloat(@ceil(240 / (dash.size[0] + dash.gap)))), dashes);
 }
 
+test "a sparkline of a flat series draws a level line at any magnitude, mid-height alone and at its value beside a baseline" {
+    const Case = struct { value: f32, baseline: ?f32, share_down: f32 };
+    const cases = [_]Case{
+        .{ .value = 0, .baseline = null, .share_down = 0.5 },
+        .{ .value = 50, .baseline = null, .share_down = 0.5 },
+        .{ .value = 1e6, .baseline = null, .share_down = 0.5 },
+        .{ .value = -1e6, .baseline = null, .share_down = 0.5 },
+        .{ .value = 0, .baseline = 0, .share_down = 0.5 },
+        .{ .value = 50, .baseline = 0, .share_down = 0 },
+        .{ .value = 1e6, .baseline = 0, .share_down = 0 },
+        .{ .value = -1e6, .baseline = 0, .share_down = 1 },
+        .{ .value = 50, .baseline = 50, .share_down = 0.5 },
+        .{ .value = 1e6, .baseline = 1e6, .share_down = 0.5 },
+    };
+    const endpoint = widgets.skin.zuiStyle(.sparkline_endpoint, .idle, &.{});
+    const inset = endpoint.size[0] / 2;
+    for (cases) |case| {
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const values = [_]f32{ case.value, case.value, case.value };
+        var readings: Readings = .{ .values = &values, .baseline = case.baseline };
+        const frame = try sparklineFrame(&fixture, &readings);
+        try testing.expectEqual(null, frame.sweep());
+        for (frame.commands()) |command| {
+            const drawn = command.bounds;
+            for ([_]f32{ drawn.x, drawn.y, drawn.width, drawn.height }) |coordinate| try testing.expect(std.math.isFinite(coordinate));
+        }
+        const box = frame.rectOf(sparkline_id).?;
+        const line = extentOf(frame, skinColor(.sparkline_line), endpoint.size[0]).?;
+        const level = box.y + inset + (box.height - 2 * inset) * case.share_down;
+        try testing.expectApproxEqAbs(level, line.y + line.height / 2, 0.5);
+        try testing.expectApproxEqAbs(box.x + inset, line.x, 0.5);
+        try testing.expectApproxEqAbs(box.x + box.width - inset, line.x + line.width, 0.5);
+    }
+}
+
 // =============================================================
 // Chart
 // =============================================================
