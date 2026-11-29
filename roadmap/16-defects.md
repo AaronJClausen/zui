@@ -23,7 +23,8 @@ waits on Windows for its tests; `16-defects:13-test-compile-time`, added
 on 2026-11-28, is done; `16-defects:14-builder-glyph-path`, added on
 2026-11-28, is in progress; and
 `16-defects:15-node-graph-focus-ring-on-an-edge` to
-`16-defects:17-dashboard-layers`, added on 2026-11-29, are not started.
+`16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
+not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -50,6 +51,7 @@ slices it then.
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
 | `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | not started |
 | `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | not started |
+| `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | not started |
 
 ---
 
@@ -953,3 +955,38 @@ The second is `zui_widgets_views`'s, and it helps every page.
 
 **Status.** Not started. Found on 2026-11-29 while fixing Telemetry's
 layers for `11-polish:58-telemetry`.
+
+## 16-defects:18-idle-check-and-the-minute-wake — The web page's idle check holds while the port's clock turns
+
+`hosts/web`'s `test-site` passes every run, as it did before the port
+model woke the frame.
+
+**Grounding** (at `07a77ee`). `check_site.mjs` allows 3 frames in a 2 s
+idle wait, `idleFramesMost`, sized for the tour's heartbeat, which
+refreshes its status bar each whole second. The port feed also wakes the
+frame when the shown minute turns: every 2 s of real time at 30×. A
+minute's wake that misses a heartbeat's frame makes 4, and the check
+fails, as "the tour drew 4 frames in 2 s idle on the Overview, under the
+mouse". Measured with a fresh cache each run: 2 failures in 5 at
+`f717bb6`, 1 in 5 at `a27fef5`, once in the container at `a27fef5`. A
+gate that opens and shuts every simulated minute changes nothing, so the
+yard's events are not the cause.
+
+**Plan.** Either the feed's minute wake and the heartbeat share a frame,
+so that the port's clock costs no frame of its own, or the check counts
+the frames the page's state asks for and allows one for each minute
+turned. Prefer the first: it is what an idle page should cost.
+
+**Done when.**
+
+- [ ] `test-site` passes ten runs in a row, each with a fresh cache
+- [ ] a tour test shows a minute's turn and a heartbeat drawn in one
+  frame
+
+**Waits for** nothing.
+
+**Spec.** §14, §20.2.
+
+**Status.** Not started. Found on 2026-11-29 by local CI's
+`hosts/web: test-site`, with its cause measured by
+`11-polish:62-port-model-gaps`'s worker.
