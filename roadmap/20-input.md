@@ -102,10 +102,12 @@ the user points, and the interaction settings the OS gives, which
 `20-input:05-system-settings` lists, so that none of them needs a later
 change to the record. Frame: each content stream's placement, which
 `28-embed:01-embedding-in-spec` needs reported to its producer and host.
-Requests: window operations, popup surfaces, pointer lock, the
-text-input session. Semantics: the roles, text and live regions
-`23-accessibility` needs, sent as changes. The wire's version changes
-once.
+Every event's origin: the host, the application or an agent, which
+`29-agents` and `30-assist` need so that an agent's input is told apart
+from a person's. Requests: window operations, popup surfaces, pointer
+lock, the text-input session. Semantics: the roles, text and live
+regions `23-accessibility` needs, sent as changes. The wire's version
+changes once.
 
 **Done when.**
 
@@ -117,6 +119,8 @@ once.
 - [ ] the environment holds every setting `20-input:05-system-settings`
   lists, and the frame the placement `28-embed:01-embedding-in-spec`
   needs
+- [ ] an event carries its origin, which `30-assist:03-a-person-first`
+  refuses on what only a person answers
 - [ ] the notes say what an application and a host change to move to it
 
 **Waits for** `19-present:01-contract`.

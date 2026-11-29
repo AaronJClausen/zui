@@ -29,6 +29,8 @@ queue, and how items are labelled and judged. Everything else is in
 | [`roadmap/26-profile.md`](roadmap/26-profile.md) | stage 26, profiling: `zui_profile`'s collector, I/O and waits, counters and sampling, the analyzer's reports, a steady machine, the viewer, startup and closing, scripted and guided runs |
 | [`roadmap/27-locale.md`](roadmap/27-locale.md) | stage 27, localization: `zui_locale`'s catalogs, plurals, numbers and dates, a pseudo-locale, the tour in every script |
 | [`roadmap/28-embed.md`](roadmap/28-embed.md) | stage 28, content drawn elsewhere: an element another thread, process or GPU queue draws, by a shared texture, shared GPU memory or a layer the system composites |
+| [`roadmap/29-agents.md`](roadmap/29-agents.md) | stage 29, agents in development: `zui_agent` and `zui-agent`, through which a coding agent runs, sees, drives, debugs and audits an application, and scripts what it found |
+| [`roadmap/30-assist.md`](roadmap/30-assist.md) | stage 30, agents for an application's users: `zui_assist`'s grants, plans approved and run as scripts, confirmations an agent cannot reach, the journal and its retention, models and an application's own actions |
 | [`roadmap/decisions.md`](roadmap/decisions.md) | the decisions made, and those still open |
 | [`roadmap/former-ids.md`](roadmap/former-ids.md) | the letter IDs items had before, for commit messages and older reports |
 
@@ -56,7 +58,7 @@ An item is named `{group}:{item}`, each part a number and a name:
   to `11`, the stages built first; `12-font-system`, and `14-macos` to
   `25-audio`, the platform plan's stages, which §21 lists in the order
   of the plan's waves, so their numbers are not their order;
-  `26-profile` to `28-embed`, stages added after the plan; and
+  `26-profile` to `30-assist`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
   aside. Its items live in `roadmap/<group>.md`.
 - **The item's number** is its place in the group's planned order when
@@ -95,6 +97,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [11, polish](roadmap/11-polish.md) | `zui_motion` and exit ghosts; the design system (SPEC.md §18); text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples, the template and a profiling guide | in progress: `zui_motion`, exit animations, `zui_color`, the skin contract, the profiling guide, the design system's resolver, `zui_design`, the default design, motion in the core, the focus ring outside its control, the tour's 24-unit targets and italics are done, and the tour is rebuilt as Berthline as far as its operations pages and Telemetry (`11-polish:53-readouts` to `11-polish:58-telemetry`) |
 | [the platform plan](PLATFORM-AUDIT-2026-11-27-dbdf313.md), stages 12 and 14 to 25 | zui owning its windowing, GPU backends, drawing and text, in seven waves: [15, the charter](roadmap/15-charter.md) and [16, defects](roadmap/16-defects.md) (wave 0); [17, drawing](roadmap/17-draw.md), [18, the GPU](roadmap/18-gpu.md), [19, presentation](roadmap/19-present.md), [20, input](roadmap/20-input.md), [21, windowing](roadmap/21-windowing.md), [12, text](roadmap/12-font-system.md), [22, the web](roadmap/22-web.md), [23, accessibility](roadmap/23-accessibility.md), [24, mobile](roadmap/24-mobile.md), [25, audio](roadmap/25-audio.md) and [14, Metal](roadmap/14-macos.md) | in progress, wave 0: the scope is in the spec (`15-charter:01-scope-in-spec`), the plan in the roadmap (`15-charter:02-enter-the-roadmap`), and modules build on the modules beneath them in a graph the build checks (`15-charter:03-module-graph`); the Linux and web hosts report the environment (`16-defects:06-environment-on-linux-and-web`); `zui_truetype` reads and rasterizes fonts in Zig (`12-font-system:02-own-face`); the scene builder builds the warm text wall in 102 µs and the box tree in 12.6 µs (`17-draw:02-scene-builder`); the CPU reference draws the test card (`17-draw:03-cpu-reference`) and the renderer suite compares pixels with it (`17-draw:04-conformance-on-the-reference`); the GPU contract and its recording backend are in (`18-gpu:01-contract`) |
 | [26, profiling](roadmap/26-profile.md), [27, localization](roadmap/27-locale.md), [28, content drawn elsewhere](roadmap/28-embed.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | in progress: the profiler and localization are in the spec; `zui_locale`'s catalogs, plurals, numbers and dates are done; `zui_profile`'s I/O and waits, counters and sampling are done, and its collector, `zui-profile setup`, `report` and `query` are built |
+| [29, agents in development](roadmap/29-agents.md), [30, agents for users](roadmap/30-assist.md) | added at the owner's request of 2026-11-29: a coding agent runs, sees, drives, debugs and audits an application on zui by default in development, with feedback made for it and scripts made from what it did; an application's users bring their own agent or use the application's own actions, through grants, plans approved and run unchanged, confirmations only a person answers, and a journal that undoes any run for days | not started |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -138,6 +141,8 @@ next. An item's entry is in the file its group names.
 | `11-polish:59-incidents-and-stress` | `apps/tour/` | `11-polish:55-schedule-and-harbour` | |
 | `11-polish:60-rules-that-spread` | `apps/tour/` | `11-polish:56-captain-portal`, `11-polish:57-operations-pages`, `11-polish:58-telemetry`, `11-polish:59-incidents-and-stress` | |
 | `11-polish:61-tour-host-services` | `apps/tour/` | `11-polish:57-operations-pages` | |
+| `29-agents:01-agents-in-spec` | `SPEC.md` | | |
+| `30-assist:01-assist-in-spec` | `SPEC.md` | `29-agents:01-agents-in-spec` | |
 | `11-polish:47-design-switcher` | `apps/tour/` | | |
 | `11-polish:51-follow-the-system` | `core/zui_design/`, `apps/tour/` | | |
 | `11-polish:48-designs-for-kinds-of-application` | `themes/`, `text/fonts/` | `11-polish:47-design-switcher` | |
@@ -178,6 +183,26 @@ next. An item's entry is in the file its group names.
 | `20-input:05-system-settings` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-and-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
+| `29-agents:02-attach-and-outline` | `core/zui_agent/`, `core/zui_app/`, `agent/` | `29-agents:01-agents-in-spec`, `20-input:02-core-and-modules-adopt` | |
+| `29-agents:03-changes-and-problems` | `core/zui_agent/` | `29-agents:02-attach-and-outline` | |
+| `29-agents:04-time` | `core/zui_agent/`, `core/zui_app/` | `29-agents:02-attach-and-outline`, `19-present:02-the-app-loop` | |
+| `29-agents:05-every-input` | `core/zui_agent/`, `hosts/` | `29-agents:04-time`, `20-input:04-hosts-adopt` | |
+| `29-agents:06-scripts` | `core/zui_agent/`, `agent/` | `29-agents:03-changes-and-problems`, `29-agents:05-every-input` | |
+| `29-agents:07-explanations` | `core/src/`, `core/zui_agent/` | `29-agents:03-changes-and-problems` | |
+| `29-agents:08-probes` | `core/zui_agent/`, `core/zui_app/`, `apps/tour/` | `29-agents:02-attach-and-outline` | |
+| `29-agents:09-audit` | `agent/`, `apps/test_card/` | `29-agents:06-scripts` | |
+| `29-agents:10-mcp-and-skill` | `agent/`, `examples/template/` | `29-agents:06-scripts` | |
+| `29-agents:12-time-travel` | `core/zui_agent/`, `agent/` | `29-agents:06-scripts` | |
+| `30-assist:05-journal` | `core/zui_assist/` | `30-assist:01-assist-in-spec` | |
+| `30-assist:08-models` | `core/zui_assist/`, `core/src/contracts.zig` | `30-assist:01-assist-in-spec` | |
+| `30-assist:02-grants` | `core/zui_assist/`, `core/src/` | `30-assist:01-assist-in-spec`, `29-agents:03-changes-and-problems`, `20-input:02-core-and-modules-adopt` | |
+| `30-assist:03-a-person-first` | `core/zui_assist/`, `core/src/` | `30-assist:02-grants` | |
+| `30-assist:04-plans` | `core/zui_assist/` | `30-assist:03-a-person-first`, `29-agents:06-scripts` | |
+| `30-assist:06-retention` | `core/zui_assist/`, `core/src/services.zig`, `hosts/` | `30-assist:05-journal` | |
+| `30-assist:07-history` | `core/zui_assist/` | `30-assist:06-retention` | |
+| `30-assist:09-actions` | `core/zui_assist/` | `30-assist:04-plans`, `30-assist:08-models`, `29-agents:08-probes` | |
+| `30-assist:10-bring-your-own-agent` | `core/zui_assist/`, `agent/` | `30-assist:04-plans`, `29-agents:10-mcp-and-skill` | |
+| `30-assist:11-sample` | `examples/samples/` | `30-assist:07-history`, `30-assist:09-actions`, `30-assist:10-bring-your-own-agent`, `11-polish:10-samples` | |
 | `21-windowing:01-window-operations` | `core/src/`, `hosts/native/` | `20-input:04-hosts-adopt` | |
 | `21-windowing:02-popup-surfaces` | `core/src/`, `hosts/native/` | `21-windowing:01-window-operations`, `19-present:03-hosts-keep-time` | |
 | `21-windowing:03-native-touch-and-pen` | `hosts/native/` | `20-input:04-hosts-adopt` | |
@@ -202,6 +227,7 @@ next. An item's entry is in the file its group names.
 | `22-web:01-one-way-to-run` | `hosts/web/`, `examples/template/` | `18-gpu:05-webgl2`, `20-input:04-hosts-adopt` | |
 | `22-web:02-single-threaded` | `hosts/web/` | `22-web:01-one-way-to-run` | |
 | `22-web:03-text-and-keys` | `hosts/web/` | `22-web:01-one-way-to-run` | |
+| `29-agents:11-the-web` | `core/zui_agent/`, `hosts/web/` | `29-agents:06-scripts`, `22-web:01-one-way-to-run` | |
 | `23-accessibility:01-semantics` | `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/` | `20-input:02-core-and-modules-adopt` | |
 | `23-accessibility:02-linux` | `hosts/native/linux/` | `23-accessibility:01-semantics` | |
 | `23-accessibility:03-web` | `hosts/web/` | `23-accessibility:01-semantics`, `22-web:01-one-way-to-run` | |
@@ -253,6 +279,13 @@ applied to stage 11's rows, D-16 under *Made* in `roadmap/decisions.md`:
   windowing items it builds on, whose contracts leave room for it; and
   `20-input:05-system-settings` after the hosts adopt the second
   breaking change, whose contract carries its fields.
+- **Added on 2026-11-29,** at the owner's request: `29-agents` and
+  `30-assist`, their specs after the tour's rows, since writing them
+  waits for nothing and `20-input:01-contract` must carry the origin of
+  an event they ask for; the rest after the second breaking change,
+  which changes the record they drive, as `26-profile:09-scripted-runs`
+  waits for it; `29-agents:11-the-web` after the web host's one way to
+  run.
 
 A row whose prerequisites come earlier in the queue has an empty status;
 a row the plan holds says `waiting on` the item it waits for, and the
