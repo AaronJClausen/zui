@@ -281,3 +281,35 @@ test "Telemetry audits clean in light and dark, and fits the default window and 
         if (viewport[0] == window[0]) try testing.expectEqual(@as(f32, 0), tests.Harness(kit).stageOverflow(settled)[0]);
     }
 }
+
+/// The layers a renderer that starts one at each clip after drawing, as
+/// the sokol renderer does, draws `frame` in.
+fn layersStartedAtClips(frame: anytype) usize {
+    var layers: usize = 1;
+    var drawn = false;
+    for (frame.commands()) |command| switch (command.payload) {
+        .clip_begin, .clip_end => if (drawn) {
+            layers += 1;
+            drawn = false;
+        },
+        else => drawn = true,
+    };
+    return layers;
+}
+
+test "Telemetry draws in a few hundred layers at any window size, its sparklines and chart as wide in every window" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    for (0..12) |_| fixture.tour_fixture.step(30);
+    const most_layers = 512;
+    var layers_in_the_default_window: usize = 0;
+    for ([_][2]f32{ window, .{ 1100, 700 }, .{ 1920, 1080 }, .{ 2560, 1440 } }) |viewport| {
+        const settled = fixture.harness().settledFrame(.telemetry, viewport);
+        defer fixture.harness().ui.release(settled);
+        const layers = layersStartedAtClips(settled);
+        try testing.expect(layers <= most_layers);
+        if (viewport[0] == window[0]) layers_in_the_default_window = layers else try testing.expect(layers <= layers_in_the_default_window + 8);
+    }
+}
