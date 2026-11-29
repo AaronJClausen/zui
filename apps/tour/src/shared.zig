@@ -10,17 +10,21 @@ pub const zui_widgets_data = @import("zui_widgets_data");
 pub const zui_reflect = @import("zui_reflect");
 pub const zui_async = @import("zui_async");
 pub const Perf = @import("perf.zig").Perf;
-const harbor = @import("screens/harbor.zig");
-const photo_cull = @import("screens/photo_cull.zig");
+const dashboard = @import("screens/dashboard.zig");
+const vessels = @import("screens/vessels.zig");
+const manifests = @import("screens/manifests.zig");
+const inspections = @import("screens/inspections.zig");
 const log_tail = @import("screens/log_tail.zig");
 const quiet_machine = @import("screens/quiet_machine.zig");
 const port_feed = @import("port_feed.zig");
 
 pub const Sources = struct {
-    harbor_metrics: harbor.MetricsSource = .{},
-    harbor_events: harbor.EventSource = .{},
-    photos: photo_cull.PhotoLoads = .{},
-    photo_outcomes: photo_cull.PhotoOutcomesSource = .{},
+    shift_report: dashboard.ShiftReportTask = .{},
+    vessel_papers: vessels.PaperLoads = .{},
+    customs_ledger: manifests.CustomsLedgerSource = .{},
+    manifest_import: manifests.ImportTask = .{},
+    gate_photos: inspections.PhotoLoads = .{},
+    gate_photo_outcomes: inspections.PhotoOutcomesSource = .{},
     log_rate: log_tail.RateSource = .{},
     log_lines: log_tail.LineSource = .{},
     quiet_reading: quiet_machine.ReadingSource = .{},
@@ -33,13 +37,13 @@ pub const Sources = struct {
 /// Ctrl+1 to Ctrl+0 and Ctrl+PgUp/PgDn follow. A renderer that does not
 /// draw what a screen needs is not offered it: `Kit.offered_screens`.
 pub const Screen = enum {
+    dashboard,
     schedule,
     harbour_map,
-    harbor,
-    x_ray,
-    manifest,
-    photo_cull,
-    bridge,
+    vessels,
+    manifests,
+    inspections,
+    cargo_flow,
     log_tail,
     time_machine,
     break_it,

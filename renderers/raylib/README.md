@@ -135,9 +135,9 @@ compiles it:
 | `zig build check` | compile the renderer, its tests, the conformance suites and the targets without producing output |
 | `zig build check -Dtarget=aarch64-macos` | analyse the same for another target without linking, which would need its SDK; it catches what only that target rejects, such as a cast its alignment forbids |
 | `zig build tour` | run the tour |
-| `zig build tour -- --screen photo_cull` | start on one screen |
+| `zig build tour -- --screen inspections` | start on one screen |
 | `zig build tour -- --frames 900 --cycle 40` | visit every screen, 40 frames each, then quit; add `--hidden` to do it in a hidden window |
-| `zig build tour -- --screenshot <absolute path> --screen harbor` | render offscreen in live mode, save a PNG, quit |
+| `zig build tour -- --screenshot <absolute path> --screen dashboard` | render offscreen in live mode, save a PNG, quit |
 | `zig build tour -- --measure-idle` | report the CPU used over 10 idle seconds |
 | `zig build tour -- --measure-startup` | report the time from process start to the first presented frame (Windows) |
 | `zig build tour -- --zui-debug` | open `zui_debug`'s inspector, which F12 toggles |

@@ -15,9 +15,11 @@ after a signal or a panic; one oversize glyph costs only itself.
 `16-defects:03-linux-host`, `16-defects:04-terminal-host` and
 `16-defects:05-glyph-atlas` are done, and so is
 `16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
-`16-defects:07-warm-glyphs`, added on 2026-11-28, is not started;
-`16-defects:02-windows-host` is built and cross-checked on Linux, and
-waits on Windows for its tests.
+`16-defects:07-warm-glyphs`, added on 2026-11-28, and
+`16-defects:08-flat-sparkline` to
+`16-defects:11-node-graph-label-contrast`, added on 2026-11-29, are not
+started; `16-defects:02-windows-host` is built and cross-checked on
+Linux, and waits on Windows for its tests.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -34,6 +36,10 @@ slices it then.
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
 | `16-defects:06-environment-on-linux-and-web` The environment the Linux and web hosts leave out | done |
 | `16-defects:07-warm-glyphs` A warm text's glyphs laid out once, not every frame | not started |
+| `16-defects:08-flat-sparkline` A flat sparkline above about 8 draws NaN geometry | not started |
+| `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | not started |
+| `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
+| `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
 
 ---
 
@@ -429,3 +435,123 @@ find what each change saves, then time it.
 
 **Status.** Not started. Proposed by lane B on 2026-11-28, with its
 approach approved by the owner; it closes `17-draw:02-scene-builder`.
+
+## 16-defects:08-flat-sparkline — A flat sparkline above about 8 draws NaN geometry
+
+A sparkline of a series that does not change draws a level line at any
+value.
+
+**Grounding** (at `56ece10`). `zui_widgets_views` widens a flat series'
+span by `flat_span`, 1e-6
+(`core/zui_widgets_views/zui_widgets_views.zig:364` to `:366`, `:1740`).
+In f32, 1e-6 is lost beside a value above about 8, so a series such as
+{50, 50} keeps a span of zero, scales by its inverse and makes NaN
+geometry, which the frame's safety sweep panics on. The tour's Dashboard
+and Vessels avoid it with `.baseline = 0`
+(`apps/tour/src/screens/dashboard.zig:518`,
+`apps/tour/src/screens/vessels.zig:866`). Found by
+`11-polish:57-operations-pages`.
+
+**Plan.** Widen a flat span relative to its magnitude, or draw a flat
+series as a level line at its value without dividing by the span; check
+the other uses of `flat_span` (`:479`, `:798`, `:1371`) for the same
+loss.
+
+**Done when.**
+
+- [ ] a test draws sparklines of flat series at 0, 50, 1e6 and -1e6,
+  with and without a baseline, and every frame sweeps clean
+- [ ] the tour's `.baseline = 0` workarounds can be removed without a
+  failure
+
+**Waits for** nothing.
+
+**Spec.** §17.2, §19.2.2.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+
+## 16-defects:09-tree-row-ids-on-32-bit — A tree row's id is the same on 32-bit and 64-bit targets
+
+A tree's rows have the same ids in a wasm32 build as in a native one, so
+the web worker's frames match the native tour's on a page with a tree.
+
+**Grounding** (at `56ece10`). `treeRowId`
+(`core/zui_widgets_data/zui_widgets_data.zig:2422`) mixes in an extra
+`"high"` part when `usize` is narrower than 64 bits, so every row's id
+differs between `wasm32-freestanding` and a 64-bit build. The web host's
+`test-demo` compares the worker's frames with native ones byte for byte,
+so `hosts/web/web/check_worker.mjs` leaves Manifests, the tour's page
+with a tree, out of its walk.
+
+**Plan.** Derive a row's id from the full 64-bit key the same way on
+every target, as `zui.Id` does for other keys.
+
+**Done when.**
+
+- [ ] a test of `treeRowId` passes under
+  `zig build test -Dtarget=x86-linux` with the ids a 64-bit build gives
+- [ ] `check_worker.mjs` walks Manifests and `test-demo` passes
+
+**Waits for** nothing.
+
+**Spec.** §5, §19.2.2.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+
+## 16-defects:10-tall-scroll-content — A scrolling element's content height is not its preferred height
+
+A table of a million rows lays out inside a page as one of a hundred
+does.
+
+**Grounding** (at `56ece10`). A scrolling element passes the whole
+height of its content up as its preferred size. With a virtual table of
+about 800,000 rows or more, the page's f32 sums come out 2 px wrong, and
+the sweep at `core/src/sweeps.zig:150` reports
+`overflow_while_shrinkable`. Manifests caps its table at
+`table_most_height` (`apps/tour/src/screens/manifests.zig:38`, `:826`);
+a banner 4 px taller tripped the same check on the old Manifest page at
+1440×900 (`11-polish:55-schedule-and-harbour`).
+
+**Plan.** A scrolling axis prefers no more than its parent can give, its
+content's extent kept for scrolling only; or sizes are summed in a way
+that does not lose whole pixels at this magnitude. Find which first,
+with a core test of a scrolling column of 10⁶ rows of 20 units in a
+grow-sized page.
+
+**Done when.**
+
+- [ ] that test sweeps clean in pixels and cells
+- [ ] Manifests' `table_most_height` can be removed with the tour's
+  tests and cycles passing
+
+**Waits for** nothing.
+
+**Spec.** §9, §17.2.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+
+## 16-defects:11-node-graph-label-contrast — A selected node's port labels pass the contrast audit
+
+**Grounding** (at `56ece10`). In the default design's light scheme, a
+`nodeGraph` node that is selected or hovered draws its port labels
+(`node_graph_port_label`,
+`core/zui_widgets_views/zui_widgets_views.zig:1037`) in
+`on_surface_muted`, #53555a, on #e2e5eb: Lc 70.5, below what
+`zui_design.audit` asks of that text.
+`apps/tour/src/cargo_flow_tests.zig:125` audits Cargo flow with nothing
+selected for this reason.
+
+**Plan.** Give the port label a role that holds its contrast on the
+selected and hovered node's surface, in every scheme and density.
+
+**Done when.**
+
+- [ ] `nodeGraph`'s previews audit clean with a node selected and
+  hovered, in every scheme and density
+- [ ] Cargo flow's audit test selects a crane before auditing
+
+**Waits for** nothing.
+
+**Spec.** §18.3, §19.9.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.

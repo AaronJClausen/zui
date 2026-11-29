@@ -13,6 +13,11 @@ test {
     _ = @import("harbour_map_tests.zig");
     _ = @import("schedule_and_harbour_tests.zig");
     _ = @import("captain_portal_tests.zig");
+    _ = @import("dashboard_tests.zig");
+    _ = @import("vessels_tests.zig");
+    _ = @import("manifests_tests.zig");
+    _ = @import("inspections_tests.zig");
+    _ = @import("cargo_flow_tests.zig");
 }
 
 const testing = std.testing;
@@ -592,7 +597,7 @@ test "Ctrl+K and the search box open the command palette, and choosing a page sh
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.harbor, default_window));
+    harness.ui.release(harness.settledFrame(.dashboard, default_window));
     harness.pressChord(.k, .{ .control = true });
     try testing.expect(harness.tour.palette_open);
     const opened = harness.frame(default_window);
@@ -617,7 +622,7 @@ test "the avatar's menu shows Settings at Profile, switches the role, lists the 
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.harbor, default_window));
+    harness.ui.release(harness.settledFrame(.dashboard, default_window));
     const Item = enum { profile, switch_role, settings, shortcuts, about, sign_out };
     for (std.enums.values(Item)) |item| {
         try harness.click(tour.account_id);
@@ -657,7 +662,6 @@ test "View options shows a screen's own toggles only on that screen, and they wo
     try harness.init();
     defer harness.deinit();
     const toggles = [_]struct { tour.Screen, zui.Id }{
-        .{ .x_ray, .of("menu.x_ray.outline") },
         .{ .log_tail, .of("menu.log_tail.follow") },
         .{ .field_guide, .of("menu.field_guide.compact") },
         .{ .quiet_machine, .of("menu.quiet_machine.game_loop") },
@@ -679,10 +683,11 @@ test "View options shows a screen's own toggles only on that screen, and they wo
         defer harness.ui.release(opened);
         for (toggles) |toggle| try testing.expectEqual(toggle[0] == screen, opened.rectOf(toggle[1]) != null);
     }
-    harness.ui.release(harness.settledFrame(.x_ray, default_window));
+    harness.ui.release(harness.settledFrame(.log_tail, default_window));
+    try testing.expect(harness.tour.screens.log_tail.following);
     try harness.click(tour.view_options_id);
-    try harness.click(.of("menu.x_ray.outline"));
-    try testing.expect(harness.tour.screens.harbor.outline_regions);
+    try harness.click(.of("menu.log_tail.follow"));
+    try testing.expect(!harness.tour.screens.log_tail.following);
 }
 
 test "the title bar's clock, tide and wind follow Units and time, and the readout choice hides the readout or docks the strip" {
@@ -859,7 +864,7 @@ test "the training banner is dismissed for the session" {
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.settledFrame(.harbor, default_window));
+    harness.ui.release(harness.settledFrame(.dashboard, default_window));
     try harness.click(tour.banner_id.child("close"));
     try testing.expect(harness.tour.banner_dismissed);
     const after = harness.settledFrame(.overview, default_window);
@@ -927,7 +932,7 @@ test "the rail lists Operations, Cargo, Systems and More in order, each with its
     try harness.init();
     defer harness.deinit();
     harness.ui.release(harness.frame(default_window));
-    try testing.expectEqual(tour.Screen.schedule, harness.tour.current);
+    try testing.expectEqual(tour.Screen.dashboard, harness.tour.current);
     const control: zui.Modifiers = .{ .control = true };
     harness.pressChord(.digit_7, control);
     try testing.expectEqual(kit.offered_screens[6], harness.tour.current);
@@ -1051,13 +1056,13 @@ test "a renderer is offered the screens and the frost it draws everything of" {
     try testing.expectEqual(plain.offered_screens[0], harness.tour.current);
 }
 
-test "Harbor's continuous corners are drawn by a renderer that draws them, and drawn round and reported by one that does not" {
+test "the Dashboard's continuous corners are drawn by a renderer that draws them, and drawn round and reported by one that does not" {
     inline for (.{ FakeRenderer(true, .pixel_grid), FakeRenderer(false, .pixel_grid) }) |Renderer| {
         const kit = KitFor(Renderer);
         var harness: Harness(kit) = .{};
         try harness.init();
         defer harness.deinit();
-        const settled = harness.settledFrame(.harbor, default_window);
+        const settled = harness.settledFrame(.dashboard, default_window);
         defer harness.ui.release(settled);
         const lowered = settled.diagnostics.lowered_corner_shapes;
         if (kit.draws_every_corner_shape) {
@@ -1097,7 +1102,7 @@ test "F12 opens zui_debug's panel over the overview, listing its elements, and c
     try testing.expectEqual(opened.elementCount() - panel_elements, harness.tour.zui_debug_inspector.rows().len);
     var rail_titles: usize = 0;
     for (harness.tour.zui_debug_inspector.rows()) |row| {
-        if (row.kind == .text and std.mem.eql(u8, row.textPreview(), "Harbor X-ray")) rail_titles += 1;
+        if (row.kind == .text and std.mem.eql(u8, row.textPreview(), "Vessels")) rail_titles += 1;
     }
     try testing.expect(rail_titles > 0);
 
@@ -1206,9 +1211,9 @@ test "zui_app runs the tour through every screen it is offered, and stops at the
 fn ignoreNotice(_: zui_app.Notice) void {}
 
 test "the options take the targets' flags" {
-    const arguments = [_][:0]const u8{ "tour", "--screen", "photo_cull", "--frames", "600", "--cycle", "50", "--zui-debug", "--screenshot", "tour.png" };
+    const arguments = [_][:0]const u8{ "tour", "--screen", "inspections", "--frames", "600", "--cycle", "50", "--zui-debug", "--screenshot", "tour.png" };
     const options: tour.Options = try .parse(&arguments);
-    try testing.expectEqual(tour.Screen.photo_cull, options.screen.?);
+    try testing.expectEqual(tour.Screen.inspections, options.screen.?);
     try testing.expectEqual(@as(u64, 600), options.frame_limit.?);
     try testing.expectEqual(@as(u32, 50), options.cycle_every.?);
     try testing.expect(options.zui_debug and options.hidden);

@@ -536,6 +536,17 @@ pub fn Using(comptime kit: type) type {
                 self.speed = .{};
             }
 
+            /// Selects the vessel `serial` alone, so the side panel shows her
+            /// when the map is next declared.
+            ///
+            /// ```zig
+            /// tour.screens.harbour_map.showVessel(berth.occupant);
+            /// shell.requestScreen(.harbour_map);
+            /// ```
+            pub fn showVessel(self: *HarbourMap, serial: u32) void {
+                self.select(.only(serial));
+            }
+
             /// The one vessel selected, while the snapshot still has it.
             fn primary(self: *const HarbourMap, snapshot: *const Snapshot) ?*const Vessel {
                 if (self.selection.count != 1) return null;

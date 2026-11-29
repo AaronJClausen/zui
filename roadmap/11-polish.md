@@ -69,10 +69,12 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:54-tour-shell` Berthline's shell and its settings | done |
 | `11-polish:55-schedule-and-harbour` The schedule and the harbour map on the port | done |
 | `11-polish:56-captain-portal` The captain portal | done |
-| `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | not started |
+| `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | done |
 | `11-polish:58-telemetry` Telemetry and the grid's balance | not started |
 | `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | not started |
 | `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | not started |
+| `11-polish:61-tour-host-services` Copy, Export and Import through the host | not started |
+| `11-polish:62-port-model-gaps` Damage claims, reefer set points and the yard's flows in the port model | not started |
 
 ### The design system
 
@@ -4327,7 +4329,54 @@ depart; each in a `Driver` test.
 
 **Spec.** §14, §19.2.1, §19.2.2.
 
-**Status.** Not started.
+**Status.** Done. Half 1 (330ec06): the Dashboard (§5.1) is the first
+page of Operations and the tour opens on it. It reads only `shell.port`:
+KPI cards with readouts and six-hour sparklines kept from snapshots,
+*Needs you* (forecast wind banner, waiting requests to the Schedule, the
+furthest-behind vessel to Vessels), the tide today with a 13 m draft's
+windows from `nextTideWindow`, the berths (a row opens her on the
+Harbour map through `HarbourMap.showVessel`), an activity feed declared
+as a virtual list that keeps events from other pages, and *Export shift
+report* as a `Task` with a `progressBar`. Vessels (§5.4) is the
+12,400-vessel regional register made row by row, with the model's
+vessels and their Δ against the booked ETA, in a sortable, resizable,
+multi-select `table` with search and filter chips, and a vessel's page
+with Voyage, Ship link (Bridge's log and a fuel chart), Papers
+(`KeyedLoads` behind skeletons) and History. Harbor and Harbor X-ray are
+retired with their sources. Tour tests went from 79 to 93.
+`--measure-idle` on the Dashboard: 6 frames, 0.77% of a core over 10 s;
+headlessly it declares at most 3 frames a port minute. *Copy* and
+*Export* only toast, because the tour has no path to the host's
+clipboard and file dialogs yet (a follow-up through `zuiLoader` and
+`ServicesOf(Host)`); `zui_widgets_views.sparkline`'s flat span of 1e-6
+is lost in f32 above about 8 and makes NaN geometry, worked around with
+`.baseline = 0`, and needs an item of its own. Half 2 (8b1c428):
+Manifests, Inspections and Cargo flow, in the Cargo section, retiring
+Manifest, Photo Culling and Bridge. Manifests shows each vessel in port
+in a holds tree, her containers in a virtual table at a thousand lines a
+crane move (1.1 million rows for the Aster Meridian) with ISO 6346 check
+digits, a property grid and a status bar of readouts. *Release for
+discharge* submits `release_for_discharge`; *Customs hold* submits
+`customs_hold` and records the boxes in a customs ledger, a `Latest`
+source both pages publish; a `.csv` dropped on Import is parsed in a
+`Task` with progress. Inspections shows 4,980 gate captures and the held
+boxes in a virtual grid decoded through `KeyedLoads`, with C/D/H, bins,
+Ctrl+Z and a loupe; *Clear* submits `clear_customs_hold`. Cargo flow
+draws the terminal as a `nodeGraph` with flow-thick, labelled edges and
+amber jams, and dragging a crane onto a berth submits `assign_crane`.
+Tested: a release moves the vessel's Schedule card (pixels and cells); a
+hold set in Manifests keeps her *Working* until Inspections clears it,
+then she departs. Tour tests 93 → 108 in all three modes; raylib and
+native cycles 0 layer overflows, diagnostics ok; raylib idle 0.785% of a
+core. Left for later items: damage claims stay on Inspections (no model
+event reaches the vessel's History); a reefer's set point is page state
+(no model command); Import does not read the file's contents; yard, gate
+and rail flows are derived from the cranes' rates. Found in code this
+item did not write: a scrolling element passes its whole content height
+up as its preferred size, so a table of about 800,000 rows trips
+`overflow_while_shrinkable` (Manifests caps the table's height); a
+selected `nodeGraph` node's port labels fail the contrast audit in light
+mode (Lc 70.5).
 
 ## 11-polish:58-telemetry — Telemetry and the grid's balance
 
@@ -4368,7 +4417,8 @@ limits and report what they dropped; the watch window idles.
 **Plan.** `apps/tour/STORYBOARD.md` §4.2, §5.12's Port rules and
 Simulation, §5.15 to §5.17, and the vessel's *Papers* in six views (§6).
 The Overview, Tokens, Field Guide, Settings Form and One Declaration go,
-and `apps/tour/README.md` describes Berthline.
+`apps/tour/README.md` describes Berthline, and `docs/feature-tour.*` no
+longer name the retired Kanban, Cabin Booking and Voyage.
 
 **Done when.** Raising the under-keel clearance withdraws tide windows
 in the Schedule, the map and the portal, in a test; no screen of the old
@@ -4381,3 +4431,66 @@ tour is left; the terminal's dump of every page passes.
 **Spec.** §18, §19.
 
 **Status.** Not started.
+
+## 11-polish:61-tour-host-services — Copy, Export and Import through the host
+
+Berthline's *Copy IMO*, *Copy summary*, *Export shift report* and
+Manifests' *Import* use the host's clipboard and file dialogs where the
+host offers them.
+
+**Grounding** (at `56ece10`). The tour reaches no host service: these
+actions end in a toast saying the host gives Berthline no clipboard or
+file dialog (`apps/tour/src/screens/dashboard.zig`, `vessels.zig`,
+`manifests.zig`), and Import gives the inbound vessel the manifest the
+port generates instead of reading the file.
+
+**Plan.** A path from the tour's pages to the host's services through
+`zuiLoader` in `apps/tour/src/root.zig`, guarded by `ServicesOf(Host)`
+so a host without one keeps today's toast; Import's `.csv` read and
+parsed in its `Task` with progress.
+
+**Done when.**
+
+- [ ] a headless test with a host that offers a clipboard and file
+  dialogs copies the IMO, exports the shift report, and imports a `.csv`
+  whose rows reach Manifests
+- [ ] on a host without them, the toast stays, and the tour still
+  compiles for `wasm32-freestanding`
+
+**Waits for** `11-polish:57-operations-pages`.
+
+**Spec.** §16.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+
+## 11-polish:62-port-model-gaps — Damage claims, reefer set points and the yard's flows in the port model
+
+What Inspections, Manifests and Cargo flow show comes from the port
+model rather than from the page.
+
+**Grounding** (at `56ece10`). The port model (`apps/tour/src/port/`) has
+no event for a damage claim, so a *Damage* verdict in Inspections stays
+on that page and never reaches the vessel's History; no command for a
+reefer's set point, so Manifests keeps it as page state; and no yard,
+gate or rail flows, so Cargo flow derives the yard-to-gate (70%) and
+yard-to-rail split and the gate's 06:00–22:00 hours from the cranes'
+rates.
+
+**Plan.** In the model, deterministic in integers and importing only
+`std`: a damage-claim event, a set-point command that reefer telemetry
+(`11-polish:58-telemetry`) can read, and the yard's flows to the gate
+and the rail with the gate's hours; then the three pages read them.
+
+**Done when.**
+
+- [ ] the model's tests cover each, and its checksum over a scenario
+  stays deterministic
+- [ ] a *Damage* verdict shows in the vessel's History; a set point
+  changed in Manifests reaches the model; Cargo flow's yard, gate and
+  rail edges come from the snapshot
+
+**Waits for** `11-polish:57-operations-pages`.
+
+**Spec.** §14.
+
+**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.

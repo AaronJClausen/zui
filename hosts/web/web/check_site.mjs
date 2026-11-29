@@ -11,7 +11,7 @@
 // cursor to the pointer the tour asks for, Ctrl+PageDown draws the next
 // screen, and Log Tail, shown through the command palette Ctrl+K opens,
 // starts its producers' tasks, whose frames keep coming without input. On
-// Photo Culling, its photos must all load without input, and the worker
+// Inspections, its gate photos must all load without input, and the worker
 // then sleep again.
 
 import { readdir } from "node:fs/promises";
@@ -185,7 +185,7 @@ async function showPage(title) {
   await waitUntil(async () => (await inWorker("canvasDigest()")) !== paletteDigest, `the canvas did not change after the command palette chose ${title}`);
 }
 
-// The tour opens on Harbor, which runs live; the Overview waits for its user.
+// The tour opens on the Dashboard; the Overview waits for its user.
 await showPage("Overview");
 const overviewIdle = await idleFrames("the Overview");
 
@@ -244,7 +244,7 @@ if (logLongestWait > producerPeriodMilliseconds + 1) await fail(`the host waited
 // so it is the one task that never finishes.
 const tasksForTheTourLifetime = 1;
 const photoSchedulesFrom = (await inWorker("schedulesSeen.length")) - 1;
-await showPage("Photo Culling");
+await showPage("Inspections");
 const loadsFinished = async () => {
   const { started, finished } = await inWorker("tasks()");
   return started > logTasks.started && finished === started - tasksForTheTourLifetime;
@@ -252,12 +252,12 @@ const loadsFinished = async () => {
 for (let finishedBefore = -1, unchangedSince = Date.now(); !(await loadsFinished()); await pause(50)) {
   const { started, finished } = await inWorker("tasks()");
   if (finished !== finishedBefore) [finishedBefore, unchangedSince] = [finished, Date.now()];
-  if (Date.now() - unchangedSince > settleMilliseconds) await fail(`no task of the photos or Log Tail's producers finished for ${settleMilliseconds / 1000} s, ${finished} of ${started}`);
+  if (Date.now() - unchangedSince > settleMilliseconds) await fail(`no task of the gate photos or Log Tail's producers finished for ${settleMilliseconds / 1000} s, ${finished} of ${started}`);
 }
 const photoSchedules = await schedulesSince(photoSchedulesFrom);
-if (photoSchedules.some((schedule) => schedule.tasksLeft > 0 && schedule.waitMilliseconds === Infinity)) await fail("the host waited for input while the photos or Log Tail's producers were left");
+if (photoSchedules.some((schedule) => schedule.tasksLeft > 0 && schedule.waitMilliseconds === Infinity)) await fail("the host waited for input while the gate photos or Log Tail's producers were left");
 const photoTasks = await inWorker("tasks()");
-const photoIdle = await idleFrames("Photo Culling, its photos loaded");
+const photoIdle = await idleFrames("Inspections, its gate photos loaded");
 const failed = await failures();
 if (failed.length > 0) await fail(`the page failed: ${failed.join("\n")}`);
 
@@ -266,8 +266,8 @@ await page.close();
 const perSecond = ({ drawn, animation }) => `${(drawn / (idleMilliseconds / 1000)).toFixed(1)} frames a second of the display's ${(animation / (idleMilliseconds / 1000)).toFixed(0)}`;
 console.log(
   `check_site: isolated by its service worker after one reload; ${distinctColors} colors, the newest frame declared in ${frameMicroseconds.toFixed(0)} µs; ` +
-    `idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(photoIdle)} on Photo Culling; ` +
+    `idle, ${perSecond(overviewIdle)} on the Overview and ${perSecond(photoIdle)} on Inspections; ` +
     `woken and drawn by the mouse over the rail, which shows the pointer, and by Ctrl+PageDown; ` +
     `${logTasks.started} tasks started once the command palette showed Log Tail, ${(logFrames / (producerMilliseconds / 1000)).toFixed(0)} frames a second of its producers, ` +
-    `and ${photoTasks.finished - logTasks.finished} tasks finished without input on Photo Culling`,
+    `and ${photoTasks.finished - logTasks.finished} tasks finished without input on Inspections`,
 );

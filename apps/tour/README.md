@@ -64,15 +64,15 @@ sections, and the tour opens on the first, Harbor:
 
 | Screen | Section | What it shows |
 |---|---|---|
-| Harbor | Operations | an operations console for 5,000 services: KPI tiles from a `Latest` source with sparklines, a sortable table that declares only the rows in view, a details panel, an events feed from a `Stream`, a deploy dialog in a focus scope, tooltips anchored to their element, toasts that leave with an exit animation, panels with continuous corners (round on a renderer that draws only round ones), and semantics on rows, tiles and the dialog; its producers run only while it is read |
-| Harbor X-ray | Operations | the same console from the same state, with 14 numbered nodes attached to its real elements. Each opens a card saying what the feature is, why it matters, and live proof from this frame (rows declared, values published and skipped, `framesSinceRead`, texts measured, why the frame was declared, what the renderer lowered, which corner shapes it drew round), with buttons that try it: a burst of events, right to left, 200% text, high contrast. It also outlines regions and shows a timeline of why each frame was declared |
+| Dashboard | Operations | the shift's first page, which the tour opens on: a greeting by the profile's name, five fixed-size KPI `card`s whose readouts and `sparkline`s come from the port's snapshots, *Needs you* (a forecast wind `banner`, berth requests waiting, the vessel furthest behind, each opening its page), the tide today `chart` with a deep draft's windows, the berths (a row opens her on the Harbour map), an activity feed declared as a virtual list, and *Export shift report* as a `Task` with a `progressBar`; it idles between port minutes |
+| Vessels | Operations | the regional AIS register of 12,400 vessels made row by row in a `table` that sorts, resizes and selects, with a `searchField` and filter `chip`s, the port's own vessels with their phase, ETA and Δ; a vessel's page with `breadcrumbs`, an `avatar`, and `tabs`: Voyage, Ship link (a `codeView` that follows its tail and a fuel `chart`), Papers (`KeyedLoads` behind `skeleton`s) and History |
 | Schedule | Operations | Berthline's berth plan. The Board's seven fixed-width columns follow the port model: Requested, Inbound and the Approach queue are planned by dragging cards, or with Ctrl+Right, Enter and Ctrl+Up/Down; Pilot, Berthing, Working cargo and Departing move themselves as the ships report. Dropping into the queue runs the conflict check (berth length and depth, tide window, forecast wind, tugs) and either says why it is refused or opens *Clear to approach* (a berth `dropdown`, the window, a tugs `numberStepper`, the pilots free). A toast's Undo withdraws a clearance; the model's refusals show in a banner; a right-click opens Hold, Open in Harbour and Message master. Cards move between columns on springs. The Timeline tab draws a `timeline` per berth with bookings, high water, fronts and now. Every number is a `readout`. |
 | Harbour | Operations | Berthline's live map, drawn from the model's snapshots through one pan-and-zoom transform: the sea, the anchorage, the pilot station, the channel and its safe band, the berths, cranes, yard and gate. Vessels are buttons turned to their heading where the renderer draws `.transform`, eight-way glyphs where it does not, and arrows in cells, each gliding between snapshots by a spring, or jumping under reduced motion. Drag, the wheel and a pinch pan and zoom with momentum; a double tap zooms in; the `minimap` follows and drags back. Click a vessel to see her in the side panel and hold her at anchor; a pen, Shift or the Lasso chip lassos several; a right click or long press opens the chart's menu. Chips switch the Traffic, Tide, Weather, Cranes and Grid layers. The map is lit from the port clock with gradients, glows, soft shadows, frost and, under *Satellite*, the renderer's material; *Settings › Appearance › Map rendering* picks Full, Reduced (no frost or glows) or Flat (what a renderer with no optional commands is given). Every per-frame count has a named limit, and the side panel shows what the last frame left out |
-| Manifest | Cargo | a cargo manifest of a million containers built from `zui_widgets_data`: a toolbar whose items spill into a More menu as the window narrows, the ships' holds in a tree beside the containers in a sortable table that declares only the rows in view, the selected container's papers in a property grid, a status bar, and a command palette of its own on the toolbar's Commands |
-| Photo Culling | Cargo | 5,000 photos in a virtual grid, each decoded through `KeyedLoads` on other threads with progress and cancelled when scrolled away; pick, reject and undo by key, drag onto bins, a loupe, and the decoder's counts |
+| Manifests | Cargo | what is on each ship in port: her holds in a `tree`, her containers in a virtual `table` of up to a million rows with ISO 6346 ids, a container's papers in a `propertyGrid`, a status bar of readouts; a toolbar spilling into More releases cargo for discharge and holds containers for customs through the port's commands, and imports a .csv dropped on it in a `Task` with progress |
+| Inspections | Cargo | the day's gate captures and every held box in a virtual grid, each decoded through `KeyedLoads` with progress and cancelled when scrolled away; C, D and H or a drag onto a bin, Ctrl+Z, Space for the loupe; clearing a held box clears its hold in the port, so her vessel may sail |
+| Cargo flow | Cargo | the terminal as a `nodeGraph`: berths, cranes, yard blocks, reefer stack, gate, rail and trucks, each edge as thick as its boxes an hour and labelled with them, a jammed node glowing amber; dragging a crane onto a berth reassigns it in the port |
 | Request a berth | Captain portal | a master's request for a berth: her vessel, arrival and tide window, cargo, services, dangerous goods and contact, *Submit* only when valid, and *My requests* following it to the harbourmaster's confirmation |
 | Voyage plan | Captain portal | her passage in a calendar, her progress from the model, a delay reported and what it does to her tide window, planned against sailed speed, and her line color for the Harbour map |
-| Bridge | Cargo | the engine room's log following its tail, gauges, cargo by port, a sonar recording and the cargo's routing, each a view |
 | Log Tail | Systems | a busy service's log through a `Stream`, with its rate through a `Latest` 30 times a second: a 4,096-line ring in a virtual list, level chips, a filter, follow-tail that holds when scrolled up, and a 10,000-line burst that shows what the stream refused |
 | Time Machine | Systems | a small deterministic world of flung balls, a pure function of its input log: a scrubber replays it to any step, interacting in the past branches, and a checksum proves the replay matches the live run |
 | Break It | Systems | sliders that push elements, depth, text bytes, render commands, effects and state slots past their limits, with the frame's `Diagnostics`: what was kept and dropped, and nothing corrupted |
@@ -109,11 +109,9 @@ Every page sits in Berthline's shell:
   and a *Scenario* `dropdown` of the four scenarios, which starts the
   model again on the one chosen; dismissible for the session.
 - **The page header:** the page's title and tagline, and, for a page
-  with toggles of its own (Harbor X-ray's outlines and timeline, Log
-  Tail's following, the Field Guide's cards, the Quiet Machine's game
-  loop, the Gesture Arena's lasso, the Light Lab's moving scene and
-  glow, the Clickable Chaos wave), a **View options** button opening
-  them in a `popover`.
+  with toggles of its own (Log Tail's following, the Field Guide's
+  cards, the Quiet Machine's game loop, the Clickable Chaos wave), a
+  **View options** button opening them in a `popover`.
 - **The command palette** (`zui_widgets_data`' `commandPalette`), which
   Ctrl+K or the search button opens: every page, live mode, the
   performance panel and the keyboard shortcuts.
@@ -172,7 +170,7 @@ Ctrl+, Settings, Ctrl+= and Ctrl+- zoom (through `FrameParams.zoom`),
 Ctrl+I the performance panel, Ctrl+L declares a frame at every refresh
 to watch the costs live, and Tab moves focus.
 
-![Harbor, the flagship console](../../renderers/raylib/docs/harbor.png)
+![The Dashboard, Berthline's first page](../../renderers/raylib/docs/dashboard.png)
 
 ## Development
 

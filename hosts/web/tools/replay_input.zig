@@ -14,10 +14,10 @@ const kit = tour_session.kit;
 const Ui = tour_session.Ui;
 const Screen = kit.Screen;
 
-/// On Harbor's row of the rail, on a canvas 1280 by 800 CSS pixels; the
+/// On Vessels' row of the rail, on a canvas 1280 by 800 CSS pixels; the
 /// first frame checks it lies there.
-const rail_entry: [2]f32 = .{ 50, 266 };
-const rail_entry_screen: Screen = .harbor;
+const rail_entry: [2]f32 = .{ 50, 284 };
+const rail_entry_screen: Screen = .vessels;
 const rail_entry_id: zui.Id = kit.rail_screens_id.indexedChild("item", kit.rail.rowOf(rail_entry_screen));
 
 /// What one record must hold, its events' instants and scancodes left out,
@@ -51,11 +51,11 @@ const expected_records = [_]ExpectedRecord{
     },
     .{
         .events = &.{ .{ .key_down = key(.control, control) }, .{ .key_down = key(.digit_3, control) }, .{ .key_up = key(.digit_3, control) }, .{ .key_up = key(.control, .{}) } },
-        .screen_after = .x_ray,
+        .screen_after = .harbour_map,
     },
     .{
         .events = &.{ .{ .key_down = key(.control, control) }, .{ .key_down = key(.page_down, control) }, .{ .key_up = key(.page_down, control) }, .{ .key_up = key(.control, .{}) } },
-        .screen_after = .photo_cull,
+        .screen_after = .vessels,
     },
     .{ .events = &.{ .{ .key_down = key(.a, .{}) }, .{ .text = "a" }, .{ .key_up = key(.a, .{}) }, .{ .key_down = key(.digit_2, .{}) }, .{ .text = "é" }, .{ .key_up = key(.digit_2, .{}) } } },
     .{ .events = &.{ .{ .key_down = key(.b, .{}) }, .{ .text = "b" }, .{ .key_up = key(.b, .{}) } } },
@@ -136,8 +136,7 @@ pub fn main(init: std.process.Init) !void {
 
         if (record_index == 0) {
             const entry = frame.rectOf(rail_entry_id) orelse return fail("the tour declared no rail entry for {t}", .{rail_entry_screen});
-            const inside = rail_entry[0] > entry.x and rail_entry[0] < entry.x + entry.width and rail_entry[1] > entry.y and rail_entry[1] < entry.y + entry.height;
-            if (!inside) return fail("{any} is not on the rail's entry for {t}, laid out at {any}", .{ rail_entry, rail_entry_screen, entry });
+            if (!entry.contains(rail_entry)) return fail("{any} is not on the rail's entry for {t}, laid out at {any}", .{ rail_entry, rail_entry_screen, entry });
         }
         if (expected.screen_after) |screen| {
             if (app.current != screen) return fail("record {d}: the tour shows {t}, not {t}", .{ record_index, app.current, screen });
