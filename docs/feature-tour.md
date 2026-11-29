@@ -3065,6 +3065,38 @@ pub const designs: []const zui.design.Design = listed: {
 };
 ```
 
+<a id="designs-for-kinds"></a>
+
+### `zui_themes`: designs for kinds of application · *shipped*
+
+Beside the desktops' languages, `zui_themes` has six designs made from
+seeds, type and shape alone, each pushing a different part of the
+vocabulary: `professional` (compact and neutral, a restrained accent),
+`tooling` (compact, square corners, monospace for data), `colourful`
+(high chroma, an accent in every role), `for_children` (roomy, round,
+large targets, in Comic Neue), `nerdy` (monospace throughout,
+terminal-like tones) and `social` (round avatars and chips, a bright
+accent). Each meets every contrast target in light, dark and high
+contrast, under every color vision and at every density, with nothing
+repaired. A design is data and embeds no font, so each declares a
+`profile` beside it in `zui_themes.profiles`: the kind of software it is
+for, which a list of designs groups by, and the face it sets its text
+in, which you map to fonts you have.
+
+`src/appearance.zig`
+
+```zig
+pub fn designFor(comptime name: []const u8) zui.design.Design {
+    var design: zui.design.Design = @field(zui_themes, name);
+    design.type.fonts = switch (@field(zui_themes.profiles, name).face) {
+        .application => .{ .regular = @intFromEnum(FontId.body), .strong = @intFromEnum(FontId.body_bold), .monospace = @intFromEnum(FontId.mono) },
+        .monospace => .{ .regular = @intFromEnum(FontId.mono), .strong = @intFromEnum(FontId.mono), .monospace = @intFromEnum(FontId.mono) },
+        .comic_neue => .{ .regular = @intFromEnum(FontId.comic_neue), .strong = @intFromEnum(FontId.comic_neue_bold), .monospace = @intFromEnum(FontId.mono) },
+    };
+    return design;
+}
+```
+
 <a id="design-audit"></a>
 
 ### `zui_design.audit`: checks of a finished frame · *shipped*

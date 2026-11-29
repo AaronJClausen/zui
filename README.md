@@ -199,7 +199,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_tour` | [apps/tour/](apps/tour/README.md) | zui shown four ways: an operations console, the same console with its features pointed out, field cases and spectacles, for any host and renderer |
 | `zui_test_card` | [apps/test_card/](apps/test_card/README.md) | a small, fixed application every backend draws for the checks that run it: seven regions in six scenes, each a pure function of its state |
 | `zui_review` | [apps/review/](apps/review/README.md) | the appearance review: every permutation of an application's components with the audit's findings, judged one at a time into a verdict file, a report of what needs work, and a check for CI |
-| `zui_themes` | [themes/](themes/) | the design languages of Windows (Fluent), GNOME (libadwaita) and KDE (Breeze) as `zui.design.Design`s |
+| `zui_themes` | [themes/](themes/) | the design languages of Windows (Fluent), GNOME (libadwaita) and KDE (Breeze), and six designs for kinds of application (professional, tooling, colourful, for children, nerdy, social), as `zui.design.Design`s |
 | `zui-profile` | [profile/](profile/README.md) | the profiler's program: `report` and `query`, which analyze a trace `zui_profile` wrote into `report.md`, `report.json` and answers, and `setup` and `restore`, which put the machine in a steady state for measuring and back |
 | `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app on `zui_app`, the native host and the sokol renderer, with a headless test, to copy out as the start of your own |
 | — | [examples/](examples/) | samples; a skeleton today |
@@ -241,4 +241,7 @@ Hyperlegible, in regular, bold, italic and bold italic, copyright 2020
 Braille Institute of America, Inc. (see
 [text/fonts/OFL.txt](text/fonts/OFL.txt)), and Liberation Mono,
 copyright 2010 Google Corporation and 2012 Red Hat, Inc. (see
-[text/fonts/LiberationMono-LICENSE.txt](text/fonts/LiberationMono-LICENSE.txt)).
+[text/fonts/LiberationMono-LICENSE.txt](text/fonts/LiberationMono-LICENSE.txt)),
+and Comic Neue, in regular and bold, copyright 2014 The Comic Neue
+Project Authors (see
+[text/fonts/ComicNeue-OFL.txt](text/fonts/ComicNeue-OFL.txt)).
