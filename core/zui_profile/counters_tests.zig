@@ -151,6 +151,13 @@ noinline fn loadFromThePackedArray(bytes: []const u8) u64 {
     return loadEvery(bytes, 64);
 }
 
+/// Unlike a rate per instruction, the same in every optimize mode and under
+/// a sanitizer, which adds instructions to every load.
+fn missesPerLoad(counts: ZoneCounts) f64 {
+    const misses: f64 = @floatFromInt(counts.delta(.llc_misses).?);
+    return misses / @as(f64, @floatFromInt(loads_per_zone));
+}
+
 fn missesPerThousandInstructions(counts: ZoneCounts) f64 {
     const misses: f64 = @floatFromInt(counts.delta(.llc_misses).?);
     const instructions: f64 = @floatFromInt(@max(counts.delta(.instructions).?, 1));
@@ -199,8 +206,9 @@ test "a loop striding across a large array misses the last-level cache far more 
     try testing.expectEqual(null, strided.delta(.branch_misses));
     const strided_rate = missesPerThousandInstructions(strided);
     const packed_rate = missesPerThousandInstructions(packed_counts);
-    testing.expect(strided_rate > 20 and strided_rate > 10 * packed_rate) catch |failed| {
-        std.debug.print("last-level misses per thousand instructions: {d:.2} strided, {d:.2} packed\n", .{ strided_rate, packed_rate });
+    const strided_misses_per_load = missesPerLoad(strided);
+    testing.expect(strided_misses_per_load > 0.5 and strided_rate > 10 * packed_rate) catch |failed| {
+        std.debug.print("last-level misses per load: {d:.3} strided; per thousand instructions: {d:.2} strided, {d:.2} packed\n", .{ strided_misses_per_load, strided_rate, packed_rate });
         return failed;
     };
 
