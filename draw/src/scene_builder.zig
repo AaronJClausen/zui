@@ -590,49 +590,189 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const reached = pass.pixelBounds(.{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach }) orelse return pass.cull();
                 if (!pass.touchesAnyPixel(reached)) return pass.cull();
                 var clamped = false;
-                const color = pass.deviceColor(line.style.color, &clamped);
-                if (stored_run) |run| {
-                    var quads = run.quads(rect, pass.pixels_per_unit);
-                    try pass.drawGlyphQuads(&quads, color);
-                } else {
-                    var quads = zui_glyphs.glyphQuads(pass.fonts, builder.glyph_atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return;
-                    try pass.drawGlyphQuads(&quads, color);
-                }
+                const placement: GlyphPlacement = .init(pass, pass.deviceColor(line.style.color, &clamped));
+                const records = builder.primitive_storage[builder.primitive_count..];
+                const placed = if (stored_run) |run| placed: {
+                    const quads = run.quads(rect, pass.pixels_per_unit);
+                    break :placed placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, StoredGlyphs{ .glyphs = run.glyphs }, records);
+                } else placed: {
+                    const quads = zui_glyphs.glyphQuads(pass.fonts, builder.glyph_atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return;
+                    break :placed placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, LaidOutGlyphs(@TypeOf(quads)){ .quads = quads }, records);
+                };
+                try pass.commitGlyphs(placed);
                 pass.countClamped(clamped);
             }
 
-            fn drawGlyphQuads(pass: *Pass, quads: anytype, color: Color) Full!void {
-                const half_texel_units = 0.5 * quads.units_per_raster_pixel;
-                const side: f32 = GlyphAtlas.side;
-                while (quads.next()) |quad| {
-                    const coverage: zui_glyphs.Edges = .{
-                        .left = quad.position.left + half_texel_units,
-                        .top = quad.position.top + half_texel_units,
-                        .right = quad.position.right - half_texel_units,
-                        .bottom = quad.position.bottom - half_texel_units,
+            /// What a text's glyphs made of the records past the scene's.
+            const PlacedGlyphs = struct {
+                written: u32 = 0,
+                culled: u32 = 0,
+                /// The glyphs culled before the first that touches a pixel.
+                culled_before_first: u32 = 0,
+                touched_any: bool = false,
+                /// A glyph that touches a pixel found no record.
+                out_of_room: bool = false,
+            };
+
+            /// What every glyph of a text is drawn with.
+            const GlyphPlacement = struct {
+                /// A glyph's record but its bounds and atlas rectangle,
+                /// with the atlas's texture once it is known.
+                template: Primitive,
+                pixels_per_unit: f32,
+                /// The clip's box when no transform moves the glyphs and
+                /// the clip has area, so a glyph is tested against it by
+                /// comparisons alone; NaN, which fails them, otherwise.
+                untransformed_clip: @Vector(4, f32),
+                pass: *const Pass,
+
+                fn init(pass: *const Pass, color: Color) GlyphPlacement {
+                    const clip = pass.clip_box;
+                    const clip_has_area = clip[0] < clip[2] and clip[1] < clip[3];
+                    return .{
+                        .template = .{ .glyph = .{
+                            .header = pass.header(.glyph, .round, .solid),
+                            .bounds = @splat(0),
+                            .atlas = @splat(0),
+                            .color = color,
+                            .page = pass.glyph_atlas_texture orelse 0,
+                        } },
+                        .pixels_per_unit = pass.pixels_per_unit,
+                        .untransformed_clip = if (pass.transform == 0 and clip_has_area) clip else @splat(std.math.nan(f32)),
+                        .pass = pass,
                     };
-                    const bounds = pass.pixelBounds(.{ .x = coverage.left, .y = coverage.top, .width = coverage.right - coverage.left, .height = coverage.bottom - coverage.top }) orelse {
-                        pass.cull();
-                        continue;
-                    };
-                    if (!pass.touchesAnyPixel(bounds)) {
-                        pass.cull();
-                        continue;
-                    }
-                    const page = try pass.glyphAtlasTexture();
-                    const record = try pass.addTexturedPrimitive(page);
-                    const glyph = &zeroed(record).glyph;
-                    glyph.header = pass.header(.glyph, .round, .solid);
-                    glyph.bounds = bounds;
-                    glyph.atlas = .{
-                        @intFromFloat(@round(quad.texture.left * side + 0.5)),
-                        @intFromFloat(@round(quad.texture.top * side + 0.5)),
-                        @intFromFloat(@round((quad.texture.right - quad.texture.left) * side) - 1),
-                        @intFromFloat(@round((quad.texture.bottom - quad.texture.top) * side) - 1),
-                    };
-                    glyph.color = color;
-                    glyph.page = page;
                 }
+
+                /// The pixel bounds of a glyph whose quad is at `position`,
+                /// or null when it touches no pixel.
+                inline fn touchingBounds(placement: *const GlyphPlacement, position: zui_glyphs.Edges, half_texel_units: f32) ?[4]f32 {
+                    const coverage_near: @Vector(2, f32) = .{ position.left + half_texel_units, position.top + half_texel_units };
+                    const coverage_far: @Vector(2, f32) = .{ position.right - half_texel_units, position.bottom - half_texel_units };
+                    const scale: @Vector(2, f32) = @splat(placement.pixels_per_unit);
+                    const near = coverage_near * scale;
+                    const far = (coverage_near + (coverage_far - coverage_near)) * scale;
+                    const box: @Vector(4, f32) = .{ near[0], near[1], far[0], far[1] };
+                    if (placement.surelyTouchesAnyPixel(box)) return box;
+                    return touchingBoundsOf(placement.pass, box);
+                }
+
+                /// Kept out of line, as few glyphs need it, so that the
+                /// loop over a text's glyphs keeps its registers.
+                noinline fn touchingBoundsOf(pass: *const Pass, box: [4]f32) ?[4]f32 {
+                    @branchHint(.cold);
+                    const bounds = boundsOf(box) orelse return null;
+                    return if (pass.touchesAnyPixel(bounds)) bounds else null;
+                }
+
+                /// Whether `box` has area within the coordinate limit and
+                /// `touchesAnyPixel` finds it touching a pixel of the
+                /// clip, by comparisons alone: the largest of its low
+                /// edges grown by a pixel and the clip's lies below the
+                /// smallest of its high edges and the clip's. False when
+                /// it cannot tell.
+                inline fn surelyTouchesAnyPixel(placement: *const GlyphPlacement, box: @Vector(4, f32)) bool {
+                    const clip = placement.untransformed_clip;
+                    const grown = box + @Vector(4, f32){ -1, -1, 1, 1 };
+                    const lows = @shuffle(f32, grown, clip, @Vector(4, i32){ 0, 1, -1, -2 });
+                    const highs = @shuffle(f32, clip, grown, @Vector(4, i32){ 2, 3, -3, -4 });
+                    const touches_clip = lows < highs;
+                    const has_area = @shuffle(f32, box, undefined, @Vector(4, i32){ 0, 1, 0, 1 }) < @shuffle(f32, box, undefined, @Vector(4, i32){ 2, 3, 2, 3 });
+                    const within_limit = @abs(box) <= @as(@Vector(4, f32), @splat(coordinate_limit));
+                    const none: @Vector(4, bool) = @splat(false);
+                    return @reduce(.And, @select(bool, touches_clip, @select(bool, has_area, within_limit, none), none));
+                }
+
+                inline fn write(placement: *const GlyphPlacement, record: *Primitive, bounds: [4]f32, glyph: GlyphAtlas.Glyph) void {
+                    record.* = placement.template;
+                    record.glyph.bounds = bounds;
+                    record.glyph.atlas = .{ glyph.x, glyph.y, glyph.width, glyph.height };
+                }
+            };
+
+            const StoredGlyphs = struct {
+                glyphs: []const scene_.TextStore.StoredGlyph,
+                next_index: usize = 0,
+
+                inline fn next(source: *StoredGlyphs) ?*const scene_.TextStore.StoredGlyph {
+                    if (source.next_index == source.glyphs.len) return null;
+                    defer source.next_index += 1;
+                    return &source.glyphs[source.next_index];
+                }
+            };
+
+            fn LaidOutGlyphs(comptime Quads: type) type {
+                return struct {
+                    quads: Quads,
+
+                    fn next(source: *@This()) ?scene_.TextStore.StoredGlyph {
+                        const placed = source.quads.nextGlyph() orelse return null;
+                        return .{ .pen_x = placed.pen_x, .extent = .of(placed.glyph, source.quads.units_per_raster_pixel), .glyph = placed.glyph };
+                    }
+                };
+            }
+
+            /// Writes the glyphs of `source` that touch a pixel into
+            /// `records`, for `commitGlyphs` to add to the scene. Kept out
+            /// of line, so a text's constants stay in registers across its
+            /// glyphs.
+            noinline fn placeGlyphs(placement: GlyphPlacement, origin_x: f32, baseline: f32, units_per_raster_pixel: f32, glyph_source: anytype, records: []Primitive) PlacedGlyphs {
+                var source = glyph_source;
+                const half_texel_units = 0.5 * units_per_raster_pixel;
+                var placed: PlacedGlyphs = .{};
+                const first_bounds = while (source.next()) |stored| {
+                    const position = zui_glyphs.glyphPositionOf(stored.extent, stored.pen_x, origin_x, baseline, units_per_raster_pixel, placement.pixels_per_unit);
+                    if (placement.touchingBounds(position, half_texel_units)) |bounds| {
+                        if (records.len == 0) break .{ bounds, null };
+                        break .{ bounds, stored.glyph };
+                    }
+                    placed.culled += 1;
+                } else return placed;
+                placed.touched_any = true;
+                placed.culled_before_first = placed.culled;
+                placement.write(&records[0], first_bounds[0], first_bounds[1] orelse {
+                    placed.out_of_room = true;
+                    return placed;
+                });
+                placed.written = 1;
+                while (source.next()) |stored| {
+                    const position = zui_glyphs.glyphPositionOf(stored.extent, stored.pen_x, origin_x, baseline, units_per_raster_pixel, placement.pixels_per_unit);
+                    const bounds = placement.touchingBounds(position, half_texel_units) orelse {
+                        placed.culled += 1;
+                        continue;
+                    };
+                    if (placed.written == records.len) {
+                        placed.out_of_room = true;
+                        return placed;
+                    }
+                    placement.write(&records[placed.written], bounds, stored.glyph);
+                    placed.written += 1;
+                }
+                return placed;
+            }
+
+            /// Opens the batch of a text's placed glyphs and adds them to
+            /// the scene, counting what was culled and needed as placing
+            /// them one by one would: up to the first that touches a pixel
+            /// when the batch does not open.
+            fn commitGlyphs(pass: *Pass, placed: PlacedGlyphs) Full!void {
+                const builder = pass.builder;
+                if (!placed.touched_any) {
+                    builder.diagnostics.culled += placed.culled;
+                    return;
+                }
+                builder.diagnostics.culled += placed.culled_before_first;
+                const page_was_known = pass.glyph_atlas_texture != null;
+                const page = try pass.glyphAtlasTexture();
+                const batch = try pass.batchBinding(page);
+                builder.diagnostics.culled += placed.culled - placed.culled_before_first;
+                builder.diagnostics.needed.getPtr(.primitives).* += placed.written + @intFromBool(placed.out_of_room);
+                if (placed.out_of_room) return pass.full(.primitives);
+                const records = builder.primitive_storage[builder.primitive_count..][0..placed.written];
+                if (!page_was_known) for (records) |*record| {
+                    record.glyph.page = page;
+                };
+                builder.primitive_count += placed.written;
+                batch.primitive_count += placed.written;
             }
 
             fn glyphAtlasTexture(pass: *Pass) Full!u16 {
@@ -670,8 +810,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             inline fn touchesAnyPixel(pass: *const Pass, painted_area: [4]f32) bool {
                 const device = if (pass.transform == 0) painted_area else scene_.deviceBoundingBox(painted_area, pass.builder.transform_storage[pass.transform].to_device);
                 const clip = pass.clip_box;
-                return overlapsPixels(@max(device[0] - 1, clip[0]), @min(device[2] + 1, clip[2])) and
-                    overlapsPixels(@max(device[1] - 1, clip[1]), @min(device[3] + 1, clip[3]));
+                const low = @max(@Vector(2, f32){ device[0], device[1] } - @as(@Vector(2, f32), @splat(1)), @Vector(2, f32){ clip[0], clip[1] });
+                const high = @min(@Vector(2, f32){ device[2], device[3] } + @as(@Vector(2, f32), @splat(1)), @Vector(2, f32){ clip[2], clip[3] });
+                if (@reduce(.And, low < high)) return true;
+                return overlapsPixels(low[0], high[0]) and overlapsPixels(low[1], high[1]);
             }
 
             /// A record at the end of the open batch, or null when it would
@@ -706,13 +848,19 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// one unless its slots are full of others. Its bytes are what
             /// they were: the caller writes all of them.
             fn addTexturedPrimitive(pass: *Pass, texture: u16) Full!*Primitive {
+                return pass.appendTo(try pass.batchBinding(texture));
+            }
+
+            /// The open batch with `texture` in a slot, or a new one when
+            /// its slots are full of others.
+            fn batchBinding(pass: *Pass, texture: u16) Full!*Batch {
                 var batch = try pass.openBatch();
                 if (batch.slotOf(texture) == null) {
                     if (batch.texture_slot_count == scene_.max_texture_slots) batch = try pass.openNewBatch();
                     batch.texture_slots[batch.texture_slot_count] = texture;
                     batch.texture_slot_count += 1;
                 }
-                return pass.appendTo(batch);
+                return batch;
             }
 
             fn appendTo(pass: *Pass, batch: *Batch) Full!*Primitive {

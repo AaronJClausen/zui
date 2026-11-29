@@ -33,6 +33,10 @@ pub const GlyphQuad = pixel_grid.GlyphQuad;
 pub const GlyphQuads = pixel_grid.GlyphQuads;
 pub const glyphQuads = pixel_grid.glyphQuads;
 pub const glyphQuadAt = pixel_grid.glyphQuadAt;
+pub const glyphPositionAt = pixel_grid.glyphPositionAt;
+pub const glyphPositionOf = pixel_grid.glyphPositionOf;
+pub const GlyphExtent = pixel_grid.GlyphExtent;
+pub const PlacedGlyph = pixel_grid.PlacedGlyph;
 pub const RunMetrics = pixel_grid.RunMetrics;
 
 pub const TexelLayout = atlas.TexelLayout;

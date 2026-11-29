@@ -5,6 +5,7 @@ const layOut = @import("layout.zig").layOut;
 const pixel_grid = @import("pixel_grid.zig");
 const RunMetrics = pixel_grid.RunMetrics;
 const GlyphQuad = pixel_grid.GlyphQuad;
+const Edges = pixel_grid.Edges;
 const Codepoints = @import("codepoints.zig").Codepoints;
 
 /// How much a `RunStore` reserves at `init`.
@@ -46,11 +47,17 @@ pub fn RunStore(comptime AtlasType: type) type {
             /// From the start of the run, along its baseline, in layout
             /// units.
             pen_x: f32,
+            extent: pixel_grid.GlyphExtent,
             glyph: AtlasType.Glyph,
         };
 
         const Key = struct {
             hash: u64,
+            text: TextKey,
+        };
+
+        /// What a text is kept by, but its bytes.
+        const TextKey = struct {
             content_length: u32,
             font: FontId,
             size_bits: u32,
@@ -103,6 +110,11 @@ pub fn RunStore(comptime AtlasType: type) type {
                 self.next_index += 1;
                 return pixel_grid.glyphQuadAt(AtlasType.side, stored.glyph, stored.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
             }
+
+            /// Where `next` draws `stored`, one of `glyphs`.
+            pub fn positionOf(self: *const RunQuads, stored: StoredGlyph) Edges {
+                return pixel_grid.glyphPositionOf(stored.extent, stored.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
+            }
         };
 
         const no_run = std.math.maxInt(u32);
@@ -119,6 +131,9 @@ pub fn RunStore(comptime AtlasType: type) type {
         /// `no_run`.
         frame_runs: []u32,
         frame_text_count: u32 = 0,
+        /// The text commands of the pass before, whose runs `frame_runs`
+        /// holds past `frame_text_count`.
+        previous_text_count: u32 = 0,
         /// Where compaction moved each run.
         moved_runs: []u32,
         compacted_this_pass: bool = false,
@@ -179,6 +194,7 @@ pub fn RunStore(comptime AtlasType: type) type {
 
         /// False when any glyph did not fit in the atlas.
         fn addGlyphs(self: *Self, atlas: *AtlasType, fonts: anytype, commands: anytype, pixels_per_unit: f32) bool {
+            self.previous_text_count = self.frame_text_count;
             self.frame_text_count = 0;
             self.texts_not_stored = 0;
             self.compacted_this_pass = false;
@@ -196,7 +212,12 @@ pub fn RunStore(comptime AtlasType: type) type {
 
         fn runOf(self: *Self, atlas: *AtlasType, fonts: anytype, content: []const u8, style: anytype, pixels_per_unit: f32, all_fit: *bool) u32 {
             const ordinal_fits = self.frame_text_count < self.frame_runs.len;
-            const key = keyOf(content, style, pixels_per_unit);
+            const text_key = textKeyOf(content, style, pixels_per_unit);
+            if (ordinal_fits) if (self.previousPassRun(atlas, text_key, content)) |index| {
+                self.runs[index].last_used_frame = self.frame;
+                return index;
+            };
+            const key: Key = .{ .hash = hashOf(content, text_key), .text = text_key };
             if (ordinal_fits) if (self.find(key, content)) |slot| {
                 const run = &self.runs[self.slots[slot] - 1];
                 if (run.atlas_resets == atlas.resets) {
@@ -217,7 +238,7 @@ pub fn RunStore(comptime AtlasType: type) type {
                     continue;
                 };
                 if (!storable or glyph.width == 0) continue;
-                self.glyphs[self.glyph_count] = .{ .pen_x = placed.x, .glyph = glyph };
+                self.glyphs[self.glyph_count] = .{ .pen_x = placed.x, .extent = .of(glyph, metrics.units_per_raster_pixel), .glyph = glyph };
                 self.glyph_count += 1;
             }
             if (!complete) {
@@ -253,19 +274,36 @@ pub fn RunStore(comptime AtlasType: type) type {
                 content.len <= self.glyphs.len - self.glyph_count;
         }
 
-        fn keyOf(content: []const u8, style: anytype, pixels_per_unit: f32) Key {
-            const style_bits: [4]u32 = .{ style.font, @bitCast(@as(f32, style.size)), @bitCast(@as(f32, style.letter_spacing)), @bitCast(pixels_per_unit) };
+        fn textKeyOf(content: []const u8, style: anytype, pixels_per_unit: f32) TextKey {
+            return .{
+                .content_length = @intCast(content.len),
+                .font = style.font,
+                .size_bits = @bitCast(@as(f32, style.size)),
+                .letter_spacing_bits = @bitCast(@as(f32, style.letter_spacing)),
+                .pixels_per_unit_bits = @bitCast(pixels_per_unit),
+            };
+        }
+
+        fn hashOf(content: []const u8, text_key: TextKey) u64 {
+            const style_bits: [4]u32 = .{ text_key.font, text_key.size_bits, text_key.letter_spacing_bits, text_key.pixels_per_unit_bits };
             var hasher: std.hash.Wyhash = .init(0);
             hasher.update(std.mem.asBytes(&style_bits));
             hasher.update(content);
-            return .{
-                .hash = hasher.final(),
-                .content_length = @intCast(content.len),
-                .font = style.font,
-                .size_bits = style_bits[1],
-                .letter_spacing_bits = style_bits[2],
-                .pixels_per_unit_bits = style_bits[3],
-            };
+            return hasher.final();
+        }
+
+        /// The run the pass before found for the text command with as many
+        /// before it as this one, when it is still the run `find` would
+        /// find for this text: a frame like the last finds each of its
+        /// texts without hashing it.
+        fn previousPassRun(self: *const Self, atlas: *const AtlasType, text_key: TextKey, content: []const u8) ?u32 {
+            if (self.frame_text_count >= self.previous_text_count) return null;
+            const index = self.frame_runs[self.frame_text_count];
+            if (index >= self.run_count) return null;
+            const run = &self.runs[index];
+            if (run.replaced or run.atlas_resets != atlas.resets or !std.meta.eql(run.key.text, text_key)) return null;
+            if (!std.mem.eql(u8, self.bytes[run.content_start..][0..text_key.content_length], content)) return null;
+            return index;
         }
 
         /// The slot of the run kept for `key` and `content`, the last laid
@@ -275,7 +313,7 @@ pub fn RunStore(comptime AtlasType: type) type {
             var slot: usize = @intCast(key.hash & mask);
             while (self.slots[slot] != 0) : (slot = (slot + 1) & mask) {
                 const run = &self.runs[self.slots[slot] - 1];
-                if (std.meta.eql(run.key, key) and std.mem.eql(u8, self.bytes[run.content_start..][0..run.key.content_length], content)) return slot;
+                if (std.meta.eql(run.key, key) and std.mem.eql(u8, self.bytes[run.content_start..][0..run.key.text.content_length], content)) return slot;
             }
             return null;
         }
@@ -291,6 +329,7 @@ pub fn RunStore(comptime AtlasType: type) type {
         /// front, once a pass.
         fn compact(self: *Self) void {
             self.compacted_this_pass = true;
+            const runs_before = self.run_count;
             var kept: u32 = 0;
             var glyph_count: u32 = 0;
             var byte_count: u32 = 0;
@@ -303,9 +342,9 @@ pub fn RunStore(comptime AtlasType: type) type {
                 moved.glyph_start = glyph_count;
                 moved.content_start = byte_count;
                 std.mem.copyForwards(StoredGlyph, self.glyphs[glyph_count..][0..run.glyph_count], self.glyphs[run.glyph_start..][0..run.glyph_count]);
-                std.mem.copyForwards(u8, self.bytes[byte_count..][0..run.key.content_length], self.bytes[run.content_start..][0..run.key.content_length]);
+                std.mem.copyForwards(u8, self.bytes[byte_count..][0..run.key.text.content_length], self.bytes[run.content_start..][0..run.key.text.content_length]);
                 glyph_count += run.glyph_count;
-                byte_count += run.key.content_length;
+                byte_count += run.key.text.content_length;
                 self.runs[kept] = moved;
                 moved_to.* = kept;
                 kept += 1;
@@ -315,8 +354,9 @@ pub fn RunStore(comptime AtlasType: type) type {
             self.byte_count = byte_count;
             @memset(self.slots, 0);
             for (0..kept) |index| self.insertSlot(@intCast(index));
-            for (self.frame_runs[0..@min(self.frame_text_count, self.frame_runs.len)]) |*frame_run| {
-                if (frame_run.* != no_run) frame_run.* = self.moved_runs[frame_run.*];
+            const runs_of_both_passes = @max(self.frame_text_count, self.previous_text_count);
+            for (self.frame_runs[0..@min(runs_of_both_passes, self.frame_runs.len)]) |*frame_run| {
+                if (frame_run.* < runs_before) frame_run.* = self.moved_runs[frame_run.*];
             }
         }
 
@@ -326,8 +366,8 @@ pub fn RunStore(comptime AtlasType: type) type {
             for (self.frame_runs[0..@min(self.frame_text_count, self.frame_runs.len)]) |index| {
                 if (index == no_run) continue;
                 const run = &self.runs[index];
-                var codepoints = Codepoints.init(self.bytes[run.content_start..][0..run.key.content_length]);
-                while (codepoints.next()) |codepoint| atlas.markUsed(.{ .font = run.key.font, .pixel_size = run.metrics.pixel_size, .codepoint = codepoint });
+                var codepoints = Codepoints.init(self.bytes[run.content_start..][0..run.key.text.content_length]);
+                while (codepoints.next()) |codepoint| atlas.markUsed(.{ .font = run.key.text.font, .pixel_size = run.metrics.pixel_size, .codepoint = codepoint });
             }
         }
     };
@@ -470,6 +510,28 @@ test "texts no longer drawn make way for new ones" {
     try std.testing.expectEqual(0, store.texts_not_stored);
     try std.testing.expectEqual(2, store.run_count);
     try expectQuadsOfGlyphQuads(&store, atlas, fonts, &commands, 1, 0);
+}
+
+test "texts that moved since the last frame, or were compacted away under it, are found by their bytes" {
+    var store: Store = try .init(std.testing.allocator, .{ .runs = 3, .glyphs = 64, .bytes = 12 });
+    defer store.deinit(std.testing.allocator);
+    const atlas: *Atlas = try .create(std.testing.allocator);
+    defer atlas.destroy(std.testing.allocator);
+    const fonts = Fonts.of(&BoxFonts{});
+    store.addFrameGlyphs(atlas, fonts, &[_]TestCommand{ .text("Wide", .{}), .text("Wider", .{}) }, 1);
+    const swapped = [_]TestCommand{ .text("Wider", .{}), .text("Wide", .{}) };
+    store.addFrameGlyphs(atlas, fonts, &swapped, 1);
+    try std.testing.expectEqual(2, store.run_count);
+    try expectQuadsOfGlyphQuads(&store, atlas, fonts, &swapped, 1, 0);
+    store.addFrameGlyphs(atlas, fonts, &swapped, 1);
+    try std.testing.expectEqual(2, store.run_count);
+    try expectQuadsOfGlyphQuads(&store, atlas, fonts, &swapped, 1, 0);
+
+    const crowded = [_]TestCommand{ .text("iiiiii", .{}), .text("Wide", .{}) };
+    store.addFrameGlyphs(atlas, fonts, &crowded, 1);
+    try std.testing.expectEqual(0, store.texts_not_stored);
+    try std.testing.expectEqual(2, store.run_count);
+    try expectQuadsOfGlyphQuads(&store, atlas, fonts, &crowded, 1, 0);
 }
 
 test "a text the atlas started over without is laid out again" {

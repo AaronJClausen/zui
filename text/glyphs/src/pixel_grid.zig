@@ -60,6 +60,15 @@ pub const RunMetrics = struct {
     }
 };
 
+/// A glyph of an atlas, its pen `pen_x` layout units along its run's
+/// baseline from the run's start.
+pub fn PlacedGlyph(comptime AtlasGlyph: type) type {
+    return struct {
+        pen_x: f32,
+        glyph: AtlasGlyph,
+    };
+}
+
 /// Where an atlas's `glyph` is drawn, its pen `pen_x` units along a run
 /// that starts at `origin_x`, and the texels it shows. The quad reaches
 /// half a texel past the glyph's coverage on every side, into the blank
@@ -68,18 +77,10 @@ pub const RunMetrics = struct {
 /// glyph's edge looks the same whether a rasterizer counts it in or out.
 pub fn glyphQuadAt(comptime atlas_side: u32, glyph: anytype, pen_x: f32, origin_x: f32, baseline: f32, units_per_raster_pixel: f32, pixels_per_unit: f32) GlyphQuad {
     const texel: f32 = 1.0 / @as(f32, atlas_side);
-    const half_texel_units = 0.5 * units_per_raster_pixel;
-    const left = snapToPixel(origin_x + pen_x, pixels_per_unit) + @as(f32, @floatFromInt(glyph.offset[0])) * units_per_raster_pixel;
-    const top = baseline + @as(f32, @floatFromInt(glyph.offset[1])) * units_per_raster_pixel;
     const texture_left = @as(f32, @floatFromInt(glyph.x)) * texel;
     const texture_top = @as(f32, @floatFromInt(glyph.y)) * texel;
     return .{
-        .position = .{
-            .left = left - half_texel_units,
-            .top = top - half_texel_units,
-            .right = left + @as(f32, @floatFromInt(glyph.width)) * units_per_raster_pixel + half_texel_units,
-            .bottom = top + @as(f32, @floatFromInt(glyph.height)) * units_per_raster_pixel + half_texel_units,
-        },
+        .position = glyphPositionAt(glyph, pen_x, origin_x, baseline, units_per_raster_pixel, pixels_per_unit),
         .texture = .{
             .left = texture_left - 0.5 * texel,
             .top = texture_top - 0.5 * texel,
@@ -88,6 +89,43 @@ pub fn glyphQuadAt(comptime atlas_side: u32, glyph: anytype, pen_x: f32, origin_
         },
     };
 }
+
+/// The position of `glyphQuadAt`'s quad alone, for a renderer that takes
+/// a glyph's texels from the atlas's integers.
+pub fn glyphPositionAt(glyph: anytype, pen_x: f32, origin_x: f32, baseline: f32, units_per_raster_pixel: f32, pixels_per_unit: f32) Edges {
+    return glyphPositionOf(.of(glyph, units_per_raster_pixel), pen_x, origin_x, baseline, units_per_raster_pixel, pixels_per_unit);
+}
+
+/// `glyphPositionAt` of a glyph whose extent is already in layout units.
+pub fn glyphPositionOf(extent: GlyphExtent, pen_x: f32, origin_x: f32, baseline: f32, units_per_raster_pixel: f32, pixels_per_unit: f32) Edges {
+    const half_texel_units = 0.5 * units_per_raster_pixel;
+    const left = snapToPixel(origin_x + pen_x, pixels_per_unit) + extent.left;
+    const top = baseline + extent.top;
+    return .{
+        .left = left - half_texel_units,
+        .top = top - half_texel_units,
+        .right = left + extent.width + half_texel_units,
+        .bottom = top + extent.height + half_texel_units,
+    };
+}
+
+/// An atlas glyph's offset from its pen and baseline, and its size, in
+/// layout units at a run's raster scale.
+pub const GlyphExtent = struct {
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+
+    pub fn of(glyph: anytype, units_per_raster_pixel: f32) GlyphExtent {
+        return .{
+            .left = @as(f32, @floatFromInt(glyph.offset[0])) * units_per_raster_pixel,
+            .top = @as(f32, @floatFromInt(glyph.offset[1])) * units_per_raster_pixel,
+            .width = @as(f32, @floatFromInt(glyph.width)) * units_per_raster_pixel,
+            .height = @as(f32, @floatFromInt(glyph.height)) * units_per_raster_pixel,
+        };
+    }
+};
 
 /// The quads of a text command's glyphs on the pixel grid, from `next`.
 pub fn GlyphQuads(comptime FontSource: type, comptime AtlasType: type) type {
@@ -105,12 +143,23 @@ pub fn GlyphQuads(comptime FontSource: type, comptime AtlasType: type) type {
         /// The next glyph that covers any pixel and is in the atlas, as
         /// `glyphQuadAt` places it.
         pub fn next(self: *Self) ?GlyphQuad {
+            const placed = self.nextGlyph() orelse return null;
+            return glyphQuadAt(AtlasType.side, placed.glyph, placed.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
+        }
+
+        /// The glyph `next` would place, unplaced.
+        pub fn nextGlyph(self: *Self) ?PlacedGlyph(AtlasType.Glyph) {
             while (self.layout.next()) |placed| {
                 const glyph = self.atlas.find(.{ .font = placed.font, .pixel_size = self.pixel_size, .codepoint = placed.codepoint }) orelse continue;
                 if (glyph.width == 0) continue;
-                return glyphQuadAt(AtlasType.side, glyph, placed.x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
+                return .{ .pen_x = placed.x, .glyph = glyph };
             }
             return null;
+        }
+
+        /// Where `next` draws `placed`.
+        pub fn positionOf(self: *const Self, placed: PlacedGlyph(AtlasType.Glyph)) Edges {
+            return glyphPositionAt(placed.glyph, placed.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
         }
     };
 }
@@ -148,6 +197,25 @@ test "text is rasterized at its size in physical pixels, up to the largest size"
     try std.testing.expectEqual(max_pixel_size, rasterPixelSize(400, 1));
     try std.testing.expectEqual(1, rasterPixelSize(0, 1));
     try std.testing.expectEqual(10.5, snapToPixel(10.4, 2));
+}
+
+test "a quad's texture edges turn back into its glyph's atlas integers exactly" {
+    const side = Atlas(.rg8).side;
+    const extremes = [_]Atlas(.rg8).Glyph{
+        .{ .x = 0, .y = 0, .width = 1, .height = 1 },
+        .{ .x = side - 1, .y = side - 1, .width = Atlas(.rg8).max_raster_side, .height = Atlas(.rg8).max_raster_side },
+        .{ .x = 517, .y = 3, .width = 13, .height = 250 },
+    };
+    for (extremes) |glyph| {
+        const texture = glyphQuadAt(side, glyph, 0, 0, 0, 1, 1).texture;
+        const texels: [4]u16 = .{
+            @intFromFloat(@round(texture.left * side + 0.5)),
+            @intFromFloat(@round(texture.top * side + 0.5)),
+            @intFromFloat(@round((texture.right - texture.left) * side) - 1),
+            @intFromFloat(@round((texture.bottom - texture.top) * side) - 1),
+        };
+        try std.testing.expectEqual([4]u16{ glyph.x, glyph.y, glyph.width, glyph.height }, texels);
+    }
 }
 
 test "glyph coverage starts on whole pixels from the run's start, its baseline on a whole pixel, and its quad half a texel wider" {

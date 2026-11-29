@@ -76,6 +76,7 @@ pub fn Primitives(comptime Color: type) type {
             color: Color,
             /// Into the scene's textures.
             page: u16,
+            reserved_end: [record_size - 58 - @sizeOf(Color)]u8 = @splat(0),
         };
 
         pub const Image = extern struct {
@@ -111,9 +112,12 @@ pub fn Primitives(comptime Color: type) type {
             }
         };
 
+        const record_size: usize = if (Color == zui.Color) 64 else 72;
+
         comptime {
-            const size: usize = if (Color == zui.Color) 64 else 72;
+            const size = record_size;
             std.debug.assert(@sizeOf(Primitive) == size);
+            std.debug.assert(@sizeOf(Glyph) == size);
             std.debug.assert(@alignOf(Primitive) == 4);
             for (.{ Rectangle, Glyph, Image, Shadow }) |Record| {
                 std.debug.assert(@offsetOf(Record, "header") == 0);
