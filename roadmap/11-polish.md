@@ -43,7 +43,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:28-containers-and-navigation` Containers and navigation | done |
 | `11-polish:29-overlays` Overlays | done |
 | `11-polish:30-feedback-and-media` Feedback and media | done |
-| `11-polish:31-rich-text-and-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` |
+| `11-polish:31-rich-text-and-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
 | `11-polish:32-zui-widgets-data` `zui_widgets_data` | done |
 | `11-polish:33-pickers` Pickers | done |
 | `11-polish:34-zui-widgets-views` `zui_widgets_views` | done |
@@ -62,7 +62,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:47-design-switcher` The tour switches between designs | done: every screen in every design, audited in pixels and cells, and dumped in cells |
 | `11-polish:48-designs-for-kinds-of-application` Six designs from tokens | done: six designs, each in the tour and clean in the review, with the Table, Link and NumberStepper fixed |
 | `11-polish:49-more-designs-from-tokens` More designs from tokens | done: nine designs, none moved to `11-polish:50-decorated-designs` |
-| `11-polish:50-decorated-designs` Designs that need more than tokens | not started; waits on `17-draw:07-vocabulary` |
+| `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
 | `11-polish:51-follow-the-system` Every preference can follow the system | done |
 | `11-polish:52-port-model` The port the tour simulates | done |
 | `11-polish:53-readouts` Readouts that keep their width, and the status bar | done |
@@ -2813,7 +2813,8 @@ which the text contract is about to define (the platform audit's §8).
 
 **Spec.** §18.6, §19.2.
 
-**Status.** Not started; held for `12-font-system:03-runs-and-atlas`.
+**Status.** Not started; held for `12-font-system:03-runs-and-atlas` and
+`11-polish:06-text-editing`.
 
 ## 11-polish:32-zui-widgets-data — `zui_widgets_data`
 
@@ -5008,39 +5009,44 @@ user differs: the colors the theme holds apart are a *color adjustment*
 that is off by default, and contrast is *high contrast*, off, on or the
 system's.
 
-**Grounding** (at `31c1edc`).
+**Grounding** (at `244e609`).
 
 - **Color vision is named against a norm.** `zui_design.ColorVision` is
   `enum { typical, protan, deutan, tritan, achromat }`
   (`core/zui_design/color_vision.zig:13`, SPEC.md §18.3), the default
-  `.typical` in `Preferences` (`core/zui_design/zui_design.zig:50`,
-  `:69`), the permutations' axis (`core/zui_design/permutations.zig:30`)
-  and the tour's choices (`apps/tour/src/kit.zig:179`). The tour's row
-  is "Color vision" with a dropdown of the tags
-  (`apps/tour/src/screens/settings.zig:201-202`), labeled by
-  `labelFromIdentifier`, so it reads "Typical"; the storyboard draws it
-  so (`apps/tour/STORYBOARD.md:664`).
+  `.typical` in `Choices` and in `Preferences`
+  (`core/zui_design/zui_design.zig:75`, `:93`), the permutations' axis
+  (`core/zui_design/permutations.zig:30`) and the tour's choices
+  (`apps/tour/src/kit.zig:187`). The tour's row is "Color vision" with a
+  dropdown of the tags (`apps/tour/src/screens/settings.zig:224`),
+  labeled by `labelFromIdentifier`, so it reads "Typical"; the
+  storyboard draws it so (`apps/tour/STORYBOARD.md:664`).
 - **The name reaches stored keys.** A permutation's key spells the axis,
   `color_vision=typical`, in 46 verdicts of
   `apps/review/snapshots/session.verdicts.zon`, in
   `core/zui_design/permutations_tests.zig:130` and in the review's
-  README.
-- **Contrast is a dropdown of three words.** `ContrastChoice` is
-  `enum { system, normal, high }`
-  (`apps/tour/src/screens/settings.zig:82`), shown as "Contrast"
-  (`:165-178`). The core's `Environment.Contrast` is
-  `enum { normal, high }` (`core/src/input.zig:344`), what the OS
+  README (`apps/review/README.md:93`, `:94`).
+- **Contrast is named by its levels.** Since
+  `11-polish:51-follow-the-system`, `Choices.contrast` is
+  `?zui.Environment.Contrast`, null following the system's
+  (`core/zui_design/zui_design.zig:63`), and the tour shows "Contrast"
+  through `systemDropdown` (`apps/tour/src/screens/settings.zig:92`,
+  `:196-197`), whose options are "System (Normal)" or "System (High)",
+  "Normal" and "High" (`fixed_contrasts`, `:87`). Reduced motion and
+  reduced transparency go through the same dropdown with "Off" and "On"
+  (`fixed_switches`, `:88`). The core's `Environment.Contrast` is
+  `enum(u8) { normal, high }` (`core/src/input.zig:344`), what the OS
   reports.
 
 **Plan.**
 
 - **`ColorAdjustment`.** `zui_design.ColorVision` becomes
   `zui_design.ColorAdjustment = enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }`,
-  `Preferences.color_vision` becomes `.color_adjustment`, defaulting to
-  `.off`, and the axis and its key become `color_adjustment=off`. What
-  each does to the status roles is unchanged. The simulations'
-  `Deficiency` keeps its clinical names: it is the audit's vocabulary,
-  and no user chooses it.
+  `Choices.color_vision` and `Preferences.color_vision` become
+  `.color_adjustment`, defaulting to `.off`, and the axis and its key
+  become `color_adjustment=off`. What each does to the status roles is
+  unchanged. The simulations' `Deficiency` keeps its clinical names: it
+  is the audit's vocabulary, and no user chooses it.
 - **The stored keys are rewritten,** not left to fail: the verdicts'
   keys are renamed in place, their hashes unchanged, since no drawing
   changes.
@@ -5048,14 +5054,13 @@ system's.
   colors that carry meaning apart, for the colors you tell apart least",
   a dropdown labeled Off, Red–green (protan), Red–green (deutan),
   Blue–yellow (tritan) and Monochrome, given as labels of its own rather
-  than the tags'. "High contrast", a `radioGroup` in a row of System,
-  Off and On, `ContrastChoice` becoming `enum { system, off, on }`;
-  System shows what the system reports beside it. The core's
-  `Environment.Contrast` stays, as what the OS reports. The words match
+  than the tags'. "High contrast" keeps `systemDropdown`, the pattern
+  `11-polish:51-follow-the-system` set for every preference the system
+  reports: its label becomes "High contrast" and its fixed options Off
+  and On, so its first option reads "System (On)" or "System (Off)", as
+  reduced motion's does. `Choices.contrast` and the core's
+  `Environment.Contrast` stay, as what the OS reports. The words match
   the code's spelling; `zui_locale` translates them later.
-- **The pattern for the rest.** System, Off, On is how
-  `11-polish:51-follow-the-system` then offers every preference the
-  environment reports as a switch.
 
 **Done when.**
 
@@ -5075,4 +5080,8 @@ system's.
 
 **Spec.** §7.2, §18.3.
 
-**Status.** Not started.
+**Status.** Not started. Its Plan was rewritten on 2026-11-29, after
+`11-polish:51-follow-the-system` landed ahead of it: the contrast row
+was to become a radio group of System, Off and On and set the pattern
+for the rest, and it keeps the dropdown that item built instead ("The
+queue, audited" under *Made* in `roadmap/decisions.md`).

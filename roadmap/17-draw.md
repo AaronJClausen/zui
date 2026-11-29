@@ -483,7 +483,11 @@ and coverage as any shape.
 - [ ] one frame looks the same on an SDR and an HDR target, but for its
   brightness above SDR white
 
-**Waits for** `17-draw:05-renderers-on-zui-draw`, `18-gpu:01-contract`.
+**Waits for** `17-draw:05-renderers-on-zui-draw`, `18-gpu:01-contract`;
+and `18-gpu:03-direct3d` and `18-gpu:04-opengl`, added when the queue
+was audited on 2026-11-29, so that the material hook and each effect are
+written once, on backends of the GPU contract that stay, and not first
+on the sokol bridge.
 
 **Spec.** §13.1, §16.2; the material hook is to be written by
 `18-gpu:01-contract`.
@@ -618,6 +622,11 @@ that must paint above everything says so.
 §22.
 
 **Status.** Not started: waiting on the decision.
+`17-draw:10-vector-research`, which asks how a path sits in a stacking
+context and which context paints a shape between elements, and
+`17-draw:09-color-filter`, which asks whether what floats inside an
+exempt element is exempt, both lean on it, so its row waits above the
+research and the decision is wanted before the research starts.
 
 ## 17-draw:09-color-filter — A color filter over everything zui draws
 

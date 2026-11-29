@@ -3,7 +3,8 @@
 Stage 23 of SPEC.md §21, in wave 6 of the platform plan
 (`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.12): semantics that say
 enough, sent as changes; bridges on Linux and the web; the Windows
-bridge completed.
+bridge completed. `23-accessibility:01-semantics` is queued ahead of
+wave 6, before `29-agents`, which reads and acts by semantics.
 
 **Done when:** every widget reports its true role; Orca, a browser's
 screen reader and Narrator each read and operate the accessibility
