@@ -357,6 +357,28 @@ primitives and its fastest and median of five frames (`-- --frames <n>`
 sets how many), and fails on any allocation after `init`. The reference
 is written for exactness, not speed, and has no budget.
 
+## What a build spends its time on
+
+A test binary or an application that is slow to compile is measured with
+`tools/time_report.py`, which runs one compilation with the compiler's
+`--time-report` and prints its CPU time in semantic analysis, code
+generation and linking, then the declarations and files that took the
+longest, each declaration with the number of times it was analysed. Give
+it the compiler's command, which `zig build <step> --verbose` prints for
+each compilation it runs, so make an edit first if the step is cached:
+
+```sh
+zig build test-unit-2 --verbose 2>&1 | grep -- '-Mroot=[^ ]*zui_widgets.zig' > command.txt
+python3 tools/time_report.py --top 10 -- $(cat command.txt)
+```
+
+`--sema-only` ranks by semantic analysis alone and skips code
+generation. Comptime work is charged to the declaration that runs it, so
+a generic function analysed thousands of times, once per comptime
+argument, stands at the top: `DesignSkin.styled`, which took its part at
+comptime, was 94 of the widgets' tests' 101 s until
+`16-defects:13-test-compile-time`.
+
 ## Quieting the machine
 
 A CPU that boosts its clock with its temperature times the same code
