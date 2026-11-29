@@ -448,8 +448,8 @@ carry one. Without a `MaterialHandle` the field is `void` and
 so a helper that returns an element names `Ui.Element`. The sokol
 renderer draws its own, `zui_sokol.Material`: a pattern between two
 colors (`solid`, `sheen`, `aurora`) drawn by its shader and moved by a
-phase the application turns, on its tour's Materials screen. the raylib
-and terminal renderers draw the fallback.
+phase the application turns, as on the tour's Harbour map under
+*Satellite*. The raylib and terminal renderers draw the fallback.
 
 `src/ui/panels.zig`
 
@@ -2333,7 +2333,9 @@ fn booking(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Cabin Booking screen is this form.
+The captain portal's *Request a berth* page is a form like it: her
+arrival, her tugs in a number stepper, her services, and a contact that
+says what is wrong until it is a whole address.
 
 <a id="widget-actions"></a>
 
@@ -2419,9 +2421,9 @@ fn board(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Field Guide screen has a menu, a context menu on each guide
-and a popover; its Cabin Booking screen asks in a dialog and answers
-with a toast.
+The tour's Handbook has a menu, a context menu on each procedure and a
+popover; its Schedule asks *Clear to approach* in a dialog and answers
+with a toast whose Undo withdraws the clearance.
 
 <a id="widget-feedback"></a>
 
@@ -2471,13 +2473,13 @@ fn inbox(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Kanban screen counts each list in a badge, puts each card's
-owner in an avatar and the team in a stack, says "No cards" in an empty
-list and warns of a full list in a banner; its Photo Culling screen
-shows a photo decoding with a progress bar and one waiting as a
-skeleton. The tour's status bar ends in three readouts, the loop's
-state, the last frame's time and the frames of the last second, which
-open its performance panel.
+The tour's title bar counts the berth requests waiting in a badge and
+puts the user's initials in an avatar, a vessel's page puts her operator
+in one, and the Dashboard warns of the forecast wind in a banner;
+Inspections shows a gate photo decoding with its progress, and a
+vessel's Papers load behind skeletons. The tour's status bar ends in
+three readouts, the loop's state, the last frame's time and the frames
+of the last second, which open its performance panel.
 
 <a id="widget-data"></a>
 
@@ -2532,7 +2534,7 @@ fn library(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Manifest screen shows them, with a million containers in its
+The tour's Manifests page shows them, with a million containers in its
 table.
 
 <a id="widget-data-tools"></a>
@@ -2576,10 +2578,11 @@ fn darkroom(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Manifest screen puts all seven together: a million containers
-in a table beside a tree of holds under a toolbar, the selected
-container's papers in a property grid, a status bar, and a command
-palette on Ctrl+K.
+The tour's Manifests page puts six of them together: a million
+containers in a table beside a tree of holds under a toolbar, the
+selected container's papers in a property grid, and a status bar; the
+shell's command palette opens on Ctrl+K, and *Settings › Port rules* is
+a property grid over the port's rules.
 
 <a id="widget-pickers"></a>
 
@@ -2623,9 +2626,11 @@ fn voyage(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Voyage screen plans a voyage with all five: its dates in a
-calendar, the day it sails, its departure, its hull's livery, and its
-papers dropped as files or its manifest's card dragged.
+The tour's captain portal uses all five: *Request a berth* takes her
+arrival in a date picker and a time picker and her dangerous goods
+manifest in a drop zone, and *Voyage plan* shows her passage in a
+calendar and her line on the Harbour map in a color picker; Manifests
+takes a .csv dropped on its drop zone.
 
 <a id="widget-views"></a>
 
@@ -2670,9 +2675,10 @@ fn bridge(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Bridge screen puts all six on a ship's bridge: the engine
-room's log, gauges of speed, fuel and wind, the cargo by port, a sonar
-recording and the cargo's routing beside its minimap.
+The tour uses all six: a vessel's *Ship link* tab follows her engine
+room's log in a code view beside a fuel chart, the Dashboard's cards
+draw sparklines, the Schedule's Timeline a timeline per berth, Cargo
+flow the terminal as a node graph, and the Harbour map a minimap.
 
 <a id="widget-theme"></a>
 

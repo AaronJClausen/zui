@@ -47,9 +47,6 @@ pub const Screen = enum {
     incidents,
     settings,
     handbook,
-    preferences,
-    settings_form,
-    one_declaration,
     request_berth,
     voyage_plan,
     /// Sea state 9, the easter egg, which no rail lists.

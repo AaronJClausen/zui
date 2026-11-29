@@ -260,3 +260,59 @@ test "a vessel's page audits clean in light and dark, on each tab" {
     }
     try testing.expectEqual(0, finding_count);
 }
+
+test "Preview as the master sees it shows her port dues statement in six views of one state, which fit and audit clean in light and dark, in pixels and in cells" {
+    inline for (tests.renderers) |Renderer| {
+        const kit = tests.KitFor(Renderer);
+        const parts = Fixture(kit).parts;
+        var fixture: Fixture(kit) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        fixture.page().openLive(fixture.snapshot().vesselList()[0].serial);
+        fixture.page().tab = .papers;
+        fixture.settle();
+        try fixture.harness.click(parts.master_preview_id);
+        try testing.expect(fixture.page().master_preview);
+        fixture.settle();
+        {
+            const shown = fixture.harness.frame(window);
+            defer fixture.harness.ui.release(shown);
+            for (0..parts.dues.view_count) |index| try testing.expect(shown.rectOf(parts.dues.viewId(index)) != null);
+            try testing.expect(textContaining(shown, "Port dues"));
+            try testing.expectEqual(@as(f32, 0), tests.Harness(kit).stageOverflow(shown)[1]);
+            try testing.expect(shown.diagnostics.ok());
+        }
+
+        fixture.harness.ui.requestFocus(parts.dues.settleId(0));
+        fixture.harness.ui.release(fixture.harness.frame(window));
+        fixture.harness.pressKey(.enter);
+        try testing.expect(fixture.page().dues.settled);
+        {
+            const settled = fixture.harness.frame(window);
+            defer fixture.harness.ui.release(settled);
+            var settled_views: usize = 0;
+            for (settled.commands()) |command| {
+                if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, "Settled")) settled_views += 1;
+            }
+            try testing.expectEqual(parts.dues.view_count, settled_views);
+        }
+
+        const room = try testing.allocator.alloc(zui_design.Finding, 256);
+        defer testing.allocator.free(room);
+        var finding_count: usize = 0;
+        for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+            const audited = fixture.harness.frameToAudit(.vessels, theme);
+            defer fixture.harness.ui.release(audited);
+            try testing.expect(fixture.page().master_preview);
+            try testing.expect(audited.diagnostics.ok());
+            const tokens = &fixture.harness.tour.appearance.tokens;
+            const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
+            for (findings.slice()) |finding| tests.printFinding(theme, .vessels, finding);
+            finding_count += findings.slice().len + findings.dropped;
+        }
+        try testing.expectEqual(0, finding_count);
+
+        try fixture.harness.click(parts.master_preview_id);
+        try testing.expect(!fixture.page().master_preview);
+    }
+}

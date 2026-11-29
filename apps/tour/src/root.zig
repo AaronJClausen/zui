@@ -1,7 +1,6 @@
 //! zui's tour, for any host, renderer and font system: Berthline, a harbour
-//! management app for the simulated Port of Saltmere, being built page by
-//! page, with the screens it replaces still on its rail. A target names
-//! the three, and `zui_app` runs it:
+//! management app for the simulated Port of Saltmere. A target names the
+//! three, and `zui_app` runs it:
 //!
 //! ```zig
 //! const App = zui_tour.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
@@ -14,9 +13,10 @@
 //! The tour gives the font system Atkinson Hyperlegible, its bold and
 //! Liberation Mono from `zui_fonts`, and lays text out for the placement
 //! the renderer draws. A screen is offered only when the renderer draws
-//! what it needs: `clickable_chaos` needs `.transform`. The Harbour map
-//! draws a material only for a `MaterialHandle` of patterns, and frost
-//! only with `.backdrop_blur`; otherwise it shows what they lower to.
+//! what it needs: `clickable_chaos`, the easter egg, needs `.transform`.
+//! The Harbour map draws a material only for a `MaterialHandle` of
+//! patterns, and frost only with `.backdrop_blur`; otherwise it shows what
+//! they lower to.
 
 const std = @import("std");
 const builtin = @import("builtin");

@@ -233,7 +233,7 @@ frames it times on the worker's clock. `zig build tour` writes its page,
 headless Chromium, which needs no display, and reads the worker through
 the DevTools protocol: the tour must draw at least 64 colors at the
 canvas's size after a resize to 1280×800 CSS pixels at a ratio of 1.25;
-take at most 3 turns in 2 s idle on the Overview and on Settings, the
+take at most 3 turns in 2 s idle on the Handbook and on Settings, the
 heartbeat alone, while the page sees at least 30 animation frames; show
 the pointer cursor on the page's canvas with the mouse over the rail,
 and change the canvas on Ctrl+PageDown; and, after `WEBGL_lose_context`
@@ -247,14 +247,14 @@ when undone; reduced transparency and a changed `navigator.language`,
 which the tour does not show, must reach the worker; another tab in
 front must hide the page and take its focus, and the worker draw no
 frame in 1.5 s, and the page brought to the front again draw Settings as
-before; and on Clickable Chaos, whose wall moves, reduced motion must
-leave the worker at most 3 turns in 2 s. The tour target times the
-tour's frames on the worker's `performance.now()`
-(`zui_web.worker.millisecondsNow`), since the `SteppedIo`'s clock stands
-still for all of a turn, and exports what its strip shows
-(`zuiTourNewestFrameMicroseconds`); `zui_web.worker` exports the tasks
-started and finished (`zuiWebTasksStarted`, `zuiWebTasksFinished`), for
-the checks.
+before; and on Sea state 9, which "make waves" typed into the command
+palette shows and whose wall moves, reduced motion must leave the worker
+at most 3 turns in 2 s. The tour target times the tour's frames on the
+worker's `performance.now()` (`zui_web.worker.millisecondsNow`), since
+the `SteppedIo`'s clock stands still for all of a turn, and exports what
+its strip shows (`zuiTourNewestFrameMicroseconds`); `zui_web.worker`
+exports the tasks started and finished (`zuiWebTasksStarted`,
+`zuiWebTasksFinished`), for the checks.
 
 The review target, `examples/review.zig`, runs
 [the appearance review](../../apps/review/README.md) the same way, on
@@ -315,7 +315,7 @@ GitHub Pages does, opens it in headless Chromium, and reads the worker
 through the DevTools protocol: the service worker must isolate it after
 one reload; the tour must draw at least 64 colors at the canvas's size,
 its frames timed above 0 µs; idle, it must draw at most 3 frames and
-take at most 3 turns in 2 s on the Overview, the heartbeat alone, while
+take at most 3 turns in 2 s on the Handbook, the heartbeat alone, while
 the display runs on; the mouse over the rail must show the pointer
 cursor the tour asks for, and Ctrl+PageDown draw the next screen; a
 click on Telemetry must start its producers' tasks, whose frames keep

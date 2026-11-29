@@ -9,6 +9,7 @@ const Units = @import("../shared.zig").Units;
 const host_services = @import("../host_services.zig");
 const dashboard = @import("dashboard.zig");
 const Container = @import("manifests.zig").Container;
+const dues_statement = @import("dues_statement.zig");
 const Clock = dashboard.Clock;
 const vessels_file = @This();
 
@@ -52,6 +53,7 @@ const ids = zui.ids(.{
     "vessels.papers.crew",
     "vessels.papers.goods",
     "vessels.papers.plan",
+    "vessels.papers.master_preview",
     "vessels.history",
     "vessels.toasts",
 });
@@ -76,6 +78,11 @@ pub const fuel_id = ids.@"vessels.fuel";
 pub const crew_id = ids.@"vessels.papers.crew";
 pub const goods_id = ids.@"vessels.papers.goods";
 pub const plan_id = ids.@"vessels.papers.plan";
+/// The Papers tab's button that shows her port dues statement as her
+/// master sees it, in six views, and back.
+pub const master_preview_id = ids.@"vessels.papers.master_preview";
+/// The six views of her port dues statement.
+pub const dues = dues_statement;
 pub const history_id = ids.@"vessels.history";
 pub const toasts_id = ids.@"vessels.toasts";
 
@@ -604,6 +611,10 @@ pub fn Using(comptime kit: type) type {
             /// The vessel whose page is open; null shows the register.
             open_key: ?u64 = null,
             tab: Tab = .voyage,
+            /// The Papers tab shows her port dues statement as her master
+            /// sees it, instead of her papers.
+            master_preview: bool = false,
+            dues: dues_statement.Using(kit).DuesStatement = .{},
             following: bool = true,
             speed: SpeedHistory = .{},
             pending_papers: [pending_papers_capacity]PendingPapers = undefined,
@@ -630,6 +641,8 @@ pub fn Using(comptime kit: type) type {
             fn openKey(page: *Vessels, key: u64) void {
                 page.open_key = key;
                 page.tab = .voyage;
+                page.master_preview = false;
+                page.dues.settled = false;
                 page.following = true;
                 page.speed = .{};
             }
@@ -916,7 +929,24 @@ pub fn Using(comptime kit: type) type {
                 _ = views.chart(ui, fuel_id, &series, .{ .kind = .line, .x_labels = &fuel_labels, .label = "Fuel, tonnes an hour", .legend = false, .height = .fixed(200) });
             }
 
-            fn papers(page: *const Vessels, ui: *Ui, shell: *const Shell, entry: Entry) void {
+            fn papers(page: *Vessels, ui: *Ui, shell: *const Shell, entry: Entry) void {
+                {
+                    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
+                    defer ui.close();
+                    shell.label(ui, .caption, if (page.master_preview) "Her port dues statement, in the settings her master might keep" else "Her crew, the dangerous goods she declares and her cargo plan");
+                    shell.spacer(ui);
+                    if (shell.widgets.button(ui, master_preview_id, if (page.master_preview) "Back to her papers" else "Preview as the master sees it", .{ .variant = .secondary, .size = .small })) page.master_preview = !page.master_preview;
+                }
+                if (page.master_preview) {
+                    var name_bytes: [32]u8 = undefined;
+                    const vessel = if (entry.isLive()) shell.port.snapshot.vesselBySerial(entry.serial) else null;
+                    return page.dues.declare(ui, shell, .{
+                        .name = std.fmt.bufPrint(&name_bytes, "MV {f}", .{entry.name}) catch "",
+                        .length_metres = entry.length_metres,
+                        .tugs = if (vessel) |in_care| in_care.tugs_requested else shell.port.snapshot.rules.minimumTugs(entry.length_metres, 0),
+                        .reefer_units = if (vessel) |in_care| in_care.reefer_units else 0,
+                    });
+                }
                 const status = ui.source(.vessel_papers).get(entry.key);
                 if (page.pending_count != 0) {
                     var soonest = page.pending_papers[0].due;

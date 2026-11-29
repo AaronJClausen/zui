@@ -825,7 +825,7 @@ test "with the heartbeat on, the port clock's minute turns in a heartbeat's fram
     defer harness.deinit();
     const half_a_second_of_frames = 30;
     harness.frame_number = half_a_second_of_frames;
-    harness.ui.release(harness.settledFrame(.settings_form, default_window));
+    harness.ui.release(harness.settledFrame(.handbook, default_window));
     const startup_frames = 3 * 60;
     for (0..10 * startup_frames) |_| {
         if (harness.frame_number >= startup_frames) break;
@@ -1010,18 +1010,19 @@ test "the training banner is dismissed for the session" {
     try testing.expect(after.rectOf(tour.banner_id) == null);
 }
 
-test "the Settings page's choices resolve the tour's tokens again, over the environment's, and the tokens screen audits clean" {
+test "the Settings page's choices resolve the tour's tokens again, over the environment's, and Settings › Appearance audits clean" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.ui.release(harness.frameToAudit(.preferences, .light));
+    harness.tour.screens.settings.section = .appearance;
+    harness.ui.release(harness.frameToAudit(.settings, .light));
     const before = harness.tour.appearance.tokens;
     const before_preferences = harness.tour.appearance.preferences.?;
     try testing.expectEqual(zui.design.Density.comfortable, before_preferences.density);
 
     harness.tour.preference_choices = .{ .density = .compact, .color_vision = .protan, .contrast = .high, .text_scale = 1.5 };
-    const audited = harness.frameToAudit(.preferences, .light);
+    const audited = harness.frameToAudit(.settings, .light);
     defer harness.ui.release(audited);
     const after = harness.tour.appearance.preferences.?;
     try testing.expectEqual(zui.design.Density.compact, after.density);
@@ -1037,7 +1038,7 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
     const room = try testing.allocator.alloc(zui_design.Finding, 256);
     defer testing.allocator.free(room);
     const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-    for (findings.slice()) |finding| printFinding(.light, .preferences, finding);
+    for (findings.slice()) |finding| printFinding(.light, .settings, finding);
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
 }
 

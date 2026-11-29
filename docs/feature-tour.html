@@ -683,7 +683,7 @@ fn draggedCard(ui: *Ui, photo: *const Photo, drag: zui.Drag) void {
 
       <article class="feature" id="materials" data-title="Materials">
         <div class="feature-head"><h3>Materials</h3><span class="pill shipped">Shipped</span></div>
-        <p>A renderer with shaders of its own names them in <code class="z">MaterialHandle</code>, an enum or an id, and the context's decoration gains a <code class="z">material</code>: drawn over the element's box, in its corners, in place of its <code class="z">background</code>. The background is the material's fallback, so a renderer that does not declare <code class="z">.material</code> draws the background instead and <code class="z">frame.diagnostics.lowered</code> names <code class="z">.material</code>. A material sits under the gradient and over the shadow and backdrop blur, and a static style can carry one. Without a <code class="z">MaterialHandle</code> the field is <code class="z">void</code> and <code class="z">Ui.Element</code>, <code class="z">Ui.Decoration</code> and <code class="z">Ui.Style</code> are <code class="z">zui.Element</code>, <code class="z">zui.Decoration</code> and <code class="z">zui.Style</code>; with one they are the context's own, so a helper that returns an element names <code class="z">Ui.Element</code>. The sokol renderer draws its own, <code class="z">zui_sokol.Material</code>: a pattern between two colors (<code class="z">solid</code>, <code class="z">sheen</code>, <code class="z">aurora</code>) drawn by its shader and moved by a phase the application turns, on its tour's Materials screen. the raylib and terminal renderers draw the fallback.</p>
+        <p>A renderer with shaders of its own names them in <code class="z">MaterialHandle</code>, an enum or an id, and the context's decoration gains a <code class="z">material</code>: drawn over the element's box, in its corners, in place of its <code class="z">background</code>. The background is the material's fallback, so a renderer that does not declare <code class="z">.material</code> draws the background instead and <code class="z">frame.diagnostics.lowered</code> names <code class="z">.material</code>. A material sits under the gradient and over the shadow and backdrop blur, and a static style can carry one. Without a <code class="z">MaterialHandle</code> the field is <code class="z">void</code> and <code class="z">Ui.Element</code>, <code class="z">Ui.Decoration</code> and <code class="z">Ui.Style</code> are <code class="z">zui.Element</code>, <code class="z">zui.Decoration</code> and <code class="z">zui.Style</code>; with one they are the context's own, so a helper that returns an element names <code class="z">Ui.Element</code>. The sokol renderer draws its own, <code class="z">zui_sokol.Material</code>: a pattern between two colors (<code class="z">solid</code>, <code class="z">sheen</code>, <code class="z">aurora</code>) drawn by its shader and moved by a phase the application turns, as on the tour's Harbour map under <em>Satellite</em>. The raylib and terminal renderers draw the fallback.</p>
 <script type="text/x-zig" data-file="src/ui/panels.zig">
 const Ui = zui.Context(zui_app.contextConfig(Renderer, .{}));
 
@@ -1907,7 +1907,7 @@ fn booking(app: *App, ui: *Ui) void {
     });
 }
 </script>
-        <p>The tour's Cabin Booking screen is this form.</p>
+        <p>The captain portal's <em>Request a berth</em> page is a form like it: her arrival, her tugs in a number stepper, her services, and a contact that says what is wrong until it is a whole address.</p>
       </article>
 
       <article class="feature" id="widget-actions" data-title="Buttons, links, labels and icons">
@@ -1960,7 +1960,7 @@ fn board(app: *App, ui: *Ui) void {
     if (widgets.toasts(ui, .of("notices"), &app.notices)) |board_id| app.restoreBoard(board_id);
 }
 </script>
-        <p>The tour's Field Guide screen has a menu, a context menu on each guide and a popover; its Cabin Booking screen asks in a dialog and answers with a toast.</p>
+        <p>The tour's Handbook has a menu, a context menu on each procedure and a popover; its Schedule asks <em>Clear to approach</em> in a dialog and answers with a toast whose Undo withdraws the clearance.</p>
       </article>
 
       <article class="feature" id="widget-feedback" data-title="Feedback and media">
@@ -1988,7 +1988,7 @@ fn inbox(app: *App, ui: *Ui) void {
     }
 }
 </script>
-        <p>The tour's Kanban screen counts each list in a badge, puts each card's owner in an avatar and the team in a stack, says "No cards" in an empty list and warns of a full list in a banner; its Photo Culling screen shows a photo decoding with a progress bar and one waiting as a skeleton. The tour's status bar ends in three readouts, the loop's state, the last frame's time and the frames of the last second, which open its performance panel.</p>
+        <p>The tour's title bar counts the berth requests waiting in a badge and puts the user's initials in an avatar, a vessel's page puts her operator in one, and the Dashboard warns of the forecast wind in a banner; Inspections shows a gate photo decoding with its progress, and a vessel's Papers load behind skeletons. The tour's status bar ends in three readouts, the loop's state, the last frame's time and the frames of the last second, which open its performance panel.</p>
       </article>
 
       <article class="feature" id="widget-data" data-title="Tables, trees and split panes">
@@ -2027,7 +2027,7 @@ fn library(app: *App, ui: *Ui) void {
     panes.end(ui);
 }
 </script>
-        <p>The tour's Manifest screen shows them, with a million containers in its table.</p>
+        <p>The tour's Manifests page shows them, with a million containers in its table.</p>
       </article>
 
       <article class="feature" id="widget-data-tools" data-title="Toolbars, status bars, the command palette and property grids">
@@ -2056,7 +2056,7 @@ fn darkroom(app: *App, ui: *Ui) void {
     if (data.commandPalette(ui, .of("darkroom.palette"), &app.palette_open, &darkroom_commands, .{ .query = &app.palette_query })) |index| app.runCommand(index);
 }
 </script>
-        <p>The tour's Manifest screen puts all seven together: a million containers in a table beside a tree of holds under a toolbar, the selected container's papers in a property grid, a status bar, and a command palette on Ctrl+K.</p>
+        <p>The tour's Manifests page puts six of them together: a million containers in a table beside a tree of holds under a toolbar, the selected container's papers in a property grid, and a status bar; the shell's command palette opens on Ctrl+K, and <em>Settings › Port rules</em> is a property grid over the port's rules.</p>
       </article>
 
       <article class="feature" id="widget-pickers" data-title="Pickers">
@@ -2081,7 +2081,7 @@ fn voyage(app: *App, ui: *Ui) void {
     };
 }
 </script>
-        <p>The tour's Voyage screen plans a voyage with all five: its dates in a calendar, the day it sails, its departure, its hull's livery, and its papers dropped as files or its manifest's card dragged.</p>
+        <p>The tour's captain portal uses all five: <em>Request a berth</em> takes her arrival in a date picker and a time picker and her dangerous goods manifest in a drop zone, and <em>Voyage plan</em> shows her passage in a calendar and her line on the Harbour map in a color picker; Manifests takes a .csv dropped on its drop zone.</p>
       </article>
 
       <article class="feature" id="widget-views" data-title="Views">
@@ -2106,7 +2106,7 @@ fn bridge(app: *App, ui: *Ui) void {
     if (views.minimap(ui, .of("bridge.map"), .{ .size = app.routing_size, .items = app.nodeRects() }, &shown, .{})) app.routing_view.show(shown);
 }
 </script>
-        <p>The tour's Bridge screen puts all six on a ship's bridge: the engine room's log, gauges of speed, fuel and wind, the cargo by port, a sonar recording and the cargo's routing beside its minimap.</p>
+        <p>The tour uses all six: a vessel's <em>Ship link</em> tab follows her engine room's log in a code view beside a fuel chart, the Dashboard's cards draw sparklines, the Schedule's Timeline a timeline per berth, Cargo flow the terminal as a node graph, and the Harbour map a minimap.</p>
       </article>
 
       <article class="feature" id="widget-theme" data-title="Theming widgets">

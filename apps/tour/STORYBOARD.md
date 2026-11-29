@@ -677,7 +677,7 @@ app's settings.
 | Appearance | design (`11-polish:47-design-switcher`), theme, accent (`colorPicker`, re-seeding the tokens), contrast, density, text size, color vision, layout direction, map rendering, zoom | every page at once; color vision also re-colors vessel status on the map and the chart's series |
 | Notifications | per category (requests, incidents, weather, ETA changes): in app, on the desktop, both or none; quiet hours (two `timePicker`s); a *Send test* button | the bell, toasts, the host's notifications |
 | Units & time | knots or km/h; metres or feet; port time or UTC; 24-hour or 12-hour | every readout, the timeline's ticks, the portal |
-| Port rules | under-keel clearance, wind limit per berth, minimum tugs by wind, reefer priority, grid soft cap, as a `propertyGrid` with changed-from-default dots | the model, so the Schedule, the map's channel band, the portal's windows and the grid (§4.2) |
+| Port rules | under-keel clearance, the berthing wind limit (the model holds one for every berth), the tugs by length and in high wind, reefer priority, grid soft cap, as a `propertyGrid` with changed-from-default dots | the model, so the Schedule, the map's channel band, the portal's windows and the grid (§4.2) |
 | Simulation | scenario (Spring tides, Night gale, Peak season, Quiet Sunday), speed, weather severity, traffic volume, *Restart scenario* | the whole port; a restart is identical each time, which a `banner` notes |
 | Performance | the readout (hidden, status bar, status bar and strip), live mode, the 1 Hz refresh, *Open frame inspector* | the status bar (§7) |
 | Accessibility | reduced motion, focus always visible, larger targets | every animation, ring and control |
@@ -740,8 +740,9 @@ standard operating procedures a real platform links to. Sections on
 developers), `breadcrumbs`, interactive `card`s, `scrollArea`s whose bar
 widens under the pointer. *For developers* is where the app admits what
 it is: how Berthline is built, which zui feature each page leans on, and
-the gesture log from the Gesture Arena. It is the one place the tour
-explains itself, and the user has to go looking for it.
+the gesture log of the Gesture Arena, kept on a pad of its own. It is
+the one place the tour explains itself, and the user has to go looking
+for it.
 
 ### 5.17 The easter egg (Clickable Chaos, kept as it is)
 

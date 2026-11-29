@@ -248,9 +248,6 @@ pub fn Tour(comptime kit: type) type {
         incidents: ScreenOf(.incidents, "Incidents", @import("screens/incidents.zig")),
         settings: ScreenOf(.settings, "SettingsPage", @import("screens/settings.zig")),
         handbook: ScreenOf(.handbook, "Handbook", @import("screens/handbook.zig")),
-        preferences: ScreenOf(.preferences, "Preferences", @import("screens/preferences.zig")),
-        settings_form: ScreenOf(.settings_form, "SettingsForm", @import("screens/settings_form.zig")),
-        one_declaration: ScreenOf(.one_declaration, "OneDeclaration", @import("screens/one_declaration.zig")),
         clickable_chaos: ScreenOf(.clickable_chaos, "ClickableChaos", @import("screens/clickable_chaos.zig")),
         /// Both of the captain portal's pages, which share her vessel and her draft.
         captain_portal: ScreenOf(.request_berth, "CaptainPortal", @import("screens/captain_portal.zig")),
