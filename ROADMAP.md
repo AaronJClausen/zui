@@ -146,7 +146,6 @@ next. An item's entry is in the file its group names.
 | `16-defects:15-node-graph-focus-ring-on-an-edge` | `core/zui_widgets_views/`, `core/zui_widgets/` | | |
 | `16-defects:16-wire-payload-check-quota` | `core/zui_wire/` | | |
 | `16-defects:17-dashboard-layers` | `apps/tour/`, `core/zui_widgets_views/` | | |
-| `16-defects:18-idle-check-and-the-minute-wake` | `apps/tour/`, `hosts/web/` | | |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |

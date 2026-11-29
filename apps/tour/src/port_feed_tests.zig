@@ -145,6 +145,21 @@ test "with nothing shown changing but the clock, the feed wakes the frame about 
     try testing.expect(wakes < ticks / 4);
 }
 
+test "with a heartbeat to follow, the producer sleeps until the heartbeat at or after the shown minute's turn" {
+    const fixture = try Fixture.create(0);
+    defer fixture.destroy();
+    const now = 10 * std.time.ns_per_s + 123;
+    const until_the_minute_turns = fixture.feed.nanosecondsUntilNextStep(now).?;
+    const heartbeat_origin = 250 * std.time.ns_per_ms;
+    fixture.feed.followHeartbeat(.fromNanoseconds(heartbeat_origin));
+    const until_the_heartbeat = fixture.feed.nanosecondsUntilNextStep(now).?;
+    try testing.expect(until_the_heartbeat >= until_the_minute_turns);
+    try testing.expect(until_the_heartbeat - until_the_minute_turns < std.time.ns_per_s);
+    try testing.expectEqual(heartbeat_origin, (now + until_the_heartbeat) % std.time.ns_per_s);
+    fixture.feed.followHeartbeat(null);
+    try testing.expectEqual(until_the_minute_turns, fixture.feed.nanosecondsUntilNextStep(now).?);
+}
+
 test "a catch-up past its most ticks steps those and counts the rest as dropped" {
     const fixture = try Fixture.create(0);
     defer fixture.destroy();

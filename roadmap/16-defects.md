@@ -21,10 +21,10 @@ added on 2026-11-28 and 2026-11-29, are done;
 `16-defects:02-windows-host` is built and cross-checked on Linux, and
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
 on 2026-11-28, and `16-defects:14-builder-glyph-path`, added on
-2026-11-28, are done; and
-`16-defects:15-node-graph-focus-ring-on-an-edge` to
-`16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
-not started.
+2026-11-28, are done; `16-defects:15-node-graph-focus-ring-on-an-edge`
+to `16-defects:17-dashboard-layers`, added on 2026-11-29, are not
+started; and `16-defects:18-idle-check-and-the-minute-wake`, added on
+2026-11-29, is done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -51,7 +51,7 @@ slices it then.
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
 | `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | not started |
 | `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | not started |
-| `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | not started |
+| `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
 
 ---
 
@@ -987,14 +987,32 @@ turned. Prefer the first: it is what an idle page should cost.
 
 **Done when.**
 
-- [ ] `test-site` passes ten runs in a row, each with a fresh cache
-- [ ] a tour test shows a minute's turn and a heartbeat drawn in one
+- [x] `test-site` passes ten runs in a row, each with a fresh cache
+- [x] a tour test shows a minute's turn and a heartbeat drawn in one
   frame
 
 **Waits for** nothing.
 
 **Spec.** §14, §20.2.
 
-**Status.** Not started. Found on 2026-11-29 by local CI's
+**Status.** Done. Found on 2026-11-29 by local CI's
 `hosts/web: test-site`, with its cause measured by
-`11-polish:62-port-model-gaps`'s worker.
+`11-polish:62-port-model-gaps`'s worker, and seen in `test-host` too, as
+"the worker took 4 turns in 2 s idle on Clickable Chaos, with reduced
+motion". The first of the Plan's ways was taken, and it took two
+changes. The port feed is told the heartbeat's phase
+(`PortFeed.followHeartbeat`), and the shown minute's turn waits for the
+first heartbeat at or after it, both where the frames step the model
+(`nextChangeAt`) and where the producer does
+(`nanosecondsUntilNextStep`, the web's way): the feed's clock starts at
+the first frame, so without that its minutes turned a frame after a
+heartbeat, or at any phase on the web, and cost a wake of their own. And
+the web host clears a wake after it steps its tasks, not before, since
+the frame that turn runs draws what they published; a producer's wake
+inside a heartbeat's turn had cost a second turn on the next animation
+frame. Measured here by running each check's Node script ten times on
+one page built from this commit, the tour unchanged between runs:
+`check_host.mjs` 10 passes in 10, from 2 and 5 failures in 10 with only
+the frames' minute aligned, and `check_site.mjs` 10 in 10, from 2
+failures in 5 at `f717bb6`. The tour's tests show the minute never
+waking the frame on its own, on the frames and on the producer.

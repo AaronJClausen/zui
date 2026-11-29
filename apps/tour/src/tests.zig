@@ -136,6 +136,18 @@ pub fn Harness(comptime kit: type) type {
             harness.ui.release(harness.frame(default_window));
         }
 
+        /// The frame a host that sleeps between frames would run next: the
+        /// display's next, or the first at or after the deadline the tour
+        /// asked for.
+        pub fn followNextFrame(harness: *Self) !void {
+            switch (harness.ui.nextFrame(&harness.tour.sources)) {
+                .immediately => {},
+                .at => |deadline| harness.frame_number = @max(harness.frame_number, std.math.divCeil(u64, deadline.nanoseconds * 60, std.time.ns_per_s) catch unreachable) - 1,
+                .on_event => return error.NoFrameAskedFor,
+            }
+            harness.ui.release(harness.frame(default_window));
+        }
+
         pub fn settledFrame(harness: *Self, screen: tour.Screen, viewport: [2]f32) *const Ui.Frame {
             harness.tour.show(screen);
             for (0..3) |_| harness.ui.release(harness.frame(viewport));
@@ -725,6 +737,44 @@ test "the title bar's clock, tide and wind follow Units and time, and the readou
     defer harness.ui.release(hidden);
     try testing.expect(hidden.rectOf(tour.performance_readout_id) == null);
     try testing.expect(hidden.rectOf(tour.strip_id) == null);
+}
+
+test "with the heartbeat on, the port clock's minute turns in a heartbeat's frame instead of one of its own" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    const half_a_second_of_frames = 30;
+    harness.frame_number = half_a_second_of_frames;
+    harness.ui.release(harness.settledFrame(.settings_form, default_window));
+    const startup_frames = 3 * 60;
+    for (0..10 * startup_frames) |_| {
+        if (harness.frame_number >= startup_frames) break;
+        try harness.followNextFrame();
+    } else return error.TheTourNeverWentIdle;
+
+    var shown_minute = harness.tour.port_snapshot.now / std.time.s_per_min;
+    var minutes_turned: u32 = 0;
+    const wakes = 12;
+    for (0..wakes) |_| {
+        const most_catch_up_frames = 8;
+        for (0..most_catch_up_frames) |_| {
+            if (harness.ui.nextFrame(&harness.tour.sources) != .immediately) break;
+            try harness.followNextFrame();
+        } else return error.TheTourNeverWentIdle;
+        const next = harness.ui.nextFrame(&harness.tour.sources);
+        try testing.expect(next == .at);
+        const minute_turn = harness.tour.port_feed.nextChangeAt(next.at).?;
+        if (next.at.nanoseconds == minute_turn.nanoseconds) {
+            const since_start = next.at.nanoseconds - harness.tour.started_at.nanoseconds;
+            try testing.expectEqual(0, since_start % std.time.ns_per_s);
+        }
+        try harness.followNextFrame();
+        const minute = harness.tour.port_snapshot.now / std.time.s_per_min;
+        if (minute != shown_minute) minutes_turned += 1;
+        shown_minute = minute;
+    }
+    try testing.expect(minutes_turned >= wakes / 3);
 }
 
 test "the shell shows the model stepped on the frames, the same every run and as the model stepped alone" {

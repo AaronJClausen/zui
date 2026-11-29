@@ -353,10 +353,12 @@ pub fn HostOn(comptime Platform: type) type {
                     try self.driver.start(self.io);
                     self.phase = .running;
                 },
-                .running => _ = self.woken.swap(false, .acq_rel),
+                .running => {},
             }
             const stepped = SteppedIo.behind(self.io);
             if (stepped) |stepped_io| stepped_io.step(self.platform.now().nanoseconds);
+            // A wake before this turn's frame, the tasks' included, is drawn by it.
+            _ = self.woken.swap(false, .acq_rel);
             if (!self.context_lost and self.page_shown) try self.resumeSurfaces();
             if (self.context_lost) self.suspendSurfaces();
             const next = try self.driver.step() orelse return self.end();

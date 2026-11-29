@@ -383,6 +383,7 @@ pub fn Tour(comptime kit: type) type {
             if (kit.Inspector != void and tour.zui_debug_open) tour.zui_debug_inspector.declare(ui);
 
             if (tour.live) ui.requestFrame();
+            tour.port_feed.followHeartbeat(if (tour.heartbeat) tour.started_at else null);
             if (tour.port_feed.nextChangeAt(ui.now())) |change| ui.requestFrameAt(change);
             if (tour.heartbeat) {
                 const next_second = @floor(frame_shell.seconds) + 1;

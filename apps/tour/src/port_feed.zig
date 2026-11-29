@@ -22,6 +22,7 @@ pub const source_mailbox_capacity = telemetry_stream_capacity;
 pub const most_ticks_per_catch_up = 360;
 
 const tick_nanoseconds: u64 = port.tick_seconds * std.time.ns_per_s;
+const no_heartbeat = std.math.maxInt(u32);
 
 /// How fast simulated time runs against the tour's clock.
 pub const Speed = enum(u8) {
@@ -395,6 +396,9 @@ pub const PortFeed = struct {
     sources_demanded: TelemetrySources = .initEmpty(),
     /// Set when a command or a new speed should not wait for the minute.
     nudge: std.Io.Event = .unset,
+    /// The nanoseconds past each whole second of the `Io`'s awake clock
+    /// at which the frame's heartbeat wakes it, or `no_heartbeat`.
+    heartbeat_phase_nanoseconds: std.atomic.Value(u32) = .init(no_heartbeat),
 
     owed_simulated_nanoseconds: u64 = 0,
     event_cursor: u64 = 0,
@@ -529,8 +533,25 @@ pub const PortFeed = struct {
         return feed.sources_demanded.count() != 0;
     }
 
+    /// The UI thread: the frame wakes each whole second from `origin`, or
+    /// on no heartbeat for null. The shown minute's turn then waits for the
+    /// heartbeat at or after it, and costs no frame of its own.
+    pub fn followHeartbeat(feed: *PortFeed, origin: ?zui.Instant) void {
+        const phase: u32 = if (origin) |instant| @intCast(instant.nanoseconds % std.time.ns_per_s) else no_heartbeat;
+        feed.heartbeat_phase_nanoseconds.store(phase, .monotonic);
+    }
+
+    fn heartbeatAtOrAfter(feed: *const PortFeed, nanoseconds: u64) u64 {
+        const phase = feed.heartbeat_phase_nanoseconds.load(.monotonic);
+        if (phase == no_heartbeat) return nanoseconds;
+        const into_second = nanoseconds % std.time.ns_per_s;
+        const until_heartbeat = (phase + std.time.ns_per_s - into_second) % std.time.ns_per_s;
+        return nanoseconds + until_heartbeat;
+    }
+
     /// While the frames step the model: the instant the shown minute turns,
-    /// for the frame to ask for; null while paused or on a producer.
+    /// or the heartbeat after it, for the frame to ask for; null while
+    /// paused or on a producer.
     pub fn nextChangeAt(feed: *const PortFeed, now: zui.Instant) ?zui.Instant {
         if (feed.stepper != .frames) return null;
         const multiplier = feed.speed.load(.monotonic).multiplier();
@@ -538,7 +559,7 @@ pub const PortFeed = struct {
         const into_minute: u64 = feed.model.now % 60;
         const simulated_left = (60 - into_minute) * std.time.ns_per_s -| feed.owed_simulated_nanoseconds;
         const anchor = feed.frames_stepped_at orelse now;
-        return .fromNanoseconds(anchor.nanoseconds + (std.math.divCeil(u64, @max(1, simulated_left), multiplier) catch unreachable));
+        return .fromNanoseconds(feed.heartbeatAtOrAfter(anchor.nanoseconds + (std.math.divCeil(u64, @max(1, simulated_left), multiplier) catch unreachable)));
     }
 
     /// The UI thread, while declaring: this frame's view, of the snapshot
@@ -585,16 +606,19 @@ pub const PortFeed = struct {
         return feed.publish(ticks != 0);
     }
 
-    /// The tour's time until the producer must step again: the next tick
-    /// while a command waits or a page follows the vessels, otherwise the
-    /// tick that turns the shown minute; null while paused.
-    fn nanosecondsUntilNextStep(feed: *const PortFeed) ?u64 {
+    /// The time from `now`, on the `Io`'s awake clock, until the producer
+    /// must step again: the next tick while a command waits or a page
+    /// follows the vessels, otherwise the tick that turns the shown minute,
+    /// or the heartbeat after it; null while paused.
+    pub fn nanosecondsUntilNextStep(feed: *const PortFeed, now: u64) ?u64 {
         const multiplier = feed.speed.load(.monotonic).multiplier();
         if (multiplier == 0) return null;
         const every_tick = feed.motion_followed.load(.monotonic) or feed.model.pending_count != 0;
         const seconds_left: u64 = if (every_tick) port.tick_seconds else 60 - feed.model.now % 60;
         const simulated_left = seconds_left * std.time.ns_per_s - feed.owed_simulated_nanoseconds;
-        return std.math.divCeil(u64, simulated_left, multiplier) catch unreachable;
+        const until_step = std.math.divCeil(u64, simulated_left, multiplier) catch unreachable;
+        if (every_tick) return until_step;
+        return feed.heartbeatAtOrAfter(now + until_step) - now;
     }
 
     /// Steps the model by the `Io`'s clock, and sleeps until the next
@@ -606,7 +630,7 @@ pub const PortFeed = struct {
             const now = std.Io.Timestamp.now(io, .awake).toNanoseconds();
             if (feed.advanceBy(@intCast(@max(0, now - stepped_at)))) waker.wake();
             stepped_at = now;
-            const timeout: std.Io.Timeout = if (feed.nanosecondsUntilNextStep()) |nanoseconds| .{ .duration = .{ .raw = .fromNanoseconds(nanoseconds), .clock = .awake } } else .none;
+            const timeout: std.Io.Timeout = if (feed.nanosecondsUntilNextStep(@intCast(@max(0, now)))) |nanoseconds| .{ .duration = .{ .raw = .fromNanoseconds(nanoseconds), .clock = .awake } } else .none;
             feed.nudge.waitTimeout(io, timeout) catch |err| switch (err) {
                 error.Timeout => {},
                 error.Canceled => |canceled| return canceled,
