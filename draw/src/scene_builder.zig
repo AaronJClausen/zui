@@ -586,11 +586,11 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     return;
                 }
                 if (isTransparent(line.style.color)) return pass.cull();
-                const reach = 2 * @abs(line.style.size);
-                const reached = pass.pixelBounds(.{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach }) orelse return pass.cull();
-                if (!pass.touchesAnyPixel(reached)) return pass.cull();
                 var clamped = false;
                 const placement: GlyphPlacement = .init(pass, pass.deviceColor(line.style.color, &clamped));
+                const reach = 2 * @abs(line.style.size);
+                const reached = pass.pixelBox(.{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach });
+                if (!placement.surelyTouchesAnyPixel(reached) and GlyphPlacement.touchingBoundsOf(pass, reached) == null) return pass.cull();
                 const records = builder.primitive_storage[builder.primitive_count..];
                 const placed = if (stored_run) |run| placed: {
                     const quads = run.quads(rect, pass.pixels_per_unit);
@@ -612,6 +612,21 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 touched_any: bool = false,
                 /// A glyph that touches a pixel found no record.
                 out_of_room: bool = false,
+
+                /// False when `records` has no room for the glyph.
+                inline fn append(placed: *PlacedGlyphs, placement: *const GlyphPlacement, records: []Primitive, bounds: [4]f32, glyph: GlyphAtlas.Glyph) bool {
+                    if (!placed.touched_any) {
+                        placed.touched_any = true;
+                        placed.culled_before_first = placed.culled;
+                    }
+                    if (placed.written == records.len) {
+                        placed.out_of_room = true;
+                        return false;
+                    }
+                    placement.write(&records[placed.written], bounds, glyph);
+                    placed.written += 1;
+                    return true;
+                }
             };
 
             /// What every glyph of a text is drawn with.
@@ -629,35 +644,34 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 fn init(pass: *const Pass, color: Color) GlyphPlacement {
                     const clip = pass.clip_box;
                     const clip_has_area = clip[0] < clip[2] and clip[1] < clip[3];
+                    var template: Primitive = undefined;
+                    const glyph = &zeroed(&template).glyph;
+                    glyph.header = pass.header(.glyph, .round, .solid);
+                    glyph.color = color;
+                    glyph.page = pass.glyph_atlas_texture orelse 0;
                     return .{
-                        .template = .{ .glyph = .{
-                            .header = pass.header(.glyph, .round, .solid),
-                            .bounds = @splat(0),
-                            .atlas = @splat(0),
-                            .color = color,
-                            .page = pass.glyph_atlas_texture orelse 0,
-                        } },
+                        .template = template,
                         .pixels_per_unit = pass.pixels_per_unit,
                         .untransformed_clip = if (pass.transform == 0 and clip_has_area) clip else @splat(std.math.nan(f32)),
                         .pass = pass,
                     };
                 }
 
-                /// The pixel bounds of a glyph whose quad is at `position`,
-                /// or null when it touches no pixel.
-                inline fn touchingBounds(placement: *const GlyphPlacement, position: zui_glyphs.Edges, half_texel_units: f32) ?[4]f32 {
+                /// A glyph's coverage in pixels, from its quad at `position`,
+                /// as `pixelBounds` would find it before its clamps.
+                inline fn pixelBox(placement: *const GlyphPlacement, position: zui_glyphs.Edges, half_texel_units: f32) @Vector(4, f32) {
                     const coverage_near: @Vector(2, f32) = .{ position.left + half_texel_units, position.top + half_texel_units };
                     const coverage_far: @Vector(2, f32) = .{ position.right - half_texel_units, position.bottom - half_texel_units };
                     const scale: @Vector(2, f32) = @splat(placement.pixels_per_unit);
                     const near = coverage_near * scale;
                     const far = (coverage_near + (coverage_far - coverage_near)) * scale;
-                    const box: @Vector(4, f32) = .{ near[0], near[1], far[0], far[1] };
-                    if (placement.surelyTouchesAnyPixel(box)) return box;
-                    return touchingBoundsOf(placement.pass, box);
+                    return .{ near[0], near[1], far[0], far[1] };
                 }
 
-                /// Kept out of line, as few glyphs need it, so that the
-                /// loop over a text's glyphs keeps its registers.
+                /// The bounds of `box` when it touches a pixel, for a box
+                /// `surelyTouchesAnyPixel` cannot tell. Kept out of line, as
+                /// few glyphs need it, so that the loop over a text's glyphs
+                /// keeps its registers.
                 noinline fn touchingBoundsOf(pass: *const Pass, box: [4]f32) ?[4]f32 {
                     @branchHint(.cold);
                     const bounds = boundsOf(box) orelse return null;
@@ -719,33 +733,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 var source = glyph_source;
                 const half_texel_units = 0.5 * units_per_raster_pixel;
                 var placed: PlacedGlyphs = .{};
-                const first_bounds = while (source.next()) |stored| {
-                    const position = zui_glyphs.glyphPositionOf(stored.extent, stored.pen_x, origin_x, baseline, units_per_raster_pixel, placement.pixels_per_unit);
-                    if (placement.touchingBounds(position, half_texel_units)) |bounds| {
-                        if (records.len == 0) break .{ bounds, null };
-                        break .{ bounds, stored.glyph };
-                    }
-                    placed.culled += 1;
-                } else return placed;
-                placed.touched_any = true;
-                placed.culled_before_first = placed.culled;
-                placement.write(&records[0], first_bounds[0], first_bounds[1] orelse {
-                    placed.out_of_room = true;
-                    return placed;
-                });
-                placed.written = 1;
                 while (source.next()) |stored| {
                     const position = zui_glyphs.glyphPositionOf(stored.extent, stored.pen_x, origin_x, baseline, units_per_raster_pixel, placement.pixels_per_unit);
-                    const bounds = placement.touchingBounds(position, half_texel_units) orelse {
-                        placed.culled += 1;
-                        continue;
-                    };
-                    if (placed.written == records.len) {
-                        placed.out_of_room = true;
-                        return placed;
-                    }
-                    placement.write(&records[placed.written], bounds, stored.glyph);
-                    placed.written += 1;
+                    const box = placement.pixelBox(position, half_texel_units);
+                    if (placement.surelyTouchesAnyPixel(box)) {
+                        if (!placed.append(&placement, records, box, stored.glyph)) return placed;
+                    } else if (GlyphPlacement.touchingBoundsOf(placement.pass, box)) |bounds| {
+                        if (!placed.append(&placement, records, bounds, stored.glyph)) return placed;
+                    } else placed.culled += 1;
                 }
                 return placed;
             }
@@ -908,8 +903,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// bottom; null for a rectangle with no area, or with a NaN,
             /// which fails the comparisons.
             fn pixelBounds(pass: *const Pass, rect: zui.Rect) ?[4]f32 {
+                return boundsOf(pass.pixelBox(rect));
+            }
+
+            /// `rect` in the primitive's own pixels, as `pixelBounds`
+            /// finds it before its clamps.
+            inline fn pixelBox(pass: *const Pass, rect: zui.Rect) [4]f32 {
                 const scale = pass.pixels_per_unit;
-                return boundsOf(.{ rect.x * scale, rect.y * scale, (rect.x + rect.width) * scale, (rect.y + rect.height) * scale });
+                return .{ rect.x * scale, rect.y * scale, (rect.x + rect.width) * scale, (rect.y + rect.height) * scale };
             }
 
             fn pixelLength(pass: *const Pass, units: f32) f32 {

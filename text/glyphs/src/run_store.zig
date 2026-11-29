@@ -5,7 +5,6 @@ const layOut = @import("layout.zig").layOut;
 const pixel_grid = @import("pixel_grid.zig");
 const RunMetrics = pixel_grid.RunMetrics;
 const GlyphQuad = pixel_grid.GlyphQuad;
-const Edges = pixel_grid.Edges;
 const Codepoints = @import("codepoints.zig").Codepoints;
 
 /// How much a `RunStore` reserves at `init`.
@@ -109,11 +108,6 @@ pub fn RunStore(comptime AtlasType: type) type {
                 const stored = self.glyphs[self.next_index];
                 self.next_index += 1;
                 return pixel_grid.glyphQuadAt(AtlasType.side, stored.glyph, stored.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
-            }
-
-            /// Where `next` draws `stored`, one of `glyphs`.
-            pub fn positionOf(self: *const RunQuads, stored: StoredGlyph) Edges {
-                return pixel_grid.glyphPositionOf(stored.extent, stored.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
             }
         };
 

@@ -21,8 +21,9 @@ added on 2026-11-28 and 2026-11-29, are done;
 `16-defects:02-windows-host` is built and cross-checked on Linux, and
 waits on Windows for its tests; `16-defects:13-test-compile-time`, added
 on 2026-11-28, is done; `16-defects:14-builder-glyph-path`, added on
-2026-11-28, and `16-defects:15-node-graph-focus-ring-on-an-edge`, added
-on 2026-11-29, are not started.
+2026-11-28, is in progress; and
+`16-defects:15-node-graph-focus-ring-on-an-edge`, added on 2026-11-29,
+is not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -45,7 +46,7 @@ slices it then.
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | done |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
-| `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | not started |
+| `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | in progress: the Plan is built, 89 instructions a glyph from 272; the budget is still missed |
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
 
 ---
@@ -811,15 +812,46 @@ Measure each change with `draw/`'s `zig build counts`, then time it.
 
 - [ ] `draw/`'s `zig build bench -- --check-targets`, in benchmarking
   mode, meets "1,000 texts, warm: building primitives < 150 µs"
-- [ ] the test card's approved images are unchanged, and
+- [x] the test card's approved images are unchanged, and
   `zig build counts` grows by no row elsewhere
 
 **Waits for** nothing.
 
 **Spec.** §13.6, §20.2.
 
-**Status.** Not started. Proposed after `16-defects:07-warm-glyphs` on
-2026-11-28; it closes `17-draw:02-scene-builder`.
+**Status.** In progress: the Plan is built, and the budget is still
+missed. A text's glyphs are placed out of line, `placeGlyphs` in
+`draw/src/scene_builder.zig`, into the records past the scene's, each
+copied whole from a template and given its bounds and the atlas's
+integers; one vector test, exact for every glyph it passes, stands for
+the NaN and limit clamps and the clip test, and a glyph it cannot tell
+falls back to them; the batch opens and the atlas binds once a text,
+with culled and needed counted as before. The run store keeps each
+glyph's extent in layout units (`zui_glyphs.GlyphExtent`) and finds a
+text by the last pass's run at its ordinal before hashing it. The
+primitives are the same byte for byte, and the approved images pass.
+Under Callgrind, from `67c0e86`:
+
+| Scenario | Before | After | Change |
+|---|---|---|---|
+| 4,096 boxes, depth 8, build | 263,886 | 249,809 | −5.3% |
+| 1,000 texts, warm caches, build | 9,387,360 | 3,063,326 | −67.4% |
+
+The text wall is 89 instructions a glyph, from 272, and 320 µs in normal
+mode, from 881 µs; its D1 misses grew 9.4%, from the larger stored
+glyph. Where the rest lands, a frame of 2,826 texts of 12.2 glyphs:
+about 50 a glyph in `placeGlyphs`'s loop, of which about 25 is the
+position and coverage arithmetic the bit-identical bounds need (the
+snap's `@round` and divide, the half texel added and taken away), 12 the
+vector test, 9 the record and 4 the loop; and about 370 a text, a third
+of the frame: 121 the store's lookup (its key, the byte comparison), and
+the rest the command's bookkeeping (its mark, the text's run and cull,
+the placement, the batch's texture slot, the commit). Meeting 150 µs
+needs work beyond this Plan, for the owner to choose: several glyphs a
+step in vector lanes, from a store kept as arrays of each field; one
+placement and commit for consecutive texts that share a clip, transform
+and batch; or a text's records reused from the last frame when its
+bounds, style and clip are the same.
 
 ## 16-defects:15-node-graph-focus-ring-on-an-edge — A node's focus ring stands out from a selected edge beneath it
 

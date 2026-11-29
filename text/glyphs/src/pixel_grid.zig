@@ -156,11 +156,6 @@ pub fn GlyphQuads(comptime FontSource: type, comptime AtlasType: type) type {
             }
             return null;
         }
-
-        /// Where `next` draws `placed`.
-        pub fn positionOf(self: *const Self, placed: PlacedGlyph(AtlasType.Glyph)) Edges {
-            return glyphPositionAt(placed.glyph, placed.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
-        }
     };
 }
 
