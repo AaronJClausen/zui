@@ -2733,7 +2733,7 @@ const Designed = struct {
         .node_graph_node = .{ .surface = .surface_raised, .shape = .container, .padding = .{ .x = .m, .y = .s }, .target = .pointer },
         .node_graph_node_selected = .{ .surface = .surface_raised, .outline = .on_surface, .shape = .container, .padding = .{ .x = .m, .y = .s }, .target = .pointer },
         .node_graph_node_title = .{ .text = .on_surface, .type = .label_strong, .on = .node_graph_node },
-        .node_graph_port_label = .{ .text = .on_surface_muted, .type = .caption, .on = .node_graph_node },
+        .node_graph_port_label = .{ .text = .on_surface_muted, .type = .caption, .on = .node_graph_node, .states = .{ .hovered = .{ .text = .on_surface }, .pressed = .{ .text = .on_surface }, .focused = .{ .text = .on_surface } } },
         .node_graph_port = .{ .surface = .outline, .outline = .surface_raised, .shape = .indicator },
         .node_graph_edge = .{ .surface = .outline },
         .node_graph_edge_selected = .{ .surface = .accent },

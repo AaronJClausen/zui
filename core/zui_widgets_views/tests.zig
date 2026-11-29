@@ -908,6 +908,12 @@ test "every part the views draw reaches the skin" {
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
+    try auditGlanceWithPointer(Component, permutation, preview, .away);
+}
+
+const Pointer = union(enum) { away, hovering: zui.Id, clicked: zui.Id };
+
+fn auditGlanceWithPointer(comptime Component: type, permutation: zui_design.Permutation, preview: anytype, pointer: Pointer) !void {
     var resolved: zui.design.Tokens(Ui, void) = .{};
     _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(.{}), &resolved);
     const skinned: Widgets = .{ .skin = .{ .tokens = &resolved } };
@@ -933,6 +939,11 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
     defer fixture.deinit();
     _ = try fixture.driver.frame(&shown, Shown.declare, &events);
     _ = try fixture.driver.frame(&shown, Shown.declare, &.{});
+    switch (pointer) {
+        .away => {},
+        .hovering => |element_id| _ = try fixture.driver.hover(&shown, Shown.declare, element_id),
+        .clicked => |element_id| _ = try fixture.driver.click(&shown, Shown.declare, element_id),
+    }
     const frame = try fixture.driver.pressKeys(&shown, Shown.declare, &.{.tab});
     const options: zui_design.AuditOptions = .fromTokens(&resolved, permutation.axes.contrast);
     var room: [page_room]zui_design.Finding = undefined;
@@ -964,6 +975,27 @@ test "every view audits clean in every scheme and density" {
                     try auditGlance(Component, permutation, Glance.preview(permutation));
                 }
             }
+        }
+    }
+}
+
+test "a node graph audits clean with its selected node hovered, another hovered, and one clicked and tabbed past, in every scheme and density" {
+    const NodeGraph = zui_widgets_views.previews.NodeGraph;
+    const preview_graph_id: zui.Id = .of("preview.node_graph");
+    const selected_node_index = 1;
+    const unselected_node_index = 0;
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
+        for (std.enums.values(zui.design.Density)) |density| {
+            const permutation: zui_design.Permutation = .{
+                .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast(), .density = density },
+                .preview = 0,
+            };
+            const pointers = [_]Pointer{
+                .{ .hovering = preview_graph_id.indexedChild("node", selected_node_index) },
+                .{ .hovering = preview_graph_id.indexedChild("node", unselected_node_index) },
+                .{ .clicked = preview_graph_id.indexedChild("node", selected_node_index) },
+            };
+            for (pointers) |pointer| try auditGlanceWithPointer(NodeGraph, permutation, NodeGraph.Content{ .selected = true }, pointer);
         }
     }
 }

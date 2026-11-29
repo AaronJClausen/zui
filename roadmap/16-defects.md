@@ -17,10 +17,10 @@ unit tests compile and run in under 45 seconds after an edit.
 `16-defects:05-glyph-atlas` are done, and so is
 `16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
 `16-defects:07-warm-glyphs`, `16-defects:08-flat-sparkline`,
-`16-defects:09-tree-row-ids-on-32-bit` and
+`16-defects:09-tree-row-ids-on-32-bit`,
+`16-defects:11-node-graph-label-contrast` and
 `16-defects:12-scripted-text-on-wayland` are done;
-`16-defects:10-tall-scroll-content` and
-`16-defects:11-node-graph-label-contrast`, added on 2026-11-29, are not
+`16-defects:10-tall-scroll-content`, added on 2026-11-29, is not
 started; `16-defects:02-windows-host` is built and cross-checked on
 Linux, and waits on Windows for its tests;
 `16-defects:13-test-compile-time`, added on 2026-11-28, is done, and
@@ -44,7 +44,7 @@ slices it then.
 | `16-defects:08-flat-sparkline` A flat sparkline above about 8 draws NaN geometry | done |
 | `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | done |
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
-| `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
+| `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | done |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
 | `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | not started |
@@ -615,15 +615,28 @@ selected and hovered node's surface, in every scheme and density.
 
 **Done when.**
 
-- [ ] `nodeGraph`'s previews audit clean with a node selected and
+- [x] `nodeGraph`'s previews audit clean with a node selected and
   hovered, in every scheme and density
-- [ ] Cargo flow's audit test selects a crane before auditing
+- [x] Cargo flow's audit test selects a crane before auditing
 
 **Waits for** nothing.
 
 **Spec.** §18.3, §19.9.
 
-**Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+**Status.** Done. The label was styled `.idle` whatever the node's
+state, and its `on_surface_muted` held only on the idle surface: on the
+focused node's, #e2e5eb in the light scheme, it measured Lc 70.5 (Lc 75
+asked), and on the hovered node's, #e7ebf0, Lc 73.8. `graphNode` now
+styles the title and the port labels in the node's state, and
+`node_graph_port_label` takes `on_surface` while hovered, pressed or
+focused, the role the state's surface is audited against. A test in
+`core/zui_widgets_views/tests.zig` audits the selected preview with the
+selected node hovered, another hovered, and the selected one clicked and
+Tab pressed past it, in all four schemes and three densities: 36 audits,
+none with a finding; it found both pairs before the change. Cargo flow's
+audit, with crane 1 clicked and Tab pressed, finds nothing in light or
+dark; it found two labels at Lc 70.5 before. The fluent, libadwaita and
+breeze designs of `themes/` still audit clean.
 
 ## 16-defects:12-scripted-text-on-wayland — Text the test card's script types reaches its field on Wayland
 

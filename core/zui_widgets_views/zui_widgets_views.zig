@@ -1028,9 +1028,10 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         fn graphNode(self: Self, ui: *Ui, node_id: zui.Id, node: GraphNode, view: *const GraphView, selected: bool, row_height: f32) void {
             const zoom = view.zoom;
-            const look = self.widgets.style(ui, if (selected) .node_graph_node_selected else .node_graph_node, ui.widgetState(node_id));
-            const title = self.widgets.style(ui, .node_graph_node_title, .idle);
-            const port_label = self.widgets.style(ui, .node_graph_port_label, .idle);
+            const node_state = ui.widgetState(node_id);
+            const look = self.widgets.style(ui, if (selected) .node_graph_node_selected else .node_graph_node, node_state);
+            const title = self.widgets.style(ui, .node_graph_node_title, node_state);
+            const port_label = self.widgets.style(ui, .node_graph_port_label, node_state);
             const port = self.widgets.style(ui, .node_graph_port, .idle);
             const effects: Ui.Effects = .{ .shadow = look.shadow };
             const width = node.width * zoom;

@@ -122,13 +122,15 @@ test "a crane that cannot work glows amber while the shift is paused, and stops 
     try testing.expect(shown.rectOf(parts.glowId(parts.craneNode(crane))) == null);
 }
 
-test "Cargo flow audits clean in light and dark, fits the default window and a small one, and a selected crane offers its berths" {
+test "Cargo flow audits clean in light and dark with a crane selected, fits the default window and a small one, and the selected crane offers its berths" {
     const kit = tests.KitFor(tests.renderers[0]);
     const parts = Fixture(kit).parts;
     var fixture: Fixture(kit) = .{};
     try fixture.init();
     defer fixture.deinit();
     fixture.tour_fixture.step(ticks_per_hour);
+    try fixture.harness().click(parts.nodeId(parts.craneNode(0)));
+    try testing.expectEqual(@as(?usize, parts.craneNode(0)), fixture.page().view.selected);
     const room = try testing.allocator.alloc(zui_design.Finding, 256);
     defer testing.allocator.free(room);
     var finding_count: usize = 0;
@@ -148,7 +150,6 @@ test "Cargo flow audits clean in light and dark, fits the default window and a s
         try testing.expectEqual(@as(f32, 0), tests.Harness(kit).stageOverflow(settled)[0]);
         try testing.expectEqual(@as(f32, 0), tests.Harness(kit).stageOverflow(settled)[1]);
     }
-    try fixture.harness().click(parts.nodeId(parts.craneNode(0)));
     try testing.expectEqual(@as(?usize, parts.craneNode(0)), fixture.page().view.selected);
     const selected = fixture.harness().frame(window);
     defer fixture.harness().ui.release(selected);
