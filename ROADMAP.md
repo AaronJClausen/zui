@@ -140,7 +140,6 @@ next. An item's entry is in the file its group names.
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `11-polish:63-color-adjustments-and-high-contrast` | `core/zui_design/`, `apps/tour/`, `apps/review/` | | |
 | `11-polish:51-follow-the-system` | `core/zui_design/`, `apps/tour/` | | |
-| `16-defects:17-dashboard-layers` | `apps/tour/`, `core/zui_widgets_views/` | | |
 | `16-defects:19-cells-audit` | `apps/tour/` | | |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
 | `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-zui-draw` | |
