@@ -42,13 +42,15 @@ own confirmation, which no input of the agent's can give; and seven
 simulated days later the user takes one item back from before a run and
 keeps the run's other changes.
 
-**Status.** Not started.
+**Status.** In progress: `30-assist:01-assist-in-spec` is done, and
+SPEC.md §19.15 states the stage; the rest wait for stage 29 and the
+second breaking change.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `30-assist:01-assist-in-spec` Agents for users, in the spec | not started |
+| `30-assist:01-assist-in-spec` Agents for users, in the spec | done |
 | `30-assist:02-grants` What an agent may see and do, and the user's grants | not started |
 | `30-assist:03-a-person-first` Confirmations an agent cannot reach, and interrupts | not started |
 | `30-assist:04-plans` Plans, approved and run as scripts | not started |
@@ -88,13 +90,13 @@ neither gates nor journals it.
 SPEC.md states grants, plans, confirmations and interrupts, the journal
 and its retention, the model contract and actions, and what each costs.
 
-**Grounding** (at `46e0842`).
+**Grounding** (at `5f2a5c6`).
 
 - The only channel into a running application today that is not its
   host's input is the Windows host's accessibility bridge, through which
   a client in another process toggles, sets, expands, selects, scrolls
   and invokes any control, with no grant
-  (`hosts/native/windows/accessibility.zig:79`).
+  (`hosts/native/windows/accessibility.zig:906`).
 - An event does not say where it came from: a host's events and the
   application's own, appended in `zuiRecord`, are one list
   (`core/zui_app/zui_app.zig:798`).
@@ -106,8 +108,8 @@ and its retention, the model contract and actions, and what each costs.
 - The host's services are the clipboard, notifications, file dialogs,
   opening URLs and menus (`core/src/services.zig:12`); none keeps data
   between runs.
-- Floating layers draw above an application, as the inspector does
-  (`core/zui_debug/zui_debug.zig`).
+- Floating layers draw above an application, as the inspector's panel
+  does (`core/zui_debug/zui_debug.zig:480`).
 
 **Plan.** Write SPEC.md §19's section for `zui_assist`:
 
@@ -154,20 +156,40 @@ graph; `20-input:01-contract` carries the origin of an event.
 
 **Done when.**
 
-- [ ] SPEC.md has the section, with every API, the plan's format and the
+- [x] SPEC.md has the section, with every API, the plan's format and the
   journal's, and an example of each
-- [ ] the threats are listed with what stops each: an agent approving
+- [x] the threats are listed with what stops each: an agent approving
   its own plan, text in the application asking for more, a plan changed
   after it was shown, input sent to a confirmation, a run that cannot be
   undone
-- [ ] SPEC.md §21 and ARCHITECTURE.md §6 list the stage, and
+- [x] SPEC.md §21 and ARCHITECTURE.md §6 list the stage, and
   `roadmap/decisions.md` records what was settled
 
 **Waits for** `29-agents:01-agents-in-spec`.
 
 **Spec.** §19, §21, which this item writes.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.15 states `zui_assist`: what a build
+contains, and that a release build reaches an agent only by its grants;
+exposure by node, inherited, with areas and concealed text; grants and
+their lengths, the views they filter and the input they refuse, with the
+errors; person-only subtrees in the core, the layer of pages, the
+indicator, the stop key and pausing; plans, their format, seal, page,
+approval, run and halts; actions of three kinds and their effects; the
+journal contract, runs, undoing and taking back; retention, the storage
+service, the journal's format and the history; the model contract and
+the recording model; pairing a user's own agent; what an agent reads
+being data; fifteen threats with what stops each; and its limits,
+compile errors and costs, each with an example. §3.3 names
+`zui_assist`'s edges in the module graph; §19.14 gains the `#=<hash>`
+selector and a plan's `plan` and `says` lines; §16.3 lists the planned
+`zuiStorage` and `zuiActivity` services; §13.5 the two fields of
+`Semantics`; §1 a non-goal, a model or a request to a network.
+ARCHITECTURE.md §6's row for stage 30 says where each part lives,
+`20-input:01-contract` carries the semantics' new fields beside the
+origin, and `roadmap/decisions.md` records the retention as made, with
+what the section settled. SPEC.md §21 already listed the stage. No build
+option was needed. Documents only; nothing was measured.
 
 ## 30-assist:02-grants — What an agent may see and do, and the user's grants
 
@@ -195,7 +217,7 @@ core sees them; an agent's input given the agent's origin.
 `29-agents:03-changes-and-problems`,
 `20-input:02-core-and-modules-adopt`.
 
-**Spec.** The section `30-assist:01-assist-in-spec` writes, §13.5.
+**Spec.** §19.15.1 to §19.15.3, §13.5.
 
 **Status.** Not started.
 
@@ -221,7 +243,7 @@ any input of the user's pausing the run until the user resumes it.
 
 **Waits for** `30-assist:02-grants`.
 
-**Spec.** As `30-assist:02-grants`, §8.4.
+**Spec.** §19.15.4, §8.4, §16.3's `zuiActivity`.
 
 **Status.** Not started.
 
@@ -247,7 +269,7 @@ written to the journal.
 
 **Waits for** `30-assist:03-a-person-first`, `29-agents:06-scripts`.
 
-**Spec.** As `30-assist:02-grants`.
+**Spec.** §19.15.5, §19.14.9.
 
 **Status.** Not started.
 
@@ -276,7 +298,7 @@ key; compensating actions run in reverse; all in memory fixed at `init`.
 
 **Waits for** `30-assist:01-assist-in-spec`.
 
-**Spec.** As `30-assist:02-grants`, §19.3.
+**Spec.** §19.15.7, §19.3.
 
 **Status.** Not started.
 
@@ -301,7 +323,7 @@ expired by the retention, and bounded as the spec says.
 
 **Waits for** `30-assist:05-journal`.
 
-**Spec.** As `30-assist:02-grants`, §16.3.
+**Spec.** §19.15.8, §16.3's `zuiStorage`.
 
 **Status.** Not started.
 
@@ -324,7 +346,7 @@ the user picks; open from the indicator.
 
 **Waits for** `30-assist:06-retention`.
 
-**Spec.** As `30-assist:02-grants`, §19.2.
+**Spec.** §19.15.8's history, §19.2.1.
 
 **Status.** Not started.
 
@@ -346,7 +368,7 @@ answers from a file; the conversation and its tools from the grant.
 
 **Waits for** `30-assist:01-assist-in-spec`.
 
-**Spec.** As `30-assist:02-grants`, §14, §16.
+**Spec.** §19.15.9, §14, §16.1.
 
 **Status.** Not started.
 
@@ -370,7 +392,7 @@ same approval.
 **Waits for** `30-assist:04-plans`, `30-assist:08-models`,
 `29-agents:08-probes`.
 
-**Spec.** As `30-assist:02-grants`.
+**Spec.** §19.15.6, §19.14.13.
 
 **Status.** Not started.
 
@@ -393,7 +415,7 @@ the application allows more; every request through the grants.
 
 **Waits for** `30-assist:04-plans`, `29-agents:10-mcp-and-skill`.
 
-**Spec.** As `30-assist:02-grants`.
+**Spec.** §19.15.10, §19.14.2.
 
 **Status.** Not started.
 
@@ -414,6 +436,6 @@ case, its headless test on the recording model and its script.
 **Waits for** `30-assist:07-history`, `30-assist:09-actions`,
 `30-assist:10-bring-your-own-agent`, `11-polish:10-samples`.
 
-**Spec.** As `30-assist:02-grants`.
+**Spec.** §19.15, all of it.
 
 **Status.** Not started.

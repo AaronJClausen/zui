@@ -109,7 +109,10 @@ named by an interaction query, which `29-agents` and `30-assist` need so
 that an agent's input is told apart from a person's. Requests: window
 operations, popup surfaces, pointer lock, the text-input session.
 Semantics: the roles, text and live regions `23-accessibility` needs,
-sent as changes. The wire's version changes once.
+sent as changes; a concealed text field's `state.concealed`; and, behind
+`features.assist`, each node's exposure to an agent and its area,
+resolved by inheritance, with `person_only`, as SPEC.md §19.15.2 and
+§19.15.4 state them for `30-assist`. The wire's version changes once.
 
 **Done when.**
 
@@ -130,7 +133,8 @@ sent as changes. The wire's version changes once.
 **Waits for** `19-present:01-contract`.
 
 **Spec.** §7, §13, §19.6, which this item rewrites; §19.14.10, the
-origin it gives each event.
+origin it gives each event; §19.15.2 and §19.15.4, the semantics' fields
+for agents.
 
 **Status.** Not started.
 

@@ -189,6 +189,8 @@ item that raised it.
 | The agent in a build (`29-agents:01-agents-in-spec`) | chosen by the owner as planned, when the agents' section was written: `-Dzui-agent` is on by default in Debug and off in the release modes, where none of `zui_agent` compiles, and a release build reaches agents only through `zui_assist`'s grants (SPEC.md §3.4, §19.14.1). Given explicitly, the option builds in any mode, as a profiled run that replays a script in ReleaseFast needs. Not taken: off unless given, which keeps "pay only for what you declare" literal but leaves an agent unable to use an application its developer did not prepare |
 | One script format (`29-agents:06-scripts`, `26-profile:09-scripted-runs`) | chosen by the owner as planned, when the agents' section was written: `zui_agent`'s line format (SPEC.md §19.14.9) is the one a profiled run replays and a plan is written in, and the profiler's lists of steps, a scripted run's and a guided run's guide, are written in it (§19.12.13). Not taken: a format of the profiler's own |
 | What the agents' section settled (`29-agents:01-agents-in-spec`) | settled with the section, as the packages and the module graph allow: `zui_app` names `zui_agent`, which names `zui_testing`, `zui_design`, `zui_reflect` and `zui_wire`, so the tests of `zui_wire` that turn a `zui_app.Session` become `zui_app`'s, keeping the graph free of cycles; `zui_testing` parses selectors, so a test names elements as an agent does; a headless run is a target of its own, on `zui_agent.Host` and `zui_draw.CpuRenderer`, since no module in `core/` can import `draw/`; a picture is read back from the run's renderer through an optional `zuiReadBack`, and the host's own input path is an optional `zuiInject` (SPEC.md §16.2, §16.3, §19.14) |
+| The journal's default retention (`30-assist:06-retention`) | chosen by the owner as planned, when the users' agents' section was written: 30 days, which the application may change (`Config.retention_days`, 1 to 3,650) and the user sees on every grant and plan page before a run (SPEC.md §19.15.8). Not taken: no default, so that each application must choose |
+| What the users' agents' section settled (`30-assist:01-assist-in-spec`) | settled with the section, as the module graph and the rules allow: `zui_assist` names `zui_agent`, `zui_reflect`, `zui_widgets` and `zui_widgets_data`, and `zui_app` names it; declared, it is in every build, compiling the parts of `zui_agent` it serves through grants and never the development channel, so it needs no build option; a build that keeps no id's names writes a plan's targets as `#=<hash>`, a selector `zui_agent` gains; the core keeps each node's exposure and area and offers `ui.personOnly()`, where it takes only events of the host's origin, the application's refused too, as the item planned, behind `features.assist`, and the semantics gain `agent`, `area` and `state.concealed` with `20-input:01-contract`, so the wire's version changes once; an application's actions are named and typed as `zuiAgent`'s commands are, but declared at compile time, so an inverse not offered or a plan that does not parse fails the build, where `29-agents:08-probes` offers commands at run time; a plan is a script with a `plan` line and `says` clauses, sealed by SHA-256; the stop key is Escape and a confirmation takes no press for 500 ms; the journal is kept by a new optional host service, `zuiStorage`, in a format of sections like the profiler's trace, and the indicator also by an optional `zuiActivity`; the model's conformance suite is `zui_assist.testing`'s, since `zui_testing` lies beneath `zui_assist` (SPEC.md §19.15) |
 
 ## Open
 
@@ -216,12 +218,7 @@ the spec.
    any later catalog work take the planned option unless the owner
    chooses the other.
 
-3. **The journal's default retention** (`30-assist:06-retention`).
-   Planned: 30 days, which the application may change and the user sees
-   before a run. The other option has no default, so each application
-   must choose.
-
-4. **Stacking contexts** (`17-draw:08-stacking-contexts`, SPEC.md §22).
+3. **Stacking contexts** (`17-draw:08-stacking-contexts`, SPEC.md §22).
    A floating element's `z` is the frame's, so a part floating inside an
    overlay paints beneath it unless its `z` is counted from the
    overlay's, which `zui_widgets` does by hand through `overlayLayer`,

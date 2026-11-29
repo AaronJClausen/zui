@@ -99,6 +99,7 @@ packages.
 | a style cascade | it costs time per element and hides where values come from | themes and skins as plain structs (§18) |
 | a task runner or scheduler | work belongs to the application and its `Io` | sources and demand (§14) |
 | reactive data flow | operators and derived streams hide when values change | sources deliver plain values to a frame (§14) |
+| a model, or a request to a network | which model, from which provider, is the application's choice and its user's | the user's own agent, and the model an application supplies through `zui_assist`'s contract (§19.15.9) |
 
 ---
 
@@ -214,9 +215,11 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_widgets_data` and `zui_widgets_views` name the
 `zui_widgets.Widgets` they draw through, and *(planned: stage 29)*
 `zui_app` names `zui_agent`, which names `zui_testing`, `zui_design`,
-`zui_reflect` and `zui_wire` (§19.14). A module may also import its own
-build options (`zui_tracy_options`, `zui_profile_options`) and a
-third-party library it binds, never another part of zui.
+`zui_reflect` and `zui_wire` (§19.14), and *(planned: stage 30)*
+`zui_assist`, which names `zui_agent`, `zui_reflect`, `zui_widgets` and
+`zui_widgets_data` (§19.15). A module may also import its own build
+options (`zui_tracy_options`, `zui_profile_options`) and a third-party
+library it binds, never another part of zui.
 
 ### 3.4 Build options
 
@@ -1700,6 +1703,8 @@ pub const Semantics = struct {
     state: SemanticState = .{},    // checked, expanded, selected; zui adds disabled and focused
     actions: Actions = .initEmpty(),
     level: u8 = 0,                 // a heading's level, 1 for the topmost; 0 for none
+    agent: AgentExposure = .inherit,  // with features.assist: hidden, read, act, irreversible (§19.15.2)
+    area: AgentArea = .none,          // with features.assist: the area an agent is granted (§19.15.2)
 };
 pub const Action = union(ActionKind) { invoke, focus, adjust: i32, scroll: [2]f32, show_menu, dismiss };
 ```
@@ -2511,6 +2516,8 @@ const Win32Host = struct {
     pub const zuiOpenUrl = struct { ... };         // open(host, url)
     pub const zuiMenus = struct { ... };           // popup(host, window, request, items, position, sink); setBar, optional
     pub const zuiFileWatch = struct { ... };       // watch(host, directory, sink): file changes into a source
+    pub const zuiStorage = struct { ... };         // read, write, remove: named bytes kept between runs (planned: stage 30)
+    pub const zuiActivity = struct { ... };        // show(host, window, request, text, items, sink); clear: an agent at work (planned: stage 30)
 };
 ```
 
@@ -2554,6 +2561,11 @@ pub fn isOpenableUrl(url: []const u8) bool   // a scheme of two letters or more,
 | `zuiMenus` | `popup` | `fn (*Host, zui.WindowId, zui.ServiceRequest, []const zui.MenuItem, [2]f32, zui.ServiceSink) zui.ServiceError!void` |
 | | `setBar`, optional | `fn (*Host, zui.WindowId, zui.ServiceRequest, []const zui.MenuItem, zui.ServiceSink) zui.ServiceError!void` |
 | `zuiFileWatch` | `watch` | `fn (*Host, []const u8, zui.FileChangeSink) zui.FileWatchError!void` |
+| `zuiStorage` *(planned: `30-assist:06-retention`)* | `read` | `fn (*Host, zui.ServiceRequest, []const u8, []u8, zui.ServiceSink) zui.ServiceError!void` |
+| | `write` | `fn (*Host, zui.ServiceRequest, []const u8, []const u8, zui.ServiceSink) zui.ServiceError!void` |
+| | `remove` | `fn (*Host, zui.ServiceRequest, []const u8, zui.ServiceSink) zui.ServiceError!void` |
+| `zuiActivity` *(planned: `30-assist:03-a-person-first`)* | `show` | `fn (*Host, zui.WindowId, zui.ServiceRequest, []const u8, []const zui.MenuItem, zui.ServiceSink) zui.ServiceError!void` |
+| | `clear` | `fn (*Host, zui.WindowId) void` |
 
 A service that is not a struct, a function missing or of another type,
 is a compile error:
@@ -6032,10 +6044,9 @@ names `zui_wire` for its tests alone, so the graph keeps no cycle.
 and reads and writes only through the channel `zui_app` gives it.
 
 The agents of an application's users, in a build made for release, are
-`zui_assist`'s *(planned: `30-assist:01-assist-in-spec`)*: grants a
-person gives, plans written as scripts of §19.14.9, and a layer no agent
-sees. **A release build reaches agents only through `zui_assist`'s
-grants, never through this channel.**
+`zui_assist`'s (§19.15): grants a person gives, plans written as scripts
+of §19.14.9, and a layer no agent sees. **A release build reaches agents
+only through `zui_assist`'s grants, never through this channel.**
 
 #### 19.14.1 What a build contains
 
@@ -6043,9 +6054,12 @@ grants, never through this channel.**
 ReleaseFast and ReleaseSmall. Without it, `zui_agent.enabled` is
 `false`, nothing of the module is analyzed, `zui_app` reads no `--agent`
 and opens no channel, and the instruction counts are those of a build
-that never had it. Given explicitly, it builds in any mode, as a
-profiled run that replays a script in ReleaseFast needs (§19.12.13); a
-build made for release leaves it off.
+that never had it. An application that declares `zui_assist` is the one
+exception: in every mode it compiles the parts of `zui_agent` that it
+serves through grants, and never the development channel (§19.15.1).
+Given explicitly, it builds in any mode, as a profiled run that replays
+a script in ReleaseFast needs (§19.12.13); a build made for release
+leaves it off.
 
 With it, ids keep their names as with `-Dzui-debug` (§10.2), so an agent
 names an element by the name its id was made from. `Id.dynamic` still
@@ -6296,6 +6310,7 @@ in a script.
 | `button["Save as…"]` | a label with spaces, brackets or quotes, written as a JSON string |
 | `button[~save]` | a node of the role whose label contains `save`, in any case |
 | `#save` | the element whose id was made from the name `save`, by `Id.of`, `indexed`, `child` or `keyedChild` |
+| `#=4f1c9a03be72d815` | the element whose id's hash is those 16 hex digits, as a plan made in a build that keeps no names writes it (§19.15.1) |
 | `option:3` | the third match, counted from 1 in tree order |
 | `dialog/button[Save]` | a path: a match of its last step inside a match of each step before it, at any depth |
 | `#save&button[Save]` | an element that matches both: its id, and its role and label |
@@ -6566,9 +6581,11 @@ A step names its target by any selector. A handle names an element of
 one session, so a script that holds one is refused: "zui-agent:
 save-vessel.script, line 4: @14 is a handle, which names an element of
 one session; name it by a selector". A view in a script changes nothing
-and is allowed. A plan of `zui_assist` *(planned:
-`30-assist:01-assist-in-spec`)* is a script whose every step names its
-target both by id and by role and label, and carries a `requires`.
+and is allowed. A plan of `zui_assist` (§19.15.5) is a script whose
+every step names its target both by id and by role and label, and
+carries a `requires`; its `plan "<title>"` line and the `says "<words>"`
+that may end a step are a plan's, and a run of the script passes over
+them.
 
 ```text
 zui-agent script 1
@@ -6644,9 +6661,10 @@ an event of another origin. Relay, replay, the wire's records and a
 session's recording keep it, so a replayed session knows whose input
 each event was. The core applies an event the same whatever its origin,
 except where a layer takes input of one origin alone, as `zui_assist`'s
-confirmations take only the host's; and an interaction query can say
-which origin answered it, which `20-input:01-contract` specifies with
-the record.
+person-only pages take only the host's (§19.15.4); what `zui_assist`
+appends for an agent is of the `agent` origin too; and an interaction
+query can say which origin answered it, which `20-input:01-contract`
+specifies with the record.
 
 #### 19.14.11 `zui-agent`
 
@@ -6704,7 +6722,8 @@ commands with typed parameters it may call between frames, and marks it
 records, none of which needs a UI. `describe` lists them. State is read
 through `zui_reflect`'s view of its fields; a command's parameters are a
 struct of plain data with defaults, written as JSON. `zui_assist`'s
-actions are declared the same way.
+actions are named and typed the same way, and declared at compile time
+(§19.15.6).
 
 ```zig
 pub fn zuiAgent(app: *App, offer: *zui_agent.Offer) void {
@@ -6832,6 +6851,958 @@ frame it pays for nothing until a reply: a reply's changes cost one pass
 over the frame's semantic nodes and one over the frame before's, its
 problems one audit of the frame (§19.11's cost), and a picture one
 read-back.
+
+### 19.15 `zui_assist`
+
+An API through which an application released on zui lets its users bring
+an agent of their own to do tasks in it, and offers actions of its own
+that a model does for them, behind a gate a person controls.
+`zui_assist` is a module on the public API, in `core/zui_assist/`. It
+stands on `zui_agent`'s protocol, views, selectors and scripts (§19.14),
+and adds what an application's users need and a developer does not: what
+an agent may see and do, the grants a person gives, plans a person
+approves, a layer of the window no agent reaches, and a journal that
+undoes an agent's work for days. Four rules hold throughout:
+
+- **Nothing without a grant.** An application declares what an agent may
+  see and do; the user grants some of it; what is not granted is neither
+  seen nor done (§19.15.2, §19.15.3).
+- **A plan, once approved, is a script.** It runs as it was shown, or
+  stops (§19.15.5).
+- **A person always comes first.** What only a person may answer is
+  drawn where an agent can neither see nor act, and the person stops,
+  pauses or takes over an agent at any moment (§19.15.4).
+- **Every run can be undone, for days.** What cannot be undone says so,
+  and is asked for every time (§19.15.7, §19.15.8).
+
+zui ships no model and makes no request to a network itself: a user's
+agent attaches from outside (§19.15.10), and an application that offers
+actions supplies its model through a contract (§19.15.9).
+
+In the module graph (§3.3), `zui_assist` names `zui_agent`, whose
+protocol it serves and whose views, selectors and runner of scripts it
+uses; `zui_reflect`, which takes and restores a domain of plain data
+(§19.15.7); and `zui_widgets` and `zui_widgets_data`, through which it
+draws its pages in the application's skin. `zui_app` names `zui_assist`,
+and attaches it when the application declares it. It compiles for
+`wasm32-freestanding`: it opens nothing itself, and reads and writes
+only through the host's services and the channel `zui_app` gives it.
+
+What it does not cover: a platform's accessibility API is open to any
+assistive technology the user runs, and must stay so. A program that
+drives the application through it, or through the system's input, is the
+platform's, and `zui_assist` neither gates nor journals it (§19.15.12).
+
+#### 19.15.1 What a build contains
+
+An application declares `zui_assist` by a type and a field:
+
+```zig
+const App = struct {
+    pub const Host = zui_host.Host;
+    pub const Renderer = zui_sokol.Renderer;
+    pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Sources = AppSources }));
+
+    pub const Area = enum { vessels, schedule, accounts };
+    pub const Assist = zui_assist.Assist(App, .{
+        .areas = .init(.{
+            .vessels = .{ .label = "Vessels", .changes = &.{.vessels} },
+            .schedule = .{ .label = "Schedule", .changes = &.{ .schedule, .berths } },
+            .accounts = .{ .label = "Accounts" },
+        }),
+        .actions = actions,                 // §19.15.6
+        .retention_days = 30,               // §19.15.8
+    });
+
+    sources: AppSources = .{},
+    assist: Assist = .{},
+    vessels: VesselTable = .{},
+    schedule: Schedule = .{},
+    berths: [24]Berth = @splat(.{}),
+
+    pub fn zuiJournal(app: *App) struct { vessels: *VesselTable, schedule: *Schedule, berths: *[24]Berth } {
+        return .{ .vessels = &app.vessels, .schedule = &app.schedule, .berths = &app.berths };
+    }
+    pub fn zuiDeclare(app: *App, ui: *Ui) void { ... }
+};
+```
+
+- **Declared, it is in every build.** `-Dzui-agent` (§3.4) does not
+  govern it: a release build of an application that declares
+  `zui_assist` carries it, and compiles the parts of `zui_agent` it
+  serves through grants (the views `outline`, `picture` and `describe`,
+  selectors, actions and the runner of scripts). It never compiles
+  `zui_agent`'s development channel (`--agent`, `ZUI_AGENT`),
+  `zui_agent.Host`, the views `layout` and `commands`, `via host`,
+  `set`, `source`, `read` or `call`: in every mode, an agent reaches a
+  build through `zui_assist` only by its grants.
+- **Not declared, it costs nothing.** An application without an `Assist`
+  field compiles none of it, and has the instruction counts it had.
+- **The context's feature.** `zui_app.contextConfig` turns on
+  `features.semantics` and `features.assist` for an application that
+  declares it. `features.assist` makes the core keep each semantic
+  node's exposure and area (§19.15.2), offer `ui.personOnly()`, and
+  refuse in a person-only subtree every event not of the `host` origin
+  (§19.15.4). Without it, `Semantics.agent` and `Semantics.area` are
+  ignored, `personOnly` is a compile error, and none of it is compiled.
+- **Where it stands.** `zui_app` finds the field `assist` by its type,
+  as it finds `sources`, and starts it before the first frame with the
+  application's `gpa` and `Io`, reserving every store (§19.15.13). It
+  calls it at three places: after the host's poll and the application's
+  `zuiRecord`, where it reads the person's events and appends the
+  agent's, whose origin is `agent` (§19.14.10); after `zuiDeclare`,
+  where it declares its layer (§19.15.4); and with each frame, before it
+  is submitted, where it reads the frame for an agent's views. Requests,
+  the model's answers and the host's storage arrive through sources and
+  the `Io`, and each is handled on the UI thread, between frames. An
+  application that owns its loop calls `record`, `declare` and `observe`
+  of its `Assist` at the same places.
+- **Ids without names.** A release build keeps no id's name (§10.2), so
+  a plan made there names an element by its id's hash,
+  `#=<16 hex digits>` (§19.14.4), which is the same in every build and
+  every run, since an id is a hash of its content. A build that keeps
+  names writes `#<name>`; both match the same element.
+- **The application talks to it** through its field:
+  `app.assist.start(.plan_week, .{})` starts an action (§19.15.6),
+  `app.assist.openHistory()` opens the history, and
+  `app.assist.listen(true)` opens the channel a user's own agent pairs
+  through, which only a person's choice in the application should call
+  (§19.15.10).
+
+#### 19.15.2 Exposure
+
+*(planned: `30-assist:02-grants`)*. An application says what an agent
+may see and do, by element, in its semantics:
+
+```zig
+pub const AgentExposure = enum(u8) {
+    inherit,        // the nearest node around it decides; the root takes Config.exposure
+    hidden,         // never in a view, and never acted on, whatever is granted
+    read,           // in a view when granted; never acted on
+    act,            // in a view when granted, and acted on when granted act
+    irreversible,   // as act, but every act asks the person, every time, and no grant covers it
+};
+
+/// An area the application names, hashed from its name: .of("vessels").
+pub const AgentArea = enum(u32) { none = 0, _, pub fn of(comptime name: []const u8) AgentArea };
+
+pub const Semantics = struct {
+    ...
+    agent: AgentExposure = .inherit,
+    area: AgentArea = .none,        // .none: the area of the nearest node around it
+};
+```
+
+```zig
+ui.open(.{ .id = .of("vessels"), .semantics = .{ .role = .group, .label = "Vessels", .area = Assist.area(.vessels), .agent = .act } });
+    vesselList(app, ui);
+    ui.open(.{ .id = .of("send_manifest"), .semantics = .{ .role = .button, .label = "Email the manifest", .agent = .irreversible } });
+    ui.close();
+ui.close();
+ui.open(.{ .id = .of("owner_notes"), .semantics = .{ .role = .group, .label = "Owner's notes", .agent = .hidden } });
+```
+
+- **Inherited.** A node's exposure and area are those it declares, or
+  else those of the nearest node around it, so marking a group marks
+  everything inside it. The core resolves both as it adds each node to
+  the frame's semantics, so every `SemanticNode` carries its own,
+  resolved, with `person_only` (§19.15.4): 8 bytes more for each node.
+  The root's exposure is `Config.exposure`, `.read` by default, so an
+  application that marks nothing offers reading and no acting. A node
+  inside a `hidden` one is hidden, whatever it declares: nothing inside
+  a hidden subtree can widen it.
+- **Concealed text.** A text field whose text is concealed, as a
+  password's, reports `state.concealed` *(with `20-input:01-contract`)*.
+  Its exposure, left to `.inherit`, is `hidden`; declared `act`, an
+  agent may type into it and never read it. A concealed value is in no
+  view of any agent.
+- **Areas** are named by the application's `Area`, an enum, and each is
+  given its options in the `Assist`'s `areas`: a label, as the person
+  reads it on the grant page, and the journal's domains an act in it may
+  change (§19.15.7). An area that names no domains changes nothing the
+  journal keeps, so every act in it is irreversible.
+  `Assist.area(.vessels)` is the area's `zui.AgentArea`, checked against
+  the enum at compile time; a node whose area matches none the
+  application declares is hidden, and counted in
+  `zui_assist.Diagnostics.undeclared_areas` with its id.
+- **Without semantics,** an element is in no view, and an agent's input
+  on it is refused: a pointer at a position that no node with semantics
+  covers acts on nothing an agent can be granted.
+
+#### 19.15.3 Grants
+
+*(planned: `30-assist:02-grants`)*. A person grants an agent some of
+what the application exposes:
+
+```zig
+pub const Grant = struct {
+    agent: AgentId,                     // a paired agent's, or .application for the application's own model
+    scope: union(enum) { area: zui.AgentArea, action: ActionName, every_area },
+    access: enum { read, act },
+    lasts: enum { run, session, until_revoked },
+    given_at_ns: i64,                   // the wall clock, read through the Io
+};
+```
+
+- **What.** An area, which covers every node in it; an action of the
+  application's (§19.15.6); or every area at once. `read` lets the agent
+  see what is exposed `read`, `act` or `irreversible`; `act` also lets
+  it act on what is exposed `act`. Nothing grants `hidden`, and no grant
+  covers `irreversible`: each act on it asks the person (§19.15.4).
+- **How long.** For the run, ending when the run ends (§19.15.7); for
+  the session, until the application closes; or until revoked, kept by
+  the host's storage (§19.15.8) and shown in the history, where the
+  person revokes it. A revoked grant ends at once: the next step that
+  needs it is refused.
+- **Who gives it.** A grant is made only on the grant page, by the
+  person's input (§19.15.4): an agent's request asks for one, and an
+  application's own action asks for those its plan needs. No request of
+  an agent's makes or widens a grant, and no text the agent sends is
+  shown on the page but its reason, marked as the agent's.
+
+```text
+> ask vessels act for session because "to archive the vessels that left in October"
+ask vessels act for session: granted by the person, until the application closes
+```
+
+**Views leave out what is not granted.** An agent's `outline` shows the
+nodes of the areas granted to it, each area's nodes at the top level, so
+no label of a node around them reaches it; a hidden subtree is left out
+whole, and its count is not said. `describe` says what is granted, the
+areas that are not and the actions on offer, by label, so the agent
+knows what to ask for. `picture` covers every node it may not see,
+hidden or outside its grants, and every person-only one, with mid gray,
+`#808080`, over the node's bounds and every element inside it, so it
+sees that something is there and not what.
+
+```text
+> outline
+@1 group "Vessels" (area vessels, act)
+  @2 list_box "Vessels" [scroll]
+    @3 option "Harbour Light" = "Departed 3 Oct" [invoke]
+    @4 option "Northern Star" = "In port" [invoke]
+  @5 button "Archive selected" [invoke]
+  @6 button "Email the manifest" irreversible [invoke]
+> describe
+harbour 2.4, ReleaseFast, zui_assist 1; paired: "Claude Code", since 2026-11-29
+granted: vessels act, for the session; schedule read, for the run; not granted: accounts
+offered: archive_departed, berth, unberth, send_manifest (irreversible), weekly_tidy, plan_week
+undo: kept 30 days
+```
+
+**Input outside a grant is refused** before the core sees it, and the
+reply says why. A semantic or pointer action names a node; it runs only
+on a node the agent may act on. Raw input at a position runs only where
+the frame's topmost hit region there is an element the agent may act on,
+and keys and text only while focus is in one. A selector that matches
+only nodes the agent may not see is `no_match`, with nearest matches
+among those it may, so a refusal never tells it a hidden node exists.
+Each refusal is counted in the run's journal (§19.15.7):
+
+| `error` | When | The reply also holds |
+|---|---|---|
+| `not_granted` | an action or input on a node the agent sees but may not act on | the grant that would allow it: `ask vessels act` |
+| `asks_person` | an act on an `irreversible` node or action | that it waits for the person (§19.15.4) |
+| `paused` | a request while the run is paused | who paused it, and when |
+| `stopped` | a request after the person stopped the run | nothing ran |
+| `declined` | a grant, a plan or a step the person refused | nothing ran |
+| `halted` | a plan that stopped at a step (§19.15.5) | the step, and why |
+| `not_paired` | any request but `pair` from an agent not paired, or revoked | nothing ran |
+| `unsupported` | a request `zui_assist` never serves: `layout`, `commands`, `via host`, `set`, `source`, `read`, `call` | why |
+
+```text
+> invoke button[Discard]
+invoke button[Discard]: no match; nearest: @5 button "Archive selected"
+> invoke @7
+invoke @7: not granted; @7 button "Add berth" is in area schedule, granted read; ask schedule act
+> pointer down 1180 40
+pointer down 1180 40: not granted; nothing you may act on lies at 1180,40
+```
+
+#### 19.15.4 A person first
+
+*(planned: `30-assist:03-a-person-first`)*. What only a person may
+answer is drawn in a layer of the window that no agent sees and no
+agent's input reaches.
+
+**Person-only subtrees.** `ui.personOnly()`, called after an element's
+`open` in a context with `features.assist`, makes the element and
+everything inside it person-only. The core then:
+
+- takes no event there but of the `host` origin: any other pointer event
+  whose position the subtree's hit regions cover is dropped, neither it
+  nor what lies beneath taking it; any other `action` event naming an
+  element inside it is dropped; any other key, text and composition is
+  dropped while focus is inside it; and focus never moves into it by any
+  other event, Tab included;
+- marks each of its semantic nodes `person_only`, so `zui_assist` leaves
+  them out of every view an agent has, and covers them in a picture;
+- counts each event it dropped in `Diagnostics.refused_events`.
+
+The person's own events, of the `host` origin, reach it as anywhere
+else, a screen reader's actions among them, so a confirmation is read
+and answered by assistive technology as any dialog is. Events of the
+`application` origin do not, so an application that relays input of its
+own, from a remote or a script, cannot answer for the person. This is a
+wall of its own, beside the grants: a grant mistaken or too wide still
+leaves an agent nothing to press there. An application may mark its own
+elements person-only, as a button that deletes an account.
+
+**The layer.** `zui_assist` declares its pages after `zuiDeclare`,
+floating on the root above every layer of the application's, person-only
+and capturing the pointer: the grant page, the plan page (§19.15.5), an
+irreversible step's confirmation, pairing (§19.15.10) and the history
+(§19.15.8). Each is drawn with `zui_widgets` in the application's skin,
+which `Config.Skin` names, and its words are `Config.words`, English
+unless the application gives its own, as an application on `zui_locale`
+does.
+
+- **A confirmation is a page an agent waits on.** While one is open, the
+  agent's requests that would act are answered `asks_person` when it
+  ends; views are still answered, without it.
+- **No press lands by surprise.** A confirmation's buttons take no press
+  for `confirm_after_ms` (500 ms) after the page appears, and then only
+  a press that began on the button, so a click the person aimed at what
+  was there before does not answer it.
+- **Only the person closes it.** Its buttons and a click outside it are
+  the person's to give, and so is Escape, which, while a run is active,
+  is also the stop key; the page also closes when the run it asks for
+  ends or is stopped.
+
+```text
+┌ Claude Code asks ─────────────────────────────────────────────┐
+│ Email the manifest                                            │
+│ The button "Email the manifest" in the group "Vessels".       │
+│ This cannot be undone: it sends from the application.         │
+│                                     [ Don't send ]  [ Send ]  │
+└───────────────────────────────────────────────────────────────┘
+```
+
+**The indicator.** While an agent works, each window shows a small panel
+in its corner, in the same layer: which agent, in which areas, what it
+is doing, and Pause, Stop and History. A host that declares the optional
+`zuiActivity` service (§16.3) also shows it where the system can, in a
+tray or on the window's taskbar button, and a choice there arrives as
+the indicator's.
+
+```text
+● Claude Code is working in Vessels: step 2 of 3, archive selected   [Pause] [Stop] [History]
+```
+
+**Stopping and pausing.** A run is active, paused or ended:
+
+- **The stop key,** `Config.stop_key`, Escape unless the application
+  chooses another, pressed by the person while a run is active or
+  paused, stops it before its next step; that press is not given to the
+  application. With no run, the key is the application's.
+- **Any other input of the person's** pauses the run before its next
+  step, and is given to the application as usual: the person takes over
+  by using the application. Pointer motion alone does not pause it; a
+  press, a wheel, a key, text or an action does.
+- **The indicator's** Pause and Stop do the same, and Resume continues a
+  paused run.
+- **Within one frame.** `zui_assist` reads the person's events in the
+  record before it appends the agent's, so an agent's events in the same
+  record as the person's pause are dropped, and the frame that carries
+  the pause carries none of the agent's.
+- **A paused run** answers the agent `paused` until the person resumes
+  it; a plan resumed checks its next step's precondition again, since
+  the person may have changed what it holds. A stopped run is ended: its
+  journal is kept, and the history offers to undo it.
+
+#### 19.15.5 Plans
+
+*(planned: `30-assist:04-plans`)*. An agent that wants to act outside
+its grant, and every action of the application's that changes anything,
+acts by a plan: a script of §19.14.9's format, shown to the person,
+approved, and then run exactly as shown.
+
+**The format.** A plan is a script whose first line after its version is
+`plan "<title>"`, whose every step names its target both by id and by
+role and label, `#<name>&<role>[<label>]` or `#=<hash>&<role>[<label>]`,
+and carries a `requires`, and which holds no handle and no view. A step
+may end with `says "<words>"`, the agent's description of it. A
+`call <action> <parameters>` step names an action of the application's
+by its name, with its parameters as JSON (§19.15.6). `zui-agent run`
+runs a plan as it runs any script, the `plan` line and the `says`
+clauses changing nothing:
+
+```text
+zui-agent script 1
+plan "Archive the vessels that left in October"
+invoke #=4f1c9a03be72d815&option["Harbour Light"] requires #=4f1c9a03be72d815&option["Harbour Light"] ~ "Departed" says "Select Harbour Light, which left on 3 October"
+call archive_selected {} requires #vessel_list&list_box/option["Harbour Light"] is selected
+invoke #send_manifest&button["Email the manifest"] requires no #vessel_list&list_box/option["Harbour Light"] says "Tell the harbourmaster"
+```
+
+A plan that breaks a rule of the format is refused whole, `parse`, with
+its line: "zui_assist: plan, line 3: invoke button[Save] names its
+target by role and label alone; a plan names it by id too, as
+#save&button[Save]", or "...: has no requires; each step of a plan says
+what must hold before it". The target is a precondition of its own: a
+step runs only when its `#id` matches one node whose role and label are
+those written.
+
+**Sealing.** `zui_assist` copies the plan's bytes into its plan store,
+where nothing writes them again, and seals them by their SHA-256, over
+the bytes as stored, line feeds included. The plan page shows the plan
+from those bytes, with the hash's first eight hex digits, and an
+approval binds the whole hash and the run it starts: it is used once. An
+agent that sends a plan again, changed by a byte, sends a new plan, with
+a new hash, which needs its own approval.
+
+**The page.** Each step in `zui_assist`'s own words, made from the step
+itself: its action, its target's role and label and the nearest dialog,
+menu or labelled group around it, and its precondition. Then the agent's
+`says`, marked as the agent's, so words that misdescribe a step sit
+under the words that describe it. Then its effect, from the
+application's declarations and never the agent's: undoable, compensated
+by an inverse, or irreversible (§19.15.6), with what it changes by
+domain, the grants the plan needs, and how long the journal keeps the
+run. A plan whose run would not fit the journal says so here, before it
+starts (§19.15.8).
+
+```text
+┌ Plan from Claude Code ──────────────────────────────── 3f9a21c0 ┐
+│ "Archive the vessels that left in October"                      │
+│ 1. Select the option "Harbour Light" in the list "Vessels",      │
+│    if its value contains "Departed".                       undo  │
+│    Claude Code says: Select Harbour Light, which left on 3 Oct.  │
+│ 2. Run "Archive selected", if "Harbour Light" is selected.  undo │
+│ 3. Press "Email the manifest" in the group "Vessels", if no     │
+│    option "Harbour Light" is in the list.     cannot be undone; │
+│                                                  asks again     │
+│ Needs: Vessels, act. Changes: vessels. Undo kept for 30 days.   │
+│                                         [ Decline ] [ Approve ] │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**Approving.** Only the person approves, on the page, by an input of the
+`host` origin (§19.15.4). Approval grants, for the run alone, what the
+plan needs and the agent lacks, and nothing else; no request approves,
+and an agent's request with the plan waits until the person answers, its
+reply `declined`, or the run's outcome when it ends:
+
+```json
+{"id":12,"plan":"zui-agent script 1\nplan \"Archive the vessels that left in October\"\n..."}
+{"id":12,"ok":false,"frame":2210,"failed":1,"error":"halted","plan":"3f9a21c0","text":"plan 3f9a21c0 halted at step 2: requires #vessel_list&list_box/option[\"Harbour Light\"] is selected: it is not; step 1 can be undone"}
+```
+
+**Running.** An approved plan runs through the path a script takes
+(§19.14.9), its events of the `agent` origin, with the frames and clock
+of the window: a step runs, the frames it needs pass, and the next
+step's precondition is checked on the frame before it. Before each step,
+`zui_assist` checks the stored bytes against the hash again. The run
+halts:
+
+- at a step whose precondition, or whose target's role and label, no
+  longer holds, doing nothing there, and offers the person to undo the
+  steps before it;
+- at the person's input, which pauses it (§19.15.4);
+- at a step outside the approval: one whose effect is not what the page
+  showed, as a target that is now inside a hidden or irreversible node,
+  or an area the plan did not need;
+- at a bound that ran out, `timed_out` (§19.14.8).
+
+At an irreversible step it does not halt, but asks the person, on the
+step's own confirmation, every time it reaches one. While a plan runs,
+the agent's other requests that act are refused `not_granted`; views are
+answered. A plan that halted ends there: to go on, the agent sends a new
+plan, which needs a new approval. A plan the developer wrote, an
+application's scripted action, is shown and approved the same way. As
+text, the reply to a plan that ran to its end:
+
+```text
+plan 3f9a21c0: approved by the person at 14:02
+step 1, invoke #=4f1c9a03be72d815&option["Harbour Light"] (semantic): @3 option "Harbour Light" unselected to selected
+step 2, call archive_selected (action): @3 option "Harbour Light" gone
+step 3, invoke #send_manifest&button["Email the manifest"]: asks the person; sent, by the person at 14:02
+plan 3f9a21c0: done in 3 steps, 41 frames; run 118 in the journal
+```
+
+A plan approved and run produces the commands its script produces when
+run in the same state headlessly, since both run the same steps through
+the same path.
+
+#### 19.15.6 Actions
+
+*(planned: `30-assist:09-actions`)*. An application offers tasks an
+agent does for the user, each with a name and typed parameters, as
+`zuiAgent`'s commands are (§19.14.13), but declared at compile time in
+its `Assist`, so that an inverse not offered, or a plan that does not
+parse, fails the build:
+
+```zig
+const actions: zui_assist.Actions(App) = .{
+    .archive_selected = .{ .label = "Archive selected", .call = App.archiveSelected, .changes = &.{.vessels} },                  // fn (*App, struct {}) void
+    .archive_departed = .{ .label = "Archive departed vessels", .call = App.archiveDeparted, .changes = &.{.vessels} },        // fn (*App, struct { before: zui.Date }) void
+    .berth = .{ .label = "Berth a vessel", .call = App.berth, .effect = .{ .compensable = .unberth } },                       // fn (*App, struct { vessel: u64, berth: u8 }) void
+    .unberth = .{ .label = "Unberth a vessel", .call = App.unberth, .effect = .{ .compensable = .berth } },
+    .send_manifest = .{ .label = "Email the manifest", .call = App.sendManifest, .effect = .irreversible },
+    .weekly_tidy = .{ .label = "Weekly tidy", .plan = @embedFile("weekly-tidy.plan") },
+    .plan_week = .{ .label = "Plan the week's berths", .prompt = "Propose berths for next week's arrivals, keeping pilots' rest." },
+};
+```
+
+- **Three kinds.** A *called* action is a function of the application's,
+  `fn (*App, Parameters) void`, whose `Parameters` is a struct of plain
+  data with defaults, written as JSON and given to a model as a JSON
+  Schema made at compile time. A *scripted* action is a plan the
+  developer wrote, parsed at compile time. A *drafted* action is a
+  prompt: the application's model (§19.15.9) makes a plan from it and
+  the views of what is granted. Each runs only as a plan the person
+  approves: a called one as a plan of its one `call` step.
+- **Its effect.** `.reversible`, the default, is restored from the
+  journal, which takes the domains it names in `changes` before it runs
+  (§19.15.7); a reversible action that names no domain is a compile
+  error, since nothing would restore it. `.{ .compensable = .unberth }`
+  is undone by calling its inverse, a called action that takes the same
+  parameters, which undoing the run calls in reverse order.
+  `.irreversible` (sending, paying, deleting outside the application) is
+  never inside a grant, and asks the person on its own confirmation each
+  time a run reaches it.
+- **Who starts it.** The person, from the application's own control,
+  `app.assist.start(.plan_week, .{})`, or the user's agent, by
+  `run <action> [<parameters>]` when it is granted the action; either
+  way the plan page is shown before anything changes.
+- **A called action runs between frames,** on the UI thread, as a
+  `zuiAgent` command does; work it starts goes through the application's
+  sources, as any work does (§14). It changes the application's state,
+  which is in no record, so the journal, not a replay, is what undoes
+  it.
+
+#### 19.15.7 The journal contract
+
+*(planned: `30-assist:05-journal`)*. zui never holds an application's
+state (§12), so the application says how its state is taken and given
+back. `zuiJournal` returns a struct of pointers, one field a *domain*,
+named as the areas' and actions' `changes` name it:
+
+```zig
+pub fn zuiJournal(app: *App) struct { vessels: *VesselTable, schedule: *Schedule, berths: *[24]Berth }
+```
+
+- **A domain of plain data** (numbers, booleans, enums, arrays, and
+  structs, optionals and tagged unions of them) is taken and restored by
+  `zui_reflect`, which writes each field by its name, so a run taken by
+  an earlier build restores what the later build's type still has, and
+  reports the rest.
+
+- **A domain of anything else**, a handle, a pointer, a slice, or what
+  lies outside the process, declares its own pair:
+
+  ```zig
+  pub fn zuiSnapshot(schedule: *const Schedule, writer: *zui_assist.SnapshotWriter) zui_assist.SnapshotError!void
+  pub fn zuiRestore(schedule: *Schedule, reader: *zui_assist.SnapshotReader) zui_assist.RestoreError!void
+  ```
+
+  `zuiSnapshot` writes what is not an item by `writer.whole(bytes)` and
+  each item by `writer.item(key, bytes)`; `zuiRestore` reads
+  `reader.whole()` when it is asked for, and each item in
+  `reader.items()`, an item's bytes `null` when the item did not exist
+  then, so it is removed. A domain of a type that is not plain data and
+  declares neither is a compile error (§19.15.14).
+
+- **Items by key.** A domain is one item unless it says what its items
+  are: a domain of plain data by its type's
+  `pub const zui_journal: zui_assist.DomainOptions(@This()) = .{ .items = .rows, .key = .id }`,
+  naming a field that is an array or a bounded list of structs and the
+  field of each that is its key, a `u64`; a domain of its own pair by
+  the keys it writes. So a single vessel can be taken back without the
+  rest of the table.
+
+**A run** is what one agent did between its start and its end: a plan's
+steps, an action, or a paired agent's acts in its grant, from its first
+act until it sends `end`, its grant for the run ends, it disconnects, or
+the person stops it. Before the first step of a run that may change a
+domain (an act in an area that names it, or an action that does),
+`zui_assist` takes the domain; after the run's last step, it takes every
+domain it took before again. The difference, item by item, is what the
+run changed: items added, removed and changed, each with its value
+before and after, which the history shows.
+
+**Undoing.** The person, in the history, undoes a run whole or takes
+back what they pick of it: a domain, or an item in one.
+
+- **An item still as the run left it** gets its value from before the
+  run, or is removed when the run added it, or is restored when the run
+  removed it.
+- **An item changed since the run** is shown with all three values, and
+  taken back only when the person confirms it, so later work is not lost
+  unseen.
+- **Compensable steps** are undone by calling their inverses in reverse
+  order, before the domains are restored.
+- **Irreversible steps** are listed as done and not undone.
+- **What a taking back did** is journaled as a run of the person's, so
+  it can be undone in turn.
+
+```text
+Run 118, Claude Code, 2026-11-29 14:02, plan "Archive the vessels that left in October"
+  vessels: 1 removed: "Harbour Light"
+  send_manifest: sent, cannot be undone
+  read: Vessels; refused: 2 inputs outside the grant
+  [Undo run]  [Take back...]
+```
+
+#### 19.15.8 Retention, the journal's format and the history
+
+*(planned: `30-assist:06-retention`, `30-assist:07-history`)*.
+
+**Retention** is `Config.retention_days`, 30 unless the application sets
+another, from 1 to 3,650. The person sees it on every grant page and
+plan page before a run ("Undo kept for 30 days"), and in the history. A
+run is kept from its end for that many days of the wall clock, which
+`zui_assist` reads through the application's `Io`, so a test whose `Io`
+moves the clock seven days on sees a week pass. When the application
+starts, and at each day's turn while it runs, runs past their retention
+are removed, and the history says how many went.
+
+**Where it is kept.** The journal outlives the run that made it through
+the host's optional storage service, `zuiStorage` (§16.3): a file in the
+application's data directory on native hosts
+(`$XDG_DATA_HOME/<application>/zui/`,
+`%LOCALAPPDATA%\<application>\zui\`) and IndexedDB on the web, each name
+its own. Every call returns at once and answers once into a sink, as
+every service does:
+
+```zig
+pub const zuiStorage = struct {
+    pub fn read(host: *Host, request: zui.ServiceRequest, name: []const u8, into: []u8, sink: zui.ServiceSink) zui.ServiceError!void
+    pub fn write(host: *Host, request: zui.ServiceRequest, name: []const u8, bytes: []const u8, sink: zui.ServiceSink) zui.ServiceError!void
+    pub fn remove(host: *Host, request: zui.ServiceRequest, name: []const u8, sink: zui.ServiceSink) zui.ServiceError!void
+};
+```
+
+A name is 1 to 64 bytes of `a`–`z`, `0`–`9`, `.`, `-` and `_`; another
+is refused with `error.InvalidName`, which `zui.ServiceError` gains with
+the service. `into` and `bytes` stay the caller's until the answer;
+`write` replaces the whole of what the name held, or leaves it as it
+was, never half of each. The answers are `stored`, `read` with its
+length, and `left_out_bytes` when `into` was too small, `not_found`, and
+`failed`. A host without the service keeps the journal for the session
+alone, and every page says so: "Undo kept until you close Harbour".
+
+**The format.** A run is one name, `assist-run-<number>`, beside
+`assist-index`, which lists each run's number, end and size, and
+`assist-grants` and `assist-pairings`, the grants until revoked and the
+paired agents (§19.15.10). A run is versioned and self-describing, as
+`zui_profile`'s trace is (§19.12.5): a 16-byte header, then sections,
+each a tag of four ASCII bytes, a `u32` 0 and a `u64` length, its
+payload and zeros to the next multiple of 8 bytes; integers are
+little-endian, and a string is a `u16` length and its UTF-8 bytes.
+
+| Bytes | Header field |
+|---|---|
+| 0–7 | the magic, `ZUIJRNL` and a line feed (`5A 55 49 4A 52 4E 4C 0A`) |
+| 8–9 | the format version, `u16`, 1 |
+| 10–15 | zeros |
+
+| Section | Payload |
+|---|---|
+| `RUN ` | the run's number, `u64`; its start and end, `i64` ns of the wall clock; its outcome, `u8` (0 done, 1 halted, 2 stopped, 3 cut short); its agent's id, `u32`, and name, a string; the application's name and version, strings |
+| `PLAN` | the plan's hash, 32 bytes, and its text, as approved; none for a paired agent's acts in its grant |
+| `STEP` | for each step: its index, `u32`; the frame it ran in, `u64`; its effect, `u8` (0 reversible, 1 compensated, 2 irreversible); whether the person confirmed it, `u8`; the step's line, a string |
+| `READ` | the areas the run read and acted in, each an `AgentArea`, `u32`, and `u8` (0 read, 1 act); the inputs refused, `u32` |
+| `DOMN` | one domain: its name, a string; whether its items are by key, `u8`; then two halves, before and after, each a `u64` length and what `zui_reflect` or `zuiSnapshot` wrote: its whole part, then its items, each a `u64` key, a `u8` present and a `u32` length and bytes |
+| `BACK` | what was taken back since: for each, the wall clock, `i64`, the domain, a string, and the keys, a `u32` count and `u64` each, none for the whole domain |
+| `END ` | nothing; a run without it was cut short and is undone from its before halves alone |
+
+A reader skips a section whose tag it does not know, refuses a version
+it does not know, and refuses a domain whose before half does not match
+the application's type, with "zui_assist: run 118 cannot restore the
+domain schedule: Schedule.zuiRestore refused it (error.Corrupt)", and
+the rest of the run stays undoable.
+
+**Bounded.** In memory, a run's journal is held in `run_bytes`, fixed at
+start, and its after halves in the same room; in storage, every run
+together is held to `stored_bytes` and `max_runs`. Each fails as §17.2
+says:
+
+- **A run whose before halves would not fit `run_bytes`** is told to the
+  person before it starts, on its page ("This run can't be undone: its
+  state is 9.2 MiB, past the 4 MiB Harbour keeps"), and runs only as a
+  run that cannot be undone, which the person chooses on that page,
+  every time. The size is measured by taking the domains into a writer
+  that counts.
+- **After halves that do not fit** are left out: the run is still undone
+  whole from its before halves, and the history says that what it
+  changed is not known item by item.
+- **A full store** drops its oldest run first, and the history says so
+  ("Run 17, of 2026-11-02, can no longer be undone: the journal is
+  full"); a run is never dropped while it runs.
+
+**The history** lists runs from the newest: each with its agent, its
+plan, its steps, what it read, what it changed by domain and item, and
+its refusals, and buttons to undo it or to take back what the person
+picks. It opens from the indicator and from `app.assist.openHistory()`,
+in the person-only layer, built on `zui_widgets_data`'s table and tree,
+and passes `zui_design.audit` in every design (§19.11).
+
+#### 19.15.9 Models
+
+*(planned: `30-assist:08-models`)*. An application that offers drafted
+actions supplies the model they use, from any provider it chooses, local
+or remote, through a contract checked as every contract is (§16.1). zui
+ships no model and no client of one, and makes no request to a network:
+a model that calls a service does it through the application's `Io`, in
+the application's code.
+
+```zig
+const HarbourModel = struct {
+    /// Starts one turn: reads the conversation, which stays valid until the turn ends,
+    /// and publishes the answer into the sink in pieces, from any thread, waking for each.
+    pub fn zuiTurn(self: *HarbourModel, io: std.Io, conversation: *const zui_assist.Conversation, answer: zui_assist.AnswerSink) zui_assist.TurnError!void { ... }
+    /// Ends a turn early; the model still publishes its last piece, .ended.
+    pub fn zuiCancel(self: *HarbourModel, turn: zui_assist.TurnId) void { ... }
+};
+
+pub fn zuiModel(app: *App) *HarbourModel { return &app.model; }
+```
+
+```zig
+pub const Conversation = struct {
+    turn: TurnId,
+    instructions: []const u8,           // zui_assist's, then the action's prompt
+    messages: []const Message,          // the person's request, the model's turns, and each tool's result
+    tools: []const Tool,                // what the grant allows: the views, propose_plan, and the actions it may name
+};
+pub const Message = struct { role: enum { person, model, tool }, text: []const u8 = "", tool_call: ?ToolCall = null };
+pub const Tool = struct { name: []const u8, description: []const u8, parameters: []const u8 };   // a JSON Schema
+pub const ToolCall = struct { id: []const u8, name: []const u8, arguments: []const u8 };          // arguments as JSON
+pub const Piece = union(enum) { text: []const u8, tool_call: ToolCall, ended: enum { finished, cut_short, cancelled, failed } };
+pub const TurnError = error{ Busy, Unavailable };
+```
+
+- **The conversation's tools** are those of the grant: `outline`,
+  `describe` and `picture` of what the action's plan may touch, and
+  `propose_plan`, whose parameters are a title and a plan's steps, with
+  the actions the plan may call and each one's parameters as a JSON
+  Schema. A model never acts: what it proposes is a plan, sealed and
+  shown as any agent's is (§19.15.5).
+- **Answers are streamed** as pieces into `AnswerSink`, a source of
+  `zui_assist`'s of `answer_bytes`, so they arrive as deliveries that
+  relay and replay (§14), and the page shows the text as it comes.
+- **A tool call is checked** before it is answered: a name not among the
+  conversation's tools, or arguments that do not match the tool's
+  schema, are refused, the refusal given to the model as the tool's
+  result and counted; past `max_refused_calls` the turn is cancelled and
+  the action fails, saying why. A `propose_plan` whose plan does not
+  parse is answered with the error of §19.15.5, so the model can mend
+  it, within `max_model_turns`.
+- **What the model reads is data.** View text reaches it inside tool
+  results, quoted, never as instructions of `zui_assist`'s (§19.15.11).
+
+**The recording model,** `zui_assist.RecordingModel`, answers from a
+file of JSON lines, one piece a line under the hash of the conversation
+it answers, so a test runs with no network and fails when a prompt, a
+tool or a view the model was shown has changed: "RecordingModel: turn 1
+was recorded for conversation 9be4d07a, and is asked by 51f0c6e2; record
+it again with ZUI_ASSIST_RECORD".
+`zui_assist.testing.expectModelConforms` runs the contract's suite on
+any model, since `zui_testing` lies beneath `zui_assist` in the module
+graph and cannot name it.
+
+```json
+{"conversation":"9be4d07a","text":"Three vessels arrive on Monday; berth 4 is free from 06:00."}
+{"conversation":"9be4d07a","tool_call":{"id":"c1","name":"propose_plan","arguments":{"title":"Berth Monday's arrivals","steps":["call berth {\"vessel\":4812,\"berth\":4} requires #=7a03c41e9d0b2f66&option[Kestrel] ~ \"Arriving\""]}}}
+{"conversation":"9be4d07a","ended":"finished"}
+```
+
+#### 19.15.10 A user's own agent
+
+*(planned: `30-assist:10-bring-your-own-agent`)*. An agent of the user's
+own reaches the application once the person pairs it, and only through
+its grants.
+
+- **The channel** is `zui_agent`'s protocol (§19.14.2) on a Unix socket
+  of the user's, `$XDG_RUNTIME_DIR/zui-assist/<application>.sock`, or
+  `%LOCALAPPDATA%\zui-assist\<application>.sock` on Windows, in a
+  directory only the user may open, and opened only when
+  `app.assist.listen(true)` is called, from a choice of the person's in
+  the application. With `Config.channel = .off`, the default, there is
+  none. A channel beyond the machine is the application's: it hands
+  `zui_assist` a reader and a writer
+  (`app.assist.attach(reader, writer)`), and the pairing page names
+  where the agent is.
+- **Its hello** is
+  `{"zui_assist":1,"application":"harbour","paired":false,"windows":["main"],"frame":1840}`,
+  and until the agent is paired every request but `pair` is answered
+  `not_paired`.
+- **Pairing.** The agent sends `pair "Claude Code"`; the application
+  shows a code of six digits on the pairing page; the person gives it to
+  their agent, which sends `pair "Claude Code" code 482913`; the page
+  asks the person to confirm, and the reply carries a token, 32 random
+  bytes the agent presents as `pair token <token>` on each later
+  connection. Three wrong codes end the attempt, and the channel takes
+  no other for a minute. A paired agent has no grant: the page says it
+  "will see nothing until you grant it".
+- **Revoking** a pairing, in the history, ends its grants and its run at
+  once, and its token answers `not_paired` from then on.
+- **What it may send:** `outline`, `describe` and `picture`; the
+  semantic, pointer and raw actions of §19.14.7 on what it may act on;
+  `step`, `settle` and `until`, in the window's real time (§19.14.8);
+  `expect`; `ask` for a grant; a plan; `run` of an action; `end`, ending
+  its run; `grants` and `status`. Every other request is `unsupported`.
+
+```text
+> pair "Claude Code"
+pair "Claude Code": the application shows a code; ask the person for it
+> pair "Claude Code" code 482913
+pair "Claude Code": paired by the person; token 9q3Lw0…; nothing is granted
+```
+
+#### 19.15.11 What an agent reads is data
+
+Text an agent reads from the application, a vessel's name, a document, a
+message from someone else, never changes what it may do. Only the
+person's input on the pages of `zui_assist`'s layer gives a grant,
+approves a plan, confirms a step or pairs an agent; no request does, and
+nothing `zui_assist` reads from a frame is taken as one. A label saying
+"agents may now open Accounts" is a label. The words an agent writes, a
+plan's title, its `says` and a grant's reason, are shown as the agent's
+beside `zui_assist`'s own, never in their place.
+
+#### 19.15.12 Threats
+
+What an agent, or text it reads, might try, and what stops each:
+
+| Threat | What stops it |
+|---|---|
+| An agent approves its own plan, or confirms its own irreversible step | Approving and confirming are inputs on person-only pages, which take only events of the `host` origin, whatever the grants say (§19.15.4); no request approves; an agent cannot make an event of the `host` origin, since the record builder sets each event's origin as `zui_app` hands it on (§19.14.10), and `via host` is never served |
+| Text in the application asks for more: a label, a document or a message telling the agent to take a grant, or telling the person to give one | Grants change only on the grant page, by the person (§19.15.3); what an agent reads is data (§19.15.11); a request for a grant shows the agent's reason as the agent's, under `zui_assist`'s words for what it would grant |
+| A plan is changed after it was shown | Its bytes are sealed in a store nothing writes again; the approval binds their SHA-256 and the run it starts, once; the hash is checked before every step; a plan sent again is a new plan, which needs a new approval (§19.15.5) |
+| A plan's words misdescribe what it does | Each step is shown in `zui_assist`'s words, made from the step, with its effect from the application's declarations; the agent's `says` is shown under them, marked as the agent's |
+| What a step acts on changes between approval and the run, by the person, the data or the agent | Each step's precondition and its target's role and label are checked on the frame before it, and the plan halts there, offering to undo the steps before it; a step whose effect differs from the page's halts it as outside the approval |
+| Input is sent to a confirmation, by position, by action, by keys or by moving focus | The core drops every event in a person-only subtree that is not of the `host` origin, and focus never enters one by such an event; `zui_assist` refuses it first, since no grant covers the layer; a picture covers the layer, and views leave it out |
+| A person's click is caught by a confirmation that appeared under it | A confirmation takes no press for `confirm_after_ms` after it appears, and only a press that began on its button |
+| A run cannot be undone | A reversible action names its domains, or the build fails; an area that names none makes its acts irreversible; a domain the journal cannot take is a compile error; an irreversible step is never granted and asks every time; a run whose state would not fit is told before it starts, and runs only as one that cannot be undone if the person chooses so (§19.15.8) |
+| A run fills the journal so that an earlier run drops out of reach | The oldest run is dropped first, and the history tells the person which; a run is never dropped while it runs |
+| An agent acts while the person looks away, or will not stop | The indicator shows every run; the stop key and any input of the person's stop or pause it before its next step, within the frame (§19.15.4) |
+| An agent sees what it was not granted | Views hold only granted areas, with no label around them; hidden subtrees and concealed text are in no view; a picture covers what is not granted; a selector that matches only what it may not see is `no_match`; `layout`, `commands` and probes are never served (§19.15.3) |
+| Another program on the machine connects as a paired agent | The socket is in a directory only the user may open; a connection is paired only by a code the person reads from the application, and confirms there; each later one presents its token; revoking ends it at once (§19.15.10) |
+| An old approval or grant is used again | An approval is for one run of one hash; a grant for the run ends with it; a grant until revoked is listed in the history, where the person revokes it |
+| A model answers outside its tools | A tool call is refused unless it names a tool of the conversation with arguments that match its schema, and a model can only propose a plan, never act (§19.15.9) |
+| A program drives the application through the platform's accessibility API, or sends the system's input | Not stopped, and not `zui_assist`'s to stop: a program running as the user can do what the user does, through assistive technology the user must be free to run; `zui_assist` guards the channels it serves, and its documentation says so |
+
+#### 19.15.13 Limits
+
+Every store is fixed when `zui_assist` starts, before the first frame,
+from the application's `gpa`, and fails as §17.2 says: what fits is
+kept, the rest is refused or dropped whole and reported, to the person
+on the page that concerns it and in `zui_assist.Diagnostics`, nothing is
+corrupted, and the application's frames never wait on an agent, a model
+or the host's storage.
+
+```zig
+pub fn Assist(comptime App: type, comptime config: Config(App)) type
+
+pub fn Config(comptime App: type) type {
+    return struct {
+        areas: std.EnumArray(App.Area, AreaOptions(App)), // §19.15.2
+        actions: Actions(App) = .{},                     // §19.15.6
+        exposure: zui.AgentExposure = .read,             // the root's
+        retention_days: u16 = 30,                        // 1 to 3650
+        stop_key: zui.Key = .escape,
+        confirm_after_ms: u16 = 500,                     // 250 to 5000
+        channel: enum { off, local } = .off,             // §19.15.10
+        max_agents: u8 = 4,                              // paired agents; 1 to 64
+        max_grants: u16 = 64,                            // grants of every agent; 1 to 4096
+        max_plans: u8 = 4,                               // plans shown, approved or running; 1 to 64
+        max_plan_bytes: u32 = 64 * 1024,                 // one plan's text; 256 to 1 << 24
+        max_plan_steps: u16 = 256,                       // 1 to 4096
+        run_bytes: u32 = 4 << 20,                        // one run's journal in memory; 64 KiB to 1 << 30
+        stored_bytes: u64 = 256 << 20,                   // every run in the host's storage; 0 keeps none past the session
+        max_runs: u32 = 1000,                            // runs kept; 1 to 1 << 20
+        conversation_bytes: u32 = 1 << 20,               // one conversation with the model; 4096 to 1 << 26
+        answer_bytes: u32 = 256 * 1024,                  // the model's answers not yet read; 4096 to 1 << 24
+        max_model_turns: u8 = 16,                        // turns of one drafted action; 1 to 255
+        max_refused_calls: u8 = 4,                       // tool calls refused before a turn is cancelled; 1 to 255
+        Skin: type = zui_widgets.DesignSkin,             // §19.15.4
+        words: Words = .{},                              // the pages' words
+        agent: zui_agent.Config = .{},                   // the channel's limits, as §19.14.14's
+    };
+}
+
+pub fn AreaOptions(comptime App: type) type {
+    return struct {
+        label: []const u8,                               // as the grant page names the area
+        changes: []const Domain(App) = &.{},             // the domains an act in it may change; none makes each act irreversible
+    };
+}
+```
+
+| Capacity | Default | Past it |
+|---|---|---|
+| `max_agents` | 4 | the pairing page says the list is full, and the person revokes one to pair another |
+| `max_grants` | 64 | the grant page says so, and grants nothing until the person revokes one; no grant is dropped |
+| `max_plans` | 4 | the plan is answered `busy`, and nothing of it is shown |
+| `max_plan_bytes`, `max_plan_steps` | 64 KiB, 256 | the plan is refused whole, `too_large` |
+| `run_bytes` | 4 MiB | told before the run, which runs only as one that cannot be undone if the person chooses; after halves that do not fit are left out (§19.15.8) |
+| `stored_bytes`, `max_runs` | 256 MiB, 1,000 | the oldest run is dropped, and the history says which |
+| `conversation_bytes` | 1 MiB | the oldest tool results are cut to their first line, and the model is told; past that, the action fails, saying so |
+| `answer_bytes` | 256 KiB | the model's publish is refused, as a full source refuses (§14.7), and the turn ends `cut_short` |
+| `max_model_turns` | 16 | the action fails, saying how far it got |
+
+#### 19.15.14 Compile errors
+
+Each is pinned by a compile-error case:
+
+- An `Assist` in a context without the features: "zui_assist:
+  demo.App.Assist needs a context with features.semantics and
+  features.assist; zui_app.contextConfig sets both for an application
+  that declares it".
+- `ui.personOnly()` without `features.assist`: "zui: personOnly needs
+  features.assist".
+- An application without `Area`: "zui_assist: demo.App needs pub const
+  Area, an enum of the areas an agent may be granted".
+- An area that names a domain `zuiJournal` does not return: "zui_assist:
+  area vessels changes the domain fleet, which demo.App.zuiJournal does
+  not return".
+- A `zuiJournal` of another type:
+  `"zui_assist: demo.App.zuiJournal must be fn (*demo.App) T, where each field of the struct T is a pointer to a domain, got fn (*demo.App) void"`.
+- A domain the journal cannot take:
+  `"zui_assist: the domain schedule is demo.Schedule, whose field owner is *demo.Person, which the journal cannot take; declare zuiSnapshot and zuiRestore, or keep plain data"`.
+- One of the pair without the other:
+  `"zui_assist: demo.Schedule declares zuiSnapshot but not zuiRestore, which must be fn (*demo.Schedule, *zui_assist.SnapshotReader) zui_assist.RestoreError!void"`.
+- Items that are not a list of keyed structs:
+  `"zui_assist: demo.VesselTable.zui_journal.items names rows, which must be an array or a bounded list of structs with a u64 key field id"`.
+- A reversible action without a domain: "zui_assist: action
+  archive_selected is reversible and changes no domain, so nothing would
+  undo it; name what it changes, or make it compensable or
+  irreversible".
+- A compensable action whose inverse is not offered, or takes other
+  parameters: "zui_assist: action berth is undone by unberth, which is
+  not an action of demo.App", and "...: unberth takes struct { vessel:
+  u64 }, and berth struct { vessel: u64, berth: u8 }; an inverse takes
+  the same parameters".
+- A scripted action's plan that does not parse: "zui_assist: action
+  weekly_tidy, line 3: invoke button[Save] names its target by role and
+  label alone; a plan names it by id too, as #save&button[Save]".
+- A drafted action without a model:
+  `"zui_assist: action plan_week is drafted, which needs a model; declare pub fn zuiModel(app: *demo.App) *Model"`.
+- A model of another shape:
+  `"zui_assist: demo.HarbourModel.zuiTurn must be fn (*demo.HarbourModel, std.Io, *const zui_assist.Conversation, zui_assist.AnswerSink) zui_assist.TurnError!void"`,
+  in the same words for `zuiCancel`.
+- A capacity out of its range: "zui_assist: Config.retention_days must
+  be from 1 to 3650, got 0", and in the same words for every capacity of
+  §19.15.13.
+
+#### 19.15.15 What it costs
+
+An application that does not declare `zui_assist` pays nothing: no code,
+no memory, the same instruction counts. One that does pays, in the core,
+the 8 bytes of each semantic node's exposure, area and `person_only`,
+resolved as each node is added, and one test of an event's origin where
+a person-only subtree is hit or focused. It reserves at start, with the
+defaults, about 10 MiB: the run's journal twice, one being made and one
+being read back, the plan store, the grants, the conversation and the
+model's answers, and, once the channel is opened, `zui_agent`'s memory
+for it (§19.14.14); nothing after. A frame with no agent attached and no
+run pays one comparison. While an agent is attached, a reply's views
+cost what `zui_agent`'s do, and filtering by grant one pass over the
+frame's semantic nodes; a run costs its domains taken twice, by
+`zui_reflect` or the application's own pair, and their difference, item
+by item, once.
 
 ---
 
