@@ -1735,13 +1735,15 @@ this way; ARCHITECTURE.md §7 lists how each differs.
   rounded to nearest, ties to even, evaluated in the order written (left
   to right, as Zig evaluates it), and never contracted into a fused
   multiply-add; on 32-bit x86 it is SSE2's arithmetic, never x87's.
-  `@sqrt` is correctly rounded. `pow` and `cbrt` are zui's own software
-  functions, the ones `zui.Color` and `zui.ExtendedColor` mix with,
-  never a platform's library. A conversion to `f16` rounds to nearest,
-  ties to even. `clamp(x, low, high)` is `@min(@max(x, low), high)`. The
-  scene builder keeps the same rules, so the same frame gives the same
-  primitives on every target. The formulas guard every quantity a GPU
-  might flush to zero.
+  `@sqrt` is correctly rounded. `pow` and `cbrt` are `std.math`'s, the
+  ones `zui.Color` and `zui.ExtendedColor` mix with; a build that links
+  a C library may take their `@exp` and `@log` from the platform's, so a
+  color mixed through them may differ in its last bit there. A
+  conversion to `f16` rounds to nearest, ties to even.
+  `clamp(x, low, high)` is `@min(@max(x, low), high)`. The scene builder
+  keeps the same rules, so the same frame gives the same primitives on
+  every target. The formulas guard every quantity a GPU might flush to
+  zero.
 
 #### 13.6.2 Primitives
 
@@ -6195,6 +6197,14 @@ Three rules hold throughout:
 
 ## 22. Open questions
 
-None is open. A question that would change this document is listed here
-until it is settled, and its outcome is recorded in
-`roadmap/decisions.md`.
+A question that would change this document is listed here until it is
+settled, and its outcome is recorded in `roadmap/decisions.md`.
+
+1. **A catalog over the base language.** §19.13.1 lets a catalog leave a
+   message out when a catalog *between it and the base* has it, so
+   `fr-CA` may leave out what `fr` has, but `en-GB`, whose only parent
+   is the base `en`, must carry every key. Planned: a catalog may leave
+   out a message that an earlier catalog of its own language in its
+   chain has, which frees `en-GB` and still makes `fr` complete, so
+   French never falls back to English unnoticed. The other option keeps
+   the rule as written (`roadmap/decisions.md`, *Open*).

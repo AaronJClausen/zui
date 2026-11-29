@@ -8,6 +8,7 @@ item that raised it.
 | Decision | Outcome |
 |---|---|
 | The frame boundary | the cornerstone: a record in at `beginFrame`, a frame out of `endFrame` |
+| `pow` and `cbrt` in the drawing stage's arithmetic (SPEC.md §13.6.1) | chosen by the owner on 2026-11-29: `std.math`'s, which `zui.Color` already uses, not functions of zui's own; the spec had said zui's own, which no code was. A build that links a C library may take their `@exp` and `@log` from the platform's, so a mixed color may differ in its last bit there |
 | The design system (`11-polish:13-design-vocabulary` to `11-polish:23-design-workbench`) | settled by the owner after a brainstorm: a design system (SPEC.md §18) that makes an accessible, coherent app the easy path, replacing the default skin (`11-polish:05-default-skin`, retired) and turning `11-polish:08-zui-themes` into designs, queued ahead of the rest of stage 11. Contrast is solved to APCA and also guaranteed at WCAG 2 AA, AAA in high contrast. A design that fails a target at comptime is a compile error with the lightness that passes; a color that arrives at run time, the user's or the system's, is repaired and reported, never fatal. The maker of tokens is a module, `zui_design`; the vocabulary it, `zui_widgets` and `zui_themes` all name (roles, tiers, `Design`, `Tokens`, the appearance contract) is the core's, since modules cannot import one another (SPEC.md §3.3); putting it in `zui_design` would have left `zui_widgets` unable to name it. The corner size of no radius is `square`, the owner's `pointy` |
 | The default design's open questions (`docs/plans/default-ui-designs/`) | settled by the owner when the plan was folded into the roadmap. Muted text keeps body text's target, Lc 75, so in dark it is only slightly dimmer, and secondary meaning comes from size and weight. Rows, options and list items hover in `secondary_container`; the resolver keeps no hover rule for the page's surfaces. Tones stay the resolver's, shared by every design: a personality or a design language changes seeds, shapes, type and density, never a tone. An element keeps one shadow, and each elevation level is one shadow and a rim. `label_strong` stays a type role, beside `body_strong`, rather than a weight any role takes. Italics are bundled (`11-polish:35-italics`), so rich text draws emphasis in italic |
 | The plan's components in the queue | ordered by the owner right after `11-polish:19-default-design`, in the plan's order, with the items they wait for (`11-polish:36-motion-in-core`, `11-polish:35-italics`) placed before the first that needs them; a row whose prerequisite is later in the queue waits on it |
@@ -199,3 +200,12 @@ the spec.
    asked about whose element had no region. The other option is only
    saying so in each query's doc comment. No item is queued until the
    owner chooses.
+
+2. **A catalog over the base language** (SPEC.md §22). Read as written,
+   §19.13.1 makes `en-GB` over the base `en` carry every key, while
+   `fr-CA` over `fr` may leave keys out (found by
+   `27-locale:02-catalogs`). Planned: a catalog may leave out what an
+   earlier catalog of its own language in its chain has. The other
+   option keeps §19.13.1 as written. `27-locale:04-pseudo-locale` and
+   any later catalog work take the planned option unless the owner
+   chooses the other.
