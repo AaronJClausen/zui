@@ -273,8 +273,12 @@ expands each job's matrix and runs its legs side by side
   Node, Google Chrome and every package the workflow and its actions
   `apt-get install`; the image is built once for each set of packages,
   and building it removes every other `zui-local-ci` image and the build
-  cache no image uses (`docker builder prune -f`). Its Zig cache is kept
-  in `.git/local-ci/container-cache/zig`, apart from this machine's;
+  cache no image uses (`docker builder prune -f`). Its global Zig cache
+  is kept in `.git/local-ci/container-cache/zig` and its local cache in
+  `.git/local-ci/container-cache/zig-local/<directory>`, one for each
+  directory a step runs in, apart from this machine's: Zig keys a local
+  cache's entries by paths within the package, so packages sharing one
+  replace each other's entries and every run rebuilds them;
 - a Windows or macOS leg, which cannot run here, becomes
   `zig build check -Dtarget=x86_64-windows` or `aarch64-macos`, with the
   leg's other `-D` options, run here. A cross-check analyses the code
@@ -286,14 +290,16 @@ It tests a commit, never the working tree, in a worktree of its own at
 `.git/local-ci/worktree`, kept between runs so its caches stay warm, and
 keeps the last runs' logs in `.git/local-ci/runs/`; a failing leg's log
 ends the report. Zig never deletes from its cache, and each run builds a
-new commit, so before a run starts, a cache past 10 GiB, the containers'
-or a package's `.zig-cache` in the worktree, is deleted whole, as
-setup-zig empties one past its limit: with only some entries deleted,
-Zig can take a manifest for a hit whose output is gone. `-- --all` runs
-every job, `-- --only <regex>` the legs whose names match, `-- --list`
-names them without running them, and
-`-- --base <commit> --head <commit>` tests another change. It needs uv
-and Docker, which the user must be able to reach without `sudo`.
+new commit, so before a run starts, a cache past 10 GiB, one of the
+containers' or a package's `.zig-cache` in the worktree, is deleted
+whole, as setup-zig empties one past its limit: with only some entries
+deleted, Zig can take a manifest for a hit whose output is gone.
+`-- --all` runs every job, `-- --only <regex>` the legs whose names
+match, `-- --list` names them without running them, and
+`-- --base <commit> --head <commit>` tests another change. Stopped by
+Ctrl+C or SIGTERM, as the hook's `timeout` stops it, it stops every leg
+it started. It needs uv and Docker, which the user must be able to reach
+without `sudo`.
 
 Why the benchmarks are trusted, and how to profile, quiet the machine
 and compare machines, is in [benchmarking.md](benchmarking.md).

@@ -26,6 +26,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -329,6 +330,14 @@ def expanding(value):
     return '"' + re.sub(r'(["\\`])', r"\\\1", str(value)) + '"'
 
 
+def local_cache_in_container(working_directory):
+    """Zig keys a local cache's entries by paths relative to the package, so
+    packages sharing one, each with its own `src/root.zig`, overwrite each
+    other's entries and every run rebuilds them."""
+    name = re.sub(r"[^A-Za-z0-9]+", "-", os.path.normpath(working_directory)).strip("-") or "root"
+    return f"/cache/zig-local/{name}"
+
+
 def driver_script(leg, leg_directory, worktree):
     """One shell script that runs a leg's steps in order, as a runner would,
     carrying what each step appends to `$GITHUB_ENV` into the next."""
@@ -345,7 +354,8 @@ def driver_script(leg, leg_directory, worktree):
     for index, step in enumerate(leg.steps):
         step_file = leg_directory / f"step-{index:02}.sh"
         step_file.write_text(step.script + "\n")
-        exports = " ".join(f"{key}={expanding(value)}" for key, value in step.env.items())
+        step_env = {**step.env, "ZIG_LOCAL_CACHE_DIR": local_cache_in_container(step.working_directory)} if leg.in_container else step.env
+        exports = " ".join(f"{key}={expanding(value)}" for key, value in step_env.items())
         lines += [
             f"printf '\\n::: %s\\n' {shlex.quote(step.name)}",
             "while IFS= read -r line; do [ -n \"$line\" ] && export \"$line\"; done < \"$GITHUB_ENV\"",
@@ -431,8 +441,7 @@ class Docker:
             "-v", f"{mounted}:{mounted}", "-v", f"{cache}:/cache",
             # A Unix socket's path, such as Weston's under $XDG_RUNTIME_DIR, fits in 108 bytes.
             "-v", f"{runner_temp}:/runner-temp", "-e", "RUNNER_TEMP=/runner-temp",
-            # As setup-zig does: one cache, apart from the one this machine's builds use in the worktree.
-            "-e", "ZIG_GLOBAL_CACHE_DIR=/cache/zig", "-e", "ZIG_LOCAL_CACHE_DIR=/cache/zig",
+            "-e", "ZIG_GLOBAL_CACHE_DIR=/cache/zig",
             "-e", "HOME=/cache/home", "-e", "GIT_TERMINAL_PROMPT=0", "-e", "CI=true",
             "-w", mounted, image, "bash", str(driver),
         )
@@ -461,10 +470,13 @@ def delete_cache_over_limit(cache, limit_bytes=ZIG_CACHE_LIMIT_BYTES):
 
 
 def zig_caches(state):
-    """The containers' cache, and the cache of each package in the worktree, where the cross-checks build."""
+    """The containers' global cache and their local cache of each package, and
+    the cache of each package in the worktree, where the cross-checks build."""
     worktree = state / "worktree"
     build_files = git("ls-files", ":(glob)**/build.zig", cwd=worktree).splitlines() if (worktree / ".git").exists() else []
-    return [state / "container-cache" / "zig", *(worktree / pathlib.Path(build_file).parent / ".zig-cache" for build_file in build_files)]
+    local_caches = state / "container-cache" / "zig-local"
+    containers_local = sorted(local_caches.iterdir()) if local_caches.is_dir() else []
+    return [state / "container-cache" / "zig", *containers_local, *(worktree / pathlib.Path(build_file).parent / ".zig-cache" for build_file in build_files)]
 
 
 def prepare_worktree(state, head):
@@ -480,6 +492,9 @@ def prepare_worktree(state, head):
     return worktree
 
 
+leg_process_groups = set()
+
+
 def run_leg(leg, leg_directory, worktree, docker, image):
     leg_directory.mkdir(parents=True)
     driver = driver_script(leg, leg_directory, worktree)
@@ -489,6 +504,7 @@ def run_leg(leg, leg_directory, worktree, docker, image):
     started = time.monotonic()
     with log.open("w") as output:
         process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        leg_process_groups.add(process.pid)
         if leg.in_container:
             docker.running_containers.add(container)
         try:
@@ -500,6 +516,7 @@ def run_leg(leg, leg_directory, worktree, docker, image):
             process.wait()
             output.write(f"\nlocal CI: over the job's limit of {leg.timeout_seconds} s\n")
             passed = False
+        leg_process_groups.discard(process.pid)
         if leg.in_container:
             docker.running_containers.discard(container)
     return passed, time.monotonic() - started, log
@@ -584,6 +601,8 @@ def main():
             if not passed:
                 failures.append((leg, log))
 
+    # The pre-push hook's `timeout` sends SIGTERM, which would otherwise leave every leg's container running.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     pool = concurrent.futures.ThreadPoolExecutor(arguments.jobs)
     try:
         for future in [pool.submit(run_and_report, index, leg) for index, leg in enumerate(legs)]:
@@ -592,6 +611,11 @@ def main():
         pool.shutdown(wait=False, cancel_futures=True)
         for container in list(docker.running_containers if docker else []):
             docker.kill(container)
+        for process_group in list(leg_process_groups):
+            try:
+                os.killpg(process_group, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         os._exit(130)
     pool.shutdown()
     git("worktree", "prune")
