@@ -35,7 +35,9 @@ pub const Capacities = struct {
     transforms: u16 = 1024,
     textures: u16 = 256,
     batches: u32 = 1024,
-    /// The texts whose glyphs are kept from one frame to the next.
+    /// The texts whose glyphs are kept from one frame to the next, and
+    /// whose records are: the primitives are reserved twice, so the last
+    /// frame's stay while the next is built.
     text_store: zui_glyphs.RunStoreCapacities = .{},
 };
 
@@ -101,6 +103,34 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         pub const Scene = scene_.Scene(Color, ImageHandle);
         pub const Texture = scene_.Texture(ImageHandle);
 
+        /// What a text command drew in a frame: a text whose key is the
+        /// same the next frame draws the same records, as the key holds
+        /// everything they are made of.
+        const KeptText = struct {
+            const never = std.math.maxInt(u64);
+
+            key: KeptTextKey,
+            /// The frame that drew it, or `never`.
+            frame: u64,
+            first_record: u32,
+            /// The atlas's texture index its records hold.
+            page: u16,
+            placed: Pass.PlacedGlyphs,
+        };
+
+        /// Every float as its bits, so the same key is the same bytes.
+        const KeptTextKey = extern struct {
+            run_id: u32,
+            atlas_resets: u32,
+            pixels_per_unit: u32,
+            header: primitives.Header,
+            color: [@sizeOf(Color)]u8,
+            rect: [4]u32,
+            clip_box: [4]u32,
+            /// Zero when no transform moves the text.
+            to_device: [6]u32,
+        };
+
         const TransformLevel = struct {
             /// From the layout units inside the transform to the device's
             /// layout units.
@@ -121,6 +151,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         /// Kept between frames, so a text that has not changed is laid
         /// out once.
         text_store: *scene_.TextStore,
+        /// The last frame's primitives, which a text drawn the same way
+        /// copies; the two storages change places each frame. Empty, as
+        /// `init` never leaves it, keeps no frame's records.
+        previous_primitive_storage: []Primitive = &.{},
+        /// What each text command drew, by its text ordinal.
+        kept_texts: []KeptText = &.{},
+        /// Frames built.
+        frame: u64 = 0,
 
         primitive_count: u32 = 0,
         clip_count: u16 = 0,
@@ -151,7 +189,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             const text_store = try gpa.create(scene_.TextStore);
             errdefer gpa.destroy(text_store);
             text_store.* = try .init(gpa, capacities.text_store);
+            errdefer text_store.deinit(gpa);
+            const previous_primitive_storage = try gpa.alloc(Primitive, capacities.primitives);
+            errdefer gpa.free(previous_primitive_storage);
+            const kept_texts = try gpa.alloc(KeptText, capacities.text_store.runs);
+            for (kept_texts) |*kept| kept.frame = KeptText.never;
             return .{
+                .previous_primitive_storage = previous_primitive_storage,
+                .kept_texts = kept_texts,
                 .primitive_storage = primitive_storage,
                 .clip_storage = clip_storage,
                 .transform_storage = transform_storage,
@@ -165,6 +210,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         }
 
         pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
+            gpa.free(self.kept_texts);
+            gpa.free(self.previous_primitive_storage);
             self.text_store.deinit(gpa);
             gpa.destroy(self.text_store);
             self.glyph_atlas.destroy(gpa);
@@ -211,6 +258,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         }
 
         fn reset(self: *Self, viewport: [2]f32, pixels_per_unit: f32) void {
+            if (self.frame > 0 and self.previous_primitive_storage.len == self.primitive_storage.len) {
+                std.mem.swap([]Primitive, &self.primitive_storage, &self.previous_primitive_storage);
+            }
+            self.frame += 1;
             self.pixels_per_unit = pixels_per_unit;
             for (&self.target_size, viewport) |*side, units| side.* = targetSide(units * pixels_per_unit);
             self.primitive_count = 0;
@@ -305,6 +356,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// The capacity a failed command ran out of.
             full_capacity: Capacity = .primitives,
             glyph_atlas_texture: ?u16 = null,
+            /// Where `batchBinding` last bound a texture.
+            last_binding: ?struct { batch_index: u32, slot: u8, texture: u16 } = null,
             /// Text commands before the current one, which the text store
             /// finds a frame's texts by.
             text_ordinal: u32 = 0,
@@ -587,20 +640,76 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 }
                 if (isTransparent(line.style.color)) return pass.cull();
                 var clamped = false;
-                const placement: GlyphPlacement = .init(pass, pass.deviceColor(line.style.color, &clamped));
+                const color = pass.deviceColor(line.style.color, &clamped);
+                const records = builder.primitive_storage[builder.primitive_count..];
+                const first_record = builder.primitive_count;
+                const key = if (stored_run) |run| pass.keptTextKey(run.id, rect, color) else undefined;
+                if (stored_run != null) if (pass.keptText(key)) |kept| if (kept.placed.written <= records.len) {
+                    for (records[0..kept.placed.written], builder.previous_primitive_storage[kept.first_record..][0..kept.placed.written]) |*record, previous| record.* = previous;
+                    try pass.commitGlyphs(kept.placed, kept.page);
+                    kept.frame = builder.frame;
+                    kept.first_record = first_record;
+                    kept.page = pass.glyph_atlas_texture orelse 0;
+                    return pass.countClamped(clamped);
+                };
+                const placement: GlyphPlacement = .init(pass, color);
                 const reach = 2 * @abs(line.style.size);
                 const reached = pass.pixelBox(.{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach });
                 if (!placement.surelyTouchesAnyPixel(reached) and GlyphPlacement.touchingBoundsOf(pass, reached) == null) return pass.cull();
-                const records = builder.primitive_storage[builder.primitive_count..];
-                const placed = if (stored_run) |run| placed: {
+                const written_page = placement.template.glyph.page;
+                if (stored_run) |run| {
                     const quads = run.quads(rect, pass.pixels_per_unit);
-                    break :placed placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, StoredGlyphs{ .glyphs = run.glyphs }, records);
-                } else placed: {
+                    const placed = placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, StoredGlyphs{ .glyphs = run.glyphs }, records);
+                    try pass.commitGlyphs(placed, written_page);
+                    pass.keep(key, first_record, placed);
+                } else {
                     const quads = zui_glyphs.glyphQuads(pass.fonts, builder.glyph_atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return;
-                    break :placed placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, LaidOutGlyphs(@TypeOf(quads)){ .quads = quads }, records);
-                };
-                try pass.commitGlyphs(placed);
+                    const placed = placeGlyphs(placement, quads.origin_x, quads.baseline, quads.units_per_raster_pixel, LaidOutGlyphs(@TypeOf(quads)){ .quads = quads }, records);
+                    try pass.commitGlyphs(placed, written_page);
+                }
                 pass.countClamped(clamped);
+            }
+
+            /// Everything a text's records are made of but its run's
+            /// glyphs, which `run_id` stands for; a text drawn with the same
+            /// key also passes the cull of its reach as it did.
+            fn keptTextKey(pass: *const Pass, run_id: u32, rect: zui.Rect, color: Color) KeptTextKey {
+                const builder = pass.builder;
+                const no_transform: [6]f32 = @splat(0);
+                return .{
+                    .run_id = run_id,
+                    .atlas_resets = builder.glyph_atlas.resets,
+                    .pixels_per_unit = @bitCast(pass.pixels_per_unit),
+                    .header = pass.header(.glyph, .round, .solid),
+                    .color = std.mem.toBytes(color),
+                    .rect = @bitCast([4]f32{ rect.x, rect.y, rect.width, rect.height }),
+                    .clip_box = @bitCast(pass.clip_box),
+                    .to_device = @bitCast(if (pass.transform == 0) no_transform else builder.transform_storage[pass.transform].to_device),
+                };
+            }
+
+            /// What the text command with as many before it drew in the
+            /// last frame, when `key` is the same: its records are still
+            /// in the last frame's storage.
+            fn keptText(pass: *const Pass, key: KeptTextKey) ?*KeptText {
+                const builder = pass.builder;
+                if (pass.text_ordinal >= builder.kept_texts.len) return null;
+                const kept = &builder.kept_texts[pass.text_ordinal];
+                if (kept.frame != builder.frame - 1) return null;
+                if (!std.mem.eql(u8, std.mem.asBytes(&kept.key), std.mem.asBytes(&key))) return null;
+                return kept;
+            }
+
+            fn keep(pass: *const Pass, key: KeptTextKey, first_record: u32, placed: PlacedGlyphs) void {
+                const builder = pass.builder;
+                if (pass.text_ordinal >= builder.kept_texts.len) return;
+                builder.kept_texts[pass.text_ordinal] = .{
+                    .key = key,
+                    .frame = builder.frame,
+                    .first_record = first_record,
+                    .page = pass.glyph_atlas_texture orelse 0,
+                    .placed = placed,
+                };
             }
 
             /// What a text's glyphs made of the records past the scene's.
@@ -749,21 +858,34 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// the scene, counting what was culled and needed as placing
             /// them one by one would: up to the first that touches a pixel
             /// when the batch does not open.
-            fn commitGlyphs(pass: *Pass, placed: PlacedGlyphs) Full!void {
+            inline fn commitGlyphs(pass: *Pass, placed: PlacedGlyphs, written_page: u16) Full!void {
+                const builder = pass.builder;
+                if (placed.touched_any and !placed.out_of_room and pass.glyph_atlas_texture == written_page) {
+                    if (pass.boundBatch(written_page)) |batch| {
+                        builder.diagnostics.culled += placed.culled;
+                        builder.diagnostics.needed.getPtr(.primitives).* += placed.written;
+                        builder.primitive_count += placed.written;
+                        batch.primitive_count += placed.written;
+                        return;
+                    }
+                }
+                return pass.commitGlyphsBinding(placed, written_page);
+            }
+
+            fn commitGlyphsBinding(pass: *Pass, placed: PlacedGlyphs, written_page: u16) Full!void {
                 const builder = pass.builder;
                 if (!placed.touched_any) {
                     builder.diagnostics.culled += placed.culled;
                     return;
                 }
                 builder.diagnostics.culled += placed.culled_before_first;
-                const page_was_known = pass.glyph_atlas_texture != null;
                 const page = try pass.glyphAtlasTexture();
                 const batch = try pass.batchBinding(page);
                 builder.diagnostics.culled += placed.culled - placed.culled_before_first;
                 builder.diagnostics.needed.getPtr(.primitives).* += placed.written + @intFromBool(placed.out_of_room);
                 if (placed.out_of_room) return pass.full(.primitives);
                 const records = builder.primitive_storage[builder.primitive_count..][0..placed.written];
-                if (!page_was_known) for (records) |*record| {
+                if (written_page != page) for (records) |*record| {
                     record.glyph.page = page;
                 };
                 builder.primitive_count += placed.written;
@@ -849,12 +971,26 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// The open batch with `texture` in a slot, or a new one when
             /// its slots are full of others.
             fn batchBinding(pass: *Pass, texture: u16) Full!*Batch {
+                if (pass.boundBatch(texture)) |batch| return batch;
                 var batch = try pass.openBatch();
                 if (batch.slotOf(texture) == null) {
                     if (batch.texture_slot_count == scene_.max_texture_slots) batch = try pass.openNewBatch();
                     batch.texture_slots[batch.texture_slot_count] = texture;
                     batch.texture_slot_count += 1;
                 }
+                pass.last_binding = .{ .batch_index = @intCast(batch - pass.builder.batch_storage.ptr), .slot = batch.slotOf(texture).?, .texture = texture };
+                return batch;
+            }
+
+            /// The open batch when the last binding's slot in it still
+            /// holds `texture`, as `batchBinding` would find it.
+            fn boundBatch(pass: *const Pass, texture: u16) ?*Batch {
+                const binding = pass.last_binding orelse return null;
+                const builder = pass.builder;
+                if (binding.texture != texture or binding.batch_index + 1 != builder.batch_count) return null;
+                const batch = &builder.batch_storage[binding.batch_index];
+                if (batch.then != .none or batch.material_command != null) return null;
+                if (binding.slot >= batch.texture_slot_count or batch.texture_slots[binding.slot] != texture) return null;
                 return batch;
             }
 

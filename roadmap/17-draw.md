@@ -225,9 +225,9 @@ frames: it cut the text wall from 16,602,013 instructions a frame to
 µs. What is left is the builder's own work a glyph, about 245
 instructions, and the budget now waits on
 `16-defects:14-builder-glyph-path`, whose Grounding breaks it down. Its
-Plan, now built, cut the text wall to 3,063,326 instructions a frame and
-its median build in normal mode to 320 µs; its Status says where the
-rest lands.
+Plan, and the records each text keeps from the last frame, cut the text
+wall to 1,240,203 instructions a frame and its median build in normal
+mode to 143 µs; the budget waits on a measurement in benchmarking mode.
 
 ## 17-draw:03-cpu-reference — The CPU reference renderer
 

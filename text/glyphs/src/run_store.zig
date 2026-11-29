@@ -72,6 +72,7 @@ pub fn RunStore(comptime AtlasType: type) type {
             metrics: RunMetrics,
             atlas_resets: u32,
             last_used_frame: u32,
+            id: u32,
             /// Laid out again after the atlas started over, into a run of
             /// its own; dropped when the store is compacted.
             replaced: bool = false,
@@ -81,6 +82,10 @@ pub fn RunStore(comptime AtlasType: type) type {
         pub const FrameRun = struct {
             glyphs: []const StoredGlyph,
             metrics: RunMetrics,
+            /// The same for a text from one frame to the next for as long
+            /// as the store keeps it, and never given to another: two
+            /// frames' runs with the same id have the same glyphs.
+            id: u32,
 
             /// Its glyphs' quads drawn in `bounds`, as `glyphQuads` gives
             /// them.
@@ -132,6 +137,7 @@ pub fn RunStore(comptime AtlasType: type) type {
         moved_runs: []u32,
         compacted_this_pass: bool = false,
         frame: u32 = 0,
+        next_run_id: u32 = 0,
         /// The last frame's texts drawn without the store, which their
         /// frame filled: each was drawn the same, laid out again.
         texts_not_stored: u32 = 0,
@@ -183,7 +189,7 @@ pub fn RunStore(comptime AtlasType: type) type {
             const index = self.frame_runs[text_ordinal];
             if (index == no_run) return null;
             const run = &self.runs[index];
-            return .{ .glyphs = self.glyphs[run.glyph_start..][0..run.glyph_count], .metrics = run.metrics };
+            return .{ .glyphs = self.glyphs[run.glyph_start..][0..run.glyph_count], .metrics = run.metrics, .id = run.id };
         }
 
         /// False when any glyph did not fit in the atlas.
@@ -251,7 +257,9 @@ pub fn RunStore(comptime AtlasType: type) type {
                 .metrics = metrics,
                 .atlas_resets = atlas.resets,
                 .last_used_frame = self.frame,
+                .id = self.next_run_id,
             };
+            self.next_run_id +%= 1;
             self.byte_count += @intCast(content.len);
             self.run_count += 1;
             if (self.find(key, content)) |slot| {

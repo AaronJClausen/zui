@@ -166,18 +166,22 @@ fallback among the others, a `corner_shape` drawn round and an
 ## Limits
 
 `init` reserves everything, `zui_draw.Capacities`: by default 65,536
-primitives (4 MiB), 4,096 clips, 1,024 transforms, 256 textures and
-1,024 batches, the 1,024 × 1,024 glyph atlas, and `text_store`, the
-texts whose glyphs are kept from one frame to the next (4,096 texts,
-65,536 glyphs and 128 KiB of their bytes, about 1.5 MiB); nothing is
-allocated after it. A text that has not changed is found there and not
-laid out again; one that does not fit beside the frame's others is laid
-out as it is drawn, the same, and counted in `texts_not_stored`. A
-command whose primitives do not all fit is left out whole, a line of
-text with all its glyphs, and the commands after it are still built if
-they fit; a clip or transform that does not fit leaves out everything
-inside it. A target is at most 16,384 pixels on a side. Text is laid out
-on the pixel grid alone; the terminal's cells are not pixels.
+primitives, twice (8 MiB: the last frame's are kept), 4,096 clips, 1,024
+transforms, 256 textures and 1,024 batches, the 1,024 × 1,024 glyph
+atlas, and `text_store`, the texts whose glyphs are kept from one frame
+to the next (4,096 texts, 65,536 glyphs and 128 KiB of their bytes,
+about 2.5 MiB), with what each of those texts drew (about 450 KiB);
+nothing is allocated after it. A text that has not changed is found
+there and not laid out again, and one drawn in the same bounds, color,
+clip, transform and scale as in the last frame, with the atlas not
+started over since, copies the records it made then; one that does not
+fit beside the frame's others is laid out as it is drawn, the same, and
+counted in `texts_not_stored`. A command whose primitives do not all fit
+is left out whole, a line of text with all its glyphs, and the commands
+after it are still built if they fit; a clip or transform that does not
+fit leaves out everything inside it. A target is at most 16,384 pixels
+on a side. Text is laid out on the pixel grid alone; the terminal's
+cells are not pixels.
 
 ## Development
 

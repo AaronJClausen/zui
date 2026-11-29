@@ -174,6 +174,104 @@ test "a text kept from the last frame, or with no room to be kept, makes the pri
     }
 }
 
+/// A frame's commands and how it is built.
+fn KeptFrame(comptime RenderCommand: type) type {
+    return struct {
+        commands: []const RenderCommand,
+        params: zui.FrameParams = params,
+        device: zui_draw.Device = .{},
+        reset_atlas: bool = false,
+    };
+}
+
+/// Builds `frames` in order with a builder that keeps each text's records
+/// and one that keeps none, expecting the same scene from both. With
+/// `poison_kept`, the keeping builder's records are overwritten after each
+/// frame, so a text it copies into the next frame shows: `reused` says
+/// whether the last frame is expected to show one.
+fn expectKeptTextsExact(comptime SceneBuilder: type, frames: []const KeptFrame(@typeInfo(@typeInfo(@TypeOf(SceneBuilder.build)).@"fn".params[1].type.?).pointer.child), poison_kept: bool, reused: bool) !void {
+    var keeping: SceneBuilder = try .init(testing.allocator, .{ .primitives = 256 });
+    defer keeping.deinit(testing.allocator);
+    var laying_out: SceneBuilder = try .init(testing.allocator, .{ .primitives = 256 });
+    defer laying_out.deinit(testing.allocator);
+    const kept_texts = laying_out.kept_texts;
+    laying_out.kept_texts = kept_texts[0..0];
+    defer laying_out.kept_texts = kept_texts;
+    for (frames, 0..) |frame, index| {
+        if (frame.reset_atlas) {
+            keeping.glyph_atlas.reset();
+            laying_out.glyph_atlas.reset();
+        }
+        keeping.build(frame.commands, frame.params, &fonts, frame.device);
+        laying_out.build(frame.commands, frame.params, &fonts, frame.device);
+        const kept = keeping.scene();
+        const laid_out = laying_out.scene();
+        try testing.expect(laid_out.primitives.len > 0);
+        const same_primitives = std.mem.eql(u8, std.mem.sliceAsBytes(kept.primitives), std.mem.sliceAsBytes(laid_out.primitives));
+        const last = index == frames.len - 1;
+        try testing.expectEqual(!(poison_kept and reused and last), same_primitives);
+        if (!same_primitives) continue;
+        try testing.expectEqualDeep(laid_out.batches, kept.batches);
+        try testing.expectEqualDeep(laid_out.textures, kept.textures);
+        try testing.expectEqualDeep(laid_out.clips, kept.clips);
+        try testing.expectEqualDeep(laid_out.transforms, kept.transforms);
+        try testing.expectEqualDeep(laid_out.diagnostics, kept.diagnostics);
+        if (poison_kept) @memset(std.mem.sliceAsBytes(keeping.primitive_storage[0..keeping.primitive_count]), 0xaa);
+    }
+}
+
+const kept_lines = [_]Command{
+    clipBegin(rect(20, 20, 300, 200)),
+    line(1, rect(30.3, 30, 200, 20), "Hi"),
+    line(2, rect(30, 60.7, 200, 20), "Wide"),
+    clip_end,
+    line(3, rect(5.6, 280, 200, 20), "Cut off"),
+};
+
+test "a text drawn as in the last frame copies its records, the same as laid out" {
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &kept_lines }, .{ .commands = &kept_lines } }, false, true);
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &kept_lines } }, true, true);
+}
+
+test "a text is laid out again when its run, bounds, color, clip, transform, scale or atlas changed since the last frame" {
+    const moved = [_]Command{ kept_lines[0], line(1, rect(30.4, 30, 200, 20), "Hi"), line(2, rect(30, 60.7, 200, 21), "Wide"), clip_end, line(3, rect(5.6, 279, 200, 20), "Cut off") };
+    const other_text = [_]Command{ kept_lines[0], line(1, rect(30.3, 30, 200, 20), "Ho"), line(2, rect(30, 60.7, 200, 20), "Wider"), clip_end, line(3, rect(5.6, 280, 200, 20), "Cut of") };
+    var recolored = kept_lines;
+    for (&recolored) |*recolored_command| switch (recolored_command.payload) {
+        .text => |*text| text.style.color = red,
+        else => {},
+    };
+    const clipped_otherwise = [_]Command{ clipBegin(rect(20, 20, 300, 50)), kept_lines[1], kept_lines[2], clip_end };
+    const turned = [_]Command{ command(9, rect(0, 0, 400, 300), .{ .transform_begin = .{ .rotation = 0.1 } }), kept_lines[0], kept_lines[1], kept_lines[2], clip_end, kept_lines[4], transform_end };
+    const turned_further = [_]Command{ command(9, rect(0, 0, 400, 300), .{ .transform_begin = .{ .rotation = 0.2 } }), kept_lines[0], kept_lines[1], kept_lines[2], clip_end, kept_lines[4], transform_end };
+    var zoomed = params;
+    zoomed.zoom = 1.5;
+    const changes = [_][2]KeptFrame(Command){
+        .{ .{ .commands = &kept_lines }, .{ .commands = &moved } },
+        .{ .{ .commands = &kept_lines }, .{ .commands = &other_text } },
+        .{ .{ .commands = &kept_lines }, .{ .commands = &recolored } },
+        .{ .{ .commands = &kept_lines }, .{ .commands = &clipped_otherwise } },
+        .{ .{ .commands = &kept_lines }, .{ .commands = &turned } },
+        .{ .{ .commands = &turned }, .{ .commands = &turned_further } },
+        .{ .{ .commands = &kept_lines }, .{ .commands = &kept_lines, .params = zoomed } },
+        .{ .{ .commands = &kept_lines }, .{ .commands = &kept_lines, .reset_atlas = true } },
+    };
+    for (&changes) |frames| try expectKeptTextsExact(Builder, &frames, true, false);
+}
+
+test "a text drawn where the atlas's texture or its batch has moved copies its records with the texture it has now" {
+    const after_an_image = [_]Command{ image(8, rect(0, 0, 10, 10), 1), kept_lines[0], kept_lines[1], kept_lines[2], clip_end, kept_lines[4] };
+    const after_a_custom = [_]Command{ command(8, rect(0, 0, 10, 10), .{ .custom = 1 }), kept_lines[0], kept_lines[1], kept_lines[2], clip_end, kept_lines[4] };
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &after_an_image }, .{ .commands = &kept_lines } }, false, true);
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &after_a_custom }, .{ .commands = &kept_lines } }, false, true);
+}
+
+test "a text is laid out again when the device lowers its color otherwise" {
+    const bright: zui.ExtendedColor = .linear(2.5, -0.25, 0.5, 1);
+    const commands = [_]Extended.RenderCommand{.{ .bounds = rect(30.3, 30, 200, 20), .id = 1, .payload = .{ .text = .{ .content = "Hi", .style = .{ .size = 16, .color = bright }, .line = 0 } } }};
+    try expectKeptTextsExact(ExtendedBuilder, &.{ .{ .commands = &commands }, .{ .commands = &commands, .device = .{ .extended_range = false } } }, true, false);
+}
+
 test "an image is drawn with its tint and corners from all of its source, its handle given a texture the first time" {
     const builder = try sharedBuilder();
     const scene = built(builder, &.{

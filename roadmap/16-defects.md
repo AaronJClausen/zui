@@ -47,7 +47,7 @@ slices it then.
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | done |
 | `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | done |
 | `16-defects:13-test-compile-time` The tests that take minutes to compile | done |
-| `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | in progress: the Plan is built, 89 instructions a glyph from 272; the budget is still missed |
+| `16-defects:14-builder-glyph-path` A warm glyph built into a primitive in a few dozen instructions | in progress: built, 36 instructions a glyph from 272; waits on benchmarking mode |
 | `16-defects:15-node-graph-focus-ring-on-an-edge` A node's focus ring stands out from a selected edge beneath it | not started |
 | `16-defects:16-wire-payload-check-quota` The wire's payload check takes a source of any size | not started |
 
@@ -821,39 +821,51 @@ Measure each change with `draw/`'s `zig build counts`, then time it.
 
 **Spec.** §13.6, §20.2.
 
-**Status.** In progress: the Plan is built, and the budget is still
-missed. A text's glyphs are placed out of line, `placeGlyphs` in
-`draw/src/scene_builder.zig`, into the records past the scene's, each
-copied whole from a template and given its bounds and the atlas's
-integers; one vector test, exact for every glyph it passes, stands for
-the NaN and limit clamps and the clip test, and a glyph it cannot tell
-falls back to them; the batch opens and the atlas binds once a text,
-with culled and needed counted as before. The run store keeps each
-glyph's extent in layout units (`zui_glyphs.GlyphExtent`) and finds a
-text by the last pass's run at its ordinal before hashing it. The
-primitives are the same byte for byte, and the approved images pass.
-Under Callgrind, from `67c0e86`:
+**Status.** In progress, waiting on benchmarking mode: everything is
+built, and the counts suggest the budget is within reach. The first
+slice built the Plan. A text's glyphs are placed out of line,
+`placeGlyphs` in `draw/src/scene_builder.zig`, into the records past the
+scene's, each copied from a template and given its bounds and the
+atlas's integers; one vector test, exact for every glyph it passes,
+stands for the NaN and limit clamps and the clip test, and a glyph it
+cannot tell falls back to them. The run store keeps each glyph's extent
+in layout units (`zui_glyphs.GlyphExtent`) and finds a text by the last
+pass's run at its ordinal before hashing it. That took the text wall
+from 9,387,360 instructions a frame to 3,063,326 and 320 µs in normal
+mode, where about 370 instructions a text and 50 a glyph were left.
 
-| Scenario | Before | After | Change |
-|---|---|---|---|
-| 4,096 boxes, depth 8, build | 263,886 | 249,809 | −5.3% |
-| 1,000 texts, warm caches, build | 9,387,360 | 3,063,326 | −67.4% |
+The second slice, at the owner's choice of 2026-11-29, keeps what each
+text drew. The primitives are reserved twice and change places each
+frame, so the last frame's stay while the next is built, and each text
+command keeps a key of everything its records are made of: its run's id,
+which the store never gives another run, the atlas's resets, the pixels
+per unit, the header with its clip and transform, the color as the
+device lowers it, its bounds, the clip's box and the transform's map. A
+text whose key is the last frame's copies its records and skips its
+placement and the cull of its reach, which the same key passes the same;
+its records' texture index is written again when the atlas's has moved,
+and a batch or texture slot that changed is bound as before. Consecutive
+texts share one binding: a commit whose atlas is still in the open
+batch's slot skips the batch's search. Tests build each change both with
+records kept and without, the kept records overwritten after each frame
+so a copy would show: a text's run, bounds, color, clip, transform, the
+scale, an atlas started over and the device's lowering each lay it out
+again, and a moved atlas texture or batch keeps it exact. The primitives
+are the same byte for byte, and the approved images pass. Under
+Callgrind:
 
-The text wall is 89 instructions a glyph, from 272, and 320 µs in normal
-mode, from 881 µs; its D1 misses grew 9.4%, from the larger stored
-glyph. Where the rest lands, a frame of 2,826 texts of 12.2 glyphs:
-about 50 a glyph in `placeGlyphs`'s loop, of which about 25 is the
-position and coverage arithmetic the bit-identical bounds need (the
-snap's `@round` and divide, the half texel added and taken away), 12 the
-vector test, 9 the record and 4 the loop; and about 370 a text, a third
-of the frame: 121 the store's lookup (its key, the byte comparison), and
-the rest the command's bookkeeping (its mark, the text's run and cull,
-the placement, the batch's texture slot, the commit). Meeting 150 µs
-needs work beyond this Plan, for the owner to choose: several glyphs a
-step in vector lanes, from a store kept as arrays of each field; one
-placement and commit for consecutive texts that share a clip, transform
-and batch; or a text's records reused from the last frame when its
-bounds, style and clip are the same.
+| Scenario | `eff7a0e` | `2a7dc68` | Now | From `2a7dc68` |
+|---|---|---|---|---|
+| 4,096 boxes, depth 8, build | 268,997 | 249,809 | 248,574 | −0.5% |
+| 1,000 texts, warm caches, build | 16,602,013 | 3,063,326 | 1,240,203 | −59.5% |
+
+The text wall is 36 instructions a glyph, from 481 at `eff7a0e`, and its
+median build 143 µs in normal mode, with a container's CI on the
+machine; its D1 misses grew 34%, since each frame now reads the last
+frame's records as it writes its own, which leaves it about as bound by
+memory as by instructions. Of what remains, the store's lookup is about
+123 instructions a text and the copy about 7 a glyph. What remains:
+`zig build bench -- --check-targets` in benchmarking mode.
 
 ## 16-defects:15-node-graph-focus-ring-on-an-edge — A node's focus ring stands out from a selected edge beneath it
 
