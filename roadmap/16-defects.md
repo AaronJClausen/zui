@@ -40,6 +40,7 @@ slices it then.
 | `16-defects:09-tree-row-ids-on-32-bit` A tree row's id is the same on 32-bit and 64-bit targets | not started |
 | `16-defects:10-tall-scroll-content` A scrolling element's content height is not its preferred height | not started |
 | `16-defects:11-node-graph-label-contrast` A selected node's port labels pass the contrast audit | not started |
+| `16-defects:12-scripted-text-on-wayland` Text the test card's script types reaches its field on Wayland | not started |
 
 ---
 
@@ -555,3 +556,37 @@ selected and hovered node's surface, in every scheme and density.
 **Spec.** §18.3, §19.9.
 
 **Status.** Not started. Proposed by lane A (tour) on 2026-11-29.
+
+## 16-defects:12-scripted-text-on-wayland — Text the test card's script types reaches its field on Wayland
+
+The test card's script passes on the Linux host under Weston, as it does
+on the terminal and raylib hosts.
+
+**Grounding** (at `46f1803`). CI's "hosts/native: examples and targets"
+job runs `zig build test-card -- --script` through the Wayland host
+under a headless Weston (`.github/workflows/ci.yml:581`). It fails at
+step 16, "type into the text field"
+(`apps/test_card/src/script.zig:74`): the step types " ok" and expects
+the field to read "zui ok", and it reads "zui". It failed at `d2450e6`,
+before the four lanes of 2026-11-28, and every lane's local CI saw the
+same; the step after it on X11, under `xvfb-run`, was not reached in
+those runs.
+
+**Plan.** Find where the typed text is lost between the script's `.text`
+action (`apps/test_card/src/script.zig:240`), the Wayland host's
+keyboard or text-input handling and the field. Run the same step on X11
+to tell a Wayland-only loss from one in the host's shared input path.
+Fix the host, never the script's expectation.
+
+**Done when.**
+
+- [ ] `zig build test-card -- --script` passes from `hosts/native/`
+  under Weston, and with `ZUI_HOST_BACKEND=x11` under `xvfb-run`
+- [ ] the "hosts/native: examples and targets" leg passes in
+  `zig build ci`
+
+**Waits for** nothing.
+
+**Spec.** §7, §16.
+
+**Status.** Not started. Found by every lane's local CI on 2026-11-28.

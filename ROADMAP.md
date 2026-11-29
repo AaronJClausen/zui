@@ -150,6 +150,7 @@ is in the file its group names.
 | `16-defects:09-tree-row-ids-on-32-bit` | `core/zui_widgets_data/`, `hosts/web/` | | |
 | `16-defects:10-tall-scroll-content` | `core/src/`, `apps/tour/` | | |
 | `16-defects:11-node-graph-label-contrast` | `core/zui_widgets_views/`, `apps/tour/` | | |
+| `16-defects:12-scripted-text-on-wayland` | `hosts/native/linux/` | | |
 | `17-draw:02-scene-builder` | `draw/` | `17-draw:01-primitives-in-spec`, `16-defects:07-warm-glyphs` | in progress: everything is built; the text wall's budget waits on `16-defects:07-warm-glyphs` |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
