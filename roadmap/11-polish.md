@@ -72,7 +72,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:57-operations-pages` Dashboard, vessels, manifests, inspections and cargo flow | done |
 | `11-polish:58-telemetry` Telemetry and the grid's balance | done |
 | `11-polish:59-incidents-and-stress` Incidents, stress scenarios and the watch window | done |
-| `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | not started |
+| `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | in progress |
 | `11-polish:61-tour-host-services` Copy, Export and Import through the host | done |
 | `11-polish:62-port-model-gaps` Damage claims, reefer set points and the yard's flows in the port model | done |
 
@@ -4693,7 +4693,19 @@ tour is left; the terminal's dump of every page passes.
 
 **Spec.** §18, §19.
 
-**Status.** Not started.
+**Status.** In progress. The first slice is done: *Settings › Port
+rules* is a `propertyGrid` over the port's rules (under-keel clearance,
+the berthing wind limit, which the model holds for every berth alike,
+the tugs by length and in high wind, the grid's priority and its soft
+cap), each change sent to the model as `set_rules` or
+`put_reefers_first`, whose `rules_changed` now counts the tide windows
+it withdrew from the vessels bound in, a line Telemetry keeps even while
+another page is shown. *Settings › Simulation* chooses the scenario, the
+speed, the weather's severity and the traffic's volume
+(`port.Conditions`, a new `set_conditions` command, kept for each
+restart) and restarts the scenario from a `banner`. Next: the Handbook,
+About zui and the easter egg; then the Papers' six views and the old
+screens' retirement.
 
 ## 11-polish:61-tour-host-services — Copy, Export and Import through the host
 

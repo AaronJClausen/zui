@@ -480,3 +480,44 @@ test "under the rules as they stand the grid's breaker never trips" {
         for (model.incidentList()) |incident| try testing.expect(incident.kind != .breaker_trip);
     }
 }
+
+test "a raised under-keel clearance counts the tide windows it withdraws from the vessels bound in" {
+    const model = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(model);
+    var rules = model.rules;
+    rules.automatic_planning = false;
+    try testing.expect(model.submit(.{ .set_rules = rules }));
+    const hollis_bay = findByName(model, 1, 1).?;
+    try testing.expect(model.submit(.{ .queue = .{ .vessel = hollis_bay.serial, .berth = 1 } }));
+    model.step();
+    try testing.expectEqual(port.Phase.queued, hollis_bay.phase);
+
+    var cursor = model.events.written;
+    rules.under_keel_clearance_decimetres = 30;
+    try testing.expect(model.submit(.{ .set_rules = rules }));
+    model.step();
+    var events = model.events.read(&cursor);
+    const withdrawn = while (events.next()) |event| {
+        if (event.kind == .rules_changed) break event.value;
+    } else return error.NoRulesChanged;
+    try testing.expectEqual(@as(i32, 1), withdrawn);
+    try testing.expect(model.nextTideWindow(hollis_bay.draft_decimetres, @max(model.now, hollis_bay.estimated_eta)) == null);
+}
+
+test "conditions scale the scenario's fronts and its arrivals, and at 100% leave the run as written" {
+    const written = try made(&scenarios.spring_tides);
+    defer testing.allocator.destroy(written);
+    const as_written = try testing.allocator.create(Port);
+    defer testing.allocator.destroy(as_written);
+    as_written.initWith(&scenarios.spring_tides, .{});
+    const harder = try testing.allocator.create(Port);
+    defer testing.allocator.destroy(harder);
+    harder.initWith(&scenarios.spring_tides, .{ .weather_severity_percent = 200, .traffic_percent = 300 });
+    const front_peaks = hours(13);
+    stepUntil(written, front_peaks);
+    stepUntil(as_written, front_peaks);
+    stepUntil(harder, front_peaks);
+    try testing.expectEqual(written.checksum(), as_written.checksum());
+    try testing.expect(harder.weather.wind > written.weather.wind);
+    try testing.expect(harder.next_serial > written.next_serial);
+}

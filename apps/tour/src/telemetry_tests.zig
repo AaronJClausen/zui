@@ -252,7 +252,7 @@ test "Restore reefers puts them before the cranes, and the grid cap's stepper ch
     try fixture.harness().click(F.parts.grid_cap_id.child("increment"));
     fixture.tour_fixture.step(1);
     try testing.expectEqual(cap + F.parts.grid_cap_step_kilowatts, fixture.snapshot().rules.grid_soft_cap_kilowatts);
-    try testing.expect(fixture.shownLinesStartingWith("grid        rules changed") > 0);
+    try testing.expect(fixture.shownLinesStartingWith("rules       UKC") > 0);
 }
 
 test "Telemetry audits clean in light and dark, and fits the default window and a small one" {

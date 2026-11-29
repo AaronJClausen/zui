@@ -335,6 +335,27 @@ pub const Command = union(enum) {
     /// came by road, and `container` its line of her manifest.
     raise_damage_claim: struct { vessel: u32, container: u32 },
     set_rules: Rules,
+    set_conditions: Conditions,
+};
+
+/// How hard the training environment runs its scenario: how strong its
+/// fronts blow and how many ships it sends, against the scenario as
+/// written, which is 100%.
+pub const Conditions = struct {
+    weather_severity_percent: u16 = 100,
+    traffic_percent: u16 = 100,
+
+    pub const most_weather_severity_percent = 200;
+    pub const most_traffic_percent = 300;
+
+    /// A front's share of the wind, the gusts or the waves, at this severity.
+    pub fn scaledByWeather(conditions: Conditions, value: u32) u32 {
+        return value * conditions.weather_severity_percent / 100;
+    }
+
+    fn arrivalsPerDay(conditions: Conditions, scenario: *const Scenario) u32 {
+        return @as(u32, scenario.arrivals_per_day) * conditions.traffic_percent / 100;
+    }
 };
 
 pub const Refusal = enum(u8) {
@@ -389,6 +410,7 @@ pub const EventKind = enum(u8) {
     gate_changed,
     breaker_tripped,
     allision,
+    /// Its value is how many vessels bound in lost their tide window.
     rules_changed,
     command_refused,
     vessel_refused,
@@ -422,6 +444,10 @@ pub const Incident = struct {
     impact_millimetres_per_second: u32 = 0,
     wind: u16 = 0,
 };
+
+/// When a vessel has the water she needs in the channel, in seconds of the
+/// scenario.
+pub const TideWindow = struct { opens: u32, closes: u32 };
 
 /// A command and the tick it was applied at, so a run can be replayed.
 pub const LoggedCommand = struct { tick: u32, command: Command };
@@ -530,6 +556,7 @@ pub fn Port(comptime capacity: Capacity) type {
         next_arrival_at: u32,
         next_script_index: usize = 0,
         rules: Rules,
+        conditions: Conditions = .{},
         weather: Weather = .{},
         warned_fronts: u32 = 0,
 
@@ -567,8 +594,14 @@ pub fn Port(comptime capacity: Capacity) type {
         refused_incidents: u32 = 0,
 
         pub fn init(port: *Self, scenario: *const Scenario) void {
+            port.initWith(scenario, .{});
+        }
+
+        /// `init`, with the scenario run under `conditions`.
+        pub fn initWith(port: *Self, scenario: *const Scenario, conditions: Conditions) void {
             port.* = .{
                 .scenario = scenario,
+                .conditions = conditions,
                 .prng = .init(scenario.seed),
                 .now = scenario.starts_at,
                 .next_arrival_at = scenario.starts_at,
@@ -647,18 +680,26 @@ pub fn Port(comptime capacity: Capacity) type {
 
         /// Whether a vessel of `draft_decimetres` has water in the channel at `seconds`.
         pub fn hasWater(port: *const Self, draft_decimetres: u16, seconds: u32) bool {
+            return port.hasWaterUnder(port.rules, draft_decimetres, seconds);
+        }
+
+        fn hasWaterUnder(port: *const Self, rules: Rules, draft_decimetres: u16, seconds: u32) bool {
             const depth: i64 = @as(i64, channel_depth_decimetres) * 100 + port.scenario.tide.heightAt(seconds);
-            return depth >= @as(i64, port.rules.requiredDepthDecimetres(draft_decimetres)) * 100;
+            return depth >= @as(i64, rules.requiredDepthDecimetres(draft_decimetres)) * 100;
         }
 
         /// The next span of at least half an hour from `from` in which a vessel
         /// of `draft_decimetres` has water, looking two days ahead.
-        pub fn nextTideWindow(port: *const Self, draft_decimetres: u16, from: u32) ?struct { opens: u32, closes: u32 } {
+        pub fn nextTideWindow(port: *const Self, draft_decimetres: u16, from: u32) ?TideWindow {
+            return port.nextTideWindowUnder(port.rules, draft_decimetres, from);
+        }
+
+        fn nextTideWindowUnder(port: *const Self, rules: Rules, draft_decimetres: u16, from: u32) ?TideWindow {
             const step_seconds = 600;
             var at = from;
             var opens: ?u32 = null;
             while (at < from + 2 * seconds_per_day) : (at += step_seconds) {
-                const water = port.hasWater(draft_decimetres, at);
+                const water = port.hasWaterUnder(rules, draft_decimetres, at);
                 if (water and opens == null) opens = at;
                 if (!water) {
                     if (opens) |window_opens| {
@@ -856,9 +897,11 @@ pub fn Port(comptime capacity: Capacity) type {
                     port.emit(.damage_claim_raised, claim.vessel, @intCast(@min(claim.container, std.math.maxInt(i32))));
                 },
                 .set_rules => |rules| {
+                    const withdrawn = port.tideWindowsWithdrawnBy(rules);
                     port.rules = rules;
-                    port.emit(.rules_changed, 0, 0);
+                    port.emit(.rules_changed, 0, @intCast(withdrawn));
                 },
+                .set_conditions => |conditions| port.conditions = conditions,
             }
         }
 
@@ -880,6 +923,20 @@ pub fn Port(comptime capacity: Capacity) type {
             if (cleared.motion == .anchored) cleared.motion = .underway;
             port.closeQueueGap(cleared.queue_position);
             port.emit(.cleared, serial, berth_index);
+        }
+
+        /// The vessels bound in, from a request on to their clearance, that
+        /// have a tide window under the rules now and would have none under
+        /// `rules`.
+        fn tideWindowsWithdrawnBy(port: *const Self, rules: Rules) u32 {
+            var withdrawn: u32 = 0;
+            for (port.vessels, port.vessel_in_use) |candidate, in_use| {
+                if (!in_use or candidate.phase == .announced or !candidate.phase.isPlanned()) continue;
+                const from = @max(port.now, candidate.estimated_eta);
+                if (port.nextTideWindow(candidate.draft_decimetres, from) == null) continue;
+                if (port.nextTideWindowUnder(rules, candidate.draft_decimetres, from) == null) withdrawn += 1;
+            }
+            return withdrawn;
         }
 
         fn fits(candidate: Vessel, berth_index: u8) bool {
@@ -919,9 +976,9 @@ pub fn Port(comptime capacity: Capacity) type {
             var strongest: u32 = 0;
             for (scenario.fronts, 0..) |front, index| {
                 const strength = front.strengthAt(port.now);
-                wind += front.peak_wind * strength / 1000;
-                gusts += front.gusts * strength / 1000;
-                waves += front.waves_centimetres * strength / 1000;
+                wind += port.conditions.scaledByWeather(front.peak_wind * strength / 1000);
+                gusts += port.conditions.scaledByWeather(front.gusts * strength / 1000);
+                waves += port.conditions.scaledByWeather(front.waves_centimetres * strength / 1000);
                 if (strength > strongest) {
                     strongest = strength;
                     direction = front.direction_degrees;
@@ -940,13 +997,13 @@ pub fn Port(comptime capacity: Capacity) type {
         }
 
         fn scheduleNextArrival(port: *Self) void {
-            const per_day: u32 = @max(1, port.scenario.arrivals_per_day);
+            const per_day: u32 = @max(1, port.conditions.arrivalsPerDay(port.scenario));
             const spacing = seconds_per_day / per_day;
             port.next_arrival_at += spacing / 2 + port.randomness().uintLessThan(u32, spacing);
         }
 
         fn generateTraffic(port: *Self) void {
-            if (port.scenario.arrivals_per_day == 0 or port.now < port.next_arrival_at) return;
+            if (port.conditions.arrivalsPerDay(port.scenario) == 0 or port.now < port.next_arrival_at) return;
             port.scheduleNextArrival();
             const random = port.randomness();
             const kind = random.enumValueWithIndex(Kind, u8);

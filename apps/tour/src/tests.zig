@@ -24,6 +24,7 @@ test {
     _ = @import("watch_tests.zig");
     _ = @import("host_services_tests.zig");
     _ = @import("designs_tests.zig");
+    _ = @import("rules_tests.zig");
 }
 
 const testing = std.testing;
@@ -579,6 +580,24 @@ test "every setting of the Settings page is reached and changed by keyboard" {
 
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 3), most));
     try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(tour.settings_rules_id.child("under_keel_clearance"), most));
+    try driven.press(&.{.up});
+    try testing.expectEqual(@as(u16, 9), app.screens.settings.sent_rules.?.rules.under_keel_clearance_decimetres);
+    try testing.expect(try driven.tabReaches(tour.settings_rules_id.child("grid_priority"), most));
+    try driven.press(&.{.down});
+    try testing.expect(app.screens.settings.sent_rules.?.reefers_first);
+
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 4), most));
+    try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(.of("settings.simulation.weather"), most));
+    try driven.press(&.{.right});
+    try testing.expectEqual(@as(u16, 125), app.port_feed.conditions.weather_severity_percent);
+    try testing.expect(try driven.tabReaches(.of("settings.simulation.traffic"), most));
+    try driven.press(&.{.left});
+    try testing.expectEqual(@as(u16, 75), app.port_feed.conditions.traffic_percent);
+
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 5), most));
+    try driven.press(&.{.down});
     try testing.expect(try driven.tabReaches(zui.Id.of("settings.readout").indexedChild("segment", 1), most));
     try driven.press(&.{.right});
     try testing.expectEqual(tour.PerformanceReadout.status_bar_and_strip, app.settings.performance_readout);
@@ -592,7 +611,7 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try driven.press(&.{.enter});
     try testing.expect(app.performance_open);
 
-    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 4), most));
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 6), most));
     try driven.press(&.{.down});
     try testing.expect(try driven.tabReaches(.of("settings.reduced_motion"), most));
     try driven.press(&.{.space});
@@ -607,7 +626,7 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expectEqual(zui.design.Target.touch, app.appearance.preferences.?.pointer);
     try testing.expectEqual(zui_design.touch_floor, app.appearance.tokens.target_floors.get(.pointer));
 
-    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 5), most));
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 7), most));
     try driven.press(&.{.down});
     try testing.expect(try driven.tabReaches(.of("settings.zui_debug"), most));
     try driven.press(&.{.space});

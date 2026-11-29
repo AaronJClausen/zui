@@ -184,7 +184,7 @@ pub fn eventLine(event: port.Event, snapshot: *const port_feed.Snapshot) ?Line {
         else
             .init(.warn, .grid, at, "grid        {d} cranes shed to keep the reefers cold", .{event.value}),
         .breaker_tripped => .init(.warn, .grid, at, "grid        breaker tripped at {d} kW, over its {d} kW rating", .{ event.value, snapshot.rules.grid_rating_kilowatts }),
-        .rules_changed => .init(.info, .grid, at, "grid        rules changed: soft cap {d} kW", .{snapshot.rules.grid_soft_cap_kilowatts}),
+        .rules_changed => .init(if (event.value > 0) .warn else .info, .grid, at, "rules       UKC {d:.1} m and a {d} kW soft cap applied, {d} tide {s} withdrawn", .{ tenths(snapshot.rules.under_keel_clearance_decimetres), snapshot.rules.grid_soft_cap_kilowatts, event.value, if (event.value == 1) "window" else "windows" }),
         .reefer_priority_changed => if (event.value != 0)
             .init(.info, .reefer, at, "reefers     restored, and put before the cranes", .{})
         else
@@ -297,6 +297,7 @@ pub fn Using(comptime kit: type) type {
             next_sequence: u32 = 1,
             received: u64 = 0,
             received_this_frame: u32 = 0,
+            declared_this_frame: bool = false,
             arriving: [most_lines_per_frame]Line = undefined,
 
             /// Slots of the kept lines the chips and the filter let through, oldest first.
@@ -329,6 +330,7 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 if (snapshot.run != self.run) self.startRun(snapshot.run);
                 self.receive(ui, shell);
+                self.declared_this_frame = true;
                 self.drops.follow(shell.port.source_counts, snapshot.now);
                 const rates = ui.source(.telemetry_rates);
                 if (rates.changed()) if (rates.get()) |reading| self.pushRates(reading);
@@ -387,6 +389,19 @@ pub fn Using(comptime kit: type) type {
                 self.received += arriving_count;
                 self.matches_stale = true;
                 if (!self.following) self.arrived_while_held +|= self.received_this_frame;
+            }
+
+            /// A change of the port's rules made on another page, which the
+            /// log shows when it is next opened.
+            fn keepRulesChanged(self: *Telemetry, shell: *const Shell) void {
+                const snapshot = shell.port.snapshot;
+                if (snapshot.run != self.run) self.startRun(snapshot.run);
+                for (shell.port.events) |event| {
+                    if (event.kind != .rules_changed) continue;
+                    self.keep(eventLine(event, snapshot) orelse continue);
+                    self.received += 1;
+                    self.matches_stale = true;
+                }
             }
 
             fn keep(self: *Telemetry, arrived: Line) void {
@@ -735,6 +750,8 @@ pub fn Using(comptime kit: type) type {
             /// Starts the rate sampler while the page reads its rates, and
             /// lets it stop once it does not.
             pub fn afterFrame(self: *Telemetry, ui: *const Ui, shell: *const Shell) void {
+                if (!self.declared_this_frame) self.keepRulesChanged(shell);
+                self.declared_this_frame = false;
                 if (ui.framesSinceRead(.telemetry_rates) <= unread_frames_before_stopping) {
                     if (self.rate_sampler.demand()) self.tasks.concurrent(shell.io, sampleRates, .{ shell.io, &self.rate_sampler, shell.port.source_counts, &shell.sources.telemetry_rates, shell.waker }) catch {
                         self.rate_sampler.release();

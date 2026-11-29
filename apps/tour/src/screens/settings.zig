@@ -13,6 +13,20 @@ const stress_rings_id: shared.zui.Id = .of("settings.stress.rings");
 const stress_reset_id: shared.zui.Id = .of("settings.stress.reset");
 const open_harbour_map_id: shared.zui.Id = .of("settings.stress.open_map");
 const open_watch_id: shared.zui.Id = .of("settings.watch.open");
+const rules_reset_id: shared.zui.Id = .of("settings.rules.reset");
+const scenario_id: shared.zui.Id = .of("settings.simulation.scenario");
+const speed_id: shared.zui.Id = .of("settings.simulation.speed");
+const weather_severity_id: shared.zui.Id = .of("settings.simulation.weather");
+const traffic_id: shared.zui.Id = .of("settings.simulation.traffic");
+const conditions_value_width = 56;
+const conditions_step_percent = 25;
+const speed_labels = [_][]const u8{ "Paused", "Real time", "10×", "30×", "120×" };
+
+/// The Port rules section's `propertyGrid` of the port's rules; a rule's
+/// row is `rules_id.child("<field of RulesForm>")`.
+pub const rules_id: shared.zui.Id = .of("settings.rules");
+/// The Simulation section's banner, whose action restarts the scenario.
+pub const restart_banner_id: shared.zui.Id = .of("settings.simulation.restart");
 
 /// The Appearance section's dropdown of the designs the tour is drawn in.
 pub const design_id: shared.zui.Id = .of("settings.design");
@@ -33,6 +47,8 @@ pub fn Using(comptime kit: type) type {
             appearance,
             notifications,
             units_and_time,
+            port_rules,
+            simulation,
             performance,
             accessibility,
             developer,
@@ -43,6 +59,8 @@ pub fn Using(comptime kit: type) type {
                     .appearance => "Appearance",
                     .notifications => "Notifications",
                     .units_and_time => "Units and time",
+                    .port_rules => "Port rules",
+                    .simulation => "Simulation",
                     .performance => "Performance",
                     .accessibility => "Accessibility",
                     .developer => "Developer",
@@ -69,6 +87,12 @@ pub fn Using(comptime kit: type) type {
             text_scale: f32 = 1,
             accent_open: bool = false,
             accent: zui.Color = .black,
+            /// Rules sent to the port that its snapshot does not show yet,
+            /// in the run they were sent in.
+            sent_rules: ?SentRules = null,
+            /// What the last change of the rules withdrew, as the port
+            /// answered it.
+            last_rules_change: ?RulesChange = null,
 
             /// `tour` is the `Tour` whose zoom, frame loop, performance panel,
             /// settings and toasts the page sets.
@@ -89,6 +113,8 @@ pub fn Using(comptime kit: type) type {
                     .appearance => page.appearance(ui, shell, tour),
                     .notifications => notifications(ui, shell, &tour.settings.notifications, &tour.toasts),
                     .units_and_time => unitsAndTime(ui, shell, &tour.settings.units),
+                    .port_rules => portRules(page, ui, shell),
+                    .simulation => simulation(ui, shell, tour),
                     .performance => performance(ui, shell, tour),
                     .accessibility => accessibility(ui, shell),
                     .developer => developer(ui, shell, tour),
@@ -202,6 +228,179 @@ pub fn Using(comptime kit: type) type {
 
                 preview(ui, shell);
                 return changed;
+            }
+        };
+
+        const SentRules = struct { run: u32, rules: kit.port.Rules, reefers_first: bool };
+        const RulesChange = struct { run: u32, under_keel_clearance_decimetres: u16, withdrawn: i32 };
+
+        /// The port's rules in a property grid, each change sent to the
+        /// model, which every page reads them from; until the snapshot
+        /// shows a change, the grid shows what was sent.
+        fn portRules(page: *SettingsPage, ui: *Ui, shell: *const Shell) bool {
+            const widgets = shell.widgets;
+            const snapshot = shell.port.snapshot;
+            for (shell.port.events) |event| {
+                if (event.kind == .rules_changed) page.last_rules_change = .{ .run = snapshot.run, .under_keel_clearance_decimetres = snapshot.rules.under_keel_clearance_decimetres, .withdrawn = event.value };
+            }
+            if (page.sent_rules) |sent| {
+                const arrived = std.meta.eql(sent.rules, snapshot.rules) and sent.reefers_first == snapshot.grid.reefers_first;
+                if (arrived or sent.run != snapshot.run) page.sent_rules = null;
+            }
+            const shown_rules = if (page.sent_rules) |sent| sent.rules else snapshot.rules;
+            const shown_reefers_first = if (page.sent_rules) |sent| sent.reefers_first else snapshot.grid.reefers_first;
+
+            const group = widgets.groupBox(ui, .of("settings.port_rules"), "Port rules", .{ .description = "The port follows these, so every page shows what they change: the Schedule's tide windows, the Harbour map's safe band, the captain portal's earliest arrival and the grid. A dot marks a rule changed from the port's default." });
+            var form: RulesForm = .of(shown_rules, shown_reefers_first);
+            const changed = kit.zui_widgets_data.of(widgets).propertyGrid(ui, rules_id, &form);
+            if (changed) send(page, shell, form.applyTo(shown_rules), form.grid_priority == .reefers_cold);
+            widgets.labeledRowWith(ui, "", .{ .divider_above = true });
+            if (widgets.button(ui, rules_reset_id, "Back to the scenario's rules", .{ .variant = .secondary, .size = .small, .disabled = std.meta.eql(shown_rules, snapshot.scenario().rules) and !shown_reefers_first })) {
+                send(page, shell, snapshot.scenario().rules, false);
+            }
+            ui.close();
+            group.end(ui);
+            if (page.last_rules_change) |last| if (last.run == snapshot.run) {
+                const metres = @as(f32, @floatFromInt(last.under_keel_clearance_decimetres)) / 10;
+                const emphasis: kit.Emphasis = if (last.withdrawn > 0) .warning else .neutral;
+                shell.printColored(ui, .caption, emphasis.text(shell.colors), "Applied: under-keel clearance {d:.1} m, {d} tide {s} withdrawn.", .{ metres, last.withdrawn, if (last.withdrawn == 1) "window" else "windows" });
+            };
+            return changed;
+        }
+
+        fn send(page: *SettingsPage, shell: *const Shell, rules: kit.port.Rules, reefers_first: bool) void {
+            const snapshot = shell.port.snapshot;
+            if (!std.meta.eql(rules, snapshot.rules)) if (!shell.port.submit(.{ .set_rules = rules })) return;
+            if (reefers_first != snapshot.grid.reefers_first) _ = shell.port.submit(.{ .put_reefers_first = .{ .first = reefers_first } });
+            page.sent_rules = .{ .run = snapshot.run, .rules = rules, .reefers_first = reefers_first };
+        }
+
+        /// The scenario, how fast it runs, how hard its weather blows and
+        /// how many ships it sends, and a restart that runs it again the same.
+        fn simulation(ui: *Ui, shell: *const Shell, tour: anytype) bool {
+            const widgets = shell.widgets;
+            const snapshot = shell.port.snapshot;
+            var changed = false;
+            const shown = widgets.banner(ui, restart_banner_id, .{ .title = "A restart is the same every time", .message = "The port is a pure function of its scenario, its seed and the commands it is given, so the scenario runs again exactly as it did.", .action = "Restart scenario" });
+            if (shown.acted) {
+                tour.restartPort(snapshot.scenario_index);
+                changed = true;
+            }
+            const group = widgets.groupBox(ui, .of("settings.simulation"), "Simulation", .{ .description = "The training environment's world: what it runs, and how fast and how hard." });
+            widgets.labeledRowWith(ui, "Scenario", .{ .description = "Starts the port again on another day." });
+            var scenario: usize = snapshot.scenario_index;
+            if (widgets.dropdown(ui, scenario_id, &scenario, &scenario_names, .{ .label = "Scenario" })) {
+                tour.restartPort(@intCast(scenario));
+                changed = true;
+            }
+            ui.close();
+            widgets.labeledRowWith(ui, "Speed", .{ .description = "Simulated time against the clock on the wall.", .divider_above = true });
+            var speed: usize = @intFromEnum(snapshot.speed);
+            if (widgets.dropdown(ui, speed_id, &speed, &speed_labels, .{ .label = "Speed" })) {
+                tour.port_feed.setSpeed(@enumFromInt(speed));
+                changed = true;
+            }
+            ui.close();
+            var conditions = tour.port_feed.conditions;
+            widgets.labeledRowWith(ui, "Weather severity", .{ .description = "How hard the scenario's fronts blow, against the forecast as written.", .divider_above = true });
+            const weather_changed = widgets.slider(ui, weather_severity_id, &conditions.weather_severity_percent, .{ .min = 0, .max = kit.port.Conditions.most_weather_severity_percent, .step = conditions_step_percent, .label = "Weather severity" });
+            percentValue(ui, shell, conditions.weather_severity_percent);
+            ui.close();
+            widgets.labeledRowWith(ui, "Traffic volume", .{ .description = "How many ships the scenario sends a day, against its own.", .divider_above = true });
+            const traffic_changed = widgets.slider(ui, traffic_id, &conditions.traffic_percent, .{ .min = 0, .max = kit.port.Conditions.most_traffic_percent, .step = conditions_step_percent, .label = "Traffic volume" });
+            percentValue(ui, shell, conditions.traffic_percent);
+            ui.close();
+            if (weather_changed or traffic_changed) {
+                _ = tour.port_feed.setConditions(conditions);
+                changed = true;
+            }
+            group.end(ui);
+            return changed;
+        }
+
+        fn percentValue(ui: *Ui, shell: *const Shell, percent: u16) void {
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(conditions_value_width) }, .child_alignment = .{ .x = .end } } });
+            shell.print(ui, .caption, "{d}%", .{percent});
+            ui.close();
+        }
+
+        const scenario_names = names: {
+            var names: [kit.port.scenarios.all.len][]const u8 = undefined;
+            for (kit.port.scenarios.all, &names) |scenario, *name| name.* = scenario.name;
+            break :names names;
+        };
+
+        /// What the Port rules grid edits of `port.Rules`, in metres, knots
+        /// and kilowatts. Each field's default is the port's own, so the
+        /// grid marks a rule changed from it.
+        const RulesForm = struct {
+            under_keel_clearance: f32 = metresOf(default_rules.under_keel_clearance_decimetres),
+            berthing_wind_limit: f32 = knotsOf(default_rules.berthing_wind_limit),
+            tugs_for_small_vessels: u8 = default_rules.tugs_for_small_vessels,
+            tugs_for_large_vessels: u8 = default_rules.tugs_for_large_vessels,
+            high_wind: f32 = knotsOf(default_rules.high_wind),
+            tugs_in_high_wind: u8 = default_rules.tugs_in_high_wind,
+            grid_priority: GridPriority = .cranes_working,
+            grid_soft_cap: u32 = default_rules.grid_soft_cap_kilowatts,
+
+            const default_rules: kit.port.Rules = .{};
+            const most_under_keel_clearance_decimetres = 30;
+            const least_under_keel_clearance_decimetres = 3;
+            const least_wind_tenths = 100;
+            const most_wind_tenths = 600;
+            const most_grid_soft_cap_kilowatts = 6_500;
+            const least_grid_soft_cap_kilowatts = 2_500;
+
+            pub const zui_inspector = .{ .fields = .{
+                .under_keel_clearance = .{ .label = "Under-keel clearance, m", .min = 0.3, .step = 0.1 },
+                .berthing_wind_limit = .{ .label = "Berthing wind limit at every berth, kn", .min = 10, .step = 1 },
+                .tugs_for_small_vessels = .{ .label = "Tugs for a small vessel", .min = 0 },
+                .tugs_for_large_vessels = .{ .label = "Tugs for a large vessel", .min = 0 },
+                .high_wind = .{ .label = "High wind from, kn", .min = 10, .step = 1 },
+                .tugs_in_high_wind = .{ .label = "Tugs for every vessel in high wind", .min = 0 },
+                .grid_priority = .{ .label = "On a full grid, keep" },
+                .grid_soft_cap = .{ .label = "Grid soft cap, kW", .min = least_grid_soft_cap_kilowatts, .step = 250 },
+            } };
+
+            const GridPriority = enum { cranes_working, reefers_cold };
+
+            fn of(rules: kit.port.Rules, reefers_first: bool) RulesForm {
+                return .{
+                    .under_keel_clearance = metresOf(rules.under_keel_clearance_decimetres),
+                    .berthing_wind_limit = knotsOf(rules.berthing_wind_limit),
+                    .tugs_for_small_vessels = rules.tugs_for_small_vessels,
+                    .tugs_for_large_vessels = rules.tugs_for_large_vessels,
+                    .high_wind = knotsOf(rules.high_wind),
+                    .tugs_in_high_wind = rules.tugs_in_high_wind,
+                    .grid_priority = if (reefers_first) .reefers_cold else .cranes_working,
+                    .grid_soft_cap = rules.grid_soft_cap_kilowatts,
+                };
+            }
+
+            /// `rules` with the form's values, each held to what the port
+            /// takes.
+            fn applyTo(form: RulesForm, rules: kit.port.Rules) kit.port.Rules {
+                var applied = rules;
+                applied.under_keel_clearance_decimetres = @intFromFloat(std.math.clamp(@round(form.under_keel_clearance * 10), least_under_keel_clearance_decimetres, most_under_keel_clearance_decimetres));
+                applied.berthing_wind_limit = tenthsOfKnots(form.berthing_wind_limit);
+                applied.tugs_for_small_vessels = @min(form.tugs_for_small_vessels, kit.port.tug_count);
+                applied.tugs_for_large_vessels = @min(form.tugs_for_large_vessels, kit.port.tug_count);
+                applied.high_wind = tenthsOfKnots(form.high_wind);
+                applied.tugs_in_high_wind = @min(form.tugs_in_high_wind, kit.port.tug_count);
+                applied.grid_soft_cap_kilowatts = std.math.clamp(form.grid_soft_cap, least_grid_soft_cap_kilowatts, most_grid_soft_cap_kilowatts);
+                return applied;
+            }
+
+            fn metresOf(decimetres: u16) f32 {
+                return @as(f32, @floatFromInt(decimetres)) / 10;
+            }
+
+            fn knotsOf(tenths: u16) f32 {
+                return @as(f32, @floatFromInt(tenths)) / 10;
+            }
+
+            fn tenthsOfKnots(knots: f32) u16 {
+                return @intFromFloat(std.math.clamp(@round(knots * 10), least_wind_tenths, most_wind_tenths));
             }
         };
 

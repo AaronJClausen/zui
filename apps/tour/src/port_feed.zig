@@ -85,7 +85,7 @@ pub const SourceCounts = struct {
 };
 pub const SourceCountsBySource = std.EnumArray(port.TelemetrySource, SourceCounts);
 
-pub const TideWindow = struct { opens: u32, closes: u32 };
+pub const TideWindow = port.TideWindow;
 
 /// Everything a page shows of the port at one instant, copied out of the
 /// model as plain data. `run` changes each time the model restarts.
@@ -109,6 +109,7 @@ pub const Snapshot = struct {
     yard: [port.yard_part_count]port.YardPart = @splat(.{}),
     grid: port.Grid = .{},
     rules: port.Rules = .{},
+    conditions: port.Conditions = .{},
     weather: port.Weather = .{},
     tide_millimetres: i32 = 0,
     tide_rising: bool = false,
@@ -181,7 +182,7 @@ pub const Snapshot = struct {
     pub fn forecastWindAt(snapshot: *const Snapshot, seconds: u32) u16 {
         const forecast = snapshot.scenario();
         var wind: u32 = forecast.base_wind;
-        for (forecast.fronts) |front| wind += @as(u32, front.peak_wind) * front.strengthAt(seconds) / 1000;
+        for (forecast.fronts) |front| wind += snapshot.conditions.scaledByWeather(@as(u32, front.peak_wind) * front.strengthAt(seconds) / 1000);
         return @intCast(@min(wind, std.math.maxInt(u16)));
     }
 
@@ -385,6 +386,9 @@ pub const PortFeed = struct {
     scenario_index: u8 = 0,
     run: u32 = 0,
     speed: std.atomic.Value(Speed) = .init(.thirty),
+    /// What the training environment runs its scenarios under, kept for
+    /// each restart. The UI thread.
+    conditions: port.Conditions = .{},
     commands: CommandRing = .{},
     /// Set by the UI thread after each frame, for the stepper.
     motion_followed: std.atomic.Value(bool) = .init(false),
@@ -459,6 +463,16 @@ pub const PortFeed = struct {
     pub fn restart(feed: *PortFeed, scenario_index: u8) void {
         feed.stopProducer();
         feed.load(scenario_index);
+    }
+
+    /// Runs the scenario under `conditions` from the next tick, and each
+    /// restart from its start. The UI thread; false, counted, when the
+    /// command ring is full.
+    pub fn setConditions(feed: *PortFeed, conditions: port.Conditions) bool {
+        if (!feed.commands.push(.{ .set_conditions = conditions })) return false;
+        feed.conditions = conditions;
+        feed.nudge.set(feed.io);
+        return true;
     }
 
     /// The UI thread.
@@ -656,7 +670,7 @@ pub const PortFeed = struct {
     fn load(feed: *PortFeed, scenario_index: u8) void {
         feed.scenario_index = scenario_index;
         feed.run +%= 1;
-        feed.model.init(port.scenarios.all[scenario_index]);
+        feed.model.initWith(port.scenarios.all[scenario_index], feed.conditions);
         feed.owed_simulated_nanoseconds = 0;
         feed.event_cursor = 0;
         feed.telemetry_cursor = 0;
@@ -784,6 +798,7 @@ pub const PortFeed = struct {
         snapshot.yard = model.yard;
         snapshot.grid = model.grid;
         snapshot.rules = model.rules;
+        snapshot.conditions = model.conditions;
         snapshot.weather = model.weather;
         snapshot.tide_millimetres = model.tideMillimetres();
         snapshot.tide_rising = model.scenario.tide.isRising(model.now);
