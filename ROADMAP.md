@@ -141,11 +141,11 @@ next. An item's entry is in the file its group names.
 | `11-polish:60-rules-that-spread` | `apps/tour/` | | |
 | `29-agents:01-agents-in-spec` | `SPEC.md` | | |
 | `30-assist:01-assist-in-spec` | `SPEC.md` | `29-agents:01-agents-in-spec` | |
-| `11-polish:47-design-switcher` | `apps/tour/` | | |
 | `11-polish:51-follow-the-system` | `core/zui_design/`, `apps/tour/` | | |
-| `11-polish:48-designs-for-kinds-of-application` | `themes/`, `text/fonts/` | `11-polish:47-design-switcher` | |
+| `11-polish:48-designs-for-kinds-of-application` | `themes/`, `text/fonts/` | | |
 | `11-polish:49-more-designs-from-tokens` | `themes/`, `text/fonts/` | `11-polish:48-designs-for-kinds-of-application` | |
 | `16-defects:17-dashboard-layers` | `apps/tour/`, `core/zui_widgets_views/` | | |
+| `16-defects:19-cells-audit` | `apps/tour/` | | |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |

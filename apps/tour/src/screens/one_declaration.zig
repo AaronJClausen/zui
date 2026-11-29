@@ -177,7 +177,7 @@ pub fn Using(comptime kit: type) type {
                 if (variant.contrast) |contrast| preferences.contrast = contrast;
                 preferences.text_scale = text_scale;
                 if (compact) preferences.density = .compact;
-                appearance.follow(preferences, shell.fonts);
+                appearance.follow(shell.preference_choices.design, preferences, shell.fonts);
                 return .{
                     .tokens = &appearance.tokens,
                     .colors = appearance.colors(),

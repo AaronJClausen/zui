@@ -26,6 +26,8 @@ const zui_tracy = @import("zui_tracy");
 const shared = @import("shared.zig");
 const host_services = @import("host_services.zig");
 const perf = @import("perf.zig");
+/// Every design the tour can be drawn in, zui's default first.
+pub const designs = @import("designs.zig");
 
 pub const Screen = shared.Screen;
 pub const Typeface = shared.Typeface;
@@ -99,6 +101,7 @@ pub const Config = struct {
 ///
 /// ```sh
 /// --screen <name>        start on one screen
+/// --design <name>        draw in one design: default, or one of zui_themes', such as fluent
 /// --frames <count>       quit after this many frames, printing whether every frame was ok
 /// --cycle <frames>       move to the next screen every this many frames, in live mode
 /// --zui-debug            open zui_debug's inspector, which F12 toggles
@@ -110,6 +113,8 @@ pub const Config = struct {
 /// ```
 pub const Options = struct {
     screen: ?Screen = null,
+    /// Its place in `designs.all`.
+    design: ?usize = null,
     frame_limit: ?u64 = null,
     cycle_every: ?u32 = null,
     zui_debug: bool = false,
@@ -119,10 +124,10 @@ pub const Options = struct {
     measure_startup: bool = false,
     watch: bool = false,
 
-    pub const usage = "--screen <name>, --frames <count>, --cycle <frames>, --zui-debug, --watch, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
+    pub const usage = "--screen <name>, --design <name>, --frames <count>, --cycle <frames>, --zui-debug, --watch, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
 
     /// The options `arguments` give, the program's name first.
-    pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScreen, InvalidCharacter, Overflow }!Options {
+    pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScreen, UnknownDesign, InvalidCharacter, Overflow }!Options {
         var options: Options = .{};
         var index: usize = 1;
         while (index < arguments.len) : (index += 1) {
@@ -131,6 +136,9 @@ pub const Options = struct {
             if (std.mem.eql(u8, argument, "--screen") and has_value) {
                 index += 1;
                 options.screen = std.meta.stringToEnum(Screen, arguments[index]) orelse return error.UnknownScreen;
+            } else if (std.mem.eql(u8, argument, "--design") and has_value) {
+                index += 1;
+                options.design = designs.indexOf(arguments[index]) orelse return error.UnknownDesign;
             } else if (std.mem.eql(u8, argument, "--frames") and has_value) {
                 index += 1;
                 options.frame_limit = try std.fmt.parseInt(u64, arguments[index], 10);
@@ -242,6 +250,7 @@ pub fn App(comptime config: Config) type {
             app.tour.host_services.offers = .{ .clipboard = services.has_clipboard, .file_dialogs = reads_files };
             if (reads_files) app.tour.host_services.files = .{ .context = app, .readFn = HostFiles.read, .writeFn = HostFiles.write };
             if (options.screen) |screen| app.tour.show(screen);
+            if (options.design) |design| app.tour.preference_choices.design = design;
             app.tour.cycle_every = options.cycle_every;
             app.tour.zui_debug_open = options.zui_debug;
             if (options.watch) app.tour.openWatch();

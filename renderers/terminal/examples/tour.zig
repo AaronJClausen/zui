@@ -7,7 +7,8 @@
 //! zig build tour -- --watch                      # open the watch above the status bar
 //! zig build tour -- --frames 300 --cycle 30      # visit every screen, 30 frames each, then quit
 //! zig build tour -- --dump --screen schedule      # print a screen's glyphs, with no terminal
-//! zig build tour -- --dump --every-screen        # print every offered screen's, failing on text cut short
+//! zig build tour -- --dump --screen schedule --design breeze  # in one of zui_themes' designs
+//! zig build tour -- --dump --every-screen        # print every offered screen's in every design, failing on text cut short
 //! ```
 
 const std = @import("std");
@@ -32,7 +33,7 @@ pub fn main(init: std.process.Init) !void {
             return dumpEveryScreen(init);
         }
         const options = zui_tour.Options.parse(others) catch |err| {
-            std.log.err("{t}; --dump takes --screen <name> or --every-screen", .{err});
+            std.log.err("{t}; --dump takes --screen <name>, --design <name> or --every-screen", .{err});
             return err;
         };
         const screen = options.screen orelse .overview;
@@ -40,9 +41,10 @@ pub fn main(init: std.process.Init) !void {
             std.log.err("a terminal does not draw everything {t} needs, so the tour does not offer it", .{screen});
             return error.ScreenNotOffered;
         }
-        const lines_cut_short = try dumpScreen(init, screen);
+        const design = options.design orelse 0;
+        const lines_cut_short = try dumpScreen(init, screen, design);
         if (lines_cut_short > 0) {
-            logCutShort(screen, lines_cut_short);
+            logCutShort(screen, design, lines_cut_short);
             return error.TextCutShort;
         }
         return;
@@ -55,24 +57,27 @@ const settling_frames = 10;
 
 fn dumpEveryScreen(init: std.process.Init) !void {
     var any_cut_short = false;
-    for (App.kit.offered_screens) |screen| {
-        std.log.info("{t}:", .{screen});
-        const lines_cut_short = try dumpScreen(init, screen);
-        if (lines_cut_short > 0) {
-            logCutShort(screen, lines_cut_short);
-            any_cut_short = true;
+    for (0..zui_tour.designs.all.len) |design| {
+        for (App.kit.offered_screens) |screen| {
+            std.log.info("{t} in {s}:", .{ screen, zui_tour.designs.all[design].name });
+            const lines_cut_short = try dumpScreen(init, screen, design);
+            if (lines_cut_short > 0) {
+                logCutShort(screen, design, lines_cut_short);
+                any_cut_short = true;
+            }
         }
     }
     if (any_cut_short) return error.TextCutShort;
 }
 
-fn logCutShort(screen: zui_tour.Screen, lines_cut_short: usize) void {
-    std.log.err("{t} cuts {d} line(s) of text short at the side of its clip", .{ screen, lines_cut_short });
+fn logCutShort(screen: zui_tour.Screen, design: usize, lines_cut_short: usize) void {
+    std.log.err("{t} in {s} cuts {d} line(s) of text short at the side of its clip", .{ screen, zui_tour.designs.all[design].name, lines_cut_short });
 }
 
-/// Prints `screen` at 180×56 cells, the default window's size in layout
-/// units, and returns how many of its last frame's text lines were cut short.
-fn dumpScreen(init: std.process.Init, screen: zui_tour.Screen) !usize {
+/// Prints `screen` in the design at `design` in `zui_tour.designs.all`, at
+/// 180×56 cells, the default window's size in layout units, and returns how
+/// many of its last frame's text lines were cut short.
+fn dumpScreen(init: std.process.Init, screen: zui_tour.Screen, design: usize) !usize {
     const gpa = init.gpa;
     const text = try gpa.create(App.Text);
     defer gpa.destroy(text);
@@ -85,6 +90,7 @@ fn dumpScreen(init: std.process.Init, screen: zui_tour.Screen) !usize {
     tour.init(init.io, .zero, text.fonts);
     defer tour.deinit();
     tour.show(screen);
+    tour.preference_choices.design = design;
     var cells: dump.Cells = try .init(gpa, .{ 180, 56 });
     defer cells.deinit(gpa);
 

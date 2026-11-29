@@ -7,6 +7,7 @@ const zui_app = @import("zui_app");
 const zui_debug = @import("zui_debug");
 const zui_tracy = @import("zui_tracy");
 const shared = @import("shared.zig");
+const tour_designs = @import("designs.zig");
 
 /// What a `Kit` is made for.
 pub const Spec = struct {
@@ -149,16 +150,22 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub const Tokens = zui.design.Tokens(Ui, void);
 
+        /// Every design the tour can be drawn in, zui's default first.
+        pub const designs = tour_designs;
+
         /// The tokens the tour and its widgets are styled from, resolved
-        /// again only when the preferences they follow change.
+        /// again only when the design or the preferences they follow change.
         pub const Appearance = struct {
             tokens: Tokens = .{},
             preferences: ?zui_design.Preferences = null,
+            /// Its place in `designs.all`.
+            design: usize = 0,
 
-            pub fn follow(self: *Appearance, preferences: zui_design.Preferences, fonts: Fonts) void {
-                if (self.preferences) |current| if (std.meta.eql(current, preferences)) return;
+            pub fn follow(self: *Appearance, design: usize, preferences: zui_design.Preferences, fonts: Fonts) void {
+                if (self.preferences) |current| if (design == self.design and std.meta.eql(current, preferences)) return;
                 self.preferences = preferences;
-                _ = zui_design.resolve(designWith(fonts), preferences, &self.tokens);
+                self.design = design;
+                _ = zui_design.resolve(designWith(fonts, design), preferences, &self.tokens);
             }
 
             pub fn colors(self: *const Appearance) Colors {
@@ -170,6 +177,8 @@ pub fn Kit(comptime spec: Spec) type {
         /// reports. A null contrast, text scale or accent follows the
         /// environment's.
         pub const PreferenceChoices = struct {
+            /// Its place in `designs.all`; zui's default is the first.
+            design: usize = 0,
             density: zui.design.Density = .comfortable,
             color_vision: zui_design.ColorVision = .typical,
             contrast: ?zui.Environment.Contrast = null,
@@ -192,16 +201,25 @@ pub fn Kit(comptime spec: Spec) type {
             return preferences;
         }
 
-        /// The tour's background under `environment`'s preferences, for a
-        /// renderer to clear to before the tour has declared a frame.
+        /// The tour's background under `environment`'s preferences, in the
+        /// design it starts in, for a renderer to clear to before the tour
+        /// has declared a frame.
         pub fn backgroundOf(environment: *const zui.Environment) zui.Color {
+            return backgroundWith(environment, .{});
+        }
+
+        /// The tour's background under `environment`'s preferences and the
+        /// user's `choices`, in the design they choose.
+        pub fn backgroundWith(environment: *const zui.Environment, choices: PreferenceChoices) zui.Color {
             var tokens: Tokens = .{};
-            _ = zui_design.resolve(zui_design.default, preferencesOf(environment, .{}), &tokens);
+            _ = zui_design.resolve(designs.all[choices.design].design, preferencesOf(environment, choices), &tokens);
             return tokens.colors.get(.idle).get(.background);
         }
 
-        fn designWith(fonts: Fonts) zui.design.Design {
-            var with_fonts = zui_design.default;
+        /// The design at `design` in `designs.all`, drawing its text in
+        /// the tour's `fonts`.
+        pub fn designWith(fonts: Fonts, design: usize) zui.design.Design {
+            var with_fonts = designs.all[design].design;
             with_fonts.type.fonts = .{
                 .regular = fontIndex(fonts.body),
                 .strong = fontIndex(fonts.bold),

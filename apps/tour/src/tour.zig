@@ -404,7 +404,7 @@ pub fn Tour(comptime kit: type) type {
 
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
-            tour.appearance.follow(kit.preferencesOf(ui.environment(), tour.preference_choices), tour.fonts);
+            tour.appearance.follow(tour.preference_choices.design, kit.preferencesOf(ui.environment(), tour.preference_choices), tour.fonts);
             return .init(ui, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
         }
 

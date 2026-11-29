@@ -3046,6 +3046,25 @@ pub fn resolveOnChange(self: *Appearance, environment: *const zui.Environment) v
 }
 ```
 
+The tour offers each one: *Settings › Appearance › Design* lists zui's
+default and every design `zui_themes` declares, and switching resolves
+the tokens again for the next frame, so the running tour restyles at
+once; `--design <name>` starts it in one. An application can list them
+the same way, from the module's declarations:
+
+`src/appearance.zig`
+
+```zig
+pub const designs: []const zui.design.Design = listed: {
+    var listed: []const zui.design.Design = &.{zui_design.default};
+    for (@typeInfo(zui_themes).@"struct".decls) |declaration| {
+        const declared = @field(zui_themes, declaration.name);
+        if (@TypeOf(declared) == zui.design.Design) listed = listed ++ .{declared};
+    }
+    break :listed listed;
+};
+```
+
 <a id="design-audit"></a>
 
 ### `zui_design.audit`: checks of a finished frame · *shipped*

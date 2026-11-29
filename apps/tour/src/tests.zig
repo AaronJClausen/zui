@@ -23,6 +23,7 @@ test {
     _ = @import("stress_tests.zig");
     _ = @import("watch_tests.zig");
     _ = @import("host_services_tests.zig");
+    _ = @import("designs_tests.zig");
 }
 
 const testing = std.testing;
@@ -369,31 +370,46 @@ test "the status bar's readout and Ctrl+I open the performance panel inside the 
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectThePerformancePanelFits();
 }
 
-test "every screen audits clean, in light and dark, after Tab focuses a control" {
-    const kit = KitFor(FakeRenderer(true, .pixel_grid));
-    var harness: Harness(kit) = .{};
-    try harness.init();
-    defer harness.deinit();
-    const room = try testing.allocator.alloc(zui_design.Finding, 1024);
-    defer testing.allocator.free(room);
-    var finding_count: usize = 0;
-    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
-        for (kit.offered_screens) |screen| {
-            const audited = harness.frameToAudit(screen, theme);
-            defer harness.ui.release(audited);
-            try testing.expectEqual(theme, harness.ui.environment().theme);
-            const tokens = &harness.tour.appearance.tokens;
-            const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-            try testing.expectEqual(0, findings.dropped);
-            for (findings.slice()) |finding| printFinding(theme, screen, finding);
-            finding_count += findings.slice().len;
+/// Declared in cells with clean diagnostics, and audited only in pixels.
+const screens_not_yet_audited_in_cells = [_]tour.Screen{ .dashboard, .harbour_map };
+
+test "every screen audits clean in every design, in light and dark, after Tab focuses a control, in pixels and in cells" {
+    inline for (renderers) |Renderer| {
+        const kit = KitFor(Renderer);
+        const in_cells = Renderer.glyph_placement == .cells;
+        var harness: Harness(kit) = .{};
+        try harness.init();
+        defer harness.deinit();
+        const room = try testing.allocator.alloc(zui_design.Finding, 1024);
+        defer testing.allocator.free(room);
+        var finding_count: usize = 0;
+        for (kit.designs.all, 0..) |design, design_index| {
+            harness.tour.preference_choices.design = design_index;
+            for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+                for (kit.offered_screens) |screen| {
+                    const audited = harness.frameToAudit(screen, theme);
+                    defer harness.ui.release(audited);
+                    try testing.expectEqual(theme, harness.ui.environment().theme);
+                    try testing.expectEqual(design_index, harness.tour.appearance.design);
+                    try testing.expect(audited.diagnostics.ok());
+                    if (in_cells and std.mem.indexOfScalar(tour.Screen, &screens_not_yet_audited_in_cells, screen) != null) continue;
+                    const tokens = &harness.tour.appearance.tokens;
+                    const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
+                    try testing.expectEqual(0, findings.dropped);
+                    for (findings.slice()) |finding| {
+                        std.debug.print("{s}, {s}: ", .{ design.name, @typeName(Renderer) });
+                        printFinding(theme, screen, finding);
+                    }
+                    finding_count += findings.slice().len;
+                }
+            }
         }
+        try testing.expectEqual(0, finding_count);
     }
-    try testing.expectEqual(0, finding_count);
 }
 
 /// The tour as `zui_testing.Driver` runs it, in the default window.
-fn Driven(comptime kit: type) type {
+pub fn Driven(comptime kit: type) type {
     return struct {
         const Self = @This();
         const Tour = tour.Tour(kit);
@@ -403,7 +419,7 @@ fn Driven(comptime kit: type) type {
         tour: *Tour = undefined,
         driver: zui_testing.Driver(kit.Ui) = undefined,
 
-        fn init(driven: *Self) !void {
+        pub fn init(driven: *Self) !void {
             try driven.text.init();
             driven.ui = try .init(testing.allocator, testing.io, &driven.text);
             driven.tour = try testing.allocator.create(Tour);
@@ -411,39 +427,39 @@ fn Driven(comptime kit: type) type {
             driven.driver = .{ .ui = &driven.ui, .sources = &driven.tour.sources, .viewport = default_window };
         }
 
-        fn deinit(driven: *Self) void {
+        pub fn deinit(driven: *Self) void {
             driven.tour.deinit();
             testing.allocator.destroy(driven.tour);
             driven.ui.deinit(testing.allocator);
         }
 
-        fn frames(driven: *Self, count: usize) !void {
+        pub fn frames(driven: *Self, count: usize) !void {
             for (0..count) |_| _ = try driven.driver.frame(driven.tour, Tour.declare, &.{});
         }
 
-        fn press(driven: *Self, keys: []const zui.Key) !void {
+        pub fn press(driven: *Self, keys: []const zui.Key) !void {
             _ = try driven.driver.pressKeys(driven.tour, Tour.declare, keys);
             try driven.frames(1);
         }
 
-        fn chord(driven: *Self, key: zui.Key) !void {
+        pub fn chord(driven: *Self, key: zui.Key) !void {
             driven.driver.modifiers = .{ .control = true };
             defer driven.driver.modifiers = .{};
             try driven.press(&.{key});
         }
 
-        fn click(driven: *Self, element_id: zui.Id) !void {
+        pub fn click(driven: *Self, element_id: zui.Id) !void {
             _ = try driven.driver.click(driven.tour, Tour.declare, element_id);
             try driven.frames(1);
         }
 
-        fn focused(driven: *const Self, element_id: zui.Id) bool {
+        pub fn focused(driven: *const Self, element_id: zui.Id) bool {
             return driven.ui.focused(element_id);
         }
 
         /// Presses Tab until focus comes back to where it started, at most
         /// `most` times, and returns whether it passed `element_id`.
-        fn tabReaches(driven: *Self, element_id: zui.Id, most: usize) !bool {
+        pub fn tabReaches(driven: *Self, element_id: zui.Id, most: usize) !bool {
             for (0..most) |_| {
                 try driven.press(&.{.tab});
                 if (driven.focused(element_id)) return true;
@@ -611,7 +627,7 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(!app.settings.stress.active());
 }
 
-test "the Settings page audits clean in light and dark with each section open" {
+test "the Settings page audits clean in every design, in light and dark, with each section open" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     const Section = @FieldType(@FieldType(@FieldType(tour.Tour(kit), "screens"), "settings"), "section");
     var harness: Harness(kit) = .{};
@@ -620,17 +636,23 @@ test "the Settings page audits clean in light and dark with each section open" {
     const room = try testing.allocator.alloc(zui_design.Finding, 1024);
     defer testing.allocator.free(room);
     var finding_count: usize = 0;
-    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
-        for (std.enums.values(Section)) |section| {
-            harness.tour.screens.settings.section = section;
-            const audited = harness.frameToAudit(.settings, theme);
-            defer harness.ui.release(audited);
-            try testing.expect(audited.diagnostics.ok());
-            const tokens = &harness.tour.appearance.tokens;
-            const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-            try testing.expectEqual(0, findings.dropped);
-            for (findings.slice()) |finding| printFinding(theme, .settings, finding);
-            finding_count += findings.slice().len;
+    for (kit.designs.all, 0..) |design, design_index| {
+        harness.tour.preference_choices.design = design_index;
+        for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+            for (std.enums.values(Section)) |section| {
+                harness.tour.screens.settings.section = section;
+                const audited = harness.frameToAudit(.settings, theme);
+                defer harness.ui.release(audited);
+                try testing.expect(audited.diagnostics.ok());
+                const tokens = &harness.tour.appearance.tokens;
+                const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
+                try testing.expectEqual(0, findings.dropped);
+                for (findings.slice()) |finding| {
+                    std.debug.print("{s}, {t}: ", .{ design.name, section });
+                    printFinding(theme, .settings, finding);
+                }
+                finding_count += findings.slice().len;
+            }
         }
     }
     try testing.expectEqual(0, finding_count);

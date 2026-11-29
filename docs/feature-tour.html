@@ -2340,6 +2340,17 @@ pub fn resolveOnChange(self: *Appearance, environment: *const zui.Environment) v
     _ = zui_design.resolve(app_design, preferences, &self.tokens);
 }
 </script>
+        <p>The tour offers each one: <em>Settings › Appearance › Design</em> lists zui's default and every design <code class="z">zui_themes</code> declares, and switching resolves the tokens again for the next frame, so the running tour restyles at once; <code class="z">--design &lt;name&gt;</code> starts it in one. An application can list them the same way, from the module's declarations:</p>
+<script type="text/x-zig" data-file="src/appearance.zig">
+pub const designs: []const zui.design.Design = listed: {
+    var listed: []const zui.design.Design = &.{zui_design.default};
+    for (@typeInfo(zui_themes).@"struct".decls) |declaration| {
+        const declared = @field(zui_themes, declaration.name);
+        if (@TypeOf(declared) == zui.design.Design) listed = listed ++ .{declared};
+    }
+    break :listed listed;
+};
+</script>
       </article>
 
       <article class="feature" id="design-audit" data-title="zui_design.audit">

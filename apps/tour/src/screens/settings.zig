@@ -14,6 +14,9 @@ const stress_reset_id: shared.zui.Id = .of("settings.stress.reset");
 const open_harbour_map_id: shared.zui.Id = .of("settings.stress.open_map");
 const open_watch_id: shared.zui.Id = .of("settings.watch.open");
 
+/// The Appearance section's dropdown of the designs the tour is drawn in.
+pub const design_id: shared.zui.Id = .of("settings.design");
+
 /// The `navigationList` of the Settings page's sections; its row for a
 /// section is `sections_id.indexedChild("item", @intFromEnum(section))`.
 pub const sections_id: shared.zui.Id = .of("settings.sections");
@@ -99,8 +102,12 @@ pub fn Using(comptime kit: type) type {
                 var changed = false;
                 const group = widgets.groupBox(ui, .of("settings.appearance"), "Appearance", .{ .description = "Every page follows these at once." });
 
+                widgets.labeledRowWith(ui, "Design", .{ .description = "zui's own, or the design language of a desktop." });
+                changed = widgets.dropdown(ui, design_id, &chosen.design, kit.designs.labels, .{ .label = "Design" }) or changed;
+                ui.close();
+
                 var theme = ui.environment().theme;
-                widgets.labeledRowWith(ui, "Theme", .{ .description = "Light or dark, as the system would report it." });
+                widgets.labeledRowWith(ui, "Theme", .{ .description = "Light or dark, as the system would report it.", .divider_above = true });
                 if (widgets.segmented(ui, .of("settings.theme"), &theme, .{ .label = "Theme" })) shell.changeEnvironment(.{ .theme = theme });
                 ui.close();
 
