@@ -1280,7 +1280,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 },
                 .dialog => panel: {
                     var panel = sized(skin.lifted(.dialog, state, .modal), .{ dialog_greatest_width, 0 });
-                    panel.layer = dialog_layer;
+                    panel.layer = dialog_layer + 1;
                     panel.motion = .{ .tween = tokens.motion.dialog_enter };
                     panel.exit = exitThrough(tokens.motion.dialog_exit);
                     break :panel panel;
@@ -1418,7 +1418,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 },
                 .command_palette => panel: {
                     var panel = sized(skin.lifted(.command_palette, state, .topmost), .{ command_palette_greatest_width, 0 });
-                    panel.layer = command_palette_layer;
+                    panel.layer = command_palette_layer + 1;
                     panel.motion = .{ .tween = tokens.motion.dialog_enter };
                     panel.exit = exitThrough(tokens.motion.dialog_exit);
                     break :panel panel;
@@ -1828,15 +1828,13 @@ const stepper_value_widest = "0000";
 /// scrubs.
 const stepper_scrub_distance = 4;
 const error_icon_side = 12;
-/// Popups paint at this `z` and the next one up in the context they open
-/// in, over a dialog's or a popover's content. Dialogs, toasts, the command
-/// palette and tooltips paint in the root's context wherever they are
-/// declared, above the popups there, so a dialog opened in a popover covers
-/// it. A dialog's scrim and panel share a `z`, so a dialog opened in another
-/// paints both above it.
+/// Popups and dialogs paint at their `z` in the context they open in, over
+/// the content of a dialog or a popover they open from, and at the root,
+/// popups over toasts and dialogs. Toasts, the command palette and tooltips
+/// paint in the root's context wherever they are declared.
 const popup_layer = 100;
-const dialog_layer = 102;
-const toast_layer = 104;
+const dialog_layer = 50;
+const toast_layer = 60;
 const tooltip_layer = 120;
 const tooltip_greatest_width = 240;
 const tooltip_delay_seconds = 0.5;
@@ -5871,12 +5869,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const scrim = self.style(ui, .dialog_scrim, .idle);
             const look = self.style(ui, .dialog, .idle);
             const scrim_layer = scrim.layer;
-            const panel_layer = @max(look.layer, scrim_layer);
+            const panel_layer = @max(look.layer, scrim_layer +| 1);
             const scrim_shown = entrance(ui, scrim_id.child("enter"), opening, scrim.motion);
             ui.box(.{
                 .id = scrim_id,
                 .interactive = !dismissed,
-                .floating = .{ .attach_to = .root, .z = scrim_layer, .stack = .frame },
+                .floating = .{ .attach_to = .root, .z = scrim_layer },
                 .decoration = .{ .background = if (scrim.background) |color| (if (scrim_shown < 1) faded(color, scrim_shown) else color) else null },
                 .exit = scrim.exit,
                 .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
@@ -5893,7 +5891,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .id = panel_id,
                 .focus_scope = true,
                 .semantics = .{ .role = .dialog, .label = options.title, .actions = if (options.dismissible) .initOne(.dismiss) else .initEmpty() },
-                .floating = .{ .attach_to = .root, .anchor = point, .attach_point = point, .offset = .{ 0, (1 - entered) * rise }, .z = panel_layer, .stack = .frame },
+                .floating = .{ .attach_to = .root, .anchor = point, .attach_point = point, .offset = .{ 0, (1 - entered) * rise }, .z = panel_layer },
                 .decoration = decoration,
                 .effects = effectsOrNull(&effects),
                 .exit = look.exit,

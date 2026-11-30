@@ -4107,30 +4107,28 @@ and a `dismiss` action, and give focus back to their opener. Every
 overlay floats, so it is a stacking context (§8.4), and an overlay
 declared inside another, between a menu's, a popover's or a dialog's
 opening and its `end`, floats above it: a dropdown's list, a menu, a
-popover and a slider's bubble, with their backdrop, take their skin's
-`layer` in the enclosing overlay's context, so they paint over
-everything declared in that surface, and a click on it closes them as a
-click outside does, without reaching the control it lands on. A dialog,
-a toast, the command palette and a tooltip declare `.stack = .frame` and
-paint in the root's context wherever they are declared, above the popups
-there, so a dialog opened in a popover or in an isolated card covers
-everything; a dialog's scrim and panel share a `z`, so a dialog opened
-in another covers it too. A part floating within a control, such as a
-toggle's thumb, a slider's ticks, the tabs' indicator or an avatar's
-presence dot, takes a small `z` of its own and paints above the surface
-it is declared in with no layer counted from the surface's. A widget
-that opens an overlay of its own follows the same rule. A dialog's close
-button sits at its trailing top corner, through the floating anchors'
-mirroring (§8.1). Toasts wait in a `ToastQueue` over storage the
-application owns, which refuses one past its capacity; up to three show
-at the bottom center, the newest in front, each for 5 s from when it
-shows and paused while hovered or focused, and report the `status` role.
-Each overlay enters through `Tokens.motion`'s `popover_enter`,
-`dialog_enter` or `toast_enter` and leaves as an exit ghost through the
-matching exit, declared once more in the frame it closes so its fade
-starts there; both land at once under reduced motion. A tooltip or a
-toast waiting on its time asks only for a frame at its deadline. Each
-overlay declares its `zuiPreviews` in `zui_widgets.previews.overlays`.
+popover, a dialog and a slider's bubble, with their backdrop or scrim,
+take their skin's `layer` in the enclosing overlay's context, so they
+paint over everything declared in that surface, and a click on it closes
+them as a click outside does, without reaching the control it lands on.
+A toast, the command palette and a tooltip declare `.stack = .frame` and
+paint in the root's context wherever they are declared. A part floating
+within a control, such as a toggle's thumb, a slider's ticks, the tabs'
+indicator or an avatar's presence dot, takes a small `z` of its own and
+paints above the surface it is declared in with no layer counted from
+the surface's. A widget that opens an overlay of its own follows the
+same rule. A dialog's close button sits at its trailing top corner,
+through the floating anchors' mirroring (§8.1). Toasts wait in a
+`ToastQueue` over storage the application owns, which refuses one past
+its capacity; up to three show at the bottom center, the newest in
+front, each for 5 s from when it shows and paused while hovered or
+focused, and report the `status` role. Each overlay enters through
+`Tokens.motion`'s `popover_enter`, `dialog_enter` or `toast_enter` and
+leaves as an exit ghost through the matching exit, declared once more in
+the frame it closes so its fade starts there; both land at once under
+reduced motion. A tooltip or a toast waiting on its time asks only for a
+frame at its deadline. Each overlay declares its `zuiPreviews` in
+`zui_widgets.previews.overlays`.
 
 A banner spans its container in its tone's container role, with the
 tone's icon, a title, one action and a close button; it reports the

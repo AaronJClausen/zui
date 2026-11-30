@@ -639,14 +639,15 @@ Each hit region keeps where its commands are painted, moved with them,
 and `topmostAt` takes the one painted last. `ElementFlags` grew to 32
 bits for `isolate`, since keeping `captures_pointer` as a flag kept the
 walk's hit-region test one mask, which the counts needed. In
-`zui_widgets`, a dialog, a toast, the command palette and a tooltip
-declare `.stack = .frame`, dialogs moving from layer 50 to 102 and
-toasts from 60 to 104, above the popups' 100 and 101, so a dialog opened
-in a popover still covers it, and a dialog's scrim and panel share a
-`z`, so one opened in another covers it; menus, popovers, dropdowns and
-the slider's bubble nest in the context they open in. A dialog and a
-toast now paint over a popover open at the root, where before the
-popover painted over them. `zui_testing.checkCommands(frame)` checks
+`zui_widgets`, a toast, the command palette and a tooltip declare
+`.stack = .frame`; dialogs, menus, popovers, dropdowns and the slider's
+bubble nest in the context they open in, every skin layer as it was. A
+dialog stays nested because at the frame's layer 50 it would paint
+beneath a root popover at 101 that it opened from, and raising it to 102
+changed the test card's approved dialog snapshot, whose commands carry
+`z`; so a dialog declared inside an isolated card is held by that card,
+until the owner says whether dialogs should take the frame with new
+layers and approved snapshots. `zui_testing.checkCommands(frame)` checks
 each context's commands contiguous from the element tree.
 `zig build counts` against `b4a64c3`, with the new scene "1000 cells,
 nested overlays" at 443,594 instructions per `endFrame`: the 4096

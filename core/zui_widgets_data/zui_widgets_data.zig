@@ -1000,7 +1000,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const scrim = self.widgets.style(ui, .command_palette_scrim, .idle);
             const look = self.widgets.style(ui, .command_palette, .idle);
             const scrim_layer = scrim.layer;
-            const panel_layer = @max(look.layer, scrim_layer);
+            const panel_layer = @max(look.layer, scrim_layer +| 1);
             const scrim_shown = entrance(ui, scrim_id.child("enter"), opening, scrim.motion);
             ui.box(.{
                 .id = scrim_id,
