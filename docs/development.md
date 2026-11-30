@@ -51,7 +51,7 @@ Run these from the root:
 | `zig build bench-install` | install the benchmark executable into `zig-out/bin`, as `bench-compare` does to run one scenario at a time; a base from before this step is compared one whole run at a time instead, which a scenario's position in the run can bias |
 | `zig build bench-compare -- --calibrate` | compare `HEAD` with itself and save each time's noise band for this machine's setup; run it once per machine, and again after changing the setup |
 | `zig build docs` | generate API documentation into `zig-out/docs` |
-| `zig build test-all` | run `zig build test` in every package's directory, each as a process of its own, one package at a time, since some tests time themselves and fail on a loaded machine; `-Dtarget`, `-Doptimize`, `-Dtest-filter` and core's options are passed on. `-Dpackages=<directory>[,<directory>…]`, given once with commas or more than once, runs it in those packages alone (`-Dpackages=apps/tour,draw`); a name that is no package fails the step, and `-Dpackages=` with none runs in no package. When `ZIG_LOCAL_CACHE_DIR` is set, each package gets a directory of its own inside it |
+| `zig build test-all` | run `zig build test` in every package's directory, each as a process of its own, one package at a time, since some tests time themselves and fail on a loaded machine; `-Dtarget`, `-Doptimize`, `-Dtest-filter` and core's options are passed on. `-Dpackages=<directory>[,<directory>…]`, given once with commas or more than once, runs it in those packages alone (`-Dpackages=apps/tour,draw`); a name that is no package fails the step, and `-Dpackages=` with none runs in no package. Each package builds with its own `.zig-cache`, whatever `ZIG_LOCAL_CACHE_DIR` says |
 | `zig build check-all` | run `zig build check` in every package's directory, the packages side by side, each one's output shown when it ends; `-Dtarget` and `-Doptimize` are passed on, and `-Dpackages` limits it as it does `test-all` |
 | `zig build fmt` | format every Zig source file |
 | `zig build fmt-check` | fail if any file is not formatted, as CI does |
@@ -316,11 +316,11 @@ no upstream branch, or with `-- --all`, every package is reached;
 checks only what is not committed), and `-- --list` prints the commands
 and runs none. `-- --head <commit>` checks a commit instead of the
 working tree: in the working tree when it is clean and at that commit,
-and otherwise in a worktree kept at `.git/local-ci/gate-worktree`, with
-a global Zig cache of its own in `.git/local-ci/gate-global-cache` and
-without `ZIG_LOCAL_CACHE_DIR`, since a local cache named outside the
-worktree is shared by every checkout; so its first run fetches the lazy
-dependencies over the network.
+and otherwise in a worktree kept at `.git/local-ci/gate-worktree`, which
+uses the environment's global Zig cache, so the lazy dependencies the
+machine has fetched are not fetched again, and runs without
+`ZIG_LOCAL_CACHE_DIR`, since a local cache named outside the worktree is
+shared by every checkout.
 
 The gate runs no release mode, no other target's tests and nothing that
 needs a display, a browser or a container: CI runs those after a push,

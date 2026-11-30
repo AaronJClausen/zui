@@ -257,13 +257,8 @@ fn runInPackage(b: *std.Build, package: []const u8, package_step: []const u8) *s
             else => {},
         }
     }
-    if (b.graph.environ_map.get("ZIG_LOCAL_CACHE_DIR")) |shared_cache_directory| {
-        // Packages that share one local cache overwrite each other's entries
-        // (each has a build.zig and a src/root.zig of its own), so every run rebuilds them.
-        const package_directory_name = b.dupe(package);
-        std.mem.replaceScalar(u8, package_directory_name, '/', '-');
-        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ shared_cache_directory, package_directory_name }));
-    }
+    // A local cache named outside the checkout is shared by every checkout.
+    run.removeEnvironmentVariable("ZIG_LOCAL_CACHE_DIR");
     run.setCwd(b.path(package));
     run.setName(b.fmt("zig build {s} in {s}", .{ package_step, package }));
     return run;

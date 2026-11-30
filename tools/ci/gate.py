@@ -121,8 +121,7 @@ def main():
             print("gate: waiting for another run, which uses the same worktree", flush=True)
             fcntl.flock(gate_worktree_lock, fcntl.LOCK_EX)
         directory = prepare_gate_worktree(state, head)
-        environment["ZIG_GLOBAL_CACHE_DIR"] = str(state / "gate-global-cache")
-        # A local cache named outside the worktree would be shared with every other checkout.
+        # A local cache named outside the worktree is shared by every checkout.
         environment.pop("ZIG_LOCAL_CACHE_DIR", None)
 
     reached, root_build_reached, every_package_reached = reached_by_change(directory, base, head)
