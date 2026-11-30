@@ -338,22 +338,10 @@ jobs:
       - if: needs.changes.outputs.renderers-terminal == 'true'
         working-directory: renderers/terminal
         run: zig build check
-      - name: Render every screen of the tour a terminal draws, failing on text cut short
+      - name: Dump every screen of the tour and every scene of the test card, against its snapshots, and run its script
         if: needs.changes.outputs.renderers-terminal == 'true'
         working-directory: renderers/terminal
-        run: zig build tour -- --dump --every-screen
-      - name: Compare every scene of the test card's cells with its snapshot
-        if: needs.changes.outputs.renderers-terminal == 'true'
-        working-directory: renderers/terminal
-        shell: bash
-        run: |
-          set -o pipefail
-          zig build test-card -- --dump --check 2>&1 | tee dump.txt
-          grep "diagnostics ok: true" dump.txt
-      - name: Run the test card's script through the terminal host's input decoder
-        if: needs.changes.outputs.renderers-terminal == 'true'
-        working-directory: renderers/terminal
-        run: zig build test-card -- --dump --script
+        run: zig build smoke
 
   terminal:
     name: "renderers/terminal: test, check and dumps (ubuntu-latest)"
@@ -370,16 +358,8 @@ jobs:
       - name: Run the tests and zui's renderer suite
         run: zig build test
       - run: zig build check
-      - name: Render every screen of the tour a terminal draws, failing on text cut short
-        run: zig build tour -- --dump --every-screen
-      - name: Compare every scene of the test card's cells with its snapshot
-        shell: bash
-        run: |
-          set -o pipefail
-          zig build test-card -- --dump --check 2>&1 | tee dump.txt
-          grep "diagnostics ok: true" dump.txt
-      - name: Run the test card's script through the terminal host's input decoder
-        run: zig build test-card -- --dump --script
+      - name: Dump every screen of the tour and every scene of the test card, against its snapshots, and run its script
+        run: zig build smoke
 
   renderers-windows-macos:
     name: "renderers/raylib and renderers/sokol: test and check (${{ matrix.os }})"
@@ -434,20 +414,14 @@ jobs:
       - name: Run zui's renderer and host suites
         run: xvfb-run --auto-servernum zig build conformance
       - name: Visit every screen of the tour
+        run: xvfb-run --auto-servernum zig build tour -- --hidden --visit-every-screen 50
+      - name: Screenshot every screen of the tour without crashing
         run: |
-          set -o pipefail
-          xvfb-run --auto-servernum zig build tour -- --hidden --frames 600 --cycle 50 2>&1 | tee cycle.log
-          grep "diagnostics ok: true" cycle.log
-      - name: Screenshot the tour's screens without crashing
-        run: |
-          for screen in dashboard schedule harbour_map vessels telemetry; do
-            xvfb-run --auto-servernum zig build tour -- --screenshot "$PWD/tour-$screen.png" --screen $screen
+          for screen in $(zig build tour -- --list-screens); do
+            xvfb-run --auto-servernum zig build tour -- --screenshot "$PWD/tour-$screen.png" --screen "$screen"
           done
       - name: Draw every scene of the test card
-        run: |
-          set -o pipefail
-          xvfb-run --auto-servernum zig build test-card -- --hidden --frames 6 2>&1 | tee test-card.log
-          grep "diagnostics ok: true" test-card.log
+        run: xvfb-run --auto-servernum zig build test-card -- --hidden --frames 6
       - name: Run the test card's script through the raylib host
         run: xvfb-run --auto-servernum zig build test-card -- --hidden --script
       - name: Open the appearance review
@@ -521,31 +495,10 @@ jobs:
         run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 zig build test --summary all
       - run: zig build check
       - run: zig build check -Dtarget=aarch64-windows
-      - name: Restyle a window when its theme file is rewritten
+      - name: Restyle a window from its theme file, visit every screen of the tour and run the test card, on Wayland
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
-        run: |
-          set -o pipefail
-          timeout 120 zig build theme -- --check 2>&1 | tee theme.log
-          grep "restyled in frame" theme.log
-      - name: Visit every screen of the tour, drawn by the sokol renderer
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: |
-          set -o pipefail
-          timeout 300 zig build tour -- --frames 300 --cycle 30 2>&1 | tee cycle.log
-          grep "0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true" cycle.log
-      - name: Draw every scene of the test card, by the sokol renderer
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: |
-          set -o pipefail
-          timeout 120 zig build test-card -- --frames 6 2>&1 | tee test-card.log
-          grep "0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true" test-card.log
-      - name: Run the test card's script through the Wayland host's event handlers
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: timeout 120 zig build test-card -- --script
+        run: timeout 300 zig build smoke
       - name: Run the test card's script through the X11 host's event handlers
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -573,8 +526,8 @@ jobs:
       - run: zig build check
       - run: zig build check -Dtarget=x86_64-windows
       - run: zig build check -Dtarget=aarch64-macos
-      - name: Draw 120 frames of the counter, then close its window
-        run: timeout -k 10 120 zig build run -- --frames 120
+      - name: Draw the counter's window, then close it
+        run: timeout -k 10 120 zig build smoke
 
   # What the browser runs compiles for wasm32-freestanding, so the tests run
   # on Linux, and Windows and macOS are cross-checked.

@@ -189,37 +189,38 @@ minutes:
 - `renderers/raylib/`: its tests and `check` on Windows and macOS; and
   in one job on Linux, which builds it once, its tests, `check` and
   `check -Dzui-tracy=true`, and under `xvfb-run` its conformance, the
-  `tour` target's visit of every screen, five screenshots, the
-  `test-card` target's drawing of every scene, the test card's
-  `--hidden --script` through the raylib host, and the `review` target's
-  opening of the appearance review, each of which must report clean
-  diagnostics. Only Linux runners give it OpenGL 3.3, through Mesa;
+  `tour` target's visit of every screen, a screenshot of each screen
+  `--list-screens` names, the `test-card` target's drawing of every
+  scene, the test card's `--hidden --script` through the raylib host,
+  and the `review` target's opening of the appearance review, each of
+  which fails unless its diagnostics are clean. Only Linux runners give
+  it OpenGL 3.3, through Mesa;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there and for `wasm32-freestanding`, and its
   conformance, which reads back through OpenGL, under `xvfb-run`;
-- `renderers/terminal/`: its tests, its conformance, its `check`, the
-  `tour` target's `--dump --every-screen`, which fails when a screen
-  cuts a line of text short at the side of its clip, and the `test-card`
-  target's `--dump --check`, which compares every scene's cells with its
-  committed snapshot in `apps/test_card/snapshots/` exactly and must
-  report clean diagnostics, and its `--dump --script` through the
-  terminal host's input decoder, on Linux, Windows and macOS;
+- `renderers/terminal/`: its tests, its conformance, its `check`, and
+  `smoke`, on Linux, Windows and macOS: the `tour` target's dump of
+  every screen, which fails when a screen cuts a line of text short at
+  the side of its clip, the `test-card` target's dump of every scene,
+  compared with its committed snapshot in `apps/test_card/snapshots/`
+  exactly and failing unless its diagnostics are clean, and its script
+  through the terminal host's input decoder;
 - `hosts/native/`: its tests in Debug, which on Linux include
   `terminate-check`, and its `check`, on Windows, and on Linux under a
   headless Weston with a D-Bus daemon of its own
   (`.github/actions/wayland-session`), where the Debug tests run again
   under `xvfb-run` with `ZUI_HOST_BACKEND=x11`, so the X11 host's suite
   and tests run and `zui_host.Host` is forced to X11, and `check` for
-  ARM64 Windows runs too, and then, in the same job, the `theme`
-  example's `--check`, the `tour` target's visit of every screen, which
-  must report no layer or glyph atlas overflow and clean diagnostics,
-  and the `test-card` target's drawing of every scene, held to the same,
-  and its `--script` through the Wayland host's event handlers, and
-  again under `xvfb-run` with `ZUI_HOST_BACKEND=x11` through the X11
-  host's. A headless Weston has no seat, so no clipboard, and the
-  `services` example's `--check` runs on a desktop, as the Windows
-  examples do;
+  ARM64 Windows runs too, and then, in the same job, `smoke` on Wayland:
+  the `theme` example's `--check`, the `tour` target's visit of every
+  screen, which fails on a layer or glyph atlas overflow or diagnostics
+  that are not clean, the `test-card` target's drawing of every scene,
+  held to the same, and its script through the Wayland host's event
+  handlers; and the test card's `--script` again under `xvfb-run` with
+  `ZUI_HOST_BACKEND=x11`, through the X11 host's. A headless Weston has
+  no seat, so no clipboard, and the `services` example's `--check` runs
+  on a desktop, as the Windows examples do;
 - `hosts/web/`: on Linux, three jobs. One runs its tests in Debug with
   `check` there and for x86-64 Windows and ARM64 macOS. One runs, one
   after another, `test-demo` in Node, `test-input` in headless Google
@@ -232,8 +233,7 @@ minutes:
 - `examples/template/`, in one job on Linux under a headless Weston
   (`.github/actions/wayland-session`): its tests in Debug, its `check`
   there and for x86-64 Windows and ARM64 macOS (on macOS, the test
-  alone), and `run -- --frames 120`, which draws the counter's window
-  and closes it.
+  alone), and `smoke`, which draws the counter's window and closes it.
 
 On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
 and `renderers/terminal/`'s checks run in one job, and
