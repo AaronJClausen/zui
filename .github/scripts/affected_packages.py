@@ -4,8 +4,11 @@
         --matrix pure_packages=text/glyphs,themes
 
 prints `renderers-raylib=true`, `root-build=false`, ... and
-`pure_packages=["themes"]`. An empty or unknown base affects everything.
-`--head <commit>` compares with that commit instead of `HEAD`.
+`pure_packages=["themes"]`, then `affected=` and every reached package,
+comma-separated. `--list NAME=a,b` prints `NAME=` and those of `a,b` that
+are reached, comma-separated. An empty or unknown base affects everything.
+`--head <commit>` compares with that commit instead of `HEAD`;
+`--working-tree` compares the working tree, untracked files included.
 """
 
 import argparse
@@ -48,13 +51,16 @@ def dependency_closure(package, dependencies_of):
     return reached
 
 
-def changed_files(base, head):
+def changed_files(base, head, working_tree=False):
     if not base or set(base) == {"0"}:
         return None
     try:
         git("cat-file", "-e", f"{base}^{{commit}}")
     except subprocess.CalledProcessError:
         return None
+    if working_tree:
+        untracked = git("ls-files", "--others", "--exclude-standard").split()
+        return git("diff", "--name-only", base).split() + untracked
     return git("diff", "--name-only", base, head).split()
 
 
@@ -71,13 +77,17 @@ def belongs_to(path, package):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("base", nargs="?", default="")
-    parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--head", default=None)
+    parser.add_argument("--working-tree", action="store_true")
     parser.add_argument("--matrix", action="append", default=[], metavar="NAME=PACKAGE,...")
+    parser.add_argument("--list", action="append", default=[], dest="lists", metavar="NAME=PACKAGE,...")
     arguments = parser.parse_args()
+    if arguments.working_tree and arguments.head is not None:
+        parser.error("--head and --working-tree cannot be given together")
 
     packages = package_directories()
     dependencies_of = {package: path_dependencies(package) for package in (*packages, ROOT)}
-    changed = changed_files(arguments.base, arguments.head)
+    changed = changed_files(arguments.base, arguments.head or "HEAD", arguments.working_tree)
     changes_everything = changed is None or any(path.startswith(CHANGES_TO_EVERY_JOB) for path in changed)
 
     affected = {}
@@ -89,12 +99,21 @@ def main():
     outputs["root-build"] = changes_everything or any(belongs_to(path, ROOT) for path in changed)
     for line in (f"{name}={'true' if value else 'false'}" for name, value in outputs.items()):
         print(line)
-    for matrix in arguments.matrix:
-        name, _, listed = matrix.partition("=")
+    print(f"affected={','.join(package for package in packages if affected[package])}")
+
+    def reached_of(option, argument):
+        name, _, listed = argument.partition("=")
         unknown = [package for package in listed.split(",") if package not in affected]
         if unknown:
-            sys.exit(f"--matrix {name} names {', '.join(unknown)}, which no build.zig.zon below the root makes a package")
-        print(f"{name}={json.dumps([package for package in listed.split(',') if affected[package]])}")
+            sys.exit(f"{option} {name} names {', '.join(unknown)}, which no build.zig.zon below the root makes a package")
+        return name, [package for package in listed.split(",") if affected[package]]
+
+    for matrix in arguments.matrix:
+        name, reached = reached_of("--matrix", matrix)
+        print(f"{name}={json.dumps(reached)}")
+    for listed in arguments.lists:
+        name, reached = reached_of("--list", listed)
+        print(f"{name}={','.join(reached)}")
 
 
 if __name__ == "__main__":
