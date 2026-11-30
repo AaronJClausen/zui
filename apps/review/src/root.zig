@@ -249,6 +249,7 @@ pub fn App(comptime config: Config) type {
         diagnostics_ok: bool = true,
         layer_overflows: u32 = 0,
         glyph_overflows: u32 = 0,
+        run_was_clean: bool = true,
         waker: zui.Waker,
         io: std.Io,
         /// The component under work, with `Options.workbench_component`.
@@ -309,6 +310,7 @@ pub fn App(comptime config: Config) type {
 
         pub fn deinit(app: *Self) void {
             if (app.options.frame_limit != null) {
+                app.run_was_clean = app.diagnosticsOk() and app.layer_overflows == 0 and app.glyph_overflows == 0;
                 if (counts_layer_overflows or counts_glyph_overflows) {
                     std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames, app.layer_overflows, app.glyph_overflows, app.diagnosticsOk() });
                 } else {
@@ -321,6 +323,12 @@ pub fn App(comptime config: Config) type {
             }
             app.storage.examination.deinit(app.gpa);
             app.gpa.destroy(app.storage);
+        }
+
+        /// Whether the run, once it has ended, was clean: true without a
+        /// frame limit.
+        pub fn runWasClean(app: *const Self) bool {
+            return app.run_was_clean;
         }
 
         fn openWorkbench(app: *Self, gpa: std.mem.Allocator, name: []const u8) !void {
@@ -784,4 +792,27 @@ fn ComponentNames(comptime Reviewed: type) type {
             }
         }
     };
+}
+
+/// Runs `Target`, a target's application around a review's `App` or the
+/// `App` itself, as `zui_app.run` does, and fails with
+/// `error.ReviewRunNotClean` when a run with a frame limit had a frame that
+/// was not ok or anything overflowed. `Target` declares
+/// `pub fn runWasClean(*const Target) bool`.
+///
+/// ```zig
+/// pub fn main(init: std.process.Init) !void {
+///     try zui_review.run(ReviewOnRaylib, init, .{ .title = "zui review (raylib)", .size = zui_review.window_size });
+/// }
+/// ```
+pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {
+    const session = try init.gpa.create(zui_app.Session(Target));
+    defer init.gpa.destroy(session);
+    try session.start(.{ .gpa = init.gpa, .io = init.io, .process = init }, options);
+    {
+        errdefer session.stop();
+        while (try session.step()) |next| session.wait(next);
+    }
+    session.stop();
+    if (!session.app.runWasClean()) return error.ReviewRunNotClean;
 }

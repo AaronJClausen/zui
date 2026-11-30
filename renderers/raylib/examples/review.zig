@@ -25,7 +25,7 @@ const Review = zui_review.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib
 pub fn main(init: std.process.Init) !void {
     const options = try zui_review.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
     const size: [2]u32 = if (options.images_directory != null) .{ @intFromFloat(zui_review.stage_size[0]), @intFromFloat(zui_review.stage_size[1]) } else zui_review.window_size;
-    try zui_app.run(ReviewOnRaylib, init, .{ .title = "zui review (raylib)", .size = size, .visible = !options.hidden, .resizable = false });
+    try zui_review.run(ReviewOnRaylib, init, .{ .title = "zui review (raylib)", .size = size, .visible = !options.hidden, .resizable = false });
 }
 
 /// The most a verdict file written by the review holds: each verdict's
@@ -193,6 +193,10 @@ const ReviewOnRaylib = struct {
         app.gpa.free(app.design_file);
         app.gpa.free(app.verdict_file);
         app.review.deinit();
+    }
+
+    pub fn runWasClean(app: *const ReviewOnRaylib) bool {
+        return app.review.runWasClean();
     }
 
     pub fn zuiRecord(app: *ReviewOnRaylib, record: *zui.RecordBuilder) void {

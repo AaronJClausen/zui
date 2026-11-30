@@ -258,6 +258,28 @@ test "options name the target's files" {
     try testing.expectError(error.UnknownArgument, zui_review.Options.parse(&.{ "review", "--level" }));
 }
 
+test "a --frames run is clean when every frame was ok and nothing overflowed, and not after a frame that was not" {
+    for ([_]bool{ true, false }) |every_frame_ok| {
+        const harness = try testing.allocator.create(scripted.Harness);
+        defer testing.allocator.destroy(harness);
+        harness.* = .{ .gpa = testing.allocator, .io = io };
+        try harness.initWith(.{ .frame_limit = 3 });
+        for (0..3) |_| harness.frame(&.{});
+        try testing.expect(harness.host.closed);
+        harness.review.diagnostics_ok = every_frame_ok;
+        harness.deinit();
+        try testing.expectEqual(every_frame_ok, harness.review.runWasClean());
+    }
+}
+
+test "a run without a frame limit is clean even after a frame that was not ok" {
+    const harness = try startedHarness();
+    defer testing.allocator.destroy(harness);
+    harness.review.diagnostics_ok = false;
+    harness.deinit();
+    try testing.expect(harness.review.runWasClean());
+}
+
 const WorkbenchHarness = scripted.HarnessOf(scripted.WorkbenchReview);
 
 fn startedWorkbench(component: []const u8) !*WorkbenchHarness {

@@ -12,13 +12,15 @@ the permutation is asked again: an approved look is a golden for free
 const App = zui_review.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
 
 pub fn main(init: std.process.Init) !void {
-    try zui_app.run(App, init, .{ .title = "zui review (raylib)", .size = zui_review.window_size });
+    try zui_review.run(App, init, .{ .title = "zui review (raylib)", .size = zui_review.window_size });
 }
 ```
 
-is an application `zui_app.run` runs. It imports no renderer, host or
-font system, and compiles for `wasm32-freestanding`; it reads and writes
-no file either: a target gives it the verdict file's bytes and takes the
+is an application `zui_app.run` runs, and `zui_review.run` runs as it
+does and fails with `error.ReviewRunNotClean` after a `--frames` run
+with a frame that was not clean. It imports no renderer, host or font
+system, and compiles for `wasm32-freestanding`; it reads and writes no
+file either: a target gives it the verdict file's bytes and takes the
 verdicts and the report as it writes them.
 
 ## What it reviews
@@ -187,7 +189,7 @@ Its flags, which `zui_review.Options.parse` reads:
 
 | Flag | What it does |
 |---|---|
-| `--frames <count>` | quit after this many frames, printing the frames drawn, the renderer's overflows where it counts them, and whether every frame and every examination had clean diagnostics |
+| `--frames <count>` | quit after this many frames, printing the frames drawn, the renderer's overflows where it counts them, and whether every frame and every examination had clean diagnostics; a target that runs the review with `zui_review.run` then fails with `error.ReviewRunNotClean`, so its process exits with an error, when a frame was not ok, an examination was not ok or the renderer counted a layer or glyph atlas overflow |
 | `--hidden` | for the target: keep the window hidden |
 | `--screenshot <path>` | for the target: save the window once the review settles, then quit |
 | `--verdicts <path>` | for the target: read the verdicts from this file, if it exists, and write them back each time they change |
