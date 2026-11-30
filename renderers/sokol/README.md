@@ -227,10 +227,10 @@ Linux needs
 | Command | What it does |
 |---|---|
 | `zig build test` | run the renderer's unit tests |
-| `zig build conformance` | run zui's renderer suite against it in a window, always with OpenGL; needs a display |
-| `zig build check` | compile the renderer, its tests and the conformance suite without running them |
+| `zig build conformance` | run zui's renderer suite against it in a window, always with OpenGL, printing that `zui_sokol.Renderer` passes it; needs a display |
+| `zig build check` | compile the renderer, its tests and the conformance suite without running them; it also takes `-Dtarget=wasm32-freestanding` and `-Dtarget=x86_64-windows` |
 | `zig build check -Dgl=true` | the same, rendering into a native host's window with OpenGL instead of D3D11 |
-| `zig build shaders` | regenerate each `src/*.glsl.zig` from its GLSL with sokol-shdc, after the GLSL changes |
+| `zig build shaders` | regenerate each `src/*.glsl.zig` from its GLSL with sokol-shdc, after the GLSL changes; commit what it writes |
 
 Its `tour` and `test-card` targets are the native hosts' (see
 [hosts/native/](../../hosts/native/README.md#the-tour-on-a-native-host)).

@@ -32,15 +32,15 @@ and leaves another stale is not done.
    in the same commit.
 4. **Plan a slice.** An item that will not fit one session is done in
    slices, each one a commit. A commit within a session needs only the
-   checks of *While working*, below; the session's last commit leaves
-   every check green. Say in a sentence or two what this slice covers
-   before writing code.
+   checks of *while working* in *The stages*, below; the session's last
+   commit passes `zig build gate`. Say in a sentence or two what this
+   slice covers before writing code.
 5. **Build it,** putting each piece where the table below says.
-6. **Verify it,** while working with the narrow checks of *While
-   working*, below, and before the session's last commit with every
-   check the session's changes reach and the item's own *Done when*. A
-   speedup is measured (`zig build bench-compare -- <base>`), or it does
-   not ship.
+6. **Verify it,** while working with the narrow checks of *while
+   working* in *The stages*, below, and before the session's last commit
+   with `zig build gate`, the rows of *What the gate cannot run* that
+   the change reaches, and the item's own *Done when*. A speedup is
+   measured (`zig build bench-compare -- <base>`), or it does not ship.
 7. **Update the documents** using the checklist below.
 8. **Commit,** one commit per item or slice, and report to the user what
    was done, what was measured, and which row is next.
@@ -76,9 +76,11 @@ Stop and ask the user instead of guessing when:
 | the Markdown formatter | `.mdformat.toml`, and `tools/mdformat/`: mdformat's pinned versions and the plugin that keeps the documents' style, run by `zig build fmt-md` through uv |
 | a git hook | `.githooks/<hook>`, a POSIX `sh` script, which `zig build hooks` turns on; what it checks is listed in `docs/development.md` |
 | a tool that measures the build, such as `tools/time_report.py` | `tools/<name>.py`, a Python script of the standard library alone, described in `docs/benchmarking.md` |
-| CI on this machine | `tools/ci/local_ci.py`, which reads `.github/workflows/ci.yml` and so changes only when the workflow uses something it does not know, and `tools/ci/Dockerfile`, the container its Linux legs run in. A step CI needs is added to the workflow, never here |
+| the check before a push | `tools/ci/gate.py`, run by `zig build gate` and the `pre-push` hook: it asks `.github/scripts/affected_packages.py` which packages the change reaches and runs their `check` and `test` steps, natively and in Debug. A check it should run belongs in one of those steps in the package's `build.zig`, never in the gate |
+| CI on this machine | `tools/ci/local_ci.py`, run by `zig build ci`, which reads `.github/workflows/ci.yml` and so changes only when the workflow uses something it does not know, and `tools/ci/Dockerfile`, the container its Linux legs run in; it reproduces one of CI's Linux jobs, `zig build ci -- --only <regex>`, and is not what a push runs. A step CI needs is added to the workflow, never here |
 | a Claude Code hook | `.claude/hooks/<hook>.sh`, a POSIX `sh` script, run from `.claude/settings.json` |
-| CI | `.github/workflows/ci.yml`: jobs per package, run from its directory, with a leg for each OS it needs; a package's jobs run only when `changes` (`.github/scripts/affected_packages.py`, which reads every `build.zig.zon`) finds a change under it or a package it names by `.path`. Core's legs (optimize modes, compile errors, Tracy, ThreadSanitizer, `zui-debug`, 32-bit x86, cross-targets), `bench` and `counts` run from the root. A pure-Zig package is tested on Linux and cross-checked for Windows and macOS. A job that needs a display or a compositor is its own job; steps two jobs share go in `.github/actions/`. Every job and leg fits `timeout-minutes: 10`. Publishing the web host's page, `.github/workflows/pages.yml`, after CI passes and runs `hosts/web: test-site` |
+| CI | `.github/workflows/ci.yml`, what a push runs: each kind of coverage once, every package in Debug on Linux, core in ReleaseSafe on Linux, Debug on Windows and macOS for what has code of its own there, the 32-bit tests, the cross-target checks, the instruction counts and the display and browser suites. Its jobs call steps; they name no screen, scene or count of frames. A package's jobs run only when `changes` (`.github/scripts/affected_packages.py`, which reads every `build.zig.zon`, with its tests beside it) finds a change under it or a package it names by `.path`; the pure packages run in three jobs from the root, by `test-all` and `check-all` with `-Dpackages`. Everything else of the matrix, the release modes on every OS, ThreadSanitizer, `zui-debug` and the idle CPU, is `.github/workflows/full.yml`, run each night `main` has moved, by hand and on a tag. A job that needs a display or a compositor is its own job, and runs its package's `smoke`; steps two jobs share go in `.github/actions/`. A job does its package's whole work on one machine, and every job fits `timeout-minutes: 10`. Publishing the web host's page, `.github/workflows/pages.yml`, after CI passes and runs `hosts/web: test-site` |
+| a check that opens a window or prints, such as a run of the tour or the test card | a step named `smoke` in its package's `build.zig`, which runs each target with what bounds it and fails by its exit code; nothing greps its output, and the list it goes through, of screens or scenes, is read from the code |
 | what font systems and renderers share: the layout of a run into positioned glyphs, the placement a renderer declares, the type-erased fonts a renderer draws through, the glyph atlas, the font systems' conformance suite | `text/glyphs/src/<topic>.zig`, exported from `text/glyphs/src/root.zig` (the `zui_glyphs` module, which the root re-exports); pure Zig, importing nothing but `std` |
 | the default font system, `zui_truetype.Text` on zui's own face | `text/truetype/src/`, the `zui_truetype` module, which the root re-exports; it lays text out only through `zui_glyphs` and never imports a renderer. The font's tables are read in `sfnt.zig`, glyph outlines in `outline.zig` and coverage in `raster.zig`, every read checked against the font's bytes and all memory from the scratch the rasterizer is handed |
 | a bundled typeface | `text/fonts/`, its file and licence beside `zui_fonts.zig`, which makes it a `pub const` of its `@embedFile` bytes and adds both to `.paths` in `text/fonts/build.zig.zon` |
@@ -105,7 +107,7 @@ Stop and ask the user instead of guessing when:
 | renderer changes | `renderers/<name>/`, which names `core/` by path, so it is tested in place from its directory: `renderers/raylib/`, `renderers/sokol/`, `renderers/terminal/`, `renderers/webgl/`. A renderer module imports `zui_glyphs`, never a font system: it takes the text it is given as `anytype`, erases it with `zui_glyphs.Fonts.of`, and draws where `zui_glyphs` lays the text out, declaring `glyph_placement` when it does not draw on the pixel grid |
 | native hosts | `hosts/native/<os>/`, in the package `zui_host`, which names `core/` and `renderers/sokol/` by path, so it is tested in place from `hosts/native/`; its examples are `hosts/native/examples/` |
 | the browser's drawing of a frame | `renderers/webgl/src/<topic>.zig`, reached from `renderers/webgl/src/root.zig` (the module `zui_webgl`); the page's WebGL 2 drawing of it, `renderers/webgl/web/frame_drawer.mjs`. It never imports anything of `hosts/web/` |
-| the web client and, later, the web host | `hosts/web/src/<topic>.zig`, reached from `hosts/web/src/root.zig`, in the package `zui_web`, which names `core/`, `renderers/webgl/`, `apps/tour/` and `text/` by path, and `renderers/sokol/`, lazily, for `test-draw`'s reference drawing alone, so it is tested in place from `hosts/web/`. The tour's worker declares its frames for `zui_webgl.Renderer`, the browser's renderer |
+| the web client and, later, the web host | `hosts/web/src/<topic>.zig`, reached from `hosts/web/src/root.zig`, in the package `zui_web`, which names `core/`, `renderers/webgl/`, `apps/tour/`, `apps/review/`, `text/` and `draw/` by path, `draw/`'s CPU reference drawing `test-draw`'s references, so it is tested in place from `hosts/web/`. The tour's worker declares its frames for `zui_webgl.Renderer`, the browser's renderer |
 | what the browser runs | reached from `hosts/web/src/browser.zig`, the client's WebAssembly exports, or `hosts/web/src/tour_worker.zig`, the tour's in a worker, which `zig build check` compiles for `wasm32-freestanding` |
 | what only a check needs in the browser | `hosts/web/src/browser_wire_check.zig`, which adds exports to the client's for `zig build test-demo`; `hosts/web/web/check_*`, the pages and Node scripts the checks run |
 | native programs the web checks run, such as the tour's stream | `hosts/web/tools/` |
@@ -157,149 +159,51 @@ reused; *Labels* in `ROADMAP.md` explains how an item is named.
 
 ## Verifying
 
-### While working, and at the end of a session
+### The stages
 
-Most of a check's time is compiling, not running: after an edit in
-`core/src/`, core's `zig build test` takes about forty seconds, and a
-release mode about three minutes. So checks come in two tiers.
+Most of a check's time is compiling, not running, so each check runs at
+the cheapest stage that can catch what it exists to catch.
 
 - **While working,** after each change: Debug, on this machine's target,
   in the package changed, with the narrowest step that covers the
-  change. In core that is `test-unit-1` (zui's own tests and the small
-  modules) or `test-unit-2` (`zui_testing`, `zui_app`, `zui_debug`,
-  `zui_async`, the widgets and `zui_wire`), and `test-compile-errors`
-  only when a contract check or its message changed.
-  `-Dtest-filter=<text>`, given once or more, compiles and runs only the
-  tests whose names contain the text: every package's test steps take
-  it, and the root passes it to core and through `test-all`. Filtered,
-  core's unit tests compile and run in under ten seconds. Release modes,
-  other targets and other packages wait for the end of the session,
-  unless the change is about them.
+  change. In core that is `test-unit-1` or `test-unit-2`, and
+  `test-compile-errors` only when a contract check or its message
+  changed. `-Dtest-filter=<text>`, given once or more, compiles and runs
+  only the tests whose names contain the text; every package's test
+  steps take it.
 - **A commit within a session** needs `zig build fmt` and the checks of
-  *While working* green for what it changed; the hooks check the rest of
-  what they check. It may leave release modes, other targets and other
-  packages unchecked.
-- **The session's last commit** leaves every check green: everything
-  below that the session's changes reach, each in the modes and targets
-  it names, and `zig build ci`. Its outcome is reported with what ran. A
-  failure found then is fixed in a new commit, not by rewriting the
-  earlier ones.
+  *while working* green for what it changed.
+- **Before the session's last commit,** `zig build gate`: formatting,
+  `check` for this machine, Windows and macOS, and the Debug tests of
+  every package the change reaches. The `pre-push` hook runs it on the
+  commit pushed. A failure found then is fixed in a new commit.
+- **After a push,** CI runs each kind of coverage once
+  (`.github/workflows/ci.yml`), and each night the full matrix runs the
+  release modes, the sanitizer and the options
+  (`.github/workflows/full.yml`). `docs/development.md` lists both.
 
-### Every check
+### What the gate cannot run
 
-Run these from the repository's root, which runs core's steps under the
-same names; another package's own steps run from its directory. In
-`themes/`, `examples/`, `text/glyphs/`, `text/fonts/` and
-`text/truetype/`, run `zig build test` in all three optimize modes and
-`zig build check` (which, for the text packages, also compiles their
-tests for `wasm32-freestanding`) before the session's last commit;
-`test-all` and `check-all` run them from the root. In `apps/tour/` and
-`apps/test_card/`, run `zig build test` in all three optimize modes,
-`zig build check`, which also compiles the tour's or the test card's
-tests for `wasm32-freestanding`, and the same `check` with
-`-Dtarget=x86_64-windows`; the tour's `test` declares every screen, and
-the test card's every scene, headlessly on renderers that draw every
-optional command and none, in pixels and in cells, and checks its
-compile errors. In `renderers/terminal/`, run `zig build test` (which
-runs `conformance` too), `zig build check`, the same `check` with
-`-Dtarget=x86_64-windows` and `-Dtarget=aarch64-macos`, and
-`zig build tour -- --dump --every-screen`, which prints every screen the
-terminal is offered and fails when one cuts text short, and
-`zig build test-card -- --dump --frames 6`, which prints every scene of
-the test card and must print `diagnostics ok: true`, and
-`zig build test-card -- --dump --check`, which compares every scene's
-cells with `apps/test_card/snapshots/<scene>.terminal.txt`
-(`--dump --approve` writes them again). Without `--dump` the targets are
-interactive: never run them so outside a terminal of their own (`script`
-under `timeout`, with `--frames`). In `renderers/raylib/`, run
-`zig build test`, `zig build check` and `zig build conformance`; the
-tour's cycle, `zig build tour -- --hidden --frames 600 --cycle 50`,
-which must print `diagnostics ok: true`; a screenshot of each of
-`dashboard`, `schedule`, `harbour_map`, `vessels` and `telemetry` with
-`zig build tour -- --screenshot <absolute path> --screen <name>`;
-`zig build tour -- --measure-idle`;
-`zig build test-card -- --hidden --frames 6`, which must print
-`diagnostics ok: true`; and `check` with `-Dzui-tracy=true` and with
-`-Dtarget=x86_64-windows`. Conformance and the targets open hidden
-windows, so they need a display (CI runs them under `xvfb-run`); never
-run a target without `--hidden --frames`, `--screenshot` or
-`--measure-idle`, since its window stays open until closed. Its links on
-Linux print `warning(link): unexpected LLD stderr` and still succeed. In
-`renderers/sokol/`, run `zig build test`, `zig build check`, the same
-`check` with `-Dtarget=wasm32-freestanding`, with
-`-Dtarget=x86_64-windows` and with `-Dgl=true -Dtarget=x86_64-windows`,
-and `zig build conformance`, which opens a window and must print that
-`zui_sokol.Renderer` passes zui's renderer suite; its tour and test card
-are `hosts/native/`'s, below. After changing a shader's GLSL, run
-`zig build shaders` and commit the regenerated `.glsl.zig`. Its links on
-Linux print `warning(link): unexpected LLD stderr` and a
-`failed command:` line and still succeed. In `hosts/native/`, start a
-session bus of the tests' own
-(`dbus-daemon --session --nofork --address=unix:abstract=/zui-host-test --print-address`,
-kept running) and run with its address in `ZUI_HOST_TEST_SESSION_BUS`
-`zig build test --summary all` and the same with
-`-Doptimize=ReleaseSafe`, which skip only the test that needs
-`ZUI_HOST_TEST_SHOWN_WINDOW` (without the bus, four are skipped);
-`zig build check`, and the same with `-Dtarget=x86_64-windows` and
-`-Dtarget=aarch64-windows`; `zig build services -- --check`, which must
-print that every service answered; `zig build theme -- --check`, which
-must print the frame it restyled in; the tour's cycle,
-`zig build tour -- --frames 300 --cycle 30`, which must print
-`0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true`, also
-after any change to the sokol renderer or the tour;
-`zig build tour -- --measure-idle`; and
-`zig build test-card -- --frames 6`, which must print the same. They
-need a Wayland compositor (CI runs a headless Weston); never run an
-example without `--check`, `--frames` or `--measure-idle`, since its
-window stays open until closed. Its links on Linux print the same LLD
-noise. In `renderers/webgl/`, run `zig build test` in all three optimize
-modes and `zig build check`, which also compiles the tests for
-`wasm32-freestanding`. In `hosts/web/`, run `zig build test` in all
-three optimize modes and `zig build check`, which compiles the client
-and the tour's worker for `wasm32-freestanding`, so a browser break
-fails there; and, each with `timeout` in front: `zig build test-demo`
-(and with `-Doptimize=ReleaseSafe`) after any change to the client,
-`hosts/web/src/demo_ui.zig`, the tour's worker
-(`hosts/web/src/tour_*.zig`, `hosts/web/src/stepped_io.zig`,
-`hosts/web/web/tour_*.mjs`), core, `text/` or `apps/tour/`; it needs
-Node. `zig build test-draw` after any change to how the client lays
-frames out or the page draws them (`renderers/webgl/`), or to `text/`,
-`apps/tour/` or the sokol renderer; it needs Node, Chromium
-(`-Dbrowser=<path>` names another) and a display, and
-`ZUI_WEB_DRAW_FAILURES=<dir>` keeps its failing frames.
-`zig build test-input` after any change to how the client writes records
-or the page reads input or applies host requests; it needs Node and
-Chromium, run headless, and no display. `zig build test-site`, and
-`zig build site -Doptimize=ReleaseSmall` with `test-site` in
-ReleaseSmall, after any change to the published page, its service
-worker, `hosts/web/web/page_*.mjs` or anything else it loads, or
-`site_scripts`; it needs Node and Chromium, run headless, and no
-display, and the Pages workflow runs it before publishing.
-`zig build test-host` after any change to the web host
-(`hosts/web/src/host.zig`, `browser_host.zig`, `worker.zig`,
-`shared_memory.zig`), its worker and page (`hosts/web/web/host_*.mjs`,
-`page_*.mjs`, `index.html`, `input_recorder.mjs`, `tour_thread.mjs`,
-`shared_module.mjs`), `hosts/web/examples/`, `renderers/webgl/`, core or
-`apps/tour/`; it needs Node and Chromium, run headless, and no display.
-Chromium runs headless here, under `timeout`, and must leave no Chromium
-process behind (`pgrep -af -- --headless`). Its tools that run the tour
-natively print the same LLD noise.
+Run these yourself when your change reaches them and this machine has
+what they need. CI runs them on every push that reaches them.
 
-| Command | When |
-|---|---|
-| `zig build test` | at the end of a session, and while working when a change reaches all of core; about forty seconds after an edit in `core/src/`, a few seconds when nothing changed |
-| `zig build test-unit-1` or `test-unit-2`, with `-Dtest-filter=<text>` | while working: the tests of what changed, in Debug |
-| `zig build test -Doptimize=ReleaseFast` and `-Doptimize=ReleaseSafe` | at the end of a session; CI runs all three |
-| `zig build check -Dtarget=wasm32-freestanding` and `-Dtarget=powerpc-linux` | any change to `core/src/` (freestanding and big-endian) |
-| `zig build test -Dtarget=x86-linux` | any index or hash arithmetic; catches 64-bit assumptions |
-| `zig build test -Dzui-sanitize-thread=true` | any change to a source, an atomic or the conformance suite; on Linux only, so here in a container run with `--security-opt seccomp=unconfined` |
-| `zig build test -Dzui-tracy=true` | any change to `zui_tracy` or the trace zones; fetches Tracy |
-| `zig build test-all` and `zig build check-all` | any change a package other than core could feel; each runs the step in every package's directory |
-| `zig build fmt` and `zig build fmt-md` | before committing; CI runs `fmt-check`, and the `pre-commit` hook checks staged Markdown |
-| `zig build ci` | before pushing, which the `pre-push` hook does too: CI's jobs for the change, Linux's in a container and Windows' and macOS' as cross-checks |
-| `zig build bench -- --check-targets` | any change to a hot path; in benchmarking mode, as SPEC.md §20.2's budgets are set |
-| `zig build bench-compare -- <base>` | any change claiming a speedup or risking a slowdown |
-| `zig build counts -- --compare <file>` | any change to a hot path; CI compares with the parent commit and fails on more than 2% growth |
+| When you changed | Run | It needs |
+|---|---|---|
+| `hosts/native/`, the sokol renderer, the tour or the test card | `zig build smoke` in `hosts/native/` | a Wayland compositor |
+| `renderers/terminal/`, the tour or the test card | `zig build smoke` in `renderers/terminal/` | nothing |
+| `examples/template/` | `zig build smoke` in `examples/template/` | a Wayland compositor |
+| `renderers/raylib/` or `renderers/sokol/` | `zig build conformance` in the package | a display |
+| `hosts/web/`, `renderers/webgl/`, `text/`, the tour, or core's wire | `test-demo`, `test-input`, `test-draw`, `test-host` and `test-site` in `hosts/web/`, each under `timeout` | Node and Chromium |
+| index or hash arithmetic | `zig build test-unit -Dtarget=x86-linux` | nothing |
+| a host service | `zig build services -- --check` in `hosts/native/` | a desktop session, which CI has not |
+| a source, an atomic or a conformance suite | `zig build test-unit -Dzui-sanitize-thread=true` | Linux |
+| `zui_tracy` or a trace zone | `zig build test-unit-tracy -Dzui-tracy=true` | the network, once |
+| a hot path | `zig build counts -- --compare <file>`, and `zig build bench -- --check-targets` in benchmarking mode | Valgrind |
+| anything claiming a speedup | `zig build bench-compare -- <base>` | benchmarking mode |
+| a shader's GLSL | `zig build shaders` in `renderers/sokol/`, and commit the `.glsl.zig` | |
+
+`zig build ci -- --only <regex>` reruns one of CI's Linux jobs in its
+container, for a failure that shows only there.
 
 - Every command, test run and CI job has a hard limit of 10 minutes:
   `timeout 600 zig build test`, `timeout-minutes` in CI. No test may

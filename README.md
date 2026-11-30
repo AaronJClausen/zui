@@ -217,8 +217,9 @@ Run from the root:
 | `zig build bench` | run the benchmarks |
 | `zig build fmt` | format every Zig source file |
 | `zig build fmt-md` | format every Markdown file with mdformat; needs [uv](https://docs.astral.sh/uv/) |
-| `zig build ci` | run CI's jobs for what `HEAD` changes, on this machine: Linux's in a container, Windows' and macOS' as cross-checks |
-| `zig build hooks` | turn on the checked-in git hooks: format and syntax checks before a commit, CI's jobs before a push |
+| `zig build gate` | check what the working tree changes, natively and in Debug: formatting, `check` for this machine, Windows and macOS, and the tests of every package it reaches; the check before a push |
+| `zig build ci` | rerun CI's Linux jobs for what `HEAD` changes in a container, Windows' and macOS' as cross-checks; `-- --only <regex>` reruns one |
+| `zig build hooks` | turn on the checked-in git hooks: format and syntax checks before a commit, the gate before a push |
 
 [docs/development.md](docs/development.md) lists every step and what CI
 runs, and how a backend runs the conformance suites;

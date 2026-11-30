@@ -56,23 +56,25 @@ and for the examples sokol's
 | `zig build check` | compile the host, its tests and the examples; add `-Dtarget=x86_64-windows` or `aarch64-windows` to cross-compile |
 | `zig build tour` | run the tour, drawn by the sokol renderer (Windows, Direct3D 11; Linux, OpenGL through EGL on Wayland or X11); `-- --visit-every-screen 30` shows every screen the host offers for 30 frames each and quits, failing unless every frame was clean, `-- --list-screens` prints them, `-- --measure-idle` reports the CPU used over 10 idle seconds |
 | `zig build smoke` | run the theme's check, the tour through every screen, the test card's scenes and, on Linux, its script, one after another, each in a window and each rerun every time; needs a display |
-| `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the sokol renderer; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits, and `-- --script` runs its [script](../../apps/test_card/README.md#the-script) and quits, exiting with an error at the first step that fails (Linux; on Windows it says the host cannot run it and quits without failing) |
+| `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the sokol renderer; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits, failing unless every frame was clean, and `-- --script` runs its [script](../../apps/test_card/README.md#the-script) and quits, exiting with an error at the first step that fails (Linux; on Windows it says the host cannot run it and quits without failing) |
 | `zig build material` | show the system material, or its fallback; `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames |
 | `zig build hdr` | show HDR white beside SDR white (Windows) |
 | `zig build remote` | run the tour in another process and draw it here, over `zui_wire` (Windows) |
-| `zig build theme` | a window styled by a theme file, restyled when it changes; `-- --check` scripts it |
+| `zig build theme` | a window styled by a theme file, restyled when it changes; `-- --check` scripts it and prints the frame it restyled in |
 | `zig build accessible` | `zui_widgets` controls for Narrator and Accessibility Insights (Windows) |
-| `zig build services` | every host service from buttons, each answer shown; `-- --check` runs it against the fake |
+| `zig build services` | every host service from buttons, each answer shown; `-- --check` runs it against the fake and prints that every service answered; it needs a desktop session, which CI has not |
 | `zig build title-bar` | a title bar the application draws, which the OS still drags, maximizes and resizes (Windows also snaps it); `-- --check` hit-tests it hidden |
 | `zig build many-windows` | one application in two windows, each with its own UI; `-- --check` clicks and closes them, hidden on Windows and shown on Linux |
 
 The tests and examples need a Wayland compositor or an X server on Linux
 (CI runs a headless Weston and Xvfb), and an example without `--check`,
-`--frames` or `--measure-idle` keeps its window open until it is closed.
-The tests that play the desktop portal and the notification daemon need
-a session bus of their own, named by `ZUI_HOST_TEST_SESSION_BUS` (see
-*The Linux host*). Its links on Linux print
-`warning(link): unexpected LLD stderr` and still succeed.
+`--frames`, `--visit-every-screen`, `--script` or `--measure-idle` keeps
+its window open until it is closed. The tests that play the desktop
+portal and the notification daemon need a session bus of their own,
+named by `ZUI_HOST_TEST_SESSION_BUS` (see *The Linux host*): with it,
+`zig build test --summary all` skips only the test that needs
+`ZUI_HOST_TEST_SHOWN_WINDOW`, and without it, four. Its links on Linux
+print `warning(link): unexpected LLD stderr` and still succeed.
 
 ## The Windows host
 

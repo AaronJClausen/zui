@@ -34,7 +34,7 @@ Run these from the root:
 |---|---|
 | `zig build test` | run the unit, golden, randomized-invariant, widget and compile-error tests (add `-Doptimize=ReleaseSafe` or `ReleaseFast` to test other modes) |
 | `zig build test-unit`, `test-compile-errors` and `check-bench-tools` | the three parts of `test`: the unit tests, in the selected optimize mode; every compile error's message; and the benchmark tools, each built in its own fixed mode |
-| `zig build test-unit-1` and `test-unit-2` | the two shards of `test-unit`, which CI runs as jobs of their own in ReleaseSafe and ReleaseFast: each test binary compiles zui again, and a release build of all of them takes nine minutes on a macOS runner. The first holds zui's own tests, the longest to build, with the cheap ones |
+| `zig build test-unit-1` and `test-unit-2` | the two shards of `test-unit`, which CI runs as jobs of their own in ReleaseSafe and ReleaseFast: each test binary compiles zui again, and a release build of all of them takes nine minutes on a macOS runner. The first holds zui's own tests, the longest to build, with the small modules; the second `zui_testing`, `zui_app`, `zui_debug`, `zui_async`, the widgets and `zui_wire` |
 | `zig build test-unit-tracy` | `zui_tracy`'s unit tests alone, which are all that `-Dzui-tracy` changes among core's tests; with `-Dzui-tracy=true` they link Tracy's client |
 | `zig build test-unit -Dtest-filter=<text>` | compile and run only the tests whose names contain `<text>`; given more than once, those that contain any. Every package's test steps take it. After an edit in `core/src/`, `test-unit` takes about 12 s in Debug, and a few seconds filtered |
 | `zig build check` | compile one full frame, every widget, the default sources and the test driver without producing output; add `-Dtarget=wasm32-freestanding` to check another target |
@@ -153,9 +153,11 @@ minutes:
   errors, `test-unit` and `check-bench-tools`; each of `test-unit`'s two
   shards in ReleaseSafe on Linux, a job apiece; and, in one job,
   `test-unit` as a 32-bit x86 Linux program in Debug, then `check` for
-  six targets: 32- and 64-bit, big-endian, freestanding and WebAssembly.
-  After its tests, each OS's job runs `test-unit-tracy` with Tracy's
-  client linked: `zui_tracy`'s tests, the only unit tests `-Dzui-tracy`
+  six targets: 32- and 64-bit, big-endian, freestanding and WebAssembly,
+  which catch assumptions about the host machine early (the first 32-bit
+  build found two places that used a 64-bit hash as an index). After its
+  tests, each OS's job runs `test-unit-tracy` with Tracy's client
+  linked: `zui_tracy`'s tests, the only unit tests `-Dzui-tracy`
   changes;
 - with core's jobs, in one job of their own, the benchmarks, failing on
   any allocation after `init` (times and the SPEC.md §20.2 budgets are
@@ -238,7 +240,7 @@ minutes:
   alone), and `smoke`, which draws the counter's window and closes it.
 
 On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
-and `renderers/terminal/`'s checks run in one job, and
+and `renderers/terminal/`'s steps run in one job, and
 `renderers/raylib/`'s and `renderers/sokol/`'s in another. Each step,
 and each package of a list, runs when its own package is reached, so a
 change to one package runs that package's steps alone.
@@ -287,10 +289,6 @@ ran, the Pages workflow sets Zig up through the same action, builds the
 site in ReleaseSmall, runs `test-site` on it, and publishes it;
 `workflow_dispatch` publishes without asking CI.
 
-Those targets exist to catch assumptions about the host machine early:
-the first 32-bit build found two places that used a 64-bit hash as an
-index.
-
 ## CI on this machine
 
 ### The gate
@@ -318,10 +316,15 @@ checks only what is not committed), and `-- --list` prints the commands
 and runs none. `-- --head <commit>` checks a commit instead of the
 working tree: in the working tree when it is clean and at that commit,
 and otherwise in a worktree kept at `.git/local-ci/gate-worktree`, with
-a global Zig cache of its own in `.git/local-ci/gate-global-cache`.
+a global Zig cache of its own in `.git/local-ci/gate-global-cache` and
+without `ZIG_LOCAL_CACHE_DIR`, since a local cache named outside the
+worktree is shared by every checkout; so its first run fetches the lazy
+dependencies over the network.
 
 The gate runs no release mode, no other target's tests and nothing that
-needs a display, a browser or a container: CI runs those.
+needs a display, a browser or a container: CI runs those after a push,
+and `CLAUDE.md`'s *What the gate cannot run* lists the ones to run by
+hand first, with what each needs.
 
 ### CI's Linux legs in a container
 

@@ -33,6 +33,26 @@ also need Chromium or Google Chrome (`chromium` on the `PATH`, or
 | `zig build test-host` | serve the tour on the web host cross-origin isolated, open it in headless Chromium without a display, and check its worker draws the tour, sleeps while idle, takes the page's input, shows the cursor the tour asks for on the page's canvas, draws the same screen again after its WebGL context is lost and restored, hears the page's settings, the tour restyled as the emulated media queries and the document's direction change, draws nothing while another tab hides the page, takes typed and composed text once through the hidden text field at the Port field's caret, and copies to and reads from the page's clipboard; then serve the appearance review the same way and check its worker draws it |
 | `zig build review` | write the [appearance review](../../apps/review/README.md) on the web host to `zig-out/review`: the published page's scripts with `web/review.html` as its page, the frame drawer, `zui-review.wasm` and its fonts' licences; serve it cross-origin isolated, as the tour, to judge every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation in a browser, whose verdicts last while the page is open |
 
+Each check covers what it exercises: `test-demo`, also with
+`-Doptimize=ReleaseSafe`, the client, `src/demo_ui.zig`, the tour's
+worker (`src/tour_*.zig`, `src/stepped_io.zig`, `web/tour_*.mjs`), core,
+`text/` and `apps/tour/`; `test-draw` how the client lays frames out and
+the page draws them (`renderers/webgl/`), `text/` and `apps/tour/`;
+`test-input` how the client writes records and the page reads input and
+applies host requests; `test-site`, and
+`zig build site -Doptimize=ReleaseSmall` with `test-site` in
+ReleaseSmall, the published page, its service worker, `web/page_*.mjs`,
+anything else it loads and `site_scripts`, which the Pages workflow runs
+before publishing; and `test-host` the web host (`src/host.zig`,
+`src/browser_host.zig`, `src/worker.zig`, `src/shared_memory.zig`), its
+worker and page (`web/host_*.mjs`, `web/page_*.mjs`, `web/index.html`,
+`web/input_recorder.mjs`, `web/tour_thread.mjs`,
+`web/shared_module.mjs`), `examples/`, `renderers/webgl/`, core and
+`apps/tour/`. Run each under `timeout`; a run must leave no Chromium
+behind (`pgrep -af -- --headless` finds none). The tools that run the
+tour natively print `warning(link): unexpected LLD stderr` on Linux and
+still succeed.
+
 When `test-draw` fails, it prints each failing frame's numbers and
 writes each frame that differs, drawn and its reference, as PPM images
 to a new temporary directory, or to the one `ZUI_WEB_DRAW_FAILURES`

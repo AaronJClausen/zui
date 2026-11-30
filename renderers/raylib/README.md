@@ -136,12 +136,12 @@ compiles it:
 | `zig build check -Dtarget=aarch64-macos` | analyse the same for another target without linking, which would need its SDK; it catches what only that target rejects, such as a cast its alignment forbids |
 | `zig build tour` | run the tour |
 | `zig build tour -- --screen inspections` | start on one screen |
-| `zig build tour -- --frames 900 --cycle 40` | visit every screen, 40 frames each, then quit; add `--hidden` to do it in a hidden window |
-| `zig build tour -- --screenshot <absolute path> --screen dashboard` | render offscreen in live mode, save a PNG, quit |
+| `zig build tour -- --hidden --visit-every-screen 50` | show every screen raylib is offered for 50 frames each in a hidden window, then quit, failing unless every frame was clean; `-- --list-screens` prints the screens |
+| `zig build tour -- --screenshot <absolute path> --screen dashboard` | render offscreen in live mode, save a PNG, quit; CI takes one of each screen `--list-screens` prints |
 | `zig build tour -- --measure-idle` | report the CPU used over 10 idle seconds |
 | `zig build tour -- --measure-startup` | report the time from process start to the first presented frame (Windows) |
 | `zig build tour -- --zui-debug` | open `zui_debug`'s inspector, which F12 toggles |
-| `zig build tour -Dzui-tracy=true` | trace zui's zones into Tracy 0.14.1 |
+| `zig build tour -Dzui-tracy=true` | trace zui's zones into Tracy 0.14.1; `zig build check -Dzui-tracy=true` compiles everything with Tracy's client linked |
 | `zig build test-card` | run the [test card](../../apps/test_card/README.md), at rest; `-- --scene <name>` holds one scene |
 | `zig build test-card -- --hidden --frames 6` | draw every scene of the test card once in a hidden window, then quit, printing whether every frame's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build test-card -- --screenshot <absolute path> --scene <name>` | draw a scene offscreen, save it as a PNG once it settles, and quit |
@@ -152,8 +152,12 @@ compiles it:
 | `zig build review -- --workbench Button --design <absolute path>` | open the [workbench](../../apps/review/README.md#the-workbench) of one component, its glance permutations drawn by the CPU reference, reading the design file at the start and again whenever its modification time moves |
 | `zig build review -- --workbench Button --design <absolute path> --hidden --measure-restyle 40` | save the design file 40 times, each a new file renamed into place that restyles every permutation, and print the median and slowest time from a save to the end of the frame that showed it, and whether it was within 50 ms; the file is overwritten |
 
-Conformance and the targets open hidden windows, so they need a display;
-CI runs them under `xvfb-run`.
+Conformance and the targets open windows, so they need a display; CI
+runs them under `xvfb-run`. A target keeps its window open until it is
+closed unless it is given a frame limit (`--frames` or
+`--visit-every-screen`), `--screenshot`, `--script` or `--measure-idle`;
+`--hidden` keeps the window out of sight. Its links on Linux print
+`warning(link): unexpected LLD stderr` and still succeed.
 
 ## The tour
 
