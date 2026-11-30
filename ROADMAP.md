@@ -135,8 +135,16 @@ large for one sitting lands in slices, each a commit, the session's last
 leaving every check green, and its **Status** line says which slice is
 next. An item's entry is in the file its group names.
 
+`16-defects:20-pipeline-in-stages` heads the queue at the owner's
+request of 2026-11-29: the next orchestrated run works it first and
+alone. Its work is the ten packages of
+`PIPELINE-AUDIT-2026-11-29-c93dd25.md` §6, which says which of them run
+side by side, and no other row is taken until its **Status** says its
+last package has landed.
+
 | Item | Where | Waits for | Status |
 |---|---|---|---|
+| `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | next: the packages of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` §6, first and alone |
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `11-polish:63-color-adjustments-and-high-contrast` | `core/zui_design/`, `apps/tour/`, `apps/review/` | | |
 | `26-profile:02-collector` | `core/zui_profile/`, `apps/tour/` | `26-profile:01-profiler-in-spec` | in progress: the collector is built; the tour's run remains |
