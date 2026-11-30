@@ -90,6 +90,8 @@ jobs:
       - run: zig build docs
       - name: Check core, and the apps through the root's re-exports
         run: zig build check
+      - name: Test the script that picks the jobs a change starts
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
   # The root forwards core's steps under their own names, so core's legs run
   # there. A release build of every unit test outlasts a small runner, so

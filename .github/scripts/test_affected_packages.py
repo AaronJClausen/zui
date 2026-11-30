@@ -46,6 +46,25 @@ def packages_named_by_workflow(workflow_text):
     return named
 
 
+def packages_of_push_lists(workflow_text):
+    named = set()
+    for argument in re.findall(r"--list\s+packages-[\w-]*=(\S+)", workflow_text):
+        named.update(argument.split(","))
+    return named
+
+
+def packages_of_full_matrix(full_workflow_text):
+    lines = full_workflow_text.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.strip() == "package:")
+    listed = []
+    for line in lines[start + 1 :]:
+        entry = re.fullmatch(r"\s*-\s+(\S+)\s*", line)
+        if entry is None:
+            break
+        listed.append(entry.group(1))
+    return set(listed)
+
+
 def packages_without_a_job(workflow_text, package_directories):
     named = packages_named_by_workflow(workflow_text)
     return [
@@ -182,6 +201,26 @@ class EveryPackageHasAJob(unittest.TestCase):
         )
         directories = ["core", "draw", "text/glyphs", "themes", "gpu", "renderers/raylib"]
         self.assertEqual(packages_without_a_job(workflow_text, directories), ["draw", "renderers/raylib"])
+
+
+class PushListsAndFullMatrixAgree(unittest.TestCase):
+    def test_every_package_a_push_lists_is_in_the_full_matrix(self):
+        push_workflow_text = (REPOSITORY_ROOT / ".github/workflows/ci.yml").read_text()
+        full_workflow_text = (REPOSITORY_ROOT / ".github/workflows/full.yml").read_text()
+        listed_by_push = packages_of_push_lists(push_workflow_text)
+        self.assertGreater(len(listed_by_push), 10)
+        self.assertEqual(sorted(listed_by_push - packages_of_full_matrix(full_workflow_text)), [])
+
+    def test_a_package_missing_from_the_full_matrix_is_found(self):
+        push_workflow_text = (
+            'run: python3 affected_packages.py "$BASE" \\\n'
+            "  --list packages-tour=apps/tour \\\n"
+            "  --list packages-small=gpu,themes \\\n"
+            "  --list other=renderers/raylib\n"
+        )
+        full_workflow_text = "      matrix:\n        package:\n          - apps/tour\n          - gpu\n        leg: [tests]\n"
+        missing = packages_of_push_lists(push_workflow_text) - packages_of_full_matrix(full_workflow_text)
+        self.assertEqual(sorted(missing), ["themes"])
 
 
 if __name__ == "__main__":

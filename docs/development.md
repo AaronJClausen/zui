@@ -142,9 +142,11 @@ root does not name. A change to `ci.yml`, `.github/actions/` or
 Each job, from its package's directory or from the root, fits within 10
 minutes:
 
-- the root, on every run: the format check, the documentation, and
-  `check`, which compiles core and the apps through the root's
-  re-exports;
+- the root, on every run: the format check, the documentation, `check`,
+  which compiles core and the apps through the root's re-exports, and
+  the tests of `.github/scripts/`, which hold `affected_packages.py` to
+  what it prints and check that every package has a job in `ci.yml` and
+  that every package of its lists is in the Full matrix workflow's;
 - core, from the root, when `core/` or the root's build changes: `test`
   (the unit tests in Debug, the compile errors and the benchmark tools)
   on Linux, and on Windows and macOS the same without the compile
