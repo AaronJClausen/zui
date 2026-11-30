@@ -109,8 +109,10 @@ pub fn build(b: *std.Build) void {
         forwardStep(b, core, forwarded.step).dependOn(&run.step);
     }
 
-    addStepInEveryPackage(b, "test-all", "test", "Run every package's tests, each in its own directory");
-    addStepInEveryPackage(b, "check-all", "check", "Type-check every package for the selected target, each in its own directory");
+    const package_names_option = b.option([]const []const u8, "packages", "Run test-all and check-all only in these package directories (such as apps/tour); given more than once or as one comma-separated value");
+    const selected_packages = splitAtCommas(b, package_names_option);
+    addStepInEveryPackage(b, "test-all", "test", "Run every package's tests, each in its own directory, or in the -Dpackages given", selected_packages);
+    addStepInEveryPackage(b, "check-all", "check", "Type-check every package for the selected target, each in its own directory, or in the -Dpackages given", selected_packages);
 
     const hooks = b.step("hooks", "Have git run the hooks in .githooks: format and syntax checks before a commit, CI's jobs before a push; and blame skip the commits in .git-blame-ignore-revs");
     for ([_][2][]const u8{ .{ "core.hooksPath", ".githooks" }, .{ "blame.ignoreRevsFile", ".git-blame-ignore-revs" } }) |setting| {
@@ -166,9 +168,44 @@ fn forwardStep(b: *std.Build, core: *std.Build.Dependency, name: []const u8) *st
 
 /// Runs `zig build <package_step>` in each package's directory as a process
 /// of its own, so no package is fetched or configured until the step runs.
-fn addStepInEveryPackage(b: *std.Build, name: []const u8, package_step: []const u8, description: []const u8) void {
+/// With `selected_packages` given, only in those; one that is no package
+/// fails the step.
+fn addStepInEveryPackage(b: *std.Build, name: []const u8, package_step: []const u8, description: []const u8, selected_packages: ?[]const []const u8) void {
     const step = b.step(name, description);
-    for (packages) |package| step.dependOn(&runInPackage(b, package, package_step).step);
+    const selected = selected_packages orelse {
+        for (packages) |package| step.dependOn(&runInPackage(b, package, package_step).step);
+        return;
+    };
+    for (selected) |selected_name| {
+        if (!isPackage(selected_name)) step.dependOn(&b.addFail(b.fmt("-Dpackages names {s}, which is no package; the packages are {s}", .{
+            selected_name,
+            std.mem.join(b.allocator, ", ", &packages) catch @panic("OOM"),
+        })).step);
+    }
+    for (packages) |package| {
+        const is_selected = for (selected) |selected_name| {
+            if (std.mem.eql(u8, package, selected_name)) break true;
+        } else false;
+        if (is_selected) step.dependOn(&runInPackage(b, package, package_step).step);
+    }
+}
+
+fn isPackage(name: []const u8) bool {
+    return for (packages) |package| {
+        if (std.mem.eql(u8, package, name)) break true;
+    } else false;
+}
+
+/// Every name in `values`, each split at its commas, empty names dropped;
+/// null when the option was not given.
+fn splitAtCommas(b: *std.Build, values: ?[]const []const u8) ?[]const []const u8 {
+    const given = values orelse return null;
+    var names: std.ArrayList([]const u8) = .empty;
+    for (given) |value| {
+        var parts = std.mem.tokenizeScalar(u8, value, ',');
+        while (parts.next()) |name| names.append(b.allocator, name) catch @panic("OOM");
+    }
+    return names.items;
 }
 
 /// `zig build <package_step>` in `package`'s directory, with the target,
@@ -187,6 +224,13 @@ fn runInPackage(b: *std.Build, package: []const u8, package_step: []const u8) *s
             .list => |values| for (values.items) |value| run.addArg(b.fmt("-D{s}={s}", .{ option, value })),
             else => {},
         }
+    }
+    if (b.graph.environ_map.get("ZIG_LOCAL_CACHE_DIR")) |shared_cache_directory| {
+        // Packages that share one local cache overwrite each other's entries
+        // (each has a build.zig and a src/root.zig of its own), so every run rebuilds them.
+        const package_directory_name = b.dupe(package);
+        std.mem.replaceScalar(u8, package_directory_name, '/', '-');
+        run.setEnvironmentVariable("ZIG_LOCAL_CACHE_DIR", b.pathJoin(&.{ shared_cache_directory, package_directory_name }));
     }
     run.setCwd(b.path(package));
     run.setName(b.fmt("zig build {s} in {s}", .{ package_step, package }));
