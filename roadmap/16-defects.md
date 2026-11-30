@@ -200,6 +200,14 @@ wait, and then waits no more"; and
 `zig build tour -- --frames 300 --cycle 30`, which must print
 `0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true`.
 
+CI's first run on Windows lost the flood's press in both host-suite
+tests: each move re-armed `TrackMouseEvent` while the real cursor was
+off the hidden window, so Windows posted a leave after every move, and
+once the inbox's 512 events were all leaves it dropped the press. A move
+or leave now replaces a move or leave of the same pointer before it, and
+a full inbox drops its oldest of either, so a drag outside the window
+under capture cannot flood it either.
+
 ## 16-defects:03-linux-host — The Linux host
 
 A window is usable on every compositor the host connects to.

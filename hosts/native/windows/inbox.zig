@@ -25,17 +25,19 @@ pub const Inbox = struct {
     /// The DPI at which a pixel is a layout unit.
     pub const unscaled_dpi = 96;
 
-    /// A move following a move of the same pointer replaces it, and a full
-    /// inbox drops its oldest move to make room, so no press or release is
-    /// lost to a flood of moves.
+    /// A move or leave following a move or leave of the same pointer replaces
+    /// it, and a full inbox drops its oldest move or leave to make room, so
+    /// no press or release is lost to a flood of them. Moves outside the
+    /// window, such as a drag under capture, each re-arm `TrackMouseEvent`,
+    /// which posts a leave straight away: a move, leave, move flood.
     pub fn push(self: *Inbox, event: zui.Event) void {
-        if (event == .pointer_move and self.event_count > 0) {
+        if (hoveringPointer(event)) |pointer| if (self.event_count > 0) {
             const last = &self.events[self.event_count - 1];
-            if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {
+            if (hoveringPointer(last.*) == pointer) {
                 last.* = event;
                 return;
             }
-        }
+        };
         if (!self.makeRoom()) {
             self.dropped_events +|= 1;
             return;
@@ -47,12 +49,20 @@ pub const Inbox = struct {
     fn makeRoom(self: *Inbox) bool {
         if (self.event_count < event_capacity) return true;
         const queued = self.events[0..self.event_count];
-        const oldest_move = for (queued, 0..) |kept, index| {
-            if (kept == .pointer_move) break index;
+        const oldest_hover = for (queued, 0..) |kept, index| {
+            if (hoveringPointer(kept) != null) break index;
         } else return false;
-        std.mem.copyForwards(zui.Event, queued[oldest_move .. queued.len - 1], queued[oldest_move + 1 ..]);
+        std.mem.copyForwards(zui.Event, queued[oldest_hover .. queued.len - 1], queued[oldest_hover + 1 ..]);
         self.event_count -= 1;
         return true;
+    }
+
+    fn hoveringPointer(event: zui.Event) ?zui.PointerId {
+        return switch (event) {
+            .pointer_move => |move| move.pointer.id,
+            .pointer_leave => |pointer| pointer,
+            else => null,
+        };
     }
 
     /// Consecutive characters become one text event.
@@ -149,6 +159,27 @@ test "consecutive moves of one pointer become the last, and a full inbox drops i
     inbox = .{};
     for (0..Inbox.event_capacity + 1) |_| inbox.push(.{ .key_down = .{ .key = .a, .at = .zero } });
     try std.testing.expectEqual(@as(u32, 1), inbox.dropped_events);
+}
+
+test "moves each followed by a leave become the last of them, and a press after them is kept" {
+    var inbox: Inbox = .{};
+    const press: zui.PointerButton = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 1, 1 }, .at = .zero } };
+    for (0..Inbox.event_capacity * 4) |index| {
+        inbox.push(mouseMove(@floatFromInt(index)));
+        inbox.push(.{ .pointer_leave = .mouse });
+    }
+    inbox.push(.{ .pointer_down = press });
+    try std.testing.expectEqual(@as(usize, 2), inbox.event_count);
+    try std.testing.expectEqual(zui.PointerId.mouse, inbox.events[0].pointer_leave);
+    try std.testing.expect(inbox.events[1] == .pointer_down);
+
+    inbox = .{};
+    for (0..Inbox.event_capacity / 2) |_| {
+        inbox.push(.{ .key_down = .{ .key = .a, .at = .zero } });
+        inbox.push(.{ .pointer_leave = .mouse });
+    }
+    inbox.push(.{ .pointer_down = press });
+    try std.testing.expect(inbox.events[inbox.event_count - 1] == .pointer_down);
 }
 
 test "a move after a press is kept apart from the moves before it" {
