@@ -37,9 +37,10 @@ jobs:
       base: ${{ steps.base.outputs.base }}
       root-build: ${{ steps.affected.outputs.root-build }}
       core: ${{ steps.affected.outputs.core }}
-      pure-packages: ${{ steps.affected.outputs.pure-packages }}
-      apps-test_card: ${{ steps.affected.outputs.apps-test_card }}
-      apps-review: ${{ steps.affected.outputs.apps-review }}
+      packages-tour: ${{ steps.affected.outputs.packages-tour }}
+      packages-drawn: ${{ steps.affected.outputs.packages-drawn }}
+      packages-small: ${{ steps.affected.outputs.packages-small }}
+      packages-snapshots: ${{ steps.affected.outputs.packages-snapshots }}
       draw: ${{ steps.affected.outputs.draw }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-raylib: ${{ steps.affected.outputs.renderers-raylib }}
@@ -69,7 +70,12 @@ jobs:
           BASE: ${{ steps.base.outputs.base }}
         run: |
           set -o pipefail
-          python3 .github/scripts/affected_packages.py "$BASE" --matrix pure-packages=text/glyphs,text/fonts,text/truetype,apps/tour,apps/test_card,apps/review,draw,gpu,themes,examples,renderers/webgl,profile | tee -a "$GITHUB_OUTPUT"
+          python3 .github/scripts/affected_packages.py "$BASE" \
+            --list packages-tour=apps/tour \
+            --list packages-drawn=apps/test_card,apps/review,draw \
+            --list packages-small=text/glyphs,text/fonts,text/truetype,gpu,themes,examples,renderers/webgl,profile \
+            --list packages-snapshots=apps/test_card,apps/review \
+            | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: "root: format, docs and check"
@@ -261,29 +267,49 @@ jobs:
       - run: ${{ matrix.run }}
 
   # These packages are pure Zig and compile for wasm32-freestanding, so their
-  # tests run on Linux, and Windows and macOS are cross-checked.
-  packages:
-    name: "${{ matrix.package }}: ${{ matrix.leg }}"
+  # tests run on Linux, and Windows and macOS are cross-checked. Each job
+  # runs, from the root, the packages of its list that the change reaches.
+  packages-tour:
+    name: "apps/tour: tests and checks"
     needs: changes
-    if: needs.changes.outputs.pure-packages != '[]'
+    if: needs.changes.outputs.packages-tour != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(needs.changes.outputs.pure-packages) }}
-        leg: [tests and checks]
-        include:
-          - { leg: tests and checks, run: zig build test && zig build check && zig build check -Dtarget=x86_64-windows && zig build check -Dtarget=aarch64-macos }
-    defaults:
-      run:
-        working-directory: ${{ matrix.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-        with:
-          cache-key: ${{ matrix.package }}
-      - run: ${{ matrix.run }}
+      - run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-tour }}
+      - run: zig build check-all -Dpackages=${{ needs.changes.outputs.packages-tour }}
+      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=${{ needs.changes.outputs.packages-tour }}
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=${{ needs.changes.outputs.packages-tour }}
+
+  packages-drawn:
+    name: "the test card, the review and draw: tests and checks"
+    needs: changes
+    if: needs.changes.outputs.packages-drawn != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-drawn }}
+      - run: zig build check-all -Dpackages=${{ needs.changes.outputs.packages-drawn }}
+      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=${{ needs.changes.outputs.packages-drawn }}
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=${{ needs.changes.outputs.packages-drawn }}
+
+  packages-small:
+    name: "the small packages: tests and checks"
+    needs: changes
+    if: needs.changes.outputs.packages-small != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-small }}
+      - run: zig build check-all -Dpackages=${{ needs.changes.outputs.packages-small }}
+      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=${{ needs.changes.outputs.packages-small }}
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=${{ needs.changes.outputs.packages-small }}
 
   # The test card's snapshots are compared exactly, so its tests run where
   # each OS's own float and libm code would show a difference. The review's
@@ -292,7 +318,7 @@ jobs:
   snapshots-and-terminal:
     name: "snapshots and the terminal (${{ matrix.os }})"
     needs: changes
-    if: needs.changes.outputs.apps-test_card == 'true' || needs.changes.outputs.apps-review == 'true' || needs.changes.outputs.renderers-terminal == 'true'
+    if: needs.changes.outputs.packages-snapshots != '' || needs.changes.outputs.renderers-terminal == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -302,14 +328,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-      - name: Compare the test card's scenes with its snapshots
-        if: needs.changes.outputs.apps-test_card == 'true'
-        working-directory: apps/test_card
-        run: zig build test
-      - name: Compare the review's verdicts and report with its snapshots
-        if: needs.changes.outputs.apps-review == 'true'
-        working-directory: apps/review
-        run: zig build test
+      - name: Compare the test card's scenes and the review's verdicts and report with their snapshots
+        if: needs.changes.outputs.packages-snapshots != ''
+        run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-snapshots }}
       - name: Run the terminal's tests and zui's renderer suite
         if: needs.changes.outputs.renderers-terminal == 'true'
         working-directory: renderers/terminal

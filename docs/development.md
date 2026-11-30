@@ -139,7 +139,8 @@ root, as the template does, is reached by a change to the root's build
 names, but not by one to `themes/` or `examples/samples/`, which the
 root does not name. A change to `ci.yml`, `.github/actions/` or
 `.github/scripts/`, a new branch or a manual run reaches every package.
-Each job, from its package's directory, fits within 10 minutes:
+Each job, from its package's directory or from the root, fits within 10
+minutes:
 
 - the root, on every run: the format check, the documentation, and
   `check`, which compiles core and the apps through the root's
@@ -172,18 +173,19 @@ Each job, from its package's directory, fits within 10 minutes:
   ARM64 Linux runner, and its `test-wasm` in both, built for
   `wasm32-wasi` and run in Node, the ARM64 runner's in a job of its own
   and the others together in one;
-- `text/glyphs/`, `text/fonts/`, `text/truetype/`, `apps/tour/`,
-  `apps/test_card/`, `apps/review/`, `draw/`, `gpu/`, `themes/`,
-  `examples/` and `renderers/webgl/`, which are pure Zig and compile for
-  `wasm32-freestanding`: on Linux, a job for each, its tests in Debug
-  with `check` there and for x86-64 Windows and ARM64 macOS;
+- the pure packages, which compile for `wasm32-freestanding`, and
+  `profile/`, `zui-profile`, a native program of the standard library
+  alone: on Linux, in three jobs from the root, `apps/tour/`; the test
+  card, the review and `draw/`; and the small packages, `text/glyphs/`,
+  `text/fonts/`, `text/truetype/`, `gpu/`, `themes/`, `examples/`,
+  `renderers/webgl/` and `profile/`. Each job takes the packages of its
+  list that the change reaches, from `changes`' `--list`, and runs
+  `test-all` and `check-all` with `-Dpackages` naming them, then
+  `check-all` for x86-64 Windows and for ARM64 macOS.
   `apps/test_card/`'s tests, which compare its scenes' committed
   snapshots exactly, and `apps/review/`'s, which compare a scripted
   review's verdicts and report with its snapshots exactly, also run on
-  Windows and macOS;
-- `profile/`, `zui-profile`, a native program: the same job on Linux,
-  its tests in Debug with `check` there and for x86-64 Windows and ARM64
-  macOS;
+  Windows and macOS, as `test-all` with `-Dpackages`;
 - `renderers/raylib/`: its tests and `check` on Windows and macOS; and
   in one job on Linux, which builds it once, its tests, `check` and
   `check -Dzui-tracy=true`, and under `xvfb-run` its conformance, the
@@ -235,9 +237,9 @@ Each job, from its package's directory, fits within 10 minutes:
 
 On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
 and `renderers/terminal/`'s checks run in one job, and
-`renderers/raylib/`'s and `renderers/sokol/`'s in another. Each step
-runs when its own package is reached, so a change to one package runs
-that package's steps alone.
+`renderers/raylib/`'s and `renderers/sokol/`'s in another. Each step,
+and each package of a list, runs when its own package is reached, so a
+change to one package runs that package's steps alone.
 
 Every job sets Zig up through `.github/actions/setup-zig`, which turns
 off Windows Defender's real-time scanning on Windows, where it slows
