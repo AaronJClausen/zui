@@ -12,6 +12,7 @@ const destination = @import("destination.zig");
 const Destination = destination.Destination;
 const OffscreenTarget = destination.OffscreenTarget;
 const ScrgbPresent = @import("scrgb_present.zig").ScrgbPresent;
+const BackdropBlurs = @import("backdrop_blur.zig").BackdropBlurs;
 const primitive_drawing = @import("primitive_drawing.zig");
 const PrimitiveDrawing = primitive_drawing.PrimitiveDrawing;
 pub const FrameCounts = primitive_drawing.FrameCounts;
@@ -50,8 +51,11 @@ else
 /// sampled bilinearly, and text where `zui_glyphs` lays it out, in the
 /// fonts of the text frames are measured with. Each batch is one draw; a
 /// material's batch is drawn by the material shader. Clips and transforms
-/// are tables the shader reads, so neither ends a batch. A backdrop blur
-/// is drawn as its tint. It draws into sokol_app's swapchain, an
+/// are tables the shader reads, so neither ends a batch. A frame with a
+/// backdrop blur is drawn offscreen and copied to the surface: at each
+/// blur the scene's pass stops, what lies beneath the blur is blurred in
+/// two passes, and the pass resumes with the blurred pixels drawn inside
+/// the blur's shape, beneath its tint. It draws into sokol_app's swapchain, an
 /// `.embedded` surface, into an image of its own for an `.offscreen`
 /// surface, which may be `.scrgb_fp16`, or into a native host's window:
 /// `.win32` on Windows, `.wayland` or `.x11` on Linux. An SDR target
@@ -63,7 +67,7 @@ else
 /// context, with targets of its own.
 pub const Renderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = native_surfaces.unionWith(.initMany(&.{ .embedded, .offscreen }));
-    pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .transform, .material });
+    pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur, .transform, .material });
     pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
     pub const zui_extended_color = true;
     pub const zui_output_formats: zui.OutputFormats = if (presents_scrgb) .initMany(&.{ .sdr, .scrgb_fp16 }) else .initOne(.sdr);
@@ -75,12 +79,13 @@ pub const Renderer = struct {
     /// The most of each a frame's scene holds.
     pub const capacities: zui_draw.Capacities = .{};
 
-    /// A window attached after the first: its swapchain, and the target
+    /// A window attached after the first: its swapchain, and the targets
     /// sized to it, which would be made again every frame if windows of
-    /// two sizes shared it.
+    /// two sizes shared them.
     const AttachedSurface = struct {
         context: native.Context,
         offscreen: OffscreenTarget = .{},
+        backdrop_blurs: BackdropBlurs = .{},
     };
 
     /// The fonts of the text its frames were measured with; text in a font
@@ -106,6 +111,7 @@ pub const Renderer = struct {
     /// `initForSurface` set sokol_gfx up, so `deinit` shuts it down.
     owns_gfx: bool = false,
     offscreen: OffscreenTarget = .{},
+    backdrop_blurs: BackdropBlurs = .{},
     /// Samples per pixel of an `.offscreen` surface. Edges are smooth with
     /// one; the image is resolved to one sample per pixel, and a count the
     /// GPU cannot draw makes `zuiSubmit` fail with
@@ -151,7 +157,11 @@ pub const Renderer = struct {
     }
 
     pub fn deinit(self: *Renderer) void {
-        for (&self.attached) |*slot| if (slot.*) |*attached| attached.offscreen.deinit();
+        for (&self.attached) |*slot| if (slot.*) |*attached| {
+            attached.backdrop_blurs.deinit();
+            attached.offscreen.deinit();
+        };
+        self.backdrop_blurs.deinit();
         self.offscreen.deinit();
         self.scrgb_present.deinit();
         self.drawing.deinit(std.heap.page_allocator);
@@ -197,6 +207,7 @@ pub const Renderer = struct {
             return;
         };
         for (&self.attached) |*slot| if (slot.*) |*attached| if (windowOfContext(&attached.context) == window) {
+            attached.backdrop_blurs.deinit();
             attached.offscreen.deinit();
             attached.context.deinit();
             slot.* = null;
@@ -252,7 +263,11 @@ pub const Renderer = struct {
     pub fn zuiSubmit(self: *Renderer, surface: zui.Surface, frame: anytype) error{UnsupportedSurface}!void {
         if (comptime draws_into_many_windows) if (nativeWindowOf(surface)) |window| if (self.attachedOf(window)) |attached| {
             std.mem.swap(OffscreenTarget, &self.offscreen, &attached.offscreen);
-            defer std.mem.swap(OffscreenTarget, &self.offscreen, &attached.offscreen);
+            std.mem.swap(BackdropBlurs, &self.backdrop_blurs, &attached.backdrop_blurs);
+            defer {
+                std.mem.swap(OffscreenTarget, &self.offscreen, &attached.offscreen);
+                std.mem.swap(BackdropBlurs, &self.backdrop_blurs, &attached.backdrop_blurs);
+            }
             return self.submitInto(surface, &attached.context, frame);
         };
         return self.submitInto(surface, if (self.native) |*context| context else null, frame);
@@ -273,8 +288,9 @@ pub const Renderer = struct {
             .swapchain => |swapchain| .{ .swapchain(), .{ swapchain.width, swapchain.height } },
             .offscreen, .scrgb_window => .{ self.offscreen.destination(), self.offscreen.size },
         };
+        const clear_value = clearValue(self.clear_color, into.format);
         var action: sg.PassAction = .{};
-        action.colors[0] = .{ .load_action = .CLEAR, .clear_value = clearValue(self.clear_color, into.format) };
+        action.colors[0] = .{ .load_action = .CLEAR, .clear_value = clear_value };
         const pass: sg.Pass = switch (target) {
             .swapchain => |swapchain| .{ .action = action, .swapchain = swapchain },
             .offscreen, .scrgb_window => self.offscreen.pass(action),
@@ -286,6 +302,7 @@ pub const Renderer = struct {
         builder.build(commands, frame.params, &self.fonts, .{
             .extended_range = into.format == .scrgb_fp16,
             .materials = self.drawing.drawsMaterials(),
+            .backdrop_blurs = true,
         });
         const scene = builder.scene();
         self.diagnostics = scene.diagnostics;
@@ -293,10 +310,29 @@ pub const Renderer = struct {
 
         var counts: FrameCounts = .{};
         self.drawing.upload(scene, self.scene_memory.glyph_atlas, &counts);
-        sg.beginPass(pass);
+        const has_blur = for (scene.batches) |batch| {
+            if (batch.backdrop_blur_command != null) break true;
+        } else false;
+        const blurs = has_blur and self.backdrop_blurs.prepare(size, into);
+        if (has_blur and !blurs) self.backdrop_blurs.lowered += 1;
         const target_size: [2]f32 = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) };
-        for (scene.batches) |batch| self.drawing.drawBatch(scene, batch, commands, into, target_size);
+        sg.beginPass(if (blurs) self.backdrop_blurs.scenePass(.CLEAR, clear_value) else pass);
+        for (scene.batches) |batch| {
+            if (blurs) if (batch.backdrop_blur_command) |index| {
+                sg.endPass();
+                const region = within(scene.touchedPixels(&scene.primitives[batch.first_primitive]), size);
+                if (!region.isEmpty()) self.backdrop_blurs.blur(region, blurRadius(commands[index]) * scene.pixels_per_unit);
+                sg.beginPass(self.backdrop_blurs.scenePass(.LOAD, clear_value));
+                if (!region.isEmpty()) self.drawing.drawBlurredBeneath(scene, batch, into, target_size, self.backdrop_blurs.blurredView());
+            };
+            self.drawing.drawBatch(scene, batch, commands, into, target_size);
+        }
         sg.endPass();
+        if (blurs) {
+            sg.beginPass(pass);
+            self.backdrop_blurs.present();
+            sg.endPass();
+        }
         if (comptime presents_scrgb) if (target == .scrgb_window) self.scrgb_present.draw(target.scrgb_window, self.offscreen.image, native_context.?.sdrWhiteScale());
         const stats = sg.queryStats().cur_frame;
         counts.draws = stats.num_draw + stats.num_draw_ex;
@@ -337,6 +373,18 @@ pub const Renderer = struct {
         return atlas.overflows + atlas.raster_refusals + atlas.oversize_glyphs;
     }
 };
+
+fn within(box: zui_draw.PixelBox, size: [2]i32) zui_draw.PixelBox {
+    return .{ .left = box.left, .top = box.top, .right = @min(box.right, size[0]), .bottom = @min(box.bottom, size[1]) };
+}
+
+fn blurRadius(command: anytype) f32 {
+    if (!@hasField(@TypeOf(command.payload), "backdrop_blur")) return 0;
+    return switch (command.payload) {
+        .backdrop_blur => |blur| blur.radius,
+        else => 0,
+    };
+}
 
 /// The frame's viewport in physical pixels.
 fn physicalSize(params: zui.FrameParams) [2]i32 {

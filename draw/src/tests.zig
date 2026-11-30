@@ -445,6 +445,48 @@ test "on a device that blurs, a backdrop blur is a batch of its own, its tint ev
     try zui_draw.testing.expectGuarantees(scene);
 }
 
+test "a blur's batch holds its tint in its own shape, after what lies beneath it and before what is drawn over it" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        filled(1, rect(0, 0, 40, 40), blue),
+        command(2, rect(4, 6, 20, 10), .{ .backdrop_blur = .{ .radius = 8, .tint = red, .corner_radius = .all(3) } }),
+        filled(3, rect(30, 30, 4, 4), blue),
+    }, .{ .backdrop_blurs = true });
+    try testing.expectEqual(3, scene.batches.len);
+    try testing.expectEqual(1, scene.batches[1].first_primitive);
+    const tint = scene.primitives[1].rectangle;
+    try testing.expectEqual([4]f32{ 8, 12, 48, 32 }, tint.bounds);
+    try testing.expectEqual([4]f32{ 6, 6, 6, 6 }, tint.radii);
+    try testing.expectEqual(red, tint.first);
+    try testing.expectEqual(blue, scene.primitives[2].rectangle.first);
+}
+
+test "without blurs, a backdrop blur's tint joins the batch around it, as it always has" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        filled(1, rect(0, 0, 10, 10), red),
+        command(2, rect(0, 0, 10, 10), .{ .backdrop_blur = .{ .radius = 8, .tint = blue } }),
+        command(3, rect(0, 0, 10, 10), .{ .backdrop_blur = .{ .radius = 8, .tint = .transparent } }),
+        filled(4, rect(0, 0, 10, 10), red),
+    }, .{});
+    try testing.expectEqual(1, scene.batches.len);
+    try testing.expectEqual(null, scene.batches[0].backdrop_blur_command);
+    try testing.expectEqual(3, scene.primitives.len);
+    try testing.expectEqual(2, scene.diagnostics.lowered.get(.backdrop_blur));
+    try testing.expectEqual(1, scene.diagnostics.culled);
+}
+
+test "a blur that touches no pixel is culled and ends no batch" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        filled(1, rect(0, 0, 10, 10), red),
+        command(2, rect(500, 10, 10, 10), .{ .backdrop_blur = .{ .radius = 8, .tint = blue } }),
+        filled(3, rect(0, 0, 10, 10), red),
+    }, .{ .backdrop_blurs = true });
+    try testing.expectEqual(1, scene.batches.len);
+    try testing.expectEqual(1, scene.diagnostics.culled);
+}
+
 test "a material that touches no pixel is culled and ends no batch" {
     const builder = try sharedBuilder();
     const scene = built(builder, &.{

@@ -4,6 +4,8 @@ const zui_draw = @import("zui_draw");
 const sokol = @import("sokol");
 const sg = sokol.gfx;
 const shader = @import("primitives.glsl.zig");
+const material_glsl = @import("material.glsl.zig");
+const backdrop_glsl = @import("backdrop.glsl.zig");
 const destination = @import("destination.zig");
 const Destination = destination.Destination;
 const Material = @import("material.zig").Material;
@@ -22,11 +24,12 @@ pub const FrameCounts = struct {
 /// a material's rectangle through the `material` shader. Its buffers and
 /// tables are made at `init`, sized by the scene builder's capacities.
 pub const PrimitiveDrawing = struct {
-    const max_pipelines = 6;
+    const max_pipelines = 8;
     const extended_stride = @sizeOf(zui_draw.Primitives(zui.ExtendedColor).Primitive);
 
     primitive_shader: sg.Shader,
     material_shader: sg.Shader,
+    backdrop_shader: sg.Shader,
     pipelines: [max_pipelines]?CachedPipeline = @splat(null),
     next_evicted: usize = 0,
     instances: sg.Buffer,
@@ -57,7 +60,7 @@ pub const PrimitiveDrawing = struct {
         extended_colors: bool,
     };
 
-    const Program = enum { primitive, material };
+    const Program = enum { primitive, material, backdrop };
 
     const CachedPipeline = struct {
         key: PipelineKey,
@@ -71,7 +74,8 @@ pub const PrimitiveDrawing = struct {
         const blank = sg.makeImage(.{ .width = 1, .height = 1, .pixel_format = .RGBA8, .data = sg.asRange(&[4]u8{ 0, 0, 0, 0 }) });
         return .{
             .primitive_shader = sg.makeShader(shader.primitiveShaderDesc(sg.queryBackend())),
-            .material_shader = sg.makeShader(shader.materialShaderDesc(sg.queryBackend())),
+            .material_shader = sg.makeShader(material_glsl.materialShaderDesc(sg.queryBackend())),
+            .backdrop_shader = sg.makeShader(backdrop_glsl.backdropShaderDesc(sg.queryBackend())),
             .instances = sg.makeBuffer(.{
                 .usage = .{ .vertex_buffer = true, .write_transient = true },
                 .size = @as(usize, capacities.primitives) * extended_stride,
@@ -107,6 +111,7 @@ pub const PrimitiveDrawing = struct {
         sg.destroySampler(self.texel_sampler);
         sg.destroyBuffer(self.instances);
         sg.destroyShader(self.material_shader);
+        sg.destroyShader(self.backdrop_shader);
         sg.destroyShader(self.primitive_shader);
         gpa.free(self.table_texels);
     }
@@ -163,13 +168,30 @@ pub const PrimitiveDrawing = struct {
     /// Draws `batch` of `scene`, built from `commands`, in the current
     /// pass, which draws into `into` of `target_size` pixels.
     pub fn drawBatch(self: *PrimitiveDrawing, scene: anytype, batch: zui_draw.Batch, commands: anytype, into: Destination, target_size: [2]f32) void {
+        const fill: Fill = if (batch.material_command) |index| (if (materialOf(commands[index])) |material| .{ .material = material } else .primitive) else .primitive;
+        self.drawBatchAs(scene, batch, into, target_size, fill);
+    }
+
+    /// Draws the pixels of `blurred`, a target of the pass's size, inside
+    /// the shape of `batch`'s one rectangle, a backdrop blur's tint.
+    pub fn drawBlurredBeneath(self: *PrimitiveDrawing, scene: anytype, batch: zui_draw.Batch, into: Destination, target_size: [2]f32, blurred: sg.View) void {
+        self.drawBatchAs(scene, batch, into, target_size, .{ .backdrop = blurred });
+    }
+
+    /// What a batch's pixels are filled with.
+    const Fill = union(Program) {
+        primitive,
+        material: Material,
+        backdrop: sg.View,
+    };
+
+    fn drawBatchAs(self: *PrimitiveDrawing, scene: anytype, batch: zui_draw.Batch, into: Destination, target_size: [2]f32, fill: Fill) void {
         if (batch.primitive_count == 0) return;
         const Scene = @TypeOf(scene);
         const Primitive = @typeInfo(@FieldType(Scene, "primitives")).pointer.child;
         const Color = @FieldType(@FieldType(Primitive, "rectangle"), "first");
         const extended_colors = Color == zui.ExtendedColor;
-        const material: ?Material = if (batch.material_command) |index| materialOf(commands[index]) else null;
-        const program: Program = if (material != null) .material else .primitive;
+        const program: Program = fill;
         const pipeline = self.pipelineFor(.{ .pixels = into.pixels, .program = program, .extended_colors = extended_colors }, @sizeOf(Primitive)) orelse return;
         sg.applyPipeline(pipeline);
 
@@ -192,6 +214,11 @@ pub const PrimitiveDrawing = struct {
             }
             bindings.samplers[shader.SMP_texel_sampler] = self.texel_sampler;
         }
+        if (fill == .backdrop) {
+            const view = fill.backdrop;
+            bindings.views[backdrop_glsl.VIEW_blurred] = view;
+            bindings.samplers[backdrop_glsl.SMP_blurred_sampler] = self.texel_sampler;
+        }
         sg.applyBindings(bindings);
 
         const flips_rows: f32 = if (sg.queryFeatures().origin_top_left) 0 else 1;
@@ -207,15 +234,16 @@ pub const PrimitiveDrawing = struct {
         };
         sg.applyUniforms(shader.UB_vs_params, sg.asRange(&vertex_uniforms));
         sg.applyUniforms(shader.UB_fs_params, sg.asRange(&fragment_uniforms));
-        if (material) |drawn| {
+        if (fill == .material) {
+            const drawn = fill.material;
             const rectangle = scene.primitives[batch.first_primitive].rectangle;
-            const material_uniforms: shader.MaterialParams = .{
+            const material_uniforms: material_glsl.MaterialParams = .{
                 .material_first = colorComponents(drawn.first),
                 .material_second = colorComponents(if (drawn.pattern == .solid) drawn.first else drawn.second),
                 .size_and_scale = .{ (rectangle.bounds[2] - rectangle.bounds[0]) / scene.pixels_per_unit, (rectangle.bounds[3] - rectangle.bounds[1]) / scene.pixels_per_unit, drawn.scale, 0 },
                 .pattern_and_phase = .{ @floatFromInt(@intFromEnum(drawn.pattern)), drawn.phase, 0, 0 },
             };
-            sg.applyUniforms(shader.UB_material_params, sg.asRange(&material_uniforms));
+            sg.applyUniforms(material_glsl.UB_material_params, sg.asRange(&material_uniforms));
         }
         sg.draw(0, 4, batch.primitive_count);
     }
@@ -242,7 +270,12 @@ pub const PrimitiveDrawing = struct {
     /// draw it.
     fn pipelineFor(self: *PrimitiveDrawing, key: PipelineKey, stride: usize) ?sg.Pipeline {
         for (self.pipelines) |cached| if (cached) |entry| if (std.meta.eql(entry.key, key)) return entry.pipeline;
-        const made = makePipeline(if (key.program == .material) self.material_shader else self.primitive_shader, key, stride);
+        const program_shader = switch (key.program) {
+            .primitive => self.primitive_shader,
+            .material => self.material_shader,
+            .backdrop => self.backdrop_shader,
+        };
+        const made = makePipeline(program_shader, key, stride);
         if (sg.queryPipelineState(made) != .VALID) {
             sg.destroyPipeline(made);
             return null;
@@ -287,6 +320,12 @@ pub const PrimitiveDrawing = struct {
 };
 
 comptime {
-    std.debug.assert(shader.ATTR_primitive_header == shader.ATTR_material_header);
-    std.debug.assert(shader.ATTR_primitive_texture_index == shader.ATTR_material_texture_index);
+    for (.{ material_glsl, backdrop_glsl }) |program| {
+        std.debug.assert(@sizeOf(program.VsParams) == @sizeOf(shader.VsParams) and @sizeOf(program.FsParams) == @sizeOf(shader.FsParams));
+        std.debug.assert(program.VIEW_clips == shader.VIEW_clips and program.VIEW_transforms == shader.VIEW_transforms and program.SMP_table_sampler == shader.SMP_table_sampler);
+    }
+    for (.{ "header", "tables", "bounds", "radii", "atlas", "edge", "first", "second", "texture_index" }) |name| {
+        std.debug.assert(@field(shader, "ATTR_primitive_" ++ name) == @field(material_glsl, "ATTR_material_" ++ name));
+        std.debug.assert(@field(shader, "ATTR_primitive_" ++ name) == @field(backdrop_glsl, "ATTR_backdrop_" ++ name));
+    }
 }

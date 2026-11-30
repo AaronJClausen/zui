@@ -131,10 +131,12 @@ const WindowHarness = struct {
 
 /// The window's renderer drawing into `.sdr` offscreen images of any size
 /// the suite asks for, compared with the CPU reference. The reference
-/// draws a material as its fallback, so the frames it compares have none.
+/// draws a backdrop blur as its tint and a material as its fallback, so
+/// the frames it compares have neither.
 const ReferenceHarness = struct {
     pub const config = config: {
         var compared = WindowHarness.config;
+        compared.commands.remove(.backdrop_blur);
         compared.commands.remove(.material);
         compared.MaterialHandle = void;
         break :config compared;

@@ -88,7 +88,7 @@ pub fn build(b: *std.Build) void {
 }
 
 /// Checked in as `.glsl.zig`, so that building zui_sokol never runs sokol-shdc.
-const shaders = [_][]const u8{ "src/primitives", "src/present_scrgb" };
+const shaders = [_][]const u8{ "src/primitives", "src/material", "src/backdrop", "src/backdrop_blur", "src/present_scrgb" };
 
 const generated_paths = generated: {
     var paths: [shaders.len][]const u8 = undefined;

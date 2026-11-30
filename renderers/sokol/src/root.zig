@@ -38,7 +38,7 @@ const FixedWidthText = struct {
     }
 };
 
-test "the renderer draws the base commands, images, gradients, shadows, transforms and materials, into sokol_app's swapchain or an image of its own" {
+test "the renderer draws the base commands, images, gradients, shadows, backdrop blurs, transforms and materials, into sokol_app's swapchain or an image of its own" {
     const Ui = zui.Context(.{
         .Text = FixedWidthText,
         .commands = Renderer.zui_commands,
@@ -49,8 +49,8 @@ test "the renderer draws the base commands, images, gradients, shadows, transfor
     });
     comptime zui.checkRenderer(Renderer);
     const Payload = Ui.RenderCommand.Payload;
-    try std.testing.expectEqual(11, @typeInfo(Payload).@"union".fields.len);
-    inline for (.{ "gradient", "shadow", "transform_begin", "transform_end", "material" }) |optional| try std.testing.expect(@hasField(Payload, optional));
+    try std.testing.expectEqual(12, @typeInfo(Payload).@"union".fields.len);
+    inline for (.{ "gradient", "shadow", "backdrop_blur", "transform_begin", "transform_end", "material" }) |optional| try std.testing.expect(@hasField(Payload, optional));
     var text: FixedWidthText = .{};
     var ui = try Ui.init(std.testing.allocator, std.testing.io, &text);
     defer ui.deinit(std.testing.allocator);
