@@ -58,6 +58,16 @@ pub const Trace = struct {
         return null;
     }
 
+    /// The last section of `tag`: `CAPS` is written again at `deinit` when
+    /// what the run had changed.
+    pub fn last(trace: *const Trace, tag: format.Tag) ?format.Section {
+        var found: ?format.Section = null;
+        for (trace.all()) |section| {
+            if (section.known() == tag) found = section;
+        }
+        return found;
+    }
+
     pub fn zoneNamed(trace: *const Trace, name: []const u8) ?format.ZoneEntry {
         var table = format.ZoneTable.parse((trace.first(.zone_table) orelse return null).payload) orelse return null;
         while (table.next()) |entry| if (std.mem.eql(u8, entry.name, name)) return entry;
@@ -97,7 +107,7 @@ pub const Trace = struct {
     }
 
     pub fn capabilities(trace: *const Trace) u32 {
-        var payload: format.Payload = .{ .bytes = trace.first(.capabilities).?.payload };
+        var payload: format.Payload = .{ .bytes = trace.last(.capabilities).?.payload };
         return payload.int(u32).?;
     }
 };

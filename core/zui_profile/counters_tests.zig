@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zui_profile = @import("zui_profile.zig");
 const modules = @import("modules.zig");
+const perf_events = @import("perf_events.zig");
 const tests = @import("tests.zig");
 
 const testing = std.testing;
@@ -15,7 +16,7 @@ const frames_walked = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) 
 };
 
 fn lacking(trace: *const Trace, capability: format.Capability) ?[]const u8 {
-    var payload: format.Payload = .{ .bytes = trace.first(.capabilities).?.payload };
+    var payload: format.Payload = .{ .bytes = trace.last(.capabilities).?.payload };
     _ = payload.int(u32);
     _ = payload.int(u8);
     while (payload.int(u8)) |bit| {
@@ -26,9 +27,14 @@ fn lacking(trace: *const Trace, capability: format.Capability) ?[]const u8 {
 }
 
 fn counterReading(trace: *const Trace) format.CounterReading {
-    var payload: format.Payload = .{ .bytes = trace.first(.capabilities).?.payload };
+    var payload: format.Payload = .{ .bytes = trace.last(.capabilities).?.payload };
     _ = payload.int(u32);
     return @enumFromInt(payload.int(u8).?);
+}
+
+fn countedNoLoad(trace: *const Trace) bool {
+    const reason = lacking(trace, .precise_loads) orelse return false;
+    return std.mem.indexOf(u8, reason, "counted no load") != null;
 }
 
 fn has(trace: *const Trace, capability: format.Capability) bool {
@@ -102,6 +108,68 @@ fn countSamplesOfKind(trace: *const Trace, kind: format.SampleKind) usize {
     return found;
 }
 
+/// The loads sampled in each array's region, and the slowest of those in
+/// the large one, in cycles.
+const SampledLoads = struct {
+    in_large: usize = 0,
+    in_small: usize = 0,
+    slowest_in_large: u32 = 0,
+
+    fn of(trace: *const Trace) SampledLoads {
+        const large_range = regionOf(trace, "the large array").?;
+        const small_range = regionOf(trace, "the packed array").?;
+        var loads: SampledLoads = .{};
+        for (trace.all()) |section| {
+            if (section.known() != .samples) continue;
+            var samples = format.Samples.parse(section.payload).?;
+            while (samples.next()) |sample| {
+                if (sample.kind != .load) continue;
+                if (sample.address >= large_range[0] and sample.address < large_range[1]) {
+                    loads.in_large += 1;
+                    loads.slowest_in_large = @max(loads.slowest_in_large, sample.weight);
+                }
+                if (sample.address >= small_range[0] and sample.address < small_range[1]) loads.in_small += 1;
+            }
+        }
+        return loads;
+    }
+};
+
+/// On a loaded machine the processor can count no load for hundreds of
+/// milliseconds or for seconds, the event on the processor all the while,
+/// so a run that sampled no load in either array is recorded again until
+/// this has passed.
+const longest_wait_for_sampled_loads_ns = std.time.ns_per_s;
+
+/// Records `loadFromBothArrays` under a collector of `config`, again while
+/// no load was sampled in either array, whether the trace has precise loads
+/// or lacks them because the processor counted none.
+fn recordUntilLoadsSampled(
+    trace_bytes: *std.Io.Writer.Allocating,
+    comptime config: zui_profile.Config,
+    large: []const u8,
+    small: []const u8,
+    loadFromBothArrays: fn ([]const u8, []const u8) void,
+) !Trace {
+    const began = std.Io.Timestamp.now(testing.io, .awake).toNanoseconds();
+    while (true) {
+        trace_bytes.clearRetainingCapacity();
+        try Profiler.init(testing.allocator, testing.io, .{ .writer = &trace_bytes.writer }, config);
+        Profiler.region("the large array", large);
+        Profiler.region("the packed array", small);
+        loadFromBothArrays(large, small);
+        Profiler.deinit();
+
+        const trace: Trace = try .read(trace_bytes.written());
+        const waited = std.Io.Timestamp.now(testing.io, .awake).toNanoseconds() - began;
+        if (waited >= longest_wait_for_sampled_loads_ns) return trace;
+        if (has(&trace, .precise_loads)) {
+            const loads: SampledLoads = .of(&trace);
+            if (loads.in_large + loads.in_small > 0) return trace;
+        } else if (!countedNoLoad(&trace)) return trace;
+    }
+}
+
 fn regionOf(trace: *const Trace, label: []const u8) ?[2]u64 {
     const entry = trace.zoneNamed(label) orelse return null;
     var range: [2]u64 = undefined;
@@ -151,6 +219,21 @@ noinline fn loadFromThePackedArray(bytes: []const u8) u64 {
     return loadEvery(bytes, 64);
 }
 
+fn strideFourTimesThenLoadPacked(large: []const u8, small: []const u8) void {
+    var sum: u64 = 0;
+    for (0..4) |_| sum +%= loadAcrossTheLargeArray(large);
+    sum +%= loadFromThePackedArray(small);
+    std.mem.doNotOptimizeAway(sum);
+}
+
+fn strideFor200MillisecondsThenLoadPacked(large: []const u8, small: []const u8) void {
+    var sum: u64 = 0;
+    const began = std.Io.Timestamp.now(testing.io, .awake).toNanoseconds();
+    while (std.Io.Timestamp.now(testing.io, .awake).toNanoseconds() - began < 200 * std.time.ns_per_ms) sum +%= loadAcrossTheLargeArray(large);
+    sum +%= loadFromThePackedArray(small);
+    std.mem.doNotOptimizeAway(sum);
+}
+
 /// Unlike a rate per instruction, the same in every optimize mode and under
 /// a sanitizer, which adds instructions to every load.
 fn missesPerLoad(counts: ZoneCounts) f64 {
@@ -171,21 +254,12 @@ test "a loop striding across a large array misses the last-level cache far more 
     var small: [packed_bytes]u8 = @splat(1);
     var trace_bytes: std.Io.Writer.Allocating = .init(testing.allocator);
     defer trace_bytes.deinit();
-    try Profiler.init(testing.allocator, testing.io, .{ .writer = &trace_bytes.writer }, .{
+    const trace = try recordUntilLoadsSampled(&trace_bytes, .{
         .records_per_ring = 1 << 12,
         .max_threads = 4,
         .counters = .initMany(&.{ .cycles, .instructions, .l1d_read_misses, .llc_misses }),
         .sampling = .{ .frequency_hz = 4000, .bytes_per_thread = 256 * 1024 },
-    });
-    Profiler.region("the large array", large);
-    Profiler.region("the packed array", &small);
-    var sum: u64 = 0;
-    for (0..4) |_| sum +%= loadAcrossTheLargeArray(large);
-    sum +%= loadFromThePackedArray(&small);
-    std.mem.doNotOptimizeAway(sum);
-    Profiler.deinit();
-
-    const trace: Trace = try .read(trace_bytes.written());
+    }, large, &small, strideFourTimesThenLoadPacked);
     try requireOrSkip(&trace, .counters);
     try testing.expect(counterReading(&trace) != .none);
     if (builtin.cpu.arch == .x86_64 and counterReading(&trace) != .rdpmc) std.debug.print("the counters were read by a system call: rdpmc is not allowed\n", .{});
@@ -222,30 +296,14 @@ test "a loop striding across a large array misses the last-level cache far more 
 /// Checks that the loads sampled fall in the large array's region, slow,
 /// and more often than in the packed one's.
 fn expectLoadsInTheLargeArray(trace: *const Trace, large: []const u8) !void {
-    const large_range = regionOf(trace, "the large array").?;
-    const small_range = regionOf(trace, "the packed array").?;
-    try testing.expectEqual(@as(u64, @intFromPtr(large.ptr)), large_range[0]);
-    var in_large: usize = 0;
-    var in_small: usize = 0;
-    var slowest_in_large: u32 = 0;
-    for (trace.all()) |section| {
-        if (section.known() != .samples) continue;
-        var samples = format.Samples.parse(section.payload).?;
-        while (samples.next()) |sample| {
-            if (sample.kind != .load) continue;
-            if (sample.address >= large_range[0] and sample.address < large_range[1]) {
-                in_large += 1;
-                slowest_in_large = @max(slowest_in_large, sample.weight);
-            }
-            if (sample.address >= small_range[0] and sample.address < small_range[1]) in_small += 1;
-        }
-    }
-    testing.expect(in_large > 0 and in_large > in_small) catch |failed| {
-        std.debug.print("loads sampled: {d} in the large array, {d} in the packed one\n", .{ in_large, in_small });
+    try testing.expectEqual(@as(u64, @intFromPtr(large.ptr)), regionOf(trace, "the large array").?[0]);
+    const loads: SampledLoads = .of(trace);
+    testing.expect(loads.in_large > 0 and loads.in_large > loads.in_small) catch |failed| {
+        std.debug.print("loads sampled: {d} in the large array, {d} in the packed one\n", .{ loads.in_large, loads.in_small });
         return failed;
     };
-    testing.expect(slowest_in_large >= 30) catch |failed| {
-        std.debug.print("the slowest of {d} loads sampled in the large array took {d} cycles\n", .{ in_large, slowest_in_large });
+    testing.expect(loads.slowest_in_large >= 30) catch |failed| {
+        std.debug.print("the slowest of {d} loads sampled in the large array took {d} cycles\n", .{ loads.in_large, loads.slowest_in_large });
         return failed;
     };
 }
@@ -257,21 +315,30 @@ test "with the default Config, which reads no counters, the strided loop's sampl
     var small: [packed_bytes]u8 = @splat(1);
     var trace_bytes: std.Io.Writer.Allocating = .init(testing.allocator);
     defer trace_bytes.deinit();
-    try Profiler.init(testing.allocator, testing.io, .{ .writer = &trace_bytes.writer }, .{ .records_per_ring = 1 << 12, .max_threads = 4 });
-    Profiler.region("the large array", large);
-    Profiler.region("the packed array", &small);
-    var sum: u64 = 0;
-    const began = std.Io.Timestamp.now(testing.io, .awake).toNanoseconds();
-    while (std.Io.Timestamp.now(testing.io, .awake).toNanoseconds() - began < 200 * std.time.ns_per_ms) sum +%= loadAcrossTheLargeArray(large);
-    sum +%= loadFromThePackedArray(&small);
-    std.mem.doNotOptimizeAway(sum);
-    Profiler.deinit();
-
-    const trace: Trace = try .read(trace_bytes.written());
+    const trace = try recordUntilLoadsSampled(&trace_bytes, .{ .records_per_ring = 1 << 12, .max_threads = 4 }, large, &small, strideFor200MillisecondsThenLoadPacked);
     try testing.expectEqualStrings("counters: Config.counters is empty", lacking(&trace, .counters).?);
     try testing.expectEqual(@as(usize, 0), countRecordsOfKind(&trace, .counter));
     try requireOrSkip(&trace, .precise_loads);
     try expectLoadsInTheLargeArray(&trace, large);
+}
+
+test "precise loads that ran on some thread and counted no load on any are lacking, and any count or none run is not" {
+    var none_ran: perf_events.LoadsTally = .{};
+    none_ran.add(.{ .time_enabled = 5_000_000 });
+    try testing.expect(!none_ran.ranButCountedNone());
+
+    var stalled: perf_events.LoadsTally = .{};
+    stalled.add(.{ .time_enabled = 60_000_000, .time_running = 60_000_000 });
+    stalled.add(.{ .time_enabled = 1_000_000, .time_running = 1_000_000 });
+    try testing.expect(stalled.ranButCountedNone());
+
+    var one_counted: perf_events.LoadsTally = .{};
+    one_counted.add(.{ .time_enabled = 60_000_000, .time_running = 60_000_000 });
+    one_counted.add(.{ .counted = 1_480, .time_enabled = 1_000_000, .time_running = 1_000_000 });
+    try testing.expect(!one_counted.ranButCountedNone());
+
+    const empty: perf_events.LoadsTally = .{};
+    try testing.expect(!empty.ranButCountedNone());
 }
 
 /// Busy for `nanoseconds` in a loop of its own, under no zone.

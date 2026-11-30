@@ -176,14 +176,14 @@ pub const Stream = struct {
         storeRelease(&stream.page().data_tail, records.head);
     }
 
-    /// Whether the event was ever on the processor since it opened; a
-    /// stream opened with `read_format` 0 reads as never.
-    fn ranAtAll(stream: *const Stream) bool {
-        if (!supported) return false;
-        var times: [3]u64 = undefined;
-        const result = linux.read(stream.fd, @ptrCast(&times), @sizeOf(@TypeOf(times)));
-        if (linux.errno(result) != .SUCCESS or result != @sizeOf(@TypeOf(times))) return false;
-        return times[2] > 0;
+    /// The event's count and times since it opened; null for a stream
+    /// opened with `read_format` 0.
+    fn readCountAndTimes(stream: *const Stream) ?CountReading {
+        if (!supported) return null;
+        var words: [3]u64 = undefined;
+        const result = linux.read(stream.fd, @ptrCast(&words), @sizeOf(@TypeOf(words)));
+        if (linux.errno(result) != .SUCCESS or result != @sizeOf(@TypeOf(words))) return null;
+        return .{ .counted = words[0], .time_enabled = words[1], .time_running = words[2] };
     }
 
     const low_half = if (builtin.cpu.arch.endian() == .little) 0 else 1;
@@ -439,6 +439,32 @@ inline fn rdpmc(counter: u32) u64 {
     return @as(u64, high) << 32 | low;
 }
 
+/// An event's count, and the nanoseconds it was enabled and on the
+/// processor, as `read` gives them.
+pub const CountReading = struct {
+    counted: u64 = 0,
+    time_enabled: u64 = 0,
+    time_running: u64 = 0,
+};
+
+/// The precise loads of a run's threads, added as each closes.
+pub const LoadsTally = struct {
+    ran: bool = false,
+    counted: bool = false,
+
+    pub fn add(tally: *LoadsTally, reading: CountReading) void {
+        tally.ran = tally.ran or reading.time_running > 0;
+        tally.counted = tally.counted or reading.counted > 0;
+    }
+
+    /// Whether the events were on the processor and yet counted no load on
+    /// any thread added. On a loaded machine the processor can count no load for
+    /// seconds while the event is on it, so the run has none to sample.
+    pub fn ranButCountedNone(tally: LoadsTally) bool {
+        return tally.ran and !tally.counted;
+    }
+};
+
 /// What failed of a thread's counters, sampling and precise loads.
 pub const Refusals = struct {
     counters: ?Refusal = null,
@@ -546,8 +572,15 @@ pub const ThreadEvents = struct {
     /// Whether the precise loads have been on the processor since they
     /// opened: beside a pinned group they get only the counters it leaves.
     pub fn loadsRan(events: *const ThreadEvents) bool {
-        const loads = &(events.loads orelse return false);
-        return loads.ranAtAll();
+        const reading = events.readLoads() orelse return false;
+        return reading.time_running > 0;
+    }
+
+    /// The precise loads counted since they opened, and their times; null
+    /// without them.
+    pub fn readLoads(events: *const ThreadEvents) ?CountReading {
+        const loads = &(events.loads orelse return null);
+        return loads.readCountAndTimes();
     }
 
     pub fn closeCounters(events: *ThreadEvents) void {

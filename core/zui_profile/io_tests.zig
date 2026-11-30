@@ -344,7 +344,7 @@ test "on Linux, a thread that sleeps is switched off the processor and back" {
 }
 
 fn lackingReason(trace: *const Trace, capability: format.Capability) ?[]const u8 {
-    var payload: format.Payload = .{ .bytes = trace.first(.capabilities).?.payload };
+    var payload: format.Payload = .{ .bytes = trace.last(.capabilities).?.payload };
     _ = payload.int(u32);
     _ = payload.int(u8);
     while (payload.int(u8)) |bit| {

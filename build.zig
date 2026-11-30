@@ -111,7 +111,7 @@ pub fn build(b: *std.Build) void {
 
     const package_names_option = b.option([]const []const u8, "packages", "Run test-all and check-all only in these package directories (such as apps/tour); given more than once or as one comma-separated value");
     const selected_packages = splitAtCommas(b, package_names_option);
-    addStepInEveryPackage(b, "test-all", "test", "Run every package's tests, each in its own directory, one package at a time, or in the -Dpackages given", selected_packages, .one_at_a_time);
+    addStepInEveryPackage(b, "test-all", "test", "Run every package's tests, each in its own directory, side by side, or in the -Dpackages given", selected_packages, .side_by_side);
     addStepInEveryPackage(b, "check-all", "check", "Type-check every package for the selected target, each in its own directory, side by side, or in the -Dpackages given", selected_packages, .side_by_side);
 
     const hooks = b.step("hooks", "Have git run the hooks in .githooks: format and syntax checks before a commit, the gate before a push; and blame skip the commits in .git-blame-ignore-revs");
@@ -204,10 +204,12 @@ fn addStepInEveryPackage(
     }
 }
 
+/// How a step in every package runs them. `test-all` and `check-all` run
+/// theirs side by side: no package's tests need a quiet machine.
 const PackagesRun = enum {
     /// Each package's output appears as it is written, but only one package
     /// runs at a time: the build runner locks an inherited stderr for the
-    /// whole of a child. Tests that time themselves need the quiet machine.
+    /// whole of a child.
     one_at_a_time,
     /// Each package's output is captured and shown when it ends.
     side_by_side,

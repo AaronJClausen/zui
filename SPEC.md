@@ -5157,7 +5157,7 @@ the payload and zeros to the next multiple of 8 bytes.
 |---|---|---|
 | `RUN ` | once, first, at `init` | the wall-clock time `init` ran, `i64` ns since the Unix epoch, 0 unknown; the process's id, `u32`, and the instant it was created, `u64` ns of the monotonic clock, 0 unknown; the build mode, `u8` (0 Debug, 1 ReleaseSafe, 2 ReleaseFast, 3 ReleaseSmall); the clock, `u8` (0 `rdtsc`, 1 `cntvct_el0`, 2 the monotonic clock); the `Config`'s capacities, each `u32`, in the order of the table of §19.12.10; then strings: the name, the commit, the target triple, the OS and its version, the executable's path |
 | `MACH` | once, at `init` | the CPU's model, a string; logical and physical cores, `u16` each, 0 unknown; the cache line and the L1 data, L2 and last-level caches' sizes, `u32` bytes each, 0 unknown; the machine's state: Turbo Boost, `u8` (0 off, 1 on, 2 unknown); the governor, a string, one name when every core agrees and `mixed` otherwise, empty unknown; the power plan, a string, empty unknown; the processor's cap, `u8` percent, 255 unknown; the boost mode, `u8`, 255 unknown; the power source, `u8` (0 mains, 1 battery, 2 unknown); thermal throttling events so far, `u64`, `maxInt` unknown |
-| `CAPS` | once, at `init` | the capabilities the run had, a `u32` set (below); how the counters are read, `u8` (0 not at all, 1 `rdpmc`, 2 a read of the group); then for each it lacks, its bit, `u8`, and the reason, a string |
+| `CAPS` | at `init`, and again before `END ` when the run lacked what `init` found: precise loads whose events ran and counted no load; a reader takes the last | the capabilities the run had, a `u32` set (below); how the counters are read, `u8` (0 not at all, 1 `rdpmc`, 2 a read of the group); then for each it lacks, its bit, `u8`, and the reason, a string |
 | `CAL0` | once, at `init` | the clock's reading and the monotonic clock's, `u64` each |
 | `COST` | once, at `init` | batches, `u16`, 10; zones in a batch, `u16`, 100; each batch's ticks, `u64`; the same for zones with counters, or a count of 0 |
 | `MODS` | at `init` and `deinit` | for each executable and library loaded: its base address and size, `u64` each; its build id, a `u8` length and bytes; its path, a string |
@@ -5251,9 +5251,12 @@ each module `MODS` names, DWARF beside an ELF and the PDB beside a
 Windows executable. On Intel, precise sampling of loads that miss
 (`mem-loads`, `precise_ip` 2) gives the address each read and its
 latency, which the analyzer maps to the global, the `threadlocal` or the
-`region` it falls in. A function sampled often and called often is a hot
-path, and one whose loop has no call inside and a fixed stride is named
-a candidate for SIMD.
+`region` it falls in. Precise loads that ran on the application's
+threads and counted no load, as a loaded machine can leave them for
+seconds, are reported missing at `deinit`: "precise loads: the processor
+counted no load slower than 30 cycles". A function sampled often and
+called often is a hot path, and one whose loop has no call inside and a
+fixed stride is named a candidate for SIMD.
 
 #### 19.12.7 The zone table
 

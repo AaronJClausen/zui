@@ -58,7 +58,7 @@ slices it then.
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
 | `16-defects:19-cells-audit` Dashboard and Harbour map audit clean in cells | done: 0 findings in 19 designs, light and dark, in cells |
 | `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
-| `16-defects:21-profile-tests-under-load` profile's tests judge timings of their own, not the machine's | in progress: the tests pass 3 runs in 3 with every core busy; side by side, `test-all` failed in `core`'s sampled-loads test of `zui_profile`, `16-defects:29` |
+| `16-defects:21-profile-tests-under-load` profile's tests judge timings of their own, not the machine's | done: the tests pass 3 runs in 3 with every core busy, and `test-all` runs side by side |
 | `16-defects:22-x11-incr-clipboard-race` On X11 the INCR clipboard test answers only the host | done: 60 runs in 60 under load, from 3 failures in 60 |
 | `16-defects:23-review-run-by-exit-code` The review's run fails by its exit code | done: a `--frames` run of the review exits with an error when a frame was not clean; CI's step no longer greps |
 | `16-defects:24-raylib-smoke` raylib's runs are one smoke step | done: `zig build smoke` in `renderers/raylib/` runs the tour, the test card and the review, and CI calls it |
@@ -66,7 +66,7 @@ slices it then.
 | `16-defects:26-affected-packages-matrix-option` The script that picks the jobs has no option without a user | done: `--matrix` is gone, 18 tests pass |
 | `16-defects:27-lint-job-name` The lint job is named for what it runs | done: the name lists the scripts' tests |
 | `16-defects:28-gate-caches` The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
-| `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | |
+| `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
 
 ---
 
@@ -1299,18 +1299,21 @@ capabilities, call stacks, samples and I/O.
   choose, and none was skipped or had a bound widened
 - [x] `zig build test` in `profile/` passes 3 runs in 3 with every core
   busy, in Debug, and once in ReleaseSafe
-- [ ] `test-all` runs its packages side by side, and `zig build gate`
+- [x] `test-all` runs its packages side by side, and `zig build gate`
   passes so three times in a row
 
 **Waits for** nothing.
 
 **Spec.** None.
 
-**Status.** In progress. `profile/src/test_clock.zig` retimes a trace
-onto a `Clock`, charging the fixture's zones and reads what they spin or
-read for (`planBerths` 500 µs, `chartCourse` 12 ms, `sumTideTable` 200
-µs, each `fileReadPositional` 2 ms). The clean run, the slow function,
-the blocking read, the cache-hostile loop, the run without counters, the
+**Status.** Done, with `16-defects:29-sampled-loads-under-load`, which
+fixed the last test to fail side by side: `test-all` runs its packages
+side by side, and the gate passed three times in a row, its times under
+that item. `profile/src/test_clock.zig` retimes a trace onto a `Clock`,
+charging the fixture's zones and reads what they spin or read for
+(`planBerths` 500 µs, `chartCourse` 12 ms, `sumTideTable` 200 µs, each
+`fileReadPositional` 2 ms). The clean run, the slow function, the
+blocking read, the cache-hostile loop, the run without counters, the
 serial reads, the rebuilt module, `--explain-frame`, `--top time`,
 `--zone` and `--compare` are judged on it; the slow function now costs
 exactly 12 ms a call, and its median exactly 12,000 µs. The packed
@@ -1340,8 +1343,7 @@ loop striding across a large array misses the last-level cache far more
 often than the same loads from a packed one"
 (`core/zui_profile/counters_tests.zig:219`, `:245`) sampled no loads at
 all, "0 in the large array, 0 in the packed one". `profile`,
-`hosts/native` and the other 14 packages passed. Side by side waits on
-that test; why it sampled no loads under load is not yet known.
+`hosts/native` and the other 14 packages passed.
 
 ## 16-defects:22-x11-incr-clipboard-race — On X11 the INCR clipboard test answers only the host
 
@@ -1651,9 +1653,9 @@ three side-by-side gate runs, each under `timeout 600`.
 
 **Done when.**
 
-- [ ] the test passes 3 runs in 3 with every core busy, and its bounds
+- [x] the test passes 3 runs in 3 with every core busy, and its bounds
   are unchanged
-- [ ] three side-by-side gate runs pass, and `test-all` runs its
+- [x] three side-by-side gate runs pass, and `test-all` runs its
   packages side by side, its description, `PackagesRun`'s doc comment
   and `docs/development.md` saying so
 
@@ -1661,4 +1663,30 @@ three side-by-side gate runs, each under `timeout 600`.
 
 **Spec.** None.
 
-**Status.** Not started; the third trial run's log is the evidence.
+**Status.** Done. Neither the loop's length nor the sampling period was
+the cause, and no sample was lost: the loads ring held no `LOST`,
+`LOST_SAMPLES` or `THROTTLE` record, and the test's thread opened its
+events unrefused. On this machine (kernel 7.2, an i9-10900K, Comet Lake)
+the precise-loads event, on the processor all the time it was enabled,
+counted no load at all, read back as a count of 0 over runs of 60 to 180
+ms, and fresh events in new runs counted none for up to 5 s, while other
+processes' collectors and compiles loaded the machine; busy loops alone
+never did it (40 of 40 runs, then 10 of 10, passed with 40 on 20 cores),
+nor did `perf record` of the same event beside them. Reproduced with 16
+loops of the test's own binary and 20 busy loops: 3 failures in 15, 4 in
+12\. The collector now says so: at `deinit` it reads each thread's
+precise loads but the writer's, and when they ran and counted no load,
+`CAPS` is written again before `END `, `precise_loads` lacking "the
+processor counted no load slower than 30 cycles", as when the kernel
+refuses the event (`perf_events.LoadsTally`, with a test of its own;
+`zui-profile` already reads the last `CAPS`). The two sampled-loads
+tests record their run again for up to 1 s while no load was sampled in
+either array, then judge the last run on bounds unchanged, or print
+"precise loads not checked" with the reason. Measured here under the
+same contention: 40 runs in 40 passed, 6 of them not checking precise
+loads; 3 in 3 with 40 busy loops and 3 in 3 idle, each checked.
+`test-all` runs its packages side by side. With `core/src/id.zig`
+changed so the gate reached all 17 packages, three gates passed in a
+row: 346 s with `test-all` 107 s, its checks compiled afresh, then 103 s
+and 104 s, warm, with `test-all` 102 s and 103 s, against 384 s and 169
+s one package at a time.

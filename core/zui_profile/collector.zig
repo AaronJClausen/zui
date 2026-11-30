@@ -485,6 +485,8 @@ pub fn Collector(comptime enabled: bool) type {
             /// The thread's counters, and its cycles and loads sampled,
             /// which it opens as it claims the ring.
             events: perf_events.ThreadEvents = .{},
+            /// The writer's own thread, whose loads are the collector's.
+            writes_the_trace: bool = false,
 
             const Producer = struct {
                 head: std.atomic.Value(u32) = .init(0),
@@ -648,6 +650,10 @@ pub fn Collector(comptime enabled: bool) type {
             counters_missing: ?Missing,
             sampling_missing: ?Missing,
             loads_missing: ?Missing,
+            /// What the run had is not what `init` wrote, so `deinit`
+            /// writes it again.
+            capabilities_changed: bool,
+            machine_state_known: bool,
             counters_read_by: format.CounterReading,
             cost_batches_with_counters: ?[cost_batches]u64,
             modules: modules.Table,
@@ -663,6 +669,7 @@ pub fn Collector(comptime enabled: bool) type {
             refused: perf_events.Refusal,
             not_counted_at_once,
             no_counter_left,
+            counted_no_load,
         };
 
         const ThisThread = struct {
@@ -736,6 +743,18 @@ pub fn Collector(comptime enabled: bool) type {
             var refusals: perf_events.Refusals = .{};
             ring.events = perf_events.ThreadEvents.open(run.event_plan, &refusals);
             ring.counting = ring.events.counters.recorded_count > 0;
+        }
+
+        fn noteLoadsCountedNone() void {
+            if (run.loads_missing != null) return;
+            var tally: perf_events.LoadsTally = .{};
+            for (run.rings) |*ring| {
+                if (ring.writes_the_trace) continue;
+                if (ring.events.readLoads()) |reading| tally.add(reading);
+            }
+            if (!tally.ranButCountedNone()) return;
+            run.loads_missing = .counted_no_load;
+            run.capabilities_changed = true;
         }
 
         fn closeEvents() void {
@@ -888,6 +907,8 @@ pub fn Collector(comptime enabled: bool) type {
                 .counters_missing = null,
                 .sampling_missing = null,
                 .loads_missing = null,
+                .capabilities_changed = false,
+                .machine_state_known = false,
                 .counters_read_by = .none,
                 .cost_batches_with_counters = null,
                 .modules = undefined,
@@ -943,6 +964,7 @@ pub fn Collector(comptime enabled: bool) type {
             errdefer closeEvents();
             measureCost(generation);
             const read_machine = machine.read(io);
+            run.machine_state_known = read_machine.state_known;
 
             run.output_mutex.lockUncancelable(io);
             run.writer_task = io.concurrent(writeEveryInterval, .{}) catch null;
@@ -1055,6 +1077,7 @@ pub fn Collector(comptime enabled: bool) type {
             stopWriter();
             copyRings();
             writeGapsOfDroppingRings();
+            noteLoadsCountedNone();
             closeEvents();
             writeClosing() catch {
                 run.output_failed = true;
@@ -1102,6 +1125,9 @@ pub fn Collector(comptime enabled: bool) type {
         fn copyAsZone(comptime as: CollectorZone) void {
             const id = zone_ids.collector(as);
             _ = recordFixed(id, .begin);
+            if (as == .profile_writer) {
+                if (this_thread.ring) |ring| ring.writes_the_trace = true;
+            }
             run.output_mutex.lockUncancelable(run.io);
             copyRings();
             flushOutput();
@@ -1340,7 +1366,7 @@ pub fn Collector(comptime enabled: bool) type {
             try read_machine.write(out);
             try format.writePadding(out, machine_length);
 
-            try writeCapabilities(read_machine);
+            try writeCapabilities();
 
             try writeCalibration(.calibration_at_init, run.calibration_at_init);
 
@@ -1376,11 +1402,11 @@ pub fn Collector(comptime enabled: bool) type {
 
         const Lacking = struct { capability: format.Capability, reason: []const u8 };
 
-        fn writeCapabilities(read_machine: *const machine.Machine) WriteError!void {
+        fn writeCapabilities() WriteError!void {
             var had: std.EnumSet(format.Capability) = .initEmpty();
             if (run.clock_source != .monotonic) had.insert(.timestamp_counter);
             if (run.writer_task != null) had.insert(.writer);
-            if (read_machine.state_known) had.insert(.machine_state);
+            if (run.machine_state_known) had.insert(.machine_state);
             if (run.config.max_wrapped_ios > 0) had.insert(.io_wrapped);
             if (perf_events.supported and run.switches_refusal == null and run.switches_tried.load(.monotonic)) had.insert(.scheduler_switches);
             if (run.counters_missing == null) had.insert(.counters);
@@ -1478,6 +1504,7 @@ pub fn Collector(comptime enabled: bool) type {
                     try out.writeAll(" at once");
                 },
                 .no_counter_left => try out.writeAll("no counter of the processor is left beside Config.counters"),
+                .counted_no_load => try out.print("the processor counted no load slower than {d} cycles", .{run.config.sampling.load_latency_cycles}),
             }
         }
 
@@ -1496,6 +1523,7 @@ pub fn Collector(comptime enabled: bool) type {
             try writeZoneTable();
             try writeCalibration(.calibration_at_deinit, clock.calibrate(run.clock_source, run.io));
             try writeLimits();
+            if (run.capabilities_changed) try writeCapabilities();
             try format.writeSectionHeader(out, .end, 0);
         }
 
