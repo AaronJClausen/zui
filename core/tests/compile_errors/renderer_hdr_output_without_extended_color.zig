@@ -1,7 +1,7 @@
 const zui = @import("zui");
 
 const Renderer = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.library);
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
     pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
 
     pub fn zuiSubmit(_: *Renderer, _: zui.Surface, _: anytype) !void {}

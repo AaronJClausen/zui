@@ -413,7 +413,7 @@ fn PushedQueueHost(comptime flaw: PushedFlaw) type {
 
         fn waitFor(self: *Self, next: zui.NextFrame) void {
             const deadline: zui.Instant = switch (next) {
-                .immediately => return,
+                .immediately, .next_display_frame => return,
                 .at => |instant| instant,
                 .on_event => now(self.io).addNanoseconds(longest_wait_ns),
             };

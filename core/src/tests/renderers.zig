@@ -47,7 +47,7 @@ test "a renderer that declares nothing optional draws a frame with a switch over
     try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
     try testing.expectEqual([5]u32{ 1, 1, 1, 1, 1 }, renderer.painted);
     try testing.expectEqual(@as(f32, 1), renderer.pixels_per_unit);
-    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.library, frame));
+    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .web = .{ .canvas = 1 } }, frame));
 }
 
 test "image and custom commands exist only when their payload types are set" {

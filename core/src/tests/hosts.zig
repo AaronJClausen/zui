@@ -7,7 +7,7 @@ const testing = std.testing;
 /// Reports what the test queues as the OS's events, waits on an `Io.Event`
 /// for the real awake clock, and keeps the requests it was asked to apply.
 const TestHost = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .library });
+    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .terminal });
     pub const zui_capabilities: zui.HostCapabilities = .{};
 
     io: std.Io,
@@ -44,7 +44,7 @@ const TestHost = struct {
     /// after the reset is for a publish the next swap will see anyway.
     pub fn zuiWait(self: *TestHost, next: zui.NextFrame) void {
         const deadline: zui.Instant = switch (next) {
-            .immediately => self.now(),
+            .immediately, .next_display_frame => self.now(),
             .at => |instant| instant,
             .on_event => self.now().addNanoseconds(longest_wait_ns),
         };
@@ -373,6 +373,20 @@ test "a record builder makes the record of a context with sources" {
 
 const sdr_and_hdr: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
 
+test "a party presents through the paths of its surface kinds unless it declares more" {
+    const NativeRenderer = struct {
+        pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .wayland, .x11 });
+    };
+    const BufferRenderer = struct {
+        pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .wayland, .offscreen });
+        pub const zui_present_paths: zui.PresentPaths = .initMany(&.{ .native_window, .host_buffers, .target });
+    };
+    try testing.expectEqual(zui.PresentPaths.initMany(&.{ .target, .cells }), zui.declaredPresentPaths(TestHost));
+    try testing.expectEqual(zui.PresentPaths.initOne(.native_window), zui.declaredPresentPaths(NativeRenderer));
+    try testing.expectEqual(zui.PresentPaths.initOne(.native_window), zui.sharedPresentPaths(NativeRenderer, BufferRenderer));
+    try testing.expectEqual(zui.PresentPath.wire, zui.SurfaceKind.wire.presentPath());
+}
+
 test "a host and a renderer share SDR output, and HDR only when both declare it" {
     const sdr: zui.OutputFormats = .initOne(.sdr);
     const HdrRenderer = struct {
@@ -406,5 +420,5 @@ test "a native surface carries its output format, and every other surface is SDR
     try testing.expectEqual(zui.OutputFormat.scrgb_fp16, hdr_surface.outputFormat());
     try testing.expectEqual(zui.OutputFormat.sdr, default_surface.outputFormat());
     try testing.expectEqual(zui.OutputFormat.sdr, grid.outputFormat());
-    try testing.expectEqual(zui.OutputFormat.sdr, (zui.Surface{ .library = {} }).outputFormat());
+    try testing.expectEqual(zui.OutputFormat.sdr, (zui.Surface{ .wire = .{ .connection = @ptrCast(&discarding) } }).outputFormat());
 }

@@ -149,7 +149,7 @@ pub fn Harness(comptime kit: type) type {
         /// asked for.
         pub fn followNextFrame(harness: *Self) !void {
             switch (harness.ui.nextFrame(&harness.tour.sources)) {
-                .immediately => {},
+                .immediately, .next_display_frame => {},
                 .at => |deadline| harness.frame_number = @max(harness.frame_number, std.math.divCeil(u64, deadline.nanoseconds * 60, std.time.ns_per_s) catch unreachable) - 1,
                 .on_event => return error.NoFrameAskedFor,
             }

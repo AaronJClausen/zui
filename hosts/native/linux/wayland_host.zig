@@ -965,7 +965,7 @@ pub const WaylandHost = struct {
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
         const frame_at: ?zui.Instant = switch (next) {
-            .immediately => if (self.frameHold(self.now()) == .released) return else self.now(),
+            .immediately, .next_display_frame => if (self.frameHold(self.now()) == .released) return else self.now(),
             .on_event => null,
             .at => |instant| instant,
         };

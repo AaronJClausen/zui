@@ -46,6 +46,7 @@ pub const HostViolation = host_conformance.HostViolation;
 pub const ServiceScript = host_conformance.ServiceScript;
 pub const expectHostConforms = host_conformance.expectHostConforms;
 pub const findHostViolation = host_conformance.findHostViolation;
+pub const findPacingViolation = host_conformance.findPacingViolation;
 const loop_conformance = @import("loop_conformance.zig");
 pub const expectPushedHostConforms = loop_conformance.expectPushedHostConforms;
 pub const findPushedHostViolation = loop_conformance.findPushedHostViolation;

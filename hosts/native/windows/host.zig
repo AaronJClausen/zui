@@ -1042,7 +1042,7 @@ pub const Host = struct {
         defer _ = win32.ResetEvent(self.woken);
         const handles = [_]win32.HANDLE{ self.woken, self.input_arrived, self.timer };
         switch (next) {
-            .immediately => {},
+            .immediately, .next_display_frame => {},
             .on_event => _ = win32.WaitForMultipleObjects(2, &handles, 0, win32.INFINITE),
             .at => |instant| {
                 const remaining = instant.nanoseconds -| self.now().nanoseconds;

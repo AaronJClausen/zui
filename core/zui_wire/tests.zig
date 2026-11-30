@@ -80,7 +80,7 @@ test "every kind of event round-trips, with each record's parameters written as 
     }
 
     const records = [_]EventsUi.FrameRecord{
-        .{ .params = .{ .now = at(16), .viewport = .{ 800, 600 }, .scale = 1.5, .zoom = 1.25 }, .events = &every_event },
+        .{ .params = .{ .now = at(16), .viewport = .{ 800, 600 }, .scale = 1.5, .zoom = 1.25, .predicted = at(24) }, .events = &every_event },
         .{ .params = .{ .now = at(32), .viewport = .{ 800, 600 }, .scale = 1.5, .zoom = 1.25 } },
         .{ .params = .{ .now = at(48), .viewport = .{ 640, 480 }, .scale = 2, .zoom = 1 }, .events = every_event[8..9] },
         .{ .params = .{ .now = at(1), .viewport = .{ 640, 480 }, .scale = 2, .zoom = 1 } },

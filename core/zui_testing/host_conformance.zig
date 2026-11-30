@@ -20,6 +20,15 @@ pub const HostConformance = struct {
     /// release, all before the suite polls: more than any host's inbox
     /// holds, so a host that drops what does not fit loses a button.
     flood_moves: u32 = 2048,
+    /// Also checks the host's frame clock: it predicts when a frame will be
+    /// shown, reports each frame shown, waits for the next display frame and
+    /// no longer, and acknowledges a resize with the frame drawn for it. Off
+    /// by default, as no host keeps a frame clock yet; the harness then also
+    /// declares `present`.
+    pacing: bool = false,
+    /// Frames the pacing checks present, waiting for the display frame after
+    /// each.
+    paced_frames: u32 = 8,
 };
 
 pub const HostError = error{
@@ -58,6 +67,16 @@ pub const HostError = error{
     SurfaceNotGivenBack,
     NotStopped,
     SteppedAfterTheEnd,
+    NoPresentation,
+    NoFrameClock,
+    NoPrediction,
+    NoRefreshInterval,
+    DisplayFrameNotWaited,
+    DisplayFrameWaitedLong,
+    FrameShownNotReported,
+    ResizeNotReported,
+    ResizeAcknowledgedEarly,
+    ResizeNotAcknowledged,
 };
 
 /// What the user does when the suite calls a service the harness fakes.
@@ -113,6 +132,7 @@ const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 ///   polling, and a window opened after it has a new id; and an event
 ///   posted to the first window after its poll and before the second's
 ///   ends the next `.on_event` wait at once;
+/// - with `pacing`, what `findPacingViolation` checks;
 /// - when the harness can close the window, `zuiPoll` returns false after
 ///   it is closed.
 ///
@@ -137,6 +157,9 @@ const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 ///   script says, without showing anything;
 /// - for a host with many windows, `fn postTo(self, window: zui.WindowId,
 ///   event: zui.Event) bool`, as `post` for that window;
+/// - with `pacing`, `fn present(self, window: zui.WindowId, frame:
+///   zui.PresentedFrame) void`, and optionally `fn resize(self, window:
+///   zui.WindowId, pixel_size: [2]u32) bool`, as `findPacingViolation` says;
 /// - optionally `fn close(self) void`, closing the window as the user would.
 ///
 /// ```zig
@@ -227,9 +250,139 @@ pub fn findHostViolation(comptime Host: type, harness: anytype, conformance: Hos
     if (opens_many_windows) {
         if (try expectWindowsKeptApart(host, harness, &builder, conformance)) |violation| return violation;
     }
+    if (conformance.pacing) {
+        if (comptime !@hasDecl(Harness, "present")) {
+            return .init(error.NoPresentation, "was checked for pacing by a harness that declares no `present`", .{});
+        } else if (try findPacingViolation(Host, harness, conformance)) |violation| return violation;
+    }
     if (@hasDecl(Harness, "close")) {
         harness.close();
         if (host.zuiPoll(window, &builder)) return .init(error.ClosedWindowPolled, "polled true after its window was closed", .{});
+    }
+    return null;
+}
+
+/// Checks a host's frame clock for `conformance.window`, playing the part
+/// of the application loop and its renderer:
+/// - `zuiFrameClock` and `zuiPresenting` are declared;
+/// - a polled record predicts when its frame will be shown, not before it
+///   was polled, and the clock knows the display's refresh;
+/// - `paced_frames` frames, each told to `zuiPresenting` and then presented
+///   by the harness, followed each by a `.next_display_frame` wait, take
+///   at least half a refresh each, and no wait takes longer than a refresh
+///   and `prompt_ns`;
+/// - the last of them is reported shown within `event_arrival_ns`;
+/// - when the harness can resize the window, the new size is reported
+///   unacknowledged, a frame drawn at the old size leaves it so, and a
+///   frame drawn at the new size acknowledges it.
+///
+/// `harness` declares `fn present(self, window: zui.WindowId, frame:
+/// zui.PresentedFrame) void`, which presents a frame of that size as the
+/// renderer would, after the suite has called `zuiPresenting`; and
+/// optionally `fn resize(self, window: zui.WindowId, pixel_size: [2]u32)
+/// bool`, which asks the window to take that size as the user would, or
+/// returns false when it cannot.
+pub fn findPacingViolation(comptime Host: type, harness: anytype, conformance: HostConformance) !?HostViolation {
+    comptime zui.checkHost(Host);
+    if (comptime !@hasDecl(Host, "zuiFrameClock")) {
+        return .init(error.NoFrameClock, "keeps no frame clock: it declares no `zuiFrameClock` or `zuiPresenting`", .{});
+    } else {
+        const host: *Host = harness.host();
+        const window = conformance.window;
+        const io = conformance.io;
+        var event_buffer: [64]zui.Event = undefined;
+        var text_buffer: [64]u8 = undefined;
+        var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
+
+        if (!host.zuiPoll(window, &builder)) return .init(error.WindowClosed, "closed its window before the pacing checks", .{});
+        const predicted = builder.params.predicted orelse return .init(error.NoPrediction, "polled a record with no predicted instant", .{});
+        if (predicted.isBefore(builder.params.now)) {
+            return .init(error.NoPrediction, "predicted its frame on screen {d} ms before the record was polled", .{milliseconds(builder.params.now.nanoseconds - predicted.nanoseconds)});
+        }
+        const refresh_ns = host.zuiFrameClock(window).refresh_ns;
+        if (refresh_ns == 0) return .init(error.NoRefreshInterval, "reported no refresh interval for its display", .{});
+
+        var frame_number: u64 = 0;
+        const started = now(io);
+        for (0..conformance.paced_frames) |_| {
+            if (!host.zuiPoll(window, &builder)) return .init(error.WindowClosed, "closed its window while the suite presented frames", .{});
+            frame_number += 1;
+            presentFrame(host, harness, window, .{ .frame = frame_number, .pixel_size = pixelSize(builder.params) });
+            const wait_started = now(io);
+            host.zuiWait(.next_display_frame);
+            const waited = now(io).nanoseconds -| wait_started.nanoseconds;
+            if (waited > refresh_ns + conformance.prompt_ns) {
+                return .init(error.DisplayFrameWaitedLong, "took {d} ms to wait for the next display frame, which comes every {d} ms", .{ milliseconds(waited), milliseconds(refresh_ns) });
+            }
+        }
+        const elapsed = now(io).nanoseconds -| started.nanoseconds;
+        if (elapsed < conformance.paced_frames * refresh_ns / 2) {
+            return .init(error.DisplayFrameNotWaited, "presented {d} frames in {d} ms at a refresh of {d} ms: its wait for the next display frame did not wait", .{ conformance.paced_frames, milliseconds(elapsed), milliseconds(refresh_ns) });
+        }
+
+        if (frame_number != 0 and !try awaitShown(host, &builder, frame_number, conformance)) {
+            return .init(error.FrameShownNotReported, "did not report frame {d} shown within {d} ms", .{ frame_number, milliseconds(conformance.event_arrival_ns) });
+        }
+        if (comptime @hasDecl(@typeInfo(@TypeOf(harness)).pointer.child, "resize")) {
+            if (try expectResizeAcknowledged(host, harness, &builder, &frame_number, conformance)) |violation| return violation;
+        }
+        return null;
+    }
+}
+
+fn presentFrame(host: anytype, harness: anytype, window: zui.WindowId, frame: zui.PresentedFrame) void {
+    host.zuiPresenting(window, frame);
+    harness.present(window, frame);
+}
+
+fn pixelSize(params: zui.FrameParams) [2]u32 {
+    return .{
+        @intFromFloat(@round(params.viewport[0] * params.scale)),
+        @intFromFloat(@round(params.viewport[1] * params.scale)),
+    };
+}
+
+/// Waits a display frame at a time until the clock reports `frame` shown.
+fn awaitShown(host: anytype, builder: *zui.RecordBuilder, frame: u64, conformance: HostConformance) !bool {
+    const started = now(conformance.io);
+    while (now(conformance.io).nanoseconds -| started.nanoseconds <= conformance.event_arrival_ns) {
+        if (!host.zuiPoll(conformance.window, builder)) return false;
+        if (host.zuiFrameClock(conformance.window).shown) |shown| {
+            if (shown.frame >= frame) return true;
+        }
+        host.zuiWait(.next_display_frame);
+    }
+    return false;
+}
+
+fn expectResizeAcknowledged(host: anytype, harness: anytype, builder: *zui.RecordBuilder, frame_number: *u64, conformance: HostConformance) !?HostViolation {
+    const window = conformance.window;
+    if (!host.zuiPoll(window, builder)) return .init(error.WindowClosed, "closed its window before the suite resized it", .{});
+    const old_size = pixelSize(builder.params);
+    const new_size: [2]u32 = .{ old_size[0] + 16, old_size[1] + 8 };
+    if (!harness.resize(window, new_size)) return null;
+
+    const started = now(conformance.io);
+    while (true) {
+        if (!host.zuiPoll(window, builder)) return .init(error.WindowClosed, "closed its window while the suite resized it", .{});
+        if (host.zuiFrameClock(window).unacknowledged_size) |asked| {
+            if (std.meta.eql(asked, new_size)) break;
+        }
+        if (now(conformance.io).nanoseconds -| started.nanoseconds > conformance.event_arrival_ns) {
+            return .init(error.ResizeNotReported, "did not report a resize to {d} by {d} pixels as unacknowledged within {d} ms", .{ new_size[0], new_size[1], milliseconds(conformance.event_arrival_ns) });
+        }
+        host.zuiWait(.immediately);
+    }
+
+    frame_number.* += 1;
+    presentFrame(host, harness, window, .{ .frame = frame_number.*, .pixel_size = old_size });
+    if (host.zuiFrameClock(window).unacknowledged_size == null) {
+        return .init(error.ResizeAcknowledgedEarly, "acknowledged a resize to {d} by {d} pixels with a frame drawn at {d} by {d}", .{ new_size[0], new_size[1], old_size[0], old_size[1] });
+    }
+    frame_number.* += 1;
+    presentFrame(host, harness, window, .{ .frame = frame_number.*, .pixel_size = new_size });
+    if (host.zuiFrameClock(window).unacknowledged_size != null) {
+        return .init(error.ResizeNotAcknowledged, "did not acknowledge a resize to {d} by {d} pixels with the frame drawn at that size", .{ new_size[0], new_size[1] });
     }
     return null;
 }
@@ -785,7 +938,7 @@ fn QueueHost(comptime flaw: QueueHostFlaw) type {
         pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
             if (flaw == .clears_wake_before_waiting) self.woken.reset();
             const deadline: zui.Instant = switch (next) {
-                .immediately => now(self.io),
+                .immediately, .next_display_frame => now(self.io),
                 .at => |instant| instant,
                 .on_event => now(self.io).addNanoseconds(longest_wait_ns),
             };
@@ -946,7 +1099,7 @@ fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
 
         pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
             const deadline: zui.Instant = switch (next) {
-                .immediately => now(self.io),
+                .immediately, .next_display_frame => now(self.io),
                 .at => |instant| instant,
                 .on_event => now(self.io).addNanoseconds(10 * std.time.ns_per_s),
             };

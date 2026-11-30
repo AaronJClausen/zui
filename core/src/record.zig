@@ -38,7 +38,8 @@ pub const Instant = struct {
 };
 
 pub const FrameParams = struct {
-    /// The host's monotonic clock.
+    /// The host's monotonic clock, read when the record was polled. Timers,
+    /// gestures and deadlines run on it.
     now: Instant,
     /// Width and height, in layout units.
     viewport: [2]f32,
@@ -46,6 +47,15 @@ pub const FrameParams = struct {
     scale: f32 = 1,
     /// The application's zoom, multiplied into layout.
     zoom: f32 = 1,
+    /// When the host expects this frame on screen, from the surface's frame
+    /// clock; null from a host that keeps none.
+    predicted: ?Instant = null,
+
+    /// The instant animation draws for: the predicted one, or `now` from a
+    /// host that cannot predict.
+    pub fn expectedOnScreen(self: FrameParams) Instant {
+        return self.predicted orelse self.now;
+    }
 };
 
 /// Everything inbound for one frame. It is borrowed: zui copies what it
@@ -119,6 +129,9 @@ pub const RecordBuilder = struct {
         now: Instant,
         viewport: [2]f32,
         scale: f32 = 1,
+        /// When the frame is expected on screen, from a host that keeps a
+        /// frame clock.
+        predicted: ?Instant = null,
     };
 
     pub fn init(event_buffer: []input.Event, text_buffer: []u8) RecordBuilder {
@@ -128,7 +141,7 @@ pub const RecordBuilder = struct {
     /// Starts a record: forgets the last one's events and text, and sets
     /// what the host measures. The zoom is kept.
     pub fn begin(self: *RecordBuilder, host_params: HostParams) void {
-        self.params = .{ .now = host_params.now, .viewport = host_params.viewport, .scale = host_params.scale, .zoom = self.params.zoom };
+        self.params = .{ .now = host_params.now, .viewport = host_params.viewport, .scale = host_params.scale, .zoom = self.params.zoom, .predicted = host_params.predicted };
         self.event_count = 0;
         self.text_len = 0;
         self.dropped_events = 0;
@@ -254,30 +267,66 @@ pub const HostRequests = struct {
     text_input: ?TextInputArea = null,
 };
 
+/// When the loop next turns. Declared soonest first, which `sooner` relies
+/// on.
 pub const NextFrame = union(enum) {
     immediately,
+    /// When the surface's frame clock next takes a frame, which a host
+    /// without one treats as `.immediately`.
+    next_display_frame,
     at: Instant,
     /// Sleep until input arrives or something wakes the host.
     on_event,
 
     /// The one that comes first, for a loop that waits on more than one:
-    /// a host that owns the `Io` folds in when its tasks next wake.
+    /// a host that owns the `Io` folds in when its tasks next wake. The next
+    /// display frame counts as sooner than any instant, since a frame drawn
+    /// before it would not be seen before it, so a wake folded in as `.at`
+    /// may be late by up to one refresh.
     ///
     /// ```zig
     /// const next = (try driver.step()) orelse return;
     /// schedule(if (stepped.nextWake()) |instant| next.sooner(.{ .at = instant }) else next);
     /// ```
     pub fn sooner(self: NextFrame, other: NextFrame) NextFrame {
-        return switch (self) {
-            .immediately => self,
-            .on_event => other,
-            .at => |instant| switch (other) {
-                .immediately => other,
-                .on_event => self,
-                .at => |other_instant| .{ .at = if (other_instant.isBefore(instant)) other_instant else instant },
-            },
-        };
+        if (@intFromEnum(std.meta.activeTag(other)) < @intFromEnum(std.meta.activeTag(self))) return other;
+        if (self != .at or other != .at) return self;
+        return .{ .at = if (other.at.isBefore(self.at)) other.at else self.at };
     }
+};
+
+/// What a surface's frame clock says, read from the host with
+/// `zuiFrameClock` after each wait.
+pub const FrameClock = struct {
+    /// False while the surface cannot take a frame: the last one committed
+    /// is not yet shown, or the window is hidden.
+    ready: bool = true,
+    /// When a frame committed now is expected on screen; null when the
+    /// host cannot tell.
+    predicted: ?Instant = null,
+    /// The display's refresh interval; 0 when unknown or variable.
+    refresh_ns: u64 = 0,
+    /// The last frame the platform showed.
+    shown: ?FrameShown = null,
+    /// The pixel size the platform asked the surface to take, which no
+    /// frame has been presented at yet: a resize the host has not
+    /// acknowledged.
+    unacknowledged_size: ?[2]u32 = null,
+};
+
+/// A frame the platform showed, by the number `zuiPresenting` gave it.
+pub const FrameShown = struct {
+    frame: u64,
+    at: Instant,
+};
+
+/// The frame a renderer is about to present to a surface, which a host
+/// that keeps a frame clock is told of in `zuiPresenting`.
+pub const PresentedFrame = struct {
+    /// `Frame.number`.
+    frame: u64,
+    /// The size it was drawn at, which acknowledges a resize to that size.
+    pixel_size: [2]u32,
 };
 
 test "the sooner of two next frames is the one that comes first" {
@@ -290,6 +339,18 @@ test "the sooner of two next frames is the one that comes first" {
     try std.testing.expectEqual(early, early.sooner(idle));
     try std.testing.expectEqual(NextFrame.immediately, early.sooner(.immediately));
     try std.testing.expectEqual(idle, idle.sooner(idle));
+    const display: NextFrame = .next_display_frame;
+    try std.testing.expectEqual(display, early.sooner(display));
+    try std.testing.expectEqual(display, display.sooner(idle));
+    try std.testing.expectEqual(NextFrame.immediately, display.sooner(.immediately));
+}
+
+test "a record expects its frame on screen when predicted, else now" {
+    const polled: FrameParams = .{ .now = .fromNanoseconds(5), .viewport = .{ 1, 1 } };
+    try std.testing.expectEqual(Instant.fromNanoseconds(5), polled.expectedOnScreen());
+    var predicted = polled;
+    predicted.predicted = .fromNanoseconds(21);
+    try std.testing.expectEqual(Instant.fromNanoseconds(21), predicted.expectedOnScreen());
 }
 
 test "instants measure the seconds between them" {

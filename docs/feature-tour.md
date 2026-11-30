@@ -1943,7 +1943,7 @@ error: zui: wrapChildren() needs Config.features.flex_wrap = true
 error: zui: limits.state_slots must be a power of two, got 1000
 error: zui: text_unknown_declaration.Text declares unknown `zui_threadsafe`
 error: zui: state type state_type_too_large.History is 80 bytes, but a state slot holds at most 64; store an index into your own storage instead
-error: zui: host_and_renderer_share_no_surface.Host and host_and_renderer_share_no_surface.Renderer share no surface kind: the host gives .library, the renderer draws into .offscreen, .terminal
+error: zui: host_and_renderer_share_no_surface.Host and host_and_renderer_share_no_surface.Renderer share no surface kind: the host gives .x11, the renderer draws into .win32, .wayland
 error: zui: sources_unknown_declaration.AppSources.quotes declares unknown `zuiPendng`
 error: zui_async: Stream capacity must be a power of two, got 100
 error: zui_widgets: slider needs a pointer to an integer or float, got *bool
@@ -3806,7 +3806,7 @@ no surface kind.
 
 ```zig
 pub const Host = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.library);
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.embedded);
     pub const zui_capabilities: zui.HostCapabilities = .{ .windows = .one };
 
     window: *glfw.Window,
@@ -3848,14 +3848,14 @@ pub const Host = struct {
 
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         switch (next) {
-            .immediately => {},
+            .immediately, .next_display_frame => {},
             .at => |instant| glfw.waitEventsTimeout(self.clock.secondsUntil(instant)),
             .on_event => glfw.waitEvents(),
         }
     }
 
-    pub fn zuiSurface(_: *Host, _: zui.WindowId) zui.Surface {
-        return .library;
+    pub fn zuiSurface(self: *Host, _: zui.WindowId) zui.Surface {
+        return .{ .embedded = .{ .size = self.window.framebufferSize() } };
     }
 
     pub fn zuiApply(self: *Host, _: zui.WindowId, requests: zui.HostRequests) void {

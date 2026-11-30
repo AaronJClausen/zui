@@ -193,7 +193,7 @@ pub fn Host(comptime Ui: type) type {
 
         pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
             switch (next) {
-                .immediately => {},
+                .immediately, .next_display_frame => {},
                 .at => |instant| self.waitUntil(self.localDeadline(instant)),
                 .on_event => self.waitUntil(null),
             }

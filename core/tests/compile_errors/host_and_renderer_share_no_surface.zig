@@ -1,8 +1,7 @@
 const zui = @import("zui");
 
 const Host = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.library);
-
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.x11);
     pub fn zuiPoll(_: *Host, _: zui.WindowId, _: *zui.RecordBuilder) bool {
         return false;
     }
@@ -13,14 +12,14 @@ const Host = struct {
     pub fn zuiWait(_: *Host, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *Host, _: zui.WindowId) zui.Surface {
-        return .library;
+        return undefined;
     }
 
     pub fn zuiApply(_: *Host, _: zui.WindowId, _: zui.HostRequests) void {}
 };
 
 const Renderer = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .terminal, .offscreen });
+    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .win32, .wayland });
 
     pub fn zuiSubmit(_: *Renderer, _: zui.Surface, _: anytype) !void {}
 };

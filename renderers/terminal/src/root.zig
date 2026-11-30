@@ -136,7 +136,7 @@ test "the renderer draws the base commands only, into a terminal" {
     var output: std.Io.Writer = .fixed(&written);
     var renderer: Renderer = .{ .gpa = std.testing.allocator };
     defer renderer.deinit();
-    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.library, frame));
+    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 1, 1 } } }, frame));
     try renderer.zuiSubmit(.{ .terminal = .{ .columns = 4, .rows = 1, .output = &output } }, frame);
     try std.testing.expect(std.mem.indexOf(u8, output.buffered(), "zui") != null);
 }
@@ -146,7 +146,7 @@ test "init sizes the screen to the surface and paints in the text's cells" {
     var renderer: Renderer = .{ .gpa = std.testing.allocator };
     defer renderer.deinit();
     const text: Text = .{ .cell_size = .{ 10, 20 } };
-    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.library, &text));
+    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.{ .offscreen = .{ .size = .{ 1, 1 } } }, &text));
     try renderer.init(.{ .terminal = .{ .columns = 6, .rows = 2, .output = &discarding.writer } }, &text);
     try std.testing.expectEqual([2]f32{ 10, 20 }, renderer.cell_size);
     try std.testing.expectEqual(@as(usize, 12), renderer.screen.back.cells.len);

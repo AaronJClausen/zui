@@ -20,10 +20,10 @@ const known_declarations = text_declarations ++ source_declarations ++ renderer_
 
 const text_declarations = [_][]const u8{ "zuiMeasure", "zuiSegment", "zui_thread_safe", "zuiFingerprint" };
 const source_declarations = [_][]const u8{ "zuiSwap", "zuiView", "zuiDelivery", "zuiInject", "zuiPending", "zuiEndFrame", "zuiRefusedCount" };
-const renderer_declarations = [_][]const u8{ "zuiSubmit", "zui_surfaces", "zui_commands", "zui_corner_shapes", "zui_extended_color", "zui_render_thread", "zui_output_formats" } ++ renderer_surface_calls;
+const renderer_declarations = [_][]const u8{ "zuiSubmit", "zui_surfaces", "zui_commands", "zui_corner_shapes", "zui_extended_color", "zui_render_thread", "zui_output_formats", "zui_present_paths" } ++ renderer_surface_calls;
 /// Called as each window after the first opens, and as each window closes.
 const renderer_surface_calls = [_][]const u8{ "zuiAttachSurface", "zuiDetachSurface" };
-const host_declarations = [_][]const u8{ "zuiPoll", "zuiWaker", "zuiSurface", "zuiApply", "zui_capabilities", "zui_output_formats" } ++ host_loop_calls ++ host_window_calls ++ host_frame_calls ++ host_services;
+const host_declarations = [_][]const u8{ "zuiPoll", "zuiWaker", "zuiSurface", "zuiApply", "zui_capabilities", "zui_output_formats", "zui_present_paths" } ++ host_loop_calls ++ host_window_calls ++ host_frame_calls ++ host_clock_calls ++ host_services;
 /// At most one: zui pulls the loop of a host that waits, the platform
 /// pushes the loop of a host that runs, and the application's own loop
 /// steps a host with neither.
@@ -32,6 +32,8 @@ const host_loop_calls = [_][]const u8{ "zuiWait", "zuiRun" };
 const host_window_calls = [_][]const u8{ "zuiOpenWindow", "zuiCloseWindow" };
 /// What `zui_app` hands the host from each frame, besides its requests.
 const host_frame_calls = [_][]const u8{ "zuiSemantics", "zuiChromeRegions" };
+/// Declared together, by a host that keeps a frame clock for each surface.
+const host_clock_calls = [_][]const u8{ "zuiFrameClock", "zuiPresenting" };
 const host_services = [_][]const u8{ "zuiClipboard", "zuiNotifications", "zuiFileDialogs", "zuiOpenUrl", "zuiMenus", "zuiFileWatch" };
 const tracer_declarations = [_][]const u8{ "zuiBegin", "zuiEnd" };
 const skin_declarations = [_][]const u8{"zuiStyle"};
@@ -94,6 +96,7 @@ pub fn checkRenderer(comptime Renderer: type) void {
     }
     expectDeclarationType(Renderer, "zui_surfaces", surface.SurfaceKinds, "zui.SurfaceKinds");
     if (Renderer.zui_surfaces.count() == 0) @compileError("zui: " ++ name ++ ".zui_surfaces names no surface kind, so no host can give it one");
+    checkPresentPaths(Renderer);
     if (@hasDecl(Renderer, "zui_commands")) expectDeclarationType(Renderer, "zui_commands", commands.CommandSet, "zui.CommandSet");
     if (@hasDecl(Renderer, "zui_corner_shapes")) {
         expectDeclarationType(Renderer, "zui_corner_shapes", style.CornerShapeSet, "zui.CornerShapeSet");
@@ -158,6 +161,7 @@ pub fn checkHost(comptime Host: type) void {
     }
     expectDeclarationType(Host, "zui_surfaces", surface.SurfaceKinds, "zui.SurfaceKinds");
     if (Host.zui_surfaces.count() == 0) @compileError("zui: " ++ name ++ ".zui_surfaces names no surface kind, so no renderer can draw into it");
+    checkPresentPaths(Host);
     if (@hasDecl(Host, "zui_capabilities")) {
         expectDeclarationType(Host, "zui_capabilities", host.HostCapabilities, "zui.HostCapabilities");
         if (Host.zui_capabilities.custom_title_bar and !@hasDecl(Host, "zuiChromeRegions")) {
@@ -180,6 +184,7 @@ pub fn checkHost(comptime Host: type) void {
     expectHostCall(Host, "zuiSurface", fn (*Host, host.WindowId) surface.Surface, "fn (" ++ host_pointer ++ ", zui.WindowId) zui.Surface");
     expectHostCall(Host, "zuiApply", fn (*Host, host.WindowId, record.HostRequests) void, "fn (" ++ host_pointer ++ ", zui.WindowId, zui.HostRequests) void");
     checkWindowCalls(Host);
+    checkClockCalls(Host);
     inline for (hostFrameCalls(Host)) |call| {
         if (@hasDecl(Host, call.declaration)) expectHostCall(Host, call.declaration, call.Expected, call.expected_name);
     }
@@ -329,6 +334,34 @@ fn hostFrameCalls(comptime Host: type) []const HostCall {
     };
 }
 
+fn checkClockCalls(comptime Host: type) void {
+    const name = @typeName(Host);
+    const host_pointer = "*" ++ name;
+    const reads_a_clock = @hasDecl(Host, "zuiFrameClock");
+    const is_told_of_frames = @hasDecl(Host, "zuiPresenting");
+    if (reads_a_clock != is_told_of_frames) {
+        const declared, const missing = if (reads_a_clock) .{ "zuiFrameClock", "zuiPresenting" } else .{ "zuiPresenting", "zuiFrameClock" };
+        @compileError("zui: " ++ name ++ " declares `" ++ declared ++ "` without `" ++ missing ++ "`; a host that keeps a frame clock declares both");
+    }
+    if (!reads_a_clock) return;
+    expectHostCall(Host, "zuiFrameClock", fn (*Host, host.WindowId) record.FrameClock, "fn (" ++ host_pointer ++ ", zui.WindowId) zui.FrameClock");
+    expectHostCall(Host, "zuiPresenting", fn (*Host, host.WindowId, record.PresentedFrame) void, "fn (" ++ host_pointer ++ ", zui.WindowId, zui.PresentedFrame) void");
+}
+
+/// A declared `zui_present_paths` must hold the path of every kind in
+/// `zui_surfaces`, so the default it replaces is never narrowed by mistake.
+fn checkPresentPaths(comptime Party: type) void {
+    if (!@hasDecl(Party, "zui_present_paths")) return;
+    const name = @typeName(Party);
+    expectDeclarationType(Party, "zui_present_paths", surface.PresentPaths, "zui.PresentPaths");
+    for (std.enums.values(surface.SurfaceKind)) |kind| {
+        if (!Party.zui_surfaces.contains(kind) or Party.zui_present_paths.contains(kind.presentPath())) continue;
+        const path = @tagName(kind.presentPath());
+        @compileError("zui: " ++ name ++ ".zui_surfaces includes ." ++ @tagName(kind) ++ ", which presents through ." ++ path ++
+            ", but " ++ name ++ ".zui_present_paths does not include ." ++ path);
+    }
+}
+
 fn checkOutputFormats(comptime Party: type) void {
     if (!@hasDecl(Party, "zui_output_formats")) return;
     expectDeclarationType(Party, "zui_output_formats", surface.OutputFormats, "zui.OutputFormats");
@@ -344,22 +377,27 @@ fn expectHostCall(comptime Host: type, comptime declaration: []const u8, comptim
     if (Found != Expected) @compileError("zui: " ++ @typeName(Host) ++ "." ++ declaration ++ " must be " ++ expected_name ++ ", found " ++ @typeName(Found));
 }
 
-/// Both contracts, and a surface kind the host gives and the renderer
-/// draws into.
+/// Both contracts, a present path the host offers and the renderer
+/// accepts, and a surface kind the host gives and the renderer draws into.
 pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void {
     checkHost(Host);
     checkRenderer(Renderer);
+    if (surface.sharedPresentPaths(Host, Renderer).count() == 0) {
+        @compileError("zui: " ++ @typeName(Host) ++ " and " ++ @typeName(Renderer) ++ " share no present path: the host offers " ++
+            enumSetNames(surface.PresentPath, surface.declaredPresentPaths(Host)) ++ ", the renderer accepts " ++
+            enumSetNames(surface.PresentPath, surface.declaredPresentPaths(Renderer)));
+    }
     if (Host.zui_surfaces.intersectWith(Renderer.zui_surfaces).count() == 0) {
         @compileError("zui: " ++ @typeName(Host) ++ " and " ++ @typeName(Renderer) ++ " share no surface kind: the host gives " ++
-            surfaceKindNames(Host.zui_surfaces) ++ ", the renderer draws into " ++ surfaceKindNames(Renderer.zui_surfaces));
+            enumSetNames(surface.SurfaceKind, Host.zui_surfaces) ++ ", the renderer draws into " ++ enumSetNames(surface.SurfaceKind, Renderer.zui_surfaces));
     }
 }
 
 /// `.win32, .x11`
-fn surfaceKindNames(comptime kinds: surface.SurfaceKinds) []const u8 {
+fn enumSetNames(comptime Enum: type, comptime set: std.EnumSet(Enum)) []const u8 {
     var names: []const u8 = "";
-    for (std.enums.values(surface.SurfaceKind)) |kind| {
-        if (!kinds.contains(kind)) continue;
+    for (std.enums.values(Enum)) |kind| {
+        if (!set.contains(kind)) continue;
         names = names ++ (if (names.len == 0) "." else ", .") ++ @tagName(kind);
     }
     return names;

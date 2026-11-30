@@ -420,7 +420,8 @@ const ParamsChanged = packed struct(u8) {
     viewport: bool,
     scale: bool,
     zoom: bool,
-    reserved: u4 = 0,
+    predicted: bool,
+    reserved: u3 = 0,
 };
 
 fn writeParams(writer: *std.Io.Writer, last: ?zui.FrameParams, params: zui.FrameParams) WriteError!void {
@@ -429,12 +430,14 @@ fn writeParams(writer: *std.Io.Writer, last: ?zui.FrameParams, params: zui.Frame
         .viewport = !deepEqual(params.viewport, previous.viewport),
         .scale = !deepEqual(params.scale, previous.scale),
         .zoom = !deepEqual(params.zoom, previous.zoom),
-    } else .{ .now_absolute = true, .viewport = true, .scale = true, .zoom = true };
+        .predicted = params.predicted != null,
+    } else .{ .now_absolute = true, .viewport = true, .scale = true, .zoom = true, .predicted = params.predicted != null };
     try writer.writeByte(@bitCast(changed));
     try writer.writeUleb128(if (changed.now_absolute) params.now.nanoseconds else params.now.nanoseconds - last.?.now.nanoseconds);
     if (changed.viewport) try encodeValue(writer, params.viewport);
     if (changed.scale) try encodeValue(writer, params.scale);
     if (changed.zoom) try encodeValue(writer, params.zoom);
+    if (params.predicted) |predicted| try writer.writeUleb128(predicted.nanoseconds);
 }
 
 fn readParams(reader: *std.Io.Reader, last: ?zui.FrameParams) ReadError!zui.FrameParams {
@@ -447,6 +450,7 @@ fn readParams(reader: *std.Io.Reader, last: ?zui.FrameParams) ReadError!zui.Fram
         .viewport = if (changed.viewport) try decodeValue([2]f32, reader, undefined) else previous.viewport,
         .scale = if (changed.scale) try decodeValue(f32, reader, undefined) else previous.scale,
         .zoom = if (changed.zoom) try decodeValue(f32, reader, undefined) else previous.zoom,
+        .predicted = if (changed.predicted) .fromNanoseconds(try readUleb(reader, u64)) else null,
     };
 }
 

@@ -28,7 +28,7 @@ fn shownText(frame: anytype) u64 {
 /// `Harness.followNextFrame` does, for the caller to look at and release.
 fn nextHostFrame(harness: anytype) !*const @TypeOf(harness.ui).Frame {
     switch (harness.ui.nextFrame(&harness.tour.sources)) {
-        .immediately => {},
+        .immediately, .next_display_frame => {},
         .at => |deadline| harness.frame_number = @max(harness.frame_number, std.math.divCeil(u64, deadline.nanoseconds * 60, std.time.ns_per_s) catch unreachable) - 1,
         .on_event => return error.NoFrameAskedFor,
     }

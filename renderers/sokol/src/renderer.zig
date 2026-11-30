@@ -47,7 +47,7 @@ else
 /// The renderer contract, through sokol_gfx: draws zui frames with
 /// sokol_gl (shapes, images, and text where `zui_glyphs` lays it out, in
 /// the fonts of the text frames are measured with) into sokol_app's
-/// swapchain, its `.library` surface, into an image of its own for an
+/// swapchain, an `.embedded` surface, into an image of its own for an
 /// `.offscreen` surface, which may be `.scrgb_fp16`, or, into a native
 /// host's window: `.win32` on Windows, `.wayland` or `.x11` on Linux. It records
 /// into numbered layers that are replayed in order, each drawn under its
@@ -64,7 +64,7 @@ else
 /// each a swapchain on the first one's device, or an EGL surface on its
 /// context, with targets of its own.
 pub const Renderer = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = native_surfaces.unionWith(.initMany(&.{ .library, .offscreen }));
+    pub const zui_surfaces: zui.SurfaceKinds = native_surfaces.unionWith(.initMany(&.{ .embedded, .offscreen }));
     pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur, .transform, .material });
     pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
     pub const zui_extended_color = true;
@@ -267,7 +267,7 @@ pub const Renderer = struct {
     ///
     /// ```zig
     /// const frame = ui.endFrame();
-    /// try renderer.zuiSubmit(.library, frame);
+    /// try renderer.zuiSubmit(.{ .embedded = .{ .size = .{ @intCast(sapp.width()), @intCast(sapp.height()) } } }, frame);
     /// ui.release(frame);
     /// ```
     pub fn zuiSubmit(self: *Renderer, surface: zui.Surface, frame: anytype) error{UnsupportedSurface}!void {
@@ -285,7 +285,7 @@ pub const Renderer = struct {
 
     fn submitInto(self: *Renderer, surface: zui.Surface, native_context: ?*native.Context, frame: anytype) error{UnsupportedSurface}!void {
         const target: Target = switch (surface) {
-            .library => .{ .swapchain = sokol.glue.swapchain() },
+            .embedded => .{ .swapchain = sokol.glue.swapchain() },
             .win32 => |window| if (comptime !draws_into_win32) return error.UnsupportedSurface else if (native_context) |context| try self.win32Target(context, window.format) else return error.UnsupportedSurface,
             .wayland, .x11 => if (comptime !draws_through_egl) return error.UnsupportedSurface else if (native_context) |context| blk: {
                 context.makeCurrent();

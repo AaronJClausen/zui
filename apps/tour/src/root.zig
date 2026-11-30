@@ -460,7 +460,7 @@ pub fn App(comptime config: Config) type {
             if (!std.meta.eql(params.viewport, previous.viewport) or params.scale != previous.scale or params.zoom != previous.zoom) return .resize;
             if (sourcesPending(app.sources)) return .source;
             return switch (app.next) {
-                .immediately => .requested,
+                .immediately, .next_display_frame => .requested,
                 .at => .timer,
                 // The host's wait ended for input that made no event of zui's.
                 .on_event => .input,

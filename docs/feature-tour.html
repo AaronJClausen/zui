@@ -1622,7 +1622,7 @@ pub const Ui = zui.Context(.{
           <li><span>error:</span> zui: limits.state_slots must be a power of two, got 1000</li>
           <li><span>error:</span> zui: text_unknown_declaration.Text declares unknown `zui_threadsafe`</li>
           <li><span>error:</span> zui: state type state_type_too_large.History is 80 bytes, but a state slot holds at most 64; store an index into your own storage instead</li>
-          <li><span>error:</span> zui: host_and_renderer_share_no_surface.Host and host_and_renderer_share_no_surface.Renderer share no surface kind: the host gives .library, the renderer draws into .offscreen, .terminal</li>
+          <li><span>error:</span> zui: host_and_renderer_share_no_surface.Host and host_and_renderer_share_no_surface.Renderer share no surface kind: the host gives .x11, the renderer draws into .win32, .wayland</li>
           <li><span>error:</span> zui: sources_unknown_declaration.AppSources.quotes declares unknown `zuiPendng`</li>
           <li><span>error:</span> zui_async: Stream capacity must be a power of two, got 100</li>
           <li><span>error:</span> zui_widgets: slider needs a pointer to an integer or float, got *bool</li>
@@ -2801,7 +2801,7 @@ pub fn config(overrides: zui.Config) zui.Config {
         <p>A host polls the OS into a <code class="z">RecordBuilder</code> without blocking, gives a waker that producers call from any thread, hands out a surface, and applies a frame's requests. Then it says who turns the loop: <code class="z">zuiWait</code>, to sleep as <code class="z">NextFrame</code> says while <code class="z">zui_app.run</code> loops; <code class="z">zuiRun</code>, when the platform owns the loop and the host calls the <code class="z">zui.Driver</code> it is handed from its callbacks; or neither, for a window whose application steps a <code class="z">Session</code> itself. A library that reports input as state rather than events uses <code class="z">InputSampler</code> to turn snapshots into the event log. <code class="z">checkHostAndRenderer</code> fails to compile when a host and renderer share no surface kind.</p>
 <script type="text/x-zig" data-file="zui-glfw/src/host.zig">
 pub const Host = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.library);
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.embedded);
     pub const zui_capabilities: zui.HostCapabilities = .{ .windows = .one };
 
     window: *glfw.Window,
@@ -2843,14 +2843,14 @@ pub const Host = struct {
 
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         switch (next) {
-            .immediately => {},
+            .immediately, .next_display_frame => {},
             .at => |instant| glfw.waitEventsTimeout(self.clock.secondsUntil(instant)),
             .on_event => glfw.waitEvents(),
         }
     }
 
-    pub fn zuiSurface(_: *Host, _: zui.WindowId) zui.Surface {
-        return .library;
+    pub fn zuiSurface(self: *Host, _: zui.WindowId) zui.Surface {
+        return .{ .embedded = .{ .size = self.window.framebufferSize() } };
     }
 
     pub fn zuiApply(self: *Host, _: zui.WindowId, requests: zui.HostRequests) void {

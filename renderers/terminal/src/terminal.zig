@@ -82,7 +82,7 @@ pub const Terminal = struct {
     /// a resize or a wake.
     pub fn wait(self: *Terminal, next: zui.NextFrame) void {
         const timeout_milliseconds: ?u32 = switch (next) {
-            .immediately => return,
+            .immediately, .next_display_frame => return,
             .at => |deadline| millisecondsUntil(self.now(), deadline),
             .on_event => null,
         };

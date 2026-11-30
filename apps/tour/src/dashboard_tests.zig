@@ -265,7 +265,7 @@ test "the Dashboard idles: a host following its frame requests declares a frame 
         var frames: u32 = 0;
         while (fixture.harness.frame_number < ends_at) {
             switch (fixture.harness.ui.nextFrame(&fixture.harness.tour.sources)) {
-                .immediately => {},
+                .immediately, .next_display_frame => {},
                 .on_event => return error.NoFrameAskedFor,
                 .at => |instant| {
                     const frame_at = std.math.divCeil(u64, instant.nanoseconds * 60, std.time.ns_per_s) catch unreachable;

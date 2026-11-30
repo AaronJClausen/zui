@@ -379,7 +379,7 @@ pub fn HostOn(comptime Platform: type) type {
             const inbox_waits_for_a_poll = self.inbox.event_count > 0 and !self.surfaces_suspended;
             if (self.woken.load(.acquire) or inbox_waits_for_a_poll) sooner = .immediately;
             return switch (sooner) {
-                .immediately => .animation_frame,
+                .immediately, .next_display_frame => .animation_frame,
                 .at => |instant| .{ .timer = instant },
                 .on_event => .input,
             };

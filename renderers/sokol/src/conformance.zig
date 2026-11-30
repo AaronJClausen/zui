@@ -1,5 +1,5 @@
 //! Runs zui's renderer suite in a sokol_app window, once into the window's
-//! swapchain, once into each format of an `.offscreen` surface and once
+//! swapchain as an `.embedded` surface, once into each format of an `.offscreen` surface and once
 //! into a multisampled one, and
 //! exits with an error when the renderer does not conform. It always
 //! renders with OpenGL, so each frame can be read back before the window
@@ -72,7 +72,7 @@ const WindowHarness = struct {
         switch (self.target) {
             .swapchain => {
                 std.debug.assert(size[0] == sapp.width() and size[1] == sapp.height());
-                return .library;
+                return .{ .embedded = .{ .size = size } };
             },
             .offscreen => |offscreen| {
                 self.drawn.offscreen_sample_count = offscreen.sample_count;

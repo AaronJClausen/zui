@@ -44,13 +44,20 @@ pub const OutputFormat = surface.OutputFormat;
 pub const OutputFormats = surface.OutputFormats;
 pub const declaredOutputFormats = surface.declaredOutputFormats;
 pub const sharedOutputFormats = surface.sharedOutputFormats;
+pub const PresentPath = surface.PresentPath;
+pub const PresentPaths = surface.PresentPaths;
+pub const presentPathsOf = surface.presentPathsOf;
+pub const declaredPresentPaths = surface.declaredPresentPaths;
+pub const sharedPresentPaths = surface.sharedPresentPaths;
+pub const ChildPlacement = surface.ChildPlacement;
 
 /// Fails to compile, with a message naming the declaration, unless
 /// `Renderer` implements the renderer contract: `zuiSubmit` and
 /// `zui_surfaces`, and optionally `zui_commands`, `zui_extended_color`,
 /// `zui_render_thread` (`zuiSubmit` may run on a thread other than the
 /// one that made the renderer), `zui_output_formats` (with `.sdr`, and
-/// `.scrgb_fp16` only beside `zui_extended_color`) and the payload types
+/// `.scrgb_fp16` only beside `zui_extended_color`), `zui_present_paths`
+/// (with the path of each of its surface kinds) and the payload types
 /// `ImageHandle`, `MaterialHandle`, `CustomData` and `FontId`.
 ///
 /// ```zig
@@ -97,8 +104,10 @@ pub const isOpenableUrl = services.isOpenableUrl;
 /// pushes, neither for a host only the application's own loop steps; and
 /// optionally
 /// `zui_capabilities` (with `custom_title_bar` only beside
-/// `zuiChromeRegions`), `zui_output_formats` (with `.sdr`), the frame calls
-/// `zuiSemantics` and `zuiChromeRegions`, and the services
+/// `zuiChromeRegions`), `zui_output_formats` (with `.sdr`),
+/// `zui_present_paths` (with the path of each of its surface kinds), the
+/// frame calls `zuiSemantics` and `zuiChromeRegions`, the frame clock
+/// `zuiFrameClock` and `zuiPresenting` (both or neither), and the services
 /// (`zuiClipboard`, `zuiNotifications`, `zuiFileDialogs`, `zuiOpenUrl`,
 /// `zuiMenus`, `zuiFileWatch`), each a struct of functions taking the host
 /// first, whose types it checks. A host's `zuiWaker` must be sticky: a wake
@@ -106,7 +115,8 @@ pub const isOpenableUrl = services.isOpenableUrl;
 pub const checkHost = contracts.checkHost;
 
 /// `checkHost` and `checkRenderer`, and fails to compile, naming both,
-/// unless the host gives a surface kind the renderer draws into. The
+/// unless the host offers a present path the renderer accepts and gives a
+/// surface kind the renderer draws into. The
 /// composition root calls it, as it is the one place naming both:
 ///
 /// ```zig
@@ -142,6 +152,9 @@ pub const FrameRecordWith = record.FrameRecordWith;
 pub const Relay = record.Relay;
 pub const RecordBuilder = record.RecordBuilder;
 pub const NextFrame = record.NextFrame;
+pub const FrameClock = record.FrameClock;
+pub const FrameShown = record.FrameShown;
+pub const PresentedFrame = record.PresentedFrame;
 pub const HostRequests = record.HostRequests;
 pub const Cursor = record.Cursor;
 pub const TextInputArea = record.TextInputArea;

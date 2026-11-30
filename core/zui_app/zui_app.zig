@@ -864,7 +864,7 @@ pub fn Session(comptime App: type) type {
             if (!std.meta.eql(params.viewport, last.params.viewport) or params.scale != last.params.scale or params.zoom != last.params.zoom) return true;
             if (format != last.format) return true;
             return switch (self.nextFrameOf(ui, window)) {
-                .immediately => true,
+                .immediately, .next_display_frame => true,
                 .at => |instant| !params.now.isBefore(instant),
                 .on_event => false,
             };

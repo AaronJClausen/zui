@@ -457,16 +457,27 @@ pub const FrameRecord = struct {   // a Context's is `Ui.FrameRecord`; `zui.Fram
 };
 
 pub const FrameParams = struct {
-    now: Instant,              // the host's monotonic clock
+    now: Instant,              // the host's monotonic clock, read when the record was polled
     viewport: [2]f32,          // width and height, in layout units
     scale: f32 = 1,            // physical pixels per layout unit, from the display
     zoom: f32 = 1,             // the application's zoom, multiplied into layout
+    predicted: ?Instant = null,   // when the host expects this frame on screen, from the surface's frame clock (§16.3)
+    pub fn expectedOnScreen(self: FrameParams) Instant   // predicted, or now from a host that keeps no frame clock
 };
 ```
 
 - **Time is an instant, not a delta.** `ui.dt()` is derived from two
-  records' `now`. Deadlines (§6.6), velocities and gesture timers are in
-  the same clock, so replay reproduces them exactly.
+  records' instants. Deadlines (§6.6), velocities and gesture timers are
+  in the same clock, so replay reproduces them exactly.
+- **Two instants.** `now` is when the record was polled; `predicted` is
+  when the frame drawn from it is expected on screen, which the host
+  reads from the surface's frame clock (§16.3). Animation reads the
+  predicted instant, through `expectedOnScreen()`: a tween, a spring and
+  `ui.dt()` place each frame where it will be seen, so motion is even
+  whenever input was polled. Timers, gestures and deadlines keep `now`,
+  since they measure what the user did and when, not when it shows. A
+  host without a frame clock leaves `predicted` null, and both read
+  `now`. Both are in the record, so a replay moves as the run did.
 - **Scale and zoom are parameters,** not callbacks, so a recorded frame
   carries everything its pixels depended on. Layout is in logical units;
   text is measured at `size × zoom`; snapping uses `scale × zoom`.
@@ -547,10 +558,12 @@ Everything a frame references lives in its arena and stays valid until
 ### 6.6 When the next frame is needed
 
 ```zig
-pub const NextFrame = union(enum) {
+pub const NextFrame = union(enum) {   // declared soonest first
     immediately,
+    next_display_frame,   // when the surface's frame clock next takes a frame
     at: Instant,
     on_event,      // sleep until input or a `Waker` wakes the host
+    pub fn sooner(self: NextFrame, other: NextFrame) NextFrame   // the one that comes first
 };
 pub fn nextFrame(self: *const Self, sources: *const config.Sources) NextFrame   // `sources` absent when Sources is void
 pub fn requestFrame(self: *Self) void
@@ -558,11 +571,31 @@ pub fn requestFrameAt(self: *Self, instant: Instant) void   // e.g. the caret's 
 ```
 
 `nextFrame` is `.immediately` when a source has something not yet
-swapped (§14.4) or a frame was requested; otherwise `.at` the earliest
-of every `requestFrameAt`, running momentum, and pending long-press and
-double-tap timers; otherwise `.on_event`. The host sleeps accordingly,
-so an idle UI uses no CPU and a blinking caret costs one frame per
-blink.
+swapped (§14.4); otherwise `.next_display_frame` when a frame was
+requested, as a running animation requests one each frame; otherwise
+`.at` the earliest of every `requestFrameAt`, running momentum, and
+pending long-press and double-tap timers; otherwise `.on_event`. The
+host sleeps accordingly, so an idle UI uses no CPU, a blinking caret
+costs one frame per blink, and an animation draws one frame for each
+display refresh and no more.
+
+- **At the next display frame.** A host with a frame clock (§16.3) ends
+  a `.next_display_frame` wait when the surface can next take a frame:
+  when the frame before it has been shown, or the display's next refresh
+  for a surface with none in flight. It waits no longer than that, and a
+  hidden surface, which takes no frames, waits as for `.on_event`. A
+  host without a frame clock treats it as `.immediately`.
+- **The soonest of several.** A loop that waits on more than one, as a
+  host with many windows does, or a host that folds in when its `Io`'s
+  tasks next wake (§16.3), keeps `sooner` of them. The next display
+  frame counts as sooner than any instant, since a frame drawn before it
+  would not be seen before it; so a wake folded in as `.at` may be late
+  by up to one refresh.
+- **A redraw request is an event.** When the platform asks for the
+  surface to be drawn again, as after it was uncovered or its contents
+  were lost, the host appends `.redraw` to the next record (§7.1) and
+  ends the wait, so the frame is declared and drawn like any other and
+  relays and replays with it. *(Planned: `19-present:02-the-app-loop`.)*
 
 `nextFrame` takes the sources, as `beginFrame` does, because zui holds
 no pointer into them between frames (§14.1), and it is called after the
@@ -632,6 +665,7 @@ pub const Event = union(enum) {
     environment: EnvironmentChange,
     files_dropped: FilesDropped,
     lifecycle: Lifecycle,           // suspend, resume, terminate request, low memory
+    redraw,                         // the platform asks for the surface again (§6.6; planned: 19-present:02)
 };
 
 pub const Pointer = struct {
@@ -1376,7 +1410,7 @@ pub fn chordPressed(self: *const Self, chord: Chord) bool
 pub fn keyEvents(self: *const Self) []const KeyEvent            // this frame's, in order
 pub fn typedText(self: *const Self) []const u8                  // committed text this frame, for the focused element
 pub fn composition(self: *const Self) ?Composition
-pub fn dt(self: *const Self) f32                                // seconds between this record's `now` and the last
+pub fn dt(self: *const Self) f32                                // seconds between this record's expectedOnScreen() and the last's
 pub fn now(self: *const Self) Instant
 pub fn viewport(self: *const Self) [2]f32
 pub fn pixelsPerUnit(self: *const Self) f32                     // the record's scale × zoom, to round an inset to whole pixels
@@ -2532,6 +2566,7 @@ const Win32Host = struct {
     pub const zui_capabilities: zui.HostCapabilities = .{ .windows = .many, .system_material = true }; // material: Mica, vibrancy
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.win32);
     pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });         // an FP16 swapchain on an HDR display
+    pub const zui_present_paths: zui.PresentPaths = .initOne(.native_window);                     // optional: by default its surface kinds' paths (§16.4)
 
     pub fn zuiPoll(self: *Win32Host, window: zui.WindowId, record: *zui.RecordBuilder) bool { ... } // false: the window closed
     pub fn zuiWaker(self: *Win32Host) zui.Waker { ... }
@@ -2542,6 +2577,8 @@ const Win32Host = struct {
     pub fn zuiCloseWindow(self: *Win32Host, window: zui.WindowId) void { ... }                                  // with .many
     pub fn zuiSemantics(self: *Win32Host, window: zui.WindowId, nodes: []const zui.SemanticNode) zui.SemanticsDropped { ... } // optional: the accessibility bridge
     pub fn zuiChromeRegions(self: *Win32Host, window: zui.WindowId, regions: []const zui.ChromeRegion) void { ... } // optional: a custom title bar
+    pub fn zuiFrameClock(self: *Win32Host, window: zui.WindowId) zui.FrameClock { ... }                  // optional, with zuiPresenting: the frame clock
+    pub fn zuiPresenting(self: *Win32Host, window: zui.WindowId, frame: zui.PresentedFrame) void { ... } // on the thread that submits
 
     pub const zuiClipboard = struct { ... };       // optional services: write(host, text); read(host, request, sink)
     pub const zuiNotifications = struct { ... };   // show(host, request, notification, sink)
@@ -2646,7 +2683,7 @@ pub const RecordBuilder = struct {
     dropped_events: u32,          // refused since `begin`: the newest are dropped, so order holds
     dropped_text_bytes: u32,
     pub fn init(events: []Event, text: []u8) RecordBuilder
-    pub fn begin(self: *RecordBuilder, host_params: HostParams) void   // .{ now, viewport, scale }; forgets the last record, keeps zoom
+    pub fn begin(self: *RecordBuilder, host_params: HostParams) void   // .{ now, viewport, scale, predicted }; forgets the last record, keeps zoom
     pub fn append(self: *RecordBuilder, event: Event) void
     pub fn appendText(self: *RecordBuilder, text: []const u8) void     // copied; cut at a character boundary
     pub fn appendFilesDropped(self: *RecordBuilder, drop: FilesDropped) void   // paths copied into the text buffer, whole
@@ -2654,8 +2691,19 @@ pub const RecordBuilder = struct {
     pub fn recordWith(self: *const RecordBuilder, comptime Deliveries: type) FrameRecordWith(Deliveries)
 };
 
+/// What a surface's frame clock says, read after each wait.
+pub const FrameClock = struct {
+    ready: bool = true,                  // false while the last frame committed is not yet shown, or the window is hidden
+    predicted: ?Instant = null,          // when a frame committed now is expected on screen
+    refresh_ns: u64 = 0,                 // the display's refresh interval; 0 when unknown or variable
+    shown: ?FrameShown = null,           // the last frame the platform showed
+    unacknowledged_size: ?[2]u32 = null, // the pixel size the platform asked for, which no frame has been presented at yet
+};
+pub const FrameShown = struct { frame: u64, at: Instant };          // by the number zuiPresenting gave it
+pub const PresentedFrame = struct { frame: u64, pixel_size: [2]u32 }; // `Frame.number`, and the size it was drawn at
+
 pub fn checkHost(comptime Host: type) void
-pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void   // also: a surface kind both share
+pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void   // also: a present path and a surface kind both share
 ```
 
 - **Two halves.** The *window half* is what every host gives:
@@ -2708,11 +2756,55 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
 
 - **A stepped host** declares `init` and `deinit` and neither loop call:
   it is a window the application already owns (an editor's panel, a
-  game's overlay, a page's canvas behind a host package's exports), and
-  its waker is the application's to forward to that loop.
+  game's overlay, a page's canvas behind a host package's exports), its
+  surface is the embedder's target, `.embedded` (§16.4), and its waker
+  is the application's to forward to that loop.
 
 - **`zuiApply`** takes the frame's `HostRequests`, setting the cursor
-  and placing the IME window.
+  and placing the IME window. It says nothing about when the frame is
+  shown: that is the frame clock's.
+
+- **The frame clock.** Each surface has one, which a host keeps with the
+  best its platform offers: a compositor's frame callbacks and
+  presentation feedback, a waitable swapchain, the X Present extension,
+  the page's animation frame, or a fixed rate for a terminal. A host
+  that keeps one declares `zuiFrameClock` and `zuiPresenting` together,
+  each a compile error without the other:
+  `` "zui: Win32Host declares `zuiFrameClock` without `zuiPresenting`; a host that keeps a frame clock declares both" ``.
+
+  - **When the next frame can be.** `zuiPoll` sets the record's
+    `predicted` to when a frame drawn now would be shown (§6.2), and
+    `zuiWait(.next_display_frame)` returns when the surface can next
+    take a frame, and no later (§6.6). `zuiFrameClock(window)` gives the
+    same for each window: whether it is `ready` for a frame, the
+    `predicted` instant and the display's `refresh_ns`, so that a loop
+    with many windows draws each at its own display's rate.
+  - **When a frame was shown.** `zuiPresenting(window, frame)` is called
+    just before the renderer presents the frame numbered `frame.frame`
+    to that window, on the thread that submits, which may be a render
+    thread (§19.5): the host must take it there. It prepares the commit
+    the present makes: on Wayland it requests the frame callback and the
+    presentation feedback, and acknowledges the configure the frame's
+    size answers, all of which must be in the same commit as the frame.
+    When the platform reports the frame on screen, `zuiFrameClock`'s
+    `shown` names it with the instant it appeared.
+  - **A resize is acknowledged by the frame drawn for it.** When the
+    platform asks a window to take a new size, the host reports the new
+    viewport in the next record and the size in pixels as
+    `unacknowledged_size`, and acknowledges it only in the commit of the
+    first frame drawn at that size, as `zuiPresenting` says
+    `frame.pixel_size`. A frame drawn for the old size is shown at the
+    old size, never stretched or cut; the window takes the new one with
+    the frame made for it.
+  - **Who commits** follows the surface's present path (§16.4): the
+    renderer through the GPU API's present on a native window, the host
+    on buffers it lends or cells it flushes, the other process on the
+    wire, and the embedder on its target. Whoever commits, the host has
+    prepared the commit in `zuiPresenting`.
+  - **Without a frame clock** a host keeps time as it can: `predicted`
+    is null, so motion reads `now`, and `.next_display_frame` waits as
+    `.immediately`. `zui_testing.expectHostConforms` checks a frame
+    clock with its `pacing` option (§19.4).
 
 - **Many windows.** A host whose `zui_capabilities.windows` is `.many`
   declares `zuiOpenWindow` and `zuiCloseWindow`; one whose windows are
@@ -2757,14 +2849,14 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
 
 - **The composition root checks the pair.** `checkHostAndRenderer` is
   called by the application or `zui_app`, the one place naming both:
-  `"zui: RaylibHost and TerminalRenderer share no surface kind: the host gives .library, the renderer draws into .terminal"`.
+  `"zui: TerminalHost and SokolRenderer share no present path: the host offers .cells, the renderer accepts .native_window, .target"`.
+  Two that share a path but no surface kind on it are a compile error
+  too:
+  `"zui: X11Host and Win32Renderer share no surface kind: the host gives .x11, the renderer draws into .win32"`.
 
 - **Native hosts** own the window, one per OS, and pull the loop where
   the OS lets a thread block (Windows, Wayland), or push it where the OS
   owns it (macOS and iOS, whose `zuiRun` is `noreturn`).
-
-- **Adapter hosts** wrap a library that insists on owning its window
-  (raylib), with fewer capabilities, through `InputSampler`.
 
 - **System materials.** A host with `system_material` asks the OS for
   the window's `material`, and reports whether it shows as
@@ -2837,23 +2929,83 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
 
 ### 16.4 Surface
 
-`zui.Surface` is a tagged union of native handles: `win32`, `cocoa`,
-`wayland`, `x11`, `web`, `offscreen`; plus `terminal`, a character grid
-by its size in cells, with the `*std.Io.Writer` the host gives its
-renderer to write the grid through; `library`, a window that a library
-such as raylib or sokol_app creates and draws into itself, which only
-that library's adapter host provides; and `wire`, a connection to
-another process that `zui_wire`'s host makes and only its renderer
-writes into (§19.6). A host and renderer whose `zui_surfaces` share no
-kind are a compile error naming both, from `checkHostAndRenderer`
-(§16.3). Output formats (an FP16 swapchain for HDR) are negotiated
-through it, and fall back to SDR unless both sides support them: a host
-and a renderer each declare `zui_output_formats: zui.OutputFormats`,
-which must include `.sdr` (SDR alone when left out), and a renderer that
-names `.scrgb_fp16` must also declare `zui_extended_color`, each a
-compile error. The window is opened with `WindowOptions.output_formats`,
-the formats both declare (`zui.sharedOutputFormats(Host, Renderer)`);
-the host picks the best its display shows, and a native surface carries
+A surface is what a host hands a renderer to draw one window into: the
+window's id, its size in pixels, its scale, its output format, and a
+present path, the way its frames reach the screen, which says who
+commits them.
+
+```zig
+pub const Surface = struct {   // planned: 19-present:02; today a union by kind, below
+    window: WindowId,
+    pixel_size: [2]u32,         // the size the host's platform gave it, not round(viewport × scale × zoom)
+    scale: f32,                 // physical pixels per layout unit
+    format: OutputFormat = .sdr,
+    path: union(PresentPath) {
+        native_window: NativeWindow,   // a handle for the GPU API's own window integration: win32, cocoa, wayland, x11, web
+        host_buffers: HostBuffers,     // pixel buffers the host lends, as shared memory or a GPU's shared buffers
+        cells: Cells,                  // a character grid, by its size in cells, and the writer the host gives
+        wire: Wire,                    // a connection to another process (§19.6)
+        target: Target,                // an embedder's target: the offscreen image or the bound framebuffer
+    },
+    child: ?ChildPlacement = null,     // set for a surface placed in a window's surface
+};
+pub const PresentPath = enum { native_window, host_buffers, cells, wire, target };
+pub const PresentPaths = std.EnumSet(PresentPath);
+pub const ChildPlacement = struct { parent: WindowId, origin: [2]i32, size: [2]u32, stacking: enum { above, below } = .above };
+```
+
+| Path | The renderer | Who commits |
+|---|---|---|
+| `native_window` | makes a swapchain on the window's handle (§16.8) and draws into it | the renderer, by the GPU API's present, carrying what the host prepared in `zuiPresenting` (§16.3) |
+| `host_buffers` | draws into the buffer the host lends for the frame | the host, which then owns the commit, the scale and the frame callback in one place |
+| `cells` | writes the grid's cells through the host's writer | the host, flushing the writer inside the terminal's synchronized output |
+| `wire` | writes the frame to the connection | the other process, which shows it and reports it back |
+| `target` | draws into the embedder's target, its own image or the framebuffer the embedder bound | the embedder; zui commits nothing |
+
+- **Present paths are negotiated.** A host declares the paths it offers
+  and a renderer the paths it accepts, each as
+  `zui_present_paths: zui.PresentPaths`. Without it, a party's paths are
+  those of its surface kinds (`zui.presentPathsOf(zui_surfaces)`), so
+  only a party that offers more, as a Wayland host that also lends
+  buffers to a CPU renderer, declares it. A declaration that leaves out
+  a path its own surface kinds take is a compile error:
+  `"zui: WaylandHost.zui_surfaces includes .wayland, which presents through .native_window, but WaylandHost.zui_present_paths does not include .native_window"`.
+  `checkHostAndRenderer` refuses a pair that shares no path (§16.3).
+  `zui.sharedPresentPaths(Host, Renderer)` is what both share; the host
+  gives each window a surface on one of them.
+- **The pixel size is the host's.** The renderer draws at the size the
+  platform gave the surface, which at a fractional scale may differ by a
+  pixel from the viewport times the scale, and a frame drawn at that
+  size acknowledges a resize to it (§16.3).
+- **A child surface** is placed in a window's surface, at `origin`
+  pixels from the parent's top-left, above or below the parent's own
+  pixels, and is committed with the parent's frame, so the two are
+  always shown together: a Wayland subsurface in synchronized mode, a
+  DirectComposition visual, a `CALayer`. A host composites a layer of
+  content drawn elsewhere (`28-embed:01-embedding-in-spec`) this way. No
+  host makes one yet.
+
+**Today's surface** is the tagged union `zui.Surface`, by `SurfaceKind`,
+each kind on one path (`SurfaceKind.presentPath()`): `win32`, `cocoa`,
+`wayland`, `x11` and `web` are native windows; `offscreen`, an image of
+the renderer's own at a size in physical pixels, and `embedded`, the
+framebuffer an application that embeds zui has bound, which the renderer
+draws into and the embedder presents, are targets; `embedded` is a
+stepped host's surface (§16.3). `terminal` is cells, by its size in
+cells, with the `*std.Io.Writer` the host gives its renderer to write
+the grid through; and `wire` is a connection to another process that
+`zui_wire`'s host makes and only its renderer writes into (§19.6). A
+host and renderer whose `zui_surfaces` share no kind are a compile error
+naming both, from `checkHostAndRenderer` (§16.3).
+
+**Output formats** (an FP16 swapchain for HDR) are negotiated through
+it, and fall back to SDR unless both sides support them: a host and a
+renderer each declare `zui_output_formats: zui.OutputFormats`, which
+must include `.sdr` (SDR alone when left out), and a renderer that names
+`.scrgb_fp16` must also declare `zui_extended_color`, each a compile
+error. The window is opened with `WindowOptions.output_formats`, the
+formats both declare (`zui.sharedOutputFormats(Host, Renderer)`); the
+host picks the best its display shows, and a surface of pixels carries
 the one it chose, which the renderer reads with
 `surface.outputFormat()`. A `wayland` or `x11` surface also carries
 `transparent`, true for a window that shows the system's material
@@ -3097,8 +3249,8 @@ with `.{}` and starts it.
   present does. A swapchain that no longer matches its window is
   `error.OutOfDate`, to be resized, and one whose window is gone is
   `error.SurfaceLost`; neither result is ever discarded. When frames are
-  shown, and how they are paced, are the present contract's
-  (`19-present:01-contract`).
+  shown, and how they are paced, are the host's frame clock's (§16.3);
+  the swapchain is the `native_window` present path (§16.4).
 - **Read-back.** `zuiReadTexture` waits for every execute before it and
   copies a region of a texture made with `.read_back` into `into`, as
   `zuiWriteTexture` takes it. It is for conformance and screenshots, not
@@ -4571,8 +4723,19 @@ changed from its default.
     checks that it has its own id, viewport and surface, that an event
     posted to either window is reported by that window alone, that
     closing it leaves the first polling, and that a window opened after
-    it has a new id; that harness declares `postTo(window, event)`. It
-    is the pulled host's suite. A pushed host's,
+    it has a new id; that harness declares `postTo(window, event)`. With
+    `.pacing = true` it also checks the frame clock (§16.3): that a
+    record predicts when its frame is shown, that the clock knows the
+    display's refresh, that frames each followed by a
+    `.next_display_frame` wait take at least half a refresh each and no
+    wait a refresh and a moment more, that the last is reported shown,
+    and, when the harness can `resize`, that a frame drawn at the old
+    size leaves the resize unacknowledged and one drawn at the new size
+    acknowledges it; that harness declares `present(window, frame)`,
+    which presents the frame as the renderer would. Pacing is off by
+    default until every host keeps a frame clock
+    (`19-present:03-hosts-keep-time`), and `findPacingViolation` runs it
+    alone. It is the pulled host's suite. A pushed host's,
     `expectPushedHostConforms`, runs `zuiRun` with a `zui.Driver` of the
     suite's own, whose steps ask for the next turn `.immediately`, `.at`
     an instant and `.on_event`, with a wake from another thread, and
@@ -6598,7 +6761,7 @@ same bounds.
 | Step | Runs |
 |---|---|
 | `step [<n>]` | `n` frames, one unless given, the clock moving one frame interval (`Config.frame_interval_ns`, 1/60 s) before each |
-| `advance <duration>` | the clock forward by `duration`, with a frame at each instant the application asks for one on the way: one frame interval on for `.immediately`, its instant for `.at`, none for `.on_event` (§6.6); so a tween finishes in as many frames as at 60 Hz, and no wall-clock time passes |
+| `advance <duration>` | the clock forward by `duration`, with a frame at each instant the application asks for one on the way: one frame interval on for `.immediately` and `.next_display_frame`, its instant for `.at`, none for `.on_event` (§6.6); so a tween finishes in as many frames as at 60 Hz, and no wall-clock time passes |
 | `settle [within <bound>]` | frames as `advance` runs them, until `nextFrame` is `.on_event` and no source is pending |
 | `until <condition> [within <bound>]` | frames as `advance` runs them, until the condition holds after one |
 

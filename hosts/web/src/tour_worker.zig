@@ -103,7 +103,7 @@ export fn zuiTourFrame(now_milliseconds: f64, previous_draw_milliseconds: f64) i
 /// step the tour again: 0 for at once, or infinity if not before input.
 export fn zuiTourNextWakeMilliseconds() f64 {
     return switch (session.nextWake()) {
-        .immediately => 0,
+        .immediately, .next_display_frame => 0,
         .at => |deadline| @as(f64, @floatFromInt(deadline.nanoseconds)) / std.time.ns_per_ms,
         .on_event => std.math.inf(f64),
     };

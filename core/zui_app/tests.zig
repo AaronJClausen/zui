@@ -89,7 +89,7 @@ const TestHost = struct {
 fn TestRenderer(comptime submits_on_any_thread: bool) type {
     return struct {
         const Self = @This();
-        pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .library });
+        pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .terminal });
         pub const zui_commands: zui.CommandSet = .initOne(.shadow);
         pub const zui_render_thread = submits_on_any_thread;
 

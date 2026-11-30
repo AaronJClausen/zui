@@ -191,3 +191,179 @@ test "a snapshot that matches passes, and one that differs fails" {
     , try std.fmt.bufPrint(&line, "{f}", .{differences.next().?}));
     try testing.expectEqual(null, differences.next());
 }
+
+const fake_refresh_ns = 4 * std.time.ns_per_ms;
+
+const PacingFlaw = enum { none, never_waits, acknowledges_any_size };
+
+/// A host on a display that refreshes every `fake_refresh_ns`, showing each
+/// frame committed at the display frame after its commit.
+fn PacingHost(comptime flaw: PacingFlaw) type {
+    return struct {
+        const Self = @This();
+        pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+
+        io: std.Io,
+        first_display_frame: zui.Instant,
+        woken: std.Io.Event = .unset,
+        pixel_size: [2]u32 = .{ 640, 480 },
+        asked_size: ?[2]u32 = null,
+        committed: ?zui.FrameShown = null,
+        shown: ?zui.FrameShown = null,
+
+        fn init(io: std.Io) Self {
+            return .{ .io = io, .first_display_frame = clockNow(io) };
+        }
+
+        fn displayFrameAfter(self: *const Self, instant: zui.Instant) zui.Instant {
+            const since_first = instant.nanoseconds -| self.first_display_frame.nanoseconds;
+            return self.first_display_frame.addNanoseconds((since_first / fake_refresh_ns + 1) * fake_refresh_ns);
+        }
+
+        fn showCommittedFrame(self: *Self) void {
+            const committed = self.committed orelse return;
+            const shown_at = self.displayFrameAfter(committed.at);
+            if (clockNow(self.io).isBefore(shown_at)) return;
+            self.shown = .{ .frame = committed.frame, .at = shown_at };
+            self.committed = null;
+        }
+
+        pub fn zuiPoll(self: *Self, _: zui.WindowId, record: *zui.RecordBuilder) bool {
+            self.showCommittedFrame();
+            const size = self.asked_size orelse self.pixel_size;
+            const polled_at = clockNow(self.io);
+            record.begin(.{ .now = polled_at, .viewport = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) }, .predicted = self.displayFrameAfter(polled_at) });
+            return true;
+        }
+
+        pub fn zuiWaker(self: *Self) zui.Waker {
+            return .{ .context = self, .wakeFn = wake };
+        }
+
+        pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
+            const deadline: zui.Instant = switch (next) {
+                .immediately => return,
+                .next_display_frame => if (flaw == .never_waits) return else self.displayFrameAfter(clockNow(self.io)),
+                .at => |instant| instant,
+                .on_event => clockNow(self.io).addNanoseconds(fake_refresh_ns),
+            };
+            const awake_deadline: std.Io.Clock.Timestamp = .{ .raw = .{ .nanoseconds = deadline.nanoseconds }, .clock = .awake };
+            while (!self.woken.isSet() and clockNow(self.io).isBefore(deadline)) {
+                self.woken.waitTimeout(self.io, .{ .deadline = awake_deadline }) catch {};
+            }
+            self.woken.reset();
+        }
+
+        pub fn zuiSurface(self: *Self, _: zui.WindowId) zui.Surface {
+            return .{ .offscreen = .{ .size = self.pixel_size } };
+        }
+
+        pub fn zuiApply(_: *Self, _: zui.WindowId, _: zui.HostRequests) void {}
+
+        pub fn zuiFrameClock(self: *Self, _: zui.WindowId) zui.FrameClock {
+            self.showCommittedFrame();
+            return .{
+                .predicted = self.displayFrameAfter(clockNow(self.io)),
+                .refresh_ns = fake_refresh_ns,
+                .shown = self.shown,
+                .unacknowledged_size = self.asked_size,
+            };
+        }
+
+        pub fn zuiPresenting(self: *Self, _: zui.WindowId, frame: zui.PresentedFrame) void {
+            if (self.asked_size) |asked| {
+                if (flaw == .acknowledges_any_size or std.meta.eql(asked, frame.pixel_size)) {
+                    self.pixel_size = asked;
+                    self.asked_size = null;
+                }
+            }
+            self.committed = .{ .frame = frame.frame, .at = clockNow(self.io) };
+        }
+
+        fn wake(context: *anyopaque) void {
+            const self: *Self = @ptrCast(@alignCast(context));
+            self.woken.set(self.io);
+        }
+    };
+}
+
+/// A host that keeps no frame clock, as every host does today.
+const UnpacedHost = struct {
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+
+    io: std.Io,
+
+    pub fn zuiPoll(self: *UnpacedHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
+        record.begin(.{ .now = clockNow(self.io), .viewport = .{ 640, 480 } });
+        return true;
+    }
+
+    pub fn zuiWaker(self: *UnpacedHost) zui.Waker {
+        return .{ .context = self, .wakeFn = ignoreWake };
+    }
+
+    pub fn zuiWait(_: *UnpacedHost, _: zui.NextFrame) void {}
+
+    pub fn zuiSurface(_: *UnpacedHost, _: zui.WindowId) zui.Surface {
+        return .{ .offscreen = .{ .size = .{ 640, 480 } } };
+    }
+
+    pub fn zuiApply(_: *UnpacedHost, _: zui.WindowId, _: zui.HostRequests) void {}
+
+    fn ignoreWake(_: *anyopaque) void {}
+};
+
+/// Presents nothing itself: the fake hosts take a frame as committed when
+/// `zuiPresenting` names it.
+fn PacingHarness(comptime Host: type) type {
+    return struct {
+        const Self = @This();
+
+        paced_host: Host,
+
+        pub fn host(self: *Self) *Host {
+            return &self.paced_host;
+        }
+
+        pub fn present(_: *Self, _: zui.WindowId, _: zui.PresentedFrame) void {}
+
+        pub fn resize(self: *Self, _: zui.WindowId, pixel_size: [2]u32) bool {
+            if (!@hasField(Host, "asked_size")) return false;
+            self.paced_host.asked_size = pixel_size;
+            return true;
+        }
+    };
+}
+
+fn clockNow(io: std.Io) zui.Instant {
+    return .fromTimestamp(std.Io.Timestamp.now(io, .awake));
+}
+
+fn pacingViolation(comptime Host: type, paced_host: Host) !?zui_testing.HostViolation {
+    var harness: PacingHarness(Host) = .{ .paced_host = paced_host };
+    return zui_testing.findPacingViolation(Host, &harness, .{ .io = testing.io });
+}
+
+test "a host that paces by its display passes the pacing checks" {
+    if (try pacingViolation(PacingHost(.none), .init(testing.io))) |violation| {
+        std.debug.print("{s}\n", .{violation.description()});
+        return violation.kind;
+    }
+}
+
+test "a host that keeps no frame clock fails the pacing checks" {
+    try testing.expectEqual(error.NoFrameClock, (try pacingViolation(UnpacedHost, .{ .io = testing.io })).?.kind);
+}
+
+test "a host whose display-frame wait returns at once fails the pacing checks" {
+    try testing.expectEqual(error.DisplayFrameNotWaited, (try pacingViolation(PacingHost(.never_waits), .init(testing.io))).?.kind);
+}
+
+test "a host that acknowledges a resize with a frame of the old size fails the pacing checks" {
+    try testing.expectEqual(error.ResizeAcknowledgedEarly, (try pacingViolation(PacingHost(.acknowledges_any_size), .init(testing.io))).?.kind);
+}
+
+test "the host suite leaves the pacing checks off unless asked, as no host keeps a frame clock yet" {
+    const conformance: zui_testing.HostConformance = .{ .io = testing.io };
+    try testing.expect(!conformance.pacing);
+}

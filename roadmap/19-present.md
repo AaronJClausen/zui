@@ -13,7 +13,8 @@ each host, two windows on displays of different rates each run at their
 own, and an idle application uses no CPU; a removed device is recovered
 with its state; a blinking caret redraws its own rectangle.
 
-**Status.** Not started.
+**Status.** In progress: the present contract is in the spec and the
+host contract (`19-present:01-contract`); no host keeps time yet.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -23,7 +24,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `19-present:01-contract` The present contract | not started |
+| `19-present:01-contract` The present contract | done |
 | `19-present:02-the-app-loop` The application loop | not started |
 | `19-present:03-hosts-keep-time` Every host keeps time | not started |
 | `19-present:04-loss-and-resize` Loss and resize | not started |
@@ -89,13 +90,13 @@ of `28-embed:01-embedding-in-spec`'s.
 
 **Done when.**
 
-- [ ] SPEC.md §6.2, §6.6 and §16.3 to §16.4 state the surface, the frame
+- [x] SPEC.md §6.2, §6.6 and §16.3 to §16.4 state the surface, the frame
   clock, the predicted instant, redraw and resize
-- [ ] `checkHost` and `checkHostAndRenderer` check present paths, with
+- [x] `checkHost` and `checkHostAndRenderer` check present paths, with
   their messages and compile-error cases
-- [ ] the host suites have checks for pacing, written to fail on today's
+- [x] the host suites have checks for pacing, written to fail on today's
   hosts
-- [ ] the surface can be a child of a window's, as
+- [x] the surface can be a child of a window's, as
   `28-embed:04-compositor-layers` needs, though no host makes one yet
 
 **To settle.** Whether motion reads the predicted instant in place of
@@ -106,7 +107,29 @@ timers and gestures keep `now`.
 
 **Spec.** §6.2, §6.6, §16.3, §16.4, which this item rewrites.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §6.2, §6.6, §16.3 and §16.4 state the surface
+(a window's id, pixel size, scale, format and present path, and a child
+placed in a window's surface), who commits on each path, the frame
+clock, the predicted instant, redraw and resize; §19.4 the pacing
+checks. In code: `zui.PresentPath` and `zui_present_paths`, by default
+the paths of a party's surface kinds, which `checkHostAndRenderer`
+requires a pair to share; `zuiFrameClock` and `zuiPresenting`, declared
+together; `FrameParams.predicted`, carried on the wire;
+`NextFrame.next_display_frame`, which every host and `zui_app` take as
+`.immediately` for now; `zui.ChildPlacement`; and the `embedded` kind,
+an embedder's target, in place of `library`, which the sokol renderer
+and its conformance harness draw sokol_app's swapchain through. Six new
+compile-error cases pin the messages. The host suite's pacing checks,
+`HostConformance.pacing` and `findPacingViolation`, are off by default;
+a fake host that paces passes them, and one with no clock, one whose
+display-frame wait returns at once and one that acknowledges a resize
+with a frame of the old size each fail them. The To settle took its
+default, recorded under *Made* in `roadmap/decisions.md`. What remains
+of the contract in code, the spec's `Surface` struct, requested frames
+at the display frame, motion on the predicted instant and `.redraw`, is
+`19-present:02-the-app-loop`'s; hosts keeping time,
+`19-present:03-hosts-keep-time`'s; a child surface,
+`28-embed:04-compositor-layers`'s.
 
 ## 19-present:02-the-app-loop — The application loop
 
@@ -141,7 +164,15 @@ host is told a frame was shown when it was, not before it is submitted.
 A renderer is started with an allocator, an `Io` and its preferences, is
 told which window it draws, and can start before any surface exists.
 Waits on a render thread are bounded. A renderer's error suspends its
-surfaces and is retried; it does not end the run.
+surfaces and is retried; it does not end the run. `zuiPresenting` is
+called on the thread that submits, just before the renderer presents,
+since Wayland's configure acknowledgement and frame callback must be in
+the commit the renderer's swap makes; a host takes the call on that
+thread, which may be the render thread. The step also makes what
+`19-present:01-contract` left to it: `zui.Surface` as the spec's struct
+(a window's id, pixel size, scale, format and present path), a requested
+frame waiting for `.next_display_frame`, animation and `ui.dt()` reading
+`expectedOnScreen()`, and the `.redraw` event.
 
 **Done when.**
 

@@ -752,7 +752,7 @@ pub const X11Host = struct {
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
         const frame_at: ?zui.Instant = switch (next) {
-            .immediately => return,
+            .immediately, .next_display_frame => return,
             .on_event => null,
             .at => |instant| instant,
         };

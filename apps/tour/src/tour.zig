@@ -1245,7 +1245,7 @@ pub fn Tour(comptime kit: type) type {
                 return switch (next_frame) {
                     .on_event => .idle,
                     .at => .wait,
-                    .immediately => .live,
+                    .immediately, .next_display_frame => .live,
                 };
             }
 
@@ -1308,6 +1308,7 @@ pub fn Tour(comptime kit: type) type {
             var next_bytes: [32]u8 = undefined;
             const next = switch (perf.next_frame) {
                 .immediately => "immediately",
+                .next_display_frame => "next display frame",
                 .at => std.fmt.bufPrint(&next_bytes, "in {d:.2} s", .{perf.next_frame_seconds}) catch "later",
                 .on_event => "on input (sleeping)",
             };

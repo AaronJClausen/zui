@@ -1,7 +1,7 @@
 const zui = @import("zui");
 
 const Host = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.library);
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
     pub const zui_output_formats = .scrgb_fp16;
 
     pub fn zuiPoll(_: *Host, _: zui.WindowId, _: *zui.RecordBuilder) bool {
@@ -14,7 +14,7 @@ const Host = struct {
     pub fn zuiWait(_: *Host, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *Host, _: zui.WindowId) zui.Surface {
-        return .library;
+        return .{ .offscreen = .{ .size = .{ 1, 1 } } };
     }
 
     pub fn zuiApply(_: *Host, _: zui.WindowId, _: zui.HostRequests) void {}
