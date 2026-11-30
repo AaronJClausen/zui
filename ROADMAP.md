@@ -148,9 +148,8 @@ last package has landed.
 | `16-defects:21-profile-tests-under-load` | `profile/`, `build.zig` | | in progress: the tests judge a clock of their own; side-by-side `test-all` passed 2 runs in 3, the third failing in `core/zui_profile`'s sampled-loads test (`counters_tests.zig:219`), and waits on `16-defects:29-sampled-loads-under-load` |
 | `16-defects:29-sampled-loads-under-load` | `core/zui_profile/`, `build.zig`, `docs/development.md` | | |
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
-| `11-polish:63-color-adjustments-and-high-contrast` | `core/zui_design/`, `apps/tour/`, `apps/review/` | | |
 | `26-profile:02-collector` | `core/zui_profile/`, `apps/tour/` | `26-profile:01-profiler-in-spec` | in progress: the collector is built; the tour's run remains |
-| `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | |
+| `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | in progress: `en-XA` and `ar-XB` are in `zui_locale`; the tour's run in them waits on the tour adopting catalogs |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
 | `17-draw:08-stacking-contexts` | `SPEC.md`, `core/src/`, `core/zui_widgets*/`, `core/bench/` | | |
 | `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-zui-draw` | |

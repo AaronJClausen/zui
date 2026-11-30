@@ -40,10 +40,10 @@ Each changes the default's seeds (its accent, its neutral and, where it
 says so, its status hues), its type scale, its shape roles and corner
 shape, its density table where it spaces differently, and its motion,
 and keeps every tone, so each meets the same contrast targets as the
-default in light, dark and high contrast, at every density and for every
-color vision the user may choose. Each value's source is in its design's
-doc comment: learn.microsoft.com's Windows design pages for Fluent;
-libadwaita's stylesheets (`_colors.scss`, `_palette.scss`,
+default in light, dark and high contrast, at every density and under
+every color adjustment the user may choose. Each value's source is in
+its design's doc comment: learn.microsoft.com's Windows design pages for
+Fluent; libadwaita's stylesheets (`_colors.scss`, `_palette.scss`,
 `_common.scss`, `widgets/_labels.scss`), its CSS variables and
 `org.gnome.desktop.interface` for libadwaita; Breeze's colour schemes
 and `breezemetrics.h`, Kirigami's `Units` and `Heading`, and
@@ -139,10 +139,11 @@ directory in the application's `build.zig.zon`, and its module is
   follow the density and `Preferences.pointer`, not the design, so for
   children's large targets come from its spacing, its text and an
   application choosing `.pointer = .touch` for its users.
-- **Categories are not held apart under color vision.** Colourful's
-  eight categories are told apart by hue in typical vision, and each is
-  named in text beside it; maximalist's are the same, and hobby's earth
-  tones, at a chroma of 0.1 or less, are told apart least of all.
+- **Categories are not held apart under a color adjustment.**
+  Colourful's eight categories are told apart by hue in typical vision,
+  and each is named in text beside it; maximalist's are the same, and
+  hobby's earth tones, at a chroma of 0.1 or less, are told apart least
+  of all.
 - **A look that needs drawing is not here.** Every design is seeds,
   type, shape, density and motion. What a design cannot say in them, a
   bevel, a texture, a frame or a pixel grid, waits for
