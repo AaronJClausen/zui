@@ -204,9 +204,11 @@ CI's first run on Windows lost the flood's press in both host-suite
 tests: each move re-armed `TrackMouseEvent` while the real cursor was
 off the hidden window, so Windows posted a leave after every move, and
 once the inbox's 512 events were all leaves it dropped the press. A move
-or leave now replaces a move or leave of the same pointer before it, and
-a full inbox drops its oldest of either, so a drag outside the window
-under capture cannot flood it either.
+now replaces the moves and leaves of its pointer queued just before it,
+a leave replaces a leave, and a full inbox drops its oldest move or
+leave, so a drag outside the window under capture cannot flood it
+either. Replacing a move with the leave after it lost the suite's first
+posted move, so the last move is kept.
 
 ## 16-defects:03-linux-host — The Linux host
 

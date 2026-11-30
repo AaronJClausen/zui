@@ -25,19 +25,20 @@ pub const Inbox = struct {
     /// The DPI at which a pixel is a layout unit.
     pub const unscaled_dpi = 96;
 
-    /// A move or leave following a move or leave of the same pointer replaces
-    /// it, and a full inbox drops its oldest move or leave to make room, so
-    /// no press or release is lost to a flood of them. Moves outside the
-    /// window, such as a drag under capture, each re-arm `TrackMouseEvent`,
-    /// which posts a leave straight away: a move, leave, move flood.
+    /// A move replaces the moves and leaves of its pointer queued just before
+    /// it, a leave replaces a leave, and a full inbox drops its oldest move
+    /// or leave to make room, so no press or release is lost to a flood of
+    /// them. Moves outside the window, such as a drag under capture, each
+    /// re-arm `TrackMouseEvent`, which posts a leave straight away: a move,
+    /// leave, move flood.
     pub fn push(self: *Inbox, event: zui.Event) void {
-        if (hoveringPointer(event)) |pointer| if (self.event_count > 0) {
-            const last = &self.events[self.event_count - 1];
-            if (hoveringPointer(last.*) == pointer) {
-                last.* = event;
-                return;
-            }
-        };
+        switch (event) {
+            .pointer_move => |move| while (self.event_count > 0 and hoveringPointer(self.events[self.event_count - 1]) == move.pointer.id) {
+                self.event_count -= 1;
+            },
+            .pointer_leave => if (self.event_count > 0 and std.meta.eql(self.events[self.event_count - 1], event)) return,
+            else => {},
+        }
         if (!self.makeRoom()) {
             self.dropped_events +|= 1;
             return;
@@ -161,17 +162,20 @@ test "consecutive moves of one pointer become the last, and a full inbox drops i
     try std.testing.expectEqual(@as(u32, 1), inbox.dropped_events);
 }
 
-test "moves each followed by a leave become the last of them, and a press after them is kept" {
+test "moves each followed by a leave become the last move and its leave, and a press after them is kept" {
     var inbox: Inbox = .{};
     const press: zui.PointerButton = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 1, 1 }, .at = .zero } };
-    for (0..Inbox.event_capacity * 4) |index| {
+    const moves = Inbox.event_capacity * 4;
+    for (0..moves) |index| {
         inbox.push(mouseMove(@floatFromInt(index)));
+        inbox.push(.{ .pointer_leave = .mouse });
         inbox.push(.{ .pointer_leave = .mouse });
     }
     inbox.push(.{ .pointer_down = press });
-    try std.testing.expectEqual(@as(usize, 2), inbox.event_count);
-    try std.testing.expectEqual(zui.PointerId.mouse, inbox.events[0].pointer_leave);
-    try std.testing.expect(inbox.events[1] == .pointer_down);
+    try std.testing.expectEqual(@as(usize, 3), inbox.event_count);
+    try std.testing.expectEqual(@as(f32, moves - 1), inbox.events[0].pointer_move.pointer.position[0]);
+    try std.testing.expectEqual(zui.PointerId.mouse, inbox.events[1].pointer_leave);
+    try std.testing.expect(inbox.events[2] == .pointer_down);
 
     inbox = .{};
     for (0..Inbox.event_capacity / 2) |_| {
