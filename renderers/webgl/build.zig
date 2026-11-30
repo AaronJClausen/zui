@@ -50,6 +50,7 @@ fn webglModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
         .{ .name = "zui", .module = b.dependency("zui_core", core_options.on(target, optimize)).module("zui") },
         .{ .name = "zui_testing", .module = b.dependency("zui_core", core_options.on(target, optimize)).module("zui_testing") },
         .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
+        .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
     }) catch @panic("out of memory");
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }

@@ -31,8 +31,8 @@ slices it then.
 | `17-draw:01-primitives-in-spec` The primitives and their mathematics, in the spec | done |
 | `17-draw:02-scene-builder` The scene builder | done: the text wall in 102 µs and the box tree in 12.6 µs, in benchmarking mode |
 | `17-draw:03-cpu-reference` The CPU reference renderer | done |
-| `17-draw:04-conformance-on-the-reference` Conformance against the reference | done; `test-draw` holds WebGL to interiors alone until `17-draw:05` |
-| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | in progress: slices 1 and 2, raylib removed and the sokol renderer on `zui_draw` (the tour from 165 draws and 978 KB a frame to 1.6 and 167 KB); the WebGL renderer next |
+| `17-draw:04-conformance-on-the-reference` Conformance against the reference | done |
+| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | in progress: slices 1 to 3, raylib removed and the sokol and WebGL renderers on `zui_draw` (the tour on sokol from 165 draws and 978 KB a frame to 1.6 and 167 KB, on the page from 1.35 MB a frame to 79 KB) |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:08-stacking-contexts` Stacking contexts | built; dialogs take the frame; counts within 2%; `bench-compare` deferred by the owner |
@@ -442,16 +442,19 @@ running.
   exist in the repository
 - [ ] the tour and the test card run on Windows, Wayland, X11 and the
   web, and pass `17-draw:04-conformance-on-the-reference`'s suite
-- [ ] bytes uploaded and draw calls for the tour's frames are measured
+- [x] bytes uploaded and draw calls for the tour's frames are measured
   before and after
 
 **Waits for** `17-draw:04-conformance-on-the-reference`.
 
 **Spec.** §3.2, §16.2.
 
-**Status.** In progress: slices 1 and 2, raylib removed and the sokol
-renderer on `zui_draw`'s primitives; next, the page's drawer (slice 3).
-Whether the tour and the test card run on Windows waits on CI.
+**Status.** In progress: slices 1 to 3, raylib removed and the sokol
+renderer and the page's drawer on `zui_draw`'s primitives. Whether the
+tour and the test card run on Windows waits on CI. The outline tracers
+and the taps' copies are gone; each shape's coverage is the CPU
+reference's and a GLSL port of it in each renderer, until
+`18-gpu:02-shaders` writes the one shader set.
 
 Slice 1 removed `renderers/raylib/` with its adapter host, its
 conformance harness, its `tour`, `test-card` and `review` targets, its
@@ -501,6 +504,40 @@ the renderer's writes (buffers and images), `Renderer.last_frame`:
 |---|---|---|---|---|
 | before, sokol_gl | 49,544 (165 a frame) | 946 | 293.4 MB (978 KB a frame) | 8.4 MB |
 | after, `zui_draw` | 480 (1.6 a frame) | 7 | 50.1 MB (167 KB a frame) | 2.2 MB, the frame the atlas is uploaded |
+
+Slice 3 draws the page through `zui_draw`:
+`renderers/webgl/src/draw_list.zig` and `backdrop_blur.zig` are gone.
+`zui_webgl.RendererOn(Page)` builds each frame into a scene over a
+`zui_draw.SceneMemory` reserved at `init`, with `Device.backdrop_blurs`
+the page's answer whether its canvas can blur, and hands the page a
+`DrawnFrame` that points at the scene's primitives, clips, transforms
+and batches, each batch's material, and each blur's region and
+`zui_draw.BlurTaps`. `web/frame_drawer.mjs` uploads the primitives once
+a frame, its clips and transforms into a float texture, and draws them
+as instanced quads, the fragment stage a GLSL ES 3.00 port of the CPU
+reference's coverage, gradient, shadow and glyph sampling; a blur's
+batch draws its tint over the blurred backdrop inside its shape, a
+material's batch its pattern. `test-draw` now fails any pixel beyond its
+kind's tolerance: over the tour's 13 frames the largest difference is 1
+level, at a rectangle's interior, a border or a glyph, with one sample
+or four, where it was 105 to 190 at edges and borders before.
+`test-demo`, `test-input`, `test-host` and `test-site` pass. Headless
+Chromium draws with SwiftShader, which runs every branch of a shader
+whether it is taken or not: one program for every kind drew a tour frame
+in about 300 ms there, so each batch is drawn in runs of one variant of
+the program, by kind, corners, border and transform, each run one
+instanced draw, which takes about 75 ms, against 35 ms for the triangles
+before; on a GPU one program and one draw a batch would do. Counted by
+the drawer, `FrameDrawer.drawn`, over `test-draw`'s 13 frames of the
+tour at 1440 × 900 (the glyph atlas's 2 MB uploads aside; times the
+fastest of five, in Debug, as indications only):
+
+| | bytes uploaded a frame, mean | most | draw calls a frame, mean | most |
+|---|---|---|---|---|
+| before, one sample, text | 1,348,738 | 5,670,252 | 28.9 | 143 |
+| after, one sample, text | 78,959 | 144,976 | 91.9 | 183 |
+| before, four samples, no text | 1,013,938 | 5,334,560 | 9.0 | 18 |
+| after, four samples, no text | 15,372 | 81,040 | 44.5 | 119 |
 
 ## 17-draw:06-effects — Effects on the new pipeline
 

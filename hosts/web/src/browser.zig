@@ -144,11 +144,11 @@ export fn zuiWebDrawNewestFrame(canvas: u32) bool {
     return true;
 }
 
-/// Since `zuiWebInit`, how often a frame left a shape out, drew a clip
-/// or transform as its parent, or a blur or material as what it lowers
-/// to, because the draw list was full.
-export fn zuiWebDrawListOverflows() u32 {
-    return renderer.drawListOverflows();
+/// Since `zuiWebInit`, the commands frames left out because the scene was
+/// full, and the backdrop blurs drawn as their tint alone because the
+/// frame's blurs were.
+export fn zuiWebSceneOverflows() u32 {
+    return renderer.sceneOverflows();
 }
 
 /// The canvas's size in CSS pixels, which are layout units, and

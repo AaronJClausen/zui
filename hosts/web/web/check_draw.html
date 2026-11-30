@@ -45,7 +45,7 @@
         const { gl } = drawer;
         const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
         gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        return { width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, overflows: wasm.zuiWebDrawListOverflows(), glyphOverflows: wasm.zuiWebGlyphOverflows(), pixels: pixels.toBase64() };
+        return { width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, overflows: wasm.zuiWebSceneOverflows(), glyphOverflows: wasm.zuiWebGlyphOverflows(), drawn: drawer.drawn, pixels: pixels.toBase64() };
       }
     }
     return { drawer, drawFrame };

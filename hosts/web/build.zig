@@ -17,6 +17,7 @@ pub fn build(b: *std.Build) void {
 
     const web_module = webModule(b, "src/root.zig", target, optimize, core_options);
     web_module.addImport("zui_testing", b.dependency("zui_core", core_options.on(target, optimize)).module("zui_testing"));
+    web_module.addImport("zui_draw", b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw"));
     web_module.sanitize_thread = core_options.sanitize_thread;
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = web_module });
     const test_step = b.step("test", "Run the unit tests, the web host's conformance on a scripted page, and the compile errors");

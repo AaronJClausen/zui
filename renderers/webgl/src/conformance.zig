@@ -60,5 +60,5 @@ test "the renderer conforms, its frames handed to a page that draws none" {
     defer harness.drawn.deinit();
     try zui_testing.expectRendererConforms(PageRenderer, &harness, .{ .gpa = std.testing.allocator, .io = std.testing.io });
     try std.testing.expectEqual(6, harness.drawn.page.frames);
-    try std.testing.expectEqual(0, harness.drawn.drawListOverflows());
+    try std.testing.expectEqual(0, harness.drawn.sceneOverflows());
 }

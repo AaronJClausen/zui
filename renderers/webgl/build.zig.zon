@@ -6,6 +6,7 @@
     .dependencies = .{
         .zui_core = .{ .path = "../../core" },
         .zui_glyphs = .{ .path = "../../text/glyphs" },
+        .zui_draw = .{ .path = "../../draw" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "web" },
 }

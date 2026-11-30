@@ -17,7 +17,7 @@ const GlyphBox = zui_glyphs.GlyphBox;
 /// @memcpy(room, regular_ttf);
 /// const body_font = try text.addTrueTypeFont(regular_ttf.len);
 /// stream.fingerprint = zui_wire.fingerprintOf(&text);
-/// draw_list.layOut(frame.commands(), frame.params, &text);
+/// try renderer.init(.{ .web = .{ .canvas = 0 } }, &text);
 /// ```
 pub const Text = struct {
     pub const max_font_bytes = 1 << 20;

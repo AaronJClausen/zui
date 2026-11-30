@@ -1,59 +1,128 @@
-const vertexBytes = 56;
-const batchBytes = 28;
-const backdropBlurBytes = 28;
-const blurTapBytes = 8;
+const batchBytes = 16;
+const backdropBlurBytes = 24;
 const materialFloats = 16;
-const noMaterial = 0xffffffff;
+const none = 0xffffffff;
 const glyphAtlasSide = 1024;
-const drawnFrameBytes = 56;
+const drawnFrameBytes = 76;
+const clipFloats = 4;
+const transformFloats = 12;
+// Clips, then transforms, one RGBA32F texel per four floats, each table
+// starting a row of its own: 4,096 clips and 1,024 transforms of three
+// texels each, as zui_draw's builder holds at most.
+const tableWidth = 1024;
+const clipRows = 4;
+const transformRows = 3;
+// Each attribute of a primitive the vertex stage reads, at its location.
+const primitiveAttributes = ["header", "clipAndTransform", "bounds", "radii", "atlasRectangle", "edge", "firstColor", "secondColor"];
 
-const vertexShaderSource = `#version 300 es
-in vec2 position;
-in vec4 color;
-in uint textureKind;
-in vec2 textureCoordinates;
-in vec4 texturePerUnit;
-in vec4 textureBounds;
-uniform vec2 viewport;
-out vec4 drawnColor;
-flat out uint drawnTextureKind;
-out vec2 interpolatedTextureCoordinates;
-flat out vec2 textureAtOrigin;
-flat out vec4 drawnTexturePerUnit;
-flat out vec4 drawnTextureBounds;
+// One instance a primitive, its quad the device pixels it may cover:
+// its painted area through its transform, grown by a pixel, rounded out
+// and cut by its clip and the target.
+const primitiveVertexShaderSource = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D tables;
+uniform vec2 targetSize;
+in uvec4 header;
+in uvec2 clipAndTransform;
+in vec4 bounds;
+in vec4 radii;
+in uvec4 atlasRectangle;
+in vec4 edge;
+in vec4 firstColor;
+in vec4 secondColor;
+flat out vec4 drawnBounds;
+flat out vec4 drawnRadii;
+flat out uvec4 drawnAtlasRectangle;
+flat out vec4 drawnEdge;
+flat out vec4 drawnFirstColor;
+flat out vec4 drawnSecondColor;
+flat out vec4 drawnClip;
+flat out vec4 toLocalLinear;
+flat out vec2 toLocalOffset;
+const vec2 corners[6] = vec2[6](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
+
+vec4 tableTexel(int index) {
+  return texelFetch(tables, ivec2(index % ${tableWidth}, index / ${tableWidth}), 0);
+}
+
+vec2 mapped(vec4 linear, vec2 offset, vec2 point) {
+  return vec2(linear.x * point.x + linear.z * point.y + offset.x, linear.y * point.x + linear.w * point.y + offset.y);
+}
+
 void main() {
-  gl_Position = vec4(2.0 * position.x / viewport.x - 1.0, 1.0 - 2.0 * position.y / viewport.y, 0.0, 1.0);
-  drawnColor = color;
-  drawnTextureKind = textureKind;
-  interpolatedTextureCoordinates = textureCoordinates;
-  textureAtOrigin = textureCoordinates;
-  drawnTexturePerUnit = texturePerUnit;
-  drawnTextureBounds = textureBounds;
+  uint clipIndex = clipAndTransform.x;
+  uint transformIndex = clipAndTransform.y;
+  vec4 painted = bounds;
+  const uint shadowKind = 3u;
+  if (header.x == shadowKind && edge.x > 0.0) painted += vec4(-1.0, -1.0, 1.0, 1.0) * max(edge.x, 1.0);
+  vec4 device = painted;
+  toLocalLinear = vec4(1.0, 0.0, 0.0, 1.0);
+  toLocalOffset = vec2(0.0);
+  if (transformIndex != 0u) {
+    int firstTexel = ${clipRows * tableWidth} + 3 * int(transformIndex);
+    vec4 first4 = tableTexel(firstTexel);
+    vec4 second4 = tableTexel(firstTexel + 1);
+    vec4 third4 = tableTexel(firstTexel + 2);
+    vec4 toDeviceLinear = first4;
+    vec2 toDeviceOffset = second4.xy;
+    toLocalLinear = vec4(second4.zw, third4.xy);
+    toLocalOffset = third4.zw;
+    vec2 a = mapped(toDeviceLinear, toDeviceOffset, painted.xy);
+    vec2 b = mapped(toDeviceLinear, toDeviceOffset, painted.zy);
+    vec2 c = mapped(toDeviceLinear, toDeviceOffset, painted.zw);
+    vec2 d = mapped(toDeviceLinear, toDeviceOffset, painted.xw);
+    device = vec4(min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
+  }
+  vec4 clip = tableTexel(int(clipIndex));
+  vec2 low = max(max(floor(device.xy - 1.0), floor(clip.xy)), vec2(0.0));
+  vec2 high = min(min(ceil(device.zw + 1.0), ceil(clip.zw)), targetSize);
+  high = max(high, low);
+  vec2 position = mix(low, high, corners[gl_VertexID]);
+  gl_Position = vec4(2.0 * position.x / targetSize.x - 1.0, 1.0 - 2.0 * position.y / targetSize.y, 0.0, 1.0);
+  drawnBounds = bounds;
+  drawnRadii = radii;
+  drawnAtlasRectangle = atlasRectangle;
+  drawnEdge = edge;
+  drawnFirstColor = firstColor;
+  drawnSecondColor = secondColor;
+  drawnClip = clip;
 }`;
 
-// The atlas holds 1 inside a glyph and 0 between glyphs, then coverage,
-// so a texel sampled at a glyph's edge darkens as zui-sokol's white RGBA
-// texels do beside its clear ones. A material's pattern is zui-sokol's
-// material shader's.
-const fragmentShaderSource = `#version 300 es
+// Each pixel's coverage, gradient, shadow and glyph sample, as zui_draw's
+// CPU reference computes them, blended premultiplied over the target, for
+// one variant `variantOf` names, with linear colors or 8-bit ones. A
+// material's pattern is zui-sokol's material shader's; a backdrop blur's
+// tint is drawn over the blurred backdrop inside its shape. SwiftShader,
+// which draws where the browser has no GPU, runs every branch a shader
+// has, taken or not, so each variant holds only the code it runs.
+const primitiveFragmentShaderSource = (variant, colorsAreLinear) => `#version 300 es
+${variant.split(" ").map((name) => `#define ${name}`).join("\n")}
+${colorsAreLinear ? "#define LINEAR_COLORS" : ""}
 precision highp float;
+precision highp int;
 uniform highp sampler2D glyphAtlas;
 uniform highp sampler2D blurredBackdrop;
-uniform float pixelsPerUnit;
 uniform float targetHeight;
+uniform float pixelsPerUnit;
 uniform vec4 materialFirstColor;
 uniform vec4 materialSecondColor;
 uniform vec4 materialSizeAndScale;
 uniform vec4 materialPatternAndPhase;
-in vec4 drawnColor;
-flat in uint drawnTextureKind;
-in vec2 interpolatedTextureCoordinates;
-flat in vec2 textureAtOrigin;
-flat in vec4 drawnTexturePerUnit;
-flat in vec4 drawnTextureBounds;
+flat in vec4 drawnBounds;
+flat in vec4 drawnRadii;
+flat in uvec4 drawnAtlasRectangle;
+flat in vec4 drawnEdge;
+flat in vec4 drawnFirstColor;
+flat in vec4 drawnSecondColor;
+flat in vec4 drawnClip;
+flat in vec4 toLocalLinear;
+flat in vec2 toLocalOffset;
 out vec4 fragmentColor;
 
 const float tau = 6.2831853;
+const float sqrtHalf = 0.70710677;
+const float chamferInset = 0.58578646;
 
 float sheen(vec2 local, vec2 size, float phase) {
   float along = dot(local / max(size, vec2(1.0)), vec2(0.5));
@@ -81,21 +150,276 @@ vec4 material(vec2 local) {
   return mix(materialFirstColor, materialSecondColor, amount);
 }
 
-void main() {
-  vec4 texel = vec4(1.0);
-  if (drawnTextureKind == 1u) {
-    vec2 windowPosition = vec2(gl_FragCoord.x, targetHeight - gl_FragCoord.y) / pixelsPerUnit;
-    vec2 coordinates = textureAtOrigin + drawnTexturePerUnit.xy * windowPosition.x + drawnTexturePerUnit.zw * windowPosition.y;
-    bool inGlyph = all(greaterThanEqual(coordinates, drawnTextureBounds.xy)) && all(lessThan(coordinates, drawnTextureBounds.zw));
-    vec2 glyph = texture(glyphAtlas, coordinates).rg;
-    texel = inGlyph ? vec4(glyph.rrr, glyph.g) : vec4(0.0);
-  } else if (drawnTextureKind == 2u) {
-    texel = vec4(texelFetch(blurredBackdrop, ivec2(gl_FragCoord.xy), 0).rgb, 1.0);
-  } else if (drawnTextureKind == 3u) {
-    texel = material(interpolatedTextureCoordinates);
+float quantized(float coverage) {
+  return floor(clamp(coverage, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+}
+
+float encoded(float linear) {
+  float magnitude = abs(linear);
+  float value = magnitude <= 0.0031308 ? magnitude * 12.92 : 1.055 * pow(magnitude, 1.0 / 2.4) - 0.055;
+  return linear < 0.0 ? -value : value;
+}
+
+float decoded(float value) {
+  return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
+}
+
+vec4 workingColor(vec4 color) {
+#ifdef LINEAR_COLORS
+  return vec4(encoded(color.r), encoded(color.g), encoded(color.b), color.a);
+#else
+  return color;
+#endif
+}
+
+float cubeRoot(float value) {
+  return sign(value) * pow(abs(value), 1.0 / 3.0);
+}
+
+vec3 oklabFromLinear(vec3 rgb) {
+  float l = cubeRoot(0.4122214708 * rgb.r + 0.5363325363 * rgb.g + 0.0514459929 * rgb.b);
+  float m = cubeRoot(0.2119034982 * rgb.r + 0.6806995451 * rgb.g + 0.1073969566 * rgb.b);
+  float s = cubeRoot(0.0883024619 * rgb.r + 0.2817188376 * rgb.g + 0.6299787005 * rgb.b);
+  return vec3(
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+}
+
+vec3 linearFromOklab(vec3 lab) {
+  float l = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+  float m = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+  float s = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+  l = l * l * l;
+  m = m * m * m;
+  s = s * s * s;
+  return vec3(
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+}
+
+// As zui.Color.mixOklab, rounded to 8 bits, or zui.ExtendedColor's, then
+// as the target blends it.
+vec4 mixedOklab(vec4 from, vec4 to, float amount) {
+#ifdef LINEAR_COLORS
+  vec3 mixed = linearFromOklab(mix(oklabFromLinear(from.rgb), oklabFromLinear(to.rgb), amount));
+  return workingColor(vec4(mixed, from.a + (to.a - from.a) * amount));
+#else
+  vec3 fromLinear = vec3(decoded(from.r), decoded(from.g), decoded(from.b));
+  vec3 toLinear = vec3(decoded(to.r), decoded(to.g), decoded(to.b));
+  vec3 mixed = clamp(linearFromOklab(mix(oklabFromLinear(fromLinear), oklabFromLinear(toLinear), amount)), 0.0, 1.0);
+  vec3 encodedMixed = vec3(encoded(mixed.r), encoded(mixed.g), encoded(mixed.b));
+  float alpha = from.a * 255.0 + (to.a * 255.0 - from.a * 255.0) * amount;
+  return vec4(floor(encodedMixed * 255.0 + 0.5), floor(alpha + 0.5)) / 255.0;
+#endif
+}
+
+float clipCoverage(vec2 centre) {
+  float across = clamp(min(centre.x + 0.5, drawnClip.z) - max(centre.x - 0.5, drawnClip.x), 0.0, 1.0);
+  float down = clamp(min(centre.y + 0.5, drawnClip.w) - max(centre.y - 0.5, drawnClip.y), 0.0, 1.0);
+  return across * down;
+}
+
+float edgeCoverage(float d, vec2 n) {
+  float a = max(abs(n.x), abs(n.y));
+  float b = min(abs(n.x), abs(n.y));
+  if (b < 0.000244140625) b = 0.0;
+  float outer = (a + b) * 0.5;
+  float inner = (a - b) * 0.5;
+  if (d <= -outer) return 1.0;
+  if (d >= outer) return 0.0;
+  if (abs(d) <= inner) return 0.5 - d / a;
+  if (d < 0.0) return 1.0 - (d + outer) * (d + outer) / (2.0 * a * b);
+  return (outer - d) * (outer - d) / (2.0 * a * b);
+}
+
+float deviceEdge(float d, vec2 n) {
+#ifndef TRANSFORMED
+  return edgeCoverage(d, n);
+#else
+  vec4 m = toLocalLinear;
+  vec2 g = vec2(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
+  float length = sqrt(g.x * g.x + g.y * g.y);
+  if (length < 0.00000095367431640625) return d <= 0.0 ? 1.0 : 0.0;
+  return edgeCoverage(d / length, g / length);
+#endif
+}
+
+// The corner's distance, then its normal.
+vec3 cornerDistance(vec2 q, float r) {
+#if defined(CORNERS_ROUND)
+  float length = sqrt(q.x * q.x + q.y * q.y);
+  if (length < 0.0009765625) return vec3(-r, sqrtHalf, sqrtHalf);
+  return vec3(length - r, q / length);
+#elif defined(CORNERS_CONTINUOUS)
+  vec2 squares = q * q;
+  float norm = sqrt(sqrt(squares.x * squares.x + squares.y * squares.y));
+  if (norm < 0.0009765625) return vec3(-r, sqrtHalf, sqrtHalf);
+  vec2 cubes = squares * q;
+  float gradient = sqrt(cubes.x * cubes.x + cubes.y * cubes.y);
+  return vec3((norm - r) * (norm * norm * norm) / gradient, cubes / gradient);
+#else
+  return vec3((q.x + q.y - r) * sqrtHalf, sqrtHalf, sqrtHalf);
+#endif
+}
+
+vec2 fromCorner(int corner, vec2 p, vec4 box, float r) {
+  if (corner == 0) return vec2((box.x + r) - p.x, (box.y + r) - p.y);
+  if (corner == 1) return vec2(p.x - (box.z - r), (box.y + r) - p.y);
+  if (corner == 2) return vec2(p.x - (box.z - r), p.y - (box.w - r));
+  return vec2((box.x + r) - p.x, p.y - (box.w - r));
+}
+
+float shapeCoverage(vec2 p, vec4 box, vec4 cornerRadii) {
+  if (!(box.x < box.z && box.y < box.w)) return 0.0;
+  float across = max(0.0, deviceEdge(box.x - p.x, vec2(1.0, 0.0)) + deviceEdge(p.x - box.z, vec2(1.0, 0.0)) - 1.0);
+  float down = max(0.0, deviceEdge(box.y - p.y, vec2(0.0, 1.0)) + deviceEdge(p.y - box.w, vec2(0.0, 1.0)) - 1.0);
+  float coverage = across * down;
+  for (int corner = 0; corner < 4; corner += 1) {
+    float r = cornerRadii[corner];
+    if (r == 0.0) continue;
+    vec2 q = fromCorner(corner, p, box, r);
+    if (!(q.x > 0.0 && q.y > 0.0 && q.x < r + 1.0 && q.y < r + 1.0)) continue;
+    vec3 distanceAndNormal = cornerDistance(q, r);
+    float curve = deviceEdge(distanceAndNormal.x, distanceAndNormal.yz);
+#ifdef CORNERS_CHAMFER
+    coverage = (min(coverage, curve) + coverage * curve) * 0.5;
+#else
+    coverage = min(coverage, curve);
+#endif
   }
-  fragmentColor = texel * drawnColor;
+  return coverage;
+}
+
+float shadowDistance(vec2 p, vec4 box, vec4 cornerRadii) {
+  bool isLeft = p.x < (box.x + box.z) * 0.5;
+  bool isTop = p.y < (box.y + box.w) * 0.5;
+  int corner = isTop ? (isLeft ? 0 : 1) : (isLeft ? 3 : 2);
+  float r = cornerRadii[corner];
+  vec2 q = fromCorner(corner, p, box, r);
+  float sides = max(q.x, q.y) - r;
+  if (!(q.x > 0.0 && q.y > 0.0)) return sides;
+  return max(sides, cornerDistance(q, r).x);
+}
+
+float glyphCoverageTexel(int column, int row) {
+  ivec2 size = ivec2(drawnAtlasRectangle.zw);
+  if (column < 0 || row < 0 || column >= size.x || row >= size.y) return 0.0;
+  return texelFetch(glyphAtlas, ivec2(drawnAtlasRectangle.xy) + ivec2(column, row), 0).g;
+}
+
+float glyphCoverage(vec2 p) {
+  vec2 size = vec2(drawnAtlasRectangle.zw);
+  float u = (p.x - drawnBounds.x) * size.x / (drawnBounds.z - drawnBounds.x) - 0.5;
+  float v = (p.y - drawnBounds.y) * size.y / (drawnBounds.w - drawnBounds.y) - 0.5;
+  float columnFloor = floor(u);
+  float rowFloor = floor(v);
+  float x = u - columnFloor;
+  float y = v - rowFloor;
+  int column = int(clamp(columnFloor, -1048576.0, 1048576.0));
+  int row = int(clamp(rowFloor, -1048576.0, 1048576.0));
+  float topLeft = glyphCoverageTexel(column, row);
+  float topRight = glyphCoverageTexel(column + 1, row);
+  float bottomLeft = glyphCoverageTexel(column, row + 1);
+  float bottomRight = glyphCoverageTexel(column + 1, row + 1);
+  float top = topLeft + (topRight - topLeft) * x;
+  float bottom = bottomLeft + (bottomRight - bottomLeft) * x;
+  return top + (bottom - top) * y;
+}
+
+// A straight color covering \`coverage\` of the pixel, premultiplied.
+vec4 covered(vec4 color, float coverage) {
+  float alpha = color.a * coverage;
+  return vec4(color.rgb * alpha, alpha);
+}
+
+vec4 solidRectangle(vec2 p, float clip) {
+  vec4 widths = drawnEdge;
+  vec4 inner = vec4(drawnBounds.xy + widths.xy, drawnBounds.zw - widths.zw);
+  float halfShorter = min(inner.z - inner.x, inner.w - inner.y) * 0.5;
+#ifdef CORNERS_CHAMFER
+  float growth = chamferInset;
+#else
+  float growth = 1.0;
+#endif
+  vec4 largerWidths = vec4(max(widths.x, widths.y), max(widths.z, widths.y), max(widths.z, widths.w), max(widths.x, widths.w));
+  vec4 innerRadii = min(max(drawnRadii - growth * largerWidths, 0.0), halfShorter);
+  float fillCoverage = shapeCoverage(p, inner, innerRadii);
+  vec2 local = (p - drawnBounds.xy) / pixelsPerUnit;
+#ifdef MATERIAL
+  vec4 fill = material(local);
+#else
+  vec4 fill = workingColor(drawnFirstColor);
+#endif
+  float fillLevel = quantized(fillCoverage * clip);
+  float fillAlpha = fill.a * fillLevel;
+#ifdef BLURRED_BACKDROP
+  vec3 blurred = texelFetch(blurredBackdrop, ivec2(gl_FragCoord.xy), 0).rgb;
+  return vec4(fill.rgb * fillAlpha + blurred * fillLevel * (1.0 - fillAlpha), fillAlpha + fillLevel * (1.0 - fillAlpha));
+#else
+#ifdef BORDER
+  float borderCoverage = max(0.0, shapeCoverage(p, drawnBounds, drawnRadii) - fillCoverage);
+  vec4 border = workingColor(drawnSecondColor);
+  float borderAlpha = border.a * quantized(borderCoverage * clip);
+  return vec4(fill.rgb * fillAlpha + border.rgb * borderAlpha, min(1.0, fillAlpha + borderAlpha));
+#else
+  return vec4(fill.rgb * fillAlpha, min(1.0, fillAlpha));
+#endif
+#endif
+}
+
+void main() {
+  vec2 centre = vec2(gl_FragCoord.x, targetHeight - gl_FragCoord.y);
+  float clip = clipCoverage(centre);
+#ifdef TRANSFORMED
+  vec2 p = vec2(
+    toLocalLinear.x * centre.x + toLocalLinear.z * centre.y + toLocalOffset.x,
+    toLocalLinear.y * centre.x + toLocalLinear.w * centre.y + toLocalOffset.y);
+#else
+  vec2 p = centre;
+#endif
+  fragmentColor = vec4(0.0);
+  if (clip == 0.0) return;
+#if defined(GRADIENT)
+  float coverage = quantized(shapeCoverage(p, drawnBounds, drawnRadii) * clip);
+  float along = clamp((drawnEdge.x * p.x + drawnEdge.y * p.y) + drawnEdge.z, 0.0, 1.0);
+  fragmentColor = covered(mixedOklab(drawnFirstColor, drawnSecondColor, along), coverage);
+#elif defined(GLYPH)
+  fragmentColor = covered(workingColor(drawnFirstColor), quantized(glyphCoverage(p) * clip));
+#elif defined(SHADOW)
+  float blur = drawnEdge.x;
+  float coverage = blur == 0.0
+    ? shapeCoverage(p, drawnBounds, drawnRadii)
+    : 1.0 - smoothstep(0.0, 1.0, clamp(shadowDistance(p, drawnBounds, drawnRadii) / max(blur, 1.0), 0.0, 1.0));
+  fragmentColor = covered(workingColor(drawnFirstColor), quantized(coverage * clip));
+#else
+  fragmentColor = solidRectangle(p, clip);
+#endif
 }`;
+
+const cornerShapeVariants = ["CORNERS_ROUND", "CORNERS_CONTINUOUS", "CORNERS_CHAMFER"];
+
+/**
+ * The program variant that draws the primitive at `at` of `records`, by
+ * the names it defines: what it is (a rectangle's `SOLID` fill, its
+ * `MATERIAL` pattern or `BLURRED_BACKDROP` for a batch that names one, a
+ * `GRADIENT`, a `GLYPH` or a `SHADOW`), its corners, whether it has a
+ * `BORDER` and whether it is `TRANSFORMED`; or null for an image, which
+ * the page does not draw yet.
+ */
+function variantOf(records, at, batchVariant) {
+  const [kind, shape, fill] = records.subarray(at, at + 3);
+  const transformed = records[at + 6] !== 0 || records[at + 7] !== 0 ? " TRANSFORMED" : "";
+  if (kind === 1) return `GLYPH${transformed}`;
+  if (kind === 2) return null;
+  const corners = ` ${cornerShapeVariants[shape]}`;
+  if (kind === 3) return `SHADOW${corners}${transformed}`;
+  if (batchVariant) return `${batchVariant}${corners}${transformed}`;
+  if (fill === 1) return `GRADIENT${corners}${transformed}`;
+  const border = records.subarray(at + 40, at + 56).some((byte) => byte !== 0) ? " BORDER" : "";
+  return `SOLID${corners}${border}${transformed}`;
+}
 
 // One instance per tap, each a quad over the region adding its weighted
 // sample, so the taps sum in the float target as zui-sokol's blending sums
@@ -128,6 +452,8 @@ void main() {
 const glyphAtlasUnit = 0;
 const blurredBackdropUnit = 1;
 const blurSourceUnit = 2;
+const tablesUnit = 3;
+const blurTapBytes = 8;
 
 function makeTexture(gl, unit, filter) {
   const texture = gl.createTexture();
@@ -148,10 +474,11 @@ function compile(gl, type, source) {
   return shader;
 }
 
-function link(gl, vertexSource, fragmentSource) {
+function link(gl, vertexSource, fragmentSource, attributes = []) {
   const program = gl.createProgram();
   gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexSource));
   gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
+  attributes.forEach((name, location) => gl.bindAttribLocation(program, location, name));
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   return program;
@@ -258,8 +585,8 @@ class BlurTargets {
 }
 
 /**
- * The imports through which `zui_webgl.Renderer` draws: each frame it lays
- * out is handed to the `FrameDrawer` of the canvas its `.web` surface
+ * The imports through which `zui_webgl.Renderer` draws: each frame it
+ * builds is handed to the `FrameDrawer` of the canvas its `.web` surface
  * names, by its id in `drawers`, in the instance's memory, which
  * `memory()` answers once the instance exists.
  *
@@ -286,35 +613,44 @@ function drawnFrameAt(memory, address) {
   const words = new Uint32Array(memory, address, drawnFrameBytes / 4);
   const floats = new Float32Array(memory, address, drawnFrameBytes / 4);
   return {
-    vertices: words[0],
-    vertexCount: words[1],
-    batches: words[2],
-    batchCount: words[3],
-    backdropBlurs: words[4],
-    backdropBlurCount: words[5],
-    blurTaps: words[6],
-    blurTapCount: words[7],
-    materials: words[8],
-    materialCount: words[9],
-    changedGlyphAtlas: words[10],
-    viewport: [floats[11], floats[12]],
-    pixelsPerUnit: floats[13],
+    primitives: words[0],
+    primitiveCount: words[1],
+    primitiveBytes: words[2],
+    clips: words[3],
+    clipCount: words[4],
+    transforms: words[5],
+    transformCount: words[6],
+    batches: words[7],
+    batchCount: words[8],
+    materials: words[9],
+    materialCount: words[10],
+    backdropBlurs: words[11],
+    backdropBlurCount: words[12],
+    blurTaps: words[13],
+    blurTapCount: words[14],
+    changedGlyphAtlas: words[15],
+    targetSize: [words[16], words[17]],
+    pixelsPerUnit: floats[18],
   };
 }
 
 /**
- * Draws the frames `zui_webgl.Renderer` lays out on a canvas through
- * WebGL 2: one draw call per batch, each under its scissor rectangle and
- * with its material, after the backdrop blurs that run before it, with the
- * glyph atlas uploaded again whenever the renderer added glyphs to it.
+ * Draws the frames `zui_webgl.Renderer` builds on a canvas through WebGL
+ * 2: the scene's primitives uploaded once a frame, each batch drawn in
+ * runs of one variant of the program, one instanced draw call a run, a
+ * material's batch drawn by its pattern and a backdrop blur run before
+ * its batch, which draws its tint over it, with the glyph atlas
+ * uploaded again whenever the renderer added glyphs to it. After each
+ * frame, `drawn` holds the bytes it uploaded, the glyph atlas's apart, and
+ * the draw calls it made.
  */
 export class FrameDrawer {
   /**
    * @param {HTMLCanvasElement | OffscreenCanvas} canvas sized to each frame
    *   as it is drawn
-   * @param {{ samplesPerPixel?: number }} options 4 by default, as
-   *   a window drawn with `sample_count = 4` has, smoothing every edge; 1 draws as an
-   *   image with one sample per pixel does
+   * @param {{ samplesPerPixel?: number }} options 4 by default; each
+   *   primitive covers whole pixels and computes its own coverage, so the
+   *   samples of a pixel agree and 1 draws the same
    */
   constructor(canvas, { samplesPerPixel = 4 } = {}) {
     // Nothing is composed with the page's background, and the canvas is
@@ -325,9 +661,10 @@ export class FrameDrawer {
     this.gl = gl;
     this.samplesPerPixel = Math.min(samplesPerPixel, gl.getParameter(gl.MAX_SAMPLES));
     this.sceneTargets = null;
+    this.drawn = { uploadedBytes: 0, glyphAtlasBytes: 0, drawCalls: 0 };
 
-    // Without float render targets, backdrop blurs are laid out as their
-    // tint alone.
+    // Without float render targets, backdrop blurs are built as their tint
+    // alone.
     this.blurAccumulationFormat = blurAccumulationFormat(gl);
     this.blursBackdrops = this.blurAccumulationFormat !== null;
     this.blurTargets = null;
@@ -344,44 +681,89 @@ export class FrameDrawer {
     gl.enableVertexAttribArray(this.blurTapLocation);
     gl.vertexAttribDivisor(this.blurTapLocation, 1);
 
-    const program = link(gl, vertexShaderSource, fragmentShaderSource);
-    gl.useProgram(program);
-    this.program = program;
-    this.uniforms = uniformsOf(gl, program, ["viewport", "pixelsPerUnit", "targetHeight", "materialFirstColor", "materialSecondColor", "materialSizeAndScale", "materialPatternAndPhase"]);
-    gl.uniform1i(gl.getUniformLocation(program, "blurredBackdrop"), blurredBackdropUnit);
-
+    this.primitivePrograms = new Map();
     this.vertexArray = gl.createVertexArray();
     gl.bindVertexArray(this.vertexArray);
-    this.vertexBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-    const attribute = (name) => {
-      const location = gl.getAttribLocation(program, name);
+    this.primitiveBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.primitiveBuffer);
+    for (const location of primitiveAttributes.keys()) {
       gl.enableVertexAttribArray(location);
-      return location;
-    };
-    gl.vertexAttribPointer(attribute("position"), 2, gl.FLOAT, false, vertexBytes, 0);
-    gl.vertexAttribPointer(attribute("color"), 4, gl.UNSIGNED_BYTE, true, vertexBytes, 8);
-    gl.vertexAttribIPointer(attribute("textureKind"), 1, gl.UNSIGNED_INT, vertexBytes, 12);
-    gl.vertexAttribPointer(attribute("textureCoordinates"), 2, gl.FLOAT, false, vertexBytes, 16);
-    gl.vertexAttribPointer(attribute("texturePerUnit"), 4, gl.FLOAT, false, vertexBytes, 24);
-    gl.vertexAttribPointer(attribute("textureBounds"), 4, gl.FLOAT, false, vertexBytes, 40);
+      gl.vertexAttribDivisor(location, 1);
+    }
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    this.glyphAtlas = makeTexture(gl, glyphAtlasUnit, gl.LINEAR);
+    this.glyphAtlas = makeTexture(gl, glyphAtlasUnit, gl.NEAREST);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8, glyphAtlasSide, glyphAtlasSide);
-    gl.uniform1i(gl.getUniformLocation(program, "glyphAtlas"), glyphAtlasUnit);
+    this.tables = makeTexture(gl, tablesUnit, gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, tableWidth, clipRows + transformRows);
 
     gl.enable(gl.BLEND);
     this.blendOver();
   }
 
+  /**
+   * The program of `variant`, for linear colors or 8-bit ones, linked the
+   * first time it is asked for, with its uniforms' locations.
+   */
+  primitiveProgram(variant, colorsAreLinear) {
+    const key = `${variant}${colorsAreLinear ? " linear" : ""}`;
+    const known = this.primitivePrograms.get(key);
+    if (known) return known;
+    const { gl } = this;
+    const program = link(gl, primitiveVertexShaderSource, primitiveFragmentShaderSource(variant, colorsAreLinear), primitiveAttributes);
+    gl.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program, "glyphAtlas"), glyphAtlasUnit);
+    gl.uniform1i(gl.getUniformLocation(program, "tables"), tablesUnit);
+    gl.uniform1i(gl.getUniformLocation(program, "blurredBackdrop"), blurredBackdropUnit);
+    const made = { program, uniforms: uniformsOf(gl, program, ["targetSize", "targetHeight", "pixelsPerUnit", "materialFirstColor", "materialSecondColor", "materialSizeAndScale", "materialPatternAndPhase"]), frame: -1 };
+    this.primitivePrograms.set(key, made);
+    return made;
+  }
+
+  /**
+   * Points the primitive attributes at the instance `first` of primitives
+   * `stride` bytes apart, whose colors are 8-bit when `stride` is 64 and
+   * half floats when it is 72.
+   */
+  pointAttributesAt(first, stride) {
+    const { gl } = this;
+    const at = first * stride;
+    const [header, clipAndTransform, bounds, radii, atlasRectangle, edge, firstColor, secondColor] = primitiveAttributes.keys();
+    gl.vertexAttribIPointer(header, 4, gl.UNSIGNED_BYTE, stride, at);
+    gl.vertexAttribIPointer(clipAndTransform, 2, gl.UNSIGNED_SHORT, stride, at + 4);
+    gl.vertexAttribPointer(bounds, 4, gl.FLOAT, false, stride, at + 8);
+    gl.vertexAttribPointer(radii, 4, gl.FLOAT, false, stride, at + 24);
+    gl.vertexAttribIPointer(atlasRectangle, 4, gl.UNSIGNED_SHORT, stride, at + 24);
+    gl.vertexAttribPointer(edge, 4, gl.FLOAT, false, stride, at + 40);
+    if (stride === 72) {
+      gl.vertexAttribPointer(firstColor, 4, gl.HALF_FLOAT, false, stride, at + 56);
+      gl.vertexAttribPointer(secondColor, 4, gl.HALF_FLOAT, false, stride, at + 64);
+    } else {
+      gl.vertexAttribPointer(firstColor, 4, gl.UNSIGNED_BYTE, true, stride, at + 56);
+      gl.vertexAttribPointer(secondColor, 4, gl.UNSIGNED_BYTE, true, stride, at + 60);
+    }
+  }
+
   blendOver() {
-    this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
+    this.gl.blendFunc(this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
+  }
+
+  /**
+   * Writes `values`, four to a texel, into the bound texture `width` texels
+   * wide from the start of `firstRow`, as `format` and `type`.
+   */
+  uploadRows(width, firstRow, values, format, type) {
+    const { gl } = this;
+    const texels = values.length / 4;
+    const fullRows = Math.floor(texels / width);
+    const rest = texels % width;
+    if (fullRows > 0) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, firstRow, width, fullRows, format, type, values, 0);
+    if (rest > 0) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, firstRow + fullRows, rest, 1, format, type, values, fullRows * width * 4);
   }
 
   /**
    * Blurs what is drawn inside the blur's region, as zui-sokol's renderer
-   * does, into the texture that `.backdrop_blur` vertices sample.
+   * does, into the texture at `blurredBackdropUnit`.
    */
   runBackdropBlur(blur, width, height) {
     const { gl } = this;
@@ -390,7 +772,6 @@ export class FrameDrawer {
       this.blurTargets = new BlurTargets(gl, width, height, this.blurAccumulationFormat);
     }
     const targets = this.blurTargets;
-    gl.disable(gl.SCISSOR_TEST);
     this.sceneTargets.resolve();
     gl.activeTexture(gl.TEXTURE0 + blurSourceUnit);
     gl.useProgram(this.blurProgram);
@@ -404,7 +785,7 @@ export class FrameDrawer {
     gl.uniform2f(this.blurUniforms.targetSize, width, height);
     const passes = [
       { into: targets.alongXFramebuffer, source: this.sceneTargets.resolved, direction: [1, 0] },
-      // The region is laid out from the top, the target's rows from the bottom.
+      // The region is from the top, the target's rows from the bottom.
       { into: targets.blurredFramebuffer, source: targets.alongX, direction: [0, -1] },
     ];
     for (const pass of passes) {
@@ -413,14 +794,13 @@ export class FrameDrawer {
       gl.bindTexture(gl.TEXTURE_2D, pass.source);
       gl.uniform2f(this.blurUniforms.sampleDirection, ...pass.direction);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, blur.tapCount);
+      this.drawn.drawCalls += 1;
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneTargets.samplesFramebuffer);
-    gl.useProgram(this.program);
     gl.bindVertexArray(this.vertexArray);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.primitiveBuffer);
     this.blendOver();
-    gl.enable(gl.SCISSOR_TEST);
   }
 
   backdropBlursOf(memory, frame) {
@@ -429,7 +809,7 @@ export class FrameDrawer {
     const floats = new Float32Array(memory, frame.backdropBlurs, count * backdropBlurBytes / 4);
     return Array.from({ length: count }, (_, index) => {
       const at = index * backdropBlurBytes / 4;
-      return { beforeBatch: words[at], firstTap: words[at + 1], tapCount: words[at + 2], region: floats.subarray(at + 3, at + 7) };
+      return { firstTap: words[at], tapCount: words[at + 1], region: floats.subarray(at + 2, at + 6) };
     });
   }
 
@@ -440,8 +820,7 @@ export class FrameDrawer {
   draw(memory, address) {
     const { gl } = this;
     const frame = drawnFrameAt(memory, address);
-    const width = Math.round(frame.viewport[0] * frame.pixelsPerUnit);
-    const height = Math.round(frame.viewport[1] * frame.pixelsPerUnit);
+    const [width, height] = frame.targetSize;
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
@@ -453,53 +832,99 @@ export class FrameDrawer {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneTargets.samplesFramebuffer);
     gl.viewport(0, 0, width, height);
-    gl.disable(gl.SCISSOR_TEST);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    this.drawn = { uploadedBytes: 0, glyphAtlasBytes: 0, drawCalls: 0 };
     if (frame.changedGlyphAtlas !== 0) {
-      gl.activeTexture(gl.TEXTURE0);
+      this.drawn.glyphAtlasBytes = glyphAtlasSide * glyphAtlasSide * 2;
+      gl.activeTexture(gl.TEXTURE0 + glyphAtlasUnit);
       gl.bindTexture(gl.TEXTURE_2D, this.glyphAtlas);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, glyphAtlasSide, glyphAtlasSide, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(memory, frame.changedGlyphAtlas, glyphAtlasSide * glyphAtlasSide * 2));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, glyphAtlasSide, glyphAtlasSide, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(memory, frame.changedGlyphAtlas, this.drawn.glyphAtlasBytes));
     }
-    if (frame.batchCount > 0) this.drawBatches(memory, frame, width, height);
-    gl.disable(gl.SCISSOR_TEST);
+    if (frame.batchCount > 0 && frame.primitiveCount > 0) this.drawBatches(memory, frame, width, height);
     this.sceneTargets.present();
   }
 
   drawBatches(memory, frame, width, height) {
     const { gl } = this;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(memory, frame.vertices, frame.vertexCount * vertexBytes), gl.STREAM_DRAW);
-    gl.uniform2f(this.uniforms.viewport, frame.viewport[0], frame.viewport[1]);
-    gl.uniform1f(this.uniforms.pixelsPerUnit, frame.pixelsPerUnit);
-    gl.uniform1f(this.uniforms.targetHeight, height);
+    gl.bindVertexArray(this.vertexArray);
+    const primitiveBytes = frame.primitiveCount * frame.primitiveBytes;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.primitiveBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(memory, frame.primitives, primitiveBytes), gl.STREAM_DRAW);
+    gl.activeTexture(gl.TEXTURE0 + tablesUnit);
+    gl.bindTexture(gl.TEXTURE_2D, this.tables);
+    this.uploadRows(tableWidth, 0, new Float32Array(memory, frame.clips, frame.clipCount * clipFloats), gl.RGBA, gl.FLOAT);
+    if (frame.transformCount > 1) this.uploadRows(tableWidth, clipRows, new Float32Array(memory, frame.transforms, frame.transformCount * transformFloats), gl.RGBA, gl.FLOAT);
+    this.drawn.uploadedBytes += primitiveBytes + frame.clipCount * clipFloats * 4 + (frame.transformCount > 1 ? frame.transformCount * transformFloats * 4 : 0);
 
+    const records = new Uint8Array(memory, frame.primitives, frame.primitiveCount * frame.primitiveBytes);
+    const colorsAreLinear = frame.primitiveBytes === 72;
+    this.framesDrawn = (this.framesDrawn ?? 0) + 1;
+    const use = (variant) => {
+      const made = this.primitiveProgram(variant, colorsAreLinear);
+      gl.useProgram(made.program);
+      if (made.frame !== this.framesDrawn) {
+        made.frame = this.framesDrawn;
+        gl.uniform2f(made.uniforms.targetSize, width, height);
+        gl.uniform1f(made.uniforms.targetHeight, height);
+        gl.uniform1f(made.uniforms.pixelsPerUnit, frame.pixelsPerUnit);
+      }
+      return made.uniforms;
+    };
+    const drawRun = (first, count) => {
+      this.pointAttributesAt(first, frame.primitiveBytes);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+      this.drawn.drawCalls += 1;
+    };
+    const batches = new Uint32Array(memory, frame.batches, frame.batchCount * batchBytes / 4);
+    const materials = new Float32Array(memory, frame.materials, frame.materialCount * materialFloats);
+    this.drawn.uploadedBytes += frame.materialCount * materialFloats * 4;
     const blurs = this.backdropBlursOf(memory, frame);
     if (blurs.length > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.blurTapBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(memory, frame.blurTaps, frame.blurTapCount * blurTapBytes), gl.STREAM_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+      this.drawn.uploadedBytes += frame.blurTapCount * blurTapBytes + frame.backdropBlurCount * backdropBlurBytes;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.primitiveBuffer);
     }
-    const materials = new Float32Array(memory, frame.materials, frame.materialCount * materialFloats);
-    gl.enable(gl.SCISSOR_TEST);
-    const batchCount = frame.batchCount;
-    const batches = new Uint32Array(memory, frame.batches, batchCount * batchBytes / 4);
-    const scissors = new Int32Array(batches.buffer, batches.byteOffset, batches.length);
-    let nextBlur = 0;
-    for (let batch = 0, at = 0; batch < batchCount; batch += 1, at += batchBytes / 4) {
-      for (; nextBlur < blurs.length && blurs[nextBlur].beforeBatch === batch; nextBlur += 1) this.runBackdropBlur(blurs[nextBlur], width, height);
-      const vertexCount = batches[at + 1];
-      if (vertexCount === 0) continue;
-      const material = batches[at + 6];
-      if (material !== noMaterial) {
-        const uniforms = materials.subarray(material * materialFloats, (material + 1) * materialFloats);
-        gl.uniform4fv(this.uniforms.materialFirstColor, uniforms.subarray(0, 4));
-        gl.uniform4fv(this.uniforms.materialSecondColor, uniforms.subarray(4, 8));
-        gl.uniform4fv(this.uniforms.materialSizeAndScale, uniforms.subarray(8, 12));
-        gl.uniform4fv(this.uniforms.materialPatternAndPhase, uniforms.subarray(12, 16));
+    for (let at = 0; at < batches.length; at += batchBytes / 4) {
+      const [firstPrimitive, primitiveCount, material, backdropBlur] = batches.subarray(at, at + 4);
+      if (primitiveCount === 0) continue;
+      if (backdropBlur !== none) {
+        this.runBackdropBlur(blurs[backdropBlur], width, height);
+        use(variantOf(records, firstPrimitive * frame.primitiveBytes, "BLURRED_BACKDROP"));
+        drawRun(firstPrimitive, primitiveCount);
+      } else if (material !== none) {
+        const uniforms = use(variantOf(records, firstPrimitive * frame.primitiveBytes, "MATERIAL"));
+        const pattern = materials.subarray(material * materialFloats, (material + 1) * materialFloats);
+        gl.uniform4fv(uniforms.materialFirstColor, pattern.subarray(0, 4));
+        gl.uniform4fv(uniforms.materialSecondColor, pattern.subarray(4, 8));
+        gl.uniform4fv(uniforms.materialSizeAndScale, pattern.subarray(8, 12));
+        gl.uniform4fv(uniforms.materialPatternAndPhase, pattern.subarray(12, 16));
+        drawRun(firstPrimitive, primitiveCount);
+      } else {
+        this.drawRunsOfVariants(records, frame.primitiveBytes, firstPrimitive, primitiveCount, use, drawRun);
       }
-      gl.scissor(scissors[at + 2], scissors[at + 3], scissors[at + 4], scissors[at + 5]);
-      gl.drawArrays(gl.TRIANGLES, batches[at], vertexCount);
+    }
+  }
+
+  /**
+   * Draws the batch's primitives in order, each run of one variant with
+   * that variant's program.
+   */
+  drawRunsOfVariants(records, primitiveBytes, firstPrimitive, primitiveCount, use, drawRun) {
+    let runStart = firstPrimitive;
+    let runVariant = null;
+    const end = firstPrimitive + primitiveCount;
+    for (let primitive = firstPrimitive; primitive <= end; primitive += 1) {
+      const at = primitive * primitiveBytes;
+      const variant = primitive === end ? null : variantOf(records, at);
+      if (primitive < end && variant === runVariant) continue;
+      if (runVariant !== null) {
+        use(runVariant);
+        drawRun(runStart, primitive - runStart);
+      }
+      runStart = primitive;
+      runVariant = variant;
     }
   }
 }

@@ -7,14 +7,9 @@
 // four samples and no text. Each is compared with the CPU reference's
 // drawing of it, pixel by pixel: where the reference drew, each channel
 // may differ by the renderer suite's tolerance for the kinds of primitive
-// that drew the pixel, which the reference names.
-//
-// Temporarily, until 17-draw:05-renderers-on-zui-draw draws the page
-// through zui_draw, only a rectangle's interior fails the check: WebGL
-// still traces corners as 8 segments, smooths edges with 1 or 4 samples,
-// bands its gradients and rings its shadows, so every other kind is
-// reported, its largest difference and the pixels beyond its tolerance,
-// and does not fail.
+// that drew the pixel, which the reference names. Each kind's largest
+// difference is reported, and a pixel beyond its tolerance fails the
+// frame.
 
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,7 +18,6 @@ import { fileURLToPath } from "node:url";
 import { openHeadlessPage } from "./headless_page.mjs";
 
 const notDrawn = 255;
-const failingKinds = new Set(["rectangle_interior"]);
 const watchdogMilliseconds = 300_000;
 
 const [chromiumPath, wasmPath, frameDrawerPath, streamPath, referenceWithTextPath, referenceWithoutTextPath, ...trueTypeFontPaths] = process.argv.slice(2);
@@ -86,7 +80,6 @@ function compare(drawn, expected, kinds) {
   const { width, height, pixels, drawnBy } = expected;
   const byKind = kinds.map(() => ({ pixels: 0, largestDifference: 0, beyondTolerance: 0 }));
   let beyondTolerance = 0;
-  let failing = 0;
   let first = null;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -102,13 +95,11 @@ function compare(drawn, expected, kinds) {
       if (difference <= tolerance) continue;
       measured.beyondTolerance += 1;
       beyondTolerance += 1;
-      if (!failingKinds.has(kinds[kind].name)) continue;
-      failing += 1;
       // Rows are bottom first, as WebGL reads them.
       first ??= { x, y: height - 1 - y, kind: kinds[kind].name, tolerance, drawn: Array.from(drawn.subarray(index * 4, index * 4 + 3)), reference: Array.from(pixels.subarray(index * 4, index * 4 + 3)) };
     }
   }
-  return { byKind, beyondTolerance, failing, first };
+  return { byKind, beyondTolerance, first };
 }
 
 function describeKinds(byKind, kinds) {
@@ -156,15 +147,21 @@ let framesCompared = 0;
 for (const drawing of drawings) {
   const { kinds, frames } = readReference(await readFile(drawing.referencePath));
   const overall = kinds.map(() => ({ pixels: 0, largestDifference: 0, beyondTolerance: 0 }));
+  const handed = { uploadedBytes: 0, mostUploadedBytes: 0, drawCalls: 0, mostDrawCalls: 0, frames: 0 };
   for (const expected of frames) {
     const frame = `frame ${expected.number} ${drawing.description}`;
     const drawn = await evaluate(`drawFrame("${drawing.name}", ${expected.number})`).catch((error) => fail(`${frame}: ${error.message}`));
     if (drawn.width !== expected.width || drawn.height !== expected.height) {
       await fail(`${frame}: drawn ${drawn.width}×${drawn.height}, the reference is ${expected.width}×${expected.height}`);
     }
-    const overflows = [drawn.overflows ? `the draw list was full ${drawn.overflows} times` : null, drawn.glyphOverflows ? `glyphs were left out ${drawn.glyphOverflows} times` : null].filter((overflow) => overflow !== null);
+    const overflows = [drawn.overflows ? `the scene was full ${drawn.overflows} times` : null, drawn.glyphOverflows ? `glyphs were left out ${drawn.glyphOverflows} times` : null].filter((overflow) => overflow !== null);
     if (overflows.length > 0) failedFrameLines.push(`check_draw: ${frame}: ${overflows.join(", ")}`);
     const pixels = Buffer.from(drawn.pixels, "base64");
+    handed.frames += 1;
+    handed.uploadedBytes += drawn.drawn.uploadedBytes;
+    handed.mostUploadedBytes = Math.max(handed.mostUploadedBytes, drawn.drawn.uploadedBytes);
+    handed.drawCalls += drawn.drawn.drawCalls;
+    handed.mostDrawCalls = Math.max(handed.mostDrawCalls, drawn.drawn.drawCalls);
     const result = compare(pixels, expected, kinds);
     result.byKind.forEach((measured, kind) => {
       overall[kind].pixels += measured.pixels;
@@ -172,10 +169,10 @@ for (const drawing of drawings) {
       overall[kind].beyondTolerance += measured.beyondTolerance;
     });
     const firstBeyond = result.first ? `; first at (${result.first.x}, ${result.first.y}), the reference's ${result.first.kind} [${result.first.reference}] drawn [${result.first.drawn}], beyond ${result.first.tolerance}` : "";
-    const line = `check_draw: ${frame}: ${result.failing} pixels of a rectangle's interior and ${result.beyondTolerance - result.failing} of other kinds beyond their tolerance; largest difference by kind, over its tolerance: ${describeKinds(result.byKind, kinds)}${firstBeyond}`;
+    const line = `check_draw: ${frame}: ${result.beyondTolerance} pixels beyond their kind's tolerance; largest difference by kind, over its tolerance: ${describeKinds(result.byKind, kinds)}${firstBeyond}`;
     console.log(line);
     framesCompared += 1;
-    if (result.failing > 0) {
+    if (result.beyondTolerance > 0) {
       failedFrameLines.push(line);
       failedImages ??= await directoryForFailedImages();
       const imageName = `${expected.number}-${drawing.samplesPerPixel}-samples`;
@@ -183,14 +180,15 @@ for (const drawing of drawings) {
       await writePortablePixmap(join(failedImages, `${imageName}-reference.ppm`), expected.pixels, expected.width, expected.height);
     }
   }
-  console.error(`check_draw: every frame ${drawing.description}, largest difference by kind over its tolerance, and the pixels beyond it, reported until 17-draw:05: ${describeKinds(overall, kinds)}`);
+  console.error(`check_draw: every frame ${drawing.description}: ${Math.round(handed.uploadedBytes / handed.frames)} bytes uploaded a frame on average, ${handed.mostUploadedBytes} at most, glyph atlas aside; ${(handed.drawCalls / handed.frames).toFixed(1)} draw calls a frame on average, ${handed.mostDrawCalls} at most`);
+  console.error(`check_draw: every frame ${drawing.description}, largest difference by kind over its tolerance, and the pixels beyond it: ${describeKinds(overall, kinds)}`);
 }
 
 clearTimeout(watchdog);
 await cleanUp();
 if (failedFrameLines.length > 0) {
   for (const line of failedFrameLines) console.error(line);
-  console.error(`check_draw: ${failedFrameLines.length} of ${framesCompared} frames overflow or differ from the CPU reference's in a rectangle's interior; each frame that differs, drawn and its reference, is in ${failedImages ?? 'no directory'}`);
+  console.error(`check_draw: ${failedFrameLines.length} of ${framesCompared} frames overflow or differ from the CPU reference's beyond a kind's tolerance; each frame that differs, drawn and its reference, is in ${failedImages ?? 'no directory'}`);
   process.exit(1);
 }
-console.log(`check_draw: ${framesCompared} frames drawn in Chromium match the CPU reference's rectangle interiors within their tolerance`);
+console.log(`check_draw: ${framesCompared} frames drawn in Chromium match the CPU reference's within each kind's tolerance`);

@@ -25,7 +25,7 @@ also need Chromium or Google Chrome (`chromium` on the `PATH`, or
 | `zig build` | write the client, `zig-out/web/zui-web.wasm`, and the tour for a worker, `zig-out/web/zui-web-tour.wasm` |
 | `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run or draw the tour |
 | `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one the tour draws natively |
-| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium, with one sample per pixel and with four, and check each against the CPU reference's drawing of it: until `17-draw:05-renderers-on-zui-draw`, it fails only on a rectangle's interior and on a full draw list or glyph atlas, and reports every other kind's differences |
+| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium, with one sample per pixel and with four, and check each against the CPU reference's drawing of it, failing on any pixel beyond its kind's tolerance and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
 | `zig build test-input` | give the page input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records the client wrote of it, and check the tour took them and the page shows the cursor it asks for |
 | `zig build site` | write the published page, the tour on the web host, to `zig-out/site`: its page, the scripts of its page and worker, the frame drawer, `zui-tour.wasm` and its fonts' licences; serve that directory over HTTP (or HTTPS, off `localhost`) to run the tour in a browser |
 | `zig build test-site` | serve the site without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input |
@@ -36,7 +36,7 @@ also need Chromium or Google Chrome (`chromium` on the `PATH`, or
 Each check covers what it exercises: `test-demo`, also with
 `-Doptimize=ReleaseSafe`, the client, `src/demo_ui.zig`, the tour's
 worker (`src/tour_*.zig`, `src/stepped_io.zig`, `web/tour_*.mjs`), core,
-`text/` and `apps/tour/`; `test-draw` how the client lays frames out and
+`text/` and `apps/tour/`; `test-draw` how the client builds frames and
 the page draws them (`renderers/webgl/`), `text/` and `apps/tour/`;
 `test-input` how the client writes records and the page reads input and
 applies host requests; `test-site`, and
@@ -64,19 +64,19 @@ names; CI uploads them as the `draw-failures` artifact.
 memory once `zuiWebInit` reserves it), which takes a `zui_wire` stream
 in pieces of any size, as a socket delivers it, decodes each frame once
 all of it has arrived, and draws it through `zui_webgl.Renderer`, which
-lays it out in the client's memory and hands it to the page's
-`FrameDrawer` (`frame_drawer.mjs`) for canvas 0: `web/client.mjs`
-instantiates the client with `frameDrawerImports`. Its text is the
-TrueType fonts the page hands over, in the order the tour added them,
-laid out through a `zui_truetype.Text` with no default font, so the
-client embeds none; once the page hands fonts over, a stream whose
-header carries another fingerprint, measured with other fonts or the
-same fonts in another order, is refused with `FontsDiffer` rather than
-drawn. `zig build test-demo` declares every screen of the tour, as the
-browser draws it, headlessly, streams its frames to that client, handed
-the tour's fonts, under Node in pieces of 1 to 16,384 bytes, checks that
-each of the 312 frames decodes to what the tour drew, and that a client
-handed the fonts in the other order refuses the stream.
+builds it into a `zui_draw` scene in the client's memory and hands it to
+the page's `FrameDrawer` (`frame_drawer.mjs`) for canvas 0:
+`web/client.mjs` instantiates the client with `frameDrawerImports`. Its
+text is the TrueType fonts the page hands over, in the order the tour
+added them, laid out through a `zui_truetype.Text` with no default font,
+so the client embeds none; once the page hands fonts over, a stream
+whose header carries another fingerprint, measured with other fonts or
+the same fonts in another order, is refused with `FontsDiffer` rather
+than drawn. `zig build test-demo` declares every screen of the tour, as
+the browser draws it, headlessly, streams its frames to that client,
+handed the tour's fonts, under Node in pieces of 1 to 16,384 bytes,
+checks that each of the 312 frames decodes to what the tour drew, and
+that a client handed the fonts in the other order refuses the stream.
 `zig build test-draw` draws a frame of each of the tour's screens with
 the CPU reference, `zui_draw.reference`, natively
 (`tools/draw_reference.zig`), and with the client in headless Chromium,
@@ -86,17 +86,13 @@ tolerance for the kinds of primitive that drew it
 (`zui_testing.reference_tolerances`) and the kind drawn last, and each
 pixel the reference drew is compared with the page's. Its pixels are the
 same on every machine, so nothing depends on the machine's rasterizer.
-Until `17-draw:05-renderers-on-zui-draw` draws the page through
-`zui_draw`, the check is lenient, and temporarily so: only a rectangle's
-interior fails it beyond its tolerance of 1, since WebGL still traces
-corners as 8 segments, smooths edges with 1 or 4 samples, bands its
-gradients, rings its shadows and blurs what the reference draws as a
-tint. Every other kind is reported, per frame and over every frame, as
-its largest difference and how many pixels lie beyond its tolerance; at
-`2a36d0f` that is, with one sample, 145 levels at a rectangle's edge,
-190 at a border, 134 in a gradient, 43 in a glyph and 43 in a shadow,
-and with four, 65, 139, 102 and 39 (no text). A frame whose draw list or
-glyph atlas was full still fails.
+Any pixel beyond its kind's tolerance fails the frame, as does a frame
+whose scene or glyph atlas was full. Each kind is reported, per frame
+and over every frame, as its largest difference and how many pixels lie
+beyond its tolerance: with the page drawing `zui_draw`'s primitives, the
+largest is 1 level, at a rectangle's interior, a border or a glyph, with
+one sample or four. It also reports the bytes the page uploaded and the
+draw calls it made a frame.
 
 **Input** goes back the other way. `web/input_recorder.mjs` turns a
 canvas's pointer, wheel, key and text events, its size and
