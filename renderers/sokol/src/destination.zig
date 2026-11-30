@@ -8,6 +8,10 @@ const sg = sokol.gfx;
 pub const Destination = struct {
     pixels: Pixels,
     format: zui.OutputFormat,
+    framebuffer: Framebuffer,
+
+    /// A window's framebuffer, presented, or an image sokol_gfx made.
+    pub const Framebuffer = enum { window, image };
 
     pub const Pixels = struct {
         color_format: sg.PixelFormat,
@@ -22,7 +26,16 @@ pub const Destination = struct {
         return .{
             .pixels = .{ .color_format = defaults.color_format, .depth_format = defaults.depth_format, .sample_count = defaults.sample_count },
             .format = .sdr,
+            .framebuffer = .window,
         };
+    }
+
+    /// The same pixels in an image of their own, which a frame is drawn
+    /// into before it is copied here.
+    pub fn imageLike(self: Destination) Destination {
+        var image = self;
+        image.framebuffer = .image;
+        return image;
     }
 };
 
@@ -73,6 +86,7 @@ pub const OffscreenTarget = struct {
         return .{
             .pixels = .{ .color_format = colorFormat(self.format), .depth_format = .NONE, .sample_count = self.sample_count },
             .format = self.format,
+            .framebuffer = .image,
         };
     }
 

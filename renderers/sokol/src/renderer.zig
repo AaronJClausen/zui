@@ -316,6 +316,7 @@ pub const Renderer = struct {
         const blurs = has_blur and self.backdrop_blurs.prepare(size, into);
         if (has_blur and !blurs) self.backdrop_blurs.lowered += 1;
         const target_size: [2]f32 = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) };
+        const scene_into = if (blurs) into.imageLike() else into;
         sg.beginPass(if (blurs) self.backdrop_blurs.scenePass(.CLEAR, clear_value) else pass);
         for (scene.batches) |batch| {
             if (blurs) if (batch.backdrop_blur_command) |index| {
@@ -323,9 +324,9 @@ pub const Renderer = struct {
                 const region = within(scene.touchedPixels(&scene.primitives[batch.first_primitive]), size);
                 if (!region.isEmpty()) self.backdrop_blurs.blur(region, blurRadius(commands[index]) * scene.pixels_per_unit);
                 sg.beginPass(self.backdrop_blurs.scenePass(.LOAD, clear_value));
-                if (!region.isEmpty()) self.drawing.drawBlurredBeneath(scene, batch, into, target_size, self.backdrop_blurs.blurredView());
+                if (!region.isEmpty()) self.drawing.drawBlurredBeneath(scene, batch, scene_into, target_size, self.backdrop_blurs.blurredView());
             };
-            self.drawing.drawBatch(scene, batch, commands, into, target_size);
+            self.drawing.drawBatch(scene, batch, commands, scene_into, target_size);
         }
         sg.endPass();
         if (blurs) {

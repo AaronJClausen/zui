@@ -27,9 +27,10 @@ pub const PrimitiveDrawing = struct {
     const max_pipelines = 8;
     const extended_stride = @sizeOf(zui_draw.Primitives(zui.ExtendedColor).Primitive);
 
-    primitive_shader: sg.Shader,
-    material_shader: sg.Shader,
-    backdrop_shader: sg.Shader,
+    /// Mesa's llvmpipe blends wrongly into an image with a program that
+    /// drew into a window before, so each framebuffer has programs of its
+    /// own; an image's are made the first time one is drawn into.
+    programs: std.EnumArray(Destination.Framebuffer, ?Programs),
     pipelines: [max_pipelines]?CachedPipeline = @splat(null),
     next_evicted: usize = 0,
     instances: sg.Buffer,
@@ -56,11 +57,22 @@ pub const PrimitiveDrawing = struct {
 
     const PipelineKey = struct {
         pixels: Destination.Pixels,
+        framebuffer: Destination.Framebuffer,
         program: Program,
         extended_colors: bool,
     };
 
     const Program = enum { primitive, material, backdrop };
+
+    const Programs = std.EnumArray(Program, sg.Shader);
+
+    fn makePrograms() Programs {
+        return .init(.{
+            .primitive = sg.makeShader(shader.primitiveShaderDesc(sg.queryBackend())),
+            .material = sg.makeShader(material_glsl.materialShaderDesc(sg.queryBackend())),
+            .backdrop = sg.makeShader(backdrop_glsl.backdropShaderDesc(sg.queryBackend())),
+        });
+    }
 
     const CachedPipeline = struct {
         key: PipelineKey,
@@ -73,9 +85,7 @@ pub const PrimitiveDrawing = struct {
         const table_texels = try gpa.alignedAlloc([4]f32, .@"16", @max(clip_count, 3 * transform_count));
         const blank = sg.makeImage(.{ .width = 1, .height = 1, .pixel_format = .RGBA8, .data = sg.asRange(&[4]u8{ 0, 0, 0, 0 }) });
         return .{
-            .primitive_shader = sg.makeShader(shader.primitiveShaderDesc(sg.queryBackend())),
-            .material_shader = sg.makeShader(material_glsl.materialShaderDesc(sg.queryBackend())),
-            .backdrop_shader = sg.makeShader(backdrop_glsl.backdropShaderDesc(sg.queryBackend())),
+            .programs = .init(.{ .window = makePrograms(), .image = null }),
             .instances = sg.makeBuffer(.{
                 .usage = .{ .vertex_buffer = true, .write_transient = true },
                 .size = @as(usize, capacities.primitives) * extended_stride,
@@ -110,16 +120,14 @@ pub const PrimitiveDrawing = struct {
         sg.destroySampler(self.table_sampler);
         sg.destroySampler(self.texel_sampler);
         sg.destroyBuffer(self.instances);
-        sg.destroyShader(self.material_shader);
-        sg.destroyShader(self.backdrop_shader);
-        sg.destroyShader(self.primitive_shader);
+        for (self.programs.values) |programs| if (programs) |made| for (made.values) |program| sg.destroyShader(program);
         gpa.free(self.table_texels);
     }
 
     /// Whether this backend compiled the material shader, so a scene may
     /// give each material a batch of its own.
     pub fn drawsMaterials(self: *const PrimitiveDrawing) bool {
-        return sg.queryShaderState(self.material_shader) == .VALID;
+        return sg.queryShaderState(self.programs.get(.window).?.get(.material)) == .VALID;
     }
 
     /// Before the frame's first pass: writes its primitives, its clip and
@@ -192,7 +200,7 @@ pub const PrimitiveDrawing = struct {
         const Color = @FieldType(@FieldType(Primitive, "rectangle"), "first");
         const extended_colors = Color == zui.ExtendedColor;
         const program: Program = fill;
-        const pipeline = self.pipelineFor(.{ .pixels = into.pixels, .program = program, .extended_colors = extended_colors }, @sizeOf(Primitive)) orelse return;
+        const pipeline = self.pipelineFor(.{ .pixels = into.pixels, .framebuffer = into.framebuffer, .program = program, .extended_colors = extended_colors }, @sizeOf(Primitive)) orelse return;
         sg.applyPipeline(pipeline);
 
         var bindings: sg.Bindings = .{};
@@ -270,12 +278,9 @@ pub const PrimitiveDrawing = struct {
     /// draw it.
     fn pipelineFor(self: *PrimitiveDrawing, key: PipelineKey, stride: usize) ?sg.Pipeline {
         for (self.pipelines) |cached| if (cached) |entry| if (std.meta.eql(entry.key, key)) return entry.pipeline;
-        const program_shader = switch (key.program) {
-            .primitive => self.primitive_shader,
-            .material => self.material_shader,
-            .backdrop => self.backdrop_shader,
-        };
-        const made = makePipeline(program_shader, key, stride);
+        const programs = self.programs.getPtr(key.framebuffer);
+        if (programs.* == null) programs.* = makePrograms();
+        const made = makePipeline(programs.*.?.get(key.program), key, stride);
         if (sg.queryPipelineState(made) != .VALID) {
             sg.destroyPipeline(made);
             return null;
