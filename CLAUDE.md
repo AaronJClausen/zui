@@ -215,8 +215,7 @@ under `timeout`, with `--frames`). In `renderers/raylib/`, run
 `zig build test`, `zig build check` and `zig build conformance`; the
 tour's cycle, `zig build tour -- --hidden --frames 600 --cycle 50`,
 which must print `diagnostics ok: true`; a screenshot of each of
-`overview`, `dashboard`, `schedule`, `harbour_map`, `vessels` and
-`telemetry` with
+`dashboard`, `schedule`, `harbour_map`, `vessels` and `telemetry` with
 `zig build tour -- --screenshot <absolute path> --screen <name>`;
 `zig build tour -- --measure-idle`;
 `zig build test-card -- --hidden --frames 6`, which must print
