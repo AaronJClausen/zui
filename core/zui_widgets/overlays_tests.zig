@@ -1150,6 +1150,94 @@ test "every overlay opened inside a popover floats above it, and a click on the 
     }
 }
 
+const IsolatedCard = struct {
+    const delete: zui.Id = .of("card.delete");
+    const dialog_id: zui.Id = .of("card.confirm");
+    const sibling: zui.Id = .of("card.sibling");
+
+    open: bool = false,
+    sibling_clicks: u32 = 0,
+
+    fn declare(app: *IsolatedCard, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(40), .child_gap = 20 } });
+        ui.open(.{ .isolate = true, .layout = .{ .padding = .all(8) } });
+        if (widgets.button(ui, delete, "Delete", .{})) app.open = true;
+        if (widgets.dialog(ui, dialog_id, &app.open, .{ .title = "Delete this photo?" })) |confirm| confirm.end(ui);
+        ui.close();
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .grow } } });
+        if (widgets.button(ui, sibling, "Next photo", .{})) app.sibling_clicks += 1;
+        ui.close();
+        ui.close();
+    }
+};
+
+test "a dialog declared inside an isolated card paints and is hit above the card's siblings" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: IsolatedCard = .{};
+    try reducedMotion(driver, &app, IsolatedCard.declare);
+    _ = try driver.click(&app, IsolatedCard.declare, IsolatedCard.delete);
+    try testing.expect(app.open);
+    const frame = try driver.frame(&app, IsolatedCard.declare, &.{});
+    try testing.expect(firstPaintOf(frame, IsolatedCard.dialog_id.child("scrim")).? > lastPaintOf(frame, IsolatedCard.sibling).?);
+    try testing.expect(firstPaintOf(frame, IsolatedCard.dialog_id.child("panel")).? > lastPaintOf(frame, IsolatedCard.sibling).?);
+
+    _ = try driver.click(&app, IsolatedCard.declare, IsolatedCard.sibling);
+    try testing.expect(!app.open);
+    try testing.expectEqual(0, app.sibling_clicks);
+}
+
+const NestedDialogs = struct {
+    const outer_id: zui.Id = .of("discard");
+    const inner_id: zui.Id = .of("discard.why");
+    const explain: zui.Id = .of("discard.explain");
+    const keep: zui.Id = .of("discard.keep");
+
+    outer_open: bool = true,
+    inner_open: bool = false,
+    kept: u32 = 0,
+
+    fn declare(app: *NestedDialogs, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both } });
+        if (widgets.dialog(ui, outer_id, &app.outer_open, .{ .title = "Discard the draft?" })) |outer| {
+            ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(120) } } });
+            outer.actions(ui);
+            if (widgets.button(ui, explain, "Why?", .{ .variant = .secondary })) app.inner_open = true;
+            if (widgets.button(ui, keep, "Keep", .{})) app.kept += 1;
+            ui.close();
+            if (widgets.dialog(ui, inner_id, &app.inner_open, .{ .title = "Drafts older than a week are discarded." })) |inner| inner.end(ui);
+            outer.end(ui);
+        }
+        ui.close();
+    }
+};
+
+test "a dialog opened from a dialog paints and is hit above it" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: NestedDialogs = .{};
+    try reducedMotion(driver, &app, NestedDialogs.declare);
+    _ = try driver.frame(&app, NestedDialogs.declare, &.{});
+    _ = try driver.click(&app, NestedDialogs.declare, NestedDialogs.explain);
+    try testing.expect(app.inner_open);
+    const frame = try driver.frame(&app, NestedDialogs.declare, &.{});
+    const outer_end = lastPaintOf(frame, NestedDialogs.keep).?;
+    try testing.expect(firstPaintOf(frame, NestedDialogs.inner_id.child("scrim")).? > outer_end);
+    try testing.expect(firstPaintOf(frame, NestedDialogs.inner_id.child("panel")).? > outer_end);
+    const inner_panel = frame.rectOf(NestedDialogs.inner_id.child("panel")).?;
+    const keep = frame.rectOf(NestedDialogs.keep).?;
+    try testing.expect(keep.y + keep.height / 2 > inner_panel.y + inner_panel.height);
+
+    _ = try driver.click(&app, NestedDialogs.declare, NestedDialogs.keep);
+    try testing.expect(!app.inner_open);
+    try testing.expect(app.outer_open);
+    try testing.expectEqual(0, app.kept);
+}
+
 test "the parts floating within the controls inside a popover paint above it" {
     var fixture: Fixture(Ui) = .{};
     try fixture.init();

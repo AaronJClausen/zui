@@ -179,13 +179,13 @@ clip_end
 text x=592 y=342 w=24 h=24 size=16 color=#181b1e "zui"
 clip_end id=controls
 clip_end id=card
-rectangle z=50 x=0 y=0 w=640 h=384 color=#0b0d116b
-shadow id=dialog_panel z=51 x=80 y=122 w=480 h=140 color=#0b0d1129 offset=0,12 blur=32 spread=-4 shape=continuous radius=16
-rectangle id=dialog_panel z=51 x=80 y=122 w=480 h=140 color=#ffffff shape=continuous radius=16
-text z=51 x=96 y=138 w=109 h=32 font=1 size=23.046875 spacing=-0.203125 color=#181b1e "A modal dialog"
-text z=51 x=96 y=182 w=256 h=24 size=16 color=#53555a "Over the page, behind its scrim."
-rectangle id=dialog_cancel z=51 x=388 y=218 w=72 h=28 color=#e8effa shape=continuous radius=8
-text z=51 x=400 y=220 w=48 h=24 font=1 size=16 color=#233146 "Cancel"
-rectangle id=dialog_confirm z=51 x=464 y=218 w=80 h=28 color=#2269cd shape=continuous radius=8
-text z=51 x=476 y=220 w=56 h=24 font=1 size=16 color=#ffffff "Confirm"
-border id=dialog_panel z=51 x=80 y=122 w=480 h=140 color=#0b0d1112 widths=1 shape=continuous radius=16
+rectangle z=102 x=0 y=0 w=640 h=384 color=#0b0d116b
+shadow id=dialog_panel z=102 x=80 y=122 w=480 h=140 color=#0b0d1129 offset=0,12 blur=32 spread=-4 shape=continuous radius=16
+rectangle id=dialog_panel z=102 x=80 y=122 w=480 h=140 color=#ffffff shape=continuous radius=16
+text z=102 x=96 y=138 w=109 h=32 font=1 size=23.046875 spacing=-0.203125 color=#181b1e "A modal dialog"
+text z=102 x=96 y=182 w=256 h=24 size=16 color=#53555a "Over the page, behind its scrim."
+rectangle id=dialog_cancel z=102 x=388 y=218 w=72 h=28 color=#e8effa shape=continuous radius=8
+text z=102 x=400 y=220 w=48 h=24 font=1 size=16 color=#233146 "Cancel"
+rectangle id=dialog_confirm z=102 x=464 y=218 w=80 h=28 color=#2269cd shape=continuous radius=8
+text z=102 x=476 y=220 w=56 h=24 font=1 size=16 color=#ffffff "Confirm"
+border id=dialog_panel z=102 x=80 y=122 w=480 h=140 color=#0b0d1112 widths=1 shape=continuous radius=16

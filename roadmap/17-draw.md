@@ -35,7 +35,7 @@ slices it then.
 | `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
-| `17-draw:08-stacking-contexts` Stacking contexts | built; counts within 2%; waiting on `bench-compare` |
+| `17-draw:08-stacking-contexts` Stacking contexts | built; dialogs take the frame; counts within 2%; `bench-compare` deferred by the owner |
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |
 | `17-draw:10-vector-research` Research: lines, curves, shapes and trails | not started |
 | `17-draw:11-paths-in-spec` Paths and their mathematics, in the spec | not started |
@@ -611,7 +611,8 @@ that must paint above everything says so.
 - [x] no widget computes a layer from another overlay's, and the four
   helpers are gone
 - [x] the tour's screenshots and the test card's approved images are
-  unchanged, and the tour's cycle prints `diagnostics ok: true`
+  unchanged but for the dialog's `z`, and the tour's cycle prints
+  `diagnostics ok: true`
 - [ ] the counts grow by no more than 2%, and `bench-compare` shows no
   slowdown: the counts are done; `bench-compare` waits for benchmarking
   mode
@@ -621,45 +622,47 @@ that must paint above everything says so.
 
 **Spec.** §8.4, §10.1, §11.1, §13.2, §13.6.3, §19.2, §19.4, §19.14.3.
 
-**Status.** Built, waiting on `bench-compare`. The owner moved it ahead
-of `17-draw:05-renderers-on-zui-draw`. The root, every floating element
-and an element declaring `.isolate = true` start a stacking context;
-group opacity does not exist yet, and SPEC.md §8.4 says it will start
-one when `17-draw:07-vocabulary` brings it. Emission keeps a stack of
-open contexts and, for each floating element its context moves (a `z`
-other than 0, or `.stack = .frame` inside another context), a block of
-its commands and regions; a context sorts its blocks around its own
-commands when it ends, an escaping block moving past them toward the
-root's, and the root sorts at the end of the frame. A command's `z` is
-that of its outermost context but the root's, so `z` still never
-decreases and the whole-frame sort past 64 blocks orders the root's
-context exactly (`Diagnostics.sorted_whole_frame`); a context inside it
-that cannot keep its blocks reports `Diagnostics.unordered_contexts`.
-Each hit region keeps where its commands are painted, moved with them,
-and `topmostAt` takes the one painted last. `ElementFlags` grew to 32
-bits for `isolate`, since keeping `captures_pointer` as a flag kept the
-walk's hit-region test one mask, which the counts needed. In
-`zui_widgets`, a toast, the command palette and a tooltip declare
-`.stack = .frame`; dialogs, menus, popovers, dropdowns and the slider's
-bubble nest in the context they open in, every skin layer as it was. A
-dialog stays nested because at the frame's layer 50 it would paint
-beneath a root popover at 101 that it opened from, and raising it to 102
-changed the test card's approved dialog snapshot, whose commands carry
-`z`; so a dialog declared inside an isolated card is held by that card,
-until the owner says whether dialogs should take the frame with new
-layers and approved snapshots. `zui_testing.checkCommands(frame)` checks
-each context's commands contiguous from the element tree.
-`zig build counts` against `b4a64c3`, with the new scene "1000 cells,
-nested overlays" at 443,594 instructions per `endFrame`: the 4096
-interactive boxes +1.52%, 4000 children of one parent +1.13%, the 1000
-message lookups +1.54% (11 instructions a frame), the box tree +0.21%,
-the documents view +0.43%, the tooltip scenes +0.04% and 0.00%, every
-text scene and depth 64 lower, by up to 1.62%; every row within 2%. The
-tour's and the test card's tests pass unchanged, and `zig build smoke`
-in `hosts/native/` and `renderers/terminal/` prints
-`diagnostics ok: true`. Next: `zig build bench-compare -- b4a64c3` on
-the box tree, the text wall and the nested overlays, in benchmarking
-mode. `17-draw:09` and `17-draw:10` build on the rule.
+**Status.** Built; only `bench-compare` remains, which the owner
+deferred. The owner moved it ahead of
+`17-draw:05-renderers-on-zui-draw`. The root, every floating element and
+an element declaring `.isolate = true` start a stacking context; group
+opacity does not exist yet, and SPEC.md §8.4 says it will start one when
+`17-draw:07-vocabulary` brings it. Emission keeps a stack of open
+contexts and, for each floating element its context moves (a `z` other
+than 0, or `.stack = .frame` inside another context), a block of its
+commands and regions; a context sorts its blocks around its own commands
+when it ends, an escaping block moving past them toward the root's, and
+the root sorts at the end of the frame. A command's `z` is that of its
+outermost context but the root's, so `z` still never decreases and the
+whole-frame sort past 64 blocks orders the root's context exactly
+(`Diagnostics.sorted_whole_frame`); a context inside it that cannot keep
+its blocks reports `Diagnostics.unordered_contexts`. Each hit region
+keeps where its commands are painted, moved with them, and `topmostAt`
+takes the one painted last. `ElementFlags` grew to 32 bits for
+`isolate`, since keeping `captures_pointer` as a flag kept the walk's
+hit-region test one mask, which the counts needed. In `zui_widgets`, a
+dialog, a toast, the command palette and a tooltip declare
+`.stack = .frame`, dialogs moving from layer 50 to 102 and toasts from
+60 to 104, above the popups' 100 and 101, so a dialog opened in a
+popover or declared inside an isolated card covers everything, and a
+dialog's scrim and panel share a `z`, so one opened in another covers
+it; menus, popovers, dropdowns and the slider's bubble nest in the
+context they open in. The owner chose on 2026-11-30 that dialogs take
+the frame, and the test card's approved dialog snapshots were approved
+again, their scrim and panel moving from `z` 50 and 51 to 102 with no
+other change. `zui_testing.checkCommands(frame)` checks each context's
+commands contiguous from the element tree. `zig build counts` against
+`b4a64c3`, with the new scene "1000 cells, nested overlays" at 443,594
+instructions per `endFrame`: the 4096 interactive boxes +1.52%, 4000
+children of one parent +1.13%, the 1000 message lookups +1.54% (11
+instructions a frame), the box tree +0.21%, the documents view +0.43%,
+the tooltip scenes +0.04% and 0.00%, every text scene and depth 64
+lower, by up to 1.62%; every row within 2%. The tour's and the test
+card's tests pass unchanged, and `zig build smoke` in `hosts/native/`
+and `renderers/terminal/` prints `diagnostics ok: true`. Next:
+`zig build bench-compare -- b4a64c3` on the box tree, the text wall and
+the nested overlays, in benchmarking mode. `17-draw:09` and `17-draw:10`
+build on the rule.
 
 ## 17-draw:09-color-filter — A color filter over everything zui draws
 
