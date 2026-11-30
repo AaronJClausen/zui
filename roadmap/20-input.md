@@ -15,7 +15,9 @@ its facility on Windows, Wayland, X11, the web, Android and iOS; a
 recorded session replays to the same commands; text composed in an IME
 is shown at the caret on every desktop host and the web.
 
-**Status.** Not started.
+**Status.** In progress: the vocabulary is in the spec
+(`20-input:01-contract`); the core, the wire and the hosts do not carry
+it yet.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -25,7 +27,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `20-input:01-contract` The larger vocabulary, in the spec | not started |
+| `20-input:01-contract` The larger vocabulary, in the spec | done |
 | `20-input:02-core-and-modules-adopt` The core, the modules and the wire adopt it | not started |
 | `20-input:03-requests-in-the-frame` Requests declaration can make | not started |
 | `20-input:04-hosts-adopt` The hosts report it | not started |
@@ -116,19 +118,19 @@ resolved by inheritance, with `person_only`, as SPEC.md §19.15.2 and
 
 **Done when.**
 
-- [ ] SPEC.md states every event, environment field, request and
+- [x] SPEC.md states every event, environment field, request and
   semantic node, each with the platform facility it maps to on Windows,
   Wayland, X11, the web, Android and iOS
-- [ ] nothing in the design needs a later change to the record's shape
+- [x] nothing in the design needs a later change to the record's shape
   for mobile or games
-- [ ] the environment holds every setting `20-input:05-system-settings`
+- [x] the environment holds every setting `20-input:05-system-settings`
   lists, and the frame the placement `28-embed:01-embedding-in-spec`
   needs
-- [ ] an event carries its origin, the host, the application or an
+- [x] an event carries its origin, the host, the application or an
   agent, set by the record builder alone and kept through relay, replay,
   the wire and a recording, as SPEC.md §19.14.10 asks, which
   `30-assist:03-a-person-first` refuses on what only a person answers
-- [ ] the notes say what an application and a host change to move to it
+- [x] the notes say what an application and a host change to move to it
 
 **Waits for** `19-present:01-contract`.
 
@@ -136,7 +138,32 @@ resolved by inheritance, with `person_only`, as SPEC.md §19.15.2 and
 origin it gives each event; §19.15.2 and §19.15.4, the semantics' fields
 for agents.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §7 states every event (§7.1: each button and
+the modifiers on a pointer, relative motion, the wheel's unit, phase and
+device, OS gestures, the logical and the physical key, composition, the
+host's edits, gamepads, drag over and drop as data, popups placed and
+closed, background and foreground, redraw), every environment field
+(§7.2: insets, the on-screen keyboard's area, how the user points,
+whether an assistive technology listens, the window's state, popups and
+the pointer lock, and every setting `20-input:05-system-settings`
+lists), every host request (§7.3: the cursor, the text-input session,
+window operations, popup surfaces, pointer lock, the drop answer,
+rumble, haptics, service calls in the frame and each content stream's
+placement), the text-input session (§7.4), each event's origin (§7.5)
+and what an application and a host change (§7.6), each part with a table
+of its facility on Windows, Wayland, X11, the web, Android and iOS.
+§13.5 states the semantics: more roles, descriptions, text and its
+selection, live regions and announcements, sets, grids and relations,
+`state.concealed`, the agents' fields, and updates sent as changes only
+while an assistive technology listens, with their own table. §6.2, §6.5,
+§8.4, §11, §16.3, §17.1, §19.6 and §19.14.10 follow; the wire's version
+becomes 2. Two new compile errors are stated (`announce()` and
+`semanticsUpdate()` without semantics) and `zuiSemantics`' new type has
+its message. What the design settled is under *Made* in
+`roadmap/decisions.md`, "What the input contract settled"; the bounds of
+a character for accessibility is SPEC.md §22's question 2. Nothing is in
+code: ARCHITECTURE.md §7 lists each difference, for
+`20-input:02-core-and-modules-adopt` and the items after it.
 
 ## 20-input:02-core-and-modules-adopt — The core, the modules and the wire adopt it
 

@@ -332,7 +332,9 @@ compile-error test:
   `"zui: pointerEvents() needs Config.features.gestures = true"`,
   `"zui: dropped() needs Config.features.gestures = true"`,
   `"zui: wrapChildren() needs Config.features.flex_wrap = true"`,
-  `"zui: chromeRegions() needs Config.features.chrome_regions = true"`;
+  `"zui: chromeRegions() needs Config.features.chrome_regions = true"`,
+  `"zui: announce() needs Config.features.semantics = true"`,
+  `"zui: semanticsUpdate() needs Config.features.semantics = true"`;
 - every contract violation, in the form of §16.1.
 
 Limit names in diagnostics come from `std.meta.FieldEnum(Limits)`, so a
@@ -452,8 +454,11 @@ pub const FrameRecord = struct {   // a Context's is `Ui.FrameRecord`; `zui.Fram
     params: FrameParams,
     /// In arrival order. Valid until beginFrame returns.
     events: []const Event = &.{},
+    /// Where the application's and an agent's events begin (§7.5); every event is the host's by default.
+    origin_starts: OriginStarts = .{},
     /// Set to replay: each source takes its recorded delivery instead of swapping.
     deliveries: ?*const Deliveries = null,   // present only when Sources != void
+    pub fn originOf(self: *const FrameRecord, index: usize) EventOrigin   // host, application or agent
 };
 
 pub const FrameParams = struct {
@@ -484,6 +489,9 @@ pub const FrameParams = struct {
 - **The record is borrowed.** zui copies what it keeps (at most
   `max_events_per_frame` events and `max_text_input_bytes` of text);
   overflow is dropped and reported (§17.2).
+- **Each event has an origin,** the host, the application or an agent,
+  which the record builder sets and relay, replay, the wire and a
+  recording keep (§7.5).
 
 ### 6.3 `beginFrame`
 
@@ -540,9 +548,10 @@ error writes `try frame.diagnostics.check()`.
 pub const Frame = struct {
     pub fn commands(self: *const Frame) []const RenderCommand
     pub fn hitRegions(self: *const Frame) []const HitRegion
-    pub fn semantics(self: *const Frame) []const SemanticNode     // features.semantics
+    pub fn semantics(self: *const Frame) []const SemanticNode     // features.semantics: every node
+    pub fn semanticsUpdate(self: *const Frame) *const SemanticsUpdate // features.semantics: what changed since the last update (§13.5)
     pub fn chromeRegions(self: *const Frame) []const ChromeRegion // features.chrome_regions: title bar, caption buttons, resize edges
-    pub fn requests(self: *const Frame) HostRequests              // cursor, IME area, text input
+    pub fn requests(self: *const Frame) HostRequests              // cursor, text input, window, popups, pointer lock, streams' placements (§7.3)
     pub fn inspect(self: *const Frame, index: ElementIndex) ElementView   // by declaration order, for inspectors
     pub fn elementCount(self: *const Frame) ElementIndex
     pub fn sweep(self: *const Frame) ?SweepFailure               // the first invariant broken (§20.1)
@@ -646,58 +655,154 @@ pub fn Relay(comptime Record: type) type {   // as `Waker`: the listener's point
 
 ## 7. Input and environment
 
+*The vocabulary of the second breaking change (`20-input:01-contract`).
+The core, the modules and the wire adopt it in
+`20-input:02-core-and-modules-adopt`, the hosts in
+`20-input:04-hosts-adopt`, and the settings in
+`20-input:05-system-settings`; ARCHITECTURE.md §7 lists what the code
+does not carry yet.* Each part names the facility it maps to on Windows,
+Wayland, X11, the web, Android and iOS. A host reports what its platform
+gives and leaves the rest at its default; nothing here needs a later
+change to the record's shape for a desktop, a phone or a game.
+
 ### 7.1 Events
 
 ```zig
 pub const Event = union(enum) {
     pointer_down: PointerButton,
     pointer_up: PointerButton,
-    pointer_move: PointerMove,      // with coalesced history
+    pointer_move: PointerMove,      // with coalesced history, and the device's relative motion
     pointer_cancel: PointerId,      // the OS took the pointer
     pointer_leave: PointerId,       // a hovering pointer left the surface
-    wheel: Wheel,                   // position, delta, precise or in lines
+    wheel: Wheel,                   // a delta in layout units, lines, pages or wheel steps, with its phase
+    os_gesture: OsGesture,          // a touchpad's pinch, swipe or hold that the OS recognized
     key_down: KeyEvent,
     key_up: KeyEvent,
-    text: []const u8,               // committed UTF-8
-    composition: Composition,       // IME preedit text and caret
-    os_gesture: OsGesture,          // pinch, rotate, swipe the OS recognized
-    action: ActionEvent,            // invoke, focus, adjust, scroll, show_menu or dismiss, naming an element id
+    text: []const u8,               // committed UTF-8, put at the caret over the selection
+    composition: Composition,       // IME preedit text, its caret and the clause being converted
+    text_edit: TextEdit,            // a change the host made to the text-input session's field (§7.4)
+    gamepad: GamepadEvent,          // a pad connected or gone, or a button or an axis that changed
+    action: ActionEvent,            // an assistive technology's request, naming an element id (§13.5)
     environment: EnvironmentChange,
-    files_dropped: FilesDropped,
-    lifecycle: Lifecycle,           // suspend, resume, terminate request, low memory
+    drag_over: DragOver,            // data from outside the window entering, moving over or leaving it
+    data_dropped: DataDropped,      // files, granted files, text or links dropped from outside
+    popup_placed: PopupPlaced,      // where the host put a popup surface (§7.3)
+    popup_closed: u64,              // the host closed a popup surface, by its element's id hash
+    lifecycle: Lifecycle,           // suspend, resume, background, foreground, terminate request, low memory
     redraw,                         // the platform asks for the surface again (§6.6; planned: 19-present:02)
 };
 
 pub const Pointer = struct {
     id: PointerId,
-    kind: enum { mouse, touch, pen },
+    kind: PointerKind,              // mouse, touch, pen, or eraser: a pen's other end
     position: [2]f32,               // layout units, from the surface's top-left
     at: Instant,                    // when the host received it, not when zui applied it
+    buttons: Buttons = .{},         // every button held once this event has applied
+    modifiers: Modifiers = .{},     // as held at this event
     pressure: f32 = 1,              // 0 to 1; 1 for devices without pressure
     tilt: [2]f32 = .{ 0, 0 },       // a pen's tilt from vertical, in radians, on x and y
+    twist: f32 = 0,                 // a pen's rotation about its own axis, in radians, clockwise
+    contact: [2]f32 = .{ 0, 0 },    // a touch's width and height, in layout units; 0 where unknown
+};
+pub const PointerButton = struct { pointer: Pointer, button: Button = .primary };
+pub const PointerMove = struct { pointer: Pointer, relative: ?RelativeMotion = null };
+/// The device's own motion since the last move, which keeps coming at a screen's edge and while the pointer is locked (§7.3).
+pub const RelativeMotion = struct { delta: [2]f32, accelerated: bool };   // layout units; whether the system's pointer acceleration is in it
+/// Past `forward`, numbered as the platform numbers them; a pen's barrel button is `secondary`.
+pub const Button = enum(u5) { primary, secondary, middle, back, forward, _ };
+pub const Buttons = packed struct(u32) { mask: u32 = 0, pub fn contains(self: Buttons, button: Button) bool };
+
+pub const Wheel = struct {
+    position: [2]f32,               // layout units, from the surface's top-left
+    delta: [2]f32,                  // positive moves the view down and to the right
+    unit: WheelUnit = .units,       // units: layout units, precise; lines; pages; steps: a wheel's notches, fractions on a high-resolution wheel
+    phase: WheelPhase = .none,      // none, began, moved, ended, momentum, momentum_ended: a touchpad's, where the platform says
+    device: WheelDevice = .unknown, // unknown, wheel or touchpad
+    modifiers: Modifiers = .{},
+    at: Instant,
+};
+
+pub const OsGesture = struct {
+    kind: enum { pinch, swipe, hold },
+    phase: enum { began, changed, ended, cancelled },
+    position: [2]f32,               // the fingers' centroid, in layout units
+    fingers: u8,
+    scale: f32 = 1,                 // a pinch's, since it began
+    rotation: f32 = 0,              // a pinch's, since it began, in radians, clockwise
+    translation: [2]f32 = .{ 0, 0 },   // the centroid's motion since the last event, in layout units
+    modifiers: Modifiers = .{},
+    at: Instant,
 };
 
 pub const KeyEvent = struct {
-    key: Key,                       // logical: letters, digits, punctuation, navigation, function keys
+    key: Key,                       // logical: what the keyboard's layout makes of it
+    physical: PhysicalKey = .unidentified,   // where it is: by its position on a US keyboard, whatever the layout
     modifiers: Modifiers,           // as held at this event
-    repeat: bool = false,
-    scancode: u32 = 0,              // the host's physical code, opaque, for game-style bindings
+    repeat: bool = false,           // made by the platform's key repeat, or the host's where it repeats keys itself
+    scancode: u32 = 0,              // the platform's own code, opaque, for a key neither enum names
     at: Instant,                    // when the host received it
+};
+pub const Modifiers = packed struct(u8) {
+    shift: bool = false, control: bool = false, alt: bool = false, super: bool = false,
+    alt_graph: bool = false,        // AltGr, which a Windows layout reports as Control and Alt together
+    caps_lock: bool = false, num_lock: bool = false,   // locks on, not keys held
+    _: u1 = 0,
 };
 ```
 
 ```zig
-pub const FilesDropped = struct {
-    position: [2]f32,               // layout units, from the surface's top-left
-    path_list: []const u8,          // each path in UTF-8 followed by a 0 byte
+pub const GamepadEvent = struct {
+    pad: GamepadId,                 // enum(u8): the host's number for a pad while it stays connected
+    change: union(enum) {
+        connected: GamepadInfo,     // its vendor and product, whether it has the standard layout, and whether it rumbles
+        disconnected,
+        button: struct { button: GamepadButton, value: f32 },   // 0 to 1; a digital button only 0 or 1
+        axis: struct { axis: GamepadAxis, value: f32 },         // −1 to 1, positive right and down
+    },
     at: Instant,
-    pub fn paths(self: FilesDropped) std.mem.TokenIterator(u8, .scalar)
 };
-pub const Lifecycle = enum { @"suspend", @"resume", terminate_requested, low_memory };
+pub const GamepadInfo = struct { vendor: u16 = 0, product: u16 = 0, standard: bool, rumble: bool };
+pub const GamepadButton = enum(u8) { south, east, west, north, left_shoulder, right_shoulder, left_trigger, right_trigger,
+    back, start, left_stick, right_stick, dpad_up, dpad_down, dpad_left, dpad_right, guide, misc, _ };
+pub const GamepadAxis = enum(u8) { left_x, left_y, right_x, right_y, _ };
 
-pub fn filesDropped(self: *const Self) []const FilesDropped   // this frame's, in order
+pub const DragOver = struct {
+    phase: enum { entered, moved, left },
+    position: [2]f32,               // layout units, from the surface's top-left
+    kinds: DataKinds,               // std.EnumSet(DataKind): what the drag offers
+    modifiers: Modifiers = .{},     // which the platform reads as copy, move or link
+    at: Instant,
+};
+pub const DataDropped = struct {
+    position: [2]f32,
+    items: []const u8,              // each item: its DataKind as one byte, its UTF-8, then a 0 byte
+    at: Instant,
+    pub fn iterator(self: DataDropped) DataItems   // next() ?DataItem: .{ .kind, .bytes }
+};
+/// A path; a grant, the host's name for a file the platform lent the application, opened through the host; text; a link.
+pub const DataKind = enum(u8) { path, grant, text, uri };
+pub const PopupPlaced = struct { id: u64, origin: [2]f32, size: [2]f32 };   // in the window's layout units
+pub const Lifecycle = enum { @"suspend", @"resume", background, foreground, terminate_requested, low_memory };
+
+pub fn dataDropped(self: *const Self) []const DataDropped     // this frame's, in order
+pub fn gamepadEvents(self: *const Self) []const GamepadEvent  // this frame's, in order
+pub fn osGestures(self: *const Self) []const OsGesture        // this frame's, in order
 pub fn lifecycle(self: *const Self) std.EnumSet(Lifecycle)    // what the OS reported this frame
 ```
+
+`Key` names what a layout makes of a key: the letters, digits and
+punctuation of a US layout, which other layouts map their own onto as
+each platform does; Tab, Enter, Escape, Space, Backspace, Delete,
+Insert; the arrows, Home, End, Page Up and Page Down; the modifiers and
+the locks; the keypad's digits, operators, decimal, Enter and Equals; F1
+to F24; Print Screen, Scroll Lock, Pause, the menu key; the media keys,
+play and pause, stop, next and previous track, volume up, down and mute;
+the browser's back and forward; and `unidentified`. `PhysicalKey` is
+`enum(u16)`, each value the key's USB HID usage on the keyboard page and
+each name the UI Events `code` in snake case (`key_w`, `digit_1`,
+`shift_left`, `numpad_enter`, `intl_backslash`), so a binding by
+position holds across layouts and is the same number on the wire on
+every platform.
 
 The rules:
 
@@ -705,23 +810,85 @@ The rules:
   click; "release, then a new touch" is handled in that order.
 - **Moves coalesce per pointer.** Only the last move before another
   event of the same pointer is hit-tested; earlier ones are history, for
-  velocity. A mouse reporting at 8 kHz costs one hover hit test per
-  pointer per frame.
+  velocity, and their relative motion is summed. A mouse reporting at 8
+  kHz costs one hover hit test per pointer per frame.
 - **Velocity uses the events' instants,** never a clock read in the
   frame.
 - **Touch never hovers.** Mouse and pen hover while over the surface.
 - **The pointer table** has `max_input_contacts` slots. A contact beyond
   it is ignored until a slot frees, as digitizers do.
+- **Every button counts.** `click(id)` (§11.1) reports a click of any
+  button, with the button and the modifiers held at its press, so a
+  table adds to a selection with Control and selects a range with Shift;
+  `clicked` and `pressed` stay the primary button's, and a secondary
+  click is also a context request (§11.3). The core counts a second
+  click within `Environment.double_click_seconds` and
+  `double_click_distance` as a double click; no host counts clicks.
+- **A wheel is scaled by the core.** `units` scroll as given; `steps`
+  scroll `Environment.wheel_scroll` lines or a page each; `lines` are
+  the system's UI font's line height; `pages` are the scroll container's
+  viewport. A wheel that reports its phases is not given the core's own
+  momentum: the platform sends its own as `momentum`. Control held over
+  a region that accepts zoom zooms it, as a touchpad's pinch arrives on
+  a platform that sends it as a wheel.
+- **An OS gesture is touchpad input.** A pinch zooms the innermost
+  region under its position that accepts zoom, as two touches would, and
+  a hold stops momentum; `osGestures()` gives every one for the
+  application's own use, a three-finger swipe among them. Touches the OS
+  did not recognize stay pointer events.
+- **Keys carry both names.** `key` is for shortcuts and text navigation,
+  `physical` for games and bindings by position; `chordPressed` compares
+  `key` and the four modifiers shift, control, alt and super, never the
+  locks, and `physicalKeyPressed` compares `physical` alone. A key the
+  input method took is not reported; what it makes arrives as `text`,
+  `composition` or `text_edit`.
+- **Gamepads are devices, and still navigate.** A pad's buttons and axes
+  arrive as their values change, which a host that samples the device,
+  as XInput and the browser's Gamepad API have it, makes by comparing
+  samples, as `zui.InputSampler` does. The core keeps no pad's state; a
+  game keeps what it needs in `state(id, T)`. On a pad of the standard
+  layout, a press of the D-pad moves focus as the arrow keys do, `south`
+  activates as Enter does and `east` dismisses as Escape does, each
+  press once (§11.2, §11.3), so the widgets work from a sofa.
 - **Sampled input** (a library that reports only current state) goes
   through `zui.InputSampler`, which turns successive states into events.
-- **Dropped files** are copied, whole paths only, into
-  `max_dropped_path_bytes`; a path that does not fit is dropped and
-  reported (§17.2). zui does not hit-test a drop: the application
-  compares its position with `rectOf`.
+- **A drop is data, not only paths.** While data from outside is dragged
+  over the surface, `drag_over` reports it, and the frame says what a
+  drop there would do (`HostRequests.drop`, §7.3). A drop's items are
+  copied whole into `max_dropped_path_bytes`; an item that does not fit
+  is dropped and reported (§17.2). zui does not hit-test a drop: the
+  application compares its position with `rectOf`. A `grant` is opened
+  through the host, never as a path.
+- **Lifecycle.** `background` is sent when no window of the application
+  can be seen, and `foreground` when one can again: on a phone the
+  process may be ended without another event after `background`, so it
+  is the last moment to keep state. `suspend` and `resume` are the
+  machine sleeping and waking, and `low_memory` asks the application to
+  free what it can. Losing keyboard focus is
+  `Environment.window_focused`, not a lifecycle event.
 - **A terminate request ends the window.** The host delivers
   `.terminate_requested` in one record, so the application can save, and
   its next `zuiPoll` returns false: the OS default, with one frame to
   react.
+- **A record builder copies.** `RecordBuilder.append` copies the bytes
+  an event points to, text cut at a character and dropped items whole,
+  into the builder's text buffer, so a host appends from its own
+  buffers.
+
+| Event | Windows | Wayland | X11 | The web | Android | iOS |
+|---|---|---|---|---|---|---|
+| pointer, buttons and modifiers | `WM_POINTER*`, with `GetKeyState` | `wl_pointer`, `wl_touch`, `zwp_tablet_v2` | XInput2 `XI_ButtonPress`, `XI_Motion`, `XI_Touch*` | Pointer Events, `buttons`, `getModifierState` | `MotionEvent`, `getButtonState`, `getMetaState` | `UITouch`, `UIEvent.buttonMask`, `modifierFlags` |
+| relative motion | raw input, `WM_INPUT` | `zwp_relative_pointer_v1` | XInput2 `XI_RawMotion` | `movementX`, `movementY` | `AXIS_RELATIVE_X` under pointer capture | `GCMouse` |
+| wheel, unit and phase | `WM_MOUSEWHEEL`, `WM_MOUSEHWHEEL` in steps of 120 | `wl_pointer.axis_value120`, `axis_source`, `axis_stop` | buttons 4 to 7, XInput2 scroll valuators | `WheelEvent.deltaMode` | `AXIS_VSCROLL`, `AXIS_HSCROLL` | `UIPanGestureRecognizer` with `allowedScrollTypesMask` |
+| OS gesture | a precision touchpad's pinch as Control and wheel; `WM_GESTURE` | `zwp_pointer_gestures_v1` | XInput 2.4 `XI_GesturePinch*`, `XI_GestureSwipe*` | Safari's `gesturechange`; Chromium's pinch as Control and wheel | none: touches stay pointers | `UIPinchGestureRecognizer`, `UIRotationGestureRecognizer` on a trackpad |
+| logical key | `WM_KEYDOWN`'s virtual key, `ToUnicodeEx` | xkbcommon's keysym | xkbcommon's keysym, XKB | `KeyboardEvent.key` | `KeyEvent.getKeyCode` | `UIKey.charactersIgnoringModifiers`, `keyCode` |
+| physical key | the scan code in `lParam`, with its extended bit | the evdev code | the X keycode less 8 | `KeyboardEvent.code` | `KeyEvent.getScanCode` | `UIKey.keyCode`, a HID usage |
+| text, composition, edits | TSF; IMM32's `WM_IME_COMPOSITION` | `zwp_text_input_v3` | IBus over D-Bus, or XIM | `EditContext`, or a hidden field's `beforeinput` and `composition*` | `InputConnection` | `UITextInput` |
+| gamepads | GameInput, or XInput and Windows.Gaming.Input | evdev, found by udev | evdev, found by udev | the Gamepad API | `InputDevice.SOURCE_GAMEPAD`, `KEYCODE_BUTTON_*`, `AXIS_*` | GameController's `GCExtendedGamepad` |
+| drag over and drop | `IDropTarget` | `wl_data_device` | XDND | `dragenter`, `dragover`, `drop`, `DataTransfer` | `View.OnDragListener`, `DragEvent` | `UIDropInteraction` |
+| popup placed and closed | the host's own placement | `xdg_popup.configure`, `popup_done` | the host's own placement | none: popups stay layers | `PopupWindow` | none: popups stay layers |
+| lifecycle | `WM_POWERBROADCAST`, `WM_SIZE` minimized, `WM_CLOSE`, `CreateMemoryResourceNotification` | logind's `PrepareForSleep`, `xdg_toplevel`'s `suspended`, `close` | logind's `PrepareForSleep`, `_NET_WM_STATE_HIDDEN`, `WM_DELETE_WINDOW` | `visibilitychange`, `freeze`, `resume`, `pagehide` | `onStop`, `onStart`, `onTrimMemory`, `onDestroy` | `sceneDidEnterBackground`, `sceneWillEnterForeground`, `didReceiveMemoryWarning`, `applicationWillTerminate` |
+| redraw | `WM_PAINT` | a configure, or a buffer released unshown | `Expose` | a lost and restored WebGL context | `surfaceRedrawNeeded` | `setNeedsDisplay` from the system |
 
 ### 7.2 Environment
 
@@ -734,13 +901,41 @@ pub const Environment = struct {
     text_scale: f32 = 1,            // the user's text size preference, e.g. 1.25; applied by skins, not by layout
     locale: Locale = .default,      // a BCP 47 tag of up to 23 bytes, e.g. "fr-CA"; zui_locale reads it (§19.13)
     direction: ReadingDirection = .left_to_right,   // the language's, which the root's `mirrored = .inherit` follows
+    hour_cycle: ?HourCycle = null,  // h12 or h23, where the user chose one over the locale's
+    first_weekday: ?Weekday = null, // where the user chose one over the locale's
     hdr_headroom: f32 = 1,          // display peak over SDR white, e.g. 4; 1 is an SDR display
     power: Power = .plugged,                        // enum { plugged, battery, saver }
+    accent: ?Color = null,          // the user's accent color in the OS, where it has one
+    ui_font: UiFont = .{},          // the system's UI font: a family name of up to 63 bytes and a size in layout units; empty for the skin's
+
     window_focused: bool = true,    // the OS window has keyboard focus, not an element
+    window_state: WindowState = .normal,   // normal, maximized, fullscreen or minimized
     system_material: bool = false,  // the window shows the system's material where nothing is drawn
     custom_title_bar: bool = false, // the application draws the title bar (§13.4)
-    window_maximized: bool = false, // the window fills its monitor's work area
-    accent: ?Color = null,          // the user's accent color in the OS, where it has one
+    popup_surfaces: bool = false,   // the host makes a popup a surface of its own (§7.3)
+    pointer_lock: PointerLock = .none,      // the lock the host holds now: none, locked or confined (§7.3)
+
+    safe_area: Insets = .{},        // from each edge, in layout units: what cutouts, rounded corners and the system's bars cover
+    keyboard_area: ?Rect = null,    // what an on-screen keyboard covers, in the surface's layout units; null while none shows
+    pointing: Pointing = .{},       // how the user points: the primary pointer's accuracy and hover, and any pointer's
+    assistive_technology: bool = false,     // a screen reader or another client of the accessibility API listens (§13.5)
+
+    double_click_seconds: f32 = 0.3,        // the longest wait between two clicks or taps of one double click
+    double_click_distance: f32 = 8,         // layout units the second may land from the first
+    drag_threshold: f32 = 8,                // layout units a press moves before it drags or pans
+    long_press_seconds: f32 = 0.5,
+    caret_blink_seconds: f32 = 0,           // each half of a blink; 0 holds the caret steady
+    wheel_scroll: WheelScroll = .{ .lines = 3 },   // what a wheel step scrolls: a number of lines, or a page
+    key_repeat_delay_seconds: f32 = 0.5,    // for what the application repeats itself, as a held stepper
+    key_repeat_interval_seconds: f32 = 0.033,
+    scroll_bars: ScrollBars = .always,      // always, or overlay: shown while scrolling
+};
+pub const Insets = struct { top: f32 = 0, right: f32 = 0, bottom: f32 = 0, left: f32 = 0 };
+pub const Pointing = packed struct(u8) {
+    fine: bool = true,              // the primary pointer is a mouse, a touchpad or a pen; false for a finger or none
+    hover: bool = true,             // the primary pointer can hover
+    any_fine: bool = true, any_coarse: bool = false, any_hover: bool = true,
+    _: u3 = 0,
 };
 
 /// One field's new value: `.{ .environment = .{ .theme = .dark } }`.
@@ -752,12 +947,48 @@ pub fn environment(self: *const Self) *const Environment
 The environment is state the core keeps; `EnvironmentChange` events
 update it, one field each, so a record carries only what changed, and
 the change applies before the declaration of the frame that carries it.
-Skins, motion and widgets read it, which is how a theme follows the
-system's dark mode and an animation honors reduced motion.
-`ReadingDirection` holds only left to right and right to left, so it is
-not `Layout`'s `Direction`, which also flows top to bottom. An
-application on `zui_locale` declares its root's `mirrored` from the
-language it shows, which need not be the system's (§19.13.5).
+`ui_font`'s change carries the family name as a slice, which the record
+builder copies, so no event holds the name inline. Skins, motion and
+widgets read it, which is how a theme follows the system's dark mode and
+an animation honors reduced motion. `ReadingDirection` holds only left
+to right and right to left, so it is not `Layout`'s `Direction`, which
+also flows top to bottom. An application on `zui_locale` declares its
+root's `mirrored` from the language it shows, which need not be the
+system's (§19.13.5).
+
+- **The settings are the user's.** The core's gestures read the double
+  click, the drag threshold and the long press from here (§11.4), and
+  the widgets the caret's blink, the wheel's step, key repeat, the
+  scroll bars and the UI font, so an application follows the system
+  without code of its own. Each default is what zui used before the host
+  reported one, so a host that reports none changes nothing.
+  `11-polish:51-follow-the-system` lets the user fix any of them.
+- **Insets and the keyboard.** `safe_area` is what an application keeps
+  its controls out of, as a phone's notch; `keyboard_area` is what an
+  on-screen keyboard covers, so the focused field can be scrolled into
+  the rest. Both are zero or null on a desktop without them.
+- **How the user points** is CSS's `pointer`, `hover`, `any-pointer` and
+  `any-hover`: a skin makes targets larger when `fine` is false and
+  shows on press what it would show on hover when `hover` is false.
+- **The window's own state.** `window_state` replaces
+  `window_maximized`: a custom title bar shows restore while it is
+  `maximized`, and leaves itself out while it is `fullscreen`.
+
+| Field | Windows | Wayland | X11 | The web | Android | iOS |
+|---|---|---|---|---|---|---|
+| `theme`, `contrast`, `reduced_motion`, `reduced_transparency`, `accent` | `UISettings`, `SPI_GETHIGHCONTRAST`, `SPI_GETCLIENTAREAANIMATION`, `EnableTransparency` | the settings portal's `color-scheme`, `contrast`, `accent-color`; GNOME's `enable-animations` | the settings portal, as on Wayland | `prefers-color-scheme`, `prefers-contrast`, `prefers-reduced-motion`, `prefers-reduced-transparency` | `Configuration.uiMode`, `isHighTextContrastEnabled`, `ANIMATOR_DURATION_SCALE` | `UITraitCollection`, `UIAccessibility.isReduceMotionEnabled`, `isReduceTransparencyEnabled` |
+| `text_scale`, `ui_font` | `UISettings.TextScaleFactor`; `SPI_GETNONCLIENTMETRICS`'s message font | GNOME's `text-scaling-factor`, `font-name` | as on Wayland | none: zoom is the page's | `Configuration.fontScale` | `preferredContentSizeCategory`, `UIFont.preferredFont(forTextStyle:)` |
+| `locale`, `direction`, `hour_cycle`, `first_weekday` | `GetUserDefaultLocaleName`, `LOCALE_STIMEFORMAT`, `LOCALE_IFIRSTDAYOFWEEK` | the locale's environment, GNOME's `clock-format`, `LC_TIME`'s `first_weekday` | as on Wayland | `navigator.language`, `Intl.Locale`'s `getWeekInfo`, `hourCycles` | `LocaleList`, `DateFormat.is24HourFormat`, `Calendar.getFirstDayOfWeek` | `Locale.current`, `DateFormatter.dateFormat(fromTemplate: "j")`, `Calendar.firstWeekday` |
+| `hdr_headroom`, `power` | `DXGI_OUTPUT_DESC1`, `GetSystemPowerStatus` | `wp_color_management_v1`; UPower | UPower | `dynamic-range`; the Battery API where offered | `Display.getHdrSdrRatio`, `PowerManager.isPowerSaveMode` | `UIScreen.potentialEDRHeadroom`, `isLowPowerModeEnabled` |
+| `window_focused`, `window_state` | `WM_ACTIVATE`, `WM_SIZE` | `xdg_toplevel.configure`'s states | `_NET_WM_STATE`, `FocusIn` | `focus`, `blur`, `fullscreenchange` | `onWindowFocusChanged`, multi-window mode | `sceneDidBecomeActive`, `sceneWillResignActive` |
+| `popup_surfaces`, `pointer_lock` | true; `ClipCursor` held | true with `xdg_popup`; `zwp_pointer_constraints_v1`'s `locked` or `confined` | true; a grab held | false; `pointerlockchange` | true with `PopupWindow`; `onPointerCaptureChange` | false; `prefersPointerLocked` granted |
+| `safe_area` | none | none | none | `env(safe-area-inset-*)` | `WindowInsets` of the system bars and the display cutout | `safeAreaInsets` |
+| `keyboard_area` | `InputPane.OccludedRect` | none: the protocol has no geometry | none | the VirtualKeyboard API's `boundingRect`, or `visualViewport` | `WindowInsets.Type.ime()` | `keyboardLayoutGuide`, `UIKeyboardWillChangeFrameNotification` |
+| `pointing` | `GetSystemMetrics(SM_DIGITIZER)`, `SM_MOUSEPRESENT` | `wl_seat`'s capabilities | XInput2's device classes | `pointer`, `any-pointer`, `hover`, `any-hover` | `Configuration.touchscreen`, `InputDevice` sources | `userInterfaceIdiom`, `UIPointerInteraction` on a trackpad |
+| `assistive_technology` | `SPI_GETSCREENREADER`, `UiaClientsAreListening` | AT-SPI's `org.a11y.Status` | as on Wayland | none: true while the mirror is in the document | `AccessibilityManager.isEnabled` | `UIAccessibility.isVoiceOverRunning` |
+| double click, drag, long press | `GetDoubleClickTime`, `SM_CXDOUBLECLK`, `SM_CXDRAG` | GNOME's `double-click`, `drag-threshold` | as on Wayland | none | `ViewConfiguration`'s `getDoubleTapTimeout`, `getScaledTouchSlop`, `getLongPressTimeout` | none: UIKit's constants |
+| caret blink, key repeat | `GetCaretBlinkTime`, `SPI_GETKEYBOARDDELAY`, `SPI_GETKEYBOARDSPEED` | GNOME's `cursor-blink-time`; `wl_keyboard.repeat_info` | GNOME's; XKB's repeat controls | none | `getKeyRepeatDelay`, `getKeyRepeatTimeout` | none |
+| wheel step, scroll bars | `SPI_GETWHEELSCROLLLINES`, `UISettings.AutoHideScrollBars` | GNOME's `overlay-scrolling` | as on Wayland | none | none: overlay | none: overlay |
 
 ### 7.3 Host requests
 
@@ -766,25 +997,287 @@ frame, so they replay and relay like commands:
 
 ```zig
 pub const HostRequests = struct {
-    cursor: Cursor = .default,          // of the hot element
-    text_input: ?TextInputArea = null,  // focused editable's caret rect: where the IME window goes
+    cursor: Cursor = .default,                 // of the hot element
+    text_input: ?TextInputSession = null,      // the focused editable's session (§7.4); null hides the host's text input
+    window: WindowRequests = .{},              // title, application id, icon, size limits and one operation
+    pointer_lock: PointerLock = .none,         // none, locked or confined
+    popups: []const PopupRequest = &.{},       // floating elements that may become surfaces of their own
+    drop: DropAnswer = .refuse,                // what a drop where data is dragged over would do: refuse, copy, move or link
+    rumble: []const Rumble = &.{},             // .{ .pad, .low, .high, .seconds }: a pad's two motors, 0 to 1
+    haptic: ?Haptic = null,                    // selection, light, medium, heavy, success, warning or failure
+    services: []const ServiceCall = &.{},      // calls declaration made, carried out after the frame (planned: 20-input:03)
+    streams: []const StreamPlacement = &.{},   // each content stream's placement, which the content stream's section states (`28-embed:01-embedding-in-spec`)
 };
-pub const Cursor = enum { default, pointer, text, crosshair, move, grab, grabbing, not_allowed, wait, progress, help,
-    resize_horizontal, resize_vertical, resize_nwse, resize_nesw };
-pub const TextInputArea = struct { caret: Rect };
+pub const Cursor = enum { default, none, pointer, text, vertical_text, crosshair, cell, move, all_scroll, grab, grabbing,
+    not_allowed, no_drop, copy, alias, context_menu, wait, progress, help, zoom_in, zoom_out,
+    resize_horizontal, resize_vertical, resize_nwse, resize_nesw, resize_column, resize_row };
 
-pub fn requestTextInput(self: *Self, editable: Id, caret: Id) void   // ui.requestTextInput(id, id.child("caret"))
+pub const WindowRequests = struct {
+    title: []const u8 = "",                    // empty keeps the one it has
+    app_id: []const u8 = "",                   // empty keeps the one it has
+    icon: ?WindowIcon = null,                  // RGBA8 pixels and their size, in the frame that changes them
+    min_size: ?[2]f32 = null,                  // layout units; null for none
+    max_size: ?[2]f32 = null,
+    operation: ?WindowOperation = null,        // minimize, maximize, restore, enter_fullscreen, leave_fullscreen,
+                                               // activate, request_attention, or resize: [2]f32
+};
+pub const PopupRequest = struct {
+    id: u64,                       // the floating element's id hash
+    parent: u64 = 0,               // the popup it opens from, or 0 for the window
+    anchor: Rect,                  // its target's rectangle, in the window's layout units
+    anchor_point: AnchorPoint,     // `Floating.anchor` and `attach_point`, as declared (§8.4)
+    attach_point: AnchorPoint,
+    offset: [2]f32,
+    size: [2]f32,                  // as laid out
+    adjust: PopupAdjust,           // per axis: flip, slide, resize, when it would leave the screen
+    grab: bool,                    // takes the keyboard and closes on a press outside it, as a menu; a tooltip does not
+    commands: [2]u32,              // its stacking context's range in Frame.commands()
+};
+
+pub fn setWindow(self: *Self, window: WindowRequests) void   // the window's title, id, icon and limits this frame
+pub fn requestPointerLock(self: *Self, lock: PointerLock) void
+pub fn requestDrop(self: *Self, answer: DropAnswer) void      // while drag_over reports data over a target
+pub fn rumble(self: *Self, rumble: Rumble) void
+pub fn haptic(self: *Self, haptic: Haptic) void
+pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest   // planned: 20-input:03
 ```
 
 - **The cursor** is that of the innermost element under the hovering
   pointer (the mouse or a pen) that sets `Element.cursor`, so a button
   inside a draggable panel shows the button's. Only interactive elements
   are hit-tested, so a cursor elsewhere has no effect. Touch never
-  hovers and never sets one.
-- **Text input** is requested by the editable each frame, naming the
-  element it draws as its caret; when `editable` is focused, the frame
-  carries that element's rectangle as laid out in this frame. A frame
-  without a request tells the host to hide its text input.
+  hovers and never sets one. `none` hides it.
+- **Text input** is the text-input session of §7.4. A frame without one
+  tells the host to hide its text input and its on-screen keyboard.
+- **State, and what happens once.** The cursor, the session, the
+  window's title, id and limits, the pointer lock, the popups, the drop
+  answer and the streams are state: each frame says what holds, and the
+  host changes only what differs from the frame before. A window
+  operation, a new icon, a rumble, a haptic and a service call happen
+  once, in the frame that asks; a second operation in one frame replaces
+  the first. A replay applies no request unless a host is given its
+  frames.
+- **Window operations.** What the window becomes is reported back in
+  `Environment.window_state` and the viewport, not assumed: a tiling
+  window manager may refuse a size or a maximize. One a platform lacks
+  is ignored, as a browser page cannot be minimized.
+- **Popup surfaces.** A floating element that declares `Floating.popup`
+  (§8.4) is listed with its anchor and its stacking context's commands.
+  Where `Environment.popup_surfaces` is true, the host makes it a
+  surface of its own, placed by the window system's own rules against
+  the anchor, so a menu at a window's edge extends past it; the renderer
+  draws its commands there and leaves them out of the window's; the host
+  reports where it went as `popup_placed`, in the window's layout units,
+  and the core places and hit-tests it there from the next frame.
+  Pointer events over a popup arrive in the window's layout units. Where
+  it is false, as in a browser or a terminal, the popup stays a layer,
+  and the core flips and slides it inside the viewport by the same
+  `adjust`. A host that closes a grabbing popup, on a press outside it
+  or for its own reasons, sends `popup_closed`, which `dismissed(id)`
+  reports (§11.3). The application's code is the same either way.
+  *(Planned: `21-windowing:02-popup-surfaces`.)*
+- **Pointer lock.** `locked` holds the pointer where it is and hides it;
+  only relative motion arrives. `confined` keeps it inside the window.
+  The host reports the lock it holds as `Environment.pointer_lock`, and
+  releases it on Escape, on losing focus, or when the platform takes it;
+  it locks again only after a frame that asks for `none`, so a released
+  lock is not taken back unasked. A browser grants a lock only during
+  the user's press, which the host's next record answers.
+- **Rumble and haptics** go to a pad that reported `rumble` and to the
+  device's own actuator; a host without one ignores them.
+- **Service calls in the frame.** `ui.call` records a call to a host
+  service (§16.3) with an id the core makes at run time, the same in a
+  replay, and names the source field its answer is published into, as
+  `ServiceSink.of` would. `zui_app` carries the frame's calls out after
+  `zuiApply`, so declaration does no work, and two calls of one kind
+  have answers of their own. An answer the source refuses is reported as
+  any refusal is (§14.7). A replay carries none out: the answers arrive
+  as the recorded deliveries. *(Planned:
+  `20-input:03-requests-in-the-frame`.)*
+
+| Request | Windows | Wayland | X11 | The web | Android | iOS |
+|---|---|---|---|---|---|---|
+| cursor | `SetCursor`, `LoadCursor` | `wp_cursor_shape_v1`, or a cursor theme's image | the cursor font, Xcursor | `canvas.style.cursor` | `PointerIcon` | `UIPointerStyle` on a trackpad |
+| text-input session | TSF's `ITextStoreACP2`, its input scopes; IMM32's `ImmSetCompositionWindow`, `ImmSetCandidateWindow` | `zwp_text_input_v3.set_surrounding_text`, `set_content_type`, `set_cursor_rectangle` | IBus's `SetSurroundingText`, `SetContentType`, `SetCursorLocation`; XIM's `XNSpotLocation` | `EditContext.updateText`, `updateSelection`, `updateControlBounds`; a hidden field's `inputmode`, `enterkeyhint`, `autocapitalize` | `EditorInfo`, `InputMethodManager.updateSelection`, `updateCursorAnchorInfo`, `restartInput` | `UITextInputTraits`, `inputDelegate` |
+| title, application id, icon | `SetWindowTextW`, the AppUserModelID property, `WM_SETICON` | `xdg_toplevel.set_title`, `set_app_id`; `xdg_toplevel_icon_v1` | `_NET_WM_NAME`, `WM_CLASS` before the window maps, `_NET_WM_ICON` | `document.title`, the page's icon link | `setTaskDescription` | `UIScene.title` |
+| size limits and operations | `WM_GETMINMAXINFO`, `ShowWindow`, `SetWindowPos`, `FlashWindowEx` | `set_min_size`, `set_max_size`, `set_minimized`, `set_maximized`, `set_fullscreen`; `xdg_activation_v1` | `WM_NORMAL_HINTS`, `_NET_WM_STATE`, `_NET_ACTIVE_WINDOW`, `_NET_WM_STATE_DEMANDS_ATTENTION` | `requestFullscreen`; the rest ignored | `Activity` multi-window bounds; the rest ignored | `UISceneSizeRestrictions`; the rest ignored |
+| popup surfaces | an owned `WS_POPUP` window, `SetWindowPos` against the work area | `xdg_popup` with `xdg_positioner`, `grab` | an override-redirect window and a grab | none: a layer | `PopupWindow` | none: a layer |
+| pointer lock | `ClipCursor`, raw input, `ShowCursor` | `zwp_pointer_constraints_v1` | `XGrabPointer` with `confine_to`, XFixes's `HideCursor` | `requestPointerLock({ unadjustedMovement })` | `View.requestPointerCapture` | `prefersPointerLocked` |
+| drop answer | `IDropTarget::DragOver`'s effect | `wl_data_offer.accept`, `set_actions` | XDND's `XdndStatus` | `dropEffect`, `preventDefault` | `DragEvent`'s result | `UIDropProposal` |
+| rumble, haptic | `XInputSetState`, GameInput's rumble; no haptic | evdev's `EV_FF`; no haptic | evdev's `EV_FF`; no haptic | `GamepadHapticActuator.playEffect`; `navigator.vibrate` | `VibratorManager`, `View.performHapticFeedback` | `GCController.haptics`; `UIFeedbackGenerator` |
+
+### 7.4 The text-input session
+
+A focused editable tells the host what it holds, and the host tells it
+what to change, so an IME composes at the caret, an on-screen keyboard
+predicts and corrects from the text around it and offers the keys the
+field is for, and a platform's own editing (a deletion of a word, a
+replaced correction) changes the field as it means to.
+
+```zig
+pub fn requestTextInput(self: *Self, request: TextInputRequest) void   // each frame, by the focused editable
+
+pub const TextInputRequest = struct {
+    editable: Id,
+    caret: Id,                     // the element drawn as its caret: where the IME's window goes
+    text: []const u8,              // the field's whole text; the core sends the part around the selection
+    selection: [2]u32,             // anchor and active end, as UTF-8 byte offsets in `text`
+    composing: ?[2]u32 = null,     // the range shown as being composed
+    revision: u32,                 // advanced by the field whenever its text or selection changes but by the host's edit
+    purpose: TextPurpose = .text,
+    hints: TextHints = .{},
+    enter: EnterKey = .default,
+};
+/// What the frame carries: `HostRequests.text_input`.
+pub const TextInputSession = struct {
+    field: u64,                    // the editable's id hash
+    caret: Rect,                   // as laid out in this frame
+    bounds: Rect,                  // the editable's own: an on-screen keyboard keeps it in view
+    surrounding: []const u8,       // up to surrounding_capacity bytes of the text around the selection, cut at characters
+    surrounding_start: u32,        // where it starts in the field's text
+    selection: [2]u32,             // in the field's text
+    composing: ?[2]u32,
+    revision: u32,
+    purpose: TextPurpose,
+    hints: TextHints,
+    enter: EnterKey,
+    pub const surrounding_capacity = 1024;
+};
+pub const TextPurpose = enum { text, multiline, name, email, url, phone, number, decimal, pin, password, search, date, time, one_time_code, address };
+pub const TextHints = packed struct(u8) {
+    autocorrect: bool = true, spellcheck: bool = true, predict: bool = true,
+    capitalize: enum(u2) { none, sentences, words, characters } = .sentences,
+    concealed: bool = false,       // what is typed is not shown, learned or offered back: implied by password and pin
+    _: u2 = 0,
+};
+pub const EnterKey = enum { default, newline, done, go, next, previous, search, send };
+
+pub const TextEdit = struct {
+    field: u64,
+    revision: u32,                 // the session's revision it was made against
+    replace: [2]u32,               // a byte range of the field's text
+    text: []const u8,              // what takes its place; empty deletes
+    selection: ?[2]u32 = null,     // the selection after, in the new text; null puts the caret after `text`
+    at: Instant,
+};
+pub const Composition = struct {
+    field: u64,
+    text: []const u8,              // the preedit; empty ends the composition without committing
+    caret: u32,                    // a byte offset in `text`
+    target: [2]u32 = .{ 0, 0 },    // the clause being converted, which the field highlights
+    replace: ?[2]u32 = null,       // the field's range it is shown in place of, when it composes over text already there
+    at: Instant,
+};
+
+pub fn composition(self: *const Self) ?Composition    // the focused field's, as it stands this frame
+pub fn textEdits(self: *const Self) []const TextEdit  // this frame's, for the focused field, in order
+```
+
+- **One session a window,** the focused editable's: the editable
+  requests it each frame it is focused, as it did the caret alone. Focus
+  moving ends one session and starts another.
+- **Offsets are bytes of the field's text.** The host converts from its
+  platform's units (UTF-16 on Windows, the web, Android and iOS, bytes
+  on Wayland and IBus, characters for XIM) through the surrounding text,
+  so it can name positions only inside it, which every platform's own
+  editing stays within. A concealed field sends no surrounding text.
+- **Revisions keep edits honest.** The host applies its own edits to its
+  copy and keeps sending them, each naming the revision it last saw. A
+  field applies, in order, every edit that names its current revision,
+  and does not advance its revision for them; an edit that names an
+  older one is dropped, since the field changed under it, and the host
+  takes the new text from the next frame's session, as Android's
+  `restartInput` and Wayland's commit serial do.
+- **What a host sends.** Committed text at the caret is still `text`, as
+  a host without the session sends it; a preedit is `composition`, and
+  every other change, a deletion around the caret, a correction, a
+  selection moved by the keyboard's own cursor control, is `text_edit`.
+  Enter, with the session's `enter` action, arrives as Enter's
+  `key_down`. Keys the input method did not take arrive as keys.
+- **The purpose and hints** choose the keyboard and what it offers: an
+  `email` field gets an @ key and no capital, a `one_time_code` field
+  gets the code a message just brought, and `concealed` turns learning
+  off and tells the platform that the field is sensitive.
+- **The core passes the session through.** It copies the surrounding
+  text into the frame, against `max_text_bytes`, and the events, against
+  `max_text_input_bytes`; editing is the widget's (§19.2), so a field of
+  the application's own works the same way.
+
+### 7.5 Origin
+
+Every event in a record has an origin: who put it there.
+
+```zig
+pub const EventOrigin = enum(u2) { host, application, agent };
+pub const EventOrigins = std.EnumSet(EventOrigin);
+
+pub const FrameRecord = struct {   // §6.2, with:
+    origin_starts: OriginStarts = .{},   // where the application's and the agent's events begin; all the host's by default
+    pub fn originOf(self: *const FrameRecord, index: usize) EventOrigin
+};
+pub const OriginStarts = struct { application: u32 = no_events, agent: u32 = no_events };   // clamped to the events' count
+
+pub fn handTo(self: *RecordBuilder, origin: EventOrigin) void   // RecordBuilder: host, then application, then agent; never back
+pub fn inputOrigins(self: *const Self, id: Id) EventOrigins    // the origins of this frame's events that pressed, clicked, focused, typed into, adjusted or acted on `id`
+```
+
+- **The record builder sets it, and only forward.** `zui_app` gives the
+  builder to the host's `zuiPoll` as `host`, hands it to the
+  application's `zuiRecord` as `application`, and to `zui_agent` or
+  `zui_assist` as `agent` (§19.14.10). An origin is where its events
+  begin, so each origin's events are together, in that order, and no
+  party can append an event of an origin before its own: handing the
+  builder back is a programmer error (§17.1). A record made by hand, as
+  a test's, is the host's unless it says otherwise, and
+  `zui_testing.Driver` makes the host's events unless it is told to act
+  as the application or an agent.
+- **It is kept.** The core keeps each kept event's origin, a relay
+  listener receives it, the wire writes it (§19.6), and a session's
+  recording keeps it, so a replay knows whose input each event was.
+- **It changes nothing but where a layer asks.** The core applies an
+  event the same whatever its origin, except in a person-only subtree,
+  which takes only the host's (§19.15.4). `inputOrigins(id)` and
+  `Click.origin` (§11.1) tell an application, and an agent's view, whose
+  input acted.
+- **A host's injected input is the host's.** An event `zuiInject` makes
+  (§16.3) comes through the host's own path and is of the `host` origin,
+  which is what it exists to check; `zui_assist` never serves it
+  (§19.15.3).
+
+### 7.6 Moving to it
+
+The second breaking change lands in one release
+(`20-input:02-core-and-modules-adopt`, with the wire's version 2). An
+application changes:
+
+- `ui.requestTextInput(editable, caret)` to
+  `ui.requestTextInput(.{ .editable, .caret, .text, .selection, .revision })`
+  with the field's purpose, and applies `textEdits()` and
+  `composition()` as well as `typedText()`; `zui_widgets`' fields do
+  this for it;
+- `Environment.window_maximized` to `window_state == .maximized`;
+- `files_dropped` and `filesDropped()` to `data_dropped` and
+  `dataDropped()`, reading each item's kind, and `paths()` to
+  `iterator()`;
+- `KeyEvent.scancode` used as a position to `KeyEvent.physical`;
+- `Gestures.touch_slop`, `double_tap_seconds` and `long_press_seconds`,
+  where it read them, to the environment's settings;
+- an exhaustive `switch` over `Event`, `Key`, `Cursor`, `Lifecycle` or
+  `SemanticRole`, which gains the new cases, each a compile error until
+  handled.
+
+A host changes:
+
+- `zuiSemantics` to take a `*const zui.SemanticsUpdate` (§13.5), a
+  compile error otherwise;
+- its poll, to report each pointer's buttons and modifiers, the wheel's
+  unit and phase, the physical key, composition and edits, and every
+  environment field its platform gives, each by the tables above;
+  `appendText` and `appendFilesDropped` become `append`, which copies;
+- its `zuiApply`, to apply the new requests, ignoring what its platform
+  lacks;
+- `zui_testing.expectHostConforms`'s checks, which cover each event it
+  declares it reports.
 
 ---
 
@@ -945,6 +1438,7 @@ was measured slower, so they stay separate.
     .capture = true,                 // false: the pointer passes through
     .clip = .none,                   // .target: clipped to the attach target's clip
     .stack = .context,               // .frame: ordered in the root's context instead
+    .popup = null,                   // .{ .grab = true }: may become a surface of its own (§7.3)
 },
 ```
 
@@ -1396,6 +1890,7 @@ Every query answers for the previous frame, by id:
 pub fn hovered(self: *const Self, id: Id) bool
 pub fn pressed(self: *const Self, id: Id) bool
 pub fn clicked(self: *const Self, id: Id) bool
+pub fn click(self: *const Self, id: Id) ?Click                  // which button, how many, with which modifiers, by whom
 pub fn focused(self: *const Self, id: Id) bool
 pub fn widgetState(self: *const Self, id: Id) WidgetState
 pub fn rectOf(self: *const Self, id: Id) ?Rect                  // as laid out last frame
@@ -1407,9 +1902,12 @@ pub fn focusVisible(self: *const Self) bool                     // the focused e
 pub fn primaryPointer(self: *const Self) ?Pointer               // the mouse, or the first touch still down
 pub fn keyPressed(self: *const Self, key: Key) bool
 pub fn chordPressed(self: *const Self, chord: Chord) bool
+pub fn physicalKeyPressed(self: *const Self, key: PhysicalKey) bool
 pub fn keyEvents(self: *const Self) []const KeyEvent            // this frame's, in order
 pub fn typedText(self: *const Self) []const u8                  // committed text this frame, for the focused element
-pub fn composition(self: *const Self) ?Composition
+pub fn composition(self: *const Self) ?Composition              // the focused field's preedit (§7.4)
+pub fn textEdits(self: *const Self) []const TextEdit            // the host's edits to the focused field this frame (§7.4)
+pub fn inputOrigins(self: *const Self, id: Id) EventOrigins     // whose events acted on `id` this frame (§7.5)
 pub fn dt(self: *const Self) f32                                // seconds between this record's expectedOnScreen() and the last's
 pub fn now(self: *const Self) Instant
 pub fn viewport(self: *const Self) [2]f32
@@ -1423,6 +1921,13 @@ pub fn measureText(self: *Self, content: []const u8, style: TextStyle) [2]f32   
   ancestor containing the pointer are hovered.
 - **Press and click** go to the hot element. A click is a press and a
   release on the same element by the same pointer, and lasts one frame.
+  `click(id)` says more of it:
+  `Click = struct { button: Button, count: u8, modifiers: Modifiers, kind: PointerKind, origin: EventOrigin }`,
+  `count` 2 for a second click within the environment's double-click
+  interval and distance (§7.2), and `modifiers` those held at the press,
+  so a table adds a row to its selection on a click with Control and a
+  range on one with Shift. A click by Enter, Space or an `invoke` action
+  has the primary button, a count of 1 and the key's modifiers.
   `pressed` is true while any pointer whose press began on the element
   is down. Escape ends every press still down without a click.
 - **Keyboard and accessibility activation.** Enter or Space on the
@@ -1449,8 +1954,8 @@ so an overlay can give focus back to what had it when it closes.
 `focusVisible` says whether the focused element shows its ring, as
 browsers decide `:focus-visible`, from the record's events: the kind of
 input decides, not the device. It turns on at an input that navigates
-without a pointer, Tab and Shift-Tab, an arrow, a gamepad's or a
-remote's directional pad, which a host sends as the arrow keys, and an
+without a pointer, Tab and Shift-Tab, an arrow, a gamepad's directional
+pad (§7.1) or a remote's, which a host sends as the arrow keys, and an
 accessibility action that moves focus, and at any other key but a
 modifier alone or one pressed with Ctrl, Alt or the system key held, so
 Space on a clicked button shows its ring and a shortcut does not. It
@@ -1476,7 +1981,7 @@ Queries that merge devices into what the user meant:
 | `manipulation(id) ?Manipulation` | drag, pinch, rotate, wheel, momentum, `scroll` action: translation, scale, rotation and pivot, summed over the frame; `translation` moves the content with the pointer, and against the wheel |
 | `contextRequested(id)` | right click, long press, the menu key on the focused element, `show_menu` action |
 | `doubleTapped(id)` | a second tap within the double-tap window, on an element with `double_tap` |
-| `dismissed(id)` | Escape, back, gamepad B, while `id` or an element in its focus scope is focused; a `dismiss` action naming one of them |
+| `dismissed(id)` | Escape, back, a gamepad's `east` button, a popup the host closed (§7.3), while `id` or an element in its focus scope is focused; a `dismiss` action naming one of them |
 | `adjusted(id) ?i32` | arrows on a focused slider, a dial, `adjust` action: right and up +1, left and down −1, and an action's own steps |
 | `navigated(id) ?NavigationDirection` | arrows, D-pad, on the focused element: `left`, `right`, `up` or `down`, the last this frame |
 
@@ -1512,33 +2017,35 @@ pen; the mouse scrolls it with the wheel, so a mouse drag in a list
 stays with what it pressed, unless the container declares `pan` itself.
 
 - **One rule decides.** Once a pointer passes the touch slop
-  (`Gestures.touch_slop`, 8 layout units, measured from where it
-  pressed), its axis locks to the larger component of the motion, and
-  the pointer goes to the innermost region under its press that accepts
-  that motion component and still has room to move that way. That rule
-  is also scroll chaining. The region that takes it keeps it until it
-  lifts, and takes the other axis too if it pans on both. Any other
-  element it pressed loses the press, so it is neither `pressed` nor
-  clicked. The motion is reported by `manipulation`, from where the
-  pointer pressed, and a scroll container scrolls by it itself. The
-  wheel goes to the innermost region that scrolls with room on its axis,
-  or pans on it, likewise. With two pointers, scale and rotation go to
-  the innermost region that accepts zoom: a pointer pressed while
-  another is down, both inside such a region, makes the pair zoom it,
-  taking both from what they pressed or panned, so a pinch that starts
-  on a list inside a map zooms the map. `scale`, `rotation` (clockwise)
-  and the centroid's `translation` are summed over the frame, and
-  `pivot` is where the centroid ended. When one lifts, the other pans
-  the region if it pans. A release nothing claimed is a tap.
+  (`Environment.drag_threshold`, 8 layout units unless the system says
+  otherwise (§7.2), measured from where it pressed), its axis locks to
+  the larger component of the motion, and the pointer goes to the
+  innermost region under its press that accepts that motion component
+  and still has room to move that way. That rule is also scroll
+  chaining. The region that takes it keeps it until it lifts, and takes
+  the other axis too if it pans on both. Any other element it pressed
+  loses the press, so it is neither `pressed` nor clicked. The motion is
+  reported by `manipulation`, from where the pointer pressed, and a
+  scroll container scrolls by it itself. The wheel goes to the innermost
+  region that scrolls with room on its axis, or pans on it, likewise.
+  With two pointers, scale and rotation go to the innermost region that
+  accepts zoom: a pointer pressed while another is down, both inside
+  such a region, makes the pair zoom it, taking both from what they
+  pressed or panned, so a pinch that starts on a list inside a map zooms
+  the map. `scale`, `rotation` (clockwise) and the centroid's
+  `translation` are summed over the frame, and `pivot` is where the
+  centroid ended. When one lifts, the other pans the region if it pans.
+  A release nothing claimed is a tap.
 - **Delays are opt-in and local.** Only an element with `double_tap`
   delays its single tap until the double-tap window passes
-  (`Gestures.double_tap_seconds`, 0.3 s from the first tap's release to
-  the second's); it is then `clicked`, and a second tap in time is
-  `doubleTapped` instead. A press on an element with `long_press` held
-  within the slop for `Gestures.long_press_seconds` (0.5 s) is
-  `contextRequested` and not a tap. Both are timed by the events'
-  instants and the record's `now`, and set the next frame's deadline
-  (§6.6), so a replay fires them in the same frames.
+  (`Environment.double_click_seconds`, 0.3 s unless the system says
+  otherwise, from the first tap's release to the second's); it is then
+  `clicked`, and a second tap in time is `doubleTapped` instead. A press
+  on an element with `long_press` held within the slop for
+  `Environment.long_press_seconds` (0.5 s unless the system says
+  otherwise) is `contextRequested` and not a tap. Both are timed by the
+  events' instants and the record's `now`, and set the next frame's
+  deadline (§6.6), so a replay fires them in the same frames.
 - **Momentum** is state in the state table under the element, so it ends
   when the element is no longer declared, and it sets the next frame's
   deadline (§6.6). A pan released faster than `Gestures.fling_speed` (50
@@ -1602,8 +2109,8 @@ payload, drops nothing, and neither does a cancelled pointer.
 A target is any element with a hit region: `dropped` and `draggedOver`
 answer for each region the hit test at the pointer passes through, the
 topmost and those around it, so a list and the row a card was released
-on both receive it. Files from the OS are a `files_dropped` event, not
-this.
+on both receive it. Data from outside the window is a `data_dropped`
+event (§7.1), not this.
 
 ---
 
@@ -1743,45 +2250,138 @@ feature lists none and costs nothing.
 
 ### 13.5 Semantics
 
-*With `features.semantics`.*
+*With `features.semantics`. The vocabulary below is the second breaking
+change's (§7); `23-accessibility:01-semantics` builds what it adds.*
 
 `.semantics = .{ .role = .button, .label = "Save" }` adds an entry to
-`Frame.semantics()`: id, role, label, value, bounds, state, supported
-actions and a heading's level, in tree order, each with the index of the
-nearest entry around it, and, for an element that scrolls, where its
-view lies over its content (`SemanticScroll`: offset, content and
-viewport sizes, and the axes it scrolls on, as the frame's layout placed
-them). A host that declares `zuiSemantics` (§16.3) is handed the list
-after each `endFrame` and bridges it to the platform's accessibility
-API; the window is opened with room for it (`WindowOptions.semantics`).
-Actions come back as `action` events naming the id, answered by the same
-queries as other input (§11.3). An element's flags and gestures are the
-actions it reports, beyond those it declares: `invoke` when it is
-interactive, `focus` when focusable, `scroll` when it scrolls or pans,
-`show_menu` when it takes a long press; a disabled element reports and
-takes none.
+`Frame.semantics()`: id, role, label, description, value, bounds, state,
+supported actions, a heading's or a tree item's level, its place in a
+set or a grid, its relations and its live setting, in tree order, each
+with the index of the nearest entry around it and the ids of the entries
+inside it, and, for an element that scrolls, where its view lies over
+its content (`SemanticScroll`: offset, content and viewport sizes, and
+the axes it scrolls on, as the frame's layout placed them). A host that
+declares `zuiSemantics` (§16.3) is handed what changed after each
+`endFrame` and bridges it to the platform's accessibility API; the
+window is opened with room for it (`WindowOptions.semantics`). Actions
+come back as `action` events naming the id, answered by the same queries
+as other input (§11.3). An element's flags and gestures are the actions
+it reports, beyond those it declares: `invoke` when it is interactive,
+`focus` when focusable, `scroll` when it scrolls or pans, `show_menu`
+when it takes a long press; a disabled element reports and takes none.
 
 ```zig
 pub const Semantics = struct {
-    role: SemanticRole,            // button, checkbox, slider, text_field, combo_box, option, dialog, ...
+    role: SemanticRole,
     label: []const u8 = "",        // copied
+    description: []const u8 = "",  // copied: read after the label, as a hint
     value: SemanticValue = .none,  // .text (copied), or .range: value, min, max, step
-    state: SemanticState = .{},    // checked, expanded, selected; zui adds disabled and focused
+    selection: ?[2]u32 = null,     // a text value's selection, anchor and active end, as byte offsets
+    state: SemanticState = .{},    // see below; zui adds disabled and focused
     actions: Actions = .initEmpty(),
-    level: u8 = 0,                 // a heading's level, 1 for the topmost; 0 for none
+    level: u8 = 0,                 // a heading's level, or a tree item's depth, 1 for the topmost; 0 for none
+    live: Live = .off,             // off, polite or assertive: a change to its label, value or text is announced
+    set: ?SetPosition = null,      // .{ .index, .count }: its place, from 1, among items a view shows only some of
+    cell: ?GridCell = null,        // .{ .row, .column, .row_span, .column_span }, from 0; on a grid, its row and column counts
+    relations: Relations = .{},    // labelled_by, described_by, controls, error_message: element ids
     agent: AgentExposure = .inherit,  // with features.assist: hidden, read, act, irreversible (§19.15.2)
     area: AgentArea = .none,          // with features.assist: the area an agent is granted (§19.15.2)
 };
-pub const Action = union(ActionKind) { invoke, focus, adjust: i32, scroll: [2]f32, show_menu, dismiss };
+pub const SemanticState = struct {
+    checked: ?bool = null,         // null when it cannot be checked
+    mixed: bool = false,           // a checkbox neither checked nor unchecked
+    expanded: ?bool = null,        // null when it neither expands nor collapses
+    selected: bool = false, pressed: bool = false,   // pressed: a toggle button that is on
+    disabled: bool = false, focused: bool = false,
+    concealed: bool = false,       // a text field whose text is not shown, as a password's
+    read_only: bool = false, required: bool = false, invalid: bool = false,
+    busy: bool = false,            // its content is changing; read it when it is not
+    modal: bool = false,           // a dialog that keeps focus inside it
+    multiline: bool = false, multiselectable: bool = false,
+};
+pub const Action = union(ActionKind) { invoke, focus, adjust: i32, scroll: [2]f32, show_menu, dismiss,
+    set_text: []const u8, set_selection: [2]u32 };
+
+pub fn announce(self: *Self, text: []const u8, politeness: Live) void   // ui.announce("Saved", .polite)
 ```
+
+The roles:
+
+| Group | Roles |
+|---|---|
+| controls | `button`, `toggle_button`, `link`, `checkbox`, `toggle` (a switch), `radio`, `slider`, `spin_button`, `progress_bar`, `scroll_bar`, `splitter`, `text_field`, `search_field`, `combo_box` |
+| choices | `radio_group`, `list_box`, `option`, `list`, `list_item`, `tab_list`, `tab`, `tab_panel`, `tree`, `tree_item` |
+| tables | `grid`, `table`, `row`, `column_header`, `row_header`, `cell` |
+| menus and bars | `menu`, `menu_bar`, `menu_item`, `menu_item_checkbox`, `menu_item_radio`, `toolbar`, `status_bar` |
+| windows and messages | `dialog`, `alert_dialog`, `alert`, `status`, `tooltip` |
+| content | `group`, `label`, `heading`, `paragraph`, `image`, `separator`, `scroll_area`, `document`, `figure` |
+| landmarks | `region`, `navigation`, `main`, `search`, `banner`, `content_info`, `complementary`, `form` |
+
+- **Text.** A `text_field` or `search_field` reports its text as its
+  value and its selection; `set_text` and `set_selection` come back from
+  an assistive technology that edits it, as Narrator's and TalkBack's
+  editing does, and are answered by `textEdits()`, as a host's edit is
+  (§7.4). A concealed field reports `state.concealed`, and the core
+  copies none of its text into the frame: its value is as many bullets
+  as it has characters. Its agent exposure, left to `.inherit`, is
+  `hidden` (§19.15.2).
+- **Live regions.** A node whose `live` is not `off` has a change to its
+  label, value or text read out, politely after what is being read or at
+  once, as a toast's or an error's. `ui.announce` reads a message no
+  element shows. Both go out in the update's `announcements`.
+- **Relations** name elements by id: the label a field is labelled by,
+  the text that describes it, the panel a tab controls and the message
+  that says a value is invalid. An id no node has is left out.
+- **Agents.** With `features.assist`, each node carries its exposure and
+  area, resolved by inheritance, and whether it is `person_only`, as
+  §19.15.2 and §19.15.4 state them: 8 bytes more a node.
+
+**Sent as changes.** `Frame.semanticsUpdate()` is what changed since the
+last update a host was handed:
+
+```zig
+pub const SemanticsUpdate = struct {
+    whole: bool,                         // forget every node first: the first update, and one after a host dropped any
+    nodes: []const SemanticNode,         // each node added or changed, parents before children
+    removed: []const u64,                // the ids of nodes gone
+    focus: u64 = 0,                      // the focused node's id; 0 for none
+    announcements: []const Announcement, // .{ .text, .politeness }, in order
+    pub fn isEmpty(self: *const SemanticsUpdate) bool
+};
+```
+
+A node changed when any of its fields did, its children's ids among
+them, so a host that keeps nodes by id stays a copy of the tree. The
+core makes an update only while `Environment.assistive_technology` is
+true, and `zui_app` calls `zuiSemantics` only with one that is not
+empty: a frame whose semantics did not change, or one no client listens
+to, hands the host nothing. The update that follows
+`assistive_technology` turning true is whole. `Frame.semantics()` still
+lists every node, for an inspector and for `zui_agent`'s views.
 
 `invoke` is a click, `focus` moves focus as Tab would, `adjust` adds its
 steps to `adjusted`, `scroll` moves a scroll container as the wheel does
-and is reported by `manipulation`, `show_menu` is a context request and
-`dismiss` a dismissal. Labels and text values are copied into the frame,
+and is reported by `manipulation`, `show_menu` is a context request,
+`dismiss` a dismissal, and `set_text` and `set_selection` are text
+edits. Labels, descriptions and text values are copied into the frame,
 counted against `max_text_bytes`; one that does not fit is cut at a
 character and reported (§17.2). Without the feature, `Element.semantics`
-is ignored, `action` events are dropped, and none of this is compiled.
+is ignored, `action` events are dropped, and none of this is compiled;
+`ui.announce` and `Frame.semanticsUpdate` are compile errors,
+`"zui: announce() needs Config.features.semantics = true"` and
+`"zui: semanticsUpdate() needs Config.features.semantics = true"`.
+
+| Part | Windows | Wayland and X11 | The web | Android | iOS |
+|---|---|---|---|---|---|
+| the bridge | UI Automation: `IRawElementProviderFragment`, `IRawElementProviderFragmentRoot` | AT-SPI over D-Bus: `org.a11y.atspi.Accessible`, `Component` | a mirror of the tree in the document over the canvas | `AccessibilityNodeProvider`, `AccessibilityNodeInfo` | `UIAccessibilityElement` in a `UIAccessibilityContainer` |
+| roles | `UIA_*ControlTypeId`, with `LandmarkType` | `ATSPI_ROLE_*`, with landmarks as `ATSPI_ROLE_LANDMARK` and an attribute | ARIA's `role` | `className` and `roleDescription`, `CollectionInfo`, `CollectionItemInfo` | `accessibilityTraits`, `accessibilityContainerType` |
+| value, range and text | `ValuePattern`, `RangeValuePattern`, `TextPattern` | `Value`, `Text`, `EditableText` | `aria-valuenow`, `aria-valuetext`; a mirrored field's value and selection | `setText`, `setTextSelection`, `RangeInfo`, `ACTION_SET_TEXT`, `ACTION_SET_SELECTION` | `accessibilityValue`, `UIAccessibilityTraitAdjustable`, `UITextInput` |
+| state | `TogglePattern`, `ExpandCollapsePattern`, `SelectionItemPattern`, `IsPassword`, `IsRequiredForForm`, `IsDataValidForForm` | `ATSPI_STATE_*` | `aria-checked`, `aria-expanded`, `aria-selected`, `aria-pressed`, `aria-required`, `aria-invalid`, `aria-busy`, `aria-modal`, a password field | `setChecked`, `setSelected`, `setPassword`, `setContentInvalid`, `setStateDescription` | `UIAccessibilityTraitSelected`, `NotEnabled`, `accessibilityViewIsModal` |
+| set, grid and relations | `GridPattern`, `GridItemPattern`, `TablePattern`, `PositionInSet`, `SizeOfSet`, `LabeledBy`, `DescribedBy`, `ControllerFor` | `Table`, `TableCell`, `ATSPI_RELATION_*` | `aria-posinset`, `aria-setsize`, `aria-rowindex`, `aria-colindex`, `aria-labelledby`, `aria-describedby`, `aria-controls`, `aria-errormessage` | `CollectionItemInfo`, `setLabeledBy` | `accessibilityRowRange`, `UIAccessibilityContainerDataTable` |
+| live regions and announcements | `LiveSetting`, `UiaRaiseNotificationEvent` | the `live` attribute, the `Announcement` signal | `aria-live`, a live region's text | `setLiveRegion`, `TYPE_ANNOUNCEMENT` | `UIAccessibility.post(.announcement)` |
+| changes | `UiaRaiseStructureChangedEvent`, `UiaRaiseAutomationPropertyChangedEvent` | `ChildrenChanged`, `PropertyChange`, `StateChanged` signals | the mirror's elements changed in place | `TYPE_WINDOW_CONTENT_CHANGED` with its change types | `UIAccessibility.post(.layoutChanged)`, `.screenChanged` |
+| actions | `InvokePattern`, `SetFocus`, `RangeValuePattern.SetValue`, `ScrollPattern`, `ValuePattern.SetValue` | `Action`, `Component.GrabFocus`, `EditableText.SetTextContents` | the mirror's `click`, `focus`, `input` | `performAction` with `ACTION_CLICK`, `ACTION_FOCUS`, `ACTION_SCROLL_*`, `ACTION_SET_TEXT` | `accessibilityActivate`, `accessibilityIncrement`, `accessibilityScroll`, `accessibilityPerformEscape` |
+| listening | `UiaClientsAreListening` | `org.a11y.Status.IsEnabled` | assumed | `AccessibilityManager.isEnabled` | `isVoiceOverRunning` |
 
 ### 13.6 Drawing *(planned: stage 17)*
 
@@ -2575,10 +3175,10 @@ const Win32Host = struct {
     pub fn zuiWaker(self: *Win32Host) zui.Waker { ... }
     pub fn zuiWait(self: *Win32Host, next: zui.NextFrame) void { ... }   // the loop half: this, or zuiRun, or neither
     pub fn zuiSurface(self: *Win32Host, window: zui.WindowId) zui.Surface { ... }
-    pub fn zuiApply(self: *Win32Host, window: zui.WindowId, requests: zui.HostRequests) void { ... } // cursor, IME window
+    pub fn zuiApply(self: *Win32Host, window: zui.WindowId, requests: zui.HostRequests) void { ... } // cursor, text input, window, popups, pointer lock (§7.3)
     pub fn zuiOpenWindow(self: *Win32Host, options: zui.WindowOptions) zui.OpenWindowError!zui.WindowId { ... } // with .many
     pub fn zuiCloseWindow(self: *Win32Host, window: zui.WindowId) void { ... }                                  // with .many
-    pub fn zuiSemantics(self: *Win32Host, window: zui.WindowId, nodes: []const zui.SemanticNode) zui.SemanticsDropped { ... } // optional: the accessibility bridge
+    pub fn zuiSemantics(self: *Win32Host, window: zui.WindowId, update: *const zui.SemanticsUpdate) zui.SemanticsDropped { ... } // optional: the accessibility bridge
     pub fn zuiChromeRegions(self: *Win32Host, window: zui.WindowId, regions: []const zui.ChromeRegion) void { ... } // optional: a custom title bar
     pub fn zuiFrameClock(self: *Win32Host, window: zui.WindowId) zui.FrameClock { ... }                  // optional, with zuiPresenting: the frame clock
     pub fn zuiPresenting(self: *Win32Host, window: zui.WindowId, frame: zui.PresentedFrame) void { ... } // on the thread that submits
@@ -2686,10 +3286,9 @@ pub const RecordBuilder = struct {
     dropped_events: u32,          // refused since `begin`: the newest are dropped, so order holds
     dropped_text_bytes: u32,
     pub fn init(events: []Event, text: []u8) RecordBuilder
-    pub fn begin(self: *RecordBuilder, host_params: HostParams) void   // .{ now, viewport, scale, predicted }; forgets the last record, keeps zoom
-    pub fn append(self: *RecordBuilder, event: Event) void
-    pub fn appendText(self: *RecordBuilder, text: []const u8) void     // copied; cut at a character boundary
-    pub fn appendFilesDropped(self: *RecordBuilder, drop: FilesDropped) void   // paths copied into the text buffer, whole
+    pub fn begin(self: *RecordBuilder, host_params: HostParams) void   // .{ now, viewport, scale, predicted }; forgets the last record, keeps zoom; the host's origin
+    pub fn append(self: *RecordBuilder, event: Event) void             // copies the bytes it points to: text cut at a character, dropped items whole
+    pub fn handTo(self: *RecordBuilder, origin: EventOrigin) void      // zui_app's: what is appended next is the application's, then an agent's (§7.5)
     pub fn record(self: *const RecordBuilder) FrameRecord              // valid until the next `begin`
     pub fn recordWith(self: *const RecordBuilder, comptime Deliveries: type) FrameRecordWith(Deliveries)
 };
@@ -2763,9 +3362,11 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
   surface is the embedder's target, `.embedded` (§16.4), and its waker
   is the application's to forward to that loop.
 
-- **`zuiApply`** takes the frame's `HostRequests`, setting the cursor
-  and placing the IME window. It says nothing about when the frame is
-  shown: that is the frame clock's.
+- **`zuiApply`** takes the frame's `HostRequests` (§7.3): the cursor,
+  the text-input session, the window's title and operations, popups, the
+  pointer lock, the drop answer, rumble and haptics. It applies what its
+  platform has and ignores the rest. It says nothing about when the
+  frame is shown: that is the frame clock's.
 
 - **The frame clock.** Each surface has one, which a host keeps with the
   best its platform offers: a compositor's frame callbacks and
@@ -2823,17 +3424,20 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
   false. Lifecycle events reach every open window, since each window's
   context reacts to them.
 
-- **`zuiSemantics`**, optional, is handed `Frame.semantics()` on the UI
-  thread after `endFrame` and before the frame is submitted, so a render
-  thread never races it; the nodes are valid only during the call. The
-  host copies them into room it took when the window opened with
-  `WindowOptions.semantics`, which `zui_app` sizes from `Config.limits`,
-  so it allocates nothing after `init`. What does not fit is cut from
-  the end, which leaves a tree since parents come first, and returned in
-  `SemanticsDropped`; `zui_app` reports it once. The platform's requests
-  are appended to the next record as `action` events, so they relay and
-  replay as other input does. A window opened without room is left to
-  the OS's default accessibility. `checkHost` checks its signature.
+- **`zuiSemantics`**, optional, is handed `Frame.semanticsUpdate()` on
+  the UI thread after `endFrame` and before the frame is submitted, so a
+  render thread never races it, and only when the update is not empty
+  (§13.5); the update is valid only during the call. The host applies it
+  to its copy of the tree, kept by id in room it took when the window
+  opened with `WindowOptions.semantics`, which `zui_app` sizes from
+  `Config.limits`, so it allocates nothing after `init`, and raises the
+  platform's change events from it. What does not fit is left out and
+  returned in `SemanticsDropped`, and the next update is whole;
+  `zui_app` reports it once. The platform's requests are appended to the
+  next record as `action` events, so they relay and replay as other
+  input does. A window opened without room is left to the OS's default
+  accessibility. `checkHost` checks its signature:
+  `"zui: Win32Host.zuiSemantics must be fn (*Win32Host, zui.WindowId, *const zui.SemanticsUpdate) zui.SemanticsDropped, found fn (*Win32Host, zui.WindowId, []const zui.SemanticNode) zui.SemanticsDropped"`.
 
 - **`zuiChromeRegions`**, optional, is handed `Frame.chromeRegions()` at
   the same point, valid only during the call. A host whose capabilities
@@ -2847,8 +3451,8 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
   makes `event` arrive as the host's own input does, through the path
   its own events take (a display server's, or a terminal's decoder), so
   `zui_agent`'s `via host` checks the host's translation too (§19.14.7).
-  It returns false for an event the host cannot make. `checkHost` checks
-  its signature.
+  What it makes is of the `host` origin (§7.5). It returns false for an
+  event the host cannot make. `checkHost` checks its signature.
 
 - **The composition root checks the pair.** `checkHostAndRenderer` is
   called by the application or `zui_app`, the one place naming both:
@@ -3410,6 +4014,7 @@ per frame, with full context.
 | `scroll` or `focusable` without an id | panic | clips without scrolling / not focusable; reported |
 | `exit` without an id | panic | no exit animation |
 | `ui.source` outside a frame | panic | panic: zui holds no sources between frames (§14.3) |
+| a record builder handed back to an earlier origin (§7.5) | panic naming both origins | ignored: what follows keeps the later origin |
 
 With `-Dzui-debug`, ids keep their names, so messages read
 `zui: duplicate id "save" (0x…) in one frame`.
@@ -4332,7 +4937,8 @@ semantics when the feature is on, and is operable by keyboard and by
 accessibility actions. The slider places its thumb with grow weights, so
 it is right on the first frame. Text editing covers selection, word
 movement, the clipboard through the host, multiple lines and IME
-composition, with the IME area reported in `HostRequests`.
+composition, through the text-input session (§7.4): each field publishes
+its text, selection and purpose, and applies the host's edits.
 
 A module's components draw through the same `Widgets`: `icon` draws the
 skin's icon, and an overlay or a floating part of another module follows
@@ -4928,7 +5534,10 @@ const App = struct {
 ### 19.6 `zui_wire`
 
 A versioned, little-endian encoding of both sides of the frame boundary:
-records in, frames out, as deltas from the previous frame.
+records in, frames out, as deltas from the previous frame. Its version
+is 2, the second breaking change's (§7), and changes with nothing else:
+a stream of version 1 is refused with `error.UnsupportedVersion`.
+*(Version 2 is planned: `20-input:02-core-and-modules-adopt`.)*
 
 ```zig
 pub fn writeHeader(writer: *std.Io.Writer, fingerprint: ?u64) !void   // fingerprintOf(&fonts)
@@ -4938,14 +5547,20 @@ pub fn Decoder(comptime Ui: type) type    // init(gpa, .of(Ui)); next(reader): .
 ```
 
 - **A record** is its parameters as changes from the last record's (a
-  mask, the time since, the fields that changed), its events, and its
-  deliveries when it has them, so a decoded record replays.
+  mask, the time since, the fields that changed), its events, where the
+  application's and an agent's events begin (§7.5), and its deliveries
+  when it has them, so a decoded record replays with each event's
+  origin. Every event of §7.1 is encoded, the bytes it points to with
+  it; enums are written by their values, so a physical key is its HID
+  usage on every platform.
 - **A frame** is what a renderer and a host take: its number,
-  parameters, host requests and commands. Hit regions and semantics stay
-  with the context that made them. Commands are written against the last
-  frame's: runs kept, skipped, inserted, or changed in the fields that
-  differ, so a frame that did not change costs a few bytes.
-  `writeKeyFrame` writes one whole, for a reader joining the stream.
+  parameters, host requests (§7.3, the text-input session's surrounding
+  text, the popups and each content stream's placement among them),
+  chrome regions and commands. Hit regions and semantics stay with the
+  context that made them. Commands are written against the last frame's:
+  runs kept, skipped, inserted, or changed in the fields that differ, so
+  a frame that did not change costs a few bytes. `writeKeyFrame` writes
+  one whole, for a reader joining the stream.
 - **Payloads** (`ImageHandle`, `CustomData`, `MaterialHandle`,
   deliveries) serialize automatically when they are plain data, and
   otherwise must declare `zuiSerialize` and `zuiDeserialize`, checked at
@@ -4988,9 +5603,12 @@ while (try client.frame(&host, &renderer)) {}
   records the host counts on from the last record's `now`, so an `.at`
   wait and a record made after a wake keep the clock the client's events
   carry. The connection ending is the window closing: the next poll
-  returns false. Host requests go back with the frame, for the client's
-  host to apply. It declares no services, so an application behind it
-  finds every `has_*` false and falls back as on a host without them.
+  returns false. Every event it reads is of the `host` origin, since it
+  is the remote person's input. Host requests and chrome regions go back
+  with the frame, for the client's host to apply, so it declares
+  `zuiChromeRegions`. It declares no services, so an application behind
+  it finds every `has_*` false and falls back as on a host without them,
+  and a service call in the frame is answered `unavailable`.
 - **The wire renderer** writes each frame as changes from the last,
   after a header with the application's fonts' fingerprint, and declares
   the commands, colors and payload types `Ui` generates, so `zui_app`
@@ -6900,8 +7518,9 @@ ran out; raise it in zui_agent.Config".
 
 #### 19.14.10 Origin
 
-*(With `20-input:01-contract`, the second breaking change.)* Every event
-in the record carries its origin: `host`, what the host's poll reported;
+*(Stated with the record in §7.5; planned:
+`20-input:02-core-and-modules-adopt`.)* Every event in the record
+carries its origin: `host`, what the host's poll reported;
 `application`, what the application appended in `zuiRecord`; or `agent`,
 what `zui_agent` appended. The record builder sets it, as `zui_app`
 hands the builder to each in turn, so no host or application can append
@@ -6911,8 +7530,8 @@ each event was. The core applies an event the same whatever its origin,
 except where a layer takes input of one origin alone, as `zui_assist`'s
 person-only pages take only the host's (§19.15.4); what `zui_assist`
 appends for an agent is of the `agent` origin too; and an interaction
-query can say which origin answered it, which `20-input:01-contract`
-specifies with the record.
+query says which origin answered it, `ui.inputOrigins(id)` and
+`Click.origin`. §7.5 states it with the record.
 
 #### 19.14.11 `zui-agent`
 
@@ -7260,10 +7879,9 @@ ui.open(.{ .id = .of("owner_notes"), .semantics = .{ .role = .group, .label = "O
   inside a `hidden` one is hidden, whatever it declares: nothing inside
   a hidden subtree can widen it.
 - **Concealed text.** A text field whose text is concealed, as a
-  password's, reports `state.concealed` *(with `20-input:01-contract`)*.
-  Its exposure, left to `.inherit`, is `hidden`; declared `act`, an
-  agent may type into it and never read it. A concealed value is in no
-  view of any agent.
+  password's, reports `state.concealed` (§13.5). Its exposure, left to
+  `.inherit`, is `hidden`; declared `act`, an agent may type into it and
+  never read it. A concealed value is in no view of any agent.
 - **Areas** are named by the application's `Area`, an enum, and each is
   given its options in the `Assist`'s `areas`: a label, as the person
   reads it on the grant page, and the journal's domains an act in it may
@@ -8284,3 +8902,17 @@ settled, and its outcome is recorded in `roadmap/decisions.md`.
    chain has, which frees `en-GB` and still makes `fr` complete, so
    French never falls back to English unnoticed. The other option keeps
    the rule as written (`roadmap/decisions.md`, *Open*).
+
+2. **The bounds of a character, for accessibility.** A platform's text
+   pattern asks for the rectangle of any range of a field's text (UI
+   Automation's `GetBoundingRectangles`, AT-SPI's `GetCharacterExtents`,
+   Android's character locations, iOS's `firstRect(for:)`), on its own
+   thread and at any time, while the frame carries a text node's bounds,
+   its text and its selection, and the session (§7.4) the caret's
+   rectangle (§13.5). Planned: a host answers a range with the node's
+   bounds, and the caret's own rectangle for an empty range at the
+   caret, which is what a magnifier follows; no record or node changes.
+   The other option adds each line's box and byte range to a text node,
+   which a host divides further, at a cost in every frame with the
+   feature on, and is taken by `23-accessibility:01-semantics` if a
+   screen reader's checks need it (`roadmap/decisions.md`, *Open*).
