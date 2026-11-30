@@ -57,7 +57,7 @@ slices it then.
 | `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | done: 46 layers at 1440×900 and above, from 1,248 |
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
 | `16-defects:19-cells-audit` Dashboard and Harbour map audit clean in cells | done: 0 findings in 19 designs, light and dark, in cells |
-| `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | in progress: waves A and B of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` done; next C1 |
+| `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
 
 ---
 
@@ -1211,14 +1211,27 @@ owner's.
 on Linux, Windows and macOS on every push. CLAUDE.md's *Verifying* is
 rewritten by the item's last package.
 
-**Status.** In progress: waves A and B of the audit's §6 are done.
-`ci.yml` runs one job per package per machine, with nightly work in
-`full.yml` (A1); the tour's and test card's runs fail by exit code (A2);
-`test-unit-tracy` and `-Dpackages` are build steps (A3);
-`affected_packages.py` lists what a change reaches and is tested (A4);
-`smoke` runs the windowed checks of `hosts/native/`,
-`renderers/terminal/` and `examples/template/` (B1 to B3); and the
-`pre-push` hook runs `zig build gate`, which passed in 391 s after a
-one-line change to `core/src/id.zig`, `check-all` now building its
-packages side by side (B4). `local_ci.py --all --list` gives 31
-containers, from 72. Next: C1, the workflows' second pass, then D1.
+**Status.** All ten packages of the audit's §6 have landed (A1 to D1,
+`442e81f..5f104cc`). `ci.yml` is §5.2's 28 jobs, calling steps, and
+`full.yml` runs the rest of the matrix each night `main` has moved, by
+hand and on a tag. The tour and the test card fail by exit code and go
+through every screen and scene; `zig build smoke` runs the windowed
+checks of `hosts/native/`, `renderers/terminal/` and
+`examples/template/`; `affected_packages.py` lists what a change
+reaches, with 19 tests; `zig build gate` is the `pre-push` check; and
+CLAUDE.md and `docs/development.md` describe the pipeline by stages and
+steps. Measured here: the gate after a one-line change to
+`core/src/id.zig` passes in 391 s, warm, against 600 s (about 1,100 s
+for the old check), `test-all` 176 s of it; `local_ci.py --all --list`
+prints 20 `container` legs, from 72; the small packages' leg passes in
+125 s in its container. Found along the way: three of `profile`'s timing
+tests fail when other builds load the machine, so `test-all` runs its
+packages one at a time; `hosts/native`'s X11 INCR clipboard test failed
+once under a full `test-all` here and passed three times after; raylib's
+review step in `ci.yml` still greps `diagnostics ok`. Waiting on CI: for
+the first two runs that reach core, at most 30 jobs, under 140
+runner-minutes, under 10 minutes from start to end, no log with "Unable
+to reserve cache", and no new failure (F-04's Windows failures
+excepted); then one `gh workflow run full.yml`, read the same way; and
+the first push reaching `hosts/web/` still publishes Pages, its first
+job saying `publish=true`. Record the numbers here.

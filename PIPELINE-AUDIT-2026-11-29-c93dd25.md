@@ -369,8 +369,8 @@ check passed:
 - [x] B2, `smoke` in the terminal, after A2
 - [x] B3, `smoke` in the template
 - [x] B4, the gate, after A3 and A4
-- [ ] C1, the workflows' second pass, after all of A and B
-- [ ] D1, the documents and the proof, after C1
+- [x] C1, the workflows' second pass, after all of A and B
+- [x] D1, the documents and the proof, after C1
 - [ ] §7, the first runs on GitHub, read by the owner or the next
   session
 
