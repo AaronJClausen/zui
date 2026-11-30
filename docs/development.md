@@ -184,10 +184,10 @@ Each job, from its package's directory, fits within 10 minutes:
   `--hidden --script` through the raylib host, and the `review` target's
   opening of the appearance review, each of which must report clean
   diagnostics. Only Linux runners give it OpenGL 3.3, through Mesa;
-- `renderers/sokol/`: its tests and `check` on Linux, Windows and macOS,
-  its `check` for `wasm32-freestanding` on Linux and with `-Dgl=true` on
-  Windows; and its conformance, which reads back through OpenGL, in a
-  job of its own on Linux under `xvfb-run`;
+- `renderers/sokol/`: its tests and `check` on Windows and macOS, and
+  its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
+  tests, its `check` there and for `wasm32-freestanding`, and its
+  conformance, which reads back through OpenGL, under `xvfb-run`;
 - `renderers/terminal/`: its tests, its conformance, its `check`, the
   `tour` target's `--dump --every-screen`, which fails when a screen
   cuts a line of text short at the side of its clip, and the `test-card`

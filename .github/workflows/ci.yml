@@ -440,29 +440,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [windows-latest, macos-latest]
     defaults:
       run:
         working-directory: renderers/sokol
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-      - name: Install sokol's X11, OpenGL and PulseAudio dependencies, and EGL and Wayland's
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev libegl-dev libwayland-dev
       - run: zig build test
       - run: zig build check
-      - name: Check for wasm32-freestanding
-        if: runner.os == 'Linux'
-        run: zig build check -Dtarget=wasm32-freestanding
       - name: Check the renderer for a native host's win32 window, with OpenGL
         if: runner.os == 'Windows'
         run: zig build check -Dgl=true
 
   # The suite reads frames back through OpenGL, which only Linux runners
   # offer, through Xvfb and Mesa.
-  sokol-display:
-    name: "renderers/sokol: conformance (ubuntu-latest, Xvfb)"
+  sokol-linux:
+    name: "renderers/sokol: test, check and conformance (ubuntu-latest, Xvfb)"
     needs: changes
     if: needs.changes.outputs.renderers-sokol == 'true'
     runs-on: ubuntu-latest
@@ -475,6 +469,10 @@ jobs:
       - uses: ./.github/actions/setup-zig
       - name: Install sokol's X11, OpenGL and PulseAudio dependencies, EGL and Wayland's, and Xvfb
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev libegl-dev libwayland-dev xvfb xauth
+      - run: zig build test
+      - run: zig build check
+      - name: Check for wasm32-freestanding
+        run: zig build check -Dtarget=wasm32-freestanding
       - name: Run zui's renderer suite, with OpenGL under Xvfb
         run: xvfb-run --auto-servernum zig build conformance
 
