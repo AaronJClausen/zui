@@ -494,8 +494,11 @@ jobs:
         run: zig build test --summary all
       - run: zig build check
 
+  # The headless Weston draws in software, so Mesa's EGL hands it
+  # shared-memory buffers. It has no input devices, so it offers no seat and
+  # no clipboard, and the services example's `--check` runs on a desktop.
   native-linux:
-    name: "hosts/native: test and check, and check aarch64-windows (ubuntu-latest, Weston and Xvfb)"
+    name: "hosts/native: test, check, examples and targets (ubuntu-latest, Weston and Xvfb)"
     needs: changes
     if: needs.changes.outputs.hosts-native == 'true'
     runs-on: ubuntu-latest
@@ -515,43 +518,34 @@ jobs:
         run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 zig build test --summary all
       - run: zig build check
       - run: zig build check -Dtarget=aarch64-windows
-
-  # The headless Weston draws in software, so Mesa's EGL hands it
-  # shared-memory buffers. It has no input devices, so it offers no seat and
-  # no clipboard, and the services example's `--check` runs on a desktop.
-  native-linux-targets:
-    name: "hosts/native: examples and targets (ubuntu-latest, Weston)"
-    needs: changes
-    if: needs.changes.outputs.hosts-native == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      LIBGL_ALWAYS_SOFTWARE: "1"
-    defaults:
-      run:
-        working-directory: hosts/native
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - uses: ./.github/actions/wayland-session
       - name: Restyle a window when its theme file is rewritten
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
           timeout 120 zig build theme -- --check 2>&1 | tee theme.log
           grep "restyled in frame" theme.log
       - name: Visit every screen of the tour, drawn by the sokol renderer
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
           timeout 300 zig build tour -- --frames 300 --cycle 30 2>&1 | tee cycle.log
           grep "0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true" cycle.log
       - name: Draw every scene of the test card, by the sokol renderer
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
           timeout 120 zig build test-card -- --frames 6 2>&1 | tee test-card.log
           grep "0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true" test-card.log
       - name: Run the test card's script through the Wayland host's event handlers
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: timeout 120 zig build test-card -- --script
       - name: Run the test card's script through the X11 host's event handlers
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 timeout 120 zig build test-card -- --script
 
   # The template builds the native host and the sokol renderer, so it is not

@@ -201,15 +201,15 @@ Each job, from its package's directory, fits within 10 minutes:
   (`.github/actions/wayland-session`), where the Debug tests run again
   under `xvfb-run` with `ZUI_HOST_BACKEND=x11`, so the X11 host's suite
   and tests run and `zui_host.Host` is forced to X11, and `check` for
-  ARM64 Windows runs too; and in a job of its own under Weston, the
-  `theme` example's `--check`, the `tour` target's visit of every
-  screen, which must report no layer or glyph atlas overflow and clean
-  diagnostics, and the `test-card` target's drawing of every scene, held
-  to the same, and its `--script` through the Wayland host's event
-  handlers, and again under `xvfb-run` with `ZUI_HOST_BACKEND=x11`
-  through the X11 host's. A headless Weston has no seat, so no
-  clipboard, and the `services` example's `--check` runs on a desktop,
-  as the Windows examples do;
+  ARM64 Windows runs too, and then, in the same job, the `theme`
+  example's `--check`, the `tour` target's visit of every screen, which
+  must report no layer or glyph atlas overflow and clean diagnostics,
+  and the `test-card` target's drawing of every scene, held to the same,
+  and its `--script` through the Wayland host's event handlers, and
+  again under `xvfb-run` with `ZUI_HOST_BACKEND=x11` through the X11
+  host's. A headless Weston has no seat, so no clipboard, and the
+  `services` example's `--check` runs on a desktop, as the Windows
+  examples do;
 - `hosts/web/`: on Linux, its tests in Debug with `check` there and for
   x86-64 Windows and ARM64 macOS, `test-demo`, `test-input`, and
   `test-host`, the tour and the appearance review on the web host in
