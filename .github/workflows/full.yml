@@ -1,0 +1,236 @@
+name: Full matrix
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: 0.16.0
+
+jobs:
+  fresh:
+    name: Whether main has moved since the last scheduled run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/full.yml/runs?event=schedule&status=completed&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+            if [ "$previous" = "$GITHUB_SHA" ]; then run=false; fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  # A release build of every unit test outlasts a small runner, so each
+  # mode's tests run as `test-unit`'s two shards, in jobs of their own. A push
+  # runs Linux's ReleaseSafe shards.
+  core-release:
+    name: "core: unit tests ${{ matrix.optimize }}, shard ${{ matrix.shard }} of 2 (${{ matrix.os }})"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        optimize: [ReleaseSafe, ReleaseFast]
+        shard: [1, 2]
+        exclude:
+          - { os: ubuntu-latest, optimize: ReleaseSafe }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - run: zig build test-unit-${{ matrix.shard }} -Doptimize=${{ matrix.optimize }}
+
+  # `test` is the unit tests in Debug, the compile errors and the benchmark
+  # tools, which no optimize mode changes.
+  core:
+    name: "core: ${{ matrix.leg }} (${{ matrix.os }})"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: tests, os: windows-latest, run: zig build test }
+          - { leg: tests, os: macos-latest, run: zig build test }
+          - { leg: zui-debug, os: ubuntu-latest, run: zig build test -Dzui-debug=true }
+          # ThreadSanitizer cannot place its shadow memory with the runner's
+          # default ASLR entropy, and exits before any test runs.
+          - { leg: ThreadSanitizer, os: ubuntu-latest, run: sudo sysctl vm.mmap_rnd_bits=28 && zig build test-unit -Dzui-sanitize-thread=true }
+          - { leg: "unit tests x86-linux ReleaseFast, shard 1 of 2", os: ubuntu-latest, run: zig build test-unit-1 -Dtarget=x86-linux -Doptimize=ReleaseFast }
+          - { leg: "unit tests x86-linux ReleaseFast, shard 2 of 2", os: ubuntu-latest, run: zig build test-unit-2 -Dtarget=x86-linux -Doptimize=ReleaseFast }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - run: ${{ matrix.run }}
+
+  packages:
+    name: "${{ matrix.package }}: ${{ matrix.leg }}"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - text/glyphs
+          - text/fonts
+          - text/truetype
+          - apps/tour
+          - apps/test_card
+          - apps/review
+          - draw
+          - gpu
+          - themes
+          - examples
+          - renderers/webgl
+          - profile
+        leg: [tests ReleaseSafe, tests ReleaseFast]
+        include:
+          - { leg: tests ReleaseSafe, run: zig build test -Doptimize=ReleaseSafe }
+          - { leg: tests ReleaseFast, run: zig build test -Doptimize=ReleaseFast }
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - run: ${{ matrix.run }}
+
+  web:
+    name: "hosts/web: ${{ matrix.leg }}"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: tests ReleaseSafe, run: zig build test -Doptimize=ReleaseSafe }
+          - { leg: tests ReleaseFast, run: zig build test -Doptimize=ReleaseFast }
+          - { leg: test-demo ReleaseSafe (Node), run: node --version && zig build test-demo -Doptimize=ReleaseSafe }
+    defaults:
+      run:
+        working-directory: hosts/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - run: ${{ matrix.run }}
+
+  native-windows:
+    name: "hosts/native: test ReleaseSafe (windows-latest)"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: hosts/native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - run: zig build test -Doptimize=ReleaseSafe
+
+  native-linux:
+    name: "hosts/native: test ReleaseSafe, and the tour idle (ubuntu-latest, Weston)"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: hosts/native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - uses: ./.github/actions/wayland-session
+      - run: zig build test -Doptimize=ReleaseSafe
+      # The headless Weston draws in software, so Mesa's EGL hands it
+      # shared-memory buffers.
+      - name: Run the tour idle without crashing, and show the CPU it used
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -o pipefail
+          timeout 60 zig build tour -- --measure-idle 2>&1 | grep "^idle" | tee idle.log
+          echo "The tour, idle under a headless Weston, $(cat idle.log)" >> "$GITHUB_STEP_SUMMARY"
+
+  template:
+    name: "examples/template: test ReleaseSafe (ubuntu-latest, Weston)"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    defaults:
+      run:
+        working-directory: examples/template
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - uses: ./.github/actions/wayland-session
+      - run: zig build test -Doptimize=ReleaseSafe
+
+  # Only Linux runners give raylib a display, and an OpenGL 3.3 one, through
+  # Xvfb and Mesa.
+  raylib-idle:
+    name: "renderers/raylib: the tour idle (ubuntu-latest, Xvfb)"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: renderers/raylib
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - name: Install raylib's X11 and OpenGL dependencies, and Xvfb
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev xvfb xauth
+      # Xvfb draws through software OpenGL on a shared runner, so the CPU it
+      # reports is shown, not judged.
+      - name: Run the tour idle without crashing, and show the CPU it used
+        run: |
+          set -o pipefail
+          timeout 60 xvfb-run --auto-servernum zig build tour -- --measure-idle 2>&1 | grep "^idle" | tee idle.log
+          echo "The tour, idle under Xvfb, $(cat idle.log)" >> "$GITHUB_STEP_SUMMARY"

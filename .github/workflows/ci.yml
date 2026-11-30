@@ -97,8 +97,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        optimize: [ReleaseSafe, ReleaseFast]
+        os: [ubuntu-latest]
+        optimize: [ReleaseSafe]
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,16 +125,10 @@ jobs:
           - { leg: tests, os: ubuntu-latest, run: zig build test, cache-size-limit: 4096 }
           - { leg: tests, os: windows-latest, run: zig build test }
           - { leg: tests, os: macos-latest, run: zig build test }
-          - { leg: zui-debug, os: ubuntu-latest, run: zig build test -Dzui-debug=true, cache-size-limit: 4096 }
           - { leg: Tracy, os: ubuntu-latest, run: zig build test-unit -Dzui-tracy=true, cache-size-limit: 4096 }
           - { leg: Tracy, os: windows-latest, run: zig build test-unit -Dzui-tracy=true }
           - { leg: Tracy, os: macos-latest, run: zig build test-unit -Dzui-tracy=true }
-          # ThreadSanitizer cannot place its shadow memory with the runner's
-          # default ASLR entropy, and exits before any test runs.
-          - { leg: ThreadSanitizer, os: ubuntu-latest, run: sudo sysctl vm.mmap_rnd_bits=28 && zig build test-unit -Dzui-sanitize-thread=true }
           - { leg: unit tests x86-linux, os: ubuntu-latest, run: zig build test-unit -Dtarget=x86-linux }
-          - { leg: "unit tests x86-linux ReleaseFast, shard 1 of 2", cache-key: x86-linux ReleaseFast, os: ubuntu-latest, run: zig build test-unit-1 -Dtarget=x86-linux -Doptimize=ReleaseFast }
-          - { leg: "unit tests x86-linux ReleaseFast, shard 2 of 2", cache-key: x86-linux ReleaseFast, os: ubuntu-latest, run: zig build test-unit-2 -Dtarget=x86-linux -Doptimize=ReleaseFast }
           - leg: checks for six targets
             os: ubuntu-latest
             run: >-
@@ -255,7 +249,7 @@ jobs:
 
   # The CPU reference's pixels are held to hashes and to the test card's
   # approved images exactly, so those tests run on every architecture they
-  # must match on; x86-64's three modes run with the pure packages.
+  # must match on; x86-64's run with the pure packages.
   draw-exactness:
     name: "draw: exact pixels (${{ matrix.leg }})"
     needs: changes
@@ -291,11 +285,9 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.changes.outputs.pure-packages) }}
-        leg: [tests and checks, tests ReleaseSafe, tests ReleaseFast]
+        leg: [tests and checks]
         include:
           - { leg: tests and checks, run: zig build test && zig build check && zig build check -Dtarget=x86_64-windows && zig build check -Dtarget=aarch64-macos }
-          - { leg: tests ReleaseSafe, run: zig build test -Doptimize=ReleaseSafe }
-          - { leg: tests ReleaseFast, run: zig build test -Doptimize=ReleaseFast }
     defaults:
       run:
         working-directory: ${{ matrix.package }}
@@ -431,13 +423,6 @@ jobs:
           for screen in dashboard schedule harbour_map vessels telemetry; do
             xvfb-run --auto-servernum zig build tour -- --screenshot "$PWD/tour-$screen.png" --screen $screen
           done
-      # Xvfb draws through software OpenGL on a shared runner, so the CPU it
-      # reports is shown, not judged.
-      - name: Run the tour idle without crashing, and show the CPU it used
-        run: |
-          set -o pipefail
-          timeout 60 xvfb-run --auto-servernum zig build tour -- --measure-idle 2>&1 | grep "^idle" | tee idle.log
-          echo "The tour, idle under Xvfb, $(cat idle.log)" >> "$GITHUB_STEP_SUMMARY"
       - name: Draw every scene of the test card
         run: |
           set -o pipefail
@@ -514,7 +499,6 @@ jobs:
       - uses: ./.github/actions/setup-zig
       - name: Run the unit tests and zui's host suite against a window the user never sees
         run: zig build test --summary all
-      - run: zig build test -Doptimize=ReleaseSafe
       - run: zig build check
 
   native-linux:
@@ -536,7 +520,6 @@ jobs:
         run: zig build test --summary all
       - name: Run them again with an X server, so the X11 host's own run too, and zui_host.Host is forced to X11
         run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 zig build test --summary all
-      - run: zig build test -Doptimize=ReleaseSafe
       - run: zig build check
       - run: zig build check -Dtarget=aarch64-windows
 
@@ -568,11 +551,6 @@ jobs:
           set -o pipefail
           timeout 300 zig build tour -- --frames 300 --cycle 30 2>&1 | tee cycle.log
           grep "0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true" cycle.log
-      - name: Run the tour idle without crashing, and show the CPU it used
-        run: |
-          set -o pipefail
-          timeout 60 zig build tour -- --measure-idle 2>&1 | grep "^idle" | tee idle.log
-          echo "The tour, idle under a headless Weston, $(cat idle.log)" >> "$GITHUB_STEP_SUMMARY"
       - name: Draw every scene of the test card, by the sokol renderer
         run: |
           set -o pipefail
@@ -602,7 +580,6 @@ jobs:
       - uses: ./.github/actions/setup-zig
       - uses: ./.github/actions/wayland-session
       - run: zig build test
-      - run: zig build test -Doptimize=ReleaseSafe
       - run: zig build check
       - run: zig build check -Dtarget=x86_64-windows
       - run: zig build check -Dtarget=aarch64-macos
@@ -622,10 +599,7 @@ jobs:
       matrix:
         include:
           - { leg: tests and checks, run: zig build test && zig build check && zig build check -Dtarget=x86_64-windows && zig build check -Dtarget=aarch64-macos }
-          - { leg: tests ReleaseSafe, run: zig build test -Doptimize=ReleaseSafe }
-          - { leg: tests ReleaseFast, run: zig build test -Doptimize=ReleaseFast }
           - { leg: test-demo (Node), run: node --version && zig build test-demo }
-          - { leg: test-demo ReleaseSafe (Node), run: node --version && zig build test-demo -Doptimize=ReleaseSafe }
           - { leg: test-input (headless Chrome), run: google-chrome --version && zig build test-input -Dbrowser=google-chrome }
           - { leg: test-host (headless Chrome), run: google-chrome --version && zig build test-host -Dbrowser=google-chrome }
     defaults:

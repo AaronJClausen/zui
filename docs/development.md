@@ -143,13 +143,10 @@ Each job, from its package's directory, fits within 10 minutes:
 - core, from the root, when `core/` or the root's build changes: `test`
   (the unit tests in Debug, the compile errors and the benchmark tools)
   on Linux, Windows and macOS; each of `test-unit`'s two shards in
-  ReleaseSafe and in ReleaseFast there, a job apiece; `test-unit` as a
-  32-bit x86 Linux program in Debug, and its shards in ReleaseFast;
-  `test-unit` under ThreadSanitizer, which stresses every `zui_async`
-  source with producers on other threads, and with Tracy's client on
-  Linux, Windows and macOS; the whole `test` with `-Dzui-debug=true`;
-  and, in one job, `check` for six targets: 32- and 64-bit, big-endian,
-  freestanding and WebAssembly;
+  ReleaseSafe on Linux, a job apiece; `test-unit` as a 32-bit x86 Linux
+  program in Debug; `test-unit` with Tracy's client on Linux, Windows
+  and macOS; and, in one job, `check` for six targets: 32- and 64-bit,
+  big-endian, freestanding and WebAssembly;
 - with core's jobs, the benchmarks, failing on any allocation after
   `init` (times and the SPEC.md §20.2 budgets are reported in the job
   summary but not compared: runners vary too much, so check for
@@ -169,24 +166,23 @@ Each job, from its package's directory, fits within 10 minutes:
 - `text/glyphs/`, `text/fonts/`, `text/truetype/`, `apps/tour/`,
   `apps/test_card/`, `apps/review/`, `draw/`, `gpu/`, `themes/`,
   `examples/` and `renderers/webgl/`, which are pure Zig and compile for
-  `wasm32-freestanding`: on Linux, three jobs for each, its tests in
-  Debug with `check` there and for x86-64 Windows and ARM64 macOS, and
-  its tests in each release mode; `apps/test_card/`'s tests, which
-  compare its scenes' committed snapshots exactly, and `apps/review/`'s,
-  which compare a scripted review's verdicts and report with its
-  snapshots exactly, also run on Windows and macOS;
-- `profile/`, `zui-profile`, a native program: the same three jobs on
-  Linux, its tests in Debug with `check` there and for x86-64 Windows
-  and ARM64 macOS, and its tests in each release mode;
+  `wasm32-freestanding`: on Linux, a job for each, its tests in Debug
+  with `check` there and for x86-64 Windows and ARM64 macOS;
+  `apps/test_card/`'s tests, which compare its scenes' committed
+  snapshots exactly, and `apps/review/`'s, which compare a scripted
+  review's verdicts and report with its snapshots exactly, also run on
+  Windows and macOS;
+- `profile/`, `zui-profile`, a native program: the same job on Linux,
+  its tests in Debug with `check` there and for x86-64 Windows and ARM64
+  macOS;
 - `renderers/raylib/`: its tests and `check` on Linux, Windows and
   macOS, and `check -Dzui-tracy=true` on Linux; and in a job of its own
   on Linux, under `xvfb-run`, its conformance, the `tour` target's visit
-  of every screen, five screenshots, the CPU the tour uses while idle,
-  shown in the job summary, the `test-card` target's drawing of every
-  scene, the test card's `--hidden --script` through the raylib host,
-  and the `review` target's opening of the appearance review, each of
-  which must report clean diagnostics. Only Linux runners give it OpenGL
-  3.3, through Mesa;
+  of every screen, five screenshots, the `test-card` target's drawing of
+  every scene, the test card's `--hidden --script` through the raylib
+  host, and the `review` target's opening of the appearance review, each
+  of which must report clean diagnostics. Only Linux runners give it
+  OpenGL 3.3, through Mesa;
 - `renderers/sokol/`: its tests and `check` on Linux, Windows and macOS,
   its `check` for `wasm32-freestanding` on Linux and with `-Dgl=true` on
   Windows; and its conformance, which reads back through OpenGL, in a
@@ -198,24 +194,23 @@ Each job, from its package's directory, fits within 10 minutes:
   committed snapshot in `apps/test_card/snapshots/` exactly and must
   report clean diagnostics, and its `--dump --script` through the
   terminal host's input decoder, on Linux, Windows and macOS;
-- `hosts/native/`: its tests in Debug and ReleaseSafe, which on Linux
-  include `terminate-check`, and its `check`, on Windows, and on Linux
-  under a headless Weston with a D-Bus daemon of its own
+- `hosts/native/`: its tests in Debug, which on Linux include
+  `terminate-check`, and its `check`, on Windows, and on Linux under a
+  headless Weston with a D-Bus daemon of its own
   (`.github/actions/wayland-session`), where the Debug tests run again
   under `xvfb-run` with `ZUI_HOST_BACKEND=x11`, so the X11 host's suite
   and tests run and `zui_host.Host` is forced to X11, and `check` for
   ARM64 Windows runs too; and in a job of its own under Weston, the
   `theme` example's `--check`, the `tour` target's visit of every
   screen, which must report no layer or glyph atlas overflow and clean
-  diagnostics, its CPU while idle, shown in the job summary, and the
-  `test-card` target's drawing of every scene, held to the same, and its
-  `--script` through the Wayland host's event handlers, and again under
-  `xvfb-run` with `ZUI_HOST_BACKEND=x11` through the X11 host's. A
-  headless Weston has no seat, so no clipboard, and the `services`
-  example's `--check` runs on a desktop, as the Windows examples do;
+  diagnostics, and the `test-card` target's drawing of every scene, held
+  to the same, and its `--script` through the Wayland host's event
+  handlers, and again under `xvfb-run` with `ZUI_HOST_BACKEND=x11`
+  through the X11 host's. A headless Weston has no seat, so no
+  clipboard, and the `services` example's `--check` runs on a desktop,
+  as the Windows examples do;
 - `hosts/web/`: on Linux, its tests in Debug with `check` there and for
-  x86-64 Windows and ARM64 macOS, its tests in each release mode,
-  `test-demo` in Debug and in ReleaseSafe, `test-input`, and
+  x86-64 Windows and ARM64 macOS, `test-demo`, `test-input`, and
   `test-host`, the tour and the appearance review on the web host in
   headless Google Chrome, each in a job of its own; `test-site`, the
   published page, in headless Google Chrome; and `test-draw`, in
@@ -224,10 +219,10 @@ Each job, from its package's directory, fits within 10 minutes:
   rectangles' interiors alone, keeping the frames that do not match as
   the run's artifacts;
 - `examples/template/`, in one job on Linux under a headless Weston
-  (`.github/actions/wayland-session`): its tests in Debug and
-  ReleaseSafe, its `check` there and for x86-64 Windows and ARM64 macOS
-  (on macOS, the test alone), and `run -- --frames 120`, which draws the
-  counter's window and closes it.
+  (`.github/actions/wayland-session`): its tests in Debug, its `check`
+  there and for x86-64 Windows and ARM64 macOS (on macOS, the test
+  alone), and `run -- --frames 120`, which draws the counter's window
+  and closes it.
 
 Every job sets Zig up through `.github/actions/setup-zig`, which turns
 off Windows Defender's real-time scanning on Windows, where it slows
@@ -240,8 +235,24 @@ also names the day (UTC): a run restores the cache saved earlier that
 day, and a day's first run starts cold, rather than every cache growing
 by each run's builds until setup-zig saves it empty past its
 `cache-size-limit`, 2048 MiB unless a leg asks for more: core's Linux
-`tests`, `zui-debug` and `Tracy` legs, and `hosts/native/`'s Linux
-tests, grow by about 0.85 GB a run, and keep 4096 MiB.
+`tests` and `Tracy` legs, and `hosts/native/`'s Linux tests, grow by
+about 0.85 GB a run, and keep 4096 MiB.
+
+The Full matrix workflow (`.github/workflows/full.yml`) runs the rest of
+the matrix at 05:23 UTC each day when `main` has moved since its last
+scheduled run (its first job, `fresh`, decides), when it is started by
+hand, and when a tag `v*` is pushed. It keeps no cache, and runs: core's
+`test-unit` shards in ReleaseSafe on Windows and macOS and in
+ReleaseFast on all three, its whole `test` on Windows and macOS, `test`
+with `-Dzui-debug=true`, `test-unit` under ThreadSanitizer, which
+stresses every `zui_async` source with producers on other threads, and
+the 32-bit x86 Linux shards in ReleaseFast; each pure package's tests,
+and `hosts/web/`'s, in ReleaseSafe and in ReleaseFast, and
+`hosts/web/`'s `test-demo` in ReleaseSafe; `hosts/native/`'s tests in
+ReleaseSafe on Windows and under a headless Weston, and
+`examples/template/`'s under Weston; and the CPU the tour uses while
+idle, under Weston on the sokol renderer and under `xvfb-run` on raylib,
+shown in the job summary.
 
 The Cache cleanup workflow (`.github/workflows/cache-cleanup.yml`) runs
 after every CI run, daily, and by hand, where `dry-run` only prints what
