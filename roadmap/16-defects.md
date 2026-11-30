@@ -58,7 +58,7 @@ slices it then.
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
 | `16-defects:19-cells-audit` Dashboard and Harbour map audit clean in cells | done: 0 findings in 19 designs, light and dark, in cells |
 | `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
-| `16-defects:21-profile-tests-under-load` profile's tests judge timings of their own, not the machine's | in progress: the tests pass 3 runs in 3 with every core busy; side by side, `test-all` failed in `core`'s sampled-loads test of `zui_profile` |
+| `16-defects:21-profile-tests-under-load` profile's tests judge timings of their own, not the machine's | in progress: the tests pass 3 runs in 3 with every core busy; side by side, `test-all` failed in `core`'s sampled-loads test of `zui_profile`, `16-defects:29` |
 | `16-defects:22-x11-incr-clipboard-race` On X11 the INCR clipboard test answers only the host | done: 60 runs in 60 under load, from 3 failures in 60 |
 | `16-defects:23-review-run-by-exit-code` The review's run fails by its exit code | done: a `--frames` run of the review exits with an error when a frame was not clean; CI's step no longer greps |
 | `16-defects:24-raylib-smoke` raylib's runs are one smoke step | done: `zig build smoke` in `renderers/raylib/` runs the tour, the test card and the review, and CI calls it |
@@ -66,6 +66,7 @@ slices it then.
 | `16-defects:26-affected-packages-matrix-option` The script that picks the jobs has no option without a user | done: `--matrix` is gone, 18 tests pass |
 | `16-defects:27-lint-job-name` The lint job is named for what it runs | done: the name lists the scripts' tests |
 | `16-defects:28-gate-caches` The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
+| `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | |
 
 ---
 
@@ -1233,16 +1234,17 @@ steps. Measured here: the gate after a one-line change to
 for the old check), `test-all` 176 s of it; `local_ci.py --all --list`
 prints 20 `container` legs, from 72; the small packages' leg passes in
 125 s in its container. Found along the way: three of `profile`'s timing
-tests fail when other builds load the machine, so `test-all` runs its
-packages one at a time; `hosts/native`'s X11 INCR clipboard test failed
-once under a full `test-all` here and passed three times after; raylib's
-review step in `ci.yml` still greps `diagnostics ok`. Waiting on CI: for
-the first two runs that reach core, at most 30 jobs, under 140
-runner-minutes, under 10 minutes from start to end, no log with "Unable
-to reserve cache", and no new failure (F-04's Windows failures
-excepted); then one `gh workflow run full.yml`, read the same way; and
-the first push reaching `hosts/web/` still publishes Pages, its first
-job saying `publish=true`. Record the numbers here.
+tests fail when other builds load the machine (`16-defects:21`), so
+`test-all` runs its packages one at a time; `hosts/native`'s X11 INCR
+clipboard test failed once under a full `test-all` here and passed three
+times after (`16-defects:22`); raylib's review step in `ci.yml` still
+greps `diagnostics ok` (`16-defects:23`). Waiting on CI: for the first
+two runs that reach core, at most 30 jobs, under 140 runner-minutes,
+under 10 minutes from start to end, no log with "Unable to reserve
+cache", and no new failure (F-04's Windows failures excepted); then one
+`gh workflow run full.yml`, read the same way; and the first push
+reaching `hosts/web/` still publishes Pages, its first job saying
+`publish=true`. Record the numbers here.
 
 ## 16-defects:21-profile-tests-under-load — profile's tests judge timings of their own, not the machine's
 
@@ -1608,3 +1610,45 @@ a local cache of its own inside its container's cache directory for each
 package, never one shared with a checkout, and is unchanged. A
 `gate-global-cache` directory left by earlier runs, if one exists in a
 checkout's `.git/local-ci/`, is no longer read and can be deleted.
+
+## 16-defects:29-sampled-loads-under-load — core's sampled-loads test holds on a loaded machine
+
+`test-all` runs its packages side by side only once no test's verdict
+depends on the machine being otherwise idle.
+
+**Grounding** (at `60b33ed`, found by `16-defects:21`'s trial). Of three
+runs of `zig build gate -- --base HEAD` after a one-line change to
+`core/src/id.zig`, with `test-all` set to `.side_by_side`, two passed
+(323 s and 317 s, `test-all` 104 s and 103 s, against 384 s and 169 s
+one package at a time) and the third failed in `core`'s `test-unit-1`:
+"a loop striding across a large array misses the last-level cache far
+more often than the same loads from a packed one"
+(`core/zui_profile/counters_tests.zig:167-220`) printed
+`loads sampled: 0 in the large array, 0 in the packed one` and failed in
+`expectLoadsInTheLargeArray` (`:224-251`), which asks for at least one
+precise load sample in the large array, and more there than in the
+packed one. With the other packages' tests running beside it, the run
+recorded no load sample at all.
+
+**Plan.** Find why the run sampled no load under load: the sampling
+period against the loop's length, samples dropped or throttled by the
+kernel when other processes count too, or the sampling window ending
+before the loop's loads are read back. Make the test's verdict hold
+under any load without loosening its bounds (a loop long enough for the
+sampling period at any load, a bounded wait for the samples, or a
+verdict on samples the test feeds), then retry `16-defects:21`'s trial:
+three side-by-side gate runs, each under `timeout 600`.
+
+**Done when.**
+
+- [ ] the test passes 3 runs in 3 with every core busy, and its bounds
+  are unchanged
+- [ ] three side-by-side gate runs pass, and `test-all` runs its
+  packages side by side, its description, `PackagesRun`'s doc comment
+  and `docs/development.md` saying so
+
+**Waits for** nothing.
+
+**Spec.** None.
+
+**Status.** Not started; the third trial run's log is the evidence.
