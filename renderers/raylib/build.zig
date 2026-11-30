@@ -113,6 +113,30 @@ pub fn build(b: *std.Build) void {
     const run_review = b.addRunArtifact(review);
     if (b.args) |arguments| run_review.addArgs(arguments);
     b.step("review", "Run zui's appearance review of every zui_widgets permutation (`-- --hidden --frames 60` draws and quits; `-- --verdicts <path>` keeps the verdicts; `-- --images <dir> --report <dir>` writes the report; `-- --workbench <component> --design <path>` opens the workbench)").dependOn(&run_review.step);
+    addSmoke(b, tour, test_card, review);
+}
+
+/// Runs the tour through every screen, the test card's scenes and script
+/// and the review, one after another, each in a hidden window and rerun
+/// every time because what it checks depends on the display.
+fn addSmoke(b: *std.Build, tour: *std.Build.Step.Compile, test_card: *std.Build.Step.Compile, review: *std.Build.Step.Compile) void {
+    const smoke_step = b.step("smoke", "Run the tour through every screen, the test card's scenes and script and the review, each in a hidden window (needs a display)");
+    const Run = struct { executable: *std.Build.Step.Compile, arguments: []const []const u8 };
+    const runs = [_]Run{
+        .{ .executable = tour, .arguments = &.{ "--hidden", "--visit-every-screen", "50" } },
+        .{ .executable = test_card, .arguments = &.{ "--hidden", "--frames", "6" } },
+        .{ .executable = test_card, .arguments = &.{ "--hidden", "--script" } },
+        .{ .executable = review, .arguments = &.{ "--hidden", "--frames", "30" } },
+    };
+    var previous_run: ?*std.Build.Step.Run = null;
+    for (runs) |run| {
+        const run_step = b.addRunArtifact(run.executable);
+        run_step.addArgs(run.arguments);
+        run_step.has_side_effects = true;
+        if (previous_run) |previous| run_step.step.dependOn(&previous.step);
+        previous_run = run_step;
+    }
+    smoke_step.dependOn(&previous_run.?.step);
 }
 
 /// `check` compiles its own copy of each artifact, which nothing else runs

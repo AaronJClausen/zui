@@ -191,6 +191,7 @@ what they need. CI runs them on every push that reaches them.
 |---|---|---|
 | `hosts/native/`, the sokol renderer, the tour or the test card | `zig build smoke` in `hosts/native/` | a Wayland compositor |
 | `renderers/terminal/`, the tour or the test card | `zig build smoke` in `renderers/terminal/` | nothing |
+| `renderers/raylib/`, the tour, the test card or the review | `zig build smoke` in `renderers/raylib/` | a display |
 | `examples/template/` | `zig build smoke` in `examples/template/` | a Wayland compositor |
 | `renderers/raylib/` or `renderers/sokol/` | `zig build conformance` in the package | a display |
 | `hosts/web/`, `renderers/webgl/`, `text/`, the tour, or core's wire | `test-demo`, `test-input`, `test-draw`, `test-host` and `test-site` in `hosts/web/`, each under `timeout` | Node and Chromium |

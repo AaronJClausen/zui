@@ -415,19 +415,13 @@ jobs:
         run: zig build check -Dzui-tracy=true
       - name: Run zui's renderer and host suites
         run: xvfb-run --auto-servernum zig build conformance
-      - name: Visit every screen of the tour
-        run: xvfb-run --auto-servernum zig build tour -- --hidden --visit-every-screen 50
+      - name: Run the tour, the test card and the review in hidden windows
+        run: xvfb-run --auto-servernum zig build smoke
       - name: Screenshot every screen of the tour without crashing
         run: |
           for screen in $(zig build tour -- --list-screens); do
             xvfb-run --auto-servernum zig build tour -- --screenshot "$PWD/tour-$screen.png" --screen "$screen"
           done
-      - name: Draw every scene of the test card
-        run: xvfb-run --auto-servernum zig build test-card -- --hidden --frames 6
-      - name: Run the test card's script through the raylib host
-        run: xvfb-run --auto-servernum zig build test-card -- --hidden --script
-      - name: Open the appearance review
-        run: xvfb-run --auto-servernum zig build review -- --hidden --frames 30
 
   # The suite reads frames back through OpenGL, which only Linux runners
   # offer, through Xvfb and Mesa.

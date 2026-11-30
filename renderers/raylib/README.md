@@ -132,6 +132,7 @@ compiles it:
 |---|---|
 | `zig build test` | run the renderer's and host's unit tests |
 | `zig build conformance` | run zui's renderer and host suites against them, in hidden windows; needs a display |
+| `zig build smoke` | run the tour through every screen, the test card's scenes and script and the review, each in a hidden window, one after another, each failing unless its frames were clean; needs a display |
 | `zig build check` | compile the renderer, its tests, the conformance suites and the targets without producing output |
 | `zig build check -Dtarget=aarch64-macos` | analyse the same for another target without linking, which would need its SDK; it catches what only that target rejects, such as a cast its alignment forbids |
 | `zig build tour` | run the tour |
@@ -143,7 +144,7 @@ compiles it:
 | `zig build tour -- --zui-debug` | open `zui_debug`'s inspector, which F12 toggles |
 | `zig build tour -Dzui-tracy=true` | trace zui's zones into Tracy 0.14.1; `zig build check -Dzui-tracy=true` compiles everything with Tracy's client linked |
 | `zig build test-card` | run the [test card](../../apps/test_card/README.md), at rest; `-- --scene <name>` holds one scene |
-| `zig build test-card -- --hidden --frames 6` | draw every scene of the test card once in a hidden window, then quit, printing whether every frame's diagnostics were clean (`diagnostics ok: true`) |
+| `zig build test-card -- --hidden --frames 6` | draw every scene of the test card once in a hidden window, then quit, exiting non-zero when a frame's diagnostics were not clean |
 | `zig build test-card -- --screenshot <absolute path> --scene <name>` | draw a scene offscreen, save it as a PNG once it settles, and quit |
 | `zig build test-card -- --hidden --script` | run the test card's [script](../../apps/test_card/README.md#the-script) in a hidden window, each frame's input a `zui.InputSampler.Sample` handed to `Host.script` and read by the host's own sampler, checking each step's values, focus and scene; it exits with an error naming the first step that fails |
 | `zig build review -- --verdicts <absolute path>` | run the [appearance review](../../apps/review/README.md) of every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation at `glance`, reading the verdict file if it exists and writing it each time a verdict changes |

@@ -192,13 +192,14 @@ minutes:
   Windows and macOS, as `test-all` with `-Dpackages`;
 - `renderers/raylib/`: its tests and `check` on Windows and macOS; and
   in one job on Linux, which builds it once, its tests, `check` and
-  `check -Dzui-tracy=true`, and under `xvfb-run` its conformance, the
-  `tour` target's visit of every screen, a screenshot of each screen
-  `--list-screens` names, the `test-card` target's drawing of every
-  scene, the test card's `--hidden --script` through the raylib host,
-  and the `review` target's opening of the appearance review, each of
-  which fails unless its diagnostics are clean. Only Linux runners give
-  it OpenGL 3.3, through Mesa;
+  `check -Dzui-tracy=true`, and under `xvfb-run` its conformance, its
+  `smoke` (the `tour` target's visit of every screen, the `test-card`
+  target's drawing of every scene and its `--hidden --script` through
+  the raylib host, and the `review` target's opening of the appearance
+  review, each in a hidden window and each failing unless its
+  diagnostics are clean) and a screenshot of each screen
+  `--list-screens` names. Only Linux runners give it OpenGL 3.3, through
+  Mesa;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there and for `wasm32-freestanding`, and its
