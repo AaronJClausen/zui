@@ -5972,7 +5972,12 @@ exists:
   up, with `~`, and brackets it, so `"Save"` reads `"[Šåvé~~]"`. Text
   cut short loses its closing bracket, and text built by joining
   messages shows brackets inside it. Placeholders' results are written
-  as the base's, unaccented, inside the brackets.
+  as the base's, unaccented, inside the brackets. A letter with no
+  accented form in Latin-1 Supplement or Latin Extended-A (`B`, `F`,
+  `M`, `P`, `Q`, `V`, `X` and their lowercase) stays as it is, and so
+  does every other codepoint. Only a message's own text is counted and
+  lengthened, not its placeholders', and each form of a plural message
+  is made on its own from the base's.
 - **`ar-XB`** has `en-XA`'s text and a right-to-left direction, so the
   layout mirrors and every assumption of left to right shows.
 
@@ -6015,7 +6020,8 @@ run time is refused with the same text in `Diagnostics.first_refusal`.
   `"zui_locale: choose names nl, which the catalog does not declare; it declares en, fr, fr-CA, ar, en-XA, ar-XB, de, ja"`,
   and the same with `load` and `runtime.locales`;
   `"zui_locale: the base de is not one of the languages en, fr, fr-CA, ar"`;
-  `"zui_locale: CLDR has no data for the locale tlh"`.
+  `"zui_locale: CLDR has no data for the locale tlh"`;
+  `"zui_locale: pseudo declares en-XA, which languages or runtime.locales declares too"`.
 - A malformed placeholder:
   `"zui_locale: en's storage_used has a malformed placeholder {share:percentage}; a type is text, int, number, percent, date, time or datetime"`;
   `"zui_locale: en's greeting has a { with no } at byte 14; write {{ for a brace"`;

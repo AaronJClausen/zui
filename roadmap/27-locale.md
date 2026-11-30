@@ -12,7 +12,7 @@ missing or mismatched message is a compile error with an exact message;
 plurals, numbers and dates follow the locale; and nothing is allocated
 after `init`.
 
-**Status.** In progress: 01 done, 02 done, 03 done.
+**Status.** In progress: 01 done, 02 done, 03 done, 04 in progress.
 
 ## Items
 
@@ -21,7 +21,7 @@ after `init`.
 | `27-locale:01-localization-in-spec` Localization, in the spec | done |
 | `27-locale:02-catalogs` Message catalogs | done |
 | `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | done |
-| `27-locale:04-pseudo-locale` A pseudo-locale | not started |
+| `27-locale:04-pseudo-locale` A pseudo-locale | in progress |
 | `27-locale:05-every-script` The tour in every script | not started |
 
 ---
@@ -225,7 +225,19 @@ every screen in it.
 
 **Spec.** §19.13.
 
-**Status.** Not started.
+**Status.** In progress: slice 1, the pseudo-locales in `zui_locale`,
+done; the tour's run in them waits on the tour adopting catalogs.
+`pseudo = true` declares `en-XA` and `ar-XB`, made at comptime in
+`core/zui_locale/pseudo.zig` from the base's encoded messages, so a
+placeholder is left whole; they take the base's `LocaleData`, `ar-XB`'s
+direction right to left; `capacity` counts their bytes. A letter with no
+accented form in Latin-1 Supplement or Latin Extended-A stays, which
+SPEC.md §19.13.9 now says. A pseudo tag a catalog declares itself is a
+compile error with a case (`locale_pseudo_declared`, which replaces
+`locale_pseudo`). Ten tests in `core/zui_locale/tests.zig`, and
+`core/tests/instantiate.zig` instantiates `pseudo = true`. Remaining:
+the tour's strings in a catalog with `pseudo = true`, and its checks
+over every screen in both.
 
 ## 27-locale:05-every-script — The tour in every script
 

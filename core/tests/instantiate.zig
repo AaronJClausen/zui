@@ -1601,10 +1601,11 @@ const CheckMessages = zui_locale.Catalog(.{
             .opens = "{day:date} {hour:time.medium} {share:percent} {depth:number} {when:datetime}",
         },
     },
+    .pseudo = true,
     .runtime = .{ .locales = .{.de}, .bytes_per_locale = 1024 },
 });
 
-/// `zui_locale`'s lookup, formatting, fallback and run-time catalogs.
+/// `zui_locale`'s lookup, formatting, fallback, pseudo-locales and run-time catalogs.
 export fn zuiCheckLocale(count: i32, bytes: [*]const u8, len: usize) usize {
     var messages = CheckMessages.init(std.heap.page_allocator) catch return 0;
     defer messages.deinit(std.heap.page_allocator);
@@ -1612,6 +1613,9 @@ export fn zuiCheckLocale(count: i32, bytes: [*]const u8, len: usize) usize {
     messages.follow(&environment);
     messages.load(.de, bytes[0..len]) catch {};
     messages.select("de_AT");
+    messages.choose(.@"en-XA");
+    messages.choose(.@"ar-XB");
+    messages.select("en-XA");
     messages.choose(.ar);
     var greeting: [CheckMessages.capacity(.greeting)]u8 = undefined;
     var numbers: [CheckMessages.number_capacity]u8 = undefined;

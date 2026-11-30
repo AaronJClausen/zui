@@ -1287,6 +1287,16 @@ and `7 mars 2026` in French, into a buffer whose size comptime knows,
 and `dateNames` gives a date picker the locale's month and weekday names
 and its first weekday.
 
+With `pseudo = true` the catalog also declares `en-XA` and `ar-XB`, made
+at comptime from the base, to show where a layout fails before any
+translation exists. `en-XA` accents each letter, lengthens each message
+by 40% of its codepoints with `~` and brackets it, so `Save` reads
+`[Šåvé~~]`; text cut short loses its closing bracket, and a
+placeholder's result is written as the base's inside the brackets.
+`ar-XB` has the same text and reads right to left, so the layout
+mirrors. Both take the base's plurals, numbers and dates, and `capacity`
+counts the lengthening.
+
 `src/ui/messages.zig`
 
 ```zig
@@ -1301,6 +1311,7 @@ pub const Messages = zui_locale.Catalog(.{
         .@"fr-CA" = @import("locales/fr-CA.zon"),
         .ar = @import("locales/ar.zon"),
     },
+    .pseudo = true,
     .runtime = .{ .locales = .{.de} },
 });
 
@@ -1315,6 +1326,10 @@ pub fn declareInbox(ui: *Ui, messages: *Messages, inbox: *const Inbox) void {
 
 pub fn installTranslation(messages: *Messages, downloaded: []const u8) void {
     messages.load(.de, downloaded) catch |err| std.log.warn("German catalog refused: {t}", .{err});
+}
+
+pub fn stressLayout(messages: *Messages, right_to_left: bool) void {
+    if (right_to_left) messages.choose(.@"ar-XB") else messages.choose(.@"en-XA");
 }
 
 pub fn declareStorageRow(ui: *Ui, messages: *const Messages, share: f64, checked: zui_locale.DateTime) void {
@@ -4402,9 +4417,6 @@ shapes; `--compare` judges a change between two runs by
 
 These names compile, but they don't do anything yet. This list is from
 `ARCHITECTURE.md` §7 and the roadmap.
-
-- **The pseudo-locales**: `zui_locale`'s `pseudo = true` is a compile
-  error until `en-XA` and `ar-XB` come.
 
 - **A host that runs its own loop**: `zuiRun` and the `zui.Driver` it is
   handed, with `suspendSurfaces` and `resumeSurfaces` for a surface the

@@ -5,6 +5,7 @@ const locale_data = @import("locale_data.zig");
 const template = @import("template.zig");
 const problems = @import("problem.zig");
 const zon_reader = @import("zon_reader.zig");
+const pseudo = @import("pseudo.zig");
 const Diagnostics = @import("diagnostics.zig").Diagnostics;
 
 const Problem = problems.Problem;
@@ -116,6 +117,7 @@ const Settings = struct {
     base: []const u8,
     languages: []const []const u8,
     runtime: []const []const u8,
+    pseudo_tags: []const []const u8,
     bytes_per_locale: usize,
     length_factor: usize,
 };
@@ -126,11 +128,10 @@ fn settingsOf(comptime config: anytype) Settings {
     for (fieldNames(Config)) |name| {
         if (!isOneOf(name, &fields)) @compileError("zui_locale: the catalog's configuration has no field " ++ name ++ "; it takes base, languages, pseudo and runtime");
     }
-    if (@hasField(Config, "pseudo") and config.pseudo) @compileError("zui_locale: pseudo-locales are not available yet");
     const languages = fieldNames(@TypeOf(config.languages));
     const base = @tagName(config.base);
     if (!isOneOf(base, languages)) @compileError("zui_locale: the base " ++ base ++ " is not one of the languages " ++ joined(languages));
-    var settings: Settings = .{ .base = base, .languages = languages, .runtime = &.{}, .bytes_per_locale = default_bytes_per_locale, .length_factor = default_length_factor };
+    var settings: Settings = .{ .base = base, .languages = languages, .runtime = &.{}, .pseudo_tags = &.{}, .bytes_per_locale = default_bytes_per_locale, .length_factor = default_length_factor };
     if (@hasField(Config, "runtime")) {
         const Runtime = @TypeOf(config.runtime);
         for (fieldNames(Runtime)) |name| {
@@ -152,7 +153,23 @@ fn settingsOf(comptime config: anytype) Settings {
             settings.length_factor = factor;
         }
     }
+    if (@hasField(Config, "pseudo") and config.pseudo) {
+        settings.pseudo_tags = &.{ pseudo.accented_tag, pseudo.mirrored_tag };
+        for (settings.pseudo_tags) |tag| {
+            for (settings.languages ++ settings.runtime) |declared| {
+                if (tagsMatch(declared, tag)) @compileError("zui_locale: pseudo declares " ++ tag ++ ", which languages or runtime.locales declares too");
+            }
+        }
+    }
     return settings;
+}
+
+/// What a pseudo-locale takes from the base: its plurals, numbers and dates,
+/// and the reading direction its tag names.
+fn pseudoData(comptime base: []const u8, comptime tag: []const u8) LocaleData {
+    var data = locale_data.forTag(base);
+    data.direction = if (std.mem.eql(u8, tag, pseudo.mirrored_tag)) .right_to_left else .left_to_right;
+    return data;
 }
 
 /// A catalog's message before its placeholders are checked: its forms'
@@ -342,6 +359,10 @@ fn wholeCodepoints(bytes: []const u8, most: usize) usize {
 /// The base's messages, in their order, are `Key`. Every other catalog
 /// has the same keys and placeholders, but for those a catalog between it
 /// and the base has; any other difference is a compile error.
+///
+/// With `.pseudo = true` it also declares `en-XA`, the base accented,
+/// lengthened by 40% and bracketed, and `ar-XB`, the same text read right to
+/// left, to show where a layout fails before a translation exists.
 pub fn Catalog(comptime config: anytype) type {
     @setEvalBranchQuota(10_000_000);
     const settings = settingsOf(config);
@@ -355,7 +376,8 @@ pub fn Catalog(comptime config: anytype) type {
     for (settings.runtime) |tag| {
         if (!isOneOf(tag, settings.languages)) runtime_only = runtime_only ++ .{tag};
     }
-    const declared = settings.languages ++ runtime_only;
+    const compiled_tags = settings.languages ++ settings.pseudo_tags;
+    const declared = compiled_tags ++ runtime_only;
     const TagIndex = std.math.IntFittingRange(0, declared.len);
     const base_index: TagIndex = for (declared, 0..) |tag, index| {
         if (std.mem.eql(u8, tag, settings.base)) break index;
@@ -365,7 +387,7 @@ pub fn Catalog(comptime config: anytype) type {
     var slot_of_tag: [declared.len]?usize = @splat(null);
     var tag_of_slot: [settings.runtime.len]TagIndex = undefined;
     for (declared, 0..) |tag, index| {
-        for (settings.languages, 0..) |language, language_index| {
+        for (compiled_tags, 0..) |language, language_index| {
             if (std.mem.eql(u8, language, tag)) language_of_tag[index] = language_index;
         }
         for (settings.runtime, 0..) |runtime, slot| {
@@ -379,7 +401,7 @@ pub fn Catalog(comptime config: anytype) type {
     var data_of_tag: [declared.len]LocaleData = undefined;
     var capacities_of_tag: [declared.len]Capacities = undefined;
     for (declared, &data_of_tag, &capacities_of_tag) |tag, *data, *capacities| {
-        data.* = locale_data.forTag(tag);
+        data.* = if (isOneOf(tag, settings.pseudo_tags)) pseudoData(settings.base, tag) else locale_data.forTag(tag);
         capacities.* = .of(data);
     }
     var most_capacities = capacities_of_tag[0];
@@ -405,9 +427,9 @@ pub fn Catalog(comptime config: anytype) type {
         strings: [key_count]?[]const u8,
         plurals: [compiled_plural_count]?PluralEntry,
     };
-    var compiled: [settings.languages.len]CompiledSource = undefined;
+    var compiled: [compiled_tags.len]CompiledSource = undefined;
     var compiled_capacity_of_key: [key_count]usize = @splat(0);
-    for (settings.languages, &compiled, 0..) |language, *source, language_index| {
+    for (settings.languages, compiled[0..settings.languages.len], 0..) |language, *source, language_index| {
         const catalog = @field(languages, language);
         const Messages = @TypeOf(catalog);
         for (fieldNames(Messages)) |name| {
@@ -429,6 +451,26 @@ pub fn Catalog(comptime config: anytype) type {
             if (plural_slot_of_key[key_index]) |slot| {
                 source.plurals[slot] = encoded.plural;
                 for (encoded.plural.?.forms) |form| longest = @max(longest, template.resultCapacity(form, placeholders_of_key[key_index], &most_capacities));
+            }
+            compiled_capacity_of_key[key_index] = @max(compiled_capacity_of_key[key_index], longest);
+        }
+    }
+    const base_source = compiled[language_of_tag[base_index].?];
+    for (compiled[settings.languages.len..]) |*source| {
+        source.strings = @splat(null);
+        source.plurals = @splat(null);
+        for (0..key_count) |key_index| {
+            const placeholders = placeholders_of_key[key_index];
+            const string = pseudo.message(base_source.strings[key_index].?);
+            source.strings[key_index] = string;
+            var longest = template.resultCapacity(string, placeholders, &most_capacities);
+            if (plural_slot_of_key[key_index]) |slot| {
+                var entry = base_source.plurals[slot].?;
+                for (&entry.forms) |*form| {
+                    form.* = pseudo.message(form.*);
+                    longest = @max(longest, template.resultCapacity(form.*, placeholders, &most_capacities));
+                }
+                source.plurals[slot] = entry;
             }
             compiled_capacity_of_key[key_index] = @max(compiled_capacity_of_key[key_index], longest);
         }

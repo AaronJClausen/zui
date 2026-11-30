@@ -237,7 +237,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "locale_length_factor", .expected_error = "zui_locale: runtime.length_factor must be from 1 to 8, got 9" },
     .{ .name = "locale_config_field", .expected_error = "zui_locale: the catalog's configuration has no field runtim; it takes base, languages, pseudo and runtime" },
     .{ .name = "locale_runtime_field", .expected_error = "zui_locale: runtime has no field bytes; it takes locales, bytes_per_locale and length_factor" },
-    .{ .name = "locale_pseudo", .expected_error = "zui_locale: pseudo-locales are not available yet" },
+    .{ .name = "locale_pseudo_declared", .expected_error = "zui_locale: pseudo declares en-XA, which languages or runtime.locales declares too" },
     .{ .name = "locale_lacks_form", .expected_error = "zui_locale: fr's unread_messages lacks the form many, which fr's cardinal rules choose for 1000000" },
     .{ .name = "locale_never_chosen_form", .expected_error = "zui_locale: en's unread_messages has the form few, which en's cardinal rules never choose" },
     .{ .name = "locale_no_cldr_data", .expected_error = "zui_locale: CLDR has no data for the locale tlh" },

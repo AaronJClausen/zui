@@ -657,3 +657,142 @@ test "a loaded Hebrew catalog mirrors the root, as Arabic does" {
     messages.select("ja");
     try testing.expectEqual(zui.Mirrored.no, messages.mirrored());
 }
+
+const Pseudo = zui_locale.Catalog(.{
+    .base = .en,
+    .languages = .{ .en = .{
+        .save = "Save",
+        .greeting = "Welcome back, {name:text.32}",
+        .unread = .{ .plural = "count", .one = "{count:int} unread message", .other = "{count:int} unread messages" },
+        .cafe = "Café",
+        .japanese = "日本語",
+        .count_only = "{count:int}",
+        .braces = "{{Save}}",
+    } },
+    .pseudo = true,
+});
+
+const PseudoOverFrench = zui_locale.Catalog(.{
+    .base = .fr,
+    .languages = .{ .fr = @import("test_locales/fr.zon") },
+    .pseudo = true,
+});
+
+test "the pseudo-locale accents each letter, lengthens by 40% with tildes, and brackets" {
+    var messages = try initMessages(Pseudo);
+    defer messages.deinit(testing.allocator);
+    try testing.expectEqualStrings("Save", messages.text(.save, .{}));
+
+    messages.choose(.@"en-XA");
+    try testing.expectEqualStrings("en-XA", messages.selected());
+    try testing.expectEqualStrings("[Šåvé~~]", messages.text(.save, .{}));
+    try testing.expectEqualStrings("[Çåfé~~]", messages.text(.cafe, .{}));
+    try testing.expect(!messages.diagnostics().unmatched_locale);
+}
+
+test "non-ASCII text is left as it is and counted by codepoints" {
+    var messages = try initMessages(Pseudo);
+    defer messages.deinit(testing.allocator);
+    messages.choose(.@"en-XA");
+    try testing.expectEqualStrings("[日本語~~]", messages.text(.japanese, .{}));
+}
+
+test "a placeholder's result is written as the base's, inside the brackets" {
+    var messages = try initMessages(Pseudo);
+    defer messages.deinit(testing.allocator);
+    messages.choose(.@"en-XA");
+    try testing.expectEqualStrings("[Ŵéļçömé båçķ, Ada~~~~~~]", messages.text(.greeting, .{ .name = "Ada" }));
+    try testing.expectEqualStrings("[5]", messages.text(.count_only, .{ .count = 5 }));
+    try testing.expectEqualStrings("[{Šåvé}~~~]", messages.text(.braces, .{}));
+}
+
+test "each plural form is made from the base's, and its category is the base rules' choice" {
+    var messages = try initMessages(Pseudo);
+    defer messages.deinit(testing.allocator);
+    messages.choose(.@"en-XA");
+    try testing.expectEqualStrings("[1 ûñŕéåď méššåĝé~~~~~~]", messages.text(.unread, .{ .count = 1 }));
+    try testing.expectEqualStrings("[1,200 ûñŕéåď méššåĝéš~~~~~~~]", messages.text(.unread, .{ .count = 1200 }));
+    try testing.expectEqual(zui_locale.Category.other, messages.cardinal(2));
+}
+
+test "a pseudo-locale takes the base's plurals, numbers and dates" {
+    var messages = try initMessages(PseudoOverFrench);
+    defer messages.deinit(testing.allocator);
+    var number_buffer: [PseudoOverFrench.number_capacity]u8 = undefined;
+    var date_buffer: [PseudoOverFrench.date_capacity]u8 = undefined;
+    inline for (.{ .@"en-XA", .@"ar-XB" }) |tag| {
+        messages.choose(tag);
+        try testing.expectEqual(zui_locale.Category.many, messages.cardinal(1_000_000));
+        try testing.expectEqualStrings("1\u{202f}234,5", messages.number(1234.5, 1, &number_buffer));
+        try testing.expectEqualStrings("28/11/2026", messages.date(sync_finished.date, .short, &date_buffer));
+        try testing.expectEqualStrings("[1\u{202f}000\u{202f}000 ďé méššåĝéš ñöñ ļûš~~~~~~~~]", messages.text(.unread_messages, .{ .count = 1_000_000 }));
+    }
+}
+
+test "ar-XB has en-XA's text and a right-to-left direction, and en-XA reads left to right" {
+    var messages = try initMessages(Pseudo);
+    defer messages.deinit(testing.allocator);
+    messages.choose(.@"en-XA");
+    try testing.expectEqual(zui.ReadingDirection.left_to_right, messages.direction());
+    try testing.expectEqual(zui.Mirrored.no, messages.mirrored());
+
+    messages.choose(.@"ar-XB");
+    try testing.expectEqualStrings("ar-XB", messages.selected());
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, messages.direction());
+    try testing.expectEqual(zui.Mirrored.yes, messages.mirrored());
+    try testing.expectEqualStrings("[Šåvé~~]", messages.text(.save, .{}));
+    try testing.expectEqualStrings("[1 ûñŕéåď méššåĝé~~~~~~]", messages.text(.unread, .{ .count = 1 }));
+
+    messages.select("AR_xb");
+    try testing.expectEqualStrings("ar-XB", messages.selected());
+    messages.select("en");
+    try testing.expectEqual(zui.Mirrored.no, messages.mirrored());
+}
+
+test "a pseudo-locale follows the environment like any other" {
+    var messages = try initMessages(Pseudo);
+    defer messages.deinit(testing.allocator);
+    var environment: zui.Environment = .{ .locale = try .parse("ar-XB") };
+    messages.follow(&environment);
+    try testing.expectEqualStrings("ar-XB", messages.selected());
+    try testing.expectEqual(zui.Mirrored.yes, messages.mirrored());
+}
+
+test "without pseudo the pseudo tags are not declared" {
+    var messages = try initMessages(Messages);
+    defer messages.deinit(testing.allocator);
+    messages.select("en-XA");
+    try testing.expectEqualStrings("en", messages.selected());
+    try testing.expect(messages.diagnostics().unmatched_locale);
+}
+
+test "a capacity counts the lengthening and the accented letters' bytes" {
+    try testing.expectEqual(@as(usize, "[Šåvé~~]".len), Pseudo.capacity(.save));
+    try testing.expectEqual(@as(usize, "[Ŵéļçömé båçķ, ~~~~~~]".len + 32), Pseudo.capacity(.greeting));
+
+    var messages = try initMessages(Pseudo);
+    defer messages.deinit(testing.allocator);
+    inline for (.{ "en", "en-XA", "ar-XB" }) |tag| {
+        messages.select(tag);
+        try testing.expect(messages.text(.greeting, .{ .name = "é" ** 16 }).len <= Pseudo.capacity(.greeting));
+        try testing.expect(messages.text(.unread, .{ .count = std.math.minInt(i64) }).len <= Pseudo.capacity(.unread));
+    }
+    messages.choose(.@"en-XA");
+    try testing.expectEqual(Pseudo.capacity(.greeting), messages.text(.greeting, .{ .name = "é" ** 16 }).len);
+    try messages.diagnostics().check();
+}
+
+test "nothing is allocated after init with pseudo-locales" {
+    var counting: std.testing.FailingAllocator = .init(testing.allocator, .{});
+    const gpa = counting.allocator();
+    var messages = try Pseudo.init(gpa);
+    const allocations = counting.allocations;
+    messages.choose(.@"en-XA");
+    _ = messages.text(.greeting, .{ .name = "Ada" });
+    messages.choose(.@"ar-XB");
+    _ = messages.text(.unread, .{ .count = 3 });
+    _ = messages.text(.save, .{});
+    try testing.expectEqual(allocations, counting.allocations);
+    messages.deinit(gpa);
+    try testing.expectEqual(counting.allocated_bytes, counting.freed_bytes);
+}
