@@ -139,6 +139,7 @@ fn runScriptWithoutTerminal(init: std.process.Init) !void {
     }
     try cells.print(init.io);
     std.log.info("drew {d} frames, diagnostics ok: {}", .{ frame_count, diagnostics_ok });
+    if (!diagnostics_ok) return error.DiagnosticsNotOk;
     script_run.outcome.log();
     if (script_run.outcome.fails()) return error.ScriptFailed;
 }
@@ -182,6 +183,7 @@ fn dumpScenes(init: std.process.Init, options: zui_test_card.Options) !void {
         }
     }
     std.log.info("drew {d} frames, diagnostics ok: {}", .{ frame_count, diagnostics_ok });
+    if (!diagnostics_ok) return error.DiagnosticsNotOk;
 }
 
 fn dumpIdentity(text: *App.Text) zui_test_card.Identity {
@@ -252,6 +254,7 @@ fn checkOrApproveSnapshots(init: std.process.Init, options: zui_test_card.Option
     }
     if (action == .check) std.log.info("the cells of {d} of {d} scenes match their snapshots in {s}", .{ scenes.len, scenes.len, snapshots_path });
     std.log.info("drew {d} frames, diagnostics ok: {}", .{ scenes.len * zui_test_card.settling_frames, diagnostics_ok });
+    if (!diagnostics_ok) return error.DiagnosticsNotOk;
 }
 
 /// The file the card's `snapshots/` holds `scene`'s cells in: `rest.terminal.txt`.

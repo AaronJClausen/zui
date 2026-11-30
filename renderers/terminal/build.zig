@@ -110,6 +110,24 @@ pub fn build(b: *std.Build) void {
         }
     }
     test_card_step.dependOn(&run_test_card.step);
+
+    const smoke_step = b.step("smoke", "Print every screen of the tour a terminal is offered, failing on text cut short, compare the test card's cells with its snapshots, and run its script");
+    const smoke_tour = b.addRunArtifact(tour);
+    smoke_tour.addArgs(&.{ "--dump", "--every-screen" });
+    _ = smoke_tour.captureStdOut(.{});
+    smoke_tour.has_side_effects = true;
+    const smoke_snapshots = b.addRunArtifact(test_card);
+    smoke_snapshots.addArgs(&.{ "--dump", "--check", "--snapshots" });
+    smoke_snapshots.addDirectoryArg(test_card_dependency.path("snapshots"));
+    _ = smoke_snapshots.captureStdOut(.{});
+    smoke_snapshots.has_side_effects = true;
+    smoke_snapshots.step.dependOn(&smoke_tour.step);
+    const smoke_script = b.addRunArtifact(test_card);
+    smoke_script.addArgs(&.{ "--dump", "--script" });
+    _ = smoke_script.captureStdOut(.{});
+    smoke_script.has_side_effects = true;
+    smoke_script.step.dependOn(&smoke_snapshots.step);
+    smoke_step.dependOn(&smoke_script.step);
 }
 
 /// Whether the test card's arguments check or approve its snapshots, which
