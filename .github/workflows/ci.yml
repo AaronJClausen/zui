@@ -110,7 +110,8 @@ jobs:
       - run: zig build test-unit-${{ matrix.shard }} -Doptimize=${{ matrix.optimize }}
 
   # `test` is the unit tests in Debug, the compile errors and the benchmark
-  # tools, which no optimize mode changes.
+  # tools, which no optimize mode changes. The compile errors are the same on
+  # every OS, so Windows and macOS leave them out.
   core:
     name: "core: ${{ matrix.leg }} (${{ matrix.os }})"
     needs: changes
@@ -123,8 +124,8 @@ jobs:
         include:
           # A run adds about 0.85 GB to these caches, and a day's fourth run outgrows 2 GiB.
           - { leg: tests, os: ubuntu-latest, run: zig build test, cache-size-limit: 4096 }
-          - { leg: tests, os: windows-latest, run: zig build test }
-          - { leg: tests, os: macos-latest, run: zig build test }
+          - { leg: tests, os: windows-latest, run: zig build test-unit check-bench-tools }
+          - { leg: tests, os: macos-latest, run: zig build test-unit check-bench-tools }
           - { leg: Tracy, os: ubuntu-latest, run: zig build test-unit -Dzui-tracy=true, cache-size-limit: 4096 }
           - { leg: Tracy, os: windows-latest, run: zig build test-unit -Dzui-tracy=true }
           - { leg: Tracy, os: macos-latest, run: zig build test-unit -Dzui-tracy=true }

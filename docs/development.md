@@ -142,11 +142,12 @@ Each job, from its package's directory, fits within 10 minutes:
   re-exports;
 - core, from the root, when `core/` or the root's build changes: `test`
   (the unit tests in Debug, the compile errors and the benchmark tools)
-  on Linux, Windows and macOS; each of `test-unit`'s two shards in
-  ReleaseSafe on Linux, a job apiece; `test-unit` as a 32-bit x86 Linux
-  program in Debug; `test-unit` with Tracy's client on Linux, Windows
-  and macOS; and, in one job, `check` for six targets: 32- and 64-bit,
-  big-endian, freestanding and WebAssembly;
+  on Linux, and on Windows and macOS the same without the compile
+  errors, `test-unit` and `check-bench-tools`; each of `test-unit`'s two
+  shards in ReleaseSafe on Linux, a job apiece; `test-unit` as a 32-bit
+  x86 Linux program in Debug; `test-unit` with Tracy's client on Linux,
+  Windows and macOS; and, in one job, `check` for six targets: 32- and
+  64-bit, big-endian, freestanding and WebAssembly;
 - with core's jobs, the benchmarks, failing on any allocation after
   `init` (times and the SPEC.md §20.2 budgets are reported in the job
   summary but not compared: runners vary too much, so check for
