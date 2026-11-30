@@ -555,6 +555,7 @@ const OtherClient = struct {
     window: x11.Window,
     atoms: x11.Atoms,
     answer: Answer = .refuse,
+    served_requestor: ?x11.Window = null,
     incremental: ?IncrementalSend = null,
     requests_answered: u32 = 0,
     notified: ?x11.SelectionNotifyEvent = null,
@@ -591,7 +592,12 @@ const OtherClient = struct {
         _ = x11.XCloseDisplay(self.display);
     }
 
-    fn own(self: *OtherClient, selection: x11.Atom) void {
+    /// Owns `selection` for `served_requestor` alone. A desktop's clipboard
+    /// bridge and history read every new owner of `CLIPBOARD`; were they
+    /// answered, their request could replace the host's `INCR` transfer
+    /// midway, so they are refused.
+    fn own(self: *OtherClient, selection: x11.Atom, served_requestor: x11.Window) void {
+        self.served_requestor = served_requestor;
         _ = x11.xcb_set_selection_owner(self.connection, self.window, selection, x11.current_time);
         self.waitUntilServerApplied();
     }
@@ -673,6 +679,7 @@ const OtherClient = struct {
     }
 
     fn answerRequest(self: *OtherClient, request: x11.SelectionRequestEvent) void {
+        if (self.served_requestor != request.requestor) return self.notify(request, x11.atom_none);
         self.requests_answered += 1;
         switch (self.answer) {
             .never => return,
@@ -771,7 +778,7 @@ test "on X11 the clipboard reads another owner's text, its refusal as empty, and
     var replies: ClipboardReplies = .{};
 
     try X11Host.zuiClipboard.write(window_host, "the window's own");
-    other.own(other.atoms.clipboard);
+    other.own(other.atoms.clipboard, window_host.selection_window);
     try other.pumpUntil(window_host, struct {
         host: *const X11Host,
         pub fn holds(self: @This()) bool {
@@ -807,7 +814,7 @@ test "on X11 an owner's INCR transfer is read in chunks, and one past the bound 
     const window_host = window.host();
     var other: OtherClient = try .open();
     defer other.close();
-    other.own(other.atoms.clipboard);
+    other.own(other.atoms.clipboard, window_host.selection_window);
     other.watchPropertiesOf(window_host.selection_window);
     var replies: ClipboardReplies = .{};
 
@@ -834,7 +841,7 @@ test "on X11 a read whose owner never answers fails after the transfer bound, an
     const window_host = window.host();
     var other: OtherClient = try .open();
     defer other.close();
-    other.own(other.atoms.clipboard);
+    other.own(other.atoms.clipboard, window_host.selection_window);
     other.answer = .never;
     var replies: ClipboardReplies = .{};
 
@@ -871,9 +878,9 @@ test "on X11 files another client drags in and drops arrive as files_dropped at 
     const atoms = other.atoms;
     const listed = [_]x11.Atom{ atoms.utf8_string, atoms.text, atoms.targets, atoms.uri_list };
     _ = x11.xcb_change_property(other.connection, x11.property_mode_replace, other.window, atoms.xdnd_type_list, x11.atom_atom, 32, listed.len, &listed);
-    other.own(atoms.xdnd_selection);
-    other.answer = .{ .whole = "file:///home/user/My%20Theme.zon\r\nhttps://ziglang.org/\r\nfile:///tmp/notes.txt\r\n" };
     const host_window = mainOf(window_host).x_window;
+    other.own(atoms.xdnd_selection, host_window);
+    other.answer = .{ .whole = "file:///home/user/My%20Theme.zon\r\nhttps://ziglang.org/\r\nfile:///tmp/notes.txt\r\n" };
     const lists_more_types = 1;
     other.sendToHost(host_window, atoms.xdnd_enter, .{ other.window, 5 << 24 | lists_more_types, listed[0], listed[1], listed[2] });
     other.sendToHost(host_window, atoms.xdnd_position, .{ other.window, 0, 120 << 16 | 80, x11.current_time, atoms.xdnd_action_copy });
@@ -914,7 +921,7 @@ test "on X11 a drag that offers no URI list is refused and its drop finished una
     _ = polled.poll(window_host);
     const atoms = other.atoms;
     const host_window = mainOf(window_host).x_window;
-    other.own(atoms.xdnd_selection);
+    other.own(atoms.xdnd_selection, host_window);
     other.answer = .{ .whole = "file:///tmp/notes.txt\r\n" };
 
     other.sendToHost(host_window, atoms.xdnd_enter, .{ other.window, 5 << 24, atoms.utf8_string, 0, 0 });
