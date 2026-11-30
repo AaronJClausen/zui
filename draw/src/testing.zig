@@ -26,7 +26,8 @@ pub fn expectGuarantees(scene: anytype) !void {
         next_primitive += batch.primitive_count;
         try testing.expect(batch.texture_slot_count <= scene_.max_texture_slots);
         for (batch.textures()) |texture| try testing.expect(texture < scene.textures.len);
-        if (batch.material_command != null) {
+        if (batch.material_command != null or batch.backdrop_blur_command != null) {
+            try testing.expect(batch.material_command == null or batch.backdrop_blur_command == null);
             try testing.expect(batch.primitive_count == 1 and batch.texture_slot_count == 0);
             const header = scene.primitives[batch.first_primitive].header;
             try testing.expect(header.kind == .rectangle and header.fill == .solid);

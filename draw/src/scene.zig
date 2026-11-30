@@ -29,6 +29,16 @@ pub const Batch = struct {
     /// Into the commands the scene was built from: the material command
     /// whose pipeline draws this batch's one rectangle in its place.
     material_command: ?u32 = null,
+    /// Into the commands the scene was built from: the backdrop blur
+    /// command whose blurred backdrop the renderer draws inside this
+    /// batch's one rectangle, its tint, before drawing it.
+    backdrop_blur_command: ?u32 = null,
+
+    /// Whether a primitive added after this batch's may join it: not after
+    /// a boundary, and never into a batch of one material or blur.
+    pub fn acceptsPrimitives(batch: *const Batch) bool {
+        return batch.then == .none and batch.material_command == null and batch.backdrop_blur_command == null;
+    }
 
     pub fn textures(batch: *const Batch) []const u16 {
         return batch.texture_slots[0..batch.texture_slot_count];

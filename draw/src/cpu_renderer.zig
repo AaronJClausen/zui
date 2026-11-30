@@ -1,8 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
-const primitives = @import("primitives.zig");
-const scene_ = @import("scene.zig");
+const SceneMemory = @import("scene_memory.zig").SceneMemory;
 const scene_builder = @import("scene_builder.zig");
 const reference = @import("reference.zig");
 const Diagnostics = @import("diagnostics.zig").Diagnostics;
@@ -28,15 +27,36 @@ pub const CpuRenderer = CpuRendererWith(.{});
 /// `CpuRenderer` drawing with `options`, for a test that shows a suite
 /// catches a mutation of the reference.
 pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
+    return CpuRendererOf(void, draw_options);
+}
+
+/// `CpuRenderer` drawing frames whose images are `Images.Handle`, each
+/// resolved to its texels by `fn imageOf(images: Images, handle:
+/// Images.Handle) reference.Image`: a reference for a backend whose images
+/// are its own. `Images` void draws `reference.Image`s.
+///
+/// ```zig
+/// const SolidImages = struct {
+///     pub const Handle = zui_sokol.Image;
+///     texels: *const [16 * 16][4]u8,
+///     pub fn imageOf(images: SolidImages, _: Handle) zui_draw.reference.Image {
+///         return .{ .width = 16, .height = 16, .texels = images.texels };
+///     }
+/// };
+/// var renderer: zui_draw.CpuRendererOf(SolidImages, .{}) = try .init(gpa, &text, .{});
+/// renderer.images = .{ .texels = &red_texels };
+/// ```
+pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.DrawOptions) type {
     return struct {
         const Self = @This();
+        const Memory = SceneMemory(ImageHandle);
 
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
         pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .transform });
         pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
         pub const zui_extended_color = true;
         pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
-        pub const ImageHandle = reference.Image;
+        pub const ImageHandle = if (Images == void) reference.Image else Images.Handle;
         pub const glyph_placement: zui_glyphs.Placement = .pixel_grid;
 
         pub const Options = struct {
@@ -51,7 +71,9 @@ pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
         /// What every frame's target is cleared to before it is drawn.
         clear_color: zui.Color = .black,
         fonts: zui_glyphs.Fonts,
-        storage: BuilderStorage,
+        /// What resolves each image handle to its texels; set after `init`.
+        images: Images = if (Images == void) {} else undefined,
+        storage: Memory,
         sdr_texels: [][4]u8,
         half_float_texels: [][4]f16,
         target_size_limit: [2]u32,
@@ -109,7 +131,7 @@ pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
             const commands = frame.commands();
             const RenderCommand = @typeInfo(@TypeOf(commands)).pointer.child;
             const Builder = scene_builder.SceneBuilder(RenderCommand);
-            var builder = self.storage.builder(Builder);
+            const builder = self.storage.builder(Builder);
             builder.build(commands, frame.params, &self.fonts, .{ .extended_range = offscreen.format == .scrgb_fp16, .materials = false });
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
@@ -117,13 +139,13 @@ pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
                 inline else => |format| {
                     const target = self.targetOf(format, size) orelse return error.OutputFormatNotReserved;
                     reference.clear(target, self.clear_color);
-                    reference.drawSceneWith(scene, target, {}, draw_options);
+                    reference.drawSceneWith(scene, target, self.images, draw_options);
                 },
             }
             if (kinds) |marked| {
                 const map: reference.KindMap = .{ .kinds = marked, .width = size[0], .height = size[1] };
                 map.clear();
-                reference.markKinds(scene, map, {});
+                reference.markKinds(scene, map, self.images);
             }
             self.drawn_size = size;
             self.drawn_format = offscreen.format;
@@ -173,103 +195,3 @@ pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
         }
     };
 }
-
-/// The scene builder's memory, reserved once for a builder of any
-/// context's commands: its records hold either color type, and its
-/// textures images of `reference.Image` or none.
-const BuilderStorage = struct {
-    const alignment: std.mem.Alignment = .@"8";
-    const largest_primitive = @sizeOf(primitives.Primitives(zui.ExtendedColor).Primitive);
-    const largest_texture = @sizeOf(scene_.Texture(reference.Image));
-    /// A transform stack's entry: an affine map and its index.
-    const largest_transform_level = 32;
-
-    capacities: scene_builder.Capacities,
-    primitives: []align(8) u8,
-    clips: []primitives.Clip,
-    transforms: []primitives.Transform,
-    textures: []align(8) u8,
-    batches: []scene_.Batch,
-    clip_stack: []u16,
-    transform_stack: []align(8) u8,
-    glyph_atlas: *scene_.GlyphAtlas,
-    text_store: *scene_.TextStore,
-
-    fn init(gpa: std.mem.Allocator, capacities: scene_builder.Capacities) error{OutOfMemory}!BuilderStorage {
-        const clip_count = @max(1, capacities.clips);
-        const transform_count = @max(1, capacities.transforms);
-        const primitive_bytes = try gpa.alignedAlloc(u8, alignment, @as(usize, capacities.primitives) * largest_primitive);
-        errdefer gpa.free(primitive_bytes);
-        const clips = try gpa.alloc(primitives.Clip, clip_count);
-        errdefer gpa.free(clips);
-        const transforms = try gpa.alloc(primitives.Transform, transform_count);
-        errdefer gpa.free(transforms);
-        const texture_bytes = try gpa.alignedAlloc(u8, alignment, @as(usize, capacities.textures) * largest_texture);
-        errdefer gpa.free(texture_bytes);
-        const batches = try gpa.alloc(scene_.Batch, capacities.batches);
-        errdefer gpa.free(batches);
-        const clip_stack = try gpa.alloc(u16, clip_count);
-        errdefer gpa.free(clip_stack);
-        const transform_stack = try gpa.alignedAlloc(u8, alignment, @as(usize, transform_count) * largest_transform_level);
-        errdefer gpa.free(transform_stack);
-        const glyph_atlas: *scene_.GlyphAtlas = try .create(gpa);
-        errdefer glyph_atlas.destroy(gpa);
-        const text_store = try gpa.create(scene_.TextStore);
-        errdefer gpa.destroy(text_store);
-        text_store.* = try .init(gpa, capacities.text_store);
-        return .{
-            .capacities = capacities,
-            .primitives = primitive_bytes,
-            .clips = clips,
-            .transforms = transforms,
-            .textures = texture_bytes,
-            .batches = batches,
-            .clip_stack = clip_stack,
-            .transform_stack = transform_stack,
-            .glyph_atlas = glyph_atlas,
-            .text_store = text_store,
-        };
-    }
-
-    fn deinit(self: *BuilderStorage, gpa: std.mem.Allocator) void {
-        self.text_store.deinit(gpa);
-        gpa.destroy(self.text_store);
-        self.glyph_atlas.destroy(gpa);
-        gpa.free(self.transform_stack);
-        gpa.free(self.clip_stack);
-        gpa.free(self.batches);
-        gpa.free(self.textures);
-        gpa.free(self.transforms);
-        gpa.free(self.clips);
-        gpa.free(self.primitives);
-    }
-
-    /// A builder of `Builder`'s commands over this memory. Its glyph atlas
-    /// and text store are kept between frames, so a glyph is rasterized
-    /// once and a text laid out once.
-    fn builder(self: *const BuilderStorage, comptime Builder: type) Builder {
-        if (Builder.ImageHandle != reference.Image and Builder.ImageHandle != void) {
-            @compileError("zui_draw: CpuRenderer draws frames whose images are zui_draw.reference.Image, got " ++ @typeName(Builder.ImageHandle));
-        }
-        const TransformLevel = @typeInfo(@FieldType(Builder, "transform_stack")).pointer.child;
-        comptime std.debug.assert(@sizeOf(TransformLevel) <= largest_transform_level);
-        return .{
-            .primitive_storage = viewAs(Builder.Primitive, self.primitives, self.capacities.primitives),
-            .clip_storage = self.clips,
-            .transform_storage = self.transforms,
-            .texture_storage = viewAs(Builder.Texture, self.textures, self.capacities.textures),
-            .batch_storage = self.batches,
-            .clip_stack = self.clip_stack,
-            .transform_stack = viewAs(TransformLevel, self.transform_stack, self.transforms.len),
-            .glyph_atlas = self.glyph_atlas,
-            .text_store = self.text_store,
-        };
-    }
-
-    fn viewAs(comptime T: type, bytes: []align(8) u8, count: usize) []T {
-        comptime std.debug.assert(@alignOf(T) <= alignment.toByteUnits());
-        std.debug.assert(count * @sizeOf(T) <= bytes.len);
-        const elements: [*]T = @ptrCast(bytes.ptr);
-        return elements[0..count];
-    }
-};

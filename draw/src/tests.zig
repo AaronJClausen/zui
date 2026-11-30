@@ -426,6 +426,25 @@ test "a material is a batch of its own, one rectangle in its fallback that names
     try scene.diagnostics.check();
 }
 
+test "on a device that blurs, a backdrop blur is a batch of its own, its tint even when clear, that names its command, and is not lowered" {
+    const builder = try sharedBuilder();
+    const scene = built(builder, &.{
+        filled(1, rect(0, 0, 10, 10), red),
+        command(2, rect(0, 0, 10, 10), .{ .backdrop_blur = .{ .radius = 8, .tint = .transparent } }),
+        filled(3, rect(0, 0, 10, 10), red),
+    }, .{ .backdrop_blurs = true });
+    try testing.expectEqual(3, scene.batches.len);
+    const blur_commands = [_]?u32{ null, 1, null };
+    for (scene.batches, blur_commands) |batch, blur_command| {
+        try testing.expectEqual(blur_command, batch.backdrop_blur_command);
+        try testing.expectEqual(null, batch.material_command);
+        try testing.expectEqual(1, batch.primitive_count);
+    }
+    try testing.expectEqual(zui.Color.transparent, scene.primitives[1].rectangle.first);
+    try testing.expectEqual(0, scene.diagnostics.loweredCount());
+    try zui_draw.testing.expectGuarantees(scene);
+}
+
 test "a material that touches no pixel is culled and ends no batch" {
     const builder = try sharedBuilder();
     const scene = built(builder, &.{

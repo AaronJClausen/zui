@@ -25,6 +25,11 @@ pub const Device = struct {
     /// that its pipeline draws. Without, as on the processor, a material
     /// is a rectangle in its fallback among the others.
     materials: bool = true,
+    /// It blurs what lies beneath a backdrop blur, so each is a batch of
+    /// its own, a rectangle in its tint, that names its command. Without,
+    /// as on the processor, a backdrop blur is a rectangle in its tint
+    /// among the others.
+    backdrop_blurs: bool = false,
 };
 
 /// How much a scene builder reserves at `init`, and so the most a scene
@@ -106,7 +111,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         /// same the next frame draws the same records, as the key holds
         /// everything they are made of.
         const KeptText = struct {
-            const never = std.math.maxInt(u64);
+            pub const never = std.math.maxInt(u64);
 
             key: KeptTextKey,
             /// The frame that drew it, or `never`.
@@ -326,6 +331,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         const Placement = union(enum) {
             among_others,
             material_batch: u32,
+            backdrop_blur_batch: u32,
         };
 
         /// A region of the frame drawn as nothing: the commands from a clip
@@ -390,7 +396,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                         .custom => try pass.handOver(index),
                         .gradient => try pass.fillGradient(bounds, payload),
                         .shadow => try pass.castShadow(bounds, payload),
-                        .backdrop_blur => {
+                        .backdrop_blur => if (pass.device.backdrop_blurs) {
+                            try pass.fillRectangleAs(.{ .backdrop_blur_batch = index }, bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.tint);
+                        } else {
                             pass.builder.diagnostics.lower(.backdrop_blur);
                             try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.tint);
                         },
@@ -523,12 +531,12 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const box: @Vector(4, f32) = pass.pixelBox(rect);
                 const surely_touches = pass.surelyTouchesAnyPixel(box);
                 const bounds: [4]f32 = if (surely_touches) box else pass.pixelBounds(rect) orelse return pass.cull();
-                if (isTransparent(color)) return pass.cull();
+                if (placement == .among_others and isTransparent(color)) return pass.cull();
                 var clamped = false;
                 const radii = pass.pixelRadii(corner_radius, bounds);
                 const record = switch (placement) {
                     .among_others => if (surely_touches) try pass.addTouchingPrimitive() else try pass.addPrimitive(bounds),
-                    .material_batch => |command_index| try pass.addMaterialPrimitive(bounds, command_index),
+                    .material_batch, .backdrop_blur_batch => try pass.addPrimitiveAlone(bounds, placement),
                 } orelse return;
                 record.rectangle = .{
                     .header = pass.header(.rectangle, pass.cornerShape(corner_shape, radii), .solid),
@@ -960,19 +968,23 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 return surelyTouchesClip(box, clip);
             }
 
-            /// A record alone in a batch the material of the command at
-            /// `command_index` draws, with a batch opened after it so nothing
-            /// joins it; null when it would touch no pixel. Its bytes are what
-            /// they were: the caller writes all of them.
-            fn addMaterialPrimitive(pass: *Pass, painted_area: [4]f32, command_index: u32) Full!?*Primitive {
+            /// A record alone in a batch that names the material or backdrop
+            /// blur command `placement` gives, with a batch opened after it
+            /// so nothing joins it; null when it would touch no pixel. Its
+            /// bytes are what they were: the caller writes all of them.
+            fn addPrimitiveAlone(pass: *Pass, painted_area: [4]f32, placement: Placement) Full!?*Primitive {
                 if (!pass.touchesAnyPixel(painted_area)) {
                     pass.cull();
                     return null;
                 }
-                const material_batch = try pass.openEmptyBatch();
-                const record = try pass.appendTo(material_batch);
+                const batch_alone = try pass.openEmptyBatch();
+                const record = try pass.appendTo(batch_alone);
                 _ = try pass.openNewBatch();
-                material_batch.material_command = command_index;
+                switch (placement) {
+                    .among_others => unreachable,
+                    .material_batch => |command_index| batch_alone.material_command = command_index,
+                    .backdrop_blur_batch => |command_index| batch_alone.backdrop_blur_command = command_index,
+                }
                 return record;
             }
 
@@ -1004,7 +1016,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const builder = pass.builder;
                 if (binding.texture != texture or binding.batch_index + 1 != builder.batch_count) return null;
                 const batch = &builder.batch_storage[binding.batch_index];
-                if (batch.then != .none or batch.material_command != null) return null;
+                if (!batch.acceptsPrimitives()) return null;
                 if (binding.slot >= batch.texture_slot_count or batch.texture_slots[binding.slot] != texture) return null;
                 return batch;
             }
@@ -1025,7 +1037,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const builder = pass.builder;
                 if (builder.batch_count > 0) {
                     const last = &builder.batch_storage[builder.batch_count - 1];
-                    if (last.then == .none and last.material_command == null) return last;
+                    if (last.acceptsPrimitives()) return last;
                 }
                 return pass.openNewBatch();
             }
@@ -1035,7 +1047,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const builder = pass.builder;
                 if (builder.batch_count > 0) {
                     const last = &builder.batch_storage[builder.batch_count - 1];
-                    if (last.primitive_count == 0 and last.then == .none and last.material_command == null) return last;
+                    if (last.primitive_count == 0 and last.acceptsPrimitives()) return last;
                 }
                 return pass.openNewBatch();
             }

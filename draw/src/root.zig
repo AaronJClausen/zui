@@ -36,6 +36,8 @@ pub const touchedPixelsOf = scene.touchedPixelsOf;
 pub const deviceBoundingBox = scene.deviceBoundingBox;
 
 pub const SceneBuilder = scene_builder.SceneBuilder;
+pub const SceneMemory = @import("scene_memory.zig").SceneMemory;
+pub const BlurTaps = @import("blur_taps.zig").BlurTaps;
 pub const Device = scene_builder.Device;
 pub const Capacities = scene_builder.Capacities;
 pub const coordinate_limit = scene_builder.coordinate_limit;
@@ -51,7 +53,9 @@ pub const Diagnostics = diagnostics.Diagnostics;
 /// the same on every machine and in every optimize mode.
 pub const reference = @import("reference.zig");
 pub const CpuRenderer = @import("cpu_renderer.zig").CpuRenderer;
+pub const CpuRendererOf = @import("cpu_renderer.zig").CpuRendererOf;
 pub const ConformanceReference = @import("conformance_reference.zig").ConformanceReference;
+pub const ConformanceReferenceOf = @import("conformance_reference.zig").ConformanceReferenceOf;
 pub const png = @import("png.zig");
 
 /// What a test of a scene, or of an executor of one, checks it with.
@@ -64,6 +68,7 @@ test {
     _ = diagnostics;
     _ = reference;
     _ = png;
+    _ = @import("blur_taps.zig");
     _ = @import("tests.zig");
     _ = @import("reference_tests.zig");
 }
