@@ -1,12 +1,12 @@
 //! zui's tour, for any host, renderer and font system: Berthline, a harbour
 //! management app for the simulated Port of Saltmere. A target names the
-//! three, and `zui_app` runs it:
+//! three, and `run` runs it through `zui_app`:
 //!
 //! ```zig
 //! const App = zui_tour.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
 //!
 //! pub fn main(init: std.process.Init) !void {
-//!     try zui_app.run(App, init, .{ .title = "zui tour (raylib)", .size = .{ 1440, 900 } });
+//!     try zui_tour.run(App, init, .{ .title = "zui tour (raylib)", .size = .{ 1440, 900 } });
 //! }
 //! ```
 //!
@@ -105,19 +105,22 @@ pub const Config = struct {
 
 /// How a run of the tour behaves: the start screen, a smoke test's cycle
 /// and frame limit, and what a target does around the tour, as its flags
-/// say:
+/// say. A run with a frame limit fails, by its exit code, when a frame's
+/// diagnostics were not ok or anything overflowed.
 ///
 /// ```sh
-/// --screen <name>        start on one screen
-/// --design <name>        draw in one design: default, or one of zui_themes', such as fluent
-/// --frames <count>       quit after this many frames, printing whether every frame was ok
-/// --cycle <frames>       move to the next screen every this many frames, in live mode
-/// --zui-debug            open zui_debug's inspector, which F12 toggles
-/// --watch                open the watch above the status bar
-/// --measure-idle         print the CPU time an idle tour uses over 10 s, then quit
-/// --hidden               for the target: keep the window hidden
-/// --screenshot <path>    for the target: save the window once the tour settles, then quit
-/// --measure-startup      for the target: measure the time to the first presented frame
+/// --screen <name>              start on one screen
+/// --design <name>              draw in one design: default, or one of zui_themes', such as fluent
+/// --frames <count>             quit after this many frames, printing whether every frame was ok
+/// --cycle <frames>             move to the next screen every this many frames, in live mode
+/// --visit-every-screen <frames> show every offered screen for this many frames each, then quit; not with --frames or --cycle
+/// --list-screens               for the target: print the offered screens, one a line, then quit
+/// --zui-debug                  open zui_debug's inspector, which F12 toggles
+/// --watch                      open the watch above the status bar
+/// --measure-idle               print the CPU time an idle tour uses over 10 s, then quit
+/// --hidden                     for the target: keep the window hidden
+/// --screenshot <path>          for the target: save the window once the tour settles, then quit
+/// --measure-startup            for the target: measure the time to the first presented frame
 /// ```
 pub const Options = struct {
     screen: ?Screen = null,
@@ -125,6 +128,10 @@ pub const Options = struct {
     design: ?usize = null,
     frame_limit: ?u64 = null,
     cycle_every: ?u32 = null,
+    /// Frames to show each offered screen for, in a run that ends once
+    /// it has shown them all.
+    visit_every_screen: ?u32 = null,
+    list_screens: bool = false,
     zui_debug: bool = false,
     hidden: bool = false,
     screenshot_path: ?[:0]const u8 = null,
@@ -132,10 +139,10 @@ pub const Options = struct {
     measure_startup: bool = false,
     watch: bool = false,
 
-    pub const usage = "--screen <name>, --design <name>, --frames <count>, --cycle <frames>, --zui-debug, --watch, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
+    pub const usage = "--screen <name>, --design <name>, --frames <count>, --cycle <frames>, --visit-every-screen <frames>, --list-screens, --zui-debug, --watch, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
 
     /// The options `arguments` give, the program's name first.
-    pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScreen, UnknownDesign, InvalidCharacter, Overflow }!Options {
+    pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScreen, UnknownDesign, ConflictingArguments, InvalidCharacter, Overflow }!Options {
         var options: Options = .{};
         var index: usize = 1;
         while (index < arguments.len) : (index += 1) {
@@ -153,6 +160,11 @@ pub const Options = struct {
             } else if (std.mem.eql(u8, argument, "--cycle") and has_value) {
                 index += 1;
                 options.cycle_every = try std.fmt.parseInt(u32, arguments[index], 10);
+            } else if (std.mem.eql(u8, argument, "--visit-every-screen") and has_value) {
+                index += 1;
+                options.visit_every_screen = try std.fmt.parseInt(u32, arguments[index], 10);
+            } else if (std.mem.eql(u8, argument, "--list-screens")) {
+                options.list_screens = true;
             } else if (std.mem.eql(u8, argument, "--screenshot") and has_value) {
                 index += 1;
                 options.screenshot_path = arguments[index];
@@ -173,9 +185,16 @@ pub const Options = struct {
                 return error.UnknownArgument;
             }
         }
+        if (options.visit_every_screen != null and (options.frame_limit != null or options.cycle_every != null)) return error.ConflictingArguments;
         return options;
     }
 };
+
+/// The frames a run takes to show each of `screen_count` screens for
+/// `frames_on_each` frames.
+pub fn framesToVisitEveryScreen(frames_on_each: u32, screen_count: usize) u64 {
+    return @as(u64, frames_on_each) * screen_count;
+}
 
 /// The tour as `zui_app` runs an application on `config.Host`, drawn by
 /// `config.Renderer` in `config.Text`'s fonts. It times each frame for the
@@ -226,6 +245,10 @@ pub fn App(comptime config: Config) type {
         observed: Observed = .{},
         measure_calls_seen: u64 = 0,
         idle_measurement: ?IdleMeasurement = null,
+        every_frame_ok: bool = true,
+        /// Whether a run with a frame limit ended with every frame ok and
+        /// nothing overflowed; set by `deinit`.
+        run_was_clean: bool = true,
 
         const Observed = struct {
             elements: u32 = 0,
@@ -260,6 +283,10 @@ pub fn App(comptime config: Config) type {
             if (options.screen) |screen| app.tour.show(screen);
             if (options.design) |design| app.tour.preference_choices.design = design;
             app.tour.cycle_every = options.cycle_every;
+            if (options.visit_every_screen) |frames_on_each| {
+                app.tour.cycle_every = frames_on_each;
+                app.options.frame_limit = framesToVisitEveryScreen(frames_on_each, kit.offered_screens.len);
+            }
             app.tour.zui_debug_open = options.zui_debug;
             if (options.watch) app.tour.openWatch();
             if (options.measure_idle) {
@@ -280,11 +307,18 @@ pub fn App(comptime config: Config) type {
             app.tour.deinit();
             if (app.options.frame_limit == null) return;
             const tour_perf = &app.tour.perf;
+            app.run_was_clean = app.every_frame_ok and tour_perf.layer_overflows == 0 and tour_perf.glyph_overflows == 0;
             if (counts_layer_overflows or counts_glyph_overflows) {
-                std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames, tour_perf.layer_overflows, tour_perf.glyph_overflows, tour_perf.diagnostics.ok() });
+                std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames, tour_perf.layer_overflows, tour_perf.glyph_overflows, app.every_frame_ok });
             } else {
-                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames, tour_perf.diagnostics.ok() });
+                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames, app.every_frame_ok });
             }
+        }
+
+        /// Whether the run, once it has ended, was clean: true without a
+        /// frame limit.
+        pub fn runWasClean(app: *const Self) bool {
+            return app.run_was_clean;
         }
 
         pub fn zuiRecord(app: *Self, record: *zui.RecordBuilder) void {
@@ -328,6 +362,7 @@ pub fn App(comptime config: Config) type {
         pub fn zuiObserve(app: *Self, ui: *const Ui, frame: *const Ui.Frame) void {
             app.observed_at = app.now();
             app.observed = .{ .elements = frame.elementCount(), .commands = @intCast(frame.commands().len), .diagnostics = frame.diagnostics };
+            app.every_frame_ok = app.every_frame_ok and frame.diagnostics.ok();
             app.tour.observe(ui, frame);
         }
 
@@ -531,6 +566,29 @@ fn fileTimeTicks(time: windows.FILETIME) u64 {
 
 fn timevalNanoseconds(time: anytype) u64 {
     return @as(u64, @intCast(time.sec)) * std.time.ns_per_s + @as(u64, @intCast(time.usec)) * std.time.ns_per_us;
+}
+
+/// Runs `Target`, a target's application around a tour's `App` or the
+/// `App` itself, as `zui_app.run` does, and fails with
+/// `error.TourRunNotClean` when a run with a frame limit had a frame that
+/// was not ok or anything overflowed. `Target` declares
+/// `pub fn runWasClean(*const Target) bool`.
+///
+/// ```zig
+/// pub fn main(init: std.process.Init) !void {
+///     try zui_tour.run(App, init, .{ .title = "zui tour (raylib)", .size = .{ 1440, 900 } });
+/// }
+/// ```
+pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {
+    const session = try init.gpa.create(zui_app.Session(Target));
+    defer init.gpa.destroy(session);
+    try session.start(.{ .gpa = init.gpa, .io = init.io, .process = init }, options);
+    {
+        errdefer session.stop();
+        while (try session.step()) |next| session.wait(next);
+    }
+    session.stop();
+    if (!session.app.runWasClean()) return error.TourRunNotClean;
 }
 
 fn sourcesPending(sources: *const Sources) bool {

@@ -4,7 +4,8 @@
 //! zig build tour                                     # interactive window
 //! zig build tour -- --screen incidents               # start on one screen
 //! zig build tour -- --watch                          # open the watch above the status bar
-//! zig build tour -- --hidden --frames 600 --cycle 50 # visit every screen, 50 frames each, then quit
+//! zig build tour -- --hidden --visit-every-screen 50 # show every screen for 50 frames, then quit, failing if a frame was not clean
+//! zig build tour -- --list-screens                   # print the screens raylib is offered, one a line
 //! zig build tour -- --screenshot $PWD/tour.png --screen inspections # render offscreen, save a PNG and quit
 //! zig build tour -- --measure-idle                   # report the CPU time used over 10 idle seconds
 //! zig build tour -- --measure-startup                # report the time from process start to the first presented frame
@@ -23,7 +24,18 @@ const Tour = zui_tour.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Ren
 
 pub fn main(init: std.process.Init) !void {
     const options = try zui_tour.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
-    try zui_app.run(TourOnRaylib, init, .{ .title = "zui tour (raylib)", .size = .{ 1440, 900 }, .visible = !options.hidden, .resizable = !options.hidden, .title_bar = .custom, .notify = logAndKeepRunReport });
+    if (options.list_screens) return listOfferedScreens(init.io);
+    try zui_tour.run(TourOnRaylib, init, .{ .title = "zui tour (raylib)", .size = .{ 1440, 900 }, .visible = !options.hidden, .resizable = !options.hidden, .title_bar = .custom, .notify = logAndKeepRunReport });
+}
+
+/// `--list-screens`: the screens this target is offered, one a line, on
+/// standard output.
+fn listOfferedScreens(io: std.Io) !void {
+    var stdout_buffer: [1024]u8 = undefined;
+    var stdout_writer = std.Io.File.stdout().writer(io, &stdout_buffer);
+    const stdout = &stdout_writer.interface;
+    for (Tour.kit.offered_screens) |screen| try stdout.print("{t}\n", .{screen});
+    try stdout.flush();
 }
 
 /// What `zui_app` started with, for `zui_debug`'s panel to list among the
@@ -57,6 +69,10 @@ const TourOnRaylib = struct {
 
     pub fn deinit(app: *TourOnRaylib) void {
         app.tour.deinit();
+    }
+
+    pub fn runWasClean(app: *const TourOnRaylib) bool {
+        return app.tour.runWasClean();
     }
 
     pub fn zuiRecord(app: *TourOnRaylib, record: *zui.RecordBuilder) void {

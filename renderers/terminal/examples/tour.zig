@@ -5,14 +5,13 @@
 //! zig build tour                                 # in this terminal; Ctrl+C or Ctrl+Q quits
 //! zig build tour -- --screen incidents           # start on one screen
 //! zig build tour -- --watch                      # open the watch above the status bar
-//! zig build tour -- --frames 300 --cycle 30      # visit every screen, 30 frames each, then quit
+//! zig build tour -- --visit-every-screen 30      # show every offered screen for 30 frames, then quit, failing if a frame was not clean
 //! zig build tour -- --dump --screen schedule      # print a screen's glyphs, with no terminal
 //! zig build tour -- --dump --screen schedule --design breeze  # in one of zui_themes' designs
 //! zig build tour -- --dump --every-screen        # print every offered screen's in every design, failing on text cut short
 //! ```
 
 const std = @import("std");
-const zui_app = @import("zui_app");
 const zui_terminal = @import("zui_terminal");
 const zui_truetype = @import("zui_truetype");
 const zui_tour = @import("zui_tour");
@@ -49,7 +48,7 @@ pub fn main(init: std.process.Init) !void {
         }
         return;
     }
-    try zui_app.run(App, init, .{ .title = "zui tour (terminal)", .notify = dump.noticeAfterStarting });
+    try zui_tour.run(App, init, .{ .title = "zui tour (terminal)", .notify = dump.noticeAfterStarting });
 }
 
 /// Frames drawn before the glyphs are printed, so the screen has settled.

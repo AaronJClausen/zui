@@ -1440,22 +1440,47 @@ const ScriptedHost = struct {
 test "zui_app runs the tour through every screen it is offered, and stops at the frame limit" {
     const App = tour.App(.{ .Host = ScriptedHost, .Renderer = FakeRenderer(false, .pixel_grid), .Text = zui_truetype.Text, .renderer_name = "a fake renderer" });
     const cycle_every = 3;
-    const frame_limit = cycle_every * App.kit.offered_screens.len + 2;
+    const frame_limit = tour.framesToVisitEveryScreen(cycle_every, App.kit.offered_screens.len);
     const session = try testing.allocator.create(zui_app.Session(App));
     defer testing.allocator.destroy(session);
     try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = ignoreNotice });
-    defer session.stop();
+    var stopped = false;
+    defer if (!stopped) session.stop();
     session.app.options.frame_limit = frame_limit;
     session.app.tour.cycle_every = cycle_every;
 
-    var screens_shown: std.EnumSet(tour.Screen) = .initEmpty();
-    while (try session.frame()) screens_shown.insert(session.app.tour.current);
-    try testing.expectEqual(@as(u64, frame_limit), session.app.frames);
-    try testing.expectEqual(App.kit.offered_screens.len, screens_shown.count());
-    try testing.expect(session.app.tour.perf.diagnostics.ok());
-    try testing.expectEqual(@as(u64, frame_limit), session.app.tour.perf.zui_frames);
+    var frames_shown_of: std.EnumArray(tour.Screen, u64) = .initFill(0);
+    while (true) {
+        const screen_declared = session.app.tour.current;
+        if (!try session.frame()) break;
+        frames_shown_of.getPtr(screen_declared).* += 1;
+    }
+    try testing.expectEqual(frame_limit, session.app.frames);
+    for (std.enums.values(tour.Screen)) |screen| {
+        const offered = std.mem.indexOfScalar(tour.Screen, App.kit.offered_screens, screen) != null;
+        try testing.expectEqual(@as(u64, if (offered) cycle_every else 0), frames_shown_of.get(screen));
+    }
+    try testing.expect(session.app.every_frame_ok);
+    try testing.expectEqual(frame_limit, session.app.tour.perf.zui_frames);
     try testing.expectEqual(session.app.tour.background(), session.renderer.clear_color);
     try testing.expectEqual(App.kit.backgroundOf(&.{ .theme = .dark }), session.renderer.clear_color);
+    session.stop();
+    stopped = true;
+    try testing.expect(session.app.runWasClean());
+}
+
+test "a run with a frame limit is not clean after a frame that was not ok, and a run without one always is" {
+    const App = tour.App(.{ .Host = ScriptedHost, .Renderer = FakeRenderer(false, .pixel_grid), .Text = zui_truetype.Text, .renderer_name = "a fake renderer" });
+    for ([_]?u64{ 4, null }) |frame_limit| {
+        const session = try testing.allocator.create(zui_app.Session(App));
+        defer testing.allocator.destroy(session);
+        try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = ignoreNotice });
+        session.app.options.frame_limit = frame_limit;
+        for (0..4) |_| _ = try session.frame();
+        session.app.every_frame_ok = false;
+        session.stop();
+        try testing.expectEqual(frame_limit == null, session.app.runWasClean());
+    }
 }
 
 fn ignoreNotice(_: zui_app.Notice) void {}
@@ -1470,4 +1495,16 @@ test "the options take the targets' flags" {
     try testing.expectEqualStrings("tour.png", options.screenshot_path.?);
     try testing.expectError(error.UnknownScreen, tour.Options.parse(&.{ "tour", "--screen", "nowhere" }));
     try testing.expectError(error.UnknownArgument, tour.Options.parse(&.{ "tour", "--fast" }));
+
+    const visiting: tour.Options = try .parse(&.{ "tour", "--visit-every-screen", "30", "--list-screens" });
+    try testing.expectEqual(@as(u32, 30), visiting.visit_every_screen.?);
+    try testing.expect(visiting.list_screens);
+    try testing.expectEqual(@as(?u64, null), visiting.frame_limit);
+    try testing.expectError(error.ConflictingArguments, tour.Options.parse(&.{ "tour", "--visit-every-screen", "30", "--frames", "600" }));
+    try testing.expectError(error.ConflictingArguments, tour.Options.parse(&.{ "tour", "--cycle", "50", "--visit-every-screen", "30" }));
+}
+
+test "the frames to visit every screen are each screen's frames, once for every screen" {
+    try testing.expectEqual(@as(u64, 390), tour.framesToVisitEveryScreen(30, 13));
+    try testing.expectEqual(@as(u64, 0), tour.framesToVisitEveryScreen(30, 0));
 }

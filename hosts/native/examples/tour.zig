@@ -6,7 +6,8 @@
 //! zig build tour                               # interactive window
 //! zig build tour -- --screen incidents         # start on one screen
 //! zig build tour -- --watch                    # open the watch above the status bar
-//! zig build tour -- --frames 300 --cycle 30    # visit every screen, 30 frames each, then quit
+//! zig build tour -- --visit-every-screen 30   # show every screen for 30 frames, then quit, failing if a frame was not clean
+//! zig build tour -- --list-screens             # print the screens this host is offered, one a line
 //! zig build tour -- --measure-idle             # report the CPU time used over 10 idle seconds
 //! zig build tour -- --screenshot tour.bmp      # save the window after a few frames, then quit (Windows)
 //! ```
@@ -26,7 +27,19 @@ const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .
 /// The window is always shown: the sokol renderer draws only into a window
 /// the compositor shows.
 pub fn main(init: std.process.Init) !void {
-    try zui_app.run(TourOnHost, init, .{ .title = "zui tour (zui_host, sokol)", .size = .{ 1440, 900 }, .title_bar = .custom });
+    const options = try zui_tour.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
+    if (options.list_screens) return listOfferedScreens(init.io);
+    try zui_tour.run(TourOnHost, init, .{ .title = "zui tour (zui_host, sokol)", .size = .{ 1440, 900 }, .title_bar = .custom });
+}
+
+/// `--list-screens`: the screens this target is offered, one a line, on
+/// standard output.
+fn listOfferedScreens(io: std.Io) !void {
+    var stdout_buffer: [1024]u8 = undefined;
+    var stdout_writer = std.Io.File.stdout().writer(io, &stdout_buffer);
+    const stdout = &stdout_writer.interface;
+    for (Tour.kit.offered_screens) |screen| try stdout.print("{t}\n", .{screen});
+    try stdout.flush();
 }
 
 /// Frames drawn before a screenshot, so it shows a settled layout.
@@ -50,6 +63,10 @@ const TourOnHost = struct {
 
     pub fn deinit(app: *TourOnHost) void {
         app.tour.deinit();
+    }
+
+    pub fn runWasClean(app: *const TourOnHost) bool {
+        return app.tour.runWasClean();
     }
 
     pub fn zuiRecord(app: *TourOnHost, record: *zui.RecordBuilder) void {
