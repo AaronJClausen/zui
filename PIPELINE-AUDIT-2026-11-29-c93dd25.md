@@ -361,14 +361,14 @@ only its own section:
 Check a package when it has landed on `main` and its report says every
 check passed:
 
-- [ ] A1, the workflows' first pass
-- [ ] A2, runs that fail by themselves
-- [ ] A3, the build steps
-- [ ] A4, the script that picks the jobs
-- [ ] B1, `smoke` on the native host, after A2
-- [ ] B2, `smoke` in the terminal, after A2
-- [ ] B3, `smoke` in the template
-- [ ] B4, the gate, after A3 and A4
+- [x] A1, the workflows' first pass
+- [x] A2, runs that fail by themselves
+- [x] A3, the build steps
+- [x] A4, the script that picks the jobs
+- [x] B1, `smoke` on the native host, after A2
+- [x] B2, `smoke` in the terminal, after A2
+- [x] B3, `smoke` in the template
+- [x] B4, the gate, after A3 and A4
 - [ ] C1, the workflows' second pass, after all of A and B
 - [ ] D1, the documents and the proof, after C1
 - [ ] §7, the first runs on GitHub, read by the owner or the next

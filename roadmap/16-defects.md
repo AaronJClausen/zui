@@ -57,7 +57,7 @@ slices it then.
 | `16-defects:17-dashboard-layers` The Dashboard draws within the sokol renderer's layers once its trends fill | done: 46 layers at 1440×900 and above, from 1,248 |
 | `16-defects:18-idle-check-and-the-minute-wake` The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
 | `16-defects:19-cells-audit` Dashboard and Harbour map audit clean in cells | done: 0 findings in 19 designs, light and dark, in cells |
-| `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | not started: planned in `PIPELINE-AUDIT-2026-11-29-c93dd25.md` |
+| `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | in progress: waves A and B of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` done; next C1 |
 
 ---
 
@@ -1211,7 +1211,14 @@ owner's.
 on Linux, Windows and macOS on every push. CLAUDE.md's *Verifying* is
 rewritten by the item's last package.
 
-**Status.** Not started. Planned on 2026-11-29 at the owner's request,
-from an audit that ran nothing, and placed by the owner at the head of
-the queue, to be worked first and alone by the next orchestrated run.
-Next: wave A's four packages, A1 to A4, side by side.
+**Status.** In progress: waves A and B of the audit's §6 are done.
+`ci.yml` runs one job per package per machine, with nightly work in
+`full.yml` (A1); the tour's and test card's runs fail by exit code (A2);
+`test-unit-tracy` and `-Dpackages` are build steps (A3);
+`affected_packages.py` lists what a change reaches and is tested (A4);
+`smoke` runs the windowed checks of `hosts/native/`,
+`renderers/terminal/` and `examples/template/` (B1 to B3); and the
+`pre-push` hook runs `zig build gate`, which passed in 391 s after a
+one-line change to `core/src/id.zig`, `check-all` now building its
+packages side by side (B4). `local_ci.py --all --list` gives 31
+containers, from 72. Next: C1, the workflows' second pass, then D1.
