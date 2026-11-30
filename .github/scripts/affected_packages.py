@@ -3,7 +3,7 @@
     python3 .github/scripts/affected_packages.py <base> \
         --list pure_packages=text/glyphs,themes
 
-prints `renderers-raylib=true`, `root-build=false`, ... and
+prints `renderers-sokol=true`, `root-build=false`, ... and
 `affected=` and every reached package, comma-separated. `--list NAME=a,b`
 prints `NAME=` and those of `a,b` that are reached, comma-separated, as
 `pure_packages=themes`. An empty or unknown base affects everything.

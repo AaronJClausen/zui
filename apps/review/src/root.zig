@@ -4,10 +4,10 @@
 //! and font system, and `zui_app` runs it:
 //!
 //! ```zig
-//! const App = zui_review.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
+//! const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
 //!
 //! pub fn main(init: std.process.Init) !void {
-//!     try zui_app.run(App, init, .{ .title = "zui review (raylib)", .size = zui_review.window_size });
+//!     try zui_app.run(App, init, .{ .title = "zui review (sokol)", .size = zui_review.window_size });
 //! }
 //! ```
 //!
@@ -88,7 +88,7 @@ pub const Config = struct {
     /// A font system, such as `zui_truetype.Text`: it declares
     /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
-    /// The renderer as the review names it, such as "raylib".
+    /// The renderer as the review names it, such as "sokol".
     renderer_name: []const u8,
     /// Each a type with `declare`, and `zuiPreviews` when it has
     /// content to show, as `Catalog` takes.
@@ -117,7 +117,7 @@ pub const design_poll_interval_ns = 10 * std.time.ns_per_ms;
 /// --screenshot <path>  for the target: save the window once the review settles, then quit
 /// --verdicts <path>    for the target: read the verdicts from this file, and write them back as they change
 /// --report <dir>       for the target: write review.md and review.html into this directory as the review ends
-/// --images <dir>       for the target: save an image of each permutation into this directory, then quit
+/// --images <dir>       for the target: save an image of each permutation, drawn by the CPU reference, into this directory, then quit
 /// --workbench <name>   show one component's permutations in a grid, by its type name or its last part, such as Button
 /// --design <path>      for the target: the workbench's design file, read again each time it is saved
 /// --measure-restyle <count>  for the target: save the design file this many times, then print how soon each save was drawn, and quit
@@ -180,10 +180,6 @@ pub const Options = struct {
 
 /// Frames a permutation takes to settle on the review's stage.
 pub const settling_frames = examination_file.settling_frames;
-
-/// Frames each image of `--images` takes: empty ones that clear what the
-/// permutation before left, then the permutation settling.
-pub const frames_per_image = examination_file.clearing_frames + examination_file.settling_frames;
 
 /// The review as `zui_app` runs an application on `config.Host`, drawn by
 /// `config.Renderer` in `config.Text`'s fonts. Every permutation is
@@ -439,11 +435,12 @@ pub fn App(comptime config: Config) type {
             return writeHtmlReport(Reviewed, &app.storage.examination, &app.storage.session, writer, options);
         }
 
-        /// With `--images`, the permutation whose image the frame just
-        /// drawn shows, for the target to save; null between them.
-        pub fn imageDue(app: *const Self) ?usize {
-            if (app.options.images_directory == null or app.frames == 0 or app.frames % frames_per_image != 0) return null;
-            return @intCast(app.frames / frames_per_image - 1);
+        /// Examines every permutation again under the review's design, in
+        /// the examination's own context, and hands each one's frame to
+        /// `painter.paint(index, frame)`: the permutation alone on its
+        /// stage, as `--images` saves it.
+        pub fn paintEachPermutation(app: *Self, painter: anytype) void {
+            app.storage.examination.examineRange(config.design, 0, Reviewed.count, painter);
         }
 
         pub fn zuiRecord(app: *Self, record: *zui.RecordBuilder) void {
@@ -452,12 +449,7 @@ pub fn App(comptime config: Config) type {
                 return;
             }
             const review_session = &app.storage.session;
-            if (app.options.images_directory != null) {
-                review_session.cursor = @intCast(@min(app.frames / frames_per_image, Reviewed.count - 1));
-                record.event_count = 0;
-            } else {
-                record.event_count = review_session.takeInput(record.event_buffer[0..record.event_count], app.stage_origin);
-            }
+            record.event_count = review_session.takeInput(record.event_buffer[0..record.event_count], app.stage_origin);
             keepEnvironmentUnpinned(record);
             if (app.environment_for != review_session.cursor) {
                 for (environmentOf(Reviewed.permutation(review_session.cursor).axes)) |change| record.append(.{ .environment = change });
@@ -468,7 +460,7 @@ pub fn App(comptime config: Config) type {
 
         pub fn zuiDeclare(app: *Self, ui: *Ui) void {
             const index = app.storage.session.cursor;
-            if (app.options.frame_limit != null or app.options.images_directory != null or app.frames_since_change < settling_frames) ui.requestFrame();
+            if (app.options.frame_limit != null or app.frames_since_change < settling_frames) ui.requestFrame();
             app.frames_since_change +|= 1;
             if (app.workbench) |bench| {
                 if (!services.has_file_watch or !app.design_watch_started) ui.requestFrameAt(ui.now().addNanoseconds(design_poll_interval_ns));
@@ -479,11 +471,6 @@ pub fn App(comptime config: Config) type {
             if (app.stage_tokens_for != index) {
                 _ = zui_design.resolve(app.design, Reviewed.permutation(index).axes.preferences(.{}), &app.stage_tokens);
                 app.stage_tokens_for = index;
-            }
-            if (app.options.images_directory != null) {
-                if (app.frames % frames_per_image < examination_file.clearing_frames) return;
-                app.declareStage(ui, index);
-                return;
             }
             app.declareReview(ui, index);
         }
@@ -802,7 +789,7 @@ fn ComponentNames(comptime Reviewed: type) type {
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {
-///     try zui_review.run(ReviewOnRaylib, init, .{ .title = "zui review (raylib)", .size = zui_review.window_size });
+///     try zui_review.run(ReviewOnHost, init, .{ .title = "zui review (sokol)", .size = zui_review.window_size });
 /// }
 /// ```
 pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {

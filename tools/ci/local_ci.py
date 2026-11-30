@@ -6,7 +6,7 @@
 
     uv run --script tools/ci/local_ci.py                   # HEAD against its upstream
     uv run --script tools/ci/local_ci.py --base origin/main --head HEAD~2
-    uv run --script tools/ci/local_ci.py --all --only 'raylib|web'
+    uv run --script tools/ci/local_ci.py --all --only 'sokol|web'
     uv run --script tools/ci/local_ci.py --list
 
 Linux legs run in an Ubuntu container built from `tools/ci/Dockerfile`,

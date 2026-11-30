@@ -147,7 +147,7 @@ last package has landed.
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | in progress: `en-XA` and `ar-XB` are in `zui_locale`; the tour's run in them waits on the tour adopting catalogs |
-| `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
+| `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | in progress: raylib removed; the sokol and WebGL renderers on zui_draw next |
 | `17-draw:08-stacking-contexts` | `SPEC.md`, `core/src/`, `core/zui_widgets*/`, `core/bench/` | | in progress: built, counts within 2%, dialogs in the frame's context; waits on `bench-compare` in benchmarking mode, which the owner deferred |
 | `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-zui-draw` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
@@ -350,10 +350,10 @@ Things to know:
   application's own (`02-frame-record:11-sources-in-core`).
 - **A core change reaches every renderer and host at once.** Every
   package names `core/` by path, and `zig build test-all` tests them all
-  with the change; the raylib renderer's tour, run from
-  `renderers/raylib/`, checks the idle budget with `--measure-idle` and
-  the trace with `-Dzui-tracy=true`, and the web host's checks, run from
-  `hosts/web/`, draw and run the tour in a browser.
+  with the change; the sokol renderer's tour, run from `hosts/native/`,
+  checks the idle budget with `--measure-idle` and the trace with
+  `-Dzui-tracy=true`, and the web host's checks, run from `hosts/web/`,
+  draw and run the tour in a browser.
 - **`bench --check-targets` checks §20.2's budgets,** including
   declaration for the box tree, judged in benchmarking mode (Turbo Boost
   off, the `performance` governor), the mode `bench-compare` measures

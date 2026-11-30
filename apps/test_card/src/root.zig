@@ -3,10 +3,10 @@
 //! through `zui_app`:
 //!
 //! ```zig
-//! const App = zui_test_card.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
+//! const App = zui_test_card.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
 //!
 //! pub fn main(init: std.process.Init) !void {
-//!     try zui_test_card.run(App, init, .{ .title = "zui test card (raylib)", .size = zui_test_card.window_size });
+//!     try zui_test_card.run(App, init, .{ .title = "zui test card (sokol)", .size = zui_test_card.window_size });
 //! }
 //! ```
 
@@ -46,7 +46,7 @@ pub const Config = struct {
     /// A font system, such as `zui_truetype.Text`: it declares
     /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
-    /// The renderer as the `identity` region names it, such as "raylib".
+    /// The renderer as the `identity` region names it, such as "sokol".
     renderer_name: []const u8,
     /// The host as the `identity` region names it; its type's name when
     /// null.
@@ -265,7 +265,7 @@ pub fn App(comptime config: Config) type {
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {
-///     try zui_test_card.run(App, init, .{ .title = "zui test card (raylib)", .size = zui_test_card.window_size });
+///     try zui_test_card.run(App, init, .{ .title = "zui test card (sokol)", .size = zui_test_card.window_size });
 /// }
 /// ```
 pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {

@@ -1,40 +1,48 @@
-//! zui's appearance review, run by `zui_app` on raylib's window, in
+//! zui's appearance review on this host, drawn by the sokol renderer in
 //! TrueType fonts, over every `zui_widgets` and `zui_widgets_data`
 //! component at `glance`.
 //!
 //! ```sh
 //! zig build review -- --verdicts $PWD/review.zon                         # judge each permutation; the verdicts are written as they change
-//! zig build review -- --hidden --frames 60                               # draw 60 frames in a hidden window, then quit
-//! zig build review -- --screenshot $PWD/review.png                       # render offscreen, save a PNG and quit
+//! zig build review -- --frames 60                                        # draw 60 frames, then quit
+//! zig build review -- --screenshot $PWD/review.bmp                       # save the window once the review settles, then quit (Windows)
 //! zig build review -- --verdicts $PWD/review.zon --images $PWD/report/images --report $PWD/report  # an image of each permutation, and the report beside them
-//! zig build review -- --workbench Button --design $PWD/button.zon             # the workbench, restyled each time button.zon is saved
-//! zig build review -- --workbench Button --design $PWD/scratch.zon --hidden --measure-restyle 40  # save scratch.zon 40 times and print how soon each was drawn
+//! zig build review -- --workbench Button --design $PWD/button.zon        # the workbench, restyled each time button.zon is saved
+//! zig build review -- --workbench Button --design $PWD/scratch.zon --measure-restyle 40  # save scratch.zon 40 times and print how soon each was drawn
 //! ```
 
 const std = @import("std");
+const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
-const zui_raylib = @import("zui_raylib");
+const zui_draw = @import("zui_draw");
+const zui_host = @import("zui_host");
+const zui_sokol = @import("zui_sokol");
 const zui_truetype = @import("zui_truetype");
 const zui_review = @import("zui_review");
+const SokolRenderer = @import("sokol_renderer.zig").SokolRenderer;
+const capture = @import("capture.zig");
 
-const c = zui_raylib.c;
+const sg = zui_sokol.sokol.gfx;
 
-const Review = zui_review.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
+const Review = zui_review.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
 
+/// The window is always shown, `--hidden` or not: the sokol renderer draws
+/// only into a window the compositor shows.
 pub fn main(init: std.process.Init) !void {
-    const options = try zui_review.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
-    const size: [2]u32 = if (options.images_directory != null) .{ @intFromFloat(zui_review.stage_size[0]), @intFromFloat(zui_review.stage_size[1]) } else zui_review.window_size;
-    try zui_review.run(ReviewOnRaylib, init, .{ .title = "zui review (raylib)", .size = size, .visible = !options.hidden, .resizable = false });
+    try zui_review.run(ReviewOnHost, init, .{ .title = "zui review (zui_host, sokol)", .size = zui_review.window_size, .resizable = false });
 }
 
 /// The most a verdict file written by the review holds: each verdict's
 /// key, remark and the rest of its line.
 const verdict_file_capacity = 2048 * (zui_review.max_key_bytes + zui_review.max_remark_bytes + 128);
 
+/// The largest drawing the CPU reference makes of a window.
+const reference_size_limit: [2]u32 = .{ 3840, 2160 };
+
 /// The review, reading and writing its verdict file, its report and the
-/// image of each permutation, which raylib's window gives drawn offscreen.
-const ReviewOnRaylib = struct {
+/// image of each permutation, which the CPU reference draws.
+const ReviewOnHost = struct {
     pub const Host = Review.Host;
     pub const Renderer = Review.Renderer;
     pub const Text = Review.Text;
@@ -45,11 +53,12 @@ const ReviewOnRaylib = struct {
     verdict_file: []u8,
     design_file: []u8,
     design_modified: ?i96 = null,
-    images: [Review.Bench.most_images]zui_raylib.Texture = undefined,
+    workbench_images: [Review.Bench.most_images]WorkbenchImage = @splat(.{}),
+    workbench_sampler: sg.Sampler = .{},
     uploaded_generation: u64 = 0,
     restyles: RestyleMeasurement = .{},
 
-    pub fn init(app: *ReviewOnRaylib, start: zui_app.Start(ReviewOnRaylib)) !void {
+    pub fn init(app: *ReviewOnHost, start: zui_app.Start(ReviewOnHost)) !void {
         try app.review.init(Review.startOf(start));
         errdefer app.review.deinit();
         app.io = start.io;
@@ -58,30 +67,47 @@ const ReviewOnRaylib = struct {
         errdefer start.gpa.free(app.verdict_file);
         app.design_file = try start.gpa.alloc(u8, zui_review.max_design_file_bytes + 1);
         app.design_modified = null;
+        app.workbench_images = @splat(.{});
+        app.workbench_sampler = .{};
         app.uploaded_generation = 0;
         app.restyles = .{ .wanted = @min(app.review.options.restyle_measurements orelse 0, RestyleMeasurement.most) };
         if (app.review.workbench) |bench| {
-            for (app.images[0..bench.imageCount()], 0..) |*image, slot| {
-                image.* = c.LoadTextureFromImage(.{
-                    .data = @constCast(bench.imageTexels(slot).ptr),
-                    .width = @intCast(bench.grid.image_size[0]),
-                    .height = @intCast(bench.grid.image_size[1]),
-                    .mipmaps = 1,
-                    .format = c.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
-                });
-                c.SetTextureFilter(image.*, c.TEXTURE_FILTER_BILINEAR);
-                app.review.setImage(slot, image.*);
-            }
-            app.uploaded_generation = bench.generation;
+            app.workbench_sampler = sg.makeSampler(.{ .min_filter = .LINEAR, .mag_filter = .LINEAR, .wrap_u = .CLAMP_TO_EDGE, .wrap_v = .CLAMP_TO_EDGE });
+            app.uploadWorkbenchImages(bench);
             app.lookAtDesignFile();
         }
         const options = app.review.options;
-        if (options.screenshot_path != null or options.images_directory != null) start.renderer.drawOffscreen();
-        if (options.images_directory) |directory| try std.Io.Dir.cwd().createDirPath(app.io, directory);
+        if (options.images_directory) |directory| try app.saveImagesOfEachPermutation(directory);
         if (options.verdicts_path) |path| app.readVerdicts(path);
     }
 
-    fn readVerdicts(app: *ReviewOnRaylib, path: []const u8) void {
+    fn saveImagesOfEachPermutation(app: *ReviewOnHost, directory_path: []const u8) !void {
+        var directory = try std.Io.Dir.cwd().createDirPathOpen(app.io, directory_path, .{});
+        defer directory.close(app.io);
+        var images: ReferenceImages = try .init(app.gpa, app.io, &app.review.storage.examination.text);
+        defer images.deinit();
+        var painter: PermutationPainter = .{ .images = &images, .directory = directory };
+        app.review.paintEachPermutation(&painter);
+        if (painter.failed) std.process.exit(1);
+    }
+
+    const PermutationPainter = struct {
+        images: *ReferenceImages,
+        directory: std.Io.Dir,
+        failed: bool = false,
+
+        pub fn paint(painter: *PermutationPainter, index: usize, frame: anytype) void {
+            var name_buffer: [20]u8 = undefined;
+            const name = zui_review.imageFileName(Review.Reviewed, index, &name_buffer);
+            const size: [2]u32 = .{ @intFromFloat(zui_review.stage_size[0]), @intFromFloat(zui_review.stage_size[1]) };
+            painter.images.save(frame, size, painter.directory, name) catch |err| {
+                std.debug.print("could not save {s}: {t}\n", .{ name, err });
+                painter.failed = true;
+            };
+        }
+    };
+
+    fn readVerdicts(app: *ReviewOnHost, path: []const u8) void {
         const source = std.Io.Dir.cwd().readFileAllocOptions(app.io, path, app.gpa, .limited(verdict_file_capacity), .of(u8), 0) catch |err| switch (err) {
             error.FileNotFound => return,
             else => {
@@ -95,7 +121,7 @@ const ReviewOnRaylib = struct {
         if (!app.review.storage.verdicts.keptEverything()) std.log.err("{s}: {d} verdicts left out for want of room, {d} with too long a key, {d} remarks cut", .{ path, app.review.storage.verdicts.dropped, app.review.storage.verdicts.keys_too_long, app.review.storage.verdicts.remarks_cut });
     }
 
-    fn writeVerdicts(app: *ReviewOnRaylib) void {
+    fn writeVerdicts(app: *ReviewOnHost) void {
         const path = app.review.options.verdicts_path orelse return;
         var writer: std.Io.Writer = .fixed(app.verdict_file);
         app.review.writeVerdicts(&writer) catch {
@@ -106,7 +132,7 @@ const ReviewOnRaylib = struct {
         app.review.session().changed = false;
     }
 
-    fn writeReport(app: *ReviewOnRaylib) !void {
+    fn writeReport(app: *ReviewOnHost) !void {
         const path = app.review.options.report_directory orelse return;
         var directory = try std.Io.Dir.cwd().createDirPathOpen(app.io, path, .{});
         defer directory.close(app.io);
@@ -120,9 +146,23 @@ const ReviewOnRaylib = struct {
         std.debug.print("wrote {s}/review.md and review.html\n", .{path});
     }
 
+    /// Each workbench image made again from the workbench's texels, the
+    /// ones before it destroyed.
+    fn uploadWorkbenchImages(app: *ReviewOnHost, bench: *const Review.Bench) void {
+        const size: [2]i32 = .{ @intCast(bench.grid.image_size[0]), @intCast(bench.grid.image_size[1]) };
+        for (app.workbench_images[0..bench.imageCount()], 0..) |*workbench_image, slot| {
+            workbench_image.destroy();
+            const image = sg.makeImage(.{ .width = size[0], .height = size[1], .pixel_format = .RGBA8, .data = sg.asRange(bench.imageTexels(slot)) });
+            const view = sg.makeView(.{ .texture = .{ .image = image } });
+            workbench_image.* = .{ .image = image, .view = view };
+            app.review.setImage(slot, zui_sokol.imageOf(view, app.workbench_sampler));
+        }
+        app.uploaded_generation = bench.generation;
+    }
+
     /// Reads the design file into the workbench when it changed since it
-    /// was last read, and redraws the images of a restyle.
-    fn lookAtDesignFile(app: *ReviewOnRaylib) void {
+    /// was last read, and shows the images of a restyle.
+    fn lookAtDesignFile(app: *ReviewOnHost) void {
         const bench = app.review.workbench orelse return;
         if (app.review.options.design_path) |path| read: {
             const stat = std.Io.Dir.cwd().statFile(app.io, path, .{}) catch break :read;
@@ -143,18 +183,16 @@ const ReviewOnRaylib = struct {
             }
             app.restyles.restyle_ns = app.now().nanoseconds - began.nanoseconds;
         }
-        if (app.uploaded_generation == bench.generation) return;
-        for (app.images[0..bench.imageCount()], 0..) |image, slot| c.UpdateTexture(image, bench.imageTexels(slot).ptr);
-        app.uploaded_generation = bench.generation;
+        if (app.uploaded_generation != bench.generation) app.uploadWorkbenchImages(bench);
     }
 
-    fn now(app: *const ReviewOnRaylib) zui.Instant {
+    fn now(app: *const ReviewOnHost) zui.Instant {
         return .fromTimestamp(std.Io.Timestamp.now(app.io, .awake));
     }
 
     /// With `--measure-restyle`: notes when the save before was drawn, and
     /// saves the design file again once the workbench rests.
-    fn measureRestyle(app: *ReviewOnRaylib) void {
+    fn measureRestyle(app: *ReviewOnHost) void {
         const measurement = &app.restyles;
         const bench = app.review.workbench orelse return;
         const path = app.review.options.design_path orelse return;
@@ -186,61 +224,93 @@ const ReviewOnRaylib = struct {
         measurement.awaited_generation = bench.generation + 1;
     }
 
-    pub fn deinit(app: *ReviewOnRaylib) void {
+    pub fn deinit(app: *ReviewOnHost) void {
         if (app.review.session().changed) app.writeVerdicts();
         app.writeReport() catch |err| std.log.err("could not write the report: {t}", .{err});
-        if (app.review.workbench) |bench| for (app.images[0..bench.imageCount()]) |image| c.UnloadTexture(image);
+        if (app.review.workbench != null) {
+            for (&app.workbench_images) |*workbench_image| workbench_image.destroy();
+            sg.destroySampler(app.workbench_sampler);
+        }
         app.gpa.free(app.design_file);
         app.gpa.free(app.verdict_file);
         app.review.deinit();
     }
 
-    pub fn runWasClean(app: *const ReviewOnRaylib) bool {
+    pub fn runWasClean(app: *const ReviewOnHost) bool {
         return app.review.runWasClean();
     }
 
-    pub fn zuiRecord(app: *ReviewOnRaylib, record: *zui.RecordBuilder) void {
+    pub fn zuiRecord(app: *ReviewOnHost, record: *zui.RecordBuilder) void {
         app.review.zuiRecord(record);
     }
 
-    pub fn zuiDeclare(app: *ReviewOnRaylib, ui: *Review.Ui) void {
+    pub fn zuiDeclare(app: *ReviewOnHost, ui: *Review.Ui) void {
         app.review.zuiDeclare(ui);
     }
 
-    pub fn zuiObserve(app: *ReviewOnRaylib, ui: *const Review.Ui, frame: *const Review.Ui.Frame) void {
+    pub fn zuiObserve(app: *ReviewOnHost, ui: *const Review.Ui, frame: *const Review.Ui.Frame) void {
         app.review.zuiObserve(ui, frame);
     }
 
     /// Writes the verdicts when they change, reads the workbench's design
-    /// file when it changed, and saves the screenshot or the image each
-    /// permutation is due.
-    pub fn zuiLoader(app: *ReviewOnRaylib, ui: *const Review.Ui, io: std.Io) void {
+    /// file when it changed, and saves the screenshot once the review
+    /// settles. With `--images` the images are saved already, so it quits.
+    pub fn zuiLoader(app: *ReviewOnHost, ui: *const Review.Ui, io: std.Io) void {
         app.review.zuiLoader(ui, io);
         if (app.review.designCheckDue()) app.lookAtDesignFile();
         if (app.restyles.wanted > 0) app.measureRestyle();
         if (app.review.session().changed) app.writeVerdicts();
-        if (app.review.options.screenshot_path) |path| if (app.review.frames == zui_review.settling_frames) {
-            app.save(path);
-            app.review.closeHost();
-        };
-        if (app.review.imageDue()) |index| {
-            var name_buffer: [20]u8 = undefined;
-            var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-            const path = std.fmt.bufPrintZ(&path_buffer, "{s}/{s}", .{ app.review.options.images_directory.?, zui_review.imageFileName(Review.Reviewed, index, &name_buffer) }) catch {
-                std.debug.print("the images' directory's path is too long\n", .{});
-                std.process.exit(1);
-            };
-            app.save(path);
-            if (index + 1 == Review.Reviewed.count) app.review.closeHost();
+        if (app.review.options.images_directory != null) app.review.closeHost();
+        const path = app.review.options.screenshot_path orelse return;
+        if (app.review.frames != zui_review.settling_frames) return;
+        if (comptime builtin.os.tag == .windows) {
+            capture.saveClientArea(app.gpa, io, app.review.host.hwnd, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
+        } else {
+            std.log.err("could not save {s}: this host does not capture its window yet", .{path});
         }
+        app.review.closeHost();
+    }
+};
+
+/// A texture of the workbench as sokol_gfx holds it.
+const WorkbenchImage = struct {
+    image: sg.Image = .{},
+    view: sg.View = .{},
+
+    fn destroy(workbench_image: *WorkbenchImage) void {
+        if (workbench_image.view.id != 0) sg.destroyView(workbench_image.view);
+        if (workbench_image.image.id != 0) sg.destroyImage(workbench_image.image);
+        workbench_image.* = .{};
+    }
+};
+
+/// Frames drawn by the CPU reference and saved as PNG files.
+const ReferenceImages = struct {
+    renderer: zui_draw.CpuRenderer,
+    gpa: std.mem.Allocator,
+    io: std.Io,
+
+    /// `text` is what the frames saved were measured with.
+    fn init(gpa: std.mem.Allocator, io: std.Io, text: anytype) !ReferenceImages {
+        return .{
+            .renderer = try .init(gpa, text, .{ .target_size_limit = reference_size_limit, .capacities = .{ .primitives = 1 << 14 } }),
+            .gpa = gpa,
+            .io = io,
+        };
     }
 
-    fn save(app: *ReviewOnRaylib, path: [:0]const u8) void {
-        app.review.renderer.saveScreenshot(path) catch |err| {
-            std.debug.print("could not save {s}: {t}\n", .{ path, err });
-            std.process.exit(1);
-        };
-        if (app.review.options.images_directory == null) std.debug.print("saved {s}\n", .{path});
+    fn deinit(images: *ReferenceImages) void {
+        images.renderer.deinit(images.gpa);
+    }
+
+    /// Draws `frame` into `size` pixels and writes it to `sub_path` of `directory`.
+    fn save(images: *ReferenceImages, frame: anytype, size: [2]u32, directory: std.Io.Dir, sub_path: []const u8) !void {
+        try images.renderer.zuiSubmit(.{ .offscreen = .{ .size = size } }, frame);
+        const drawn = images.renderer.sdrTarget();
+        var encoded: std.Io.Writer.Allocating = .init(images.gpa);
+        defer encoded.deinit();
+        try zui_draw.png.write(images.gpa, &encoded.writer, .{ .width = drawn.width, .height = drawn.height, .texels = drawn.texels });
+        try directory.writeFile(images.io, .{ .sub_path = sub_path, .data = encoded.written() });
     }
 };
 

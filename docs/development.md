@@ -11,7 +11,6 @@ place.
 Each package has its own `test` and `check`, run from its directory, and
 the root's `test-all` and `check-all` run them all. A package's own
 README lists its steps and what they need:
-[raylib](../renderers/raylib/README.md#development),
 [sokol](../renderers/sokol/README.md#development),
 [terminal](../renderers/terminal/README.md#development),
 [WebGL](../renderers/webgl/README.md#development),
@@ -190,20 +189,11 @@ minutes:
   snapshots exactly, and `apps/review/`'s, which compare a scripted
   review's verdicts and report with its snapshots exactly, also run on
   Windows and macOS, as `test-all` with `-Dpackages`;
-- `renderers/raylib/`: its tests and `check` on Windows and macOS; and
-  in one job on Linux, which builds it once, its tests, `check` and
-  `check -Dzui-tracy=true`, and under `xvfb-run` its conformance, its
-  `smoke` (the `tour` target's visit of every screen, the `test-card`
-  target's drawing of every scene and its `--hidden --script` through
-  the raylib host, and the `review` target's opening of the appearance
-  review, each in a hidden window and each failing unless its
-  diagnostics are clean) and a screenshot of each screen
-  `--list-screens` names. Only Linux runners give it OpenGL 3.3, through
-  Mesa;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
-  tests, its `check` there and for `wasm32-freestanding`, and its
-  conformance, which reads back through OpenGL, under `xvfb-run`;
+  tests, its `check` there, for `wasm32-freestanding` and with
+  `-Dzui-tracy=true`, and its conformance, which reads back through
+  OpenGL, under `xvfb-run`;
 - `renderers/terminal/`: its tests, its conformance, its `check`, and
   `smoke`, on Linux, Windows and macOS: the `tour` target's dump of
   every screen, which fails when a screen cuts a line of text short at
@@ -221,8 +211,9 @@ minutes:
   the `theme` example's `--check`, the `tour` target's visit of every
   screen, which fails on a layer or glyph atlas overflow or diagnostics
   that are not clean, the `test-card` target's drawing of every scene,
-  held to the same, and its script through the Wayland host's event
-  handlers; and the test card's `--script` again under `xvfb-run` with
+  held to the same, its script through the Wayland host's event
+  handlers, and the `review` target's drawing of 30 frames, held to the
+  same; and the test card's `--script` again under `xvfb-run` with
   `ZUI_HOST_BACKEND=x11`, through the X11 host's. A headless Weston has
   no seat, so no clipboard, and the `services` example's `--check` runs
   on a desktop, as the Windows examples do;
@@ -242,9 +233,9 @@ minutes:
 
 On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
 and `renderers/terminal/`'s steps run in one job, and
-`renderers/raylib/`'s and `renderers/sokol/`'s in another. Each step,
-and each package of a list, runs when its own package is reached, so a
-change to one package runs that package's steps alone.
+`renderers/sokol/`'s in another. Each step, and each package of a list,
+runs when its own package is reached, so a change to one package runs
+that package's steps alone.
 
 Every job sets Zig up through `.github/actions/setup-zig`, which turns
 off Windows Defender's real-time scanning on Windows, where it slows
@@ -273,8 +264,7 @@ and `hosts/web/`'s, in ReleaseSafe and in ReleaseFast, and
 `hosts/web/`'s `test-demo` in ReleaseSafe; `hosts/native/`'s tests in
 ReleaseSafe on Windows and under a headless Weston, and
 `examples/template/`'s under Weston; and the CPU the tour uses while
-idle, under Weston on the sokol renderer and under `xvfb-run` on raylib,
-shown in the job summary.
+idle, under Weston on the sokol renderer, shown in the job summary.
 
 The Cache cleanup workflow (`.github/workflows/cache-cleanup.yml`) runs
 after every CI run, daily, and by hand, where `dry-run` only prints what
@@ -407,8 +397,8 @@ The recipe the backends follow:
 `zui_testing.findRendererViolation` and `findHostViolation` return the
 first violation instead of failing, and the doc comments of
 `expectRendererConforms` and `expectHostConforms` list what a harness
-declares. `renderers/raylib/`, `renderers/sokol/` and
-`renderers/terminal/` each have a `src/conformance.zig` to copy.
+declares. `renderers/sokol/` and `renderers/terminal/` each have a
+`src/conformance.zig` to copy.
 
 ## Line endings
 

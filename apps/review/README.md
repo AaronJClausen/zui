@@ -9,10 +9,10 @@ the permutation is asked again: an approved look is a golden for free
 (SPEC.md §18.8).
 
 ```zig
-const App = zui_review.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
+const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
 
 pub fn main(init: std.process.Init) !void {
-    try zui_review.run(App, init, .{ .title = "zui review (raylib)", .size = zui_review.window_size });
+    try zui_review.run(App, init, .{ .title = "zui review (sokol)", .size = zui_review.window_size });
 }
 ```
 
@@ -43,7 +43,7 @@ pub const Badge = struct {
     }
 };
 
-const App = zui_review.App(.{ .Host = Host, .Renderer = Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib", .components = zui_review.typesOf(.{ Badge, AlbumChip }), .design = darkroom });
+const App = zui_review.App(.{ .Host = Host, .Renderer = Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol", .components = zui_review.typesOf(.{ Badge, AlbumChip }), .design = darkroom });
 ```
 
 A component without `declare` is a compile error:
@@ -127,9 +127,10 @@ color roles to change or the element to look at:
 
 A permutation that is accepted, and whose findings its defaults have
 too, is counted but not listed. Each image is
-`images/<hash of the key>.png`, `zui_review.imageFileName`; the raylib
-target saves them by screenshot until zui's CPU reference draws them
-without a GPU.
+`images/<hash of the key>.png`, `zui_review.imageFileName`; the native
+host's target saves them, each drawn by zui's CPU reference from the
+permutation's examined frame, which `App.paintEachPermutation` hands to
+it.
 
 `zui_review.writeCheck` writes a line for each permutation stale,
 unanswered, flagged or failing the audit, with its findings and the
@@ -178,10 +179,9 @@ an image of each permutation's texels, `Bench.imageTexels(slot)` at
 `Bench.grid.image_size`, gives it to `App.setImage`, and redraws it
 whenever `Bench.generation` moves.
 
-Raylib's target restyles within 21 ms of a save in Debug and 11 ms in
-ReleaseFast, with a component of 19 permutations, measured by
-`--measure-restyle` (see
-[its README](../../renderers/raylib/README.md#development)).
+The native host's target restyles within 16 ms of a save in Debug and 5
+ms in ReleaseFast on Linux, with a component of 19 permutations,
+measured by `--measure-restyle`.
 
 ## Targets
 
@@ -194,14 +194,14 @@ Its flags, which `zui_review.Options.parse` reads:
 | `--screenshot <path>` | for the target: save the window once the review settles, then quit |
 | `--verdicts <path>` | for the target: read the verdicts from this file, if it exists, and write them back each time they change |
 | `--report <dir>` | for the target: write `review.md` and `review.html` into this directory as the review ends |
-| `--images <dir>` | for the target: show each permutation alone, a window the stage's size, and save an image of each into this directory, then quit |
+| `--images <dir>` | for the target: save an image of each permutation, drawn by the CPU reference, into this directory, then quit |
 | `--workbench <name>` | show the workbench of the component of that name |
 | `--design <path>` | for the target: the workbench's design file, read at the start and each time it is saved |
 | `--measure-restyle <count>` | for the target: save the design file `<count>` times, each restyling every permutation, then print how soon after each save a frame showed it, and quit |
 
 | Target | Run from |
 |---|---|
-| raylib's window and renderer, with the verdict file, the report and the images, and the workbench with its design file | [renderers/raylib/](../../renderers/raylib/README.md#development), `zig build review` |
+| a native window, drawn by the sokol renderer, with the verdict file, the report and the images, and the workbench with its design file | [hosts/native/](../../hosts/native/README.md#development), `zig build review` |
 | the web host, in a browser; a page keeps no file, so its verdicts last while it is open | [hosts/web/](../../hosts/web/README.md#development), `zig build review` |
 
 ## Development
@@ -220,8 +220,6 @@ CI, naming its components and its design in place of zui's.
 
 ## Limits
 
-- Images come from a GPU renderer, raylib's, until the CPU reference
-  (`17-draw:03-cpu-reference`) exists.
 - A permutation's widget state styles every part of the component, so
   what a widget draws only while it is focused or hovered, such as a
   focus ring, is not drawn.
@@ -230,5 +228,5 @@ CI, naming its components and its design in place of zui's.
 - The workbench shows one component at a time, at glance, in the
   window's size when it opened; the web host's review does not offer it,
   since a page keeps no design file.
-- The workbench on a host without a file watch, such as raylib's, draws
-  a frame every 10 ms to look at the design file.
+- The workbench on a host without a file watch draws a frame every 10 ms
+  to look at the design file.

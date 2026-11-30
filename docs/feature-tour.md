@@ -337,19 +337,18 @@ content. A `backdrop_blur` is frosted glass: it blurs what zui drew
 beneath the element, within its rounded box, and lays its `tint` over
 it, painted between the shadow and the background. A renderer that does
 not declare `.backdrop_blur` draws the tint alone, so pick a tint that
-reads well unblurred. The sokol renderer blurs it; the raylib and
-terminal renderers draw the tint. The effects are copied when the
-element is declared, so a pointer to a local works, and an element
-without effects pays nothing for them, nor does a frame without any. Up
-to `limits.max_effects` elements a frame keep their effects, 256 by
-default; past it, an element is drawn without them and the diagnostics
-name the limit. A renderer that declares `.gradient` and `.shadow` in
-`zui_commands` gets those commands. For any other renderer, a gradient
-is lowered to a rectangle in its middle color and a shadow to nothing,
-and `frame.diagnostics.lowered` names what was lowered. The sokol
-renderer draws both and the backdrop blur, and its tour shows them on
-its Light & Depth screen; the raylib and terminal renderers draw the
-lowered forms.
+reads well unblurred. The sokol renderer blurs it; the terminal renderer
+draws the tint. The effects are copied when the element is declared, so
+a pointer to a local works, and an element without effects pays nothing
+for them, nor does a frame without any. Up to `limits.max_effects`
+elements a frame keep their effects, 256 by default; past it, an element
+is drawn without them and the diagnostics name the limit. A renderer
+that declares `.gradient` and `.shadow` in `zui_commands` gets those
+commands. For any other renderer, a gradient is lowered to a rectangle
+in its middle color and a shadow to nothing, and
+`frame.diagnostics.lowered` names what was lowered. The sokol renderer
+draws both and the backdrop blur, and its tour shows them on its Light &
+Depth screen; the terminal renderer draws the lowered forms.
 
 `src/ui/viewer.zig`
 
@@ -406,8 +405,7 @@ around them. A renderer that declares `.transform` gets
 `affine(bounds)` maps its units to its parent's; for any other, the
 element is drawn and hit as laid out, and `frame.diagnostics.lowered`
 names `.transform`. The sokol renderer draws transforms, on its tour's
-Transforms screen; the raylib and terminal renderers draw the element as
-laid out.
+Transforms screen; the terminal renderer draws the element as laid out.
 
 `src/ui/import.zig`
 
@@ -449,7 +447,7 @@ so a helper that returns an element names `Ui.Element`. The sokol
 renderer draws its own, `zui_sokol.Material`: a pattern between two
 colors (`solid`, `sheen`, `aurora`) drawn by its shader and moved by a
 phase the application turns, as on the tour's Harbour map under
-*Satellite*. The raylib and terminal renderers draw the fallback.
+*Satellite*. The terminal renderer draws the fallback.
 
 `src/ui/panels.zig`
 
@@ -490,8 +488,8 @@ and `frame.diagnostics.lowered_corner_shapes` names it.
 `zui.cornerShapeOf(payload)` reads a command's shape either way.
 `Tokens.look` gives each part its shape role's shape with its radius.
 The sokol and WebGL renderers trace all three, point for point alike;
-the raylib and terminal renderers draw them round. The renderer suite
-reads pixels near each shape's corners, where the three differ.
+the terminal renderer draws them round. The renderer suite reads pixels
+near each shape's corners, where the three differ.
 
 `src/ui/albums.zig`
 
@@ -731,8 +729,8 @@ its bold, italic and bold italic, and Liberation Mono, and only the ones
 you reference are embedded. Each renderer declares how it places glyphs,
 on the pixel grid or one per terminal cell, and the text lays out for
 it; a renderer has no fonts of its own, so the same typefaces draw on
-raylib, sokol, the browser and the terminal, and text in a font the text
-lacks is not drawn. Its fingerprint covers its fonts and placement, so a
+sokol, the browser and the terminal, and text in a font the text lacks
+is not drawn. Its fingerprint covers its fonts and placement, so a
 remote renderer with other fonts refuses your stream. The `zui`
 dependency re-exports it: `zui.module("zui_truetype")`. Every face of a
 collection loads: `Face.countIn(bytes)` says how many a `.ttc` holds and
@@ -748,7 +746,7 @@ const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 const zui_truetype = @import("zui_truetype");
 const zui_fonts = @import("zui_fonts");
-const zui_raylib = @import("zui_raylib");
+const zui_sokol = @import("zui_sokol");
 
 pub const Ui = zui.Context(.{ .Text = zui_truetype.Text });
 
@@ -758,7 +756,7 @@ pub const Typefaces = struct {
 
     /// Before the first frame: measuring may run on other threads.
     pub fn add(text: *zui_truetype.Text) !Typefaces {
-        text.placement = zui_glyphs.placementOf(zui_raylib.Renderer);
+        text.placement = zui_glyphs.placementOf(zui_sokol.Renderer);
         return .{
             .body = try text.addFont(zui_fonts.atkinson_hyperlegible_regular),
             .code = try text.addFont(zui_fonts.liberation_mono_regular),
@@ -783,7 +781,7 @@ and hit-test like any box. Give an image its `natural_size` and a `fit`
 image takes it, keeping its proportions when its width grows or is
 squeezed. Its `tint` is multiplied into its pixels and its
 `corner_radius` rounds each corner; both reach the renderer in the
-`image` command, and the raylib and sokol renderers draw them.
+`image` command, and the sokol renderer draws them.
 
 `src/ui/viewer.zig`
 
@@ -2131,8 +2129,8 @@ pub fn runLoader(app: *App, ui: *const Ui, io: std.Io) void {
 }
 ```
 
-The raylib renderer's tour loads its thumbnail grid this way and idles
-at 0% CPU.
+The tour loads its thumbnail grid this way, and idles at about 0.2% of a
+core on the native host.
 
 <a id="file-watch"></a>
 
@@ -3284,17 +3282,17 @@ hash, so a permutation whose drawing changes is asked again. The report,
 in Markdown and HTML, groups what needs work by component and by the
 axes that bring it, with each permutation's image and the color roles to
 change; `writeCheck` fails CI on a permutation stale, flagged or failing
-the audit. Run it with `zig build review` from `renderers/raylib/` or
+the audit. Run it with `zig build review` from `hosts/native/` or
 `hosts/web/`.
 
 `src/review_main.zig`
 
 ```zig
 const Review = zui_review.App(.{
-    .Host = zui_raylib.Host,
-    .Renderer = zui_raylib.Renderer,
+    .Host = zui_host.Host,
+    .Renderer = zui_sokol.Renderer,
     .Text = zui_truetype.Text,
-    .renderer_name = "raylib",
+    .renderer_name = "sokol",
     .components = zui_review.typesOf(.{ AlbumChip, ExposureSlider }),
     .design = darkroom,
 });
@@ -3324,7 +3322,7 @@ read from a ZON file that sets any part of your design over
 audited and drawn again; the next frame shows the new images with a
 badge on each the audit finds fault with, naming its checks. A file that
 is not a design keeps the last good one and shows its line and column.
-On raylib a save is drawn within 21 ms in Debug. Run it with
+On the native host a save is drawn within 16 ms in Debug. Run it with
 `zig build review -- --workbench AlbumChip --design $PWD/darkroom.zon`;
 your own target hands the file's bytes to `loadDesign` when
 `designCheckDue` says so.
@@ -3578,9 +3576,7 @@ pub fn main(init: std.process.Init) !void {
 
 Some of the notices it logs: *"limits.max_elements is 4096, but a frame
 needed 5210; what fit was drawn"*, and *"the full source `import_log`
-refused 12 publishes; raise its capacity"*. On raylib, the first frame
-appears about 290 ms after the process starts, and all but 5 ms of that
-is raylib opening its window.
+refused 12 publishes; raise its capacity"*.
 
 <a id="many-windows"></a>
 
@@ -3704,20 +3700,19 @@ call from the platform's callbacks.
 
 zui draws nothing and opens no windows itself. Renderers and hosts are
 plain types checked at compile time, with conformance suites each runs
-in its package's CI job. Today there are the raylib renderer and adapter
-host in `renderers/raylib/`, the sokol renderer in `renderers/sokol/`,
-the terminal renderer and host in `renderers/terminal/` (keys, the
-mouse's three buttons and wheel, focus and bracketed paste), and, in
-`hosts/native/`, the native Windows host (message loop on its own
-thread, per-monitor DPI, Mica, IME, clipboard, opening URLs, dropped
-files, file watching), and the native Linux host, which connects to
-Wayland where a compositor answers and to X11 otherwise
-(`ZUI_HOST_BACKEND=x11` or `wayland` forces one); on Wayland (many
-windows, fractional and buffer scale, pointer, wheel, keys through the
-compositor's keymap with their repeats, typed text, focus, cursor shapes
-or built-in cursor images, a title bar of its own where the compositor
-draws none, clipboard, dropped files, file watching through inotify,
-notifications, the portal's file dialogs and opening URLs, the
+in its package's CI job. Today there are the sokol renderer in
+`renderers/sokol/`, the terminal renderer and host in
+`renderers/terminal/` (keys, the mouse's three buttons and wheel, focus
+and bracketed paste), and, in `hosts/native/`, the native Windows host
+(message loop on its own thread, per-monitor DPI, Mica, IME, clipboard,
+opening URLs, dropped files, file watching), and the native Linux host,
+which connects to Wayland where a compositor answers and to X11
+otherwise (`ZUI_HOST_BACKEND=x11` or `wayland` forces one); on Wayland
+(many windows, fractional and buffer scale, pointer, wheel, keys through
+the compositor's keymap with their repeats, typed text, focus, cursor
+shapes or built-in cursor images, a title bar of its own where the
+compositor draws none, clipboard, dropped files, file watching through
+inotify, notifications, the portal's file dialogs and opening URLs, the
 environment from the desktop portal and UPower over D-Bus, and signals,
 sleep and waking as lifecycle events), and on X11 many windows with the
 same pointer, wheel, keys, repeats, focus, cursor, scale from `Xft.dpi`,
@@ -3803,9 +3798,9 @@ to sleep as `NextFrame` says while `zui_app.run` loops; `zuiRun`, when
 the platform owns the loop and the host calls the `zui.Driver` it is
 handed from its callbacks; or neither, for a window whose application
 steps a `Session` itself. A library that reports input as state rather
-than events, as raylib does, uses `InputSampler` to turn snapshots into
-the event log. `checkHostAndRenderer` fails to compile when a host and
-renderer share no surface kind.
+than events uses `InputSampler` to turn snapshots into the event log.
+`checkHostAndRenderer` fails to compile when a host and renderer share
+no surface kind.
 
 `zui-glfw/src/host.zig`
 
@@ -3917,9 +3912,9 @@ test "the D3D11 renderer passes zui's renderer suite" {
 
 The harness method signatures above are simplified. The exact set of
 declarations a harness needs is listed in the doc comments of
-`expectRendererConforms` and `expectHostConforms`. `renderers/raylib/`,
-`renderers/sokol/` and `renderers/terminal/` each have a
-`src/conformance.zig` you can copy.
+`expectRendererConforms` and `expectHostConforms`. `renderers/sokol/`
+and `renderers/terminal/` each have a `src/conformance.zig` you can
+copy.
 
 A harness may also hand the renderer suite a reference,
 `zui_draw.ConformanceReference`, the CPU reference drawing the same
@@ -4553,12 +4548,12 @@ These names compile, but they don't do anything yet. This list is from
   in between.
 - `labeledRow` leaves you to close the row, an asymmetry that's easy to
   get wrong.
-- Only the sokol renderer draws gradients and shadows so far; the raylib
-  and terminal renderers show a gradient as one flat color and no
-  shadow. Only the sokol renderer blurs a backdrop; the others draw its
-  tint. Only the sokol renderer draws a transform; the others draw the
-  element as laid out. Only the sokol renderer draws a material; the
-  others draw its fallback background.
+- Only the sokol renderer draws gradients and shadows so far; the
+  terminal renderer shows a gradient as one flat color and no shadow.
+  Only the sokol renderer blurs a backdrop; the others draw its tint.
+  Only the sokol renderer draws a transform; the others draw the element
+  as laid out. Only the sokol renderer draws a material; the others draw
+  its fallback background.
 - There are no samples yet. Start an app from the template project in
   `examples/template/`, a counter on the native host with a headless
   test; the tour, in `apps/tour/`, which every renderer and host runs,

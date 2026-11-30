@@ -8,7 +8,7 @@ a simulated harbour, in its training environment:
 `zui_tour` is Berthline, for any host, renderer and font system:
 
 ```zig
-const Tour = zui_tour.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
+const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
 ```
 
 is an application `zui_app.run` runs. It sets its text in the three
@@ -22,7 +22,6 @@ it with its own host, renderer and font system:
 
 | Target | Run from |
 |---|---|
-| raylib's window and renderer | [renderers/raylib/](../../renderers/raylib/README.md#the-tour) |
 | a native window, drawn by the sokol renderer | [hosts/native/](../../hosts/native/README.md#the-tour-on-a-native-host) |
 | the terminal | [renderers/terminal/](../../renderers/terminal/README.md) |
 | a browser, in a Web Worker | [hosts/web/](../../hosts/web/README.md) |
@@ -191,7 +190,7 @@ Ctrl+, Settings, F1 the Handbook, Ctrl+= and Ctrl+- zoom (through
 `FrameParams.zoom`), Ctrl+I the performance panel, Ctrl+L declares a
 frame at every refresh to watch the costs live, and Tab moves focus.
 
-![The Dashboard, Berthline's first page](../../renderers/raylib/docs/dashboard.png)
+![The Dashboard, Berthline's first page](../../docs/images/tour-dashboard.png)
 
 ## Development
 

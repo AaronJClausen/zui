@@ -12,13 +12,13 @@ ROADMAP.md says when each part is built.
 | **Core** (`zui`) | layout, interaction, state, the frame boundary, sources and demand, the vocabulary, tweens and springs, every contract and its checks | no OS calls, no drawing, no threads but the `Io` it is given; the same behavior on every target |
 | **Modules** (`zui_*`, in `core/`) | default sources, widgets, reflection, testing, tracing, the app runner, wire, debug, motion, color, icons | the public API only, enforced by the module boundary (SPEC.md §3.3) |
 | **Draw** (`zui_draw`, `draw/`) | a frame's commands turned into primitives and batches for every output that draws pixels, the CPU reference that executes them exactly, and its renderer for `offscreen` surfaces; today no window's renderer draws through it, and each does this by itself | pure Zig for every target the core builds for; memory fixed at `init`; the one consumer of commands for pixels |
-| **GPU** (`zui_gpu`, `gpu/`) | the GPU contract: devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back and the device's capabilities; a set of backends of which the first to start is kept; images and materials as zui's handles; a recording backend with no GPU; a backend for each API *(planned: `18-gpu:03-direct3d` to `18-gpu:07-webgpu`)*; today sokol_gfx, raylib and the page's JavaScript draw | implement the GPU contract; only the backends a build names compile; drivers are loaded at run time |
+| **GPU** (`zui_gpu`, `gpu/`) | the GPU contract: devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back and the device's capabilities; a set of backends of which the first to start is kept; images and materials as zui's handles; a recording backend with no GPU; a backend for each API *(planned: `18-gpu:03-direct3d` to `18-gpu:07-webgpu`)*; today sokol_gfx and the page's JavaScript draw | implement the GPU contract; only the backends a build names compile; drivers are loaded at run time |
 | **Text** (`text/`) | what font systems and renderers share (`zui_glyphs`: the one layout of a run into positioned glyphs, the placement a renderer declares, the atlas), font systems (`zui_truetype`), typefaces (`zui_fonts`); zui's own face reads and rasterizes fonts in Zig; its shaper and atlas replace the pen in stage 12 | a font system implements the text contract and lays text out through `zui_glyphs`; it never imports a renderer, and core never imports it |
-| **Renderers** | drawing, images, materials, and text where `zui_glyphs` lays it out; today one per library (sokol, raylib, WebGL, the terminal), planned one per output family (GPU, CPU, cells, wire) on `zui_draw` | implement the renderer contract; never import a host or a font system |
-| **Hosts** | windows and surfaces, the event loop, OS events and services, frame pacing, the accessibility bridge; planned: a frame clock for each surface (stage 19), the larger input vocabulary (stage 20), zui's own Wayland and X11 wire (stage 21), mobile (stage 24) | implement the host contract; never import a renderer; no adapter hosts once raylib leaves (`17-draw:05-renderers-on-zui-draw`) |
+| **Renderers** | drawing, images, materials, and text where `zui_glyphs` lays it out; today one per library (sokol, WebGL, the terminal), planned one per output family (GPU, CPU, cells, wire) on `zui_draw` | implement the renderer contract; never import a host or a font system |
+| **Hosts** | windows and surfaces, the event loop, OS events and services, frame pacing, the accessibility bridge; planned: a frame clock for each surface (stage 19), the larger input vocabulary (stage 20), zui's own Wayland and X11 wire (stage 21), mobile (stage 24) | implement the host contract; never import a renderer; no adapter hosts |
 | **Audio** *(planned: `25-audio:01-audio`)* | an output device that asks for buffers on its own thread, a mixer as a module, and a backend on each platform's own audio API | implement the audio contract; nothing on the audio thread allocates or waits |
 | **Theme packs** | OS design languages | skins: data only |
-| **Apps** (`apps/`) | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer's and host's `tour` and `test-card` targets run, and the appearance review (`zui_review`), which raylib's and the web host's `review` targets run | zui, its modules, `zui_glyphs` and `zui_fonts` only, and the review `zui_draw`, whose CPU reference draws the workbench's images; never a renderer, host or font system, which a target names |
+| **Apps** (`apps/`) | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer's and host's `tour` and `test-card` targets run, and the appearance review (`zui_review`), which the native host's and the web host's `review` targets run | zui, its modules, `zui_glyphs` and `zui_fonts` only, and the review `zui_draw`, whose CPU reference draws the workbench's images; never a renderer, host or font system, which a target names |
 
 Today:
 
@@ -28,7 +28,7 @@ Today:
                     zui_app (optional runner)
               ┌────────────────┼─────────────────┐
             host               │              renderer
-   (native, adapter, wire)     │      (sokol, raylib, web, wire)
+   (native, wire)              │      (sokol, web, wire)
               └───────┬────────┴────────┬────────┘
                       │                 │
         modules: async, widgets,     zui_wire
@@ -172,8 +172,8 @@ item of its group before any code builds on it:
 suite in `zui_testing` that every implementation runs in its package's
 CI job. The host and renderer contracts were proven by an adapter before
 a native implementation (the raylib adapter, then the Windows host); the
-adapter retires with raylib (`17-draw:05-renderers-on-zui-draw`). The
-GPU contract is proven by the CPU reference's side and one real backend
+adapter left with raylib (`17-draw:05-renderers-on-zui-draw`). The GPU
+contract is proven by the CPU reference's side and one real backend
 before the others are written, and the present contract by two hosts. An
 implementation's harness keeps only what is its own: its window, its
 renderer or host, and how it reads a frame back or makes the OS report
@@ -306,14 +306,14 @@ What exists today, by stage:
   generated from `Config.commands` and the payload types, with the three
   backends as renderers; the host contract, with `RecordBuilder` and the
   check that a host and a renderer share a surface kind, proven by the
-  raylib renderer's adapter host
-  (`03-contracts:06-raylib-adapter-host`); the conformance suites for
-  renderers and hosts in `zui_testing`, whose renderer suite the three
-  backends run in CI and whose host suite raylib's host runs;
-  `Features`, whose fields gate their APIs with compile errors naming
-  them; and `zui_app`, the loop of SPEC.md §6.1 as a library, with a
-  render thread, pacing and its reports, running the demo on raylib's
-  host.
+  raylib renderer's adapter host (`03-contracts:06-raylib-adapter-host`,
+  removed with raylib in `17-draw:05-renderers-on-zui-draw`); the
+  conformance suites for renderers and hosts in `zui_testing`, whose
+  renderer suite the backends run in CI and whose host suite the native
+  hosts run; `Features`, whose fields gate their APIs with compile
+  errors naming them; and `zui_app`, the loop of SPEC.md §6.1 as a
+  library, with a render thread, pacing and its reports, which first ran
+  the demo on raylib's host.
 - **Stage 4:** the Windows host in `hosts/native/`, with dropped files
   and lifecycle events in the record and the system material reported in
   the environment; the sokol renderer draws into its `win32` window,
@@ -333,8 +333,8 @@ What exists today, by stage:
   grow basis, `grow` starting from the content and `grow_from_min` from
   `min`; the `aspect_ratio` rule and images' natural sizes; dividers,
   `Border.between_children`, and images' tint and corner radius in the
-  `image` command, which `zui_raylib` and `zui_sokol` draw and the
-  renderer suite checks; the floating options, targets declared later,
+  `image` command, which `zui_sokol` draws and the renderer suite
+  checks; the floating options, targets declared later,
   `Floating.capture` and `Floating.clip`; right-to-left layout,
   `Layout.mirrored` inherited from the environment's direction and
   `Direction.right_to_left`; and wrapping rows, `ui.wrapChildren()`
@@ -364,22 +364,22 @@ What exists today, by stage:
   frame's diagnostics and fallbacks, the zone times its `ZoneTimer`
   tracer takes, the element tree and the hovered element's configs, in a
   theme reloaded from its file through the host's file watch; `zui_app`
-  hands it each frame through `zuiObserve`, and the raylib renderer's
-  tour opens it with F12. Behind `features.semantics`,
-  `Element.semantics` and `Frame.semantics()`, each node's role, label,
-  value, bounds, state and actions in tree order, kept beside its frame;
-  `action` events answered by `clicked`, `focused`, `adjusted`,
-  `manipulation`, `contextRequested` and `dismissed`; and every
-  `zui_widgets` control declaring its own, each scroll container's view
-  and each heading's level; `zui_host`'s Windows host bridges the list
-  to UI Automation through `zuiSemantics`, with every control's pattern,
-  state, changes and actions. `Frame.sweep()` checks the layout and
-  command invariants a frame must keep, and with
-  `features.safety_sweeps` `endFrame` panics on the first one broken.
-  The web host runs the tour in a browser: the tour in a Web Worker on
-  an `Io` stepped to the page's clock, its frames drawn over `zui_wire`
-  through WebGL 2 with four samples per pixel and the canvas's input
-  sent back as records, published to GitHub Pages.
+  hands it each frame through `zuiObserve`, and the tour opens it with
+  F12. Behind `features.semantics`, `Element.semantics` and
+  `Frame.semantics()`, each node's role, label, value, bounds, state and
+  actions in tree order, kept beside its frame; `action` events answered
+  by `clicked`, `focused`, `adjusted`, `manipulation`,
+  `contextRequested` and `dismissed`; and every `zui_widgets` control
+  declaring its own, each scroll container's view and each heading's
+  level; `zui_host`'s Windows host bridges the list to UI Automation
+  through `zuiSemantics`, with every control's pattern, state, changes
+  and actions. `Frame.sweep()` checks the layout and command invariants
+  a frame must keep, and with `features.safety_sweeps` `endFrame` panics
+  on the first one broken. The web host runs the tour in a browser: the
+  tour in a Web Worker on an `Io` stepped to the page's clock, its
+  frames drawn over `zui_wire` through WebGL 2 with four samples per
+  pixel and the canvas's input sent back as records, published to GitHub
+  Pages.
 
 The code and the spec still differ in these places, each closed by the
 roadmap item named:
@@ -387,7 +387,8 @@ roadmap item named:
 | Today | The spec | Where today | Item |
 |---|---|---|---|
 | a component asked for an icon under a design without an icon font draws none, as `Tokens.icon` gives null, but counts nothing: no widget draws an icon yet | it also counts it in `Diagnostics` (SPEC.md §19.8) | `core/src/context.zig`, `core/zui_widgets/` | `11-polish:27-essential-inputs` |
-| the review's report shows an image of each permutation saved by raylib's target, by screenshot of a GPU renderer's drawing; the web host's and the check's reports name the images without saving them | each permutation's image drawn the same on every machine (SPEC.md §3.1, §18.8) | `renderers/raylib/examples/review.zig`, `apps/review/src/report.zig` | `17-draw:03-cpu-reference`, which draws them without a GPU |
+| the review's report shows an image of each permutation only when the native host's target saves them, drawn by the CPU reference; the web host's and the check's reports name the images without saving them | each permutation's image saved by every target, drawn the same on every machine (SPEC.md §3.1, §18.8) | `hosts/native/examples/review.zig`, `apps/review/src/report.zig` | not queued: a page keeps no file |
+| the native host's tour and review save a screenshot of their window on Windows alone, and its test card none; on Linux they say the host cannot capture its window, and the CPU reference cannot draw a frame whose images are a sokol renderer's handles | a screenshot of any target's window, drawn the same on every machine (SPEC.md §3.1, §18.8) | `hosts/native/examples/` | not queued |
 | the review shows a permutation's `WidgetState` by styling every part of the component in it, so what a widget draws only while it is focused or hovered, such as a focus ring, is not drawn | each `WidgetState` as the component draws it (SPEC.md §18.8) | `apps/review/src/catalog.zig` | not queued: the core has no way to show a state without the input that makes it |
 | the review in a browser keeps its verdicts only while its page is open | the verdicts kept in the application's repository (SPEC.md §18.8) | `hosts/web/examples/review.zig` | not queued |
 | the tour's watch is a `popover` pinned above the status bar on every host, the native host that opens many windows among them | the watch in a window of its own where the host opens one, and the pinned popover elsewhere (`apps/tour/STORYBOARD.md` §5.14) | `apps/tour/src/tour.zig`, `apps/tour/src/root.zig` | not queued: the tour declares one window, and a second needs `zui_tour.App`'s `zuiDeclare` and `zuiLoader` to take a `zui.WindowId` |
@@ -401,16 +402,16 @@ roadmap item named:
 | a table reports the `list_box` role and its rows `option`s, and a tree its rows `option`s, since `zui.SemanticRole` has no grid, row, tree or tree item; a click selects one row and only the keyboard adds to a selection, since a click carries no modifiers, and there is no range selection or double-click to activate; a column's handle and the divider take the pointer across the pointer's target floor, 24, not 8, so the audit's target size holds; a resized column keeps its width when the text scale changes; a table's rows sit at multiples of their height in `f32`, so past 2^24 units, some 400,000 rows of 40, their positions round to 2 units and more; a tree declares every row it shows; without an icon font the sort arrows fall back to "^" and "v" and the tree's chevrons to ">" and "v"; a toolbar scrolls sideways so it learns its room, an item chosen from its overflow menu answers a frame later, and its overflow button is a text button, "More"; the command palette's query is a text field in the text field's look, not a transparent row with a line beneath, it matches a substring rather than scattered letters, and shows eight results at most, without a scrollbar; a property grid's group is a disclosure in its body type, not `label_strong`, and it marks no changed text or struct; `zui.design.Icon` has no left chevron, calendar or clock, so a calendar's month buttons are "\<" and ">" glyphs, a date or time picker's button a down chevron or, without an icon font, the dropdown's "v", and a drop zone's icon the down arrow; a color picker's field is 12 columns by 4 rows of gradients, flat where a renderer draws none, with its sRGB edge stepped per column, its handle filled with the color, its adjust action moving only lightness, and its hex and OKLCh fields the medium text field in the body type; its swatches are spaced by `s`, not `xs`, and the chosen one is ringed in `on_surface`, not the focus color, so no ring is read as focus against a neighbouring swatch; a calendar's days of other months are muted at full alpha, not 50%, so their text keeps its contrast, and a range's band does not run behind its ends or follow the pointer before its end is chosen; a date picker shows and takes ISO 8601 alone and its popover keeps the popover's `l` padding, not `m`; a time picker has a 24-hour clock alone, and its list is a popover of the dropdown's options, not the dropdown's popup; a drop zone's border is solid, since zui draws no dashes, and it shows a drag only of a payload, since hosts report no files dragged over the surface | the data components as their approved specs draw them (SPEC.md §19.2.1) | `core/zui_widgets_data/` | the roles, `23-accessibility:01-semantics`; click modifiers and range selection, `20-input:02-core-and-modules-adopt`; fuzzy matching is not queued |
 | `zui_widgets_views` draws its lines and curves in boxes, since the render commands have neither: a node graph's edges are boxes along short segments of their cubic, so their sides step, and a sparkline's or a line chart's line is a column of boxes every 2 units, at most 240; a sparkline's area is flat at 24% of the accent, not fading to clear downward, since a gradient per column spends a frame's effects; the views are drawn left to right in a right-to-left layout; a chart takes its series as a pointer to an array, so a seventh fails to compile, and its bars' corners are all square; a chart's plot and a sparkline report the `image` role, a code view the `scroll_area` role and each line a `label`, a node graph a `group` of `button` nodes, and a minimap a `group`, since `zui.SemanticRole` has no chart, document, graph or two-dimensional slider; a code view's lines scroll sideways without a scrollbar, by the wheel or Left and Right, and its level tags are text, "ERROR", "WARN", "INFO" and "DEBUG"; a selected node's border is `on_surface`, not the accent, so in high contrast the audit reads no ring of the focus color beside an edge in the accent; a port is always `outline`, since edges have no types; a node graph zooms by + and -, and by two fingers where the context has gestures, while the wheel pans it; a timeline's markers have no labels, and its times read minutes and seconds | the views as their approved specs draw them (SPEC.md §19.2.2) | `core/zui_widgets_views/` | paths, `17-draw:07-vocabulary`; the roles, `23-accessibility:01-semantics`; the rest are not queued |
 | `zui_host`'s X11 host reads no `PRIMARY` selection, and does not see a compositing manager start or stop until the root window's blur announcement changes | the X11 host making the Wayland host's reports | `hosts/native/linux/` | `21-windowing:08-data-transfer` (`PRIMARY`), `21-windowing:05-x11-on-its-own-wire` (the compositing manager's selection) |
-| `zui_draw` builds every frame's commands into primitives, but no renderer draws through it: each turns the commands into its library's calls by itself, `renderers/webgl/src/draw_list.zig` copying `renderers/sokol/src/renderer.zig`'s outline tracer, clip and transform stacks, gradient, shadow and border, and `renderers/raylib/` having a third tracer | one drawing stage, `zui_draw`, that every output drawing pixels uses (SPEC.md §1, §3.1) | `renderers/sokol/`, `renderers/webgl/`, `renderers/raylib/` | `17-draw:05-renderers-on-zui-draw` |
+| `zui_draw` builds every frame's commands into primitives, but no renderer draws through it: each turns the commands into its library's calls by itself, `renderers/webgl/src/draw_list.zig` copying `renderers/sokol/src/renderer.zig`'s outline tracer, clip and transform stacks, gradient, shadow and border | one drawing stage, `zui_draw`, that every output drawing pixels uses (SPEC.md §1, §3.1) | `renderers/sokol/`, `renderers/webgl/` | `17-draw:05-renderers-on-zui-draw` |
 | every shape is tessellated on the CPU each frame through sokol_gl's immediate mode, its corners traced as 8 segments and smoothed only by 4× multisampling, and nothing is kept between frames; sokol_gl's vertex and command limits and a failed atlas are not reported. `zui_draw` builds the 64-byte primitives within fixed memory and counts each overflow by name, but nothing executes them yet | one 64-byte primitive for each shape, its coverage the exact area computed at each pixel, built within fixed memory, an overflow counted in `Diagnostics` (SPEC.md §13.6) | `renderers/sokol/src/renderer.zig`, `renderers/webgl/src/draw_list.zig` | `17-draw:03-cpu-reference` to `17-draw:05-renderers-on-zui-draw` |
 | a shadow is its shape and six rings of fading triangles; a gradient is drawn in bands 4 units long, its color interpolated between their ends; an image is sampled by the application's sampler; an `scrgb_fp16` target blends in linear light, where an SDR target blends in the sRGB encoding | a shadow's smoothstep fade and a gradient's OKLab color at each pixel, images sampled bilinearly, and every target blending in the sRGB encoding, so an HDR frame differs from SDR only above SDR white (SPEC.md §13.6.4, §13.6.5) | `renderers/sokol/src/renderer.zig`, `renderers/sokol/src/destination.zig`, `renderers/webgl/` | `17-draw:05-renderers-on-zui-draw`, `17-draw:06-effects` |
-| the renderer suite compares a backend with the CPU reference only when its harness supplies one, which draw's harness alone does: the sokol, raylib, WebGL, terminal and native hosts' harnesses still check colors within 32 in 255 at a scale of 1 and text by its presence. With a reference, a declared backdrop blur or material differs from the reference, which draws a blur as its tint and a material as its fallback, and `zui_draw.ConformanceReference` takes only `reference.Image` handles | every backend compared with the CPU reference's pixels at scales of 1 to 2 within `zui_testing.reference_tolerances` (SPEC.md §3.1, §19.4) | `renderers/*/src/conformance.zig`, `hosts/native/`, `draw/src/conformance_reference.zig` | `17-draw:05-renderers-on-zui-draw`, `17-draw:06-effects` |
+| the renderer suite compares a backend with the CPU reference only when its harness supplies one, which draw's harness alone does: the sokol, WebGL, terminal and native hosts' harnesses still check colors within 32 in 255 at a scale of 1 and text by its presence. With a reference, a declared backdrop blur or material differs from the reference, which draws a blur as its tint and a material as its fallback, and `zui_draw.ConformanceReference` takes only `reference.Image` handles | every backend compared with the CPU reference's pixels at scales of 1 to 2 within `zui_testing.reference_tolerances` (SPEC.md §3.1, §19.4) | `renderers/*/src/conformance.zig`, `hosts/native/`, `draw/src/conformance_reference.zig` | `17-draw:05-renderers-on-zui-draw`, `17-draw:06-effects` |
 | `test-draw` holds the WebGL drawing to the CPU reference's rectangle interiors alone, temporarily: every other kind is reported, not failed, since WebGL traces corners as 8 segments, smooths with 1 or 4 samples, bands gradients and rings shadows | the browser's drawing within `zui_testing.reference_tolerances` for every kind (SPEC.md §20.1) | `hosts/web/web/check_draw.mjs`, `renderers/webgl/` | `17-draw:05-renderers-on-zui-draw` |
 | on the reference path the suite's `.scrgb_fp16` checks blend in sRGB's encoding, as §13.6.5 says; without a reference they still expect linear light, as the sokol renderer blends today | one blending model for every target (SPEC.md §13.6.5) | `core/zui_testing/renderer_conformance.zig` | `17-draw:05-renderers-on-zui-draw` |
 | lowering is decided at comptime only for every renderer that draws today; `zui_draw` lowers at run time what its `Device` says this device cannot draw, corner shapes and extended colors, and lists each in its own `Diagnostics`, and a GPU backend reports what its device can do in `zui_gpu.Capabilities`, but no renderer makes one into the other: a material is a batch of its own on a device with `Device.materials`, and no GPU renderer draws it with its pipeline yet | comptime for what a renderer can ever draw, run time for what this device cannot, both in `Diagnostics` (SPEC.md §1, principle 12) | `core/src/commands.zig`, `core/zui_app/`, `draw/` | `17-draw:05-renderers-on-zui-draw` |
-| the GPU contract has only its recording backend, which rasterizes nothing: sokol_gfx, raylib and the page's JavaScript own the device, and an image handle is a sokol id, not a `zui_gpu.Image` | `zui_gpu`, a contract with a backend for each API, and images and materials as zui's handles (SPEC.md §3.1, §16.8) | `renderers/sokol/`, `renderers/raylib/`, `renderers/webgl/web/` | `18-gpu:03-direct3d` to `18-gpu:07-webgpu`, `17-draw:05-renderers-on-zui-draw` |
-| the GPU is reached through sokol_gfx and raylib, the shaders through sokol-shdc, and the Direct3D composition swapchain through `composition.c` | zui's own backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU, with one set of shaders (SPEC.md §1, §21 stage 18) | `renderers/sokol/`, `renderers/raylib/` | `18-gpu:02-shaders` to `18-gpu:08-retire-sokol` |
-| `zui.Surface` is a union of native handles, `library` among them for a window raylib or sokol_app owns; a renderer derives the pixel size and matches windows by raw handle | a surface is a window's id, its pixel size, its scale, its format and a present path (SPEC.md §21 stage 19) | `core/src/surface.zig` | `19-present:01-contract` |
+| the GPU contract has only its recording backend, which rasterizes nothing: sokol_gfx and the page's JavaScript own the device, and an image handle is a sokol id, not a `zui_gpu.Image` | `zui_gpu`, a contract with a backend for each API, and images and materials as zui's handles (SPEC.md §3.1, §16.8) | `renderers/sokol/`, `renderers/webgl/web/` | `18-gpu:03-direct3d` to `18-gpu:07-webgpu`, `17-draw:05-renderers-on-zui-draw` |
+| the GPU is reached through sokol_gfx, the shaders through sokol-shdc, and the Direct3D composition swapchain through `composition.c` | zui's own backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU, with one set of shaders (SPEC.md §1, §21 stage 18) | `renderers/sokol/` | `18-gpu:02-shaders` to `18-gpu:08-retire-sokol` |
+| `zui.Surface` is a union of native handles, `library` among them for a window a library owns; a renderer derives the pixel size and matches windows by raw handle | a surface is a window's id, its pixel size, its scale, its format and a present path (SPEC.md §21 stage 19) | `core/src/surface.zig` | `19-present:01-contract` |
 | there is no frame clock: each host paces as it can, Windows and X11 return at once from `.immediately`, Wayland waits for one frame callback for all windows, and the terminal does not pace | a frame clock for each surface, and the instant a frame is expected on screen in the record (SPEC.md §21 stage 19) | `core/src/record.zig`, `hosts/native/`, `renderers/terminal/` | `19-present:01-contract`, `19-present:03-hosts-keep-time` |
 | nothing owns commit, resize or loss: the Wayland host learns of a drawn frame from `zuiApply`, called before a render thread's submit; a renderer's error ends the run; a render thread is waited on without a bound; there is no damage or redraw event | the host owns its commit, a resize is acknowledged by the frame drawn for it, a lost device is an ordinary event, and a frame that changes little draws little (SPEC.md §21 stage 19) | `core/zui_app/zui_app.zig`, `hosts/native/` | `19-present:02-the-app-loop`, `19-present:04-loss-and-resize`, `19-present:05-damage` |
 | the terminal maps 8×16 layout units to a cell in its own package, so a line under half a cell vanishes | the core snaps to whatever a surface addresses, a pixel or a cell (SPEC.md §21 stage 19) | `renderers/terminal/src/root.zig`, `core/src/emission.zig` | `19-present:06-units-for-cells` |
@@ -425,8 +426,7 @@ roadmap item named:
 | the browser runs the tour two ways, a thin client over `zui_wire` and the host in a worker; the host needs cross-origin isolation; every `keydown` on the canvas is cancelled; there is no URL or history | one way to run, single-threaded by default, the browser's own text entry and keys, and an address (SPEC.md §21 stage 22) | `hosts/web/` | `22-web:01-one-way-to-run` to `22-web:04-location-and-documents` |
 | only the Windows host bridges semantics, copying every node each frame whether a client listens or not; the web page is one canvas | semantics sent as changes, bridged on every host (SPEC.md §21 stage 23) | `hosts/native/windows/accessibility.zig`, `hosts/web/` | `23-accessibility:01-semantics` to `23-accessibility:04-windows` |
 | the test card's `--script` does not run on the Windows host: its target says the host cannot deliver the script's input and quits without failing; on Linux the script reaches the host through its listeners' handlers, not through the compositor | the script through every host's own event path (`roadmap/11-polish.md`, `11-polish:42-scripted-input`) | `hosts/native/examples/test_card.zig` | not queued: posting the window its messages, as `many-windows --check` does on Windows, would carry it |
-| the raylib renderer and its adapter host, and the `library` surface, exist | no adapter hosts; renderers by output family on `zui_draw` (SPEC.md §1, §3.2) | `renderers/raylib/`, `core/src/surface.zig` | `17-draw:05-renderers-on-zui-draw`, `18-gpu:08-retire-sokol` |
-| the review's workbench on raylib's host looks at its design file every 10 ms, as that host has no file watch, so it draws about 100 frames a second while nothing changes | restyled by the host's file watch, idle between saves (SPEC.md §18.8) | `renderers/raylib/examples/review.zig`, `apps/review/src/root.zig` | `17-draw:05-renderers-on-zui-draw`, which moves the review to a host with a file watch |
+| the sokol renderer draws one library's calls, not an output family's primitives, and the `library` surface exists | renderers by output family on `zui_draw` (SPEC.md §1, §3.2) | `renderers/sokol/`, `core/src/surface.zig` | `17-draw:05-renderers-on-zui-draw`, `18-gpu:08-retire-sokol` |
 | there are no mobile hosts | Android and iOS hosts on the contracts of stages 19 and 20 (SPEC.md §3.1, §21 stage 24) | `hosts/` | `24-mobile:01-android`, `24-mobile:02-ios` |
 | there is no audio | an audio contract with a backend on each platform (SPEC.md §3.1, §21 stage 25) | — | `25-audio:01-audio` |
 | `zui_profile` records zui's zones and the application's zones, marks, regions and limits, and the I/O, tasks and waits of the `Io` it wraps, into per-thread rings and a versioned raw trace, with each zone's hardware counters, sampled call stacks, precise loads and the modules loaded on Linux, but samples nothing on Windows, where an ETW session is not built yet, `RUN` gives no instant the process was created, and the inspector still reads `ZoneTimer`; `zui-profile` analyzes a trace into `report.md` and `report.json` and answers queries over it, but names addresses only from DWARF, not from a PDB, takes the display's frame interval as its default, since the trace does not record `Config.frame_interval_ns`, and has no viewer, startup and closing, or scripted and guided runs | `zui_profile` with I/O, waits, counters and samples; `zui-profile`, which analyzes the trace into `report.md`, `report.json` and queries, and sets the machine steady and back (SPEC.md §19.12) | `core/zui_profile/`, `profile/` | `26-profile:07-viewer`, `26-profile:08-startup-and-close`, `26-profile:09-scripted-runs`, `26-profile:10-guided-runs`; the ETW session and PDB symbols are not queued yet; the inspector reading `frameTimes()`, set aside by the owner from `26-profile:02-collector`, is not queued yet |
@@ -453,11 +453,10 @@ zui is one repository of packages, each with its own `build.zig` and
 | `apps/tour/` | `zui_tour` | the tour, Berthline, a harbour management platform on a simulated port that uses every zui feature, `App(.{ .Host, .Renderer, .Text, .renderer_name })` for `zui_app` to run, which gives the font system the three `zui_fonts` typefaces, lays text out for the placement the renderer declares, and offers a screen only when the renderer draws its commands, and acts on its flags, its idle measurement among them; `Kit` and `Tour`, for a driver that begins and ends the frames itself; its headless test on renderers that draw every optional command and none, in pixels and in cells; no third-party library in the module, so the root re-exports it |
 | `apps/test_card/` | `zui_test_card` | the test card, a small, fixed application every backend draws for the checks that run it: seven regions at 640×384 units, each with an id, in six scenes, each a pure function of its state, whose input the card makes in place of the host's; its script, `script.steps`, which `--script` runs through the host's own input, each step checked against the values the card prints, its focus and a reference card's drawing of the step's scene, a target's `Config.ScriptDriver` handing each input to its host; `App(.{ .Host, .Renderer, .Text, .renderer_name })` for `zui_app` to run, in the three `zui_fonts` typefaces laid out for the placement the renderer declares; `Card`, for a driver that begins and ends the frames itself; its headless test on renderers that draw every optional command and none, in pixels and in cells; no third-party library in the module, so the root re-exports it |
 | `apps/review/` | `zui_review` | the appearance review, `App(.{ .Host, .Renderer, .Text, .renderer_name })` for `zui_app` to run over `Config.components` at `Config.level`: every permutation examined at `init` in a context of its own, for a renderer that draws every optional command, hashed and audited; the permutation under the cursor shown on a stage in its environment; the verdicts, a ZON file by `PermutationKey` and command hash, in fixed room, read from and written to bytes the target gives and takes; the report in Markdown and HTML; `writeCheck`, and the `check-verdicts` tool that fails a review not done; the workbench, one component's permutations drawn by `zui_draw`'s CPU reference into images and restyled from a design file's bytes, each failing one badged; its headless test, a scripted session pinned as snapshots; no third-party library in the module, so the root re-exports it |
-| `renderers/raylib/` | `zui_raylib` | the raylib renderer and the raylib adapter host, their conformance harness, and the `tour` and `test-card` targets on them, in `zui_truetype`'s text; raylib, fetched lazily; it leaves, with its adapter host, in `17-draw:05-renderers-on-zui-draw` |
 | `renderers/sokol/` | `zui_sokol` | the sokol renderer, on sokol_gfx through sokol-zig, its conformance harness and its shaders; sokol, fetched lazily. Its targets are `hosts/native/`'s; it is the bridge under the drawing stage until zui's own backends pass, and leaves in `18-gpu:08-retire-sokol` |
 | `renderers/terminal/` | `zui_terminal` | the terminal renderer, the terminal host, its input decoder and raw-mode terminal, its conformance harness, and the `tour` and `test-card` targets on them, in `zui_truetype`'s text laid out in cells |
 | `renderers/webgl/` | `zui_webgl` | the browser's drawing of a frame, laid out in WebAssembly as triangles, as the sokol renderer lays it out, and drawn through WebGL 2 with four samples per pixel: shapes, text from a `zui_glyphs` atlas, backdrop blurs and materials; and `Renderer`, which lays a frame out in the instance that declares it and hands it to the page's drawing of its `.web` canvas; no third-party library; its drawing becomes the WebGL 2 backend in `18-gpu:05-webgl2` |
-| `hosts/native/` | `zui_host` | native hosts, one directory per OS, chosen by target: `windows/` (`04-native-host:01-windows-host`) and `linux/`, on Wayland or X11, chosen at run time (`10-reach:01-linux-host`), their conformance harnesses, and their examples, drawn by the sokol renderer: the `tour` and `test-card` targets among them; sokol, fetched lazily through `renderers/sokol/` for the examples alone |
+| `hosts/native/` | `zui_host` | native hosts, one directory per OS, chosen by target: `windows/` (`04-native-host:01-windows-host`) and `linux/`, on Wayland or X11, chosen at run time (`10-reach:01-linux-host`), their conformance harnesses, and their examples, drawn by the sokol renderer: the `tour`, `test-card` and `review` targets among them; sokol, fetched lazily through `renderers/sokol/` for the examples alone |
 | `hosts/web/` | `zui_web` | the browser, as a thin client over `zui_wire` (`09-seeing-the-ui:04-demo-in-browser`), then a web host (`10-reach:02-web-host`); today the client's decoder, in WebAssembly, which draws through `renderers/webgl/` and is checked against the CPU reference drawing the tour's frames, and the page's input written back as records the tour takes, with the cursor its frames ask for shown on the canvas; and the tour in a Web Worker on an `Io` of its own, declared for `zui_webgl.Renderer`, whose tasks take turns on workers sharing its memory, drawing the frames it draws natively and timing them on the worker's clock; `Host`, the web host, which runs an application in a dedicated worker drawing on the canvas its page transferred, and the tour target on it, whose page is the one published to GitHub Pages from CI and made cross-origin isolated by a service worker of its own; `draw/`, by path, for `test-draw`'s reference |
 | `themes/` | `zui_themes` | designs as `zui.design.Design`s, data in the core's vocabulary: the OS design languages Fluent, libadwaita and Breeze (`11-polish:08-zui-themes`), and fifteen for kinds of application, website and game: professional, tooling, colourful, for children, nerdy and social (`11-polish:48-designs-for-kinds-of-application`), and angular, boring, hobby, fun, maximalist, niche, futuristic, dystopian and alien (`11-polish:49-more-designs-from-tokens`), each with a `Profile` of the kind of software it is for and the face it sets its text in, and each checked with `zui_design` in its tests |
 | `examples/` | `zui_examples` | samples (`11-polish:10-samples`); a skeleton today |
@@ -482,12 +481,12 @@ otherwise the pixel grid), and a font system lays text out for it. A
 renderer is handed the text contract its frames were measured with as
 `anytype`, erases it to `zui_glyphs.Fonts`, rasterizes the glyphs a
 frame needs into a `zui_glyphs.Atlas` reserved at `init`, in the texels
-its texture takes (sokol and raylib RGBA, the browser RG8), and places
-the quads `zui_glyphs.glyphQuads` gives it, each half a texel wider than
-its glyph's coverage, into the blank texels the atlas keeps between
-glyphs, so a pixel on a turned glyph's edge looks the same whichever way
-a rasterizer decides it; so no renderer names a font system's type, and
-no renderer advances a pen of its own. `zui_draw`'s scene builder keeps
+its texture takes (sokol RGBA, the browser RG8), and places the quads
+`zui_glyphs.glyphQuads` gives it, each half a texel wider than its
+glyph's coverage, into the blank texels the atlas keeps between glyphs,
+so a pixel on a turned glyph's edge looks the same whichever way a
+rasterizer decides it; so no renderer names a font system's type, and no
+renderer advances a pen of its own. `zui_draw`'s scene builder keeps
 each text's quads' glyphs in a `zui_glyphs.RunStore` between frames, so
 a text that has not changed is not laid out again. A renderer has no
 fonts of its own: text in a font id the fonts do not have is not drawn.
@@ -505,25 +504,22 @@ when a push changes something under `core/`.
 
 A target is a `main` in a renderer's or host's package that names an
 app, a host, a renderer and a font system at one place, as
-`renderers/raylib/examples/tour.zig` names `zui_tour.App` on
-`zui_raylib.Host`, `zui_raylib.Renderer` and `zui_truetype.Text`, adding
-only what its host or its flags need (screenshots, the startup
-measurement, the terminal's `--dump`). Each host builds a `FrameRecord`,
-from events where its library reports them and through
-`zui.InputSampler` where it reports state (raylib), then waits as
-`nextFrame` says. Each is a renderer
+`hosts/native/examples/tour.zig` names `zui_tour.App` on
+`zui_host.Host`, the sokol renderer and `zui_truetype.Text`, adding only
+what its host or its flags need (screenshots, the terminal's `--dump`).
+Each host builds a `FrameRecord`, from events where its library reports
+them and through `zui.InputSampler` where it reports state, then waits
+as `nextFrame` says. Each is a renderer
 (`03-contracts:01-renderer-contract`): a `Renderer` type implementing
-the renderer contract, whose `config()` (`zui_raylib`'s through
+the renderer contract, whose `config()` (`zui_sokol`'s through
 `zui_app.contextConfig`) builds the `Config` from its declarations, so
 its `switch` over the commands names exactly what it draws (the
-terminal's names only the five base commands). `zui_raylib` is also a
-host (`03-contracts:06-raylib-adapter-host`): `zui_raylib.Host` waits in
-GLFW and samples raylib's input, and its targets run through `zui_app`;
-so is `zui_terminal`: `zui_terminal.Host` decodes the terminal's input
-and waits on it, closes at `close`, and its targets run through
-`zui_app`. The sokol renderer has no host of its own: it draws into a
-native host's `win32` window without sokol_app, with D3D11 through a
-DirectComposition swapchain that keeps alpha so a system material shows
+terminal's names only the five base commands). `zui_terminal` is also a
+host: `zui_terminal.Host` decodes the terminal's input and waits on it,
+closes at `close`, and its targets run through `zui_app`. The sokol
+renderer has no host of its own: it draws into a native host's `win32`
+window without sokol_app, with D3D11 through a DirectComposition
+swapchain that keeps alpha so a system material shows
 (`04-native-host:02-system-material`), and `zui_host` runs the tour and
 the test card that way (`04-native-host:01-windows-host`), through
 `zui_app` in `zui_truetype`'s text
@@ -567,26 +563,6 @@ cells that differ, with which the test card's `--dump --check` compares
 each scene with its committed snapshot, and `--dump --approve` writes
 them.
 
-The raylib renderer, `zui_raylib`, names raylib as a lazy dependency, so
-raylib is fetched only when the package's own `build()` runs, as the
-root's does not. `src/root.zig` holds the `Renderer`, which draws into
-raylib's own window or a render texture (`.library`) and draws the text
-contract it is given from a `zui_glyphs` atlas uploaded as a texture,
-and the `Host`, which samples raylib's state through `zui.InputSampler`
-and waits in GLFW past raylib, with a timeout for an instant.
-`src/conformance.zig` runs both suites in hidden windows: the renderer
-suite reads each frame back from a render texture, and the host suite
-scripts the sampled state through `Host.script`; its text is
-`zui_truetype.Text`, in its default font. `examples/tour.zig` runs the
-tour through `zui_app`, with screenshots drawn offscreen, the startup
-measurement and the run's report in `zui_debug`'s panel, and
-`examples/test_card.zig` the test card, with its screenshots drawn
-offscreen too. On Linux its build links through LLVM and LLD, because
-Zig's own ELF linker rejects the `.sframe` relocations in the system's
-crt1.o, and moves raylib's system libraries from its static library onto
-the module, because LLD fails the link on the shared libraries Zig would
-archive into it.
-
 The sokol renderer, `zui_sokol`, names sokol-zig as a lazy dependency,
 and `text/truetype/` by path for its conformance harness, so sokol-zig
 is fetched only when the package's own `build()` runs, as the root's
@@ -610,7 +586,7 @@ a sokol_app window's first frame, into the swapchain and into offscreen
 images, always with OpenGL, since sokol_gfx cannot read a frame back and
 the harness reads it with `glReadPixels` and `glGetTexImage`; its text
 is `zui_truetype.Text`, in its default font. On Linux its build links
-through LLVM and LLD, as the raylib renderer's does.
+through LLVM and LLD, as the native host's does.
 
 The native hosts, `zui_host`, choose their directory by the target's OS:
 `zui_host.Host` is `windows.Host` or `linux.Host`, and any other OS is a

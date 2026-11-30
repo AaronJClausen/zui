@@ -92,7 +92,7 @@ packages.
 | Not in zui | Why | Where it goes instead |
 |---|---|---|
 | drawing, OS calls or threads of its own in the core | the core behaves the same on every target, and a frame stays data | hosts, the drawing stage, GPU backends and text, behind contracts (§3.1, §16) |
-| a third-party layer between zui and the system: a windowing, graphics or font library | each ties zui to its stack and its limits, and stands between a target and the best it can do | zui's own hosts, GPU backends, drawing stage and text (§3.1); sokol, raylib and stb_truetype leave by stages 17, 18 and 12 (§21) |
+| a third-party layer between zui and the system: a windowing, graphics or font library | each ties zui to its stack and its limits, and stands between a target and the best it can do | zui's own hosts, GPU backends, drawing stage and text (§3.1); raylib has left (stage 17); sokol and stb_truetype leave by stages 18 and 12 (§21) |
 | a Linux build without libc | the vendors' GPU drivers need its loader | libc stays; the rest of the system's libraries are loaded at run time |
 | a general-purpose graphics library | zui's GPU contract is only as wide as its drawing stage needs | applications that need more use the GPU contract's materials, or their own renderer |
 | a retained widget tree | immediate mode is the model | the keyed state table (§12) |
@@ -133,8 +133,8 @@ packages.
 | **Draw** (`zui_draw`) *(planned: stage 17)* | a frame's commands turned into primitives and batches for every output that draws pixels, and the CPU reference renderer that executes them exactly (§13.6) | pure Zig, for every target the core builds for; memory fixed at `init`; one implementation, which every pixel output uses |
 | **GPU** (`zui_gpu`) | the GPU contract (§16.8): devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back, and what this device can do; images and materials as zui's handles; a recording backend with no GPU; *(planned: stage 18)* a backend for each API: Direct3D 12, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal | implement the GPU contract; only the backends a build names compile, and the first that starts at run time is used; the system's drivers are loaded at run time |
 | **Text** | faces, shaping, rasterizing and the glyph atlas; typefaces; the layout of a run that font systems and renderers share | implement the text contract; never import a renderer. Today zui's own face and a per-codepoint pen; zui's runs and shaper replace the pen (stage 12) |
-| **Renderers** | one for each output family: GPU (`zui_draw` over a set of backends), CPU (the reference), the terminal's cells and the wire. Today one for each library: sokol, raylib, WebGL and the terminal, each drawing by itself | implement the renderer contract, and may implement the text contract; never import a host |
-| **Hosts** | windows and surfaces, the frame clock, the event loop, input and text input, OS events and services, the accessibility bridge: Windows, Wayland, X11, the terminal and the web; later macOS, Android and iOS | implement the host contract; never import a renderer; each speaks the system's own ABI or wire, with no adapter hosts once their libraries leave (stage 17) |
+| **Renderers** | one for each output family: GPU (`zui_draw` over a set of backends), CPU (the reference), the terminal's cells and the wire. Today one for each library: sokol, WebGL and the terminal, each drawing by itself | implement the renderer contract, and may implement the text contract; never import a host |
+| **Hosts** | windows and surfaces, the frame clock, the event loop, input and text input, OS events and services, the accessibility bridge: Windows, Wayland, X11, the terminal and the web; later macOS, Android and iOS | implement the host contract; never import a renderer; each speaks the system's own ABI or wire, with no adapter hosts |
 | **Audio** *(planned: stage 25)* | an output device that asks for buffers on its own thread, and a mixer | implement the audio contract; nothing on the audio thread allocates or waits |
 | **Theme packs** | design languages as `zui.design.Design`s (§18) | data only; import only `zui` |
 
@@ -165,7 +165,7 @@ The diagram is the plan's (§21, stages 12 and 14 to 25). Today the
 drawing stage builds primitives and the GPU contract is written, but no
 renderer draws through either and no backend but the recording one
 exists: each renderer turns the commands into its library's calls by
-itself, and sokol_gfx, raylib and the page's JavaScript own the GPU.
+itself, and sokol_gfx and the page's JavaScript own the GPU.
 
 - **The core depends on nothing,** and owns the vocabulary every layer
   speaks: `FrameRecord`, `Event`, `RenderCommand`, `Color`, `Rect`,
@@ -191,7 +191,7 @@ does not exist yet; the stage that adds it is named.
 | `apps/` | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer and host runs |
 | `themes/` | the OS design languages as `Design`s (`zui_themes`) |
 | `examples/` | samples and the template project |
-| `renderers/` | renderers, one package each: today `raylib/` (`zui_raylib`, which also holds an adapter host), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: one for each output family, the GPU renderer and the CPU renderer beside the terminal's; `raylib/` leaves with `17-draw:05-renderers-on-zui-draw`, `sokol/` with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
+| `renderers/` | renderers, one package each: today `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: one for each output family, the GPU renderer and the CPU renderer beside the terminal's; `sokol/` leaves with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
 | `profile/` *(planned: stage 26)* | `zui-profile`, the profiler's analyzer, a native program; the collector it reads is the module `zui_profile`, in `core/zui_profile/` (§19.12) |
 | `agent/` *(planned: stage 29)* | `zui-agent`, the agents' program, which starts and attaches to applications, sends them requests, runs and exports scripts, audits and serves MCP tools, and the headless targets of zui's apps; the side inside the application is the module `zui_agent`, in `core/zui_agent/` (§19.14) |
 | `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-on-its-own-wire`, `21-windowing:05-x11-on-its-own-wire`), and the mobile hosts join it (stage 24) |
@@ -2480,7 +2480,7 @@ the renderer did not declare is a compile error at that `switch`.
 `zui_render_thread` (default `false`) says that `zuiSubmit` may be
 called on a thread other than the one that made the renderer and its
 surface, so `zui_app` may submit from a render thread of its own. A
-renderer bound to its thread's graphics context, as raylib's is, leaves
+renderer bound to its thread's graphics context, as sokol's is, leaves
 it out.
 
 `zuiAttachSurface(self, surface) !void` and
@@ -2910,9 +2910,9 @@ The guards are `zui_app.ServicesOf(Host)`'s `has_clipboard`,
 `has_menu_bar` and `has_file_watch`, each known at compile time, so a
 call inside one is not compiled for a host without the service; a call
 outside its guard on such a host fails naming the guard:
-`` "zui_app: zui_raylib.Host has no `zuiNotifications`; guard the call with `if (zui_app.ServicesOf(zui_raylib.Host).has_notifications)`" ``.
+`` "zui_app: zui_terminal.Host has no `zuiNotifications`; guard the call with `if (zui_app.ServicesOf(zui_terminal.Host).has_notifications)`" ``.
 `zui_app.Windows(App).has_many_windows` guards opening a window:
-`"zui_app: zui_raylib.Host opens one window (its zui_capabilities.windows is .one), so demo.App cannot open another"`.
+`"zui_app: zui_terminal.Host opens one window (its zui_capabilities.windows is .one), so demo.App cannot open another"`.
 
 ### 16.7 Skin
 
@@ -4618,8 +4618,8 @@ while (editor.running()) {
 
 ```zig
 const App = struct {
-    pub const Host = zui_raylib.Host;
-    pub const Renderer = zui_raylib.Renderer;
+    pub const Host = zui_host.Host;
+    pub const Renderer = zui_sokol.Renderer;
     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Sources = AppSources }));
 
     sources: AppSources = .{},

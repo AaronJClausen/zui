@@ -37,9 +37,8 @@ Implemented so far:
 - **Stage 10:** the Linux host on Wayland and X11, the web host, host
   services, custom title bars, many windows, and who owns the loop.
 - **Planned, stages 12 and 14 to 25:** zui's own drawing stage, GPU
-  backends, presentation, input, windowing and text, in place of sokol
-  and raylib; then the web, accessibility on every host, mobile and
-  audio.
+  backends, presentation, input, windowing and text, in place of sokol;
+  then the web, accessibility on every host, mobile and audio.
 
 [docs/feature-tour.html](docs/feature-tour.html) walks through every
 shipped feature in the code a consumer writes, with semantic
@@ -190,7 +189,6 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; no renderer draws through it yet |
 | `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU; no real backend yet |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system, reading and rasterizing TrueType fonts in Zig, and the bundled typefaces |
-| `zui_raylib` | [renderers/raylib/](renderers/raylib/README.md) | a raylib renderer and adapter host, until the drawing stage replaces them |
 | `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |
 | `zui_terminal` | [renderers/terminal/](renderers/terminal/README.md) | a renderer and host on the terminal, in 24-bit-color cells |
 | `zui_webgl` | [renderers/webgl/](renderers/webgl/README.md) | the browser's drawing of a frame through WebGL 2 |

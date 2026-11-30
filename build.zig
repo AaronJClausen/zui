@@ -16,7 +16,6 @@ const packages = [_][]const u8{
     "examples",
     "examples/template",
     "renderers/terminal",
-    "renderers/raylib",
     "renderers/sokol",
     "renderers/webgl",
     "hosts/native",

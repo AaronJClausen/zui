@@ -94,34 +94,7 @@ frame before, so each click follows a frame that declared the button.
 
 ## Another renderer
 
-To draw with raylib on its own window instead (Windows, Linux and macOS;
-on Linux it needs
-`libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev`):
-
-- in `build.zig`, replace the `zui_sokol` and `zui_host` dependencies
-  and imports with one:
-
-  ```zig
-  const zui_raylib = declaring(zui.builder.dependency("zui_raylib", zui_arguments), "zui_raylib") orelse return;
-  // in the app's imports:
-  .{ .name = "zui_raylib", .module = zui_raylib.module("zui_raylib") },
-  ```
-
-  and drop the `switch` on the OS before it, since raylib opens windows
-  on macOS too;
-
-- in `src/main.zig`, import `zui_raylib` in place of `zui_host` and
-  `zui_sokol`, delete `SokolRenderer`, and name raylib's host and
-  renderer:
-
-  ```zig
-  const Ui = zui.Context(zui_app.contextConfig(zui_raylib.Renderer, .{ .Text = zui_truetype.Text }));
-  // in App:
-  pub const Host = zui_raylib.Host;
-  pub const Renderer = zui_raylib.Renderer;
-  ```
-
-`src/counter.zig` and the test do not change.
+`src/counter.zig` and the test do not change under another renderer.
 [renderers/](../../renderers/) holds the others: a terminal renderer and
 host, and WebGL for the browser.
 
@@ -129,7 +102,7 @@ host, and WebGL for the browser.
 
 - The native host opens windows on Windows and Linux (Wayland or X11)
   only; on macOS `zig build run` fails with that message, and `test` and
-  `check` still build. Use raylib there.
+  `check` still build, as macOS has no window host yet.
 - On Linux the link prints `warning(link): unexpected LLD stderr` and a
   `failed command:` line for sokol's library and still succeeds.
 - The template has one window and no data from outside it; a source

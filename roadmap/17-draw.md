@@ -32,7 +32,7 @@ slices it then.
 | `17-draw:02-scene-builder` The scene builder | done: the text wall in 102 µs and the box tree in 12.6 µs, in benchmarking mode |
 | `17-draw:03-cpu-reference` The CPU reference renderer | done |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | done; `test-draw` holds WebGL to interiors alone until `17-draw:05` |
-| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | not started |
+| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | in progress: slice 1, raylib removed; the sokol and WebGL renderers on `zui_draw` next |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:08-stacking-contexts` Stacking contexts | built; dialogs take the frame; counts within 2%; `bench-compare` deferred by the owner |
@@ -449,7 +449,26 @@ running.
 
 **Spec.** §3.2, §16.2.
 
-**Status.** Not started.
+**Status.** In progress: slice 1, raylib removed; next, the sokol
+renderer on `zui_draw`'s primitives (slice 2) and the page's drawer
+(slice 3).
+
+Slice 1 removed `renderers/raylib/` with its adapter host, its
+conformance harness, its `tour`, `test-card` and `review` targets, its
+CI legs (`raylib-linux`, `raylib-idle` and its share of the Windows and
+macOS job) and its documents. What only raylib ran moved to the native
+host: `hosts/native/examples/review.zig`, the `review` step, runs the
+appearance review on the sokol renderer with the same flags, its
+workbench images uploaded as sokol_gfx images and its `--images` drawn
+by the CPU reference from each permutation's examined frame
+(`App.paintEachPermutation`), so the review's window no longer needs to
+be the stage's size; its `--frames 30` run is in `hosts/native/`'s
+`smoke`. The workbench there restyles within 16 ms of a save in Debug
+and 5 ms in ReleaseFast. The check of the Tracy client linked moved to
+`renderers/sokol/`'s Linux job. Not moved: `--screenshot` on Linux (the
+native host captures its window on Windows alone), and the tour's
+`--measure-startup`, which read raylib's first present and is the
+profiler's to do (`26-profile:08-startup-and-close`).
 
 ## 17-draw:06-effects — Effects on the new pipeline
 

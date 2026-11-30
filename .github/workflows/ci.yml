@@ -43,7 +43,6 @@ jobs:
       packages-snapshots: ${{ steps.affected.outputs.packages-snapshots }}
       draw: ${{ steps.affected.outputs.draw }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
-      renderers-raylib: ${{ steps.affected.outputs.renderers-raylib }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
       hosts-web: ${{ steps.affected.outputs.hosts-web }}
@@ -364,64 +363,26 @@ jobs:
         run: zig build smoke
 
   renderers-windows-macos:
-    name: "renderers/raylib and renderers/sokol: test and check (${{ matrix.os }})"
+    name: "renderers/sokol: test and check (${{ matrix.os }})"
     needs: changes
-    if: needs.changes.outputs.renderers-raylib == 'true' || needs.changes.outputs.renderers-sokol == 'true'
+    if: needs.changes.outputs.renderers-sokol == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - if: needs.changes.outputs.renderers-raylib == 'true'
-        working-directory: renderers/raylib
-        run: zig build test
-      - if: needs.changes.outputs.renderers-raylib == 'true'
-        working-directory: renderers/raylib
-        run: zig build check
-      - if: needs.changes.outputs.renderers-sokol == 'true'
-        working-directory: renderers/sokol
-        run: zig build test
-      - if: needs.changes.outputs.renderers-sokol == 'true'
-        working-directory: renderers/sokol
-        run: zig build check
-      - name: Check the sokol renderer for a native host's win32 window, with OpenGL
-        if: needs.changes.outputs.renderers-sokol == 'true' && runner.os == 'Windows'
-        working-directory: renderers/sokol
-        run: zig build check -Dgl=true
-
-  # Only Linux runners give raylib a display, and an OpenGL 3.3 one, through
-  # Xvfb and Mesa.
-  raylib-linux:
-    name: "renderers/raylib: test, check, conformance and targets (ubuntu-latest, Xvfb)"
-    needs: changes
-    if: needs.changes.outputs.renderers-raylib == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     defaults:
       run:
-        working-directory: renderers/raylib
+        working-directory: renderers/sokol
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-      - name: Install raylib's X11 and OpenGL dependencies, and Xvfb
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev xvfb xauth
       - run: zig build test
       - run: zig build check
-      - name: Check with Tracy's client linked
-        run: zig build check -Dzui-tracy=true
-      - name: Run zui's renderer and host suites
-        run: xvfb-run --auto-servernum zig build conformance
-      - name: Run the tour, the test card and the review in hidden windows
-        run: xvfb-run --auto-servernum zig build smoke
-      - name: Screenshot every screen of the tour without crashing
-        run: |
-          for screen in $(zig build tour -- --list-screens); do
-            xvfb-run --auto-servernum zig build tour -- --screenshot "$PWD/tour-$screen.png" --screen "$screen"
-          done
+      - name: Check the sokol renderer for a native host's win32 window, with OpenGL
+        if: runner.os == 'Windows'
+        run: zig build check -Dgl=true
 
   # The suite reads frames back through OpenGL, which only Linux runners
   # offer, through Xvfb and Mesa.
@@ -443,6 +404,8 @@ jobs:
       - run: zig build check
       - name: Check for wasm32-freestanding
         run: zig build check -Dtarget=wasm32-freestanding
+      - name: Check with Tracy's client linked
+        run: zig build check -Dzui-tracy=true
       - name: Run zui's renderer suite, with OpenGL under Xvfb
         run: xvfb-run --auto-servernum zig build conformance
 
@@ -488,7 +451,7 @@ jobs:
         run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 zig build test --summary all
       - run: zig build check
       - run: zig build check -Dtarget=aarch64-windows
-      - name: Restyle a window from its theme file, visit every screen of the tour and run the test card, on Wayland
+      - name: Restyle a window from its theme file, visit every screen of the tour, run the test card and the review, on Wayland
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: timeout 300 zig build smoke

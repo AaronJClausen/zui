@@ -31,7 +31,7 @@ const App = zui_test_card.App(.{
 pub fn main(init: std.process.Init) !void {
     const options = try zui_test_card.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
     if (options.screenshot_path != null) {
-        std.log.err("this host's test card saves no screenshot; raylib's does", .{});
+        std.log.err("this host's test card saves no screenshot", .{});
         return error.UnknownArgument;
     }
     try zui_test_card.run(App, init, .{ .title = "zui test card (zui_host, sokol)", .size = zui_test_card.window_size, .resizable = false });

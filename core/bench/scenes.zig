@@ -514,7 +514,7 @@ pub const WideTree = struct {
     }
 };
 
-/// The zui-raylib demo's Documents view, declared by hand without
+/// The first demo's Documents view, declared by hand without
 /// zui_widgets: a toolbar, a sidebar of 40 documents and a text panel.
 /// About 100 small elements, most with ids, a decoration and a label.
 pub const DocumentsView = struct {

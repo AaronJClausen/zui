@@ -29,7 +29,7 @@ const tracy = b.option(bool, "zui-tracy", "Trace zui's zones into Tracy");
 const zui = b.dependency("zui", .{ .target = target, .optimize = optimize, .@"zui-tracy" = tracy });
 exe.root_module.addImport("zui", zui.module("zui"));
 exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
-const zui_raylib = zui.builder.dependency("zui_raylib", .{ .target = target, .optimize = optimize, .@"zui-tracy" = tracy });
+const zui_sokol = zui.builder.dependency("zui_sokol", .{ .target = target, .optimize = optimize, .@"zui-tracy" = tracy });
 ```
 
 Name `zui_tracy.Tracer` in the `Config`, and mark each frame once it is
@@ -73,8 +73,8 @@ tracy-capture -o app.tracy        # -s 10 stops after 10 seconds
 tracy-csvexport app.tracy         # each zone's count, total, mean, minimum and maximum
 ```
 
-`zig build tour -Dzui-tracy=true`, run from `renderers/raylib/`, is the
-tour traced this way.
+`zig build tour -Dzui-tracy=true`, run from `hosts/native/`, is the tour
+traced this way.
 
 These are the zones zui emits, the `zui.TraceZone` values. The steps
 nest in `begin_frame` and `end_frame`:
@@ -236,9 +236,9 @@ each `endFrame`. The panel shows each zone's time in the last frame, and
 its mean and peak over the last 60 frames.
 
 The tour does this: `zig build tour -- --zui-debug`, from
-`renderers/raylib/` or `hosts/native/`, opens the panel at the start,
-and F12 toggles it. Build it with `-Dzui-tracy=true` and its zone timer
-passes every zone on to Tracy too.
+`hosts/native/`, opens the panel at the start, and F12 toggles it. Build
+it with `-Dzui-tracy=true` and its zone timer passes every zone on to
+Tracy too.
 
 ### Why an application does not idle, or a frame is slow
 
@@ -279,8 +279,8 @@ seconds of warm-up, read the process's CPU time (`getrusage` on Linux
 and macOS, `GetProcessTimes` on Windows) at a frame asked for with
 `ui.requestFrameAt`, again ten seconds later, and count the frames
 between. An idle application declares no frame in that time, and zui's
-budget for it is 0% CPU. Run from `renderers/raylib/` or
-`hosts/native/`, `zig build tour -- --measure-idle` prints the tour's.
+budget for it is 0% CPU. Run from `hosts/native/`,
+`zig build tour -- --measure-idle` prints the tour's.
 
 ### What a zone of `zui_profile` costs
 

@@ -23,7 +23,7 @@ in `roadmap/11-polish.md`, where their progress is recorded:
 |---|---|---|
 | the renderer suite (`core/zui_testing/renderer_conformance.zig`) | each command draws, per renderer, at a tolerance of 32 | a whole frame: real layout, real fonts, the host |
 | the tour's cycle | every screen declares within its limits on a real host | whether anything drawn is right |
-| `hosts/web: test-draw` (`hosts/web/web/check_draw.mjs`) | WebGL draws the tour's frames as sokol does, within 2 levels a channel on a GPU and 5 on llvmpipe | raylib and the terminal; a mistake sokol and WebGL share |
+| `hosts/web: test-draw` (`hosts/web/web/check_draw.mjs`) | WebGL draws the tour's frames as sokol does, within 2 levels a channel on a GPU and 5 on llvmpipe | the terminal; a mistake sokol and WebGL share |
 | the terminal's `--every-screen` dump | no screen cuts text short | whether the cells are the right ones |
 
 The middle layer is missing: that a real host, real fonts, real layout
@@ -60,7 +60,7 @@ them. The trouble is that pixels differ between rasterizers, not only
 between commits. llvmpipe rounds `src·a` and `dst·(1−a)` separately and
 GPUs round once, so a translucent shape can come out one level apart,
 and `check_draw.mjs:30` and `:36` allow 2 levels on a GPU and 5 on
-llvmpipe for exactly this. CI's raylib job takes whatever Mesa the
+llvmpipe for exactly this. CI's sokol job takes whatever Mesa the
 runner's image installs (`.github/workflows/ci.yml:310`). An exact hash
 of pixels fails on the owner's NVIDIA card, and again on each new runner
 image, with no fault in zui.

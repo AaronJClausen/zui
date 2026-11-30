@@ -276,14 +276,14 @@ test "a run's report is listed among the fallbacks, a line for each part" {
 
     const Report = struct {
         pub fn format(_: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-            try writer.writeAll("raylib with raylib; one window; no host clipboard, menus");
+            try writer.writeAll("zui_host.Host with zui_sokol.Renderer; one window; no host clipboard, menus");
         }
     };
     fixture.toolbar.inspector.reportRun(Report{});
     _ = try fixture.frame();
     var buffer: [64][]const u8 = undefined;
     const lines = panelLines(try fixture.frame(), &buffer);
-    try expectLine(lines, "raylib with raylib");
+    try expectLine(lines, "zui_host.Host with zui_sokol.Renderer");
     try expectLine(lines, "one window");
     try expectLine(lines, "no host clipboard, menus");
 }

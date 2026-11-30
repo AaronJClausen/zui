@@ -55,8 +55,9 @@ pub fn build(b: *std.Build) void {
 
     const tour = if (has_host) addTour(b, target, optimize, host_module, core, check_step, core_options) else null;
     const test_card = if (has_host) addTestCard(b, target, optimize, host_module, core, check_step, core_options) else null;
+    const review = if (has_host) addReview(b, target, optimize, host_module, core, check_step, core_options) else null;
     const theme = if (has_host) addTheme(b, target, optimize, host_module, core, check_step, core_options) else null;
-    addSmoke(b, linux, theme, tour, test_card);
+    addSmoke(b, linux, theme, tour, test_card, review);
     if (has_host) addServicesExample(b, target, optimize, host_module, core, check_step, core_options);
     if (has_host) addTitleBarExample(b, target, optimize, host_module, core, check_step, core_options);
     if (has_host) addManyWindowsExample(b, target, optimize, host_module, core, check_step, core_options);
@@ -139,6 +140,37 @@ fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     return test_card;
 }
 
+/// zui's appearance review on this host, drawn by the sokol renderer as the
+/// tour is, with the images of each permutation drawn by the CPU reference.
+fn addReview(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
+    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
+    const review = b.addExecutable(.{
+        .name = "zui-host-review",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/review.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "zui_host", .module = host_module },
+                .{ .name = "zui", .module = core.module("zui") },
+                .{ .name = "zui_app", .module = core.module("zui_app") },
+                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
+                .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
+                .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.on(target, optimize)).module("zui_review") },
+            },
+        }),
+    });
+    linkThroughLlvmOnLinux(review);
+    b.installArtifact(review);
+    const run_review = b.addRunArtifact(review);
+    if (b.args) |arguments| run_review.addArgs(arguments);
+    b.step("review", "Run zui's appearance review of every zui_widgets permutation on this host (`-- --frames 60` draws and quits; `-- --verdicts <path>` keeps the verdicts; `-- --images <dir> --report <dir>` writes the report; `-- --workbench <component> --design <path>` opens the workbench)").dependOn(&run_review.step);
+    check_step.dependOn(&review.step);
+    return review;
+}
+
 /// A window styled by a ZON file that the host's file watch reloads, on
 /// either host.
 fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
@@ -171,14 +203,15 @@ fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
 
 /// Runs the windowed checks one after another, each rerun every time
 /// because what it checks depends on the display.
-fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile) void {
-    const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen and the test card's scenes and script, each in a window (needs a display)");
+fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile, review: ?*std.Build.Step.Compile) void {
+    const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen, the test card's scenes and script and the review, each in a window (needs a display)");
     const Run = struct { executable: ?*std.Build.Step.Compile, arguments: []const []const u8, linux_only: bool };
     const runs = [_]Run{
         .{ .executable = theme, .arguments = &.{"--check"}, .linux_only = false },
         .{ .executable = tour, .arguments = &.{ "--visit-every-screen", "30" }, .linux_only = false },
         .{ .executable = test_card, .arguments = &.{ "--frames", "6" }, .linux_only = false },
         .{ .executable = test_card, .arguments = &.{"--script"}, .linux_only = true },
+        .{ .executable = review, .arguments = &.{ "--frames", "30" }, .linux_only = false },
     };
     var previous_run: ?*std.Build.Step.Run = null;
     for (runs) |run| {

@@ -6,10 +6,10 @@ receiver can be compared against it and its faults show
 ([docs/plans/test-card.md](../../docs/plans/test-card.md)).
 
 ```zig
-const App = zui_test_card.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
+const App = zui_test_card.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
 
 pub fn main(init: std.process.Init) !void {
-    try zui_app.run(App, init, .{ .title = "zui test card (raylib)", .size = zui_test_card.window_size });
+    try zui_app.run(App, init, .{ .title = "zui test card (sokol)", .size = zui_test_card.window_size });
 }
 ```
 
@@ -84,7 +84,7 @@ Its flags:
 | `--scene <name>` | hold one scene; without it, the scenes in turn, a frame each, while `--frames` is given, and `rest` otherwise |
 | `--frames <count>` | quit after this many frames, printing the frames drawn, the renderer's overflows where it counts them, and whether every frame's diagnostics were clean: `--frames 6` draws every scene once |
 | `--hidden` | for the target: keep the window hidden |
-| `--screenshot <path>` | for the target: save the window once the scene settles, then quit (raylib) |
+| `--screenshot <path>` | for the target: save the window once the scene settles, then quit; no target saves one yet |
 | `--script` | run [the script](#the-script) through the host's own input, checking each step, then quit, exiting with an error at the first step that fails |
 
 Each renderer's or host's `test-card` target names it with its own host,
@@ -93,7 +93,6 @@ runs it as `zui_app.run` does and then reports how `--script` ended:
 
 | Target | Run from |
 |---|---|
-| raylib's window and renderer | [renderers/raylib/](../../renderers/raylib/README.md#development) |
 | a native window, drawn by the sokol renderer | [hosts/native/](../../hosts/native/README.md#the-tour-on-a-native-host) |
 | the terminal, and its `--dump` without one | [renderers/terminal/](../../renderers/terminal/README.md#development) |
 
@@ -129,7 +128,6 @@ does. `zui_test_card.script.Run` hands out one action a frame as a
 
 | Host | How the script reaches it |
 |---|---|
-| raylib | a `zui.InputSampler.Sample` a frame through `Host.script`, read by the host's own sampler |
 | the terminal | the bytes a terminal sends (SGR mouse reports, Tab, Enter, Escape, text) fed to the host's `InputDecoder`; `--dump --script` feeds them to a decoder of its own with no terminal |
 | `zui_host` on Linux | the compositor's or the X server's events handed to the handlers its listeners call (`onPointerEnter`, `onPointerButton`, `onKey` with the evdev code its keymap puts each key at), so it decodes them as it decodes theirs; no virtual pointer or keyboard is asked of the compositor |
 | `zui_host` on Windows | not yet: it says so and the run ends without failing |

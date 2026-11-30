@@ -3,8 +3,7 @@ const zui = @import("zui");
 const renderer_viewport = @import("renderer_conformance.zig").renderer_viewport;
 
 /// The order a graphics API stores a target's rows in when it reads them
-/// back: OpenGL's `glReadPixels` and a raylib render texture give the
-/// bottom row first.
+/// back: OpenGL's `glReadPixels` gives the bottom row first.
 pub const RowOrder = enum { top_down, bottom_up };
 
 /// A frame of the renderer suite read back from its target, one RGBA texel
