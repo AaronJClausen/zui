@@ -452,6 +452,7 @@ pub const LoadsTally = struct {
     ran: bool = false,
     counted: bool = false,
 
+    /// Counts one thread's precise loads into the tally.
     pub fn add(tally: *LoadsTally, reading: CountReading) void {
         tally.ran = tally.ran or reading.time_running > 0;
         tally.counted = tally.counted or reading.counted > 0;
