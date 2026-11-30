@@ -145,27 +145,7 @@ jobs:
       - run: ${{ matrix.run }}
 
   bench:
-    name: "core: benchmarks"
-    needs: changes
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.root-build == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      # Times are reported, never compared: a runner can time one commit 45%
-      # slower than its parent when no other machine can reproduce it. This
-      # still fails on any allocation after init, which no CPU can change.
-      - name: Benchmark, failing on any allocation after init
-        run: |
-          # Without this, `| tee` hides a failing benchmark: steps without a
-          # `shell:` run as `bash -e`, not `bash -eo pipefail`.
-          set -o pipefail
-          zig build bench | tee bench.txt
-          { echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
-  counts:
-    name: "core: instruction counts"
+    name: "core: benchmarks and instruction counts"
     needs: changes
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.root-build == 'true'
     runs-on: ubuntu-latest
@@ -176,6 +156,16 @@ jobs:
           fetch-depth: 2
       - uses: ./.github/actions/setup-zig
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
+      # Times are reported, never compared: a runner can time one commit 45%
+      # slower than its parent when no other machine can reproduce it. This
+      # still fails on any allocation after init, which no CPU can change.
+      - name: Benchmark, failing on any allocation after init
+        run: |
+          # Without this, `| tee` hides a failing benchmark: steps without a
+          # `shell:` run as `bash -e`, not `bash -eo pipefail`.
+          set -o pipefail
+          zig build bench | tee bench.txt
+          { echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # Compared with what the push or the pull request is based on, so a
       # push of several commits cannot grow by 2% in each of them. A base
       # from before `counts` existed has nothing to compare against.

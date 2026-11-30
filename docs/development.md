@@ -148,13 +148,14 @@ Each job, from its package's directory, fits within 10 minutes:
   x86 Linux program in Debug; `test-unit` with Tracy's client on Linux,
   Windows and macOS; and, in one job, `check` for six targets: 32- and
   64-bit, big-endian, freestanding and WebAssembly;
-- with core's jobs, the benchmarks, failing on any allocation after
-  `init` (times and the SPEC.md §20.2 budgets are reported in the job
-  summary but not compared: runners vary too much, so check for
-  slowdowns on your own machine with `zig build bench-compare`), and
-  instruction counts of this commit and of the commit the push or pull
-  request is based on, failing on more than 2% growth, with simulated
-  cache and branch misses reported beside them;
+- with core's jobs, in one job of their own, the benchmarks, failing on
+  any allocation after `init` (times and the SPEC.md §20.2 budgets are
+  reported in the job summary but not compared: runners vary too much,
+  so check for slowdowns on your own machine with
+  `zig build bench-compare`), and instruction counts of this commit and
+  of the commit the push or pull request is based on, failing on more
+  than 2% growth, with simulated cache and branch misses reported beside
+  them;
 - `draw/`, when it or a package it names changes: its benchmark of
   building SPEC.md §20.2's frames into primitives, failing on any
   allocation after `init` and reporting its times, and its instruction
