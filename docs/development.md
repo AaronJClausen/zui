@@ -228,16 +228,16 @@ Each job, from its package's directory, fits within 10 minutes:
 Every job sets Zig up through `.github/actions/setup-zig`, which turns
 off Windows Defender's real-time scanning on Windows, where it slows
 every build, and keeps a cache of Zig's for each job, OS and the leg its
-`cache-key` names. A repository's caches are held to 10 GB, and a run
-saves one of each, so legs that share most of their build share a key (a
-package's legs, the shards of one optimize mode), and the quickest jobs
-keep none. Zig never deletes what its cache no longer needs, so each key
-also names the day (UTC): a run restores the cache saved earlier that
-day, and a day's first run starts cold, rather than every cache growing
-by each run's builds until setup-zig saves it empty past its
-`cache-size-limit`, 2048 MiB unless a leg asks for more: core's Linux
-`tests` and `Tracy` legs, and `hosts/native/`'s Linux tests, grow by
-about 0.85 GB a run, and keep 4096 MiB.
+`cache-key` names. A repository's caches are held to 10 GB, and the
+quickest jobs keep none. No two legs pass the same key: a key ends in
+the run's id, so of legs that share one, the first to finish saves it
+and the others fail to reserve it. Zig never deletes what its cache no
+longer needs, so each key also names the day (UTC): a run restores the
+cache saved earlier that day, and a day's first run starts cold, rather
+than every cache growing by each run's builds until setup-zig saves it
+empty past its `cache-size-limit`, 2048 MiB unless a leg asks for more:
+core's Linux `tests` and `Tracy` legs, and `hosts/native/`'s Linux
+tests, grow by about 0.85 GB a run, and keep 4096 MiB.
 
 The Full matrix workflow (`.github/workflows/full.yml`) runs the rest of
 the matrix at 05:23 UTC each day when `main` has moved since its last

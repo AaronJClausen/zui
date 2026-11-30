@@ -102,11 +102,9 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The shards share what does not change with core: the build runner,
-      # and compiler_rt for the mode.
       - uses: ./.github/actions/setup-zig
         with:
-          cache-key: ${{ matrix.optimize }}
+          cache-key: ${{ matrix.optimize }} shard ${{ matrix.shard }}
       - run: zig build test-unit-${{ matrix.shard }} -Doptimize=${{ matrix.optimize }}
 
   # `test` is the unit tests in Debug, the compile errors and the benchmark
@@ -294,8 +292,6 @@ jobs:
         working-directory: ${{ matrix.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # One cache for a package's legs keeps the repository's caches within
-      # GitHub's limit.
       - uses: ./.github/actions/setup-zig
         with:
           cache-key: ${{ matrix.package }}
