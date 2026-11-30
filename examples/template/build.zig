@@ -7,6 +7,7 @@ pub fn build(b: *std.Build) void {
     const zui_arguments = CoreOptions.declare(b).on(target, optimize);
 
     const run_step = b.step("run", "Open the app's window (`-- --frames 120` closes it after 120 frames)");
+    const smoke_step = b.step("smoke", "Draw 120 frames of the app in a window, then close it (needs a display)");
     const test_step = b.step("test", "Run the app's tests, headless");
     const check_step = b.step("check", "Compile the app and its tests without running them");
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src" };
@@ -64,6 +65,10 @@ pub fn build(b: *std.Build) void {
     const run_app = b.addRunArtifact(app);
     if (b.args) |arguments| run_app.addArgs(arguments);
     run_step.dependOn(&run_app.step);
+    const smoke_app = b.addRunArtifact(app);
+    smoke_app.addArgs(&.{ "--frames", "120" });
+    smoke_app.has_side_effects = true;
+    smoke_step.dependOn(&smoke_app.step);
     check_step.dependOn(&app.step);
 }
 

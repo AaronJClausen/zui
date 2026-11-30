@@ -59,6 +59,7 @@ names are Debian's and Ubuntu's).
 |---|---|
 | `zig build run` | open the window; it stays open until you close it |
 | `zig build run -- --frames 120` | draw 120 frames, then close the window: for scripts and CI |
+| `zig build smoke` | draw 120 frames of the app in a window, then close it, every time it runs (needs a display) |
 | `zig build test` | run the headless tests (add `-Doptimize=ReleaseSafe` or `ReleaseFast` to test other modes) |
 | `zig build check` | compile the app and its tests without running them; add `-Dtarget=x86_64-windows` to cross-compile |
 | `zig build` | install the app into `zig-out/bin` |
