@@ -12,7 +12,7 @@ test "Fun resolves at comptime in every scheme and density with nothing repaired
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Fun meets every contrast target in every scheme, density and color vision, keeps the default's tones, and follows the system's accent" {
+test "Fun meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0xff7a1a, .neutral = 0xf2f8ff, .danger = null, .warning = null, .success = null }, 0x107c10);
 }
 

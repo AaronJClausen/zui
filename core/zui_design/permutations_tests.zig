@@ -116,7 +116,7 @@ test "full is every combination, decoded by index" {
     try testing.expectEqual(zui_design.Permutation{ .axes = .{ .density = .compact, .corners = .sharper } }, Full.at(0));
     const last = Full.at(Full.count - 1);
     try testing.expectEqual(.dark, last.axes.theme);
-    try testing.expectEqual(.achromat, last.axes.color_vision);
+    try testing.expectEqual(.monochrome, last.axes.color_adjustment);
     try testing.expectEqual(.disabled, last.axes.state);
     try testing.expectEqual(2, last.preview);
     try testing.expect(!std.meta.eql(Full.at(1), Full.at(2)));
@@ -127,7 +127,7 @@ test "a key formats and parses back, and a malformed one is refused" {
     const key = Glance.key(Glance.at(8));
     var buffer: [512]u8 = undefined;
     const text = try std.fmt.bufPrint(&buffer, "{f}", .{key});
-    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,density=compact,text_scale=200%,color_vision=typical,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", text);
+    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,density=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", text);
     const parsed: zui_design.PermutationKey = try .parse(text);
     try testing.expect(parsed.eql(key));
 
@@ -139,7 +139,7 @@ test "a key formats and parses back, and a malformed one is refused" {
 }
 
 test "axes become preferences and the environment changes that set them" {
-    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .density = .roomy, .color_vision = .deutan, .corners = .rounder, .reduced_transparency = true, .direction = .right_to_left };
+    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .density = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .reduced_transparency = true, .direction = .right_to_left };
     const preferences = axes.preferences(.{ .pointer = .touch, .accent = .rgb(0xff8800) });
     try testing.expectEqual(zui_design.Preferences{
         .theme = .dark,
@@ -147,7 +147,7 @@ test "axes become preferences and the environment changes that set them" {
         .reduced_transparency = true,
         .accent = .rgb(0xff8800),
         .density = .roomy,
-        .color_vision = .deutan,
+        .color_adjustment = .red_green_deutan,
         .corners = .rounder,
         .pointer = .touch,
     }, preferences);

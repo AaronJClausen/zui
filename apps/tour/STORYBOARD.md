@@ -658,10 +658,10 @@ app's settings.
 │ │ ▸ Appearance     │ │             Breeze                                   │ │
 │ │ Notifications    │ │ Theme       (Light | Dark | System)                  │ │
 │ │ Units & time     │ │ Accent      [■ #2f62e9 ▾]  (color picker popover)    │ │
-│ │ Port rules       │ │ Contrast    (Standard | High)                        │ │
+│ │ Port rules       │ │ High contrast [System (Off) ▾]                       │ │
 │ │ Simulation       │ │ Density     (Compact | Comfortable | Roomy)          │ │
 │ │ Performance      │ │ Text size   [━━━●━━━━━━] 150%                        │ │
-│ │ Accessibility    │ │ Color vision [Typical ▾]                             │ │
+│ │ Accessibility    │ │ Color adjustments [Off ▾]                            │ │
 │ │ Developer        │ │ Layout direction (Left to right | Right to left)     │ │
 │ │ About            │ │ Map rendering (Full | Reduced | Flat)                │ │
 │ └──────────────────┘ │ ┌ Preview ───────────────────────────────────────┐   │ │
@@ -674,7 +674,7 @@ app's settings.
 | Section | Settings | Where it shows |
 |---|---|---|
 | Profile | name, initials or photo (`avatar`), email, role | the title bar, the Dashboard's greeting, the captain portal's sender |
-| Appearance | design (`11-polish:47-design-switcher`), theme, accent (`colorPicker`, re-seeding the tokens), contrast, density, text size, color vision, layout direction, map rendering, zoom | every page at once; color vision also re-colors vessel status on the map and the chart's series |
+| Appearance | design (`11-polish:47-design-switcher`), theme, accent (`colorPicker`, re-seeding the tokens), high contrast, density, text size, color adjustments, layout direction, map rendering, zoom | every page at once; a color adjustment also re-colors vessel status on the map and the chart's series |
 | Notifications | per category (requests, incidents, weather, ETA changes): in app, on the desktop, both or none; quiet hours (two `timePicker`s); a *Send test* button | the bell, toasts, the host's notifications |
 | Units & time | knots or km/h; metres or feet; port time or UTC; 24-hour or 12-hour | every readout, the timeline's ticks, the portal |
 | Port rules | under-keel clearance, the berthing wind limit (the model holds one for every berth), the tugs by length and in high wind, reefer priority, grid soft cap, as a `propertyGrid` with changed-from-default dots | the model, so the Schedule, the map's channel band, the portal's windows and the grid (§4.2) |
@@ -867,7 +867,7 @@ widgets.readout(ui, .of("clock"), .{ .widest = "23:59:59" }, "{d:0>2}:{d:0>2}:{d
 | Motion: tween, spring, exit ghosts, reduced motion | Schedule's cards, departing ships | vessels gliding, every overlay |
 | Effects: gradient, shadow, glow, backdrop blur, transform, materials | the map's lighting, *Map rendering* | vessel headings, panels over the map |
 | Corner shapes | the map's chamfered labels | every card |
-| Design tokens: theme, contrast, density, color vision, text scale, direction | Settings › Appearance | everything |
+| Design tokens: theme, high contrast, density, color adjustments, text scale, direction | Settings › Appearance | everything |
 | Designs (`zui_themes`) | the design dropdown | — |
 | Zoom | Ctrl+= and Ctrl+- | — |
 | `zui_widgets`, every widget | listed per page in §5 | — |

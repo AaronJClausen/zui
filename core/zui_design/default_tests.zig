@@ -179,11 +179,11 @@ test "every category's text stays apart from its fill and its container under ev
     }
 }
 
-test "the categories follow neither a chosen accent nor a chosen color vision" {
+test "the categories follow neither a chosen accent nor a chosen color adjustment" {
     var plain: Tokens = .{};
     var chosen: Tokens = .{};
     _ = zui_design.resolve(zui_design.default, .{}, &plain);
-    _ = zui_design.resolve(zui_design.default, .{ .accent = .rgb(0xd04090), .color_vision = .deutan }, &chosen);
+    _ = zui_design.resolve(zui_design.default, .{ .accent = .rgb(0xd04090), .color_adjustment = .red_green_deutan }, &chosen);
     for (plain.categories.values, chosen.categories.values) |designed, kept| try testing.expectEqual(designed, kept);
 }
 

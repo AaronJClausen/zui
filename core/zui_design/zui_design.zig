@@ -15,7 +15,7 @@ const zui = @import("zui");
 const palette = @import("palette.zig");
 const contrast = @import("contrast.zig");
 const repairs_file = @import("repairs.zig");
-const color_vision = @import("color_vision.zig");
+const color_adjustment = @import("color_adjustment.zig");
 const distinguish = @import("distinguish.zig");
 const audit_file = @import("audit.zig");
 const permutations_file = @import("permutations.zig");
@@ -35,10 +35,11 @@ const TypeRole = design.TypeRole;
 /// from.
 pub const default = default_file.default;
 
-/// The color vision the status roles are adapted for: `protan` and
-/// `deutan` move danger toward orange and success to azure; `tritan` and
-/// `achromat` hold them further apart in lightness.
-pub const ColorVision = color_vision.ColorVision;
+/// The adjustment the user chose to hold the status roles apart: the
+/// `red_green_*` ones move danger toward orange and success to azure;
+/// `blue_yellow` and `monochrome` hold them further apart in lightness;
+/// `off` leaves the design's.
+pub const ColorAdjustment = color_adjustment.ColorAdjustment;
 
 /// Every shape role one `CornerSize` sharper or rounder than its design
 /// gives it; `square` and `bubble` go no further.
@@ -72,7 +73,7 @@ pub const Choices = struct {
     /// Replaces the design's accent seed's hue and chroma.
     accent: ?zui.Color = null,
     density: Density = .comfortable,
-    color_vision: ColorVision = .typical,
+    color_adjustment: ColorAdjustment = .off,
     corners: CornerPreference = .as_designed,
     pointer: Target = .pointer,
 };
@@ -90,7 +91,7 @@ pub const Preferences = struct {
     /// The user's accent, which replaces the design's seed's hue and chroma.
     accent: ?zui.Color = null,
     density: Density = .comfortable,
-    color_vision: ColorVision = .typical,
+    color_adjustment: ColorAdjustment = .off,
     corners: CornerPreference = .as_designed,
     /// `.touch` raises every target floor to a finger's.
     pointer: Target = .pointer,
@@ -157,7 +158,7 @@ pub const Repair = repairs_file.Repair;
 /// container and the text on each, on its own hue and chroma, and each
 /// text is moved until it meets its target on its fill or container, as a
 /// role's is, the move returned in `Repairs` with its category. The
-/// categories are not held apart from one another under color vision:
+/// categories are not held apart from one another under a color adjustment:
 /// what each marks is named in text beside it.
 ///
 /// The motion is the design's as it declares it: under reduced motion
@@ -230,11 +231,11 @@ fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences
     for (repairs.slice()) |repair| {
         const moves_chosen_accent = preferences.accent != null and repair.category == null and
             (palette.rampOf(repair.foreground, repair.scheme) == .accent or palette.rampOf(repair.background, repair.scheme) == .accent);
-        const adapts_to_chosen_color_vision = repair.kind != .contrast and preferences.color_vision != .typical;
-        if (moves_chosen_accent or adapts_to_chosen_color_vision) continue;
+        const adapts_to_chosen_color_adjustment = repair.kind != .contrast and preferences.color_adjustment != .off;
+        if (moves_chosen_accent or adapts_to_chosen_color_adjustment) continue;
         @compileError(switch (repair.kind) {
             .contrast => repairMessage(resolved_design.name, repair),
-            .color_vision, .needs_non_color_cue => separationMessage(resolved_design.name, repair),
+            .color_adjustment, .needs_non_color_cue => separationMessage(resolved_design.name, repair),
         });
     }
 }
@@ -246,8 +247,8 @@ fn separationMessage(comptime design_name: []const u8, comptime repair: Repair) 
     const fmt = std.fmt.comptimePrint;
     const nearest = repair.nearest.?;
     const measured = fmt("zui_design: {s}'s {t} and {t} are {s} apart in lightness under {s} in {s}, need {s}", .{
-        design_name,               repair.foreground,    repair.background,                                                      distinguish.flooredHundredths(nearest.lightness_difference),
-        nearest.deficiency.name(), repair.scheme.name(), distinguish.flooredHundredths(color_vision.least_lightness_difference),
+        design_name,               repair.foreground,    repair.background,                                                          distinguish.flooredHundredths(nearest.lightness_difference),
+        nearest.deficiency.name(), repair.scheme.name(), distinguish.flooredHundredths(color_adjustment.least_lightness_difference),
     });
     if (repair.kind == .needs_non_color_cue) return measured ++ "; no lightness of either keeps its contrast, so they need a cue that is not color";
     const moved_role, const move = if (repair.foreground_moved) |move| .{ repair.foreground, move } else .{ repair.background, repair.background_moved.? };
@@ -369,20 +370,20 @@ pub const partnerOf = palette.partnerOf;
 
 /// Every built-in role's color in every state, before it is encoded in a
 /// context's color type, with each checked pair's contrast solved and the
-/// status fills held apart for color vision in the idle palette, so the
+/// status fills held apart for color adjustment in the idle palette, so the
 /// state layers derive from solved colors.
 pub fn palettesFor(seeds: Design.Seeds, preferences: Preferences, repairs: *Repairs) palette.PalettesByState {
-    const ramps = palette.rampSeeds(seedsFor(seeds, preferences.color_vision), preferences.accent);
+    const ramps = palette.rampSeeds(seedsFor(seeds, preferences.color_adjustment), preferences.accent);
     const scheme: palette.Scheme = .of(preferences.theme, preferences.contrast);
     var idle = palette.idlePalette(ramps, scheme, preferences.reduced_transparency, preferences.accent);
     contrast.solve(&idle, scheme, repairs);
-    color_vision.separateStatusRoles(&idle, scheme, color_vision.leastStatusDifferenceFor(preferences.color_vision), repairs);
+    color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), repairs);
     return palette.stateLayers(idle, contrast.layerShares(idle, scheme));
 }
 
-/// `seeds` with the status hues `color_vision` replaces them with.
-fn seedsFor(seeds: Design.Seeds, chosen_color_vision: ColorVision) Design.Seeds {
-    const hues = color_vision.statusHuesFor(chosen_color_vision) orelse return seeds;
+/// `seeds` with the status hues `color_adjustment` replaces them with.
+fn seedsFor(seeds: Design.Seeds, chosen_color_adjustment: ColorAdjustment) Design.Seeds {
+    const hues = color_adjustment.statusHuesFor(chosen_color_adjustment) orelse return seeds;
     var adapted = seeds;
     adapted.danger_hue = hues.danger;
     adapted.warning_hue = hues.warning;
@@ -455,24 +456,24 @@ pub const valueIndex = permutations_file.valueIndex;
 
 /// A dichromacy at full severity, or achromatopsia, as a color is
 /// simulated for it.
-pub const Deficiency = color_vision.Deficiency;
+pub const Deficiency = color_adjustment.Deficiency;
 /// A linear sRGB color as seen with a `Deficiency`, by Machado et al.'s
 /// matrices at full severity.
-pub const simulatedLinear = color_vision.simulatedLinear;
+pub const simulatedLinear = color_adjustment.simulatedLinear;
 /// A color's OKLab lightness as seen with a `Deficiency`.
-pub const simulatedLightness = color_vision.simulatedLightness;
+pub const simulatedLightness = color_adjustment.simulatedLightness;
 /// An encoded color's OKLab lightness as seen with a `Deficiency`.
-pub const simulatedLightnessOfColor = color_vision.simulatedLightnessOfColor;
+pub const simulatedLightnessOfColor = color_adjustment.simulatedLightnessOfColor;
 /// Two encoded colors' nearest approach in lightness over every simulation.
-pub const nearestOfColors = color_vision.nearestOfColors;
+pub const nearestOfColors = color_adjustment.nearestOfColors;
 /// Two OKLCH colors' nearest approach in lightness over every simulation.
-pub const nearestUnderSimulation = color_vision.nearestUnderSimulation;
+pub const nearestUnderSimulation = color_adjustment.nearestUnderSimulation;
 /// Where two colors are nearest in lightness, and by how much.
-pub const Nearest = color_vision.Nearest;
+pub const Nearest = color_adjustment.Nearest;
 /// How far apart in lightness two colors are told apart without hue.
-pub const least_lightness_difference = color_vision.least_lightness_difference;
-/// The status roles' hues for a chosen color vision.
-pub const statusHuesFor = color_vision.statusHuesFor;
+pub const least_lightness_difference = color_adjustment.least_lightness_difference;
+/// The status roles' hues for a chosen color adjustment.
+pub const statusHuesFor = color_adjustment.statusHuesFor;
 
 /// A `Palette` for each state's layer.
 pub const PalettesByState = palette.PalettesByState;

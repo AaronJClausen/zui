@@ -541,9 +541,9 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(.of("settings.text_scale"), most));
     try driven.press(&.{.right});
     try testing.expectEqual(@as(?f32, 1.05), app.preference_choices.text_scale);
-    try testing.expect(try driven.tabReaches(.of("settings.color_vision"), most));
+    try testing.expect(try driven.tabReaches(.of("settings.color_adjustment"), most));
     try driven.press(&.{.down});
-    try testing.expect(app.preference_choices.color_vision != .typical);
+    try testing.expect(app.preference_choices.color_adjustment != .off);
     try testing.expect(try driven.tabReaches(zui.Id.of("settings.direction").indexedChild("segment", 0), most));
     try driven.press(&.{.right});
     try testing.expectEqual(@as(usize, 1), queuedCount(&app.environment_changes, .{ .direction = .right_to_left }));
@@ -559,7 +559,7 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expectEqual(zui.design.Density.roomy, resolved.density);
     try testing.expectEqual(zui.Environment.Contrast.normal, resolved.contrast);
     try testing.expectEqual(@as(f32, 1.05), resolved.text_scale);
-    try testing.expectEqual(app.preference_choices.color_vision, resolved.color_vision);
+    try testing.expectEqual(app.preference_choices.color_adjustment, resolved.color_adjustment);
     try testing.expectEqual(app.preference_choices.accent, resolved.accent);
     try testing.expect(try driven.tabReaches(.of("settings.reset"), most));
     try driven.press(&.{.enter});
@@ -737,6 +737,44 @@ test "reduced motion fixed by the user holds through the system's changes, and s
     try testing.expect(!app.appearance.preferences.?.reduced_motion);
 }
 
+test "Color adjustments and High contrast are changed by keyboard, in pixels and in cells" {
+    inline for (.{ FakeRenderer(true, .pixel_grid), FakeRenderer(true, cells) }) |Renderer| {
+        const kit = KitFor(Renderer);
+        var driven: Driven(kit) = .{};
+        try driven.init();
+        defer driven.deinit();
+        const app = driven.tour;
+        try driven.chord(.comma);
+        app.screens.settings.section = .appearance;
+        try driven.frames(2);
+        const appearance = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+        try testing.expect(textOf(appearance, "High contrast"));
+        try testing.expect(textOf(appearance, "Color adjustments"));
+        try testing.expect(textStartingWith(appearance, "Hold the colors") != null);
+        try testing.expect(!textOf(appearance, "Color vision"));
+
+        try testing.expect(try driven.tabReaches(.of("settings.contrast"), 60));
+        try driven.press(&.{.down});
+        try testing.expectEqual(@as(?zui.Environment.Contrast, .normal), app.preference_choices.contrast);
+        try driven.press(&.{.down});
+        try testing.expectEqual(@as(?zui.Environment.Contrast, .high), app.preference_choices.contrast);
+        try driven.press(&.{.up});
+        try driven.press(&.{.up});
+        try testing.expectEqual(@as(?zui.Environment.Contrast, null), app.preference_choices.contrast);
+
+        try testing.expect(try driven.tabReaches(.of("settings.color_adjustment"), 60));
+        inline for (.{ .red_green_protan, .red_green_deutan, .blue_yellow, .monochrome }, .{ "Red–green (protan)", "Red–green (deutan)", "Blue–yellow (tritan)", "Monochrome" }) |expected, label| {
+            try driven.press(&.{.down});
+            try testing.expectEqual(@as(zui_design.ColorAdjustment, expected), app.preference_choices.color_adjustment);
+            try driven.frames(2);
+            const shown = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+            try testing.expect(textOf(shown, label));
+        }
+        inline for (0..4) |_| try driven.press(&.{.up});
+        try testing.expectEqual(zui_design.ColorAdjustment.off, app.preference_choices.color_adjustment);
+    }
+}
+
 test "every preference the system reports offers the system's first, saying what the system says" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var driven: Driven(kit) = .{};
@@ -748,7 +786,7 @@ test "every preference the system reports offers the system's first, saying what
     app.screens.settings.section = .appearance;
     _ = try driven.frames(2);
     const appearance = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
-    inline for (.{ "System (Dark)", "System (#3584e4)", "System (High)", "System (125%)" }) |expected| {
+    inline for (.{ "System (Dark)", "System (#3584e4)", "System (On)", "System (125%)" }) |expected| {
         if (!textOf(appearance, expected)) {
             std.debug.print("no \"{s}\" in Appearance\n", .{expected});
             return error.NoSystemOption;
@@ -1130,12 +1168,12 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
     const before_preferences = harness.tour.appearance.preferences.?;
     try testing.expectEqual(zui.design.Density.comfortable, before_preferences.density);
 
-    harness.tour.preference_choices = .{ .density = .compact, .color_vision = .protan, .contrast = .high, .text_scale = 1.5 };
+    harness.tour.preference_choices = .{ .density = .compact, .color_adjustment = .red_green_protan, .contrast = .high, .text_scale = 1.5 };
     const audited = harness.frameToAudit(.settings, .light);
     defer harness.ui.release(audited);
     const after = harness.tour.appearance.preferences.?;
     try testing.expectEqual(zui.design.Density.compact, after.density);
-    try testing.expectEqual(zui_design.ColorVision.protan, after.color_vision);
+    try testing.expectEqual(zui_design.ColorAdjustment.red_green_protan, after.color_adjustment);
     try testing.expectEqual(zui.Environment.Contrast.high, after.contrast);
     try testing.expectEqual(@as(f32, 1.5), after.text_scale);
     try testing.expectEqual(zui.Environment.Contrast.normal, harness.ui.environment().contrast);

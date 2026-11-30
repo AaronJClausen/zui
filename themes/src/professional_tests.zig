@@ -12,7 +12,7 @@ test "Professional resolves at comptime in every scheme and density with nothing
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Professional meets every contrast target in every scheme, density and color vision, keeps the default's tones, and follows the system's accent" {
+test "Professional meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0x3b5b8c, .neutral = 0xf5f6f8, .danger = null, .warning = null, .success = null }, 0x107c10);
 }
 

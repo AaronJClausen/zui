@@ -636,13 +636,14 @@ marks as a scene, as well as or instead of to the theme's colors.
 
 **Grounding** (at `31c1edc`).
 
-- **The adjustment reaches the theme alone.** `Preferences.color_vision`
-  moves the status roles' hues and lightness, and "images and custom
-  drawing are not recolored" (SPEC.md §18.3, `SPEC.md:3605`;
-  `core/zui_design/zui_design.zig:354-358`). A chart's series take
-  `Tokens.categories`, which a color vision leaves as they are.
+- **The adjustment reaches the theme alone.**
+  `Preferences.color_adjustment` moves the status roles' hues and
+  lightness, and "images and custom drawing are not recolored" (SPEC.md
+  §18.3, `SPEC.md:3605`; `core/zui_design/zui_design.zig:354-358`). A
+  chart's series take `Tokens.categories`, which a color adjustment
+  leaves as they are.
 - **The matrices zui has simulate, they do not correct.**
-  `machado_matrices` (`core/zui_design/color_vision.zig:31`) show a
+  `machado_matrices` (`core/zui_design/color_adjustment.zig:31`) show a
   color as a dichromat sees it, for the audit. Applied to the screen
   they would remove differences, not restore them; a filter that helps
   moves what is lost into what is seen (daltonization), which is again

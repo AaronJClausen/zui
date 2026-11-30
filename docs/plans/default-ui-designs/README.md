@@ -63,9 +63,9 @@ and roles land, to the byte.
 Two parts of the resolver were not ported, so they are checked when it
 lands rather than trusted from the sketch:
 
-- `color_vision.separateStatusRoles`, which moves the status fills apart
-  in lightness. A comptime resolve of the default design fails the build
-  if it would move one, so that build is the check.
+- `color_adjustment.separateStatusRoles`, which moves the status fills
+  apart in lightness. A comptime resolve of the default design fails the
+  build if it would move one, so that build is the check.
 - `contrast.solve`, which repairs a failing pair. Every pair passes as
   the tones stand, 252 checks in four schemes, so it should move
   nothing; `Repairs` must come back empty.

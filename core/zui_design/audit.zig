@@ -1,7 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const contrast = @import("contrast.zig");
-const color_vision = @import("color_vision.zig");
+const color_adjustment = @import("color_adjustment.zig");
 
 const Rect = zui.Rect;
 const WidgetState = zui.WidgetState;
@@ -60,7 +60,7 @@ pub const Measured = union(Check) {
         first_state: WidgetState,
         second_part: []const u8,
         second_state: WidgetState,
-        deficiency: color_vision.Deficiency,
+        deficiency: color_adjustment.Deficiency,
         lightness_difference: f32,
         least: f32,
     },
@@ -505,7 +505,7 @@ fn scrollsSideways(frame: anytype, id: u64, cursor: *u32) bool {
 /// `zuiDistinguish` that `tokens` draw too alike under some simulated
 /// color vision, in the colors `tokens.look` gives the parts: a run-time
 /// check of what `checkDistinguished` checks of a design at comptime,
-/// which sees a chosen accent and color vision too. A pair either of whose
+/// which sees a chosen accent and color adjustment too. A pair either of whose
 /// parts declares a `cue` is not measured.
 ///
 /// ```zig
@@ -532,7 +532,7 @@ pub fn auditDistinguished(tokens: anytype, comptime components: anytype, finding
                     .second_state = second_state,
                     .deficiency = collapse.deficiency,
                     .lightness_difference = collapse.lightness_difference,
-                    .least = color_vision.least_lightness_difference,
+                    .least = color_adjustment.least_lightness_difference,
                 } } });
             }
         }
@@ -570,20 +570,20 @@ fn drawnOf(tokens: anytype, comptime Component: type, comptime part: Component.P
 }
 
 const Collapse = struct {
-    deficiency: color_vision.Deficiency,
+    deficiency: color_adjustment.Deficiency,
     lightness_difference: f32,
 };
 
 fn collapseOf(first: Drawn, second: Drawn) ?Collapse {
-    var farthest: std.EnumArray(color_vision.Deficiency, f32) = .initFill(0);
+    var farthest: std.EnumArray(color_adjustment.Deficiency, f32) = .initFill(0);
     inline for (.{ "surface", "foreground", "outline" }) |channel| {
         if (@field(first, channel)) |first_color| if (@field(second, channel)) |second_color| {
-            const differences = color_vision.lightnessDifferencesOfColors(first_color, second_color);
-            for (std.enums.values(color_vision.Deficiency)) |deficiency| farthest.set(deficiency, @max(farthest.get(deficiency), differences.get(deficiency)));
+            const differences = color_adjustment.lightnessDifferencesOfColors(first_color, second_color);
+            for (std.enums.values(color_adjustment.Deficiency)) |deficiency| farthest.set(deficiency, @max(farthest.get(deficiency), differences.get(deficiency)));
         };
     }
-    for (std.enums.values(color_vision.Deficiency)) |deficiency| {
-        if (farthest.get(deficiency) < color_vision.least_lightness_difference) return .{ .deficiency = deficiency, .lightness_difference = farthest.get(deficiency) };
+    for (std.enums.values(color_adjustment.Deficiency)) |deficiency| {
+        if (farthest.get(deficiency) < color_adjustment.least_lightness_difference) return .{ .deficiency = deficiency, .lightness_difference = farthest.get(deficiency) };
     }
     return null;
 }

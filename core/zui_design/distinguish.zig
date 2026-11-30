@@ -2,11 +2,11 @@ const std = @import("std");
 const zui = @import("zui");
 const oklab = @import("oklab.zig");
 const palette = @import("palette.zig");
-const color_vision = @import("color_vision.zig");
+const color_adjustment = @import("color_adjustment.zig");
 
 const Oklch = zui.design.Oklch;
 const WidgetState = zui.WidgetState;
-const Deficiency = color_vision.Deficiency;
+const Deficiency = color_adjustment.Deficiency;
 
 /// Every scheme's palettes, as `checkComponent` compares parts in.
 pub const PalettesBySchemes = std.EnumArray(palette.Scheme, palette.PalettesByState);
@@ -34,7 +34,7 @@ const Collapse = struct {
 pub fn checkComponent(comptime design_name: []const u8, comptime Component: type, comptime palettes: PalettesBySchemes) void {
     if (!@hasDecl(Component, "zuiDistinguish")) return;
     const Appearance = Component.zuiAppearance;
-    const least = flooredHundredths(color_vision.least_lightness_difference);
+    const least = flooredHundredths(color_adjustment.least_lightness_difference);
     inline for (Component.zuiDistinguish) |entry| {
         const first_part: Component.Part = entry[0];
         if (entry.len == 2) {
@@ -88,12 +88,12 @@ fn collapseOf(
         var farthest: std.EnumArray(Deficiency, f32) = .initFill(0);
         for (.{ "surface", "foreground", "outline" }) |channel| {
             if (@field(first, channel) != null and @field(second, channel) != null) {
-                const differences = color_vision.lightnessDifferences(@field(first, channel).?, @field(second, channel).?);
+                const differences = color_adjustment.lightnessDifferences(@field(first, channel).?, @field(second, channel).?);
                 for (std.enums.values(Deficiency)) |deficiency| farthest.set(deficiency, @max(farthest.get(deficiency), differences.get(deficiency)));
             }
         }
         for (std.enums.values(Deficiency)) |deficiency| {
-            if (farthest.get(deficiency) < color_vision.least_lightness_difference) {
+            if (farthest.get(deficiency) < color_adjustment.least_lightness_difference) {
                 return .{ .scheme = scheme, .deficiency = deficiency, .lightness_difference = farthest.get(deficiency) };
             }
         }

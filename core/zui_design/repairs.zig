@@ -1,7 +1,7 @@
 const zui = @import("zui");
 const contrast = @import("contrast.zig");
 const palette = @import("palette.zig");
-const color_vision = @import("color_vision.zig");
+const color_adjustment = @import("color_adjustment.zig");
 
 const ColorRole = zui.design.ColorRole;
 const Category = zui.design.Category;
@@ -24,9 +24,9 @@ pub const Repair = struct {
     target: contrast.Target = .{ .lightness_contrast = 0, .ratio = 1 },
     /// A contrast repair's pair as the design gave it.
     before: contrast.Contrast = .{ .lightness_contrast = 0, .ratio = 1 },
-    /// The simulation under which a color-vision repair's pair was nearest
+    /// The simulation under which a color adjustment repair's pair was nearest
     /// in lightness, as the design gave it.
-    nearest: ?color_vision.Nearest = null,
+    nearest: ?color_adjustment.Nearest = null,
     /// Null for a side left as it was.
     foreground_moved: ?LightnessMove = null,
     background_moved: ?LightnessMove = null,
@@ -37,7 +37,7 @@ pub const Repair = struct {
         contrast,
         /// Two status fills moved apart in lightness, so they are told
         /// apart under every simulated color vision.
-        color_vision,
+        color_adjustment,
         /// Two status fills no move in lightness could tell apart while
         /// keeping their contrast: whatever shows them needs a cue that is
         /// not color.

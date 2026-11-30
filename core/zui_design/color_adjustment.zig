@@ -9,8 +9,8 @@ const repairs_file = @import("repairs.zig");
 const ColorRole = zui.design.ColorRole;
 const Oklch = zui.design.Oklch;
 
-/// The color vision the status roles are adapted for, the user's choice.
-pub const ColorVision = enum { typical, protan, deutan, tritan, achromat };
+/// The adjustment the status roles are adapted for, the user's choice.
+pub const ColorAdjustment = enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome };
 
 /// A dichromacy at full severity, or the absence of color vision, as a
 /// color is simulated for it.
@@ -150,15 +150,15 @@ fn linearOfColor(color: zui.Color) [3]f32 {
     return .{ linear[color.r], linear[color.g], linear[color.b] };
 }
 
-/// The status roles' hues for a user who chose `color_vision`, or null to
+/// The status roles' hues for a user who chose `color_adjustment`, or null to
 /// keep the design's. Without red and green, danger moves toward orange
 /// and success to azure, apart on the blue-yellow axis that is left.
 /// Tritanopia keeps red and green apart, and achromatopsia has no hue, so
 /// both keep the hues and hold the roles further apart in lightness.
-pub fn statusHuesFor(color_vision: ColorVision) ?StatusHues {
-    return switch (color_vision) {
-        .typical, .tritan, .achromat => null,
-        .protan, .deutan => .{ .danger = 40, .warning = 85, .success = 230 },
+pub fn statusHuesFor(color_adjustment: ColorAdjustment) ?StatusHues {
+    return switch (color_adjustment) {
+        .off, .blue_yellow, .monochrome => null,
+        .red_green_protan, .red_green_deutan => .{ .danger = 40, .warning = 85, .success = 230 },
     };
 }
 
@@ -169,11 +169,11 @@ pub const StatusHues = struct {
     success: f32,
 };
 
-/// How far apart the status roles are held for `color_vision`.
-pub fn leastStatusDifferenceFor(color_vision: ColorVision) f32 {
-    return switch (color_vision) {
-        .typical, .protan, .deutan => least_lightness_difference,
-        .tritan, .achromat => least_lightness_difference_adapted,
+/// How far apart the status roles are held for `color_adjustment`.
+pub fn leastStatusDifferenceFor(color_adjustment: ColorAdjustment) f32 {
+    return switch (color_adjustment) {
+        .off, .red_green_protan, .red_green_deutan => least_lightness_difference,
+        .blue_yellow, .monochrome => least_lightness_difference_adapted,
     };
 }
 
@@ -190,7 +190,7 @@ pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.Scheme, lea
         for (status_roles[index + 1 ..]) |second| {
             const before = nearestUnderSimulation(shades.get(first).color, shades.get(second).color);
             if (before.isApart(least)) continue;
-            var repair: repairs_file.Repair = .{ .kind = .color_vision, .foreground = first, .background = second, .scheme = scheme, .nearest = before };
+            var repair: repairs_file.Repair = .{ .kind = .color_adjustment, .foreground = first, .background = second, .scheme = scheme, .nearest = before };
             const first_move = separatingLightness(shades, first, second, scheme, least);
             const second_move = separatingLightness(shades, second, first, scheme, least);
             const first_distance = if (first_move) |lightness| @abs(lightness - shades.get(first).color.lightness) else std.math.inf(f32);

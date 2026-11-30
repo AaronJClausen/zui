@@ -4,7 +4,7 @@ const zui_color = @import("zui_color");
 const zui_design = @import("zui_design.zig");
 const oklab = @import("oklab.zig");
 const contrast_solver = @import("contrast.zig");
-const color_vision = @import("color_vision.zig");
+const color_adjustment = @import("color_adjustment.zig");
 const palette = @import("palette.zig");
 
 const testing = std.testing;
@@ -67,7 +67,7 @@ fn expectEveryFieldWritten(tokens: *const Tokens) !void {
 
 test "Preferences.from takes the environment's settings and the user's choices" {
     const environment: zui.Environment = .{ .theme = .dark, .contrast = .high, .text_scale = 1.5, .reduced_motion = true, .reduced_transparency = true };
-    const preferences: zui_design.Preferences = .from(&environment, .{ .density = .roomy, .color_vision = .deutan, .corners = .rounder, .pointer = .touch, .accent = .rgb(0xff8800) });
+    const preferences: zui_design.Preferences = .from(&environment, .{ .density = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .pointer = .touch, .accent = .rgb(0xff8800) });
     try testing.expectEqual(zui_design.Preferences{
         .theme = .dark,
         .contrast = .high,
@@ -76,7 +76,7 @@ test "Preferences.from takes the environment's settings and the user's choices" 
         .reduced_transparency = true,
         .accent = .rgb(0xff8800),
         .density = .roomy,
-        .color_vision = .deutan,
+        .color_adjustment = .red_green_deutan,
         .corners = .rounder,
         .pointer = .touch,
     }, preferences);
@@ -815,14 +815,14 @@ fn expectLinearApprox(expected: [3]f32, actual: [3]f32) !void {
 }
 
 test "each simulation applies Machado et al.'s matrix at full severity, or luminance alone" {
-    try expectLinearApprox(.{ 0.152286, 0.114503, 0 }, color_vision.simulatedLinear(.{ 1, 0, 0 }, .protanopia));
-    try expectLinearApprox(.{ 1, 0.786281, 0 }, color_vision.simulatedLinear(.{ 0, 1, 0 }, .protanopia));
-    try expectLinearApprox(.{ 0.367322, 0.280085, 0 }, color_vision.simulatedLinear(.{ 1, 0, 0 }, .deuteranopia));
-    try expectLinearApprox(.{ 0, 0.047413, 0.968881 }, color_vision.simulatedLinear(.{ 0, 0, 1 }, .deuteranopia));
-    try expectLinearApprox(.{ 0, 0.147602, 0.303900 }, color_vision.simulatedLinear(.{ 0, 0, 1 }, .tritanopia));
-    try expectLinearApprox(.{ 1, 0, 0.004733 }, color_vision.simulatedLinear(.{ 1, 0, 0 }, .tritanopia));
-    try expectLinearApprox(.{ 0.2126, 0.2126, 0.2126 }, color_vision.simulatedLinear(.{ 1, 0, 0 }, .achromatopsia));
-    try expectLinearApprox(.{ 0.25, 0.25, 0.25 }, color_vision.simulatedLinear(.{ 0.25, 0.25, 0.25 }, .deuteranopia));
+    try expectLinearApprox(.{ 0.152286, 0.114503, 0 }, color_adjustment.simulatedLinear(.{ 1, 0, 0 }, .protanopia));
+    try expectLinearApprox(.{ 1, 0.786281, 0 }, color_adjustment.simulatedLinear(.{ 0, 1, 0 }, .protanopia));
+    try expectLinearApprox(.{ 0.367322, 0.280085, 0 }, color_adjustment.simulatedLinear(.{ 1, 0, 0 }, .deuteranopia));
+    try expectLinearApprox(.{ 0, 0.047413, 0.968881 }, color_adjustment.simulatedLinear(.{ 0, 0, 1 }, .deuteranopia));
+    try expectLinearApprox(.{ 0, 0.147602, 0.303900 }, color_adjustment.simulatedLinear(.{ 0, 0, 1 }, .tritanopia));
+    try expectLinearApprox(.{ 1, 0, 0.004733 }, color_adjustment.simulatedLinear(.{ 1, 0, 0 }, .tritanopia));
+    try expectLinearApprox(.{ 0.2126, 0.2126, 0.2126 }, color_adjustment.simulatedLinear(.{ 1, 0, 0 }, .achromatopsia));
+    try expectLinearApprox(.{ 0.25, 0.25, 0.25 }, color_adjustment.simulatedLinear(.{ 0.25, 0.25, 0.25 }, .deuteranopia));
 
     for (std.enums.values(zui_design.Deficiency)) |deficiency| {
         try testing.expectApproxEqAbs(1, zui_design.simulatedLightnessOfColor(.rgb(0xffffff), deficiency), 0.001);
@@ -834,8 +834,8 @@ test "each simulation applies Machado et al.'s matrix at full severity, or lumin
 
 fn expectStatusRolesApart(tokens: *const Tokens, least: f32) !void {
     const idle = tokens.colors.get(.idle);
-    for (color_vision.status_roles, 0..) |first, index| {
-        for (color_vision.status_roles[index + 1 ..]) |second| {
+    for (color_adjustment.status_roles, 0..) |first, index| {
+        for (color_adjustment.status_roles[index + 1 ..]) |second| {
             const nearest = zui_design.nearestOfColors(idle.get(first), idle.get(second));
             if (!nearest.isApart(least)) {
                 std.debug.print("{t} and {t}: {d:.3} under {t}\n", .{ first, second, nearest.lightness_difference, nearest.deficiency });
@@ -871,7 +871,7 @@ test "status fills that collapse are moved apart, keeping their contrast, and re
     const repairs = zui_design.resolve(red_success, .{ .contrast = .high }, &tokens);
     try testing.expectEqual(1, repairs.slice().len);
     const repair = repairs.slice()[0];
-    try testing.expectEqual(.color_vision, repair.kind);
+    try testing.expectEqual(.color_adjustment, repair.kind);
     try testing.expectEqual(.danger, repair.foreground);
     try testing.expectEqual(.success, repair.background);
     try testing.expectEqual(.light_high_contrast, repair.scheme);
@@ -884,16 +884,16 @@ test "status fills that collapse are moved apart, keeping their contrast, and re
 
 test "status fills no lightness can part while keeping their contrast are reported as needing a cue" {
     var shades = palettesOf(harbor.seeds, .{}).get(.idle);
-    for (color_vision.status_roles) |role| {
+    for (color_adjustment.status_roles) |role| {
         shades.getPtr(role).color.lightness = 0.93;
         shades.getPtr(zui_design.partnerOf(role)).color = .{ .lightness = 0, .chroma = 0, .hue = 0 };
     }
     var repairs: zui_design.Repairs = .{};
-    color_vision.separateStatusRoles(&shades, .light, zui_design.least_lightness_difference, &repairs);
+    color_adjustment.separateStatusRoles(&shades, .light, zui_design.least_lightness_difference, &repairs);
     var needing_cue: usize = 0;
     for (repairs.slice()) |repair| needing_cue += @intFromBool(repair.kind == .needs_non_color_cue);
     try testing.expect(needing_cue > 0);
-    for (color_vision.status_roles) |role| {
+    for (color_adjustment.status_roles) |role| {
         const text = shades.get(zui_design.partnerOf(role)).color;
         try testing.expect(zui_design.Contrast.ofShades(text, shades.get(role).color).meets(contrast_solver.Tier.text.target(.normal)));
     }
@@ -901,66 +901,66 @@ test "status fills no lightness can part while keeping their contrast are report
 
 fn simulatedChromaticDistance(first: zui.Color, second: zui.Color, deficiency: zui_design.Deficiency) f32 {
     const linear = zui_color.linear_of_byte;
-    const first_seen = zui_color.Oklab.fromLinear(color_vision.simulatedLinear(.{ linear[first.r], linear[first.g], linear[first.b] }, deficiency), 1);
-    const second_seen = zui_color.Oklab.fromLinear(color_vision.simulatedLinear(.{ linear[second.r], linear[second.g], linear[second.b] }, deficiency), 1);
+    const first_seen = zui_color.Oklab.fromLinear(color_adjustment.simulatedLinear(.{ linear[first.r], linear[first.g], linear[first.b] }, deficiency), 1);
+    const second_seen = zui_color.Oklab.fromLinear(color_adjustment.simulatedLinear(.{ linear[second.r], linear[second.g], linear[second.b] }, deficiency), 1);
     const green_red = first_seen.green_red - second_seen.green_red;
     const blue_yellow = first_seen.blue_yellow - second_seen.blue_yellow;
     return @sqrt(green_red * green_red + blue_yellow * blue_yellow);
 }
 
-fn statusChromaticDistance(first: design.ColorRole, second: design.ColorRole, chosen: zui_design.ColorVision, deficiency: zui_design.Deficiency, theme: zui.Environment.Theme, contrast_setting: zui.Environment.Contrast) f32 {
+fn statusChromaticDistance(first: design.ColorRole, second: design.ColorRole, chosen: zui_design.ColorAdjustment, deficiency: zui_design.Deficiency, theme: zui.Environment.Theme, contrast_setting: zui.Environment.Contrast) f32 {
     var tokens: Tokens = .{};
-    _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_vision = chosen }, &tokens);
+    _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_adjustment = chosen }, &tokens);
     const idle = tokens.colors.get(.idle);
     return simulatedChromaticDistance(idle.get(first), idle.get(second), deficiency);
 }
 
-test "a chosen color vision moves the status hues off its confused axis, or holds them further apart without color" {
-    const confusions = [_]struct { zui_design.ColorVision, zui_design.Deficiency, design.ColorRole, design.ColorRole }{
-        .{ .protan, .protanopia, .danger, .success },
-        .{ .deutan, .deuteranopia, .danger, .success },
+test "a chosen color adjustment moves the status hues off its confused axis, or holds them further apart without color" {
+    const confusions = [_]struct { zui_design.ColorAdjustment, zui_design.Deficiency, design.ColorRole, design.ColorRole }{
+        .{ .red_green_protan, .protanopia, .danger, .success },
+        .{ .red_green_deutan, .deuteranopia, .danger, .success },
     };
     for (every_theme) |theme| {
         for (every_contrast) |contrast_setting| {
             for (confusions) |confusion| {
                 const chosen, const deficiency, const first, const second = confusion;
-                const typical = statusChromaticDistance(first, second, .typical, deficiency, theme, contrast_setting);
+                const unadjusted = statusChromaticDistance(first, second, .off, deficiency, theme, contrast_setting);
                 const adapted = statusChromaticDistance(first, second, chosen, deficiency, theme, contrast_setting);
-                if (adapted <= typical) {
-                    std.debug.print("{t} {t} {t}: {t} and {t} {d:.3} -> {d:.3}\n", .{ chosen, theme, contrast_setting, first, second, typical, adapted });
+                if (adapted <= unadjusted) {
+                    std.debug.print("{t} {t} {t}: {t} and {t} {d:.3} -> {d:.3}\n", .{ chosen, theme, contrast_setting, first, second, unadjusted, adapted });
                     return error.TestUnexpectedResult;
                 }
             }
-            for ([_]zui_design.ColorVision{ .protan, .deutan, .tritan, .achromat }) |chosen| {
+            for ([_]zui_design.ColorAdjustment{ .red_green_protan, .red_green_deutan, .blue_yellow, .monochrome }) |chosen| {
                 var tokens: Tokens = .{};
-                _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_vision = chosen }, &tokens);
-                try expectStatusRolesApart(&tokens, color_vision.leastStatusDifferenceFor(chosen));
+                _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_adjustment = chosen }, &tokens);
+                try expectStatusRolesApart(&tokens, color_adjustment.leastStatusDifferenceFor(chosen));
                 try expectEveryPairMeetsItsTarget(&tokens, contrast_setting);
             }
         }
     }
-    const protan_hues = zui_design.statusHuesFor(.protan).?;
+    const protan_hues = zui_design.statusHuesFor(.red_green_protan).?;
     try testing.expectEqual(230, protan_hues.success);
-    try testing.expectEqual(null, zui_design.statusHuesFor(.typical));
-    try testing.expectEqual(null, zui_design.statusHuesFor(.achromat));
-    try testing.expectEqual(null, zui_design.statusHuesFor(.tritan));
+    try testing.expectEqual(null, zui_design.statusHuesFor(.off));
+    try testing.expectEqual(null, zui_design.statusHuesFor(.monochrome));
+    try testing.expectEqual(null, zui_design.statusHuesFor(.blue_yellow));
 }
 
-test "a chosen color vision is adapted for, never fatally, at comptime" {
+test "a chosen color adjustment is adapted for, never fatally, at comptime" {
     const repaired = comptime repaired: {
         var count: u32 = 0;
         for (every_theme) |theme| {
             for (every_contrast) |contrast_setting| {
                 var tokens: Tokens = .{};
-                count += zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_vision = .achromat }, &tokens).kept_count;
+                count += zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_adjustment = .monochrome }, &tokens).kept_count;
             }
         }
         break :repaired count;
     };
     try testing.expect(repaired > 0);
     var tokens: Tokens = .{};
-    const repairs = zui_design.resolve(harbor, .{ .contrast = .high, .color_vision = .achromat }, &tokens);
-    for (repairs.slice()) |repair| try testing.expectEqual(.color_vision, repair.kind);
+    const repairs = zui_design.resolve(harbor, .{ .contrast = .high, .color_adjustment = .monochrome }, &tokens);
+    for (repairs.slice()) |repair| try testing.expectEqual(.color_adjustment, repair.kind);
 }
 
 const StatusBanner = struct {

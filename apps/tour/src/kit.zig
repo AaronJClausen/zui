@@ -184,7 +184,7 @@ pub fn Kit(comptime spec: Spec) type {
             reduced_transparency: ?bool = null,
             accent: ?zui.Color = null,
             density: zui.design.Density = .comfortable,
-            color_vision: zui_design.ColorVision = .typical,
+            color_adjustment: zui_design.ColorAdjustment = .off,
             /// `.touch` makes every target as large as a finger needs.
             pointer: zui.design.Target = .pointer,
             corners: zui_design.CornerPreference = .as_designed,

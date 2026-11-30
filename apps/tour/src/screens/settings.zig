@@ -84,7 +84,18 @@ pub fn Using(comptime kit: type) type {
         }
 
         const fixed_themes = [_]Fixed(zui.Environment.Theme){ .{ .value = .light, .label = "Light" }, .{ .value = .dark, .label = "Dark" } };
-        const fixed_contrasts = [_]Fixed(zui.Environment.Contrast){ .{ .value = .normal, .label = "Normal" }, .{ .value = .high, .label = "High" } };
+        const fixed_contrasts = [_]Fixed(zui.Environment.Contrast){ .{ .value = .normal, .label = "Off" }, .{ .value = .high, .label = "On" } };
+        const color_adjustment_labels = labels: {
+            var listed: [std.enums.values(kit.zui_design.ColorAdjustment).len][]const u8 = undefined;
+            for (&listed, std.enums.values(kit.zui_design.ColorAdjustment)) |*label, adjustment| label.* = switch (adjustment) {
+                .off => "Off",
+                .red_green_protan => "Red–green (protan)",
+                .red_green_deutan => "Red–green (deutan)",
+                .blue_yellow => "Blue–yellow (tritan)",
+                .monochrome => "Monochrome",
+            };
+            break :labels listed;
+        };
         const fixed_switches = [_]Fixed(bool){ .{ .value = false, .label = "Off" }, .{ .value = true, .label = "On" } };
 
         /// A dropdown whose first option, "System (<what the system
@@ -193,8 +204,8 @@ pub fn Using(comptime kit: type) type {
                 }
                 ui.close();
 
-                widgets.labeledRowWith(ui, "Contrast", .{ .description = "System follows what the system reports.", .divider_above = true });
-                changed = systemDropdown(ui, widgets, .of("settings.contrast"), zui.Environment.Contrast, &chosen.contrast, system.contrast, &fixed_contrasts, "Contrast") or changed;
+                widgets.labeledRowWith(ui, "High contrast", .{ .description = "System follows what the system reports.", .divider_above = true });
+                changed = systemDropdown(ui, widgets, .of("settings.contrast"), zui.Environment.Contrast, &chosen.contrast, system.contrast, &fixed_contrasts, "High contrast") or changed;
                 ui.close();
 
                 widgets.labeledRowWith(ui, "Density", .{ .description = "How tightly controls and rows are spaced.", .divider_above = true });
@@ -220,8 +231,12 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 ui.close();
 
-                widgets.labeledRowWith(ui, "Color vision", .{ .description = "Status colors stay apart for the color vision you choose.", .divider_above = true });
-                changed = widgets.dropdownEnum(ui, .of("settings.color_vision"), &chosen.color_vision, .{ .label = "Color vision" }) or changed;
+                widgets.labeledRowWith(ui, "Color adjustments", .{ .description = "Hold the colors that carry meaning apart, for the colors you tell apart least", .divider_above = true });
+                var adjustment_index: usize = @intFromEnum(chosen.color_adjustment);
+                if (widgets.dropdown(ui, .of("settings.color_adjustment"), &adjustment_index, &color_adjustment_labels, .{ .label = "Color adjustments" })) {
+                    chosen.color_adjustment = @enumFromInt(adjustment_index);
+                    changed = true;
+                }
                 ui.close();
 
                 var direction = ui.environment().direction;

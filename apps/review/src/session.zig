@@ -30,7 +30,7 @@ pub const Selector = enum {
     contrast,
     density,
     text_scale,
-    color_vision,
+    color_adjustment,
     direction,
     corners,
     reduced_transparency,

@@ -3265,7 +3265,7 @@ way:
 **The design system** builds on these without changing them. An
 application can still style by hand. One that declares its components'
 looks in roles instead gets light, dark and high contrast, the user's
-density, text size and color vision, coherent type and shape, and
+density, text size and color adjustment, coherent type and shape, and
 contrast checked in every one of those, without writing any of it.
 Making an inaccessible application should take effort. The pieces:
 
@@ -3485,7 +3485,7 @@ pub const Preferences = struct {
     reduced_transparency: bool = false,
     accent: ?zui.Color = null,          // the user's, else the system's, as it is; else the design's seed
     density: Density = .comfortable,     // zui.design.Density: enum { compact, comfortable, roomy }
-    color_vision: ColorVision = .typical, // enum { typical, protan, deutan, tritan, achromat }
+    color_adjustment: ColorAdjustment = .off, // enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }
     corners: CornerPreference = .as_designed, // enum { sharper, as_designed, rounder }: one `CornerSize` step
     pointer: Target = .pointer,          // `.touch` raises every target floor
 };
@@ -3498,7 +3498,7 @@ pub const Choices = struct {
     reduced_transparency: ?bool = null,
     accent: ?zui.Color = null,
     density: Density = .comfortable,
-    color_vision: ColorVision = .typical,
+    color_adjustment: ColorAdjustment = .off,
     corners: CornerPreference = .as_designed,
     pointer: Target = .pointer,
 };
@@ -3518,8 +3518,8 @@ if (!std.meta.eql(preferences, app.preferences)) {
   once set. `Preferences.from` matches the two by field name, so a
   preference the environment gains joins `Choices` with one line, its
   `Environment` field made optional, and `Preferences` with another.
-  Density, color vision, the corner preference and the pointer are the
-  user's alone.
+  Density, color adjustment, the corner preference and the pointer are
+  the user's alone.
 - **Reduced motion is applied by the environment.** Core's motion and
   the widgets read `ui.environment().reduced_motion`, not the
   preferences, so an application that fixes it also sends the user's
@@ -3622,14 +3622,15 @@ if (!std.meta.eql(preferences, app.preferences)) {
     two states; an entry passes when one of those colors is apart under
     every simulation, or when a part declares a `.cue`, and fails the
     build otherwise (§18.2).
-  - **`Preferences.color_vision`** adapts the status roles further for
-    the user who chose it: `protan` and `deutan` move `danger` to hue
-    40° and `success` to 230°, apart on the blue-yellow axis that is
-    left, and `warning` to 85°; `tritan` and `achromat` keep the hues,
-    since red and green stay apart without blue and yellow and warning's
-    light fill has too little chroma for its hue to show, and hold the
-    status fills 0.20 apart instead. Images and custom drawing are not
-    recolored.
+  - **`Preferences.color_adjustment`** adapts the status roles further
+    for the user who chose it: `red_green_protan` and `red_green_deutan`
+    move `danger` to hue 40° and `success` to 230°, apart on the
+    blue-yellow axis that is left, and `warning` to 85°; `blue_yellow`
+    and `monochrome` keep the hues, since red and green stay apart
+    without blue and yellow and warning's light fill has too little
+    chroma for its hue to show, and hold the status fills 0.20 apart
+    instead. It is `off` unless the user turns it on. Images and custom
+    drawing are not recolored.
 
 - **Categories.** For what is told apart by more than its color, a
   chart's series beside their legend or an avatar beside its initials,
@@ -3641,7 +3642,7 @@ if (!std.meta.eql(preferences, app.preferences)) {
   hue and chroma; each text is moved until it meets its target on its
   fill or container, as a role's is, the move reported in `Repairs` with
   its category, and at comptime a compile error. A chosen accent and a
-  chosen color vision leave them as they are, and they are not held
+  chosen color adjustment leave them as they are, and they are not held
   apart from one another under color vision, since what each marks is
   named beside it. `Category.of(name)` picks one by FNV-1a of the name,
   so a name takes the same colors wherever it is drawn.
@@ -3796,8 +3797,8 @@ if (!std.meta.eql(preferences, app.preferences)) {
 ### 18.8 Seeing every permutation
 
 **The axes** a component is seen under: theme, contrast, density, text
-scale (1, 1.5, 2), color vision, reading direction, corner preference,
-reduced transparency, each `WidgetState`, and its content.
+scale (1, 1.5, 2), color adjustment, reading direction, corner
+preference, reduced transparency, each `WidgetState`, and its content.
 
 - **Content.** A component may declare `zuiPreviews`, the content it
   shows under review: short, long, empty, overflowing, right to left,
@@ -3973,7 +3974,7 @@ applications bring their own look without forking the widgets.
 should match a widget. The default skin, `zui_widgets.DesignSkin(Ui)`,
 styles every control from `zui.design.Tokens` (§18), so the widgets
 follow the theme, the contrast, the density, the text scale and the
-color vision the tokens were resolved for.
+color adjustment the tokens were resolved for.
 
 | Widget | Edits | Returns |
 |---|---|---|

@@ -11,7 +11,7 @@ pub const Tokens = design.Tokens(Ui, void);
 
 /// The sRGB colors a design language publishes, which its seeds are
 /// converted from. A null status is one whose hue the design moved, so the
-/// default's tones tell it apart under every color vision.
+/// default's tones tell it apart under every color adjustment.
 pub const Sources = struct {
     accent: u24,
     neutral: u24,
@@ -21,15 +21,15 @@ pub const Sources = struct {
 };
 
 pub fn preferencesOf(scheme: zui_design.Scheme, density: design.Density) zui_design.Preferences {
-    return preferencesFor(scheme, density, .typical);
+    return preferencesFor(scheme, density, .off);
 }
 
-pub fn preferencesFor(scheme: zui_design.Scheme, density: design.Density, color_vision: zui_design.ColorVision) zui_design.Preferences {
+pub fn preferencesFor(scheme: zui_design.Scheme, density: design.Density, color_adjustment: zui_design.ColorAdjustment) zui_design.Preferences {
     return .{
         .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark,
         .contrast = scheme.environmentContrast(),
         .density = density,
-        .color_vision = color_vision,
+        .color_adjustment = color_adjustment,
     };
 }
 
@@ -50,23 +50,23 @@ pub fn repairsAtComptime(comptime language: design.Design) u32 {
 }
 
 /// Every checked pair meets its target in every scheme, density and
-/// color vision, none of them repaired for contrast.
+/// color adjustment, none of them repaired for contrast.
 pub fn expectEveryPairMeetsItsTarget(language: design.Design) !void {
-    for (std.enums.values(zui_design.ColorVision)) |color_vision| {
+    for (std.enums.values(zui_design.ColorAdjustment)) |color_adjustment| {
         for (std.enums.values(zui_design.Scheme)) |scheme| {
             for (std.enums.values(design.Density)) |density| {
                 var tokens: Tokens = .{};
-                const repairs = zui_design.resolve(language, preferencesFor(scheme, density, color_vision), &tokens);
+                const repairs = zui_design.resolve(language, preferencesFor(scheme, density, color_adjustment), &tokens);
                 for (repairs.slice()) |repair| {
                     if (repair.kind != .contrast) continue;
-                    std.debug.print("{s}: {t} on {t} repaired for contrast in {s} at {t} for {t} color vision\n", .{ language.name, repair.foreground, repair.background, scheme.name(), density, color_vision });
+                    std.debug.print("{s}: {t} on {t} repaired for contrast in {s} at {t} for {t} color adjustment\n", .{ language.name, repair.foreground, repair.background, scheme.name(), density, color_adjustment });
                     return error.TestUnexpectedResult;
                 }
                 const colors = tokens.colors.get(.idle);
                 for (zui_design.checked_pairs) |pair| {
                     const measured: zui_design.Contrast = .of(colors.get(pair.foreground), colors.get(pair.background));
                     if (!measured.meets(pair.target(scheme.environmentContrast()))) {
-                        std.debug.print("{s}: {t} on {t} in {s} at {t} for {t} color vision is Lc {d:.1}, {d:.2}:1\n", .{ language.name, pair.foreground, pair.background, scheme.name(), density, color_vision, measured.lightness_contrast, measured.ratio });
+                        std.debug.print("{s}: {t} on {t} in {s} at {t} for {t} color adjustment is Lc {d:.1}, {d:.2}:1\n", .{ language.name, pair.foreground, pair.background, scheme.name(), density, color_adjustment, measured.lightness_contrast, measured.ratio });
                         return error.TestUnexpectedResult;
                     }
                 }
@@ -75,23 +75,23 @@ pub fn expectEveryPairMeetsItsTarget(language: design.Design) !void {
     }
 }
 
-/// For every color vision the user may choose, in every scheme, the status
+/// For every color adjustment the user may choose, in every scheme, the status
 /// fills stay apart in lightness under every simulation, none needing a
 /// cue that is not color.
-pub fn expectTheStatusRolesApartForEveryColorVision(language: design.Design) !void {
+pub fn expectTheStatusRolesApartForEveryColorAdjustment(language: design.Design) !void {
     const status_roles = [_]design.ColorRole{ .danger, .warning, .success };
     const encoding_tolerance = 0.005;
-    for (std.enums.values(zui_design.ColorVision)) |color_vision| {
+    for (std.enums.values(zui_design.ColorAdjustment)) |color_adjustment| {
         for (std.enums.values(zui_design.Scheme)) |scheme| {
             var tokens: Tokens = .{};
-            const repairs = zui_design.resolve(language, preferencesFor(scheme, .comfortable, color_vision), &tokens);
+            const repairs = zui_design.resolve(language, preferencesFor(scheme, .comfortable, color_adjustment), &tokens);
             for (repairs.slice()) |repair| try testing.expect(repair.kind != .needs_non_color_cue);
             const colors = tokens.colors.get(.idle);
             for (status_roles, 0..) |first, index| {
                 for (status_roles[index + 1 ..]) |second| {
                     const nearest = zui_design.nearestOfColors(colors.get(first), colors.get(second));
                     if (!nearest.isApart(zui_design.least_lightness_difference - encoding_tolerance)) {
-                        std.debug.print("{s}: {t} and {t} are {d:.3} apart under {t} in {s} for {t} color vision\n", .{ language.name, first, second, nearest.lightness_difference, nearest.deficiency, scheme.name(), color_vision });
+                        std.debug.print("{s}: {t} and {t} are {d:.3} apart under {t} in {s} for {t} color adjustment\n", .{ language.name, first, second, nearest.lightness_difference, nearest.deficiency, scheme.name(), color_adjustment });
                         return error.TestUnexpectedResult;
                     }
                 }
@@ -195,7 +195,7 @@ pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
 /// each language's test calls itself so a failure names it.
 pub fn expectAll(language: design.Design, sources: Sources, system_accent: u24) !void {
     try expectEveryPairMeetsItsTarget(language);
-    try expectTheStatusRolesApartForEveryColorVision(language);
+    try expectTheStatusRolesApartForEveryColorAdjustment(language);
     try expectTheDefaultsTones(language);
     try expectSeedsConvertedFrom(language, sources);
     try expectTheSystemsAccent(language, system_accent);

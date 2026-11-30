@@ -75,7 +75,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:60-rules-that-spread` Port rules that spread, the handbook, About zui and the easter egg | done |
 | `11-polish:61-tour-host-services` Copy, Export and Import through the host | done |
 | `11-polish:62-port-model-gaps` Damage claims, reefer set points and the yard's flows in the port model | done |
-| `11-polish:63-color-adjustments-and-high-contrast` Color adjustments and high contrast, named as choices | not started |
+| `11-polish:63-color-adjustments-and-high-contrast` Color adjustments and high contrast, named as choices | done |
 
 ### The design system
 
@@ -5064,24 +5064,38 @@ system's.
 
 **Done when.**
 
-- [ ] no `typical` is left in an API, a key or a label, and
+- [x] no `typical` is left in an API, a key or a label, and
   `rg -n "color_vision|ColorVision"` finds nothing in the code, its
   tests, SPEC.md or the documents a user reads
-- [ ] the review's verdicts load under their new keys, every one still
+- [x] the review's verdicts load under their new keys, every one still
   matching, and `zui_design`'s tests of the adaptation pass unchanged
   but for the names
-- [ ] the tour's Settings shows "Color adjustments" and "High contrast"
+- [x] the tour's Settings shows "Color adjustments" and "High contrast"
   with their choices, each changed by keyboard in the tour's test, in
   pixels and in cells
-- [ ] SPEC.md §18.3, the feature tour, the storyboard and the review's
+- [x] SPEC.md §18.3, the feature tour, the storyboard and the review's
   README name the new choices
 
 **Waits for** nothing.
 
 **Spec.** §7.2, §18.3.
 
-**Status.** Not started. Its Plan was rewritten on 2026-11-29, after
-`11-polish:51-follow-the-system` landed ahead of it: the contrast row
-was to become a radio group of System, Off and On and set the pattern
-for the rest, and it keeps the dropdown that item built instead ("The
-queue, audited" under *Made* in `roadmap/decisions.md`).
+**Status.** Done. `zui_design.ColorAdjustment` (`off`,
+`red_green_protan`, `red_green_deutan`, `blue_yellow`, `monochrome`)
+replaces `ColorVision` in `Choices`, `Preferences`, the permutations'
+axis (`color_adjustment=off`), the repairs' kind and the tour's choices,
+and `color_vision.zig` is `color_adjustment.zig`; what each does to the
+status roles is unchanged, and `Deficiency` keeps its clinical names.
+The review's 46 stored keys were renamed in place with their hashes
+unchanged; the report's image names, which are made from the key,
+changed with it, so `zig build approve` wrote `session.markdown.txt` and
+`session.html` again, and nothing else in them changed. The tour's
+Settings shows "Color adjustments" (Off, Red–green (protan), Red–green
+(deutan), Blue–yellow (tritan), Monochrome) and "High contrast" through
+`systemDropdown` with Off and On, so its first option reads "System
+(On)" or "System (Off)"; `Choices.contrast` and `Environment.Contrast`
+stay. Checked: `zui_design`'s tests, `themes`' tests and `apps/review`'s
+test pass with only the names changed, the tour's test changes each row
+by keyboard in pixels and in cells, and
+`rg -n "color_vision|ColorVision"` finds nothing outside the roadmap's
+history.

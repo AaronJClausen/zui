@@ -1175,7 +1175,7 @@ const MeasuredFontMetrics = struct { ascent: f32, descent: f32, line_gap: f32 = 
 var measured_body_face: MeasuredFontMetrics = .{ .ascent = 950, .descent = -290, .x_height = 496, .cap_height = 668 };
 
 export fn zuiCheckDesignResolve() f32 {
-    const preferences: zui_design.Preferences = .from(&resolved_environment, .{ .accent = .rgb(0xff8800), .color_vision = .deutan });
+    const preferences: zui_design.Preferences = .from(&resolved_environment, .{ .accent = .rgb(0xff8800), .color_adjustment = .red_green_deutan });
     var design_with_faces = resolved_design;
     design_with_faces.type.faces.regular = .of(measured_body_face);
     design_with_faces.type.faces.italic = .of(measured_body_face);

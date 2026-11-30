@@ -27,7 +27,7 @@ pub const Axes = struct {
     contrast: zui.Environment.Contrast = .normal,
     density: Density = .comfortable,
     text_scale: TextScale = .@"100%",
-    color_vision: zui_design.ColorVision = .typical,
+    color_adjustment: zui_design.ColorAdjustment = .off,
     direction: zui.ReadingDirection = .left_to_right,
     corners: zui_design.CornerPreference = .as_designed,
     reduced_transparency: bool = false,
@@ -45,7 +45,7 @@ pub const Axes = struct {
         result.text_scale = self.text_scale.factor();
         result.reduced_transparency = self.reduced_transparency;
         result.density = self.density;
-        result.color_vision = self.color_vision;
+        result.color_adjustment = self.color_adjustment;
         result.corners = self.corners;
         return result;
     }
@@ -75,7 +75,7 @@ pub const Axis = enum {
     contrast,
     density,
     text_scale,
-    color_vision,
+    color_adjustment,
     direction,
     corners,
     reduced_transparency,

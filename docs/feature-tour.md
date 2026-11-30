@@ -2694,8 +2694,8 @@ skin fails to compile with a message naming it.
 `zui_widgets.DesignSkin(Ui)` is zui's own skin: every part drawn in the
 roles, tiers and shapes of the default design, from `zui.design.Tokens`
 you resolve again when a preference changes, so the widgets follow the
-theme, contrast, density, text size and color vision. Its focus ring is
-drawn 2 units outside the control, so it shows on an accent-filled
+theme, contrast, density, text size and color adjustment. Its focus ring
+is drawn 2 units outside the control, so it shows on an accent-filled
 button or a checked box as well as on the page. A button takes a
 variant, `primary`, `secondary`, `tonal`, `tertiary` or `danger`.
 
@@ -2867,8 +2867,10 @@ lightness and is moved until it passes, and `resolve` returns each
 repair. Under simulated protanopia, deuteranopia, tritanopia and
 achromatopsia, the danger, warning and success fills stay at least 0.15
 apart in lightness, so they can be told apart without their hue; a user
-who chose a color vision gets status hues moved off the axis they
-confuse, or the fills held further apart. Pairs your components list in
+who turned on a color adjustment (`Preferences.color_adjustment`:
+`red_green_protan`, `red_green_deutan`, `blue_yellow` or `monochrome`;
+`off` by default) gets status hues moved off the axis they confuse, or
+the fills held further apart. Pairs your components list in
 `zuiDistinguish` are checked against your design with
 `zui_design.checkDistinguished`, and one that would look alike without
 color fails to compile unless a part names its `.cue`.
@@ -3139,7 +3141,7 @@ it; every enabled control is held to the 24-unit floor; a line that runs
 past the side of a clip that does not scroll is reported as cut short;
 and two controls whose visible areas overlap in one layer are reported.
 `auditDistinguished` checks your components' `zuiDistinguish` pairs in
-the tokens you resolved, with the user's accent and color vision.
+the tokens you resolved, with the user's accent and color adjustment.
 Findings go into room you give, with a count of those that did not fit,
 and each names the element `inspect` takes, its check and the value it
 measured against its target.
@@ -3165,7 +3167,7 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
 ### `zui_design.Permutations`: every way a component is seen · *shipped*
 
 `zui_design.Permutations(Component, level)` lists the ways a component
-is seen: every theme, contrast, density, text scale, color vision,
+is seen: every theme, contrast, density, text scale, color adjustment,
 reading direction, corner preference, reduced transparency and widget
 state, and the content it declares in `zuiPreviews`. `glance` is the
 defaults and the extremes together, about five; `sweep` moves one axis

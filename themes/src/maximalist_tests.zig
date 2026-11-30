@@ -12,7 +12,7 @@ test "Maximalist resolves at comptime in every scheme and density with nothing r
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Maximalist meets every contrast target in every scheme, density and color vision, keeps the default's tones, and follows the system's accent" {
+test "Maximalist meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0x6a00f4, .neutral = 0xf8eefa, .danger = null, .warning = null, .success = null }, 0x107c10);
 }
 
