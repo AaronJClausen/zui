@@ -148,11 +148,11 @@ Each job, from its package's directory, fits within 10 minutes:
   (the unit tests in Debug, the compile errors and the benchmark tools)
   on Linux, and on Windows and macOS the same without the compile
   errors, `test-unit` and `check-bench-tools`; each of `test-unit`'s two
-  shards in ReleaseSafe on Linux, a job apiece; `test-unit` as a 32-bit
-  x86 Linux program in Debug; and, in one job, `check` for six targets:
-  32- and 64-bit, big-endian, freestanding and WebAssembly. After its
-  tests, each OS's job runs `test-unit-tracy` with Tracy's client
-  linked: `zui_tracy`'s tests, the only unit tests `-Dzui-tracy`
+  shards in ReleaseSafe on Linux, a job apiece; and, in one job,
+  `test-unit` as a 32-bit x86 Linux program in Debug, then `check` for
+  six targets: 32- and 64-bit, big-endian, freestanding and WebAssembly.
+  After its tests, each OS's job runs `test-unit-tracy` with Tracy's
+  client linked: `zui_tracy`'s tests, the only unit tests `-Dzui-tracy`
   changes;
 - with core's jobs, in one job of their own, the benchmarks, failing on
   any allocation after `init` (times and the SPEC.md §20.2 budgets are
