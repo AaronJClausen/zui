@@ -1,25 +1,30 @@
 #!/bin/sh
-# Runs CI's jobs for what each pushed ref changes, here, against the pushed
-# commit and never the working tree. Skip with `git push --no-verify`.
+# Runs the gate on each pushed branch's commit, never the working tree.
+# Skip with `git push --no-verify`.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
-if ! command -v uv >/dev/null 2>&1; then
-    printf 'pre-push: running CI here needs uv (https://docs.astral.sh/uv/)\n' >&2
+if ! command -v python3 >/dev/null 2>&1; then
+    printf 'pre-push: the gate needs python3\n' >&2
     exit 1
 fi
 
 missing_commit=0000000000000000000000000000000000000000
 while read -r _local_ref local_commit remote_ref remote_commit; do
     [ "$local_commit" = "$missing_commit" ] && continue
-    base_argument=""
+    case "$remote_ref" in
+        refs/tags/*) continue ;;
+    esac
+    base_argument="--all"
     if [ "$remote_commit" != "$missing_commit" ] && git cat-file -e "$remote_commit^{commit}" 2>/dev/null; then
         base_argument="--base=$remote_commit"
+    elif main_fork_point=$(git merge-base "$local_commit" refs/remotes/origin/main 2>/dev/null); then
+        base_argument="--base=$main_fork_point"
     fi
-    printf 'pre-push: running CI here for %s\n' "$remote_ref" >&2
-    if ! timeout 600 uv run --quiet --script tools/ci/local_ci.py --head "$local_commit" ${base_argument:---all} >&2; then
-        printf 'pre-push: CI fails here for %s, so the push is refused\n' "$remote_ref" >&2
+    printf 'pre-push: running the gate for %s\n' "$remote_ref" >&2
+    if ! timeout 600 python3 tools/ci/gate.py --head "$local_commit" "$base_argument" >&2; then
+        printf 'pre-push: the gate fails for %s, so the push is refused\n' "$remote_ref" >&2
         exit 1
     fi
 done

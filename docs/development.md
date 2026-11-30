@@ -117,10 +117,13 @@ commands, which refuses `--no-verify`, `git commit -n` and any change to
   past or progressive verb ("Added", "Adding"). Merges, reverts and
   `fixup!` commits pass. A refused message is kept in
   `.git/zui-rejected-commit-msg`.
-- **`pre-push`**: runs CI on this machine (below) for each pushed ref,
-  on the pushed commit against the one the remote has, and refuses the
-  push when a leg fails. A new branch, or a remote commit this clone
-  does not have, runs every job.
+- **`pre-push`**: runs the gate (*CI on this machine*, below) on each
+  pushed branch's commit against the one the remote has, and refuses the
+  push when it fails. A branch the remote does not have, or whose remote
+  commit this clone lacks, is compared with where it leaves
+  `origin/main`, and checks every package only when this clone has no
+  `origin/main`; a tag is skipped, since it names a commit pushed on a
+  branch. It needs only Python 3.
 
 ## CI
 
@@ -286,10 +289,11 @@ index.
 
 ### The gate
 
-`zig build gate` runs `tools/ci/gate.py`, which needs only Python 3. It
-asks `.github/scripts/affected_packages.py` which packages the working
-tree's change since its upstream branch reaches, and runs, natively, in
-Debug and in this order, stopping at the first that fails:
+`zig build gate`, and the `pre-push` hook, run `tools/ci/gate.py`, which
+needs only Python 3. It asks `.github/scripts/affected_packages.py`
+which packages the working tree's change since its upstream branch
+reaches, and runs, natively, in Debug and in this order, stopping at the
+first that fails:
 
 1. `zig build fmt-check`;
 2. `zig build check`;
