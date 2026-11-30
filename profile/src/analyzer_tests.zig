@@ -10,9 +10,10 @@ const markdown = @import("markdown.zig");
 const report = @import("report.zig");
 const report_command = @import("report_command.zig");
 const schema = @import("schema.zig");
+const test_clock = @import("test_clock.zig");
 
 /// A run of the injected fixture under the profiler, and both reports on
-/// its trace.
+/// its trace, on the clock the run read or on one the test sets.
 const InjectedRun = struct {
     arena_state: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
@@ -24,6 +25,22 @@ const InjectedRun = struct {
     json: std.json.Value,
 
     fn start(run: *InjectedRun, injection: []const u8, extra: []const []const u8) !void {
+        try run.record(injection, extra);
+        errdefer run.deinit();
+        try run.analyze();
+    }
+
+    /// Starts a run whose trace is retimed onto `clock` before it is
+    /// analyzed, for a test whose verdict rests on how long things took.
+    fn startOnClock(run: *InjectedRun, injection: []const u8, extra: []const []const u8, clock: test_clock.Clock) !void {
+        try run.record(injection, extra);
+        errdefer run.deinit();
+        run.bytes = try test_clock.retime(run.arena_state.allocator(), run.bytes, clock);
+        try run.tmp.dir.writeFile(testing.io, .{ .sub_path = "injected.trace", .data = run.bytes });
+        try run.analyze();
+    }
+
+    fn record(run: *InjectedRun, injection: []const u8, extra: []const []const u8) !void {
         run.arena_state = .init(testing.allocator);
         errdefer run.arena_state.deinit();
         run.tmp = testing.tmpDir(.{});
@@ -40,7 +57,6 @@ const InjectedRun = struct {
             return error.FixtureFailed;
         }
         run.bytes = try Io.Dir.cwd().readFileAlloc(testing.io, run.trace_path, arena, .limited(1 << 30));
-        try run.analyze();
     }
 
     fn analyze(run: *InjectedRun) !void {
@@ -124,9 +140,9 @@ fn expectLeads(run: *const InjectedRun, kind: schema.FindingKind, function: []co
 
 const injected_kinds = [_]schema.FindingKind{ .slow_zone, .ui_thread_wait, .cache_misses, .serial_io, .limit_near };
 
-test "a run with nothing injected leads with none of the injected problems" {
+test "a run with nothing injected has none of the injected problems on the test's clock" {
     var run: InjectedRun = undefined;
-    try run.start("none", &.{});
+    try run.startOnClock("none", &.{}, .{ .counters = .charged });
     defer run.deinit();
     for (run.analyzed.report.findings) |finding| {
         for (injected_kinds) |injected| {
@@ -141,18 +157,18 @@ test "a run with nothing injected leads with none of the injected problems" {
 
 test "an injected slow function leads both reports with its source location" {
     var run: InjectedRun = undefined;
-    try run.start("slow_function", &.{});
+    try run.startOnClock("slow_function", &.{}, .{});
     defer run.deinit();
     try expectLeads(&run, .slow_zone, "chartCourse", try run.zoneLine("chartCourse"), 0);
     const lead = run.analyzed.report.findings[0];
     try testing.expectEqual(@as(u64, 6), lead.cost.occurrences);
-    try testing.expect(lead.cost.per_occurrence_ms >= 11 and lead.cost.per_occurrence_ms <= 20);
+    try testing.expectEqual(@as(f64, 12), lead.cost.per_occurrence_ms);
     try testing.expectEqualSlices(u32, &.{ 9, 19, 29, 39, 49, 59 }, lead.frames);
 }
 
 test "a blocking read on the UI thread leads both reports with the call site of its await" {
     var run: InjectedRun = undefined;
-    try run.start("ui_thread_read", &.{});
+    try run.startOnClock("ui_thread_read", &.{}, .{});
     defer run.deinit();
     if (!run.has(.io_wrapped)) return error.SkipZigTest;
     try expectLeads(&run, .ui_thread_wait, "awaitTideReport", try run.zoneLine("awaitTideReport"), 4);
@@ -166,7 +182,7 @@ test "a blocking read on the UI thread leads both reports with the call site of 
 
 test "a cache-hostile loop leads both reports with its miss rate and the region it reads" {
     var run: InjectedRun = undefined;
-    try run.start("cache_hostile", &.{});
+    try run.startOnClock("cache_hostile", &.{}, .{});
     defer run.deinit();
     if (!run.has(.counters)) {
         std.debug.print("skipped: the run had no counters\n", .{});
@@ -178,15 +194,19 @@ test "a cache-hostile loop leads both reports with its miss rate and the region 
     if (run.has(.precise_loads)) try testing.expectEqualStrings("tide table", run.analyzed.report.findings[0].evidence.region.?);
 }
 
-test "the same loop over a packed array misses nothing worth a finding" {
+test "a loop counted just under 20 last-level misses per thousand instructions is no finding" {
+    var charges = test_clock.fixture_charges;
+    for (&charges) |*charge| {
+        if (std.mem.eql(u8, charge.name, "sumTideTable")) charge.counted = .initDefault(0, .{ .instructions = 200_000, .llc_misses = 3_998 });
+    }
     var run: InjectedRun = undefined;
-    try run.start("none", &.{});
+    try run.startOnClock("none", &.{}, .{ .charges = &charges, .counters = .charged });
     defer run.deinit();
     if (!run.has(.counters)) return error.SkipZigTest;
     const zone = for (run.analyzed.report.zones) |zone| {
         if (std.mem.eql(u8, zone.name, "sumTideTable")) break zone;
     } else return error.TestExpectedZone;
-    try testing.expect(zone.llc_misses_per_kilo_instruction.? < 20);
+    try testing.expectEqual(@as(?f64, 19.99), zone.llc_misses_per_kilo_instruction);
     try testing.expect(run.findingOf(.cache_misses) == null);
 }
 
@@ -218,7 +238,7 @@ test "a function no zone marks appears with its share of the samples, its caller
 
 test "a run without counters says so at the top of both reports, and the rest stands" {
     var run: InjectedRun = undefined;
-    try run.start("slow_function", &.{"--no-counters"});
+    try run.startOnClock("slow_function", &.{"--no-counters"}, .{});
     defer run.deinit();
     try testing.expect(!run.has(.counters));
     const missing = for (run.analyzed.report.run.missing) |missing| {
@@ -234,7 +254,7 @@ test "a run without counters says so at the top of both reports, and the rest st
 
 test "two reads one after the other with no dependency are a serial_io finding" {
     var run: InjectedRun = undefined;
-    try run.start("serial_reads", &.{});
+    try run.startOnClock("serial_reads", &.{}, .{});
     defer run.deinit();
     if (!run.has(.io_wrapped)) return error.SkipZigTest;
     const finding = run.findingOf(.serial_io) orelse {
@@ -321,7 +341,7 @@ test "a trace cut short is read as far as its last whole section, and both repor
 
 test "a module rebuilt since the run is refused, and the reports say why" {
     var run: InjectedRun = undefined;
-    try run.start("ui_thread_read", &.{});
+    try run.startOnClock("ui_thread_read", &.{}, .{});
     defer run.deinit();
     if (!run.has(.io_wrapped)) return error.SkipZigTest;
     const arena = run.arena_state.allocator();

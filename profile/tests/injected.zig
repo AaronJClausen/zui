@@ -19,8 +19,6 @@ const Options = struct {
     data: []const u8 = ".",
     inject: Injection = .none,
     frames: u32 = 60,
-    /// How much slower the slow function runs, in percent.
-    slowdown_percent: u32 = 0,
     counters: bool = true,
 
     fn parse(arguments: []const []const u8) !Options {
@@ -43,8 +41,6 @@ const Options = struct {
                 options.inject = std.meta.stringToEnum(Injection, value) orelse return error.UnknownInjection;
             } else if (std.mem.eql(u8, name, "--frames")) {
                 options.frames = try std.fmt.parseInt(u32, value, 10);
-            } else if (std.mem.eql(u8, name, "--slowdown-percent")) {
-                options.slowdown_percent = try std.fmt.parseInt(u32, value, 10);
             } else return error.UnknownOption;
         }
         return options;
@@ -108,7 +104,7 @@ pub fn main(init: std.process.Init) !void {
         const injected_this_frame = frame_number % every_tenth_frame == every_tenth_frame - 1;
         switch (options.inject) {
             .none, .near_limit => std.mem.doNotOptimizeAway(sumTideTable(&packed_table, 1, &table_position)),
-            .slow_function => if (injected_this_frame) chartCourse(own_io, options.slowdown_percent),
+            .slow_function => if (injected_this_frame) chartCourse(own_io),
             .ui_thread_read => if (injected_this_frame) {
                 _ = try awaitTideReport(io, data, tide_report);
             },
@@ -144,10 +140,10 @@ noinline fn planBerths(io: std.Io) void {
     spinFor(io, 500 * std.time.ns_per_us);
 }
 
-noinline fn chartCourse(io: std.Io, slowdown_percent: u32) void {
+noinline fn chartCourse(io: std.Io) void {
     const zone = Profiler.zone(@src());
     defer zone.end();
-    spinFor(io, 12 * std.time.ns_per_ms * (100 + @as(u64, slowdown_percent)) / 100);
+    spinFor(io, 12 * std.time.ns_per_ms);
 }
 
 /// Sums `table_visits` entries a stride apart, from where the last call

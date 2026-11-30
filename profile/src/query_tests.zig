@@ -4,6 +4,7 @@ const testing = std.testing;
 const fixture = @import("fixture");
 const Context = @import("context.zig").Context;
 const query = @import("query.zig");
+const test_clock = @import("test_clock.zig");
 
 /// A JSON number, which a float with no fraction is written as.
 fn numberOf(value: std.json.Value) f64 {
@@ -14,7 +15,8 @@ fn numberOf(value: std.json.Value) f64 {
     };
 }
 
-/// A run of the injected fixture, its trace kept for queries.
+/// A run of the injected fixture, its trace kept for queries, on the clock
+/// the run read or on one the test sets.
 const Traced = struct {
     arena_state: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
@@ -43,6 +45,17 @@ const Traced = struct {
             std.debug.print("the fixture failed: {any}\n{s}\n", .{ result.term, result.stderr });
             return error.FixtureFailed;
         }
+        return path;
+    }
+
+    /// Records as `record` does, with the trace retimed onto `clock`, for
+    /// a test whose verdict rests on how long things took.
+    fn recordOnClock(traced: *Traced, name: []const u8, arguments: []const []const u8, clock: test_clock.Clock) ![]const u8 {
+        const arena = traced.arena_state.allocator();
+        const path = try traced.record(name, arguments);
+        const recorded = try Io.Dir.cwd().readFileAlloc(testing.io, path, arena, .limited(1 << 30));
+        const retimed = try test_clock.retime(arena, recorded, clock);
+        try Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = path, .data = retimed });
         return path;
     }
 
@@ -81,7 +94,7 @@ test "the slowest frame and why is one query: --explain-frame slowest" {
     var traced: Traced = undefined;
     try traced.init();
     defer traced.deinit();
-    const trace = try traced.record("slow.trace", &.{ "--inject", "slow_function" });
+    const trace = try traced.recordOnClock("slow.trace", &.{ "--inject", "slow_function" }, .{});
     const explained = (try traced.askJson(&.{ trace, "--explain-frame", "slowest", "--json" })).object;
     const frame = explained.get("frame").?.integer;
     try testing.expect(@mod(frame, 10) == 9);
@@ -92,7 +105,7 @@ test "the slowest frame and why is one query: --explain-frame slowest" {
         if (!std.mem.eql(u8, fields.get("kind").?.string, "zone")) continue;
         if (!std.mem.eql(u8, fields.get("name").?.string, "chartCourse")) continue;
         try testing.expectEqualStrings("ui", fields.get("thread").?.string);
-        try testing.expect(numberOf(fields.get("ms").?) >= 11);
+        try testing.expectEqual(@as(f64, 12), numberOf(fields.get("ms").?));
         found = true;
     }
     try testing.expect(found);
@@ -137,7 +150,7 @@ test "--top time, --zone and --frames answer in text and in the schema's shapes"
     var traced: Traced = undefined;
     try traced.init();
     defer traced.deinit();
-    const trace = try traced.record("slow.trace", &.{ "--inject", "slow_function" });
+    const trace = try traced.recordOnClock("slow.trace", &.{ "--inject", "slow_function" }, .{});
     const top = (try traced.askJson(&.{ trace, "--top", "time", "--json" })).object;
     const first = top.get("zones").?.array.items[0].object;
     try testing.expectEqualStrings("chartCourse", first.get("name").?.string);
@@ -147,7 +160,7 @@ test "--top time, --zone and --frames answer in text and in the schema's shapes"
 
     const zone = (try traced.askJson(&.{ trace, "--zone", "chartCourse", "--json" })).object;
     try testing.expectEqual(@as(i64, 6), zone.get("distribution").?.object.get("count").?.integer);
-    try testing.expect(numberOf(zone.get("distribution").?.object.get("median_us").?) >= 11_000);
+    try testing.expectEqual(@as(f64, 12_000), numberOf(zone.get("distribution").?.object.get("median_us").?));
     const missing = try traced.ask(&.{ trace, "--zone", "noSuchZone" });
     try testing.expectEqual(@as(u8, 1), missing.status);
 
@@ -178,10 +191,11 @@ test "--compare calls nothing between two runs of one build, and calls a slowdow
     var traced: Traced = undefined;
     try traced.init();
     defer traced.deinit();
-    const frames = "200";
-    const base = try traced.record("base.trace", &.{ "--inject", "slow_function", "--frames", frames });
-    const again = try traced.record("again.trace", &.{ "--inject", "slow_function", "--frames", frames });
-    const slower = try traced.record("slower.trace", &.{ "--inject", "slow_function", "--frames", frames, "--slowdown-percent", "30" });
+    const arguments: []const []const u8 = &.{ "--inject", "slow_function", "--frames", "200" };
+    const chart_course_slower = test_clock.fixtureChargesSlowedDown("chartCourse", 30);
+    const base = try traced.recordOnClock("base.trace", arguments, .{ .jitter_percent = 1, .seed = 1 });
+    const again = try traced.recordOnClock("again.trace", arguments, .{ .jitter_percent = 1, .seed = 2 });
+    const slower = try traced.recordOnClock("slower.trace", arguments, .{ .charges = &chart_course_slower, .jitter_percent = 1, .seed = 3 });
 
     const same = (try traced.askJson(&.{ again, "--compare", base, "--json" })).object;
     try testing.expectEqualStrings("none", same.get("frames").?.object.get("change").?.string);
