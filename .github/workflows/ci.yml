@@ -121,12 +121,9 @@ jobs:
       matrix:
         include:
           # A run adds about 0.85 GB to these caches, and a day's fourth run outgrows 2 GiB.
-          - { leg: tests, os: ubuntu-latest, run: zig build test, cache-size-limit: 4096 }
-          - { leg: tests, os: windows-latest, run: zig build test-unit check-bench-tools }
-          - { leg: tests, os: macos-latest, run: zig build test-unit check-bench-tools }
-          - { leg: Tracy, os: ubuntu-latest, run: zig build test-unit -Dzui-tracy=true, cache-size-limit: 4096 }
-          - { leg: Tracy, os: windows-latest, run: zig build test-unit -Dzui-tracy=true }
-          - { leg: Tracy, os: macos-latest, run: zig build test-unit -Dzui-tracy=true }
+          - { leg: tests, os: ubuntu-latest, run: zig build test && zig build test-unit-tracy -Dzui-tracy=true, cache-size-limit: 4096 }
+          - { leg: tests, os: windows-latest, run: zig build test-unit check-bench-tools && zig build test-unit-tracy -Dzui-tracy=true }
+          - { leg: tests, os: macos-latest, run: zig build test-unit check-bench-tools && zig build test-unit-tracy -Dzui-tracy=true }
           - { leg: unit tests x86-linux, os: ubuntu-latest, run: zig build test-unit -Dtarget=x86-linux }
           - leg: checks for six targets
             os: ubuntu-latest

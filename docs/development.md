@@ -149,9 +149,11 @@ Each job, from its package's directory, fits within 10 minutes:
   on Linux, and on Windows and macOS the same without the compile
   errors, `test-unit` and `check-bench-tools`; each of `test-unit`'s two
   shards in ReleaseSafe on Linux, a job apiece; `test-unit` as a 32-bit
-  x86 Linux program in Debug; `test-unit` with Tracy's client on Linux,
-  Windows and macOS; and, in one job, `check` for six targets: 32- and
-  64-bit, big-endian, freestanding and WebAssembly;
+  x86 Linux program in Debug; and, in one job, `check` for six targets:
+  32- and 64-bit, big-endian, freestanding and WebAssembly. After its
+  tests, each OS's job runs `test-unit-tracy` with Tracy's client
+  linked: `zui_tracy`'s tests, the only unit tests `-Dzui-tracy`
+  changes;
 - with core's jobs, in one job of their own, the benchmarks, failing on
   any allocation after `init` (times and the SPEC.md §20.2 budgets are
   reported in the job summary but not compared: runners vary too much,
@@ -248,8 +250,8 @@ longer needs, so each key also names the day (UTC): a run restores the
 cache saved earlier that day, and a day's first run starts cold, rather
 than every cache growing by each run's builds until setup-zig saves it
 empty past its `cache-size-limit`, 2048 MiB unless a leg asks for more:
-core's Linux `tests` and `Tracy` legs, and `hosts/native/`'s Linux
-tests, grow by about 0.85 GB a run, and keep 4096 MiB.
+core's Linux `tests` leg, and `hosts/native/`'s Linux tests, grow by
+about 0.85 GB a run, and keep 4096 MiB.
 
 The Full matrix workflow (`.github/workflows/full.yml`) runs the rest of
 the matrix at 05:23 UTC each day when `main` has moved since its last
