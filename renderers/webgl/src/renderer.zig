@@ -250,7 +250,7 @@ pub const DrawnFrame = extern struct {
     pixels_per_unit: f32,
 };
 
-/// The primitives one instanced draw executes.
+/// The primitives drawn together, with one material or backdrop blur.
 pub const DrawnBatch = extern struct {
     first_primitive: u32,
     primitive_count: u32,

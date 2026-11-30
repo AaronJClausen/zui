@@ -522,15 +522,23 @@ kind's tolerance: over the tour's 13 frames the largest difference is 1
 level, at a rectangle's interior, a border or a glyph, with one sample
 or four, where it was 105 to 190 at edges and borders before.
 `test-demo`, `test-input`, `test-host` and `test-site` pass. Headless
-Chromium draws with SwiftShader, which runs every branch of a shader
-whether it is taken or not: one program for every kind drew a tour frame
-in about 300 ms there, so each batch is drawn in runs of one variant of
-the program, by kind, corners, border and transform, each run one
-instanced draw, which takes about 75 ms, against 35 ms for the triangles
-before; on a GPU one program and one draw a batch would do. Counted by
-the drawer, `FrameDrawer.drawn`, over `test-draw`'s 13 frames of the
-tour at 1440 × 900 (the glyph atlas's 2 MB uploads aside; times the
-fastest of five, in Debug, as indications only):
+Chromium draws with SwiftShader: one program for every kind drew a tour
+frame in about 300 ms there, so each batch is drawn in runs of one
+variant of the program, by kind, corners, border and transform, each run
+one instanced draw, which takes about 75 ms, against 35 ms for the
+triangles before; on a GPU one program and one draw a batch would do.
+That was too slow for CI's runner: the host drew Telemetry on its timer
+faster than SwiftShader finished the frames, which queued until the
+worker's animation frames stopped, and `test-site` saw no frame for 10
+s. So each vertex now reads its primitive from an integer texture, six
+to a primitive and no instancing, a pixel inside a shape skips its
+edges' and corners' coverage, and a turn on a timer waits for the GPU to
+finish the last frame (`FrameDrawer.isBehind`): a Telemetry frame fell
+from about 89 ms to 47 ms, against 41 ms for the triangles (median of
+nine, Debug, 20 threads). Counted by the drawer, `FrameDrawer.drawn`,
+over `test-draw`'s 13 frames of the tour at 1440 × 900 (the glyph
+atlas's 2 MB uploads aside; times the fastest of five, in Debug, as
+indications only):
 
 | | bytes uploaded a frame, mean | most | draw calls a frame, mean | most |
 |---|---|---|---|---|

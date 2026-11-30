@@ -218,16 +218,20 @@ worker then starts the task threads, each a worker on the same memory
 (`web/tour_thread.mjs`), attaches the canvas, drawn by a `FrameDrawer`,
 and from then on takes each turn, `zuiWebHostTurn`, from
 `requestAnimationFrame` or a timer as the host schedules it
-(`zuiWebHostSchedule`), and hands the page's events to the module's
-`zuiWeb*` exports, which take them as the client's do, with their times
-moved onto the worker's clock. A wake from a task's thread is posted to
-the host's worker, which asks for a turn unless one is due. A lost WebGL
-context, whose default the worker prevents, suspends the surfaces; when
-the browser restores it, the worker makes the canvas's `FrameDrawer`
-again, and the renderer hands it the whole glyph atlas with the next
-frame. An application's root names `zui_web.worker.std_options` and
-`zui_web.worker.os`, whose `heap.page_allocator` is the allocator
-`zui_web.worker.setup` hands the application, and exports `zuiWebRun`:
+(`zuiWebHostSchedule`), a timer's turn waiting until the GPU has drawn
+the last frame (`FrameDrawer.isBehind`), so that frames slower than
+their timer, as a software GPU draws them, do not queue up until the
+browser's animation frames stop, and hands the page's events to the
+module's `zuiWeb*` exports, which take them as the client's do, with
+their times moved onto the worker's clock. A wake from a task's thread
+is posted to the host's worker, which asks for a turn unless one is due.
+A lost WebGL context, whose default the worker prevents, suspends the
+surfaces; when the browser restores it, the worker makes the canvas's
+`FrameDrawer` again, and the renderer hands it the whole glyph atlas
+with the next frame. An application's root names
+`zui_web.worker.std_options` and `zui_web.worker.os`, whose
+`heap.page_allocator` is the allocator `zui_web.worker.setup` hands the
+application, and exports `zuiWebRun`:
 
 ```zig
 const Tour = zui_tour.App(.{ .Host = zui_web.Host, .Renderer = zui_webgl.Renderer, .Text = zui_truetype.Text, .renderer_name = "WebGL 2" });

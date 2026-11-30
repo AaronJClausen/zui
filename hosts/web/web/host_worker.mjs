@@ -88,10 +88,15 @@ function waitUntil(atMilliseconds) {
   scheduled = { timer: setTimeout(() => timerFired(atMilliseconds), Math.max(0, atMilliseconds - performance.now())) };
 }
 
+const behindGpuPollMilliseconds = 2;
+
 // A timer may fire a little before `performance.now()` reaches its
-// deadline, so it is set again for what remains.
+// deadline, so it is set again for what remains. A turn waits for the GPU
+// to finish the last frame: a software GPU slower than the timer would
+// otherwise queue frames until the browser's animation frames stop.
 function timerFired(atMilliseconds) {
   if (performance.now() < atMilliseconds) waitUntil(atMilliseconds);
+  else if ([...drawers.values()].some((drawer) => drawer.isBehind)) scheduled = { timer: setTimeout(() => timerFired(atMilliseconds), behindGpuPollMilliseconds) };
   else takeTurn();
 }
 

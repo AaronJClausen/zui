@@ -12,17 +12,23 @@ continuous and chamfered corners, and text, once the page hands over the
 stream's fonts, from `zui_draw`'s atlas of RG8 texels; text in a font id
 the text has no face for is not drawn. It draws any text's fonts, taken
 as `anytype`, and depends on `zui_draw` and `zui_glyphs` alone. The
-scene's records are uploaded once a frame, with its clips and transforms
-in a float texture, and each batch is drawn in runs of one variant of
-the shader, by kind, corners, border and transform, one instanced draw
-call a run: SwiftShader, which draws where the browser has no GPU, runs
-every branch of a shader whether it is taken or not, and one shader for
-every kind drew the tour's frames ten times slower there. A backdrop
-blur is a batch of its own: what was drawn beneath it is blurred along x
-and then y into two float targets with `zui_draw.BlurTaps`, and its tint
-is drawn over the blur inside its shape; a material's batch is drawn by
-the sokol renderer's material shader, ported to GLSL ES. The blur is
-summed in RGBA32F where WebGL can render, blend and filter it
+scene's records are uploaded once a frame into an integer texture, with
+its clips and transforms in a float texture, and each batch is drawn in
+runs of one variant of the shader, by kind, corners, border and
+transform, one draw call of six vertices a primitive a run, each vertex
+reading its primitive's record. SwiftShader, which draws where the
+browser has no GPU, drew the tour's frames ten times slower with one
+shader for every kind, and draws each instance of an instanced draw at
+about the cost of a draw of its own. A pixel inside a shape, clear of
+its edges and rounded corners, skips their coverage. After each frame
+the drawer sets a fence, and `isBehind` says whether the GPU is still
+drawing it: the web host waits for it before a turn on a timer, so
+frames slower than their timer do not queue up. A backdrop blur is a
+batch of its own: what was drawn beneath it is blurred along x and then
+y into two float targets with `zui_draw.BlurTaps`, and its tint is drawn
+over the blur inside its shape; a material's batch is drawn by the sokol
+renderer's material shader, ported to GLSL ES. The blur is summed in
+RGBA32F where WebGL can render, blend and filter it
 (`EXT_color_buffer_float`, `EXT_float_blend`,
 `OES_texture_float_linear`), and otherwise in RGBA16F, whose rounding
 differs between drivers by several color steps; without
