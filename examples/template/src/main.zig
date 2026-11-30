@@ -24,7 +24,7 @@ const App = struct {
     frames_drawn: u32 = 0,
 
     pub fn init(app: *App, start: zui_app.Start(App)) !void {
-        app.host = start.host;
+        app.* = .{ .host = start.host };
         try app.counter.addFonts(start.text);
         if (start.process) |process| app.frame_limit = try frameLimitFrom(process);
     }
