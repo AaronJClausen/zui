@@ -53,9 +53,10 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&unit_tests.step);
     if (has_host) check_step.dependOn(&conformance_tests.step);
 
-    if (has_host) addTour(b, target, optimize, host_module, core, check_step, core_options);
-    if (has_host) addTestCard(b, target, optimize, host_module, core, check_step, core_options);
-    if (has_host) addTheme(b, target, optimize, host_module, core, check_step, core_options);
+    const tour = if (has_host) addTour(b, target, optimize, host_module, core, check_step, core_options) else null;
+    const test_card = if (has_host) addTestCard(b, target, optimize, host_module, core, check_step, core_options) else null;
+    const theme = if (has_host) addTheme(b, target, optimize, host_module, core, check_step, core_options) else null;
+    addSmoke(b, linux, theme, tour, test_card);
     if (has_host) addServicesExample(b, target, optimize, host_module, core, check_step, core_options);
     if (has_host) addTitleBarExample(b, target, optimize, host_module, core, check_step, core_options);
     if (has_host) addManyWindowsExample(b, target, optimize, host_module, core, check_step, core_options);
@@ -81,8 +82,8 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
 /// zui's tour on this host, drawn by the sokol renderer: on
 /// Windows through a Direct3D 11 swapchain that DirectComposition composes
 /// over the window's backdrop, on Linux with OpenGL through EGL.
-fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
+    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const tour = b.addExecutable(.{
         .name = "zui-host-tour",
@@ -106,11 +107,12 @@ fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
     if (b.args) |arguments| run_tour.addArgs(arguments);
     b.step("tour", "Run zui's tour on this host (`-- --frames 300 --cycle 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)").dependOn(&run_tour.step);
     check_step.dependOn(&tour.step);
+    return tour;
 }
 
 /// zui's test card on this host, drawn by the sokol renderer as the tour is.
-fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
+    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const test_card = b.addExecutable(.{
         .name = "zui-host-test-card",
@@ -134,12 +136,13 @@ fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     if (b.args) |arguments| run_test_card.addArgs(arguments);
     b.step("test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits)").dependOn(&run_test_card.step);
     check_step.dependOn(&test_card.step);
+    return test_card;
 }
 
 /// A window styled by a ZON file that the host's file watch reloads, on
 /// either host.
-fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
+    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const theme = b.addExecutable(.{
         .name = "zui-host-theme",
@@ -163,6 +166,31 @@ fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
     if (b.args) |arguments| run_theme.addArgs(arguments);
     b.step("theme", "Show a window styled by examples/theme.zon, restyled when the file changes (`-- --check` scripts it)").dependOn(&run_theme.step);
     check_step.dependOn(&theme.step);
+    return theme;
+}
+
+/// Runs the windowed checks one after another, each rerun every time
+/// because what it checks depends on the display.
+fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile) void {
+    const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen and the test card's scenes and script, each in a window (needs a display)");
+    const Run = struct { executable: ?*std.Build.Step.Compile, arguments: []const []const u8, linux_only: bool };
+    const runs = [_]Run{
+        .{ .executable = theme, .arguments = &.{"--check"}, .linux_only = false },
+        .{ .executable = tour, .arguments = &.{ "--visit-every-screen", "30" }, .linux_only = false },
+        .{ .executable = test_card, .arguments = &.{ "--frames", "6" }, .linux_only = false },
+        .{ .executable = test_card, .arguments = &.{"--script"}, .linux_only = true },
+    };
+    var previous_run: ?*std.Build.Step.Run = null;
+    for (runs) |run| {
+        const executable = run.executable orelse continue;
+        if (run.linux_only and !linux) continue;
+        const run_step = b.addRunArtifact(executable);
+        run_step.addArgs(run.arguments);
+        run_step.has_side_effects = true;
+        if (previous_run) |previous| run_step.step.dependOn(&previous.step);
+        previous_run = run_step;
+    }
+    if (previous_run) |last| smoke_step.dependOn(&last.step);
 }
 
 /// Every host service from buttons, on Windows and on Linux.

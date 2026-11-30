@@ -54,7 +54,8 @@ and for the examples sokol's
 | `zig build conformance` | only the host suite and the host's own tests |
 | `zig build terminate-check` | run an application whose window is never shown in a process of its own and end it by SIGTERM, then by SIGINT, failing unless each ends within a second (Linux; skipped without a display server) |
 | `zig build check` | compile the host, its tests and the examples; add `-Dtarget=x86_64-windows` or `aarch64-windows` to cross-compile |
-| `zig build tour` | run the tour, drawn by the sokol renderer (Windows, Direct3D 11; Linux, OpenGL through EGL on Wayland or X11); `-- --frames 300 --cycle 30` visits every screen and quits, `-- --measure-idle` reports the CPU used over 10 idle seconds |
+| `zig build tour` | run the tour, drawn by the sokol renderer (Windows, Direct3D 11; Linux, OpenGL through EGL on Wayland or X11); `-- --visit-every-screen 30` shows every screen the host offers for 30 frames each and quits, failing unless every frame was clean, `-- --list-screens` prints them, `-- --measure-idle` reports the CPU used over 10 idle seconds |
+| `zig build smoke` | run the theme's check, the tour through every screen, the test card's scenes and, on Linux, its script, one after another, each in a window and each rerun every time; needs a display |
 | `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the sokol renderer; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits, and `-- --script` runs its [script](../../apps/test_card/README.md#the-script) and quits, exiting with an error at the first step that fails (Linux; on Windows it says the host cannot run it and quits without failing) |
 | `zig build material` | show the system material, or its fallback; `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames |
 | `zig build hdr` | show HDR white beside SDR white (Windows) |
@@ -847,7 +848,8 @@ shows.
 zig build tour                               # interactive window
 zig build tour -- --screen incidents         # start on one screen
 zig build tour -- --watch                    # open the watch above the status bar
-zig build tour -- --frames 300 --cycle 30    # visit every screen, 30 frames each, then quit
+zig build tour -- --visit-every-screen 30    # visit every screen, 30 frames each, then quit
+zig build tour -- --list-screens             # print the screens this host offers
 zig build tour -- --measure-idle             # report the CPU time used over 10 idle seconds
 zig build tour -- --screenshot tour.bmp      # save the window after a few frames, then quit
 ```
