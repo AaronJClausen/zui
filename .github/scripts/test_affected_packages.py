@@ -41,7 +41,7 @@ def run_script(directory, *arguments):
 def packages_named_by_workflow(workflow_text):
     named = set(re.findall(r"outputs\.([A-Za-z0-9_-]+)", workflow_text))
     for line in workflow_text.splitlines():
-        for argument in re.findall(r"--(?:matrix|list)\s+[\w-]+=(\S+)", line):
+        for argument in re.findall(r"--list\s+[\w-]+=(\S+)", line):
             named.update(argument.split(","))
     return named
 
@@ -143,22 +143,16 @@ class ChangeInSmallRepository(unittest.TestCase):
         self.assertEqual(lines["affected"], "alone,core,leaf")
         self.assertEqual(lines["root-build"], "true")
 
-    def test_matrix_prints_a_json_list_of_the_reached_ones(self):
-        self.change_and_commit("leaf/leaf.zig")
-        lines = self.reached(self.first_commit, "--matrix", "some=core,leaf,alone")
-        self.assertEqual(lines["some"], '["leaf"]')
-
     def test_list_prints_the_reached_ones_comma_separated(self):
         self.change_and_commit("core/core.zig")
         lines = self.reached(self.first_commit, "--list", "some=alone,leaf,core", "--list", "none=alone")
         self.assertEqual(lines["some"], "leaf,core")
         self.assertEqual(lines["none"], "")
 
-    def test_matrix_and_list_fail_on_a_name_that_is_no_package(self):
-        for option in ("--matrix", "--list"):
-            completed, _ = run_script(self.directory, self.first_commit, option, "some=core,missing")
-            self.assertNotEqual(completed.returncode, 0)
-            self.assertIn("missing", completed.stderr)
+    def test_list_fails_on_a_name_that_is_no_package(self):
+        completed, _ = run_script(self.directory, self.first_commit, "--list", "some=core,missing")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("missing", completed.stderr)
 
     def test_working_tree_sees_an_uncommitted_change(self):
         write(self.directory, "leaf/leaf.zig", "// edited\n")
@@ -197,7 +191,7 @@ class EveryPackageHasAJob(unittest.TestCase):
     def test_a_package_the_workflow_does_not_name_is_found(self):
         workflow_text = (
             "core: ${{ steps.affected.outputs.core }}\n"
-            'run: python3 affected_packages.py "$BASE" --matrix some=text/glyphs,themes --list more=gpu\n'
+            'run: python3 affected_packages.py "$BASE" --list some=text/glyphs,themes --list more=gpu\n'
         )
         directories = ["core", "draw", "text/glyphs", "themes", "gpu", "renderers/raylib"]
         self.assertEqual(packages_without_a_job(workflow_text, directories), ["draw", "renderers/raylib"])

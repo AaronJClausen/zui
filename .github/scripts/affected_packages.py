@@ -1,18 +1,17 @@
 """Which packages a change since <base> can affect, as GitHub Actions outputs:
 
     python3 .github/scripts/affected_packages.py <base> \
-        --matrix pure_packages=text/glyphs,themes
+        --list pure_packages=text/glyphs,themes
 
 prints `renderers-raylib=true`, `root-build=false`, ... and
-`pure_packages=["themes"]`, then `affected=` and every reached package,
-comma-separated. `--list NAME=a,b` prints `NAME=` and those of `a,b` that
-are reached, comma-separated. An empty or unknown base affects everything.
+`affected=` and every reached package, comma-separated. `--list NAME=a,b`
+prints `NAME=` and those of `a,b` that are reached, comma-separated, as
+`pure_packages=themes`. An empty or unknown base affects everything.
 `--head <commit>` compares with that commit instead of `HEAD`;
 `--working-tree` compares the working tree, untracked files included.
 """
 
 import argparse
-import json
 import pathlib
 import re
 import subprocess
@@ -79,7 +78,6 @@ def main():
     parser.add_argument("base", nargs="?", default="")
     parser.add_argument("--head", default=None)
     parser.add_argument("--working-tree", action="store_true")
-    parser.add_argument("--matrix", action="append", default=[], metavar="NAME=PACKAGE,...")
     parser.add_argument("--list", action="append", default=[], dest="lists", metavar="NAME=PACKAGE,...")
     arguments = parser.parse_args()
     if arguments.working_tree and arguments.head is not None:
@@ -101,19 +99,12 @@ def main():
         print(line)
     print(f"affected={','.join(package for package in packages if affected[package])}")
 
-    def reached_of(option, argument):
+    for argument in arguments.lists:
         name, _, listed = argument.partition("=")
         unknown = [package for package in listed.split(",") if package not in affected]
         if unknown:
-            sys.exit(f"{option} {name} names {', '.join(unknown)}, which no build.zig.zon below the root makes a package")
-        return name, [package for package in listed.split(",") if affected[package]]
-
-    for matrix in arguments.matrix:
-        name, reached = reached_of("--matrix", matrix)
-        print(f"{name}={json.dumps(reached)}")
-    for listed in arguments.lists:
-        name, reached = reached_of("--list", listed)
-        print(f"{name}={','.join(reached)}")
+            sys.exit(f"--list {name} names {', '.join(unknown)}, which no build.zig.zon below the root makes a package")
+        print(f"{name}={','.join(package for package in listed.split(',') if affected[package])}")
 
 
 if __name__ == "__main__":
