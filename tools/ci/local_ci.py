@@ -259,11 +259,14 @@ def steps_of(job, context, defaults_directory, repository):
         )
 
 
-def zig_build_flags(script):
-    """The `-D` options of each `zig build` in a script, other than the target and optimize mode."""
+def zig_build_cross_checks(script):
+    """The step to compile for a cross target, and the `-D` options other than target and optimize mode, of each `zig build` in a script."""
     for command in re.findall(r"zig build ([^\n&|;]*)", script):
         arguments = command.split(" -- ")[0].split()
-        yield tuple(sorted(argument for argument in arguments if argument.startswith("-D") and not argument.startswith(("-Dtarget=", "-Doptimize="))))
+        flags = tuple(sorted(argument for argument in arguments if argument.startswith("-D") and not argument.startswith(("-Dtarget=", "-Doptimize="))))
+        named_steps = [argument for argument in arguments if not argument.startswith("-")]
+        every_package_listed = named_steps[:1] in (["test-all"], ["check-all"]) and any(flag.startswith("-Dpackages=") for flag in flags)
+        yield ("check-all" if every_package_listed else "check"), flags
 
 
 def legs_of(workflow, outputs_of_changes, repository):
@@ -288,11 +291,11 @@ def legs_of(workflow, outputs_of_changes, repository):
                 continue
             for step in steps:
                 directory = os.path.normpath(step.working_directory)
-                for flags in zig_build_flags(step.script):
-                    cross_checks.setdefault((directory, cross_target, flags), set()).add(runs_on)
-    for (directory, target, flags), runners in sorted(cross_checks.items()):
-        command = shlex.join(["zig", "build", "check", f"-Dtarget={target}", *flags])
-        name = f"{directory if directory != '.' else 'root'}: check {target}{''.join(' ' + flag for flag in flags)} (for {', '.join(sorted(runners))})"
+                for check_step, flags in zig_build_cross_checks(step.script):
+                    cross_checks.setdefault((directory, check_step, cross_target, flags), set()).add(runs_on)
+    for (directory, check_step, target, flags), runners in sorted(cross_checks.items()):
+        command = shlex.join(["zig", "build", check_step, f"-Dtarget={target}", *flags])
+        name = f"{directory if directory != '.' else 'root'}: {check_step} {target}{''.join(' ' + flag for flag in flags)} (for {', '.join(sorted(runners))})"
         skipped_because = CROSS_CHECKS_NEEDING_AN_SDK.get((directory, target))
         legs.append(Leg(name, [Step(command, command, directory, "bash -e", {})], False, {}, 600, skipped_because))
     return legs
