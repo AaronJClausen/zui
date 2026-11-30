@@ -164,7 +164,8 @@ Each job, from its package's directory, fits within 10 minutes:
   pixels, its hashes and the test card's approved images, its
   `test-exactness` in Debug and ReleaseFast on 32-bit x86 and on an
   ARM64 Linux runner, and its `test-wasm` in both, built for
-  `wasm32-wasi` and run in Node, each in a job of its own;
+  `wasm32-wasi` and run in Node, the ARM64 runner's in a job of its own
+  and the others together in one;
 - `text/glyphs/`, `text/fonts/`, `text/truetype/`, `apps/tour/`,
   `apps/test_card/`, `apps/review/`, `draw/`, `gpu/`, `themes/`,
   `examples/` and `renderers/webgl/`, which are pure Zig and compile for

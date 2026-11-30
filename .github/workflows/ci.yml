@@ -249,9 +249,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { leg: x86-linux, os: ubuntu-latest, run: zig build test-exactness -Dtarget=x86-linux && zig build test-exactness -Dtarget=x86-linux -Doptimize=ReleaseFast }
+          - leg: x86-linux and wasm32-wasi in Node
+            os: ubuntu-latest
+            run: >-
+              zig build test-exactness -Dtarget=x86-linux && zig build test-exactness -Dtarget=x86-linux -Doptimize=ReleaseFast &&
+              zig build test-wasm && zig build test-wasm -Doptimize=ReleaseFast
           - { leg: aarch64-linux, os: ubuntu-24.04-arm, run: zig build test-exactness && zig build test-exactness -Doptimize=ReleaseFast }
-          - { leg: wasm32-wasi in Node, os: ubuntu-latest, run: zig build test-wasm && zig build test-wasm -Doptimize=ReleaseFast }
     defaults:
       run:
         working-directory: draw
