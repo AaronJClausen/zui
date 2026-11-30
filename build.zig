@@ -111,8 +111,8 @@ pub fn build(b: *std.Build) void {
 
     const package_names_option = b.option([]const []const u8, "packages", "Run test-all and check-all only in these package directories (such as apps/tour); given more than once or as one comma-separated value");
     const selected_packages = splitAtCommas(b, package_names_option);
-    addStepInEveryPackage(b, "test-all", "test", "Run every package's tests, each in its own directory, or in the -Dpackages given", selected_packages);
-    addStepInEveryPackage(b, "check-all", "check", "Type-check every package for the selected target, each in its own directory, or in the -Dpackages given", selected_packages);
+    addStepInEveryPackage(b, "test-all", "test", "Run every package's tests, each in its own directory, one package at a time, or in the -Dpackages given", selected_packages, .one_at_a_time);
+    addStepInEveryPackage(b, "check-all", "check", "Type-check every package for the selected target, each in its own directory, side by side, or in the -Dpackages given", selected_packages, .side_by_side);
 
     const hooks = b.step("hooks", "Have git run the hooks in .githooks: format and syntax checks before a commit, the gate before a push; and blame skip the commits in .git-blame-ignore-revs");
     for ([_][2][]const u8{ .{ "core.hooksPath", ".githooks" }, .{ "blame.ignoreRevsFile", ".git-blame-ignore-revs" } }) |setting| {
@@ -177,10 +177,17 @@ fn forwardStep(b: *std.Build, core: *std.Build.Dependency, name: []const u8) *st
 /// of its own, so no package is fetched or configured until the step runs.
 /// With `selected_packages` given, only in those; one that is no package
 /// fails the step.
-fn addStepInEveryPackage(b: *std.Build, name: []const u8, package_step: []const u8, description: []const u8, selected_packages: ?[]const []const u8) void {
+fn addStepInEveryPackage(
+    b: *std.Build,
+    name: []const u8,
+    package_step: []const u8,
+    description: []const u8,
+    selected_packages: ?[]const []const u8,
+    packages_run: PackagesRun,
+) void {
     const step = b.step(name, description);
     const selected = selected_packages orelse {
-        for (packages) |package| step.dependOn(&runInPackage(b, package, package_step).step);
+        for (packages) |package| step.dependOn(&runInPackageWith(b, package, package_step, packages_run).step);
         return;
     };
     for (selected) |selected_name| {
@@ -193,8 +200,26 @@ fn addStepInEveryPackage(b: *std.Build, name: []const u8, package_step: []const 
         const is_selected = for (selected) |selected_name| {
             if (std.mem.eql(u8, package, selected_name)) break true;
         } else false;
-        if (is_selected) step.dependOn(&runInPackage(b, package, package_step).step);
+        if (is_selected) step.dependOn(&runInPackageWith(b, package, package_step, packages_run).step);
     }
+}
+
+const PackagesRun = enum {
+    /// Each package's output appears as it is written, but only one package
+    /// runs at a time: the build runner locks an inherited stderr for the
+    /// whole of a child. Tests that time themselves need the quiet machine.
+    one_at_a_time,
+    /// Each package's output is captured and shown when it ends.
+    side_by_side,
+};
+
+fn runInPackageWith(b: *std.Build, package: []const u8, package_step: []const u8, packages_run: PackagesRun) *std.Build.Step.Run {
+    const run = runInPackage(b, package, package_step);
+    if (packages_run == .side_by_side) {
+        run.has_side_effects = true;
+        run.expectExitCode(0);
+    }
+    return run;
 }
 
 fn isPackage(name: []const u8) bool {
