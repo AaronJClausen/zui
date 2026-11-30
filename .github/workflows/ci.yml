@@ -78,7 +78,7 @@ jobs:
             | tee -a "$GITHUB_OUTPUT"
 
   lint:
-    name: "root: format, docs and check"
+    name: "root: format, docs, check and CI's scripts"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

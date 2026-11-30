@@ -64,6 +64,7 @@ slices it then.
 | `16-defects:24-raylib-smoke` raylib's runs are one smoke step | done: `zig build smoke` in `renderers/raylib/` runs the tour, the test card and the review, and CI calls it |
 | `16-defects:25-local-ci-cross-check-of-packages` Local CI checks the snapshot packages for Windows and macOS | done: `check-all -Dpackages=apps/test_card,apps/review` passes for both targets |
 | `16-defects:26-affected-packages-matrix-option` The script that picks the jobs has no option without a user | done: `--matrix` is gone, 18 tests pass |
+| `16-defects:27-lint-job-name` The lint job is named for what it runs | done: the name lists the scripts' tests |
 
 ---
 
@@ -1531,3 +1532,28 @@ from 19: the test of `--matrix`'s JSON list is gone, and the test of a
 name that is no package runs for `--list` alone. The fixture of the test
 that finds a package without a job names two with `--list`, as `ci.yml`
 does. `local_ci.py --all --list` still prints 20 `container` legs.
+
+## 16-defects:27-lint-job-name — The lint job is named for what it runs
+
+**Grounding** (at `2a76469`). The job `lint` in
+`.github/workflows/ci.yml` is named `root: format, docs and check`
+(`:81`), and its steps also test the scripts that pick and reproduce
+CI's jobs (`:93`). On 2026-11-29 `gh api` answered that `main` has no
+branch protection ("Branch not protected", 404) and that its rulesets
+are `[]`, so no required check names the job; no other file names it by
+this text.
+
+**Plan.** Rename the job's `name:` to
+`root: format, docs, check and CI's scripts`, keeping the id `lint`.
+
+**Done when.**
+
+- [x] the name is the new one, the workflows parse, and no live document
+  names the old one
+
+**Waits for** nothing.
+
+**Spec.** None.
+
+**Status.** Done. The owner approved the new name. The workflows parse
+with PyYAML, and `local_ci.py --all --list` prints 20 `container` legs.
