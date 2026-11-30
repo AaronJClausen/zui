@@ -119,7 +119,7 @@ test "each field gets the editor for its type" {
     try testing.expect(frame.rectOf(settings_id.child("audio").child("volume")) != null);
     try testing.expect(frame.rectOf(settings_id.child("frames_rendered").child("increment")) == null);
     try testing.expect(frame.rectOf(settings_id.child("callback")) == null);
-    try zui_testing.checkCommands(frame.commands());
+    try zui_testing.checkCommands(frame);
     try testing.expect(frame.diagnostics.ok());
 
     try testing.expect(hasText(frame, "Frame cap"));

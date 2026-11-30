@@ -169,12 +169,20 @@ pub const Diagnostics = struct {
     /// A declared `ExtendedColor` lay outside SDR or sRGB's gamut, and the
     /// renderer draws only `Color`, so emission clamped it. Not a failure.
     clamped_colors: bool = false,
+    /// More floating elements were ordered by `z` than emission keeps
+    /// track of at once, so the frame was sorted whole by each command's
+    /// `z`, which paints the same. Not a failure.
+    sorted_whole_frame: bool = false,
+    /// Stacking contexts inside others ordered more floating elements than
+    /// emission keeps track of, or the commands left no room to move them,
+    /// so some painted in declaration order instead of by `z`.
+    unordered_contexts: bool = false,
     /// Icons widgets were asked to draw while the design names no icon
     /// font, so each drew none. Saturates at 255. Not a failure.
     missing_icons: u8 = 0,
 
     pub fn ok(self: Diagnostics) bool {
-        return self.exceeded.count() == 0 and self.duplicate_ids == 0 and !self.unbalanced and self.refused_publishes == 0;
+        return self.exceeded.count() == 0 and self.duplicate_ids == 0 and !self.unbalanced and self.refused_publishes == 0 and !self.unordered_contexts;
     }
 
     /// For applications that would rather stop than draw what fit.
@@ -184,7 +192,7 @@ pub const Diagnostics = struct {
     /// try frame.diagnostics.check();
     /// ```
     pub fn check(self: Diagnostics) error{ CapacityExceeded, UnbalancedTree }!void {
-        if (self.exceeded.count() != 0 or self.refused_publishes != 0) return error.CapacityExceeded;
+        if (self.exceeded.count() != 0 or self.refused_publishes != 0 or self.unordered_contexts) return error.CapacityExceeded;
         if (self.unbalanced) return error.UnbalancedTree;
     }
 
@@ -220,6 +228,10 @@ pub fn ElementWith(comptime ContextDecoration: type) type {
         clip: style.Axes = .none,
         scroll: ?style.Scroll = null,
         floating: ?style.Floating = null,
+        /// Starts a stacking context, as every floating element does: what
+        /// floats inside paints by its `z` among this element's commands,
+        /// which stay together, rather than among its ancestors'.
+        isolate: ?bool = null,
         /// Takes hover, press and click, and blocks them below it.
         ///
         /// This and the three switches after it are `?bool`, null meaning
@@ -275,7 +287,7 @@ fn checkColor(comptime Color: type) void {
 
 const ContentKind = enum(u8) { none, text, image, custom };
 
-pub const ElementFlags = packed struct(u16) {
+pub const ElementFlags = packed struct(u32) {
     explicit_id: bool = false,
     interactive: bool = false,
     focusable: bool = false,
@@ -301,6 +313,9 @@ pub const ElementFlags = packed struct(u16) {
     /// A row that moves the children that overflow it onto new lines,
     /// set by `wrapChildren`.
     wraps: bool = false,
+    /// Starts a stacking context without floating.
+    isolate: bool = false,
+    unused: u15 = 0,
 
     pub fn clips(self: ElementFlags) bool {
         return self.clip_x or self.clip_y;
@@ -318,7 +333,7 @@ pub const ElementFlags = packed struct(u16) {
         without_flow.mirrored = false;
         without_flow.reversed = false;
         without_flow.wraps = false;
-        return @as(u16, @bitCast(without_flow)) != 0;
+        return @as(u32, @bitCast(without_flow)) != 0;
     }
 
     pub fn scrolls(self: ElementFlags, axis: style.Axis) bool {
@@ -386,7 +401,7 @@ pub fn Context(comptime config: Config) type {
             .corner_shapes = config.corner_shapes,
         });
         /// The focused element's border, as emission keeps it for the end
-        /// of its layer.
+        /// of its stacking context.
         pub const KeptRing = emission.KeptRing(RenderCommand, draws_transforms);
         pub const has_image = config.ImageHandle != void;
         /// What `image` declares.
@@ -894,9 +909,10 @@ pub fn Context(comptime config: Config) type {
 
         /// Scratch for the emission pass, kept here so frames stay plain data.
         emit_levels: [max_depth + 1]emission.EmitLevel(Index, draws_transforms, keeps_exit_ghosts) = undefined,
+        emit_contexts: [max_depth + 1]emission.OpenContext(draws_transforms) = undefined,
         /// The effects whose transform made each space, so a floating
-        /// element on another layer can begin its ancestors' transforms
-        /// again there.
+        /// element its context moves can begin its ancestors' transforms
+        /// again where it lands.
         emit_space_effects: [max_spaces]u32 = undefined,
         emit_kept_ring: KeptRing = .{},
 
@@ -1752,6 +1768,7 @@ pub fn Context(comptime config: Config) type {
                 .top_to_bottom = directionOf(element) == .top_to_bottom,
                 .floating = element.floating != null,
                 .captures_pointer = if (element.floating) |floating| floating.capture else false,
+                .isolate = element.isolate orelse false,
                 .clips_to_target = if (element.floating) |floating| floating.clip == .target else false,
             };
             if (element.scroll) |scroll| {

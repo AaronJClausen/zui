@@ -116,7 +116,11 @@ pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool) type {
         bounds: style.Rect,
         /// The innermost transformed element's space around it, or `no_space`.
         space: if (has_spaces) u32 else void,
+        /// The `z` of the outermost stacking context around it but the
+        /// root's, or 0, and where it is in the commands: together, the
+        /// order it is painted in.
         z: i16,
+        paint: u32,
         /// The nearest enclosing region in the tree, or `no_region`.
         parent: u32,
         flags: RegionFlags,
@@ -261,15 +265,20 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             return entry.region_flags;
         }
 
-        /// The region the pointer hits: the highest z, and within a layer
-        /// the last painted.
+        /// The region the pointer hits: the one painted last, and of an
+        /// element and its descendant painted together, the descendant.
         pub fn topmostAt(self: *const Self, point: [2]f32) ?u32 {
             var top: ?u32 = null;
             for (self.regions[0..self.region_count], 0..) |*region, index| {
                 if (!self.hits(region, point)) continue;
-                if (top == null or region.z >= self.regions[top.?].z) top = @intCast(index);
+                if (top == null or paintsOver(region, &self.regions[top.?])) top = @intCast(index);
             }
             return top;
+        }
+
+        fn paintsOver(later: *const Region, earlier: *const Region) bool {
+            if (later.z != earlier.z) return later.z > earlier.z;
+            return later.paint >= earlier.paint;
         }
 
         /// The next focusable element after `current` in `direction`,

@@ -32,7 +32,8 @@ pub fn EmitLevel(comptime Index: type, comptime draws_transforms: bool, comptime
 }
 
 /// The focused element's border, its focus ring when shown, kept aside
-/// and drawn after the rest of its layer, so no later sibling covers it.
+/// and drawn after the rest of its stacking context's own commands, so no
+/// later sibling covers it.
 pub fn KeptRing(comptime RenderCommand: type, comptime draws_transforms: bool) type {
     return struct {
         focused_id: u64 = 0,
@@ -40,8 +41,31 @@ pub fn KeptRing(comptime RenderCommand: type, comptime draws_transforms: bool) t
         /// In effect where the border would have been drawn.
         clip: style.Rect = .{},
         space: if (draws_transforms) u32 else void = if (draws_transforms) interaction.no_space else {},
+        /// The element that starts the stacking context it is drawn in.
+        context: u32 = 0,
     };
 }
+
+/// A stacking context the walk is inside: the root, a floating element,
+/// or one declaring `isolate`. Its commands run from `first_command` to
+/// where it ends, and the floating elements it orders by `z` are the
+/// moving blocks from `first_child_block`.
+pub fn OpenContext(comptime draws_transforms: bool) type {
+    return struct {
+        element: u32,
+        first_command: u32,
+        first_region: u32,
+        first_child_block: u32,
+        /// Its own moving block, or `no_block` when its context leaves it
+        /// where it is declared.
+        own_block: u32,
+        /// The space open around its commands, which a floating element it
+        /// moves begins the transforms inside again from.
+        base_space: if (draws_transforms) u32 else void,
+    };
+}
+
+pub const no_block = std.math.maxInt(u32);
 
 /// What a level needs to keep its element's commands as a snapshot when its
 /// subtree ends.
@@ -70,7 +94,8 @@ pub const ExitTrack = struct {
 /// The `transform_end`s a level pushes when its subtree ends.
 pub const TransformEnds = struct {
     own: OwnTransform = .none,
-    /// Its ancestors' transforms, begun again on a floating element's layer.
+    /// Its ancestors' transforms, begun again where its stacking context
+    /// moves a floating element.
     reopened: u16 = 0,
 
     pub const OwnTransform = enum(u8) {
@@ -115,6 +140,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .now = if (Ui.keeps_exit_ghosts) ui.now() else {},
         .drawn_corner_radii = if (Ui.nests_corners) &ui.memory.drawn_corner_radii else {},
         .kept_ring = &ui.emit_kept_ring,
+        .contexts = &ui.emit_contexts,
     };
 
     const viewport: style.Rect = .{ .width = frame.params.viewport[0], .height = frame.params.viewport[1] };
@@ -146,7 +172,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
     }
     for (1..frame.element_count) |index| {
         const element: Ui.Index = @intCast(index);
-        while (levels[depth].subtree_end <= element) : (depth -= 1) emitter.leave(&levels[depth], levels[depth - 1].z);
+        while (levels[depth].subtree_end <= element) : (depth -= 1) emitter.leave(&levels[depth]);
         const effect_index = next_effect;
         const effects: ?*const Ui.Effects = if (walk == .with_effects and element == next_effect_element) taken: {
             const effects = &frame.effects[next_effect];
@@ -167,28 +193,33 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         }
     }
     while (true) : (depth -= 1) {
-        emitter.leave(&levels[depth], if (depth == 0) 0 else levels[depth - 1].z);
+        emitter.leave(&levels[depth]);
         if (depth == 0) break;
     }
-    if (ui.emit_kept_ring.command != null) emitter.emitKeptRing(&ui.emit_kept_ring, viewport);
+    if (ui.emit_kept_ring.command != null) emitter.emitKeptRing(&ui.emit_kept_ring, viewport, if (Ui.draws_transforms) interaction.no_space else {});
     if (Ui.keeps_exit_ghosts) emitGhosts(Ui, ui, &emitter);
     if (emitter.attempted_commands != frame.command_count) @call(.never_inline, endOpenNestings, .{ Ui, &emitter });
     frame.diagnostics.needed.set(.max_render_commands, emitter.attempted_commands);
     emitting.end();
 
-    if (emitter.layered_run_count != 0 or emitter.layered_runs_overflowed) {
+    if (emitter.block_count != 0 or emitter.sorts_whole_frame) {
         const sorting = Ui.Tracing.begin(.sort_layers);
         defer sorting.end();
-        emitter.sortLayers();
+        if (emitter.sorts_whole_frame) {
+            frame.diagnostics.sorted_whole_frame = true;
+            std.sort.block(Ui.RenderCommand, frame.render_commands[0..frame.command_count], {}, lowerLayer(Ui));
+        } else {
+            _ = emitter.sortContext(0, 0, emitter.blocks[0..emitter.block_count], .root);
+        }
     }
 }
 
-/// Draws each ghost still leaving at the end of its layer, older ghosts
-/// first, and keeps it for the next frame. A snapshot of the last frame
-/// becomes a ghost when its element is no longer declared, unless the
-/// element around it that also declares `exit` left with it, since that
-/// one's ghost holds its commands. A ghost is dropped once its seconds are
-/// up or its element is declared again.
+/// Draws each ghost still leaving at the end of the root's commands at its
+/// `z`, older ghosts first, and keeps it for the next frame. A snapshot of
+/// the last frame becomes a ghost when its element is no longer declared,
+/// unless the element around it that also declares `exit` left with it,
+/// since that one's ghost holds its commands. A ghost is dropped once its
+/// seconds are up or its element is declared again.
 fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
     const ghosts = &ui.memory.exit_ghosts;
     defer ghosts.advance();
@@ -229,17 +260,16 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
             }
         }
     }
-    emitter.switchLayer(0);
+    emitter.ghostRun(0);
     if (fading) ui.requestFrame();
 }
 
 /// Past `max_render_commands` the commands kept are the frame's first
 /// ones, which can leave clips and transforms begun and never ended. The
-/// last of them make way for those ends, each appended innermost first in
-/// the layer its beginning is in, and the layers are sorted again from
-/// scratch, since the appended ends belong to no layered run. Only a frame
-/// that dropped commands comes here, so the walk itself keeps no count of
-/// what is open.
+/// last of them make way for those ends, each appended innermost first,
+/// and the frame is sorted whole by `z`, since the appended ends belong to
+/// no moving block. Only a frame that dropped commands comes here, so the
+/// walk itself keeps no count of what is open.
 fn endOpenNestings(comptime Ui: type, emitter: *Emitter(Ui)) void {
     const frame = emitter.frame;
     const commands = &frame.render_commands;
@@ -278,7 +308,7 @@ fn endOpenNestings(comptime Ui: type, emitter: *Emitter(Ui)) void {
         }
     }
     frame.command_count = appended;
-    emitter.layered_runs_overflowed = true;
+    emitter.sorts_whole_frame = true;
 }
 
 const Nesting = enum { contained, begins, ends };
@@ -323,14 +353,25 @@ fn Emitter(comptime Ui: type) type {
         units_per_pixel: f32,
         /// Reported as `needed.render_commands` once emission ends.
         attempted_commands: u32 = 0,
-        /// Each run of commands in one layer other than 0, in the order
-        /// emitted, so sorting moves only what is out of place. Past
-        /// `max_layered_runs`, the whole frame is sorted instead.
-        layered_runs: [max_layered_runs]LayeredRun = undefined,
-        layered_run_count: u32 = 0,
-        current_z: i16 = 0,
-        layered_out_of_order: bool = false,
-        layered_runs_overflowed: bool = false,
+        /// The floating elements each open stacking context moves when it
+        /// ends, which are those with a `z` other than 0 and those leaving
+        /// for the root's with `.stack = .frame`: in the order declared, a
+        /// context's own block before its children's.
+        blocks: [max_blocks]MovingBlock = undefined,
+        block_count: u32 = 0,
+        contexts: *[Ui.max_depth + 1]OpenContext(Ui.draws_transforms),
+        /// Into `contexts`; 0 is the root's, which is never written.
+        context_depth: u32 = 0,
+        /// The element starting the innermost open context, or `no_element`
+        /// in the root's, so leaving a level tells one that ends a context
+        /// by a single comparison.
+        context_element: u32 = no_element,
+        /// The root's blocks did not fit in `blocks`, so the frame is sorted
+        /// whole by each command's `z`, which orders the root's context
+        /// alone.
+        sorts_whole_frame: bool = false,
+        ghost_z: if (Ui.keeps_exit_ghosts) i16 else void = if (Ui.keeps_exit_ghosts) 0 else {},
+        ghost_block: if (Ui.keeps_exit_ghosts) u32 else void = if (Ui.keeps_exit_ghosts) no_block else {},
         ghosts: if (Ui.keeps_exit_ghosts) *Ui.ExitGhosts else void,
         now: if (Ui.keeps_exit_ghosts) Instant else void,
         /// Reported as `needed.exit_ghost_commands` once emission ends.
@@ -338,9 +379,23 @@ fn Emitter(comptime Ui: type) type {
         drawn_corner_radii: if (Ui.nests_corners) *[Ui.max_elements]style.CornerRadius else void,
         kept_ring: *Ui.KeptRing,
 
-        const max_layered_runs = 64;
+        const max_blocks = 64;
+        const no_element = std.math.maxInt(u32);
 
-        const LayeredRun = struct { start: u32, end: u32, z: i16 };
+        const MovingBlock = struct {
+            start: u32,
+            end: u32,
+            first_region: u32,
+            end_region: u32,
+            z: i16,
+            /// Declares `.stack = .frame`, so each context it is inside
+            /// moves it past the context's own commands, toward the root's.
+            escapes: bool,
+            /// Where sorting put it.
+            moved_to: u32 = 0,
+        };
+
+        const Scope = enum { root, nested };
 
         fn rectOf(self: *const Self, element: Ui.Index) style.Rect {
             return .{
@@ -417,69 +472,232 @@ fn Emitter(comptime Ui: type) type {
             frame.command_count += 1;
         }
 
-        /// Called where the layer can change: entering a floating element,
-        /// and leaving one for its parent's layer.
-        fn switchLayer(self: *Self, z: i16) void {
-            if (z == self.current_z) return;
-            const here = self.frame.command_count;
-            if (self.current_z != 0) self.endLayeredRun(here);
-            self.current_z = z;
-            if (z == 0) return;
-            if (self.layered_run_count != 0) {
-                const previous = &self.layered_runs[self.layered_run_count - 1];
-                if (previous.end == here and previous.z == z) {
-                    previous.end = std.math.maxInt(u32);
-                    return;
+        /// A block starting here for a floating element its context moves,
+        /// or `no_block` when none can be kept: past `max_blocks`, the root
+        /// gives up its own and sorts the frame whole instead, and a context
+        /// inside it leaves the element where it is declared.
+        fn addBlock(self: *Self, z: i16, escapes: bool, in_root: bool) u32 {
+            if (in_root and self.sorts_whole_frame) return no_block;
+            if (self.block_count == max_blocks) {
+                if (!self.sorts_whole_frame) self.giveUpRootBlocks();
+                if (in_root) return no_block;
+                if (self.block_count == max_blocks) {
+                    self.frame.diagnostics.unordered_contexts = true;
+                    return no_block;
                 }
-                self.layered_out_of_order = self.layered_out_of_order or z < previous.z;
             }
-            if (self.layered_run_count == max_layered_runs) {
-                self.layered_runs_overflowed = true;
+            const here = self.frame.command_count;
+            const regions = self.results.region_count;
+            self.blocks[self.block_count] = .{ .start = here, .end = here, .first_region = regions, .end_region = regions, .z = z, .escapes = escapes };
+            self.block_count += 1;
+            return self.block_count - 1;
+        }
+
+        /// The root's blocks come first, ahead of those of the contexts
+        /// still open inside it.
+        fn giveUpRootBlocks(self: *Self) void {
+            self.sorts_whole_frame = true;
+            if (Ui.keeps_exit_ghosts) self.ghost_block = no_block;
+            if (self.context_depth == 0) {
+                self.block_count = 0;
                 return;
             }
-            self.layered_runs[self.layered_run_count] = .{ .start = here, .end = std.math.maxInt(u32), .z = z };
-            self.layered_run_count += 1;
-        }
-
-        fn endLayeredRun(self: *Self, here: u32) void {
-            if (self.layered_run_count == 0) return;
-            const layered_run = &self.layered_runs[self.layered_run_count - 1];
-            if (layered_run.end != std.math.maxInt(u32)) return;
-            layered_run.end = here;
-            if (layered_run.start == here) self.layered_run_count -= 1;
-        }
-
-        /// Reorders the commands as a stable sort by layer would. The
-        /// layered runs are gathered in the unused end of the commands, so
-        /// layer 0's commands each move at most once, and not at all when
-        /// they all come before every layered run.
-        inline fn sortLayers(self: *Self) void {
-            const frame = self.frame;
-            const commands = frame.render_commands[0..frame.command_count];
-            const runs = self.layered_runs[0..self.layered_run_count];
-            var layered_count: usize = 0;
-            for (runs) |layered_run| layered_count += layered_run.end - layered_run.start;
-            const fits = !self.layered_runs_overflowed and frame.render_commands.len - commands.len >= layered_count;
-            if (!fits) return std.sort.block(Ui.RenderCommand, commands, {}, lowerLayer(Ui));
-            if (layered_count == 0) return;
-
-            const gathered = frame.render_commands[frame.render_commands.len - layered_count ..];
-            var gathered_count: usize = 0;
-            var layer_zero_count: usize = runs[0].start;
-            for (runs, 0..) |layered_run, index| {
-                @memcpy(gathered[gathered_count..][0 .. layered_run.end - layered_run.start], commands[layered_run.start..layered_run.end]);
-                gathered_count += layered_run.end - layered_run.start;
-                const layer_zero_end = if (index + 1 < runs.len) runs[index + 1].start else commands.len;
-                std.mem.copyForwards(Ui.RenderCommand, frame.render_commands[layer_zero_count..], commands[layered_run.end..layer_zero_end]);
-                layer_zero_count += layer_zero_end - layered_run.end;
+            const outermost = &self.contexts[1];
+            const dropped = outermost.first_child_block;
+            outermost.own_block = no_block;
+            std.mem.copyForwards(MovingBlock, self.blocks[0..], self.blocks[dropped..self.block_count]);
+            self.block_count -= dropped;
+            for (self.contexts[1 .. self.context_depth + 1]) |*context| {
+                context.first_child_block -= dropped;
+                if (context.own_block != no_block) context.own_block -= dropped;
             }
-            if (self.layered_out_of_order) std.sort.block(Ui.RenderCommand, gathered, {}, lowerLayer(Ui));
-            const below_count = for (gathered, 0..) |command, index| {
-                if (command.z > 0) break index;
-            } else gathered.len;
+        }
 
-            std.mem.copyForwards(Ui.RenderCommand, frame.render_commands[layer_zero_count..], gathered);
-            if (below_count != 0) std.mem.rotate(Ui.RenderCommand, frame.render_commands[0 .. layer_zero_count + below_count], layer_zero_count);
+        /// Keeps each run of ghosts' commands at a `z` other than 0 as a
+        /// block of the root's.
+        fn ghostRun(self: *Self, z: i16) void {
+            if (z == self.ghost_z) return;
+            if (self.ghost_block != no_block) self.blocks[self.ghost_block].end = self.frame.command_count;
+            self.ghost_z = z;
+            self.ghost_block = if (z == 0) no_block else self.addBlock(z, false, true);
+        }
+
+        fn openContext(self: *Self, element: Ui.Index, first_command: u32, own_block: u32, base_space: if (Ui.draws_transforms) u32 else void) void {
+            self.context_depth += 1;
+            self.context_element = element;
+            self.contexts[self.context_depth] = .{
+                .element = element,
+                .first_command = first_command,
+                .first_region = self.results.region_count,
+                .first_child_block = self.block_count,
+                .own_block = own_block,
+                .base_space = base_space,
+            };
+        }
+
+        /// Sorts the innermost context's commands, which end here, and
+        /// leaves its own block, if it moves, and those escaping it as
+        /// blocks of the context around it.
+        fn closeContext(self: *Self) void {
+            const context = self.contexts[self.context_depth];
+            self.context_depth -= 1;
+            self.context_element = if (self.context_depth == 0) no_element else self.contexts[self.context_depth].element;
+            const children = self.blocks[context.first_child_block..self.block_count];
+            const escaping = if (children.len == 0) 0 else self.sortContext(context.first_command, context.first_region, children, .nested);
+            self.block_count = context.first_child_block + escaping;
+            if (context.own_block != no_block) {
+                const own = &self.blocks[context.own_block];
+                own.end = if (escaping != 0) self.blocks[context.first_child_block].start else self.frame.command_count;
+                own.end_region = self.results.region_count;
+                if (own.start == own.end and own.first_region == own.end_region) {
+                    std.mem.copyForwards(MovingBlock, self.blocks[context.own_block..], self.blocks[context.first_child_block..self.block_count]);
+                    self.block_count -= 1;
+                }
+            }
+            if (self.sorts_whole_frame and self.context_depth == 0) self.block_count = 0;
+        }
+
+        /// Inside another context, a block escaping it sorts after
+        /// everything else, toward the root's; in the root's, by its `z`.
+        inline fn keyOf(block: MovingBlock, comptime scope: Scope) i32 {
+            if (scope == .nested and block.escapes) return std.math.maxInt(i32);
+            return block.z;
+        }
+
+        /// Orders a context's commands, from `range_start` to the last:
+        /// the blocks with a negative `z`, its own commands in declaration
+        /// order, then the blocks with a positive `z`, each by `z` and then
+        /// declaration, and inside another context, last, the blocks that
+        /// escape it, returning their count, first in `blocks`. A block the
+        /// root keeps at 0 has escaped to it and stays among its own
+        /// commands. The blocks are gathered in the unused end of the
+        /// commands, so a context's own commands move at most twice, and
+        /// none move when everything is in order already.
+        fn sortContext(self: *Self, range_start: u32, first_region: u32, blocks: []MovingBlock, comptime scope: Scope) u32 {
+            const frame = self.frame;
+            const range_end = frame.command_count;
+            var moved_size: u32 = 0;
+            var below_size: u32 = 0;
+            var in_order = true;
+            var previous_key: i32 = std.math.minInt(i32);
+            var previous_end = range_start;
+            for (blocks) |block| {
+                const key = keyOf(block, scope);
+                if (key == 0) continue;
+                if (key < previous_key) in_order = false;
+                if (block.start != previous_end and !(previous_key < 0 and key > 0)) in_order = false;
+                previous_key = key;
+                previous_end = block.end;
+                moved_size += block.end - block.start;
+                if (key < 0) below_size += block.end - block.start;
+            }
+            if (range_end != previous_end and previous_key > 0) in_order = false;
+
+            if (in_order) {
+                for (blocks) |*block| block.moved_to = block.start;
+            } else if (frame.render_commands.len - range_end < moved_size) {
+                if (scope == .nested) {
+                    frame.diagnostics.unordered_contexts = true;
+                    return 0;
+                }
+                frame.diagnostics.sorted_whole_frame = true;
+                std.sort.block(Ui.RenderCommand, frame.render_commands[0..range_end], {}, lowerLayer(Ui));
+                return 0;
+            } else {
+                self.moveBlocks(range_start, blocks, scope, moved_size, below_size);
+                self.moveRegions(first_region, blocks, scope, below_size);
+            }
+            if (scope == .root) return 0;
+            var escaping: u32 = 0;
+            for (blocks) |block| {
+                if (!block.escapes) continue;
+                blocks[escaping] = block;
+                blocks[escaping].start = block.moved_to;
+                blocks[escaping].end = block.moved_to + (block.end - block.start);
+                escaping += 1;
+            }
+            return escaping;
+        }
+
+        fn moveBlocks(self: *Self, range_start: u32, blocks: []MovingBlock, comptime scope: Scope, moved_size: u32, below_size: u32) void {
+            const commands = &self.frame.render_commands;
+            const range_end = self.frame.command_count;
+            const gathered = commands[commands.len - moved_size ..];
+            var gathered_count: u32 = 0;
+            var own_end = range_start;
+            var unread = range_start;
+            for (blocks) |*block| {
+                if (keyOf(block.*, scope) == 0) continue;
+                if (own_end != unread) std.mem.copyForwards(Ui.RenderCommand, commands[own_end..], commands[unread..block.start]);
+                own_end += block.start - unread;
+                const size = block.end - block.start;
+                @memcpy(gathered[gathered_count..][0..size], commands[block.start..block.end]);
+                block.moved_to = gathered_count;
+                gathered_count += size;
+                unread = block.end;
+            }
+            if (own_end != unread) std.mem.copyForwards(Ui.RenderCommand, commands[own_end..], commands[unread..range_end]);
+            own_end += range_end - unread;
+            const own_size = own_end - range_start;
+            if (below_size != 0) std.mem.copyBackwards(Ui.RenderCommand, commands[range_start + below_size ..][0..own_size], commands[range_start..][0..own_size]);
+
+            var order: [max_blocks]u8 = undefined;
+            var order_count: usize = 0;
+            for (blocks, 0..) |block, index| {
+                const key = keyOf(block, scope);
+                if (key == 0) continue;
+                var at = order_count;
+                while (at != 0 and keyOf(blocks[order[at - 1]], scope) > key) : (at -= 1) order[at] = order[at - 1];
+                order[at] = @intCast(index);
+                order_count += 1;
+            }
+            var below_at = range_start;
+            var above_at = range_start + below_size + own_size;
+            for (order[0..order_count]) |index| {
+                const block = &blocks[index];
+                const size = block.end - block.start;
+                const to = if (keyOf(block.*, scope) < 0) &below_at else &above_at;
+                @memcpy(commands[to.*..][0..size], gathered[block.moved_to..][0..size]);
+                block.moved_to = to.*;
+                to.* += size;
+            }
+            for (blocks) |*block| {
+                if (keyOf(block.*, scope) == 0) block.moved_to = ownPosition(blocks, block.start, scope, below_size);
+            }
+        }
+
+        /// Each region of the context moves with the block it is in, the
+        /// innermost when blocks nest, or with the context's own commands.
+        fn moveRegions(self: *Self, first_region: u32, blocks: []const MovingBlock, comptime scope: Scope, below_size: u32) void {
+            const region_count = self.results.region_count;
+            const unmoved_before = if (below_size == 0) @max(first_region, blocks[0].first_region) else first_region;
+            var enclosing: [max_blocks]u8 = undefined;
+            var depth: usize = 0;
+            var next: usize = 0;
+            for (self.results.regions[unmoved_before..region_count], unmoved_before..) |*region, index| {
+                while (depth != 0 and index >= blocks[enclosing[depth - 1]].end_region) depth -= 1;
+                while (next < blocks.len and blocks[next].first_region <= index) : (next += 1) {
+                    if (index >= blocks[next].end_region) continue;
+                    enclosing[depth] = @intCast(next);
+                    depth += 1;
+                }
+                if (depth == 0) {
+                    region.paint = ownPosition(blocks, region.paint, scope, below_size);
+                } else {
+                    const block = blocks[enclosing[depth - 1]];
+                    region.paint = region.paint - block.start + block.moved_to;
+                }
+            }
+        }
+
+        /// Where the context's own command at `position` moved to.
+        fn ownPosition(blocks: []const MovingBlock, position: u32, comptime scope: Scope, below_size: u32) u32 {
+            var moved_before: u32 = 0;
+            for (blocks) |block| {
+                if (block.end > position) break;
+                if (keyOf(block, scope) != 0) moved_before += block.end - block.start;
+            }
+            return position - moved_before + below_size;
         }
 
         /// Returns the level the element's subtree is drawn in, or null if
@@ -494,7 +712,7 @@ fn Emitter(comptime Ui: type) type {
             const first_command = if (Ui.keeps_exit_ghosts) frame.command_count else {};
             const attempted_before = if (Ui.keeps_exit_ghosts) self.attempted_commands else {};
             var layer: Layer = .{ .clip = parent.clip, .z = parent.z };
-            if (floating) layer = self.floatingLayer(element, parent, viewport);
+            if (flags.floating or flags.isolate) layer = self.startContext(element, parent, viewport);
             var outer_clip = layer.clip;
             var space = if (Ui.draws_transforms) parent.space else {};
             var transform_ends: if (Ui.draws_transforms) TransformEnds else void = if (Ui.draws_transforms) .{ .reopened = layer.reopened } else {};
@@ -517,7 +735,7 @@ fn Emitter(comptime Ui: type) type {
                 .focus_scope = if (flags.focus_scope) element_id else parent.focus_scope,
                 .space = space,
                 .transform_ends = transform_ends,
-                .exit = if (Ui.keeps_exit_ghosts) exitTrack(parent, element_id, exit_candidate, first_command, attempted_before, floating, layer) else {},
+                .exit = if (Ui.keeps_exit_ghosts) exitTrack(parent, element_id, exit_candidate, first_command, attempted_before, floating, if (floating) self.contexts[self.context_depth].base_space else parent.space) else {},
             };
             const visible = bounds.intersect(outer_clip);
             const drawn = !visible.isEmpty();
@@ -562,12 +780,11 @@ fn Emitter(comptime Ui: type) type {
             }
             const has_border = if (frame.decorationOf(element)) |decoration| decoration.border != null else false;
             const transforms = if (comptime Ui.draws_transforms) transform_ends.own != .none else false;
-            if (!level.pushed_clip and !has_border and !floating and level.region == parent.region and !flags.focus_scope and !transforms and exit_candidate == null) return null;
+            if (!level.pushed_clip and !has_border and !floating and !flags.isolate and level.region == parent.region and !flags.focus_scope and !transforms and exit_candidate == null) return null;
             return level;
         }
 
-        fn exitTrack(parent: Level, element_id: u64, exit_candidate: ?u32, first_command: u32, attempted_before: u32, floating: bool, layer: Layer) ExitTrack {
-            const reopened = if (Ui.draws_transforms) layer.reopened != 0 else false;
+        fn exitTrack(parent: Level, element_id: u64, exit_candidate: ?u32, first_command: u32, attempted_before: u32, floating: bool, outer_space: if (Ui.draws_transforms) u32 else void) ExitTrack {
             return .{
                 .candidate = exit_candidate orelse ExitTrack.no_candidate,
                 .nearest_id = if (exit_candidate != null) element_id else parent.exit.nearest_id,
@@ -575,7 +792,7 @@ fn Emitter(comptime Ui: type) type {
                 .first_command = first_command,
                 .attempted_before = attempted_before,
                 .outer_clip = if (floating) null else parent.clip,
-                .outer_space = if (Ui.draws_transforms and !reopened) parent.space else no_space,
+                .outer_space = if (Ui.draws_transforms) outer_space else no_space,
             };
         }
 
@@ -649,7 +866,7 @@ fn Emitter(comptime Ui: type) type {
                     frame.text_bytes_used += @intCast(content.len);
                     drawn.payload.text.content = copy;
                 }
-                self.switchLayer(drawn.z);
+                self.ghostRun(drawn.z);
                 self.push(drawn);
             }
         }
@@ -679,14 +896,14 @@ fn Emitter(comptime Ui: type) type {
             return .{ .clip = to_local.boundsOf(clip), .space = space };
         }
 
-        /// A floating element on another layer than its parent's is sorted
-        /// away from the transforms around it, so it begins each again, the
-        /// outermost first.
-        fn reopenTransforms(self: *Self, innermost: u32, z: i16) u16 {
+        /// A floating element its context moves lands outside the
+        /// transforms between it and `open`, the space open around its
+        /// context, so it begins each again, the outermost first.
+        fn reopenTransforms(self: *Self, innermost: u32, open: u32, z: i16) u16 {
             const spaces = &self.results.spaces;
             var count: u16 = 0;
             var space = innermost;
-            while (space != no_space) : (space = spaces[space].parent) count += 1;
+            while (space != open) : (space = spaces[space].parent) count += 1;
             var still_to_begin = count;
             while (still_to_begin != 0) : (still_to_begin -= 1) {
                 var outermost_left = innermost;
@@ -864,34 +1081,50 @@ fn Emitter(comptime Ui: type) type {
 
         const Layer = struct {
             clip: style.Rect,
+            /// Of the root's context its commands are in.
             z: i16,
             reopened: if (Ui.draws_transforms) u16 else void = if (Ui.draws_transforms) 0 else {},
         };
 
-        /// A floating element's layer and clip. Cut off by its target's
-        /// clip, it pushes that clip merged with its own before it draws:
-        /// its own box holds everything it draws itself.
+        /// A floating element starts a context, which the one around it
+        /// moves by `z` unless that is 0, and the root's when it escapes to
+        /// it. Cut off by its target's clip, it pushes that clip merged with
+        /// its own before it draws: its own box holds everything it draws
+        /// itself.
+        inline fn startContext(self: *Self, element: Ui.Index, parent: Level, window: style.Rect) Layer {
+            if (self.frame.flags[element].floating) return self.floatingLayer(element, parent, window);
+            self.openContext(element, self.frame.command_count, no_block, parent.space);
+            return .{ .clip = parent.clip, .z = parent.z };
+        }
+
         inline fn floatingLayer(self: *Self, floating: Ui.Index, parent: Level, window: style.Rect) Layer {
             const frame = self.frame;
+            const first_command = frame.command_count;
             const config = frame.floatingOf(floating);
-            self.switchLayer(config.z);
-            var layer: Layer = .{ .clip = window, .z = config.z };
+            const escapes = config.stack == .frame and self.context_depth != 0;
+            const moves = config.z != 0 or escapes;
+            const in_root = escapes or self.context_depth == 0;
+            const own_block = if (moves) self.addBlock(config.z, escapes, in_root) else no_block;
+            const scope_space = if (Ui.draws_transforms) (if (in_root) no_space else self.contexts[self.context_depth].base_space) else {};
+            var layer: Layer = .{ .clip = window, .z = if (in_root) config.z else parent.z };
+            self.openContext(floating, first_command, own_block, if (moves) scope_space else parent.space);
             var viewport = window;
             if (comptime Ui.draws_transforms) if (parent.space != no_space) {
-                if (config.z != parent.z) layer.reopened = self.reopenTransforms(parent.space, config.z);
+                if (moves) layer.reopened = self.reopenTransforms(parent.space, scope_space, layer.z);
                 viewport = self.results.spaces[parent.space].from_window.boundsOf(window);
                 layer.clip = viewport;
             };
             if (config.clip == .none) return layer;
             const target_clip = self.floatingTargetClip(floating, parent.clip, viewport);
             layer.clip = target_clip.intersect(clipBox(frame.flags[floating], self.rectOf(floating), target_clip));
-            self.push(.{ .bounds = self.snap(layer.clip), .id = frame.element_id[floating], .z = config.z, .payload = .{ .clip_begin = self.snap(layer.clip) } });
+            self.push(.{ .bounds = self.snap(layer.clip), .id = frame.element_id[floating], .z = layer.z, .payload = .{ .clip_begin = self.snap(layer.clip) } });
             return layer;
         }
 
         /// A floating element that captures gets a region even when it is
-        /// not interactive: on a higher layer, it wins the hit test over
-        /// whatever it covers.
+        /// not interactive: painted over whatever it covers, it wins the hit
+        /// test over it. Its `paint` is where the element's own commands end,
+        /// which sorting moves with them.
         fn addRegion(self: *Self, element: Ui.Index, visible: style.Rect, level: *const Level, parent_region: u32) u32 {
             const frame = self.frame;
             const flags = frame.flags[element];
@@ -901,6 +1134,7 @@ fn Emitter(comptime Ui: type) type {
                 .bounds = visible,
                 .space = level.space,
                 .z = level.z,
+                .paint = frame.command_count,
                 .parent = parent_region,
                 .flags = .{
                     .interactive = flags.interactive or flags.disabled,
@@ -943,16 +1177,23 @@ fn Emitter(comptime Ui: type) type {
             }
         }
 
-        fn leave(self: *Self, level: *const Level, outer_z: i16) void {
+        fn leave(self: *Self, level: *const Level) void {
             self.closeSubtree(level);
+            if (level.element == self.context_element) {
+                if (self.kept_ring.command != null and self.kept_ring.context == level.element) self.emitKeptRing(self.kept_ring, level.clip, level.space);
+                self.pushEnds(level);
+                self.closeContext();
+            } else self.pushEnds(level);
+            if (comptime Ui.keeps_exit_ghosts) if (level.exit.candidate != ExitTrack.no_candidate) self.keepSnapshot(level);
+        }
+
+        inline fn pushEnds(self: *Self, level: *const Level) void {
             if (comptime Ui.draws_transforms) if (level.transform_ends.own == .inside_clip) self.pushTransformEnd(level);
             if (level.pushed_clip) self.push(.{ .bounds = self.snap(level.clip), .id = self.frame.element_id[level.element], .z = level.z, .payload = .clip_end });
             if (comptime Ui.draws_transforms) {
                 if (level.transform_ends.own == .around_clip) self.pushTransformEnd(level);
                 for (0..level.transform_ends.reopened) |_| self.pushTransformEnd(level);
             }
-            if (comptime Ui.keeps_exit_ghosts) if (level.exit.candidate != ExitTrack.no_candidate) self.keepSnapshot(level);
-            if (level.z != outer_z) self.switchLayer(outer_z);
         }
 
         fn pushTransformEnd(self: *Self, level: *const Level) void {
@@ -996,26 +1237,27 @@ fn Emitter(comptime Ui: type) type {
             } } };
             const ring = self.kept_ring;
             if (element_id == ring.focused_id and element_id != 0) {
-                ring.* = .{ .focused_id = element_id, .command = command, .clip = level.clip, .space = level.space };
+                const context = if (self.context_depth == 0) Ui.root_index else self.contexts[self.context_depth].element;
+                ring.* = .{ .focused_id = element_id, .command = command, .clip = level.clip, .space = level.space, .context = context };
                 return;
             }
             self.push(command);
         }
 
         /// Begins again the clip and transforms the ring was declared in,
-        /// at the end of its layer.
-        fn emitKeptRing(self: *Self, ring: *const Ui.KeptRing, viewport: style.Rect) void {
+        /// inside `open_clip` and `open_space`, those still open at the end
+        /// of its context.
+        fn emitKeptRing(self: *Self, ring: *Ui.KeptRing, open_clip: style.Rect, open_space: if (Ui.draws_transforms) u32 else void) void {
             const command = ring.command.?;
+            ring.command = null;
             const z = command.z;
             const id = command.id;
-            self.switchLayer(z);
-            const transforms: u16 = if (Ui.draws_transforms) self.reopenTransforms(ring.space, z) else 0;
-            const clipped = !std.meta.eql(ring.clip, viewport);
+            const transforms: u16 = if (Ui.draws_transforms) self.reopenTransforms(ring.space, open_space, z) else 0;
+            const clipped = !std.meta.eql(ring.clip, open_clip);
             if (clipped) self.push(.{ .bounds = self.snap(ring.clip), .id = id, .z = z, .payload = .{ .clip_begin = self.snap(ring.clip) } });
             self.push(command);
             if (clipped) self.push(.{ .bounds = self.snap(ring.clip), .id = id, .z = z, .payload = .clip_end });
             for (0..transforms) |_| self.push(.{ .bounds = command.bounds, .id = id, .z = z, .payload = .transform_end });
-            self.switchLayer(0);
         }
 
         /// How far each side of a ring lies from its element's edge. Outside,

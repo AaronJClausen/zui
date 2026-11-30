@@ -36,6 +36,7 @@ const DeepTree = scenes.DeepTree;
 const WideTree = scenes.WideTree;
 const DocumentsView = scenes.DocumentsView;
 const GridWithTooltip = scenes.GridWithTooltip;
+const NestedOverlays = scenes.NestedOverlays;
 const InteractiveBoxTree = scenes.InteractiveBoxTree;
 const PressedInteractiveBoxTree = scenes.PressedInteractiveBoxTree;
 const ClickedInteractiveBoxTree = scenes.ClickedInteractiveBoxTree;
@@ -530,6 +531,7 @@ const entries = [_]Entry{
     frames(.compared_frames, DocumentsView.limits, GlyphTableText, DocumentsView),
     frames(.compared_frames, GridWithTooltip(.first).limits, GlyphTableText, GridWithTooltip(.first)),
     frames(.compared_frames, GridWithTooltip(.last).limits, GlyphTableText, GridWithTooltip(.last)),
+    frames(.compared_frames, NestedOverlays.limits, GlyphTableText, NestedOverlays),
     frames(.compared_frames, InteractiveBoxTree.limits, GlyphTableText, InteractiveBoxTree),
     frames(.compared_frames, PressedInteractiveBoxTree.limits, GlyphTableText, PressedInteractiveBoxTree),
     frames(.compared_frames, ClickedInteractiveBoxTree.limits, GlyphTableText, ClickedInteractiveBoxTree),

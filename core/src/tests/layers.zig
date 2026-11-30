@@ -410,6 +410,161 @@ test "a frame of many short layers sorts the same as one of few" {
         previous_index = index;
     }
     try testing.expectEqual(@as(usize, 200), frame.commands().len);
+    try testing.expect(frame.diagnostics.sorted_whole_frame);
+    try testing.expect(frame.diagnostics.ok());
+}
+
+const dialog: zui.Id = .of("dialog");
+const dialog_part: zui.Id = .of("dialog part");
+const dialog_button: zui.Id = .of("dialog button");
+
+/// A page, a dialog over it with a part floating at `z = 1` in its corner
+/// and a button filling it declared after the part, and a badge at
+/// `z = 10` declared after the dialog.
+fn declareDialog(ui: *Ui) void {
+    ui.box(.{ .layout = fixed(200, 200), .decoration = .{ .background = .rgb(0x000000) } });
+    ui.open(.{ .id = dialog, .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000032) }, .floating = .{ .attach_to = .root, .z = 50, .stack = .frame } });
+    ui.box(.{ .id = dialog_part, .interactive = true, .layout = fixed(40, 40), .decoration = .{ .background = .rgb(0x000033) }, .floating = .{} });
+    ui.box(.{ .id = dialog_button, .interactive = true, .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000034) } });
+    ui.close();
+    ui.box(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x00000a) }, .floating = .{ .attach_to = .root, .z = 10 } });
+}
+
+test "a floating element with z = 1 inside a dialog paints and is hit above the dialog, with no layer counted from the dialog's" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    declareDialog(harness.beginWith(.{ .pointer = .{ 5, 5 } }));
+    var buffer: [512]u8 = undefined;
+    try testing.expectEqualStrings(
+        \\rect 0 0 200 200 #000000
+        \\rect 0 0 10 10 #00000a
+        \\rect 0 0 100 100 #000032
+        \\rect 0 0 100 100 #000034
+        \\rect 0 0 40 40 #000033
+        \\
+    , try support.snapshot(try harness.end(), &buffer));
+
+    const ui = harness.beginWith(.{ .pointer = .{ 5, 5 } });
+    try testing.expect(ui.hovered(dialog_part));
+    try testing.expect(!ui.hovered(dialog_button));
+    declareDialog(ui);
+    _ = try harness.end();
+}
+
+const tooltip: zui.Id = .of("tooltip");
+const card_sibling: zui.Id = .of("card sibling");
+
+/// An isolated card holding a part at `z = 1` and a tooltip that leaves
+/// for the root's context, which reaches over the card's sibling below it.
+fn declareIsolatedCard(ui: *Ui) void {
+    ui.open(.{ .isolate = true, .layout = fixedColumn(100, 100), .decoration = .{ .background = .rgb(0x000010) } });
+    ui.box(.{ .layout = fixed(30, 30), .decoration = .{ .background = .rgb(0x000011) }, .floating = .{} });
+    ui.box(.{ .id = tooltip, .interactive = true, .layout = fixed(20, 20), .decoration = .{ .background = .rgb(0x000012) }, .floating = .{ .offset = .{ 0, 100 }, .stack = .frame } });
+    ui.box(.{ .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000013) } });
+    ui.close();
+    ui.box(.{ .id = card_sibling, .interactive = true, .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000014) } });
+}
+
+test "an element with .stack = .frame inside an isolated card paints and is hit above the card's siblings, while the card's own part stays in the card" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    declareIsolatedCard(harness.beginWith(.{ .pointer = .{ 5, 105 } }));
+    var buffer: [512]u8 = undefined;
+    try testing.expectEqualStrings(
+        \\rect 0 0 100 100 #000010
+        \\rect 0 0 100 100 #000013
+        \\rect 0 0 30 30 #000011
+        \\rect 0 100 100 100 #000014
+        \\rect 0 100 20 20 #000012
+        \\
+    , try support.snapshot(try harness.end(), &buffer));
+
+    const ui = harness.beginWith(.{ .pointer = .{ 5, 105 } });
+    try testing.expect(ui.hovered(tooltip));
+    try testing.expect(!ui.hovered(card_sibling));
+    declareIsolatedCard(ui);
+    _ = try harness.end();
+}
+
+test "a negative z paints beneath its context's own content, and above what comes before the context" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const ui = harness.begin();
+    ui.box(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x000020) } });
+    ui.open(.{ .layout = fixed(50, 50), .decoration = .{ .background = .rgb(0x000021) }, .floating = .{} });
+    ui.box(.{ .layout = fixed(5, 5), .decoration = .{ .background = .rgb(0x000022) }, .floating = .{ .z = -1 } });
+    ui.box(.{ .layout = fixed(6, 6), .decoration = .{ .background = .rgb(0x000023) } });
+    ui.close();
+    ui.box(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x000024) } });
+
+    var buffer: [512]u8 = undefined;
+    try testing.expectEqualStrings(
+        \\rect 0 0 10 10 #000020
+        \\rect 0 10 10 10 #000024
+        \\rect 0 0 5 5 #000022
+        \\rect 0 0 50 50 #000021
+        \\rect 0 0 6 6 #000023
+        \\
+    , try support.snapshot(try harness.end(), &buffer));
+}
+
+test "each context's commands stay together, whatever the z of what floats inside it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const ui = harness.begin();
+    ui.open(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x0000a0) }, .floating = .{ .z = 2 } });
+    ui.box(.{ .layout = fixed(1, 1), .decoration = .{ .background = .rgb(0x0000a1) }, .floating = .{ .z = -3 } });
+    ui.box(.{ .layout = fixed(2, 2), .decoration = .{ .background = .rgb(0x0000a2) }, .floating = .{ .z = 7 } });
+    ui.close();
+    ui.open(.{ .layout = fixed(20, 20), .decoration = .{ .background = .rgb(0x0000b0) }, .floating = .{ .z = 1 } });
+    ui.box(.{ .layout = fixed(3, 3), .decoration = .{ .background = .rgb(0x0000b1) }, .floating = .{ .z = 5 } });
+    ui.open(.{ .layout = fixed(4, 4), .decoration = .{ .background = .rgb(0x0000b2) }, .floating = .{ .z = 0 } });
+    ui.box(.{ .layout = fixed(5, 5), .decoration = .{ .background = .rgb(0x0000b3) }, .floating = .{ .z = -1 } });
+    ui.close();
+    ui.box(.{ .layout = fixed(6, 6), .decoration = .{ .background = .rgb(0x0000b4) } });
+    ui.close();
+    ui.box(.{ .layout = fixed(30, 30), .decoration = .{ .background = .rgb(0x000000) } });
+
+    var buffer: [512]u8 = undefined;
+    try testing.expectEqualStrings(
+        \\rect 0 0 30 30 #000000
+        \\rect 0 0 20 20 #0000b0
+        \\rect 0 0 5 5 #0000b3
+        \\rect 0 0 4 4 #0000b2
+        \\rect 0 0 6 6 #0000b4
+        \\rect 0 0 3 3 #0000b1
+        \\rect 0 0 1 1 #0000a1
+        \\rect 0 0 10 10 #0000a0
+        \\rect 0 0 2 2 #0000a2
+        \\
+    , try support.snapshot(try harness.end(), &buffer));
+}
+
+test "a floating element that draws nothing still takes the pointer above what its context paints after it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const backdrop: zui.Id = .of("backdrop");
+    const later: zui.Id = .of("later");
+    for (0..2) |frame_number| {
+        const ui = harness.beginWith(.{ .pointer = .{ 5, 5 } });
+        if (frame_number == 1) {
+            try testing.expect(ui.hovered(backdrop));
+            try testing.expect(!ui.hovered(later));
+        }
+        ui.box(.{ .id = backdrop, .interactive = true, .layout = fixed(50, 50), .floating = .{ .z = 3 } });
+        ui.box(.{ .id = later, .interactive = true, .layout = fixed(50, 50), .decoration = .{ .background = .rgb(0x000001) } });
+        _ = try harness.end();
+    }
 }
 
 test "floating children add no gap to their parent's flow" {

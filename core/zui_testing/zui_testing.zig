@@ -495,7 +495,7 @@ fn isContinuationByte(byte: u8) bool {
     return byte & 0b1100_0000 == 0b1000_0000;
 }
 
-pub const CommandError = error{ InvalidBounds, ZOrderDecreases, UnbalancedClip, UnbalancedTransform };
+pub const CommandError = error{ InvalidBounds, SplitContext, UnbalancedClip, UnbalancedTransform };
 
 pub const Violation = struct {
     kind: CommandError,
@@ -506,20 +506,119 @@ pub const Violation = struct {
 
 /// Checks what every frame's commands must satisfy, whatever the UI:
 /// - bounds are finite and not negative in size;
-/// - z never decreases;
 /// - every `clip_begin` has a matching `clip_end`, and every
 ///   `transform_begin` a matching `transform_end`, each ending inside
-///   whatever it began inside.
+///   whatever it began inside;
+/// - given the frame rather than its commands alone, each stacking
+///   context's commands are contiguous: once they give way to those of a
+///   context outside it, none of its own come again.
 /// The first violation is printed with its command index.
-pub fn checkCommands(commands: anytype) CommandError!void {
-    const found = findViolation(commands) orelse return;
+///
+/// ```zig
+/// const frame = ui.endFrame();
+/// try zui_testing.checkCommands(frame);
+/// ```
+pub fn checkCommands(source: anytype) CommandError!void {
+    const found = findViolation(source) orelse return;
     std.debug.print("zui_testing.checkCommands: command {d}: {s}\n", .{ found.command_index, found.reason });
     return found.kind;
 }
 
-pub fn findViolation(commands: anytype) ?Violation {
+/// What `checkCommands` reports, given a frame or its commands.
+pub fn findViolation(source: anytype) ?Violation {
+    if (comptime !isFrame(@TypeOf(source))) return spanViolation(source);
+    const commands = source.commands();
+    return spanViolation(commands) orelse splitContext(source, commands);
+}
+
+fn isFrame(comptime Source: type) bool {
+    const info = @typeInfo(Source);
+    if (info != .pointer or info.pointer.size != .one) return false;
+    const Pointee = info.pointer.child;
+    return @typeInfo(Pointee) == .@"struct" and @hasDecl(Pointee, "commands") and @hasField(Pointee, "element_id");
+}
+
+/// Finds each command's element by its id, and the stacking context the
+/// element paints in. A transform is begun again with the id of the
+/// element that declared it, which may be outside the context it is begun
+/// in, so transforms are passed over, as is a ghost, whose element is gone.
+fn splitContext(frame: anytype, commands: anytype) ?Violation {
+    const Frame = @typeInfo(@TypeOf(frame)).pointer.child;
+    var left: std.StaticBitSet(@typeInfo(@FieldType(Frame, "element_id")).array.len) = .initEmpty();
+    var open: [max_nested_contexts]u32 = undefined;
+    open[0] = 0;
+    var open_count: usize = 1;
+    var search_from: u32 = 0;
+    for (commands, 0..) |command, index| {
+        if (isTransform(command.payload)) continue;
+        const element = elementWithId(frame, command.id, &search_from) orelse continue;
+        const context = contextOf(frame, element);
+        while (!encloses(frame, open[open_count - 1], context)) {
+            open_count -= 1;
+            left.set(open[open_count]);
+        }
+        var entered: [max_nested_contexts]u32 = undefined;
+        var entered_count: usize = 0;
+        var inner = context;
+        while (inner != open[open_count - 1]) : (inner = enclosingContext(frame, inner)) {
+            if (left.isSet(inner)) return .{ .kind = error.SplitContext, .command_index = index, .reason = "a stacking context's commands come again after those of a context outside it" };
+            if (entered_count == entered.len or open_count + entered_count == open.len) return null;
+            entered[entered_count] = inner;
+            entered_count += 1;
+        }
+        while (entered_count != 0) {
+            entered_count -= 1;
+            open[open_count] = entered[entered_count];
+            open_count += 1;
+        }
+    }
+    return null;
+}
+
+const max_nested_contexts = 256;
+
+fn isTransform(payload: anytype) bool {
+    return switch (payload) {
+        inline else => |_, kind| comptime std.mem.eql(u8, @tagName(kind), "transform_begin") or std.mem.eql(u8, @tagName(kind), "transform_end"),
+    };
+}
+
+/// Commands come in runs from one element, so the search starts from the
+/// last one found.
+fn elementWithId(frame: anytype, id: u64, search_from: *u32) ?u32 {
+    const count: u32 = @intCast(frame.element_count);
+    for (0..count) |step| {
+        const element: u32 = @intCast((search_from.* + step) % count);
+        if (frame.element_id[element] != id) continue;
+        search_from.* = element;
+        return element;
+    }
+    return null;
+}
+
+/// The root, 0, or the innermost floating or isolated element at or above
+/// `element`.
+fn contextOf(frame: anytype, element: u32) u32 {
+    var current = element;
+    while (current != 0 and !frame.flags[current].floating and !frame.flags[current].isolate) current = frame.parent[current];
+    return current;
+}
+
+fn enclosingContext(frame: anytype, context: u32) u32 {
+    if (frame.flags[context].floating and frame.floatingOf(@intCast(context)).stack == .frame) return 0;
+    return contextOf(frame, frame.parent[context]);
+}
+
+fn encloses(frame: anytype, outer: u32, context: u32) bool {
+    var inner = context;
+    while (true) : (inner = enclosingContext(frame, inner)) {
+        if (inner == outer) return true;
+        if (inner == 0) return false;
+    }
+}
+
+fn spanViolation(commands: anytype) ?Violation {
     var opened: OpenedSpans = .{};
-    var previous_z: i16 = std.math.minInt(i16);
     for (commands, 0..) |command, index| {
         const bounds = switch (command.payload) {
             .clip_begin => |clip| clip,
@@ -529,8 +628,6 @@ pub fn findViolation(commands: anytype) ?Violation {
             if (!std.math.isFinite(value)) return .{ .kind = error.InvalidBounds, .command_index = index, .reason = "a bound is not finite" };
         }
         if (bounds.width < 0 or bounds.height < 0) return .{ .kind = error.InvalidBounds, .command_index = index, .reason = "the size is negative" };
-        if (command.z < previous_z) return .{ .kind = error.ZOrderDecreases, .command_index = index, .reason = "z is lower than the previous command's" };
-        previous_z = command.z;
         switch (command.payload) {
             .clip_begin => if (!opened.begin(.clip)) return .{ .kind = error.UnbalancedClip, .command_index = index, .reason = "clips and transforms nest deeper than zui_testing checks" },
             .clip_end => switch (opened.end()) {
@@ -856,7 +953,7 @@ test "snapshots name the ids they are given" {
 
     var counter: Counter = .{};
     const frame = try driver.frame(&counter, Counter.declare, &.{});
-    try checkCommands(frame.commands());
+    try checkCommands(frame);
     try expectSnapshot(frame.commands(), Counter.ids,
         \\rectangle id=panel x=0 y=0 w=84 h=36 color=#202020
         \\rectangle id=increment x=8 y=8 w=40 h=20 color=#3366ff80 radius=4
@@ -1084,9 +1181,45 @@ test "findViolation rejects broken command lists" {
     try checkCommands(&[_]Command{ .{ .bounds = rect, .id = 1, .payload = .{ .clip_begin = rect } }, .{ .bounds = rect, .id = 1, .payload = .clip_end } });
     try expectViolation(error.UnbalancedClip, 1, &.{.{ .bounds = rect, .id = 1, .payload = .{ .clip_begin = rect } }});
     try expectViolation(error.UnbalancedClip, 0, &.{.{ .bounds = rect, .id = 1, .payload = .clip_end }});
-    try expectViolation(error.ZOrderDecreases, 1, &.{ .{ .bounds = rect, .id = 1, .z = 2, .payload = fill }, .{ .bounds = rect, .id = 2, .z = 1, .payload = fill } });
     try expectViolation(error.InvalidBounds, 0, &.{.{ .bounds = .{ .width = -1 }, .id = 1, .payload = fill }});
     try expectViolation(error.InvalidBounds, 0, &.{.{ .bounds = .{ .x = std.math.nan(f32) }, .id = 1, .payload = fill }});
+}
+
+/// A page, and a panel floating over it that holds a part floating in its
+/// own context and a line of its own content.
+const FloatingPanel = struct {
+    const ids = zui.ids(.{ "page", "panel", "part", "content" });
+
+    fn declare(_: *FloatingPanel, ui: *TestUi) void {
+        const square: zui.Layout = .{ .sizing = .{ .width = .fixed(20), .height = .fixed(20) } };
+        ui.box(.{ .id = ids.page, .decoration = .{ .background = .black }, .layout = square });
+        ui.open(.{ .id = ids.panel, .decoration = .{ .background = .white }, .floating = .{ .z = 1 }, .layout = square });
+        ui.box(.{ .id = ids.part, .decoration = .{ .background = .black }, .floating = .{ .z = -1 }, .layout = square });
+        ui.box(.{ .id = ids.content, .decoration = .{ .background = .white }, .layout = square });
+        ui.close();
+    }
+};
+
+test "given the frame, findViolation rejects a stacking context whose commands are split" {
+    var text_contract: TestText = .{};
+    var ui = try initTestUi(&text_contract);
+    defer ui.deinit(std.testing.allocator);
+    var driver: Driver(TestUi) = .{ .ui = &ui };
+
+    var panel: FloatingPanel = .{};
+    const frame = try driver.frame(&panel, FloatingPanel.declare, &.{});
+    try checkCommands(frame);
+    const painted = frame.commands();
+    try std.testing.expectEqual(4, painted.len);
+    try std.testing.expectEqual(FloatingPanel.ids.page.hash, painted[0].id);
+
+    var split: [4]TestUi.RenderCommand = .{ painted[1], painted[0], painted[2], painted[3] };
+    const found = splitContext(frame, &split) orelse return error.TestExpectedViolation;
+    try std.testing.expectEqual(error.SplitContext, found.kind);
+    try std.testing.expectEqual(2, found.command_index);
+
+    split = .{ painted[0], painted[2], painted[1], painted[3] };
+    try std.testing.expectEqual(null, splitContext(frame, &split));
 }
 
 test "findViolation rejects transforms that are not ended, or not ended inside what they began in" {

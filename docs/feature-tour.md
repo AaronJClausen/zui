@@ -1110,8 +1110,9 @@ fn board(app: *App, ui: *Ui) void {
 A floating element takes no space in its parent's flow. It attaches to
 its parent, the viewport, or any element in the frame, declared before
 or after it, by matching an anchor point on itself to a point on the
-target, plus an offset. It paints in layer `z`, escaping its ancestors'
-clips, or with `.clip = .target` cut off where its target's children
+target, plus an offset. It paints by its `z` in the
+[stacking context](#stacking-contexts) around it, escaping the clips in
+between, or with `.clip = .target` cut off where its target's children
 are, so a badge on a row scrolls out of sight with the row. It takes the
 pointer from whatever it covers, unless `.capture = false` lets the
 pointer through, as a tooltip should. Tooltips, popups, menus and
@@ -1166,6 +1167,52 @@ fn unsavedBadge(ui: *Ui, index: usize) void {
             .clip = .target,
         },
     });
+}
+```
+
+<a id="stacking-contexts"></a>
+
+### Stacking contexts · *shipped*
+
+Every floating element starts a stacking context, as the root does, and
+so does any element declaring `.isolate = true`. A context paints its
+own content in declaration order and the floating elements inside it by
+their `z`: a negative one beneath its content, 0 in place, a positive
+one above, so a part floating at `z = 1` inside a dialog paints and
+takes the pointer above the dialog with no layer arithmetic. A context's
+commands stay together. `.stack = .frame` puts a floating element in the
+root's context instead, wherever it is declared, so a dialog or a
+tooltip declared inside an isolated card still paints above the card's
+siblings.
+
+`src/ui/photo_card.zig`
+
+```zig
+fn confirmDialog(app: *App, ui: *Ui) void {
+    if (!app.confirming_delete) return;
+    ui.open(.{
+        .id = .of("confirm_delete"),
+        .floating = .{ .attach_to = .root, .anchor = .center, .attach_point = .center, .z = 100, .stack = .frame },
+        .layout = .{ .direction = .top_to_bottom, .padding = .all(16), .child_gap = 8 },
+        .decoration = .{ .background = .rgb(0x262634), .corner_radius = .all(8) },
+    });
+    defer ui.close();
+    ui.text("Delete this photo?", .{ .color = .white });
+    // Floats over the dialog at z = 1 of the dialog's own context.
+    ui.box(.{
+        .layout = .{ .sizing = .{ .width = .fixed(8), .height = .fixed(8) } },
+        .decoration = .{ .background = .rgb(0xe5484d), .corner_radius = .all(4) },
+        .floating = .{ .attach_point = .top_right, .z = 1 },
+    });
+}
+
+fn photoCard(app: *App, ui: *Ui, photo: *const Photo) void {
+    // Whatever floats in the card stays with the card's commands.
+    ui.open(.{ .id = .indexed("photo", photo.index), .isolate = true, .layout = .{ .direction = .top_to_bottom } });
+    defer ui.close();
+    cardContent(ui, photo);
+    if (ui.clicked(.indexed("photo.delete", photo.index))) app.confirming_delete = true;
+    confirmDialog(app, ui);
 }
 ```
 
@@ -3957,7 +4004,8 @@ test "the column slider snaps to whole columns" {
 `expectSnapshot` renders a frame's commands to one line each, naming
 only the elements in the id set you pass, so unrelated internal ids
 never break the golden output. `checkCommands` asserts structural
-invariants: bounds are valid, z never decreases, and clips are balanced.
+invariants: bounds are valid, clips are balanced, and each stacking
+context's commands stay together.
 
 `tests/toolbar.zig`
 
@@ -3970,7 +4018,7 @@ test "the toolbar's layout" {
     var app: TestApp = .{ .album_name = "Iceland" };
 
     const frame = try driver.frame(&app, TestApp.declareToolbar, &.{});
-    try zui_testing.checkCommands(frame.commands());
+    try zui_testing.checkCommands(frame);
     try zui_testing.expectSnapshot(frame.commands(), zui.ids(.{ "toolbar", "import" }),
         \\rectangle id=toolbar x=0 y=0 w=800 h=44 color=#202028
         \\border id=toolbar x=0 y=0 w=800 h=44 color=#2c2c38

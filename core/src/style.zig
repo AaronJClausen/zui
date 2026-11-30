@@ -892,10 +892,23 @@ pub const FloatingClip = enum(u8) {
     target,
 };
 
+/// Which stacking context a floating element is ordered in.
+pub const Stack = enum(u8) {
+    /// The nearest one around it, so a part floating inside a dialog
+    /// paints above the dialog with a `z` of its own.
+    context,
+    /// The root's, as a scrim, a dialog, a toast or a tooltip that must
+    /// paint above everything is, wherever it is declared.
+    frame,
+};
+
 /// An element positioned relative to another box instead of its parent's
-/// flow. It takes no space in its parent, paints in layer `z`, escapes its
-/// ancestors' clipping unless `clip` is `.target`, and, while `capture`
-/// is true, receives the pointer before lower layers.
+/// flow. It takes no space in its parent and starts a stacking context,
+/// which paints by `z` among the others its own context encloses: above
+/// that context's content for a positive `z`, beneath it for a negative
+/// one, and in declaration order for 0. It escapes the clips between it
+/// and its context unless `clip` is `.target`, and, while `capture` is
+/// true, receives the pointer before what it paints over.
 pub const Floating = struct {
     attach_to: AttachTo = .parent,
     /// The point of the floating element that is placed...
@@ -908,6 +921,7 @@ pub const Floating = struct {
     /// tooltip should; interactive elements inside it still take it.
     capture: bool = true,
     clip: FloatingClip = .none,
+    stack: Stack = .context,
 };
 
 pub const TextWrap = enum(u8) {

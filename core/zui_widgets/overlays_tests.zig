@@ -1050,11 +1050,21 @@ const Preferences = struct {
     }
 };
 
-fn layerOf(frame: anytype, element_id: zui.Id) ?i16 {
-    for (frame.commands()) |command| {
-        if (command.id == element_id.hash) return command.z;
+/// Where the element's first command is painted.
+fn firstPaintOf(frame: anytype, element_id: zui.Id) ?usize {
+    for (frame.commands(), 0..) |command, index| {
+        if (command.id == element_id.hash) return index;
     }
     return null;
+}
+
+/// Where the element's last command is painted.
+fn lastPaintOf(frame: anytype, element_id: zui.Id) ?usize {
+    var last: ?usize = null;
+    for (frame.commands(), 0..) |command, index| {
+        if (command.id == element_id.hash) last = index;
+    }
+    return last;
 }
 
 fn indexOfText(frame: anytype, content: []const u8) ?usize {
@@ -1064,12 +1074,12 @@ fn indexOfText(frame: anytype, content: []const u8) ?usize {
     return null;
 }
 
-fn highestTextLayer(frame: anytype) i16 {
-    var highest: i16 = std.math.minInt(i16);
-    for (frame.commands()) |command| {
-        if (command.payload == .text) highest = @max(highest, command.z);
+fn lastTextPaint(frame: anytype) usize {
+    var last: usize = 0;
+    for (frame.commands(), 0..) |command, index| {
+        if (command.payload == .text) last = index;
     }
-    return highest;
+    return last;
 }
 
 test "a dropdown opened inside a popover paints its list above the triggers after it, and a click on one closes the list" {
@@ -1084,7 +1094,7 @@ test "a dropdown opened inside a popover paints its list above the triggers afte
     const frame = try driver.frame(&app, Preferences.declare, &.{});
     try testing.expect(frame.rectOf(Preferences.option(Preferences.theme, 1)) != null);
     try testing.expect(indexOfText(frame, "Light").? > indexOfText(frame, "Compact").?);
-    try testing.expect(layerOf(frame, Preferences.theme.child("popup")).? > layerOf(frame, Preferences.panel).?);
+    try testing.expect(firstPaintOf(frame, Preferences.theme.child("popup")).? > lastPaintOf(frame, Preferences.panel).?);
 
     _ = try driver.click(&app, Preferences.declare, Preferences.density);
     const closed = try driver.frame(&app, Preferences.declare, &.{});
@@ -1119,15 +1129,15 @@ test "every overlay opened inside a popover floats above it, and a click on the 
             else => _ = try driver.click(&app, Preferences.declare, Preferences.opener),
         }
         const frame = try driver.frame(&app, Preferences.declare, &.{});
-        const beneath = layerOf(frame, Preferences.panel).?;
+        const beneath = lastPaintOf(frame, Preferences.panel).?;
         const above = switch (inner) {
-            .menu, .context_menu, .popover, .dialog => layerOf(frame, Preferences.inner_id.child("panel")).?,
-            .tooltip => layerOf(frame, Preferences.opener.child("tooltip")).?,
-            .slider => highestTextLayer(frame),
+            .menu, .context_menu, .popover, .dialog => firstPaintOf(frame, Preferences.inner_id.child("panel")).?,
+            .tooltip => firstPaintOf(frame, Preferences.opener.child("tooltip")).?,
+            .slider => lastTextPaint(frame),
             .dropdowns, .controls => unreachable,
         };
         if (above <= beneath) {
-            std.debug.print("{t} paints in layer {d}, the popover it opened in in {d}\n", .{ inner, above, beneath });
+            std.debug.print("{t} paints at command {d}, before the end of the popover it opened in at {d}\n", .{ inner, above, beneath });
             return error.TestUnexpectedResult;
         }
         if (inner == .tooltip or inner == .slider) continue;
@@ -1149,13 +1159,13 @@ test "the parts floating within the controls inside a popover paint above it" {
     try reducedMotion(driver, &app, Preferences.declare);
     const frame = try driver.frame(&app, Preferences.declare, &.{});
     const panel = frame.rectOf(Preferences.panel).?;
-    const beneath = layerOf(frame, Preferences.panel).?;
-    for (frame.commands()) |command| {
-        if (command.z >= beneath or command.payload == .clip_begin or command.payload == .clip_end) continue;
+    const beneath = firstPaintOf(frame, Preferences.panel).?;
+    for (frame.commands()[0..beneath]) |command| {
+        if (command.payload == .clip_begin or command.payload == .clip_end) continue;
         const bounds = command.bounds;
         const overlaps = bounds.x < panel.x + panel.width and panel.x < bounds.x + bounds.width and bounds.y < panel.y + panel.height and panel.y < bounds.y + bounds.height;
         if (overlaps) {
-            std.debug.print("a {t} at {any} paints in layer {d}, beneath the popover's {d}\n", .{ command.payload, bounds, command.z, beneath });
+            std.debug.print("a {t} at {any} paints before the popover's first command, {d}\n", .{ command.payload, bounds, beneath });
             return error.TestUnexpectedResult;
         }
     }

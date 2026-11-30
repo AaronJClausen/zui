@@ -236,10 +236,10 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             }
             if (last != count) spacer(ui, heightOf(count - last, row_height));
             ui.close();
-            self.widgets.scrollbar(ui, body_id, rows_id, .y, Widgets.inEnclosingLayer(ui, 0));
+            self.widgets.scrollbar(ui, body_id, rows_id, .y, 0);
             ui.close();
             ui.close();
-            self.widgets.scrollbar(ui, id, columns_id, .x, Widgets.inEnclosingLayer(ui, 0));
+            self.widgets.scrollbar(ui, id, columns_id, .x, 0);
             ui.close();
             return result;
         }
@@ -368,7 +368,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .label = std.fmt.bufPrint(&label_buffer, "Width of {s}", .{column.title}) catch column.title,
                     .value = .{ .range = .{ .value = current, .min = column.least_width, .max = std.math.floatMax(f32), .step = keyboard_step } },
                 },
-                .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center_right, .offset = .{ gap / 2, 0 }, .z = Widgets.inEnclosingLayer(ui, 1) },
+                .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center_right, .offset = .{ gap / 2, 0 }, .z = 1 },
                 .decoration = .{ .border = if (focusShown(ui, handle_id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
                 .layout = .{ .sizing = .{ .width = .fixed(look.size[0]), .height = .grow }, .child_alignment = .{ .x = .center } },
             });
@@ -621,7 +621,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const chevron = self.widgets.style(ui, .tree_chevron_collapsed, .idle);
             const at = row.padding.left + row.size[0] * @as(f32, @floatFromInt(level)) + (chevron.size[0] - guide.size[0]) / 2;
             ui.box(.{
-                .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ at, 0 }, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false },
+                .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ at, 0 }, .z = 0, .capture = false },
                 .decoration = .{ .background = guide.background },
                 .layout = .{ .sizing = .{ .width = .fixed(guide.size[0]), .height = .grow } },
             });
@@ -745,7 +745,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .label = if (options.label.len != 0) options.label else "Divider",
                     .value = .{ .range = .{ .value = size, .min = options.min, .max = std.math.floatMax(f32), .step = keyboard_step } },
                 },
-                .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center, .z = Widgets.inEnclosingLayer(ui, 1) },
+                .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center, .z = 1 },
                 .decoration = .{ .border = if (focusShown(ui, hit_id)) line.focus_ring else null },
                 .layout = .{
                     .sizing = if (across) .{ .width = .fixed(look.size[1]), .height = .grow } else .{ .width = .grow, .height = .fixed(look.size[1]) },
@@ -999,13 +999,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const viewport = ui.viewport();
             const scrim = self.widgets.style(ui, .command_palette_scrim, .idle);
             const look = self.widgets.style(ui, .command_palette, .idle);
-            const scrim_layer = Widgets.overlayLayer(ui, scrim.layer);
-            const panel_layer = @max(look.layer, scrim_layer +| 1);
+            const scrim_layer = scrim.layer;
+            const panel_layer = @max(look.layer, scrim_layer);
             const scrim_shown = entrance(ui, scrim_id.child("enter"), opening, scrim.motion);
             ui.box(.{
                 .id = scrim_id,
                 .interactive = !dismissed,
-                .floating = .{ .attach_to = .root, .z = scrim_layer },
+                .floating = .{ .attach_to = .root, .z = scrim_layer, .stack = .frame },
                 .decoration = .{ .background = if (scrim.background) |color| (if (scrim_shown < 1) faded(color, scrim_shown) else color) else null },
                 .exit = scrim.exit,
                 .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
@@ -1016,7 +1016,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .id = panel_id,
                 .focus_scope = true,
                 .semantics = .{ .role = .dialog, .label = options.label, .actions = .initOne(.dismiss) },
-                .floating = .{ .attach_to = .root, .anchor = .top_center, .attach_point = .top_center, .offset = .{ 0, viewport[1] * palette_top_share - (1 - entered) * palette_enter_slide }, .z = panel_layer },
+                .floating = .{ .attach_to = .root, .anchor = .top_center, .attach_point = .top_center, .offset = .{ 0, viewport[1] * palette_top_share - (1 - entered) * palette_enter_slide }, .z = panel_layer, .stack = .frame },
                 .decoration = .{ .background = look.background, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
                 .effects = if (look.shadow) |_| &.{ .shadow = look.shadow } else null,
                 .exit = look.exit,
@@ -1027,7 +1027,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .child_gap = look.gap,
                 },
             });
-            const replaced = Widgets.enterOverlay(ui, panel_layer);
             if (self.widgets.textField(ui, query_id, options.query, .{ .placeholder = options.placeholder, .label = options.label }).submitted and match_count != 0) {
                 chosen = commandAt(commands, query, state.selected);
             }
@@ -1055,7 +1054,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ui.close();
             }
             ui.close();
-            Widgets.leaveOverlay(ui, replaced);
             ui.close();
             if (chosen != null) open.* = false;
             return chosen;
@@ -1367,7 +1365,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 for ([_]f32{ reach[1], reach[0] }) |lightness| {
                     if (lightness <= 0 or lightness >= 1) continue;
                     ui.box(.{
-                        .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ x, (1 - lightness) * plane.size[1] - edge.size[0] / 2 }, .z = Widgets.inEnclosingLayer(ui, 1), .capture = false },
+                        .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ x, (1 - lightness) * plane.size[1] - edge.size[0] / 2 }, .z = 1, .capture = false },
                         .decoration = .{ .background = edge.background },
                         .layout = .{ .sizing = .{ .width = .fixed(column_width), .height = .fixed(edge.size[0]) } },
                     });
@@ -1380,7 +1378,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const side = handle.size[0];
             const effects: Ui.Effects = .{ .shadow = handle.shadow };
             ui.box(.{
-                .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ center[0] - side / 2, center[1] - side / 2 }, .z = Widgets.inEnclosingLayer(ui, 2), .capture = false },
+                .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ center[0] - side / 2, center[1] - side / 2 }, .z = 2, .capture = false },
                 .decoration = .{ .background = contextColor(fill), .border = handle.border, .corner_radius = .all(side / 2) },
                 .effects = if (handle.shadow != null) &effects else null,
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) } },
@@ -1428,7 +1426,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     solid.a = 255;
                     const effects: Ui.Effects = .{ .gradient = .{ .from = contextColor(if (mirrored) solid else clear), .to = contextColor(if (mirrored) clear else solid) } };
                     ui.box(.{
-                        .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false },
+                        .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .z = 0, .capture = false },
                         .effects = &effects,
                         .layout = .{ .sizing = .{ .width = .fixed(width), .height = .fixed(track_height) } },
                     });
@@ -1452,7 +1450,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             for (0..rows) |row| for (0..columns) |column| {
                 if ((row + column) % 2 != 0) continue;
                 ui.box(.{
-                    .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ @as(f32, @floatFromInt(column)) * side, @as(f32, @floatFromInt(row)) * side }, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false },
+                    .floating = .{ .attach_to = .parent, .anchor = .top_left, .attach_point = .top_left, .offset = .{ @as(f32, @floatFromInt(column)) * side, @as(f32, @floatFromInt(row)) * side }, .z = 0, .capture = false },
                     .decoration = .{ .background = checker.background },
                     .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) } },
                 });

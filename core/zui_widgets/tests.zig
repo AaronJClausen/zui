@@ -325,7 +325,7 @@ test "a dropdown opens, chooses, and closes" {
     const button = frame.rectOf(Form.ids.quality).?;
     const third_option = frame.rectOf(Form.ids.quality.indexedChild("option", 2)) orelse return error.PopupNotOpen;
     try testing.expect(third_option.y > button.y + button.height);
-    try zui_testing.checkCommands(frame.commands());
+    try zui_testing.checkCommands(frame);
 
     _ = try driver.click(&form, Form.declare, Form.ids.quality.indexedChild("option", 2));
     try testing.expectEqual(.high_quality, form.quality);
@@ -383,7 +383,7 @@ test "widgets render valid commands" {
     defer fixture.deinit();
     form.autosave = true;
     const frame = try fixture.driver.frame(&form, Form.declare, &.{});
-    try zui_testing.checkCommands(frame.commands());
+    try zui_testing.checkCommands(frame);
     try testing.expect(frame.diagnostics.ok());
 }
 

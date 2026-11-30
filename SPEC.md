@@ -907,9 +907,10 @@ was measured slower, so they stay separate.
     .anchor = .top_center,           // this point of the floating element
     .attach_point = .bottom_center,  // goes on this point of the target
     .offset = .{ 0, 4 },             // layout units, after anchoring
-    .z = 1,                          // paint layer; higher paints above, the root is 0
+    .z = 1,                          // order in its stacking context; its content is 0
     .capture = true,                 // false: the pointer passes through
     .clip = .none,                   // .target: clipped to the attach target's clip
+    .stack = .context,               // .frame: ordered in the root's context instead
 },
 ```
 
@@ -925,18 +926,42 @@ was measured slower, so they stay separate.
   target inside the floating element's own subtree, or an id no element
   has, falls back to the parent, since the subtree's position would
   depend on itself.
-- **They paint in layer `z`,** the frame's rather than one counted from
-  a floating ancestor's, so one with `z = 1` inside a floating element
-  at 101 paints beneath it; sorted stably, so declaration order holds
-  within a layer, and they escape their ancestors' clips unless
-  `.clip = .target`, which cuts them off where their target's children
-  are: for `.parent`, as a child in the flow; for an element, by that
-  element's own clip within its ancestors'; for `.root`, by the
-  viewport. That clip, merged with the floating element's own, is pushed
-  in its layer before it draws, since sorting moves the layer away from
-  its ancestors' clips.
-- **They win the hit test** over lower layers when `capture` is true,
-  and their tree ancestors still count as hovered, so a menu stays
+- **Each starts a stacking context,** as the root does, and an element
+  declaring `.isolate = true` (§10.1). Group opacity, when it comes
+  (`17-draw:07-vocabulary`), will start one too. A context paints its
+  own content at 0, in declaration order, and the contexts it encloses
+  by their `z`, sorted stably: those with a negative `z` beneath its
+  content, those at 0 where they are declared, and those with a positive
+  `z` above it. A context's commands are contiguous in
+  `Frame.commands()`, enclosed contexts with them, so a part floating at
+  `z = 1` inside a dialog paints above the dialog, with no layer counted
+  from the dialog's.
+- **`.stack = .frame` orders it in the root's context,** by its `z`
+  there, wherever it is declared: a scrim, a dialog, a toast or a
+  tooltip that must paint above everything, even from inside an isolated
+  card. It still starts a context of its own, so what floats inside it
+  counts from it. Its place among the root's at the same `z` is where it
+  is declared.
+- **They escape the clips between them and their context** when their
+  context moves them, unless `.clip = .target`, which cuts them off
+  where their target's children are: for `.parent`, as a child in the
+  flow; for an element, by that element's own clip within its
+  ancestors'; for `.root`, by the viewport. That clip, merged with the
+  floating element's own, is pushed before it draws, since sorting moves
+  it away from its ancestors' clips. One at `z = 0` stays where it is
+  declared, inside those clips. The clips open around its context still
+  hold it: what floats in an isolated card inside a scrolled list is cut
+  off by the list, unless it declares `.stack = .frame`.
+- **Sorting keeps its fast paths.** A frame whose floating elements all
+  sit at `z = 0` sorts nothing, and a context whose moved elements
+  already come in order moves nothing. Emission keeps track of 64 moved
+  at once; past that, the root's are given up and the frame is sorted
+  whole by each command's `z`, which orders the root's context the same
+  and is reported as `Diagnostics.sorted_whole_frame`, and a context
+  inside it leaves the rest where they are declared, reported as
+  `Diagnostics.unordered_contexts`, which `ok()` counts.
+- **They win the hit test** over what they paint over when `capture` is
+  true, and their tree ancestors still count as hovered, so a menu stays
   hovered while the pointer is over its dropdown. With `capture = false`
   the element has no hit region of its own, so a tooltip lets the
   pointer through to what it covers; interactive elements inside it
@@ -1096,6 +1121,7 @@ pub const Element = struct {
     clip: Axes = .none,                 // the axes on which descendants are cut off, e.g. .vertical
     scroll: ?Scroll = null,
     floating: ?Floating = null,
+    isolate: ?bool = null,              // starts a stacking context without floating (§8.4)
     interactive: ?bool = null,          // takes hover, press and click, and blocks them below it
     focusable: ?bool = null,            // implies interactive
     focus_scope: ?bool = null,          // Tab cycles inside this subtree, as in a dialog
@@ -1206,15 +1232,16 @@ element's neighbours are as if it were absent. Its `transform_begin`
 comes before the element's shadow and its `transform_end` after its
 subtree, border and clip, so the element's own clip is transformed with
 it; a floating element's clip, which holds its target's, comes first and
-is not. A floating element on another layer than its parent's begins
-every transform around it again on its own layer, outermost first, since
-the layer sort moves its commands out of theirs. Culling inside a
-transform uses the box around the clip in the element's units, so an
-element laid out outside the clip but moved into it is drawn. Hit
-testing inverts it: each transformed element enters a space, a region
-inside it is hit where the pointer lands in that space's units, and only
-inside the clip around every transformed element enclosing it. A
-transform that scales to nothing draws nothing and is never hit.
+is not. A floating element its context moves begins again every
+transform between it and its context, outermost first, since the sort
+moves its commands out of theirs; one declaring `.stack = .frame` begins
+every transform around it again. Culling inside a transform uses the box
+around the clip in the element's units, so an element laid out outside
+the clip but moved into it is drawn. Hit testing inverts it: each
+transformed element enters a space, a region inside it is hit where the
+pointer lands in that space's units, and only inside the clip around
+every transformed element enclosing it. A transform that scales to
+nothing draws nothing and is never hit.
 
 A divider is centered in the gap between two children and spans the
 element across its flow, inside the border's widths. Floating children
@@ -1357,8 +1384,9 @@ pub fn measureText(self: *Self, content: []const u8, style: TextStyle) [2]f32   
 ```
 
 - **Hover.** The hot element is the topmost interactive element under a
-  hovering pointer: highest layer, then last painted. It and each
-  interactive ancestor containing the pointer are hovered.
+  hovering pointer: the one painted last (§13.2), so what paints over an
+  element also takes the pointer from it. It and each interactive
+  ancestor containing the pointer are hovered.
 - **Press and click** go to the hot element. A click is a press and a
   release on the same element by the same pointer, and lasts one frame.
   `pressed` is true while any pointer whose press began on the element
@@ -1579,7 +1607,7 @@ motion and drag payloads all live here.
 pub const RenderCommand = struct {
     bounds: Rect,       // layout units, snapped to physical pixels
     id: u64,            // the declaring element's id hash, for custom renderers and inspectors
-    z: i16,             // paint layer, from `floating.z`
+    z: i16,             // `floating.z` of the outermost context around it but the root's, or 0
     payload: Payload,   // generated from Config
 };
 ```
@@ -1599,22 +1627,26 @@ adding a base command always does, at compile time.
 
 ### 13.2 Order and snapping
 
-`Frame.commands()` is in paint order: by layer, then declaration order.
-A border and its dividers are emitted after its element's subtree,
-inside the element's own clip, which leaves them whole since both lie in
-its box, except a border with an offset, which lies outside it. The
-focused element's border, its focus ring when shown, is kept aside and
-drawn after the rest of its layer, with the clip and transforms it was
-declared in begun again around it, so a later sibling's hover never
-covers it and a higher layer still does: one kept command a frame.
-Bounds snap to whole physical pixels using the frame's `scale × zoom`,
-each edge rounded on its own. A length that grows or shrinks a snapped
-rectangle is rounded instead, so it moves every side alike: a ring's
-offset and widths, a divider's thickness and the border widths it spans
-inside, and a shadow's offset and spread. A line's width is at least one
-pixel, so a hairline at a fractional scale still shows.
-`Ui.pixelsPerUnit()` lets a widget do the same, as the scrollbar rounds
-its thumb's thickness and inset.
+`Frame.commands()` is in paint order: each stacking context's commands
+together, its own in declaration order with the contexts it encloses
+sorted around them by `z` (§8.4). So `z` never decreases across the
+commands: a command's is that of its outermost context but the root's. A
+border and its dividers are emitted after its element's subtree, inside
+the element's own clip, which leaves them whole since both lie in its
+box, except a border with an offset, which lies outside it. The focused
+element's border, its focus ring when shown, is kept aside and drawn
+after the rest of its stacking context's own commands, with the clip and
+transforms it was declared in begun again around it, so a later
+sibling's hover never covers it and a context the ring's encloses at a
+higher `z` still does: one kept command a frame. Bounds snap to whole
+physical pixels using the frame's `scale × zoom`, each edge rounded on
+its own. A length that grows or shrinks a snapped rectangle is rounded
+instead, so it moves every side alike: a ring's offset and widths, a
+divider's thickness and the border widths it spans inside, and a
+shadow's offset and spread. A line's width is at least one pixel, so a
+hairline at a fractional scale still shows. `Ui.pixelsPerUnit()` lets a
+widget do the same, as the scrollbar rounds its thumb's thickness and
+inset.
 
 ### 13.3 Lowering
 
@@ -1869,9 +1901,10 @@ outside its clip.
 
 #### 13.6.3 Batches and layers
 
-- **Order.** Primitives are in the commands' paint order (§13.2): by
-  layer, then declaration. The builder never reorders them, and a layer
-  is not a boundary: primitives of every layer share batches.
+- **Order.** Primitives are in the commands' paint order (§13.2): each
+  stacking context's together, sorted by `z` around its own content. The
+  builder never reorders them, and a context is not a boundary:
+  primitives of every context share batches.
 - **A batch** is a run of consecutive primitives that one draw executes.
   Within it, each primitive blends over everything drawn before it, as
   if drawn alone and in order.
@@ -4070,18 +4103,23 @@ the page beside it still takes the pointer. A dialog stands over the
 `scrim` at the `modal` elevation, focuses the element it names, keeps
 Tab inside it, and in a window narrower than 600 units is a sheet along
 the bottom. Menus, popovers and dialogs close on Escape, a click outside
-and a `dismiss` action, and give focus back to their opener. An overlay
+and a `dismiss` action, and give focus back to their opener. Every
+overlay floats, so it is a stacking context (§8.4), and an overlay
 declared inside another, between a menu's, a popover's or a dialog's
 opening and its `end`, floats above it: a dropdown's list, a menu, a
-popover, a tooltip, a dialog and a slider's bubble take the layers above
-the enclosing surface's where their skin's are not already higher, with
-their backdrop or scrim, so they paint over everything declared in that
-surface, and a click on it closes them as a click outside does, without
-reaching the control it lands on. A part floating within a control, such
-as a toggle's thumb, a slider's ticks, the tabs' indicator or an
-avatar's presence dot, counts its layer from the enclosing surface's,
-since a floating element's `z` is the frame's (§8.4). A widget that
-opens an overlay of its own follows the same rule. A dialog's close
+popover and a slider's bubble, with their backdrop, take their skin's
+`layer` in the enclosing overlay's context, so they paint over
+everything declared in that surface, and a click on it closes them as a
+click outside does, without reaching the control it lands on. A dialog,
+a toast, the command palette and a tooltip declare `.stack = .frame` and
+paint in the root's context wherever they are declared, above the popups
+there, so a dialog opened in a popover or in an isolated card covers
+everything; a dialog's scrim and panel share a `z`, so a dialog opened
+in another covers it too. A part floating within a control, such as a
+toggle's thumb, a slider's ticks, the tabs' indicator or an avatar's
+presence dot, takes a small `z` of its own and paints above the surface
+it is declared in with no layer counted from the surface's. A widget
+that opens an overlay of its own follows the same rule. A dialog's close
 button sits at its trailing top corner, through the floating anchors'
 mirroring (§8.1). Toasts wait in a `ToastQueue` over storage the
 application owns, which refuses one past its capacity; up to three show
@@ -4142,10 +4180,9 @@ movement, the clipboard through the host, multiple lines and IME
 composition, with the IME area reported in `HostRequests`.
 
 A module's components draw through the same `Widgets`: `icon` draws the
-skin's icon, and `overlayLayer`, `enterOverlay`, `leaveOverlay` and
-`inEnclosingLayer` keep the rule above for an overlay or a floating part
-of another module. `zui_widgets.data_parts` lists the parts only
-`zui_widgets_data` asks a skin for.
+skin's icon, and an overlay or a floating part of another module follows
+the rule above through stacking contexts alone. `zui_widgets.data_parts`
+lists the parts only `zui_widgets_data` asks a skin for.
 
 #### 19.2.1 `zui_widgets_data`
 
@@ -4474,8 +4511,11 @@ changed from its default.
   its command's bounds, or else the one holding their center;
   `snapshotDifferences` gives each differing line for a check of its
   own.
-- **`checkCommands`**: finite bounds, nondecreasing layers, balanced
-  clips and transforms, each ending inside what it began inside.
+- **`checkCommands(frame)`**: finite bounds, balanced clips and
+  transforms, each ending inside what it began inside, and each stacking
+  context's commands contiguous: once they give way to a context outside
+  it, none of its own come again. Given only commands, it checks what
+  does not need the element tree, everything but the contexts.
 - **Conformance suites**, which every implementation runs in CI. Each
   takes a harness that does what only the implementation can: make a
   drawing target and read it back, make the OS report an event, or
@@ -6273,12 +6313,13 @@ and `layout` shows every element.
 ```
 
 **`layout`** gives each element its handle, its id's name, its size and
-position in layout units, its layer, and the configs it declared that
-differ from their defaults:
+position in layout units, the stacking context it paints in and its `z`
+there (§8.4), naming the element that starts the context, and the
+configs it declared that differ from their defaults:
 
 ```text
 > layout @12 depth 2
-@12 #save_dialog 420×180 at 430,270 layer 1 floating(root, center) clip
+@12 #save_dialog 420×180 at 430,270 z 1 in root floating(root, center, frame) clip
   @40 column 420×180 at 430,270 padding 16 gap 12 fit×fit
     @13 text "You have 3 unsaved vessels" 388×20 at 446,286 size 16
 ```

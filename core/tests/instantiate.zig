@@ -86,6 +86,9 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     ui.wrapChildren();
     ui.box(.{ .clip = .both, .disabled = ui.clicked(save) or ui.pressed(save) or ui.focused(save), .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(80) } } });
     ui.box(.{ .floating = .{ .attach_to = .{ .element = save }, .anchor = .center, .z = 2, .capture = false, .clip = .target }, .interactive = true });
+    ui.open(.{ .isolate = ui.hovered(save) });
+    ui.box(.{ .floating = .{ .z = -1, .stack = if (ui.focused(save)) .frame else .context }, .decoration = .{ .background = .black } });
+    ui.close();
     ui.box(.{ .style = check_style, .decoration = if (ui.hovered(save)) .{ .background = .black } else null });
     ui.box(.{ .style = check_style, .effects = &check_effects });
     ui.close();
@@ -115,7 +118,7 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     var snapshot_buffer: [256]u8 = undefined;
     var snapshot_writer: std.Io.Writer = .fixed(&snapshot_buffer);
     zui_testing.snapshot(&snapshot_writer, frame.commands(), zui.ids(.{"save"})) catch {};
-    const violation_count = @intFromBool(zui_testing.findViolation(frame.commands()) != null);
+    const violation_count = @intFromBool(zui_testing.findViolation(frame) != null);
     const failed_check = @intFromBool(std.meta.isError(frame.diagnostics.check()));
     const broken_invariant = @intFromBool(frame.sweep() != null);
     const requests = frame.requests();

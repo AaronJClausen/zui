@@ -70,6 +70,22 @@ test "every step of beginFrame and endFrame is a zone, nested in its call" {
     try testing.expectEqual(std.EnumSet(zui.TraceZone).initFull(), zones_seen);
 }
 
+test "a frame whose floating elements all sit at z = 0 sorts nothing" {
+    var text_contract: support.FixedMetricsText = .{};
+    var ui: TracedUi = try .init(testing.allocator, testing.io, &text_contract);
+    defer ui.deinit(testing.allocator);
+
+    Tracer.clear();
+    var sources: TracedUi.Sources = .{};
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 800, 600 } } }, &sources);
+    ui.open(.{ .floating = .{ .z = 0 }, .layout = .{ .sizing = .{ .width = .fixed(8), .height = .fixed(8) } }, .decoration = .{ .background = .black } });
+    ui.box(.{ .floating = .{ .z = 0 }, .layout = .{ .sizing = .{ .width = .fixed(4), .height = .fixed(4) } }, .decoration = .{ .background = .white } });
+    ui.close();
+    ui.release(ui.endFrame());
+
+    for (try Tracer.recorded()) |mark| try testing.expect(mark.zone != .sort_layers);
+}
+
 test "tryBeginFrame traces the same steps as beginFrame, without a relay zone when no listener is attached" {
     var text_contract: support.FixedMetricsText = .{};
     var ui: TracedUi = try .init(testing.allocator, testing.io, &text_contract);

@@ -113,6 +113,81 @@ pub fn GridWithTooltip(comptime placement: TooltipPlacement) type {
     };
 }
 
+/// 1,000 interactive cells, and over them a dialog in the root's stacking
+/// context holding 8 isolated cards, each with a badge floating at `z = 1`,
+/// a panel floating at `z = 1` with a menu of 12 items floating at `z = 1`
+/// inside it, and a tooltip that leaves for the root's context: overlays
+/// nested as a popover's menu in a dialog nests them, so emission sorts
+/// contexts inside contexts and moves the regions of each with it.
+pub const NestedOverlays = struct {
+    pub const name = "1000 cells, nested overlays";
+    pub const layout_target_ns: ?u64 = null;
+    pub const limits: zui.Limits = .{ .max_elements = 1200, .max_render_commands = 2048 };
+    const columns = 40;
+    const rows = 25;
+    const cards = 8;
+    const menu_items = 12;
+    const surface: zui.Color = .rgb(0x262634);
+    const raised: zui.Color = .rgb(0x30303c);
+
+    pub fn declare(_: *NestedOverlays, ui: anytype, _: usize) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = 2 } });
+        for (0..rows) |row| {
+            ui.open(.{ .layout = .{ .child_gap = 2 } });
+            for (0..columns) |column| ui.box(.{
+                .id = .indexed("cell", row * columns + column),
+                .interactive = true,
+                .layout = .{ .sizing = .{ .width = .fixed(24), .height = .fixed(20) } },
+                .decoration = .{ .background = if ((row + column) % 2 == 0) zui.Color.rgb(0x202030) else zui.Color.rgb(0x282838) },
+            });
+            ui.close();
+        }
+        ui.close();
+
+        ui.open(.{
+            .id = .of("dialog"),
+            .floating = .{ .attach_to = .root, .anchor = .center, .attach_point = .center, .z = 100, .stack = .frame },
+            .layout = .{ .direction = .top_to_bottom, .padding = .all(16), .child_gap = 8 },
+            .decoration = .{ .background = surface, .border = .{ .color = raised, .widths = .all(1) }, .corner_radius = .all(8) },
+        });
+        ui.text("Move 3 vessels to Berth 4?", .{ .size = 16, .color = .white });
+        for (0..cards) |card| {
+            ui.open(.{ .id = .indexed("card", card), .isolate = true, .interactive = true, .layout = .{ .padding = .all(6), .child_gap = 4 }, .decoration = .{ .background = raised } });
+            ui.text("Vessel", .{ .size = 14, .color = .white });
+            ui.box(.{ .floating = .{ .attach_point = .top_right, .z = 1, .capture = false }, .layout = .{ .sizing = .{ .width = .fixed(8), .height = .fixed(8) } }, .decoration = .{ .background = .rgb(0xe5484d) } });
+            ui.close();
+        }
+        ui.open(.{
+            .id = .of("panel"),
+            .floating = .{ .attach_point = .bottom_left, .z = 1 },
+            .layout = .{ .direction = .top_to_bottom, .padding = .all(8) },
+            .decoration = .{ .background = raised, .corner_radius = .all(6) },
+        });
+        ui.text("Berth", .{ .size = 14, .color = .white });
+        ui.open(.{
+            .id = .of("menu"),
+            .floating = .{ .attach_point = .top_right, .z = 1 },
+            .layout = .{ .direction = .top_to_bottom, .padding = .all(4) },
+            .decoration = .{ .background = surface, .corner_radius = .all(6) },
+        });
+        for (0..menu_items) |item| {
+            ui.open(.{ .id = .indexed("item", item), .interactive = true, .layout = .{ .padding = .symmetric(8, 4) } });
+            ui.text("Berth", .{ .size = 14, .color = .white });
+            ui.close();
+        }
+        ui.close();
+        ui.close();
+        ui.open(.{
+            .floating = .{ .attach_point = .bottom_center, .z = 120, .stack = .frame, .capture = false },
+            .layout = .{ .padding = .symmetric(8, 4) },
+            .decoration = .{ .background = .rgb(0x0f0f14), .corner_radius = .all(4) },
+        });
+        ui.text("Tide permitting", .{ .size = 12, .color = .white });
+        ui.close();
+        ui.close();
+    }
+};
+
 /// Its own limits, so the box tree's `Context` and code stay as they were.
 const interactive_limits: zui.Limits = .{ .max_elements = 4220, .max_render_commands = 8192 };
 

@@ -28,7 +28,8 @@ pub const Invariant = enum {
     line_too_wide,
     /// A line of a wrapping row starts above the bottom of the line before it.
     overlapping_lines,
-    /// A command's layer is below the one before it.
+    /// A command's `z`, that of the context it paints in among the root's,
+    /// is below the one before it.
     decreasing_layer,
     /// A layer's clips do not begin and end in pairs.
     unbalanced_clip,

@@ -255,6 +255,7 @@ pub const Scroll = style.Scroll;
 pub const Floating = style.Floating;
 pub const AttachTo = style.AttachTo;
 pub const FloatingClip = style.FloatingClip;
+pub const Stack = style.Stack;
 pub const AnchorPoint = style.AnchorPoint;
 
 pub const WidgetState = interaction.WidgetState;

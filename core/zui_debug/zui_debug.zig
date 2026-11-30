@@ -477,7 +477,7 @@ pub fn Inspector(comptime Ui: type) type {
                     .child_gap = 2,
                 },
                 .decoration = .{ .background = self.theme.background },
-                .floating = .{ .attach_to = .root, .anchor = .top_right, .attach_point = .top_right, .z = std.math.maxInt(i16) },
+                .floating = .{ .attach_to = .root, .anchor = .top_right, .attach_point = .top_right, .z = std.math.maxInt(i16), .stack = .frame },
                 .clip = .both,
                 .scroll = .{},
             });

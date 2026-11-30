@@ -227,7 +227,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             if (last != count) spacer(ui, heightOf(count - last, line_height));
             ui.close();
             ui.close();
-            self.widgets.scrollbar(ui, body_id, content_id, .y, Widgets.inEnclosingLayer(ui, 0));
+            self.widgets.scrollbar(ui, body_id, content_id, .y, 0);
             ui.close();
             if (!following and options.follow_tail != null and offset < end_offset - scrolled_away) {
                 ui.open(.{ .floating = .{
@@ -235,7 +235,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     .anchor = .bottom_center,
                     .attach_point = .bottom_center,
                     .offset = .{ 0, -container.padding.bottom },
-                    .z = Widgets.inEnclosingLayer(ui, 1),
+                    .z = 1,
                 } });
                 _ = self.widgets.chip(ui, latest_id, latest_label, .{});
                 ui.close();
@@ -526,7 +526,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             for (0..intervals + 1) |line| {
                 var value_buffer: [number_capacity]u8 = undefined;
                 const value = bottom_value + @as(f32, @floatFromInt(line)) * step;
-                ui.open(.{ .floating = .{ .anchor = .center_right, .attach_point = .top_right, .offset = .{ 0, scale.y(value) }, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false } });
+                ui.open(.{ .floating = .{ .anchor = .center_right, .attach_point = .top_right, .offset = .{ 0, scale.y(value) }, .z = 0, .capture = false } });
                 ui.text(numberText(&value_buffer, value, decimals), axis_text);
                 ui.close();
             }
@@ -623,7 +623,8 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     .anchor = if (above) .bottom_center else .top_center,
                     .attach_point = .top_left,
                     .offset = .{ center, if (above) top - tip.gap else top + tip.gap },
-                    .z = Widgets.overlayLayer(ui, tip.layer),
+                    .z = tip.layer,
+                    .stack = .frame,
                     .capture = false,
                 },
                 .semantics = .{ .role = .tooltip, .label = title },
@@ -669,7 +670,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 const name = pointName(&name_buffer, x_labels, point);
                 const half = ui.measureText(name, text_style)[0] / 2;
                 const center = std.math.clamp(start + band * (@as(f32, @floatFromInt(point)) + 0.5), half, @max(row_width - half, half));
-                ui.open(.{ .floating = .{ .anchor = .top_center, .attach_point = .top_left, .offset = .{ center, 0 }, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false } });
+                ui.open(.{ .floating = .{ .anchor = .top_center, .attach_point = .top_left, .offset = .{ center, 0 }, .z = 0, .capture = false } });
                 ui.text(name, text_style);
                 ui.close();
             }
@@ -811,7 +812,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 var time_buffer: [number_capacity]u8 = undefined;
                 const time = timeText(&time_buffer, at, major);
                 const half = ui.measureText(time, label_text)[0] / 2;
-                ui.open(.{ .floating = .{ .anchor = .top_center, .attach_point = .top_left, .offset = .{ std.math.clamp(x, half, @max(width - half, half)), tick.size[1] }, .z = Widgets.inEnclosingLayer(ui, 0), .capture = false } });
+                ui.open(.{ .floating = .{ .anchor = .top_center, .attach_point = .top_left, .offset = .{ std.math.clamp(x, half, @max(width - half, half)), tick.size[1] }, .z = 0, .capture = false } });
                 ui.text(time, label_text);
                 ui.close();
             }
@@ -1051,7 +1052,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .focusable = true,
                 .cursor = .grab,
                 .gestures = .{ .custom = true },
-                .floating = floatingAt(ui, onCanvas(view, node.position), 1),
+                .floating = floatingAt(onCanvas(view, node.position), 1),
                 .semantics = .{ .role = .button, .label = node.title, .state = .{ .selected = selected } },
                 .decoration = decorationOf(look, focusShown(ui, node_id)),
                 .effects = if (look.shadow != null) &effects else null,
@@ -1171,13 +1172,13 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             return if (steps == 0) null else steps;
         }
 
-        fn floatingAt(ui: *Ui, offset: [2]f32, z: i16) zui.Floating {
-            return .{ .attach_to = .parent, .offset = offset, .z = Widgets.inEnclosingLayer(ui, z), .capture = false, .clip = .target };
+        fn floatingAt(offset: [2]f32, z: i16) zui.Floating {
+            return .{ .attach_to = .parent, .offset = offset, .z = z, .capture = false, .clip = .target };
         }
 
         fn floatingBox(ui: *Ui, offset: [2]f32, size: [2]f32, decoration: Ui.Decoration, z: i16) void {
             ui.box(.{
-                .floating = floatingAt(ui, offset, z),
+                .floating = floatingAt(offset, z),
                 .decoration = decoration,
                 .layout = .{ .sizing = .{ .width = .fixed(@max(size[0], 0)), .height = .fixed(@max(size[1], 0)) } },
             });
@@ -1196,7 +1197,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         /// clip draws the row in one.
         fn columnRow(ui: *Ui, size: [2]f32, left: f32, top: f32, gap: f32, z: i16) void {
             ui.open(.{
-                .floating = floatingAt(ui, .{ 0, 0 }, z),
+                .floating = floatingAt(.{ 0, 0 }, z),
                 .layout = .{
                     .sizing = .{ .width = .fixed(@max(size[0], 0)), .height = .fixed(@max(size[1], 0)) },
                     .padding = .{ .left = left, .top = @max(top, 0) },

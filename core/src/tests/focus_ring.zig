@@ -221,6 +221,40 @@ test "a sibling declared after a focused control, hovered, draws under its ring"
     try testing.expectEqual(1, rings);
 }
 
+/// The neighbours inside a panel floating at `z = 1`, with a badge
+/// floating at `z = 1` inside the panel, and a box at the root after it.
+const InPanel = struct {
+    const badge: zui.Id = .of("badge");
+    const after: zui.Id = .of("after");
+    const square: zui.Layout = .{ .sizing = .{ .width = .fixed(10), .height = .fixed(10) } };
+
+    fn declare(ui: *Ui) void {
+        ui.open(.{ .floating = .{} });
+        Neighbours.declare(ui, .nothing);
+        ui.box(.{ .id = badge, .layout = square, .decoration = .{ .background = .black }, .floating = .{} });
+        ui.close();
+        ui.box(.{ .id = after, .layout = square, .decoration = .{ .background = .white } });
+    }
+};
+
+test "a kept ring is drawn at the end of its stacking context's own commands, beneath what floats in it" {
+    var ui: Ui = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    ui.beginFrame(&recordAt(1));
+    InPanel.declare(&ui);
+    ui.release(ui.endFrame());
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 800, 600 } }, .events = &.{.{ .key_down = .{ .key = .tab, .at = .zero } }} });
+    try testing.expect(ui.focused(Neighbours.control));
+    InPanel.declare(&ui);
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+
+    const ring = try indexOf(frame, Neighbours.control, .border);
+    try testing.expect(try indexOf(frame, InPanel.after, .rectangle) < try indexOf(frame, Neighbours.neighbour, .rectangle));
+    try testing.expect(try indexOf(frame, Neighbours.neighbour, .rectangle) < ring);
+    try testing.expectEqual(ring + 1, try indexOf(frame, InPanel.badge, .rectangle));
+}
+
 test "a kept ring is drawn inside the clip it was declared in" {
     var ui: Ui = try .init(testing.allocator, testing.io);
     defer ui.deinit(testing.allocator);
