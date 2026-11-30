@@ -304,6 +304,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the unit tests and the compile-error tests, and compile the benchmark tools");
     const unit_test_step = b.step("test-unit", "Run the unit tests, in the selected optimize mode");
     const compile_error_test_step = b.step("test-compile-errors", "Check every compile error's message, which no optimize mode changes");
+    const tracy_unit_test_step = b.step("test-unit-tracy", "Run zui_tracy's unit tests alone, which is all that -Dzui-tracy changes among the unit tests");
     const bench_tools_step = b.step("check-bench-tools", "Compile counts, bench-compare and bench-report, each in its own fixed optimize mode");
     for ([_]*std.Build.Step{ unit_test_step, compile_error_test_step, bench_tools_step }) |part| test_step.dependOn(part);
     const module_graph_tests_module = b.createModule(.{
@@ -331,7 +332,9 @@ pub fn build(b: *std.Build) void {
         unit_test_step.dependOn(shard_step);
         for (shard_modules) |tested_module| {
             const module_tests = b.addTest(.{ .filters = test_filters, .root_module = tested_module, .use_llvm = if (sanitize_thread) true else null });
-            shard_step.dependOn(&b.addRunArtifact(module_tests).step);
+            const run_module_tests = b.addRunArtifact(module_tests);
+            shard_step.dependOn(&run_module_tests.step);
+            if (tested_module == tracy_module) tracy_unit_test_step.dependOn(&run_module_tests.step);
         }
     }
 

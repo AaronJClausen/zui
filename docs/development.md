@@ -35,6 +35,7 @@ Run these from the root:
 | `zig build test` | run the unit, golden, randomized-invariant, widget and compile-error tests (add `-Doptimize=ReleaseSafe` or `ReleaseFast` to test other modes) |
 | `zig build test-unit`, `test-compile-errors` and `check-bench-tools` | the three parts of `test`: the unit tests, in the selected optimize mode; every compile error's message; and the benchmark tools, each built in its own fixed mode |
 | `zig build test-unit-1` and `test-unit-2` | the two shards of `test-unit`, which CI runs as jobs of their own in ReleaseSafe and ReleaseFast: each test binary compiles zui again, and a release build of all of them takes nine minutes on a macOS runner. The first holds zui's own tests, the longest to build, with the cheap ones |
+| `zig build test-unit-tracy` | `zui_tracy`'s unit tests alone, which are all that `-Dzui-tracy` changes among core's tests; with `-Dzui-tracy=true` they link Tracy's client |
 | `zig build test-unit -Dtest-filter=<text>` | compile and run only the tests whose names contain `<text>`; given more than once, those that contain any. Every package's test steps take it. After an edit in `core/src/`, `test-unit` takes about 12 s in Debug, and a few seconds filtered |
 | `zig build check` | compile one full frame, every widget, the default sources and the test driver without producing output; add `-Dtarget=wasm32-freestanding` to check another target |
 | `zig build test -Dzui-debug=true` | keep id names, so duplicate-id and unbalanced-tree panics name the element |

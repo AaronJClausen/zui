@@ -84,7 +84,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any");
-    for ([_][]const u8{ "test", "test-unit", "test-unit-1", "test-unit-2", "test-compile-errors", "check-bench-tools", "check", "profile-zone-cost", "cldr" }) |name| {
+    for ([_][]const u8{ "test", "test-unit", "test-unit-1", "test-unit-2", "test-unit-tracy", "test-compile-errors", "check-bench-tools", "check", "profile-zone-cost", "cldr" }) |name| {
         // Core given a filter would be a second `zui` module beside the one
         // the re-exports are checked with, so a filtered run is a process of its own.
         const runs_tests = std.mem.eql(u8, name, "test") or std.mem.startsWith(u8, name, "test-unit");
