@@ -11,6 +11,7 @@
             .lazy = true,
         },
         .zui_glyphs = .{ .path = "../../text/glyphs" },
+        .zui_draw = .{ .path = "../../draw" },
         .zui_truetype = .{ .path = "../../text/truetype" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src" },

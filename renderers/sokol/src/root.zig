@@ -15,9 +15,10 @@ pub const Renderer = @import("renderer.zig").Renderer;
 /// The renderer's `MaterialHandle`.
 pub const Material = @import("material.zig").Material;
 
-/// The renderer's `ImageHandle`: a texture as sokol_gl samples it, by the
-/// ids of a sokol_gfx view and of the sampler to draw it with, which
-/// `imageOf` makes from sokol's own handles.
+/// The renderer's `ImageHandle`: a texture by the id of its sokol_gfx
+/// view, which the renderer samples bilinearly as the CPU reference does,
+/// and of a sampler, kept for the application's own drawing; `imageOf`
+/// makes it from sokol's own handles.
 pub const Image = struct {
     view: SokolId,
     sampler: SokolId,
@@ -37,7 +38,7 @@ const FixedWidthText = struct {
     }
 };
 
-test "the renderer draws the base commands, images, gradients, shadows, backdrop blurs, transforms and materials, into sokol_app's swapchain or an image of its own" {
+test "the renderer draws the base commands, images, gradients, shadows, transforms and materials, into sokol_app's swapchain or an image of its own" {
     const Ui = zui.Context(.{
         .Text = FixedWidthText,
         .commands = Renderer.zui_commands,
@@ -48,22 +49,21 @@ test "the renderer draws the base commands, images, gradients, shadows, backdrop
     });
     comptime zui.checkRenderer(Renderer);
     const Payload = Ui.RenderCommand.Payload;
-    try std.testing.expectEqual(12, @typeInfo(Payload).@"union".fields.len);
-    inline for (.{ "gradient", "shadow", "backdrop_blur", "transform_begin", "transform_end", "material" }) |optional| try std.testing.expect(@hasField(Payload, optional));
+    try std.testing.expectEqual(11, @typeInfo(Payload).@"union".fields.len);
+    inline for (.{ "gradient", "shadow", "transform_begin", "transform_end", "material" }) |optional| try std.testing.expect(@hasField(Payload, optional));
     var text: FixedWidthText = .{};
     var ui = try Ui.init(std.testing.allocator, std.testing.io, &text);
     defer ui.deinit(std.testing.allocator);
     ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
     const frame = ui.endFrame();
     defer ui.release(frame);
-    var renderer: Renderer = .{ .pipeline = .{}, .glyphs = undefined };
+    var renderer: Renderer = .{ .scene_memory = undefined, .drawing = undefined };
     try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, frame));
 }
 
 test {
     _ = @import("renderer.zig");
-    _ = @import("backdrop_blur.zig");
-    _ = @import("materials.zig");
+    _ = @import("primitive_drawing.zig");
     _ = @import("material.zig");
     _ = @import("destination.zig");
 }

@@ -18,6 +18,7 @@ pub fn build(b: *std.Build) void {
     const sokol_dependency = b.lazyDependency("sokol", .{ .target = target, .optimize = optimize, .gl = force_opengl }) orelse return;
     const zui_module = core.module("zui");
     const glyphs_module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs");
+    const draw_module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw");
 
     const backend_module = b.addModule("zui_sokol", .{
         .root_source_file = b.path("src/root.zig"),
@@ -26,6 +27,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "zui", .module = zui_module },
             .{ .name = "zui_glyphs", .module = glyphs_module },
+            .{ .name = "zui_draw", .module = draw_module },
             .{ .name = "sokol", .module = sokol_dependency.module("sokol") },
         },
     });
@@ -46,6 +48,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "zui", .module = zui_module },
             .{ .name = "zui_glyphs", .module = glyphs_module },
+            .{ .name = "zui_draw", .module = draw_module },
             .{ .name = "sokol", .module = gl_sokol_dependency.module("sokol") },
         },
     });
@@ -63,6 +66,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zui_testing", .module = core.module("zui_testing") },
                 .{ .name = "zui_app", .module = core.module("zui_app") },
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
+                .{ .name = "zui_draw", .module = draw_module },
             },
         }),
     });
@@ -84,7 +88,7 @@ pub fn build(b: *std.Build) void {
 }
 
 /// Checked in as `.glsl.zig`, so that building zui_sokol never runs sokol-shdc.
-const shaders = [_][]const u8{ "src/material", "src/linear_light", "src/present_scrgb" };
+const shaders = [_][]const u8{ "src/primitives", "src/present_scrgb" };
 
 const generated_paths = generated: {
     var paths: [shaders.len][]const u8 = undefined;

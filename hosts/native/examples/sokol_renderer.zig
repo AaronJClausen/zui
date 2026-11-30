@@ -16,7 +16,8 @@ pub const SokolRenderer = struct {
     sokol: zui_sokol.Renderer,
     /// What each frame's pass clears to.
     clear_color: zui.Color = .black,
-    /// The sokol renderer's, as of the last frame.
+    /// Frames whose scene left a command out because a capacity was full,
+    /// by the name the tour and the review count it under.
     layer_overflows: u32 = 0,
 
     pub fn init(self: *SokolRenderer, surface: zui.Surface, text: anytype) !void {
@@ -30,7 +31,7 @@ pub const SokolRenderer = struct {
     pub fn zuiSubmit(self: *SokolRenderer, surface: zui.Surface, frame: anytype) !void {
         self.sokol.clear_color = self.clear_color;
         try self.sokol.zuiSubmit(surface, frame);
-        self.layer_overflows = self.sokol.layer_overflows;
+        self.layer_overflows = self.sokol.frames_left_out;
     }
 
     pub fn glyphOverflows(self: *const SokolRenderer) u32 {
