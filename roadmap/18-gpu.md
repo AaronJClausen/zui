@@ -153,7 +153,8 @@ agree.
 primitives, the blur's passes, the material hook, the present. Each
 language's version is checked against the reference's pixels, so
 agreement is tested, not assumed. Nothing is compiled while frames are
-drawn.
+drawn. The drawing pipeline is also made with `replace` blending, which
+a content stream's hole draws with (SPEC.md §13.6.5, §16.9.7).
 
 **Done when.**
 
@@ -201,7 +202,12 @@ Windows draws through zui's own backend.
 **Plan.** Port `renderers/sokol/src/composition.c` into Zig as the
 backend's swapchain: composition with alpha for system materials, and
 scRGB for HDR. Handle a failed resize and a removed device as the
-contract says.
+contract says. For content streams (SPEC.md §16.8, §16.9.7), declare
+`.within_device` and `.across_processes`: fences as `ID3D12Fence` shared
+by handle, textures by `CreateSharedHandle`, a direct queue of the
+producer's own from `zuiNativeDevice`, the adapter's LUID in
+`Capabilities.adapter`, and a swapchain for composition on a child
+surface's visual.
 
 **Done when.**
 
@@ -245,7 +251,12 @@ The floor: a backend that runs wherever a GPU does.
 
 **Plan.** OpenGL 3.3 and OpenGL ES 3, through EGL loaded at run time. It
 is what Linux uses until Vulkan passes, and what a machine falls back to
-when Vulkan does not start.
+when Vulkan does not start. For content streams (SPEC.md §16.8,
+§16.9.7), `.within_device` through an EGL context in the backend's share
+group for the producer's thread and sync objects for its fences, and
+`.across_processes` where `EXT_memory_object_fd` and `EXT_semaphore_fd`
+are offered, with `GL_DEVICE_UUID_EXT` as `Capabilities.adapter`; an EGL
+window surface on a subsurface's `wl_surface` for a layer.
 
 **Done when.**
 
@@ -298,7 +309,10 @@ ES.
 layout of every record it reads is generated from Zig, not copied by
 hand. It draws images. It takes in `11-polish:44-test-card-on-the-web`,
 retired into it: the test card's scenes are among what the page draws
-and is compared on.
+and is compared on. WebGL 2 shares nothing between contexts, so a
+content stream on the page takes `pixels_copied` from a worker's
+`ArrayBuffer`, `SharedArrayBuffer` or `ImageBitmap`, or a layer the host
+places over the canvas (SPEC.md §16.9.6), and declares no `zui_sharing`.
 
 **Done when.**
 
@@ -337,7 +351,12 @@ The first choice on Linux and Android, and a choice on Windows.
 
 **Plan.** Loaded at run time. Its swapchain is the window system's where
 zui still uses one, and images zui allocates and hands to the host once
-`21-windowing:04-wayland-on-its-own-wire` lands.
+`21-windowing:04-wayland-on-its-own-wire` lands. For content streams
+(SPEC.md §16.8, §16.9.7), timeline semaphores as fences, a queue
+reserved at start for producers where the family has a second, external
+memory and semaphores (dma-bufs and sync files on Linux, handles on
+Windows) for `.across_processes`, and `deviceUUID` as
+`Capabilities.adapter`.
 
 **Done when.**
 
@@ -376,7 +395,10 @@ The page uses WebGPU where the browser has it.
   file dialog or fullscreen, and text entry on a phone is unproven.
 
 **Plan.** A second executor on the page, chosen at run time, with WebGL
-2 as its fallback.
+2 as its fallback. Like WebGL 2 it shares nothing: a content stream
+takes `pixels_copied`, by `writeTexture` or
+`copyExternalImageToTexture`, or a layer over the canvas (SPEC.md
+§16.9.6).
 
 **Done when.**
 

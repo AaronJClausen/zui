@@ -172,7 +172,13 @@ thread, which may be the render thread. The step also makes what
 `19-present:01-contract` left to it: `zui.Surface` as the spec's struct
 (a window's id, pixel size, scale, format and present path), a requested
 frame waiting for `.next_display_frame`, animation and `ui.dt()` reading
-`expectedOnScreen()`, and the `.redraw` event.
+`expectedOnScreen()`, and the `.redraw` event. For content streams
+(SPEC.md §16.9.7), a renderer's streams are made and destroyed on the
+thread that submits, through the session when that is a render thread;
+each layer `zuiApply` placed or removed is handed from the host's
+`zuiStreamSurface` to the renderer's before the frame that shows it is
+submitted; and a wake from a stream's finished frame draws at the next
+display frame, not at once.
 
 **Done when.**
 
@@ -276,7 +282,12 @@ A lost device, a lost surface and a resize are ordinary events.
 **Plan.** A lost device takes the path a suspended surface already has,
 on every host and not only a pushed one. A resize shows no frame of the
 wrong size: the host and the swapchain agree on the size a frame was
-drawn for.
+drawn for. A lost device loses every content stream's ring: the renderer
+makes each again under its id once the device is back, its producer's
+`acquire` returning null meanwhile, and a producer in another process is
+sent its stream's handles again; a child surface the host loses leaves
+its stream on its textures until the host places one again (SPEC.md
+§16.9).
 
 **Done when.**
 
@@ -313,7 +324,10 @@ A frame that changes little draws and presents little.
 
 **Plan.** The drawing stage compares a frame's layers with the last
 one's and gives the region that changed; a backend redraws and presents
-that region where its swapchain allows.
+that region where its swapchain allows. A content stream whose newest
+finished frame changed damages its element's clip, and one that is a
+layer damages nothing of zui's, so a minimap over an idle UI redraws
+only its element (SPEC.md §16.9, §22).
 
 **Done when.**
 

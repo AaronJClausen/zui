@@ -264,6 +264,8 @@ pub const Config = struct {
     extended_color: bool = false, // the renderer's `zui_extended_color`; without it the commands carry `zui.Color`
     /// Corner shapes the renderer draws; the rest are drawn round (§18.7).
     corner_shapes: CornerShapeSet = .initOne(.round),
+    /// How the renderer shows a content stream (§16.9); empty removes `stream`.
+    stream_paths: StreamPaths = .initEmpty(),
 
     features: Features = .{},
     /// Frames alive at once: one being declared plus those a renderer holds.
@@ -287,6 +289,7 @@ pub const Limits = struct {
     parallel_measure_threshold: u32 = 256,  // cache misses in one frame before measuring in parallel
     parallel_measure_capacity: u32 = 4096,  // distinct misses one cold frame can batch
     exit_ghost_commands: u32 = 0,           // commands kept for exit animations, with up to max_text_bytes of their text; 0 compiles them out
+    max_streams: u8 = 8,                    // content streams placed per frame (§16.9); ignored without stream_paths
 };
 
 pub const Features = struct {
@@ -307,9 +310,9 @@ pub const Features = struct {
 |---|---|---|
 | element index type | `max_elements` | the smallest whole-byte unsigned integer that holds it (`u16` by default) |
 | memory plan | every limit, every payload type | the offset of every array in the reservation, and `required_bytes`, as constants (§5) |
-| `RenderCommand` | `commands`, `ImageHandle`, `CustomData`, `MaterialHandle`, `Color` | a union with exactly the variants this renderer draws (§13.1) |
+| `RenderCommand` | `commands`, `ImageHandle`, `CustomData`, `MaterialHandle`, `Color`, `stream_paths` | a union with exactly the variants this renderer draws (§13.1) |
 | `FrameRecord`, `Deliveries`, `SourceField` | `Sources` | one delivery field per source, and a `FieldEnum` for `ui.source` (§14) |
-| API surface | payload types, `Text`, features | `image`, `custom`, `text`, `semantics`, `chromeRegions`, `wrapChildren` and the gesture queries exist only when their type or feature is set; calling one that does not is a compile error naming the field to set |
+| API surface | payload types, `Text`, `stream_paths`, features | `image`, `custom`, `stream`, `streamInput`, `text`, `semantics`, `chromeRegions`, `wrapChildren` and the gesture queries exist only when their type, paths or feature is set; calling one that does not is a compile error naming the field to set |
 | contract checks | `Text`, `Sources`, `Tracer` | run once, at instantiation, with exact messages (§16.1) |
 
 ### 4.2 Validation
@@ -323,6 +326,8 @@ compile-error test:
 - `"zui: Color must be zui.Color or zui.ExtendedColor, got [4]u8"`;
 - `"zui: commands includes .material but MaterialHandle is void"`;
 - `"zui: corner_shapes does not include .round, which every other shape is drawn as"`;
+- `"zui: stream() needs Config.stream_paths set to the paths your renderer shows a stream by"`,
+  likewise `streamInput()`, and the rules of `stream_paths` (§16.9.8);
 - `"zui: Decoration.nested_corners needs Config.features.nested_corners = true"`,
   inside Zig's error for the struct initialization (§18.7);
 - each API whose feature is off, naming the field to set:
@@ -381,7 +386,7 @@ needs no child or sibling links:
 | `subtree_end` | `ElementIndex` | walking children, emission |
 | `child_counts` | two `ElementIndex`: all children and those in the flow, side by side so declaration zeroes and counts them in one store | sizing, ids |
 | `layout`, `decoration` | config reference (§10.3) | sizing, positioning, emission |
-| `content` | tagged reference: none, text, image, custom | text, emission |
+| `content` | tagged reference: none, text, image, custom, stream | text, emission |
 | `flags` | `packed struct(u16)` | every pass |
 | `size`, `min_size`, `position`, `content_size` | `[2]f32` each | layout, hit testing |
 
@@ -914,6 +919,7 @@ pub const Environment = struct {
     custom_title_bar: bool = false, // the application draws the title bar (§13.4)
     popup_surfaces: bool = false,   // the host makes a popup a surface of its own (§7.3)
     pointer_lock: PointerLock = .none,      // the lock the host holds now: none, locked or confined (§7.3)
+    stream_layers: StreamLayers = .{},      // .{ .above, .below }: the content streams' layers the host can place now (§16.9)
 
     safe_area: Insets = .{},        // from each edge, in layout units: what cutouts, rounded corners and the system's bars cover
     keyboard_area: ?Rect = null,    // what an on-screen keyboard covers, in the surface's layout units; null while none shows
@@ -982,6 +988,7 @@ system's (§19.13.5).
 | `hdr_headroom`, `power` | `DXGI_OUTPUT_DESC1`, `GetSystemPowerStatus` | `wp_color_management_v1`; UPower | UPower | `dynamic-range`; the Battery API where offered | `Display.getHdrSdrRatio`, `PowerManager.isPowerSaveMode` | `UIScreen.potentialEDRHeadroom`, `isLowPowerModeEnabled` |
 | `window_focused`, `window_state` | `WM_ACTIVATE`, `WM_SIZE` | `xdg_toplevel.configure`'s states | `_NET_WM_STATE`, `FocusIn` | `focus`, `blur`, `fullscreenchange` | `onWindowFocusChanged`, multi-window mode | `sceneDidBecomeActive`, `sceneWillResignActive` |
 | `popup_surfaces`, `pointer_lock` | true; `ClipCursor` held | true with `xdg_popup`; `zwp_pointer_constraints_v1`'s `locked` or `confined` | true; a grab held | false; `pointerlockchange` | true with `PopupWindow`; `onPointerCaptureChange` | false; `prefersPointerLocked` granted |
+| `stream_layers` | DirectComposition visuals, above and below | `wl_subcompositor`'s subsurfaces, below only on a surface that keeps alpha | child windows, above only | elements over the canvas, above and below | `SurfaceControl` children | `CALayer` sublayers |
 | `safe_area` | none | none | none | `env(safe-area-inset-*)` | `WindowInsets` of the system bars and the display cutout | `safeAreaInsets` |
 | `keyboard_area` | `InputPane.OccludedRect` | none: the protocol has no geometry | none | the VirtualKeyboard API's `boundingRect`, or `visualViewport` | `WindowInsets.Type.ime()` | `keyboardLayoutGuide`, `UIKeyboardWillChangeFrameNotification` |
 | `pointing` | `GetSystemMetrics(SM_DIGITIZER)`, `SM_MOUSEPRESENT` | `wl_seat`'s capabilities | XInput2's device classes | `pointer`, `any-pointer`, `hover`, `any-hover` | `Configuration.touchscreen`, `InputDevice` sources | `userInterfaceIdiom`, `UIPointerInteraction` on a trackpad |
@@ -1006,7 +1013,7 @@ pub const HostRequests = struct {
     rumble: []const Rumble = &.{},             // .{ .pad, .low, .high, .seconds }: a pad's two motors, 0 to 1
     haptic: ?Haptic = null,                    // selection, light, medium, heavy, success, warning or failure
     services: []const ServiceCall = &.{},      // calls declaration made, carried out after the frame (planned: 20-input:03)
-    streams: []const StreamPlacement = &.{},   // each content stream's placement, which the content stream's section states (`28-embed:01-embedding-in-spec`)
+    streams: []const StreamPlacement = &.{},   // each content stream's placement, in paint order (§16.9.3)
 };
 pub const Cursor = enum { default, none, pointer, text, vertical_text, crosshair, cell, move, all_scroll, grab, grabbing,
     not_allowed, no_drop, copy, alias, context_menu, wait, progress, help, zoom_in, zoom_out,
@@ -1085,6 +1092,12 @@ pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest 
   the user's press, which the host's next record answers.
 - **Rumble and haptics** go to a pad that reported `rumble` and to the
   device's own actuator; a host without one ignores them.
+- **Content streams.** Each stream the frame shows is listed with its
+  placement in the window's pixels (§16.9.3). A host that places layers
+  makes, moves, crops and removes one for each placement that is a
+  layer, in the commit of the frame it came from; a host without them
+  ignores the list, and the core makes no placement a layer
+  (`Environment.stream_layers` is zero).
 - **Service calls in the frame.** `ui.call` records a call to a host
   service (§16.3) with an id the core makes at run time, the same in a
   replay, and names the source field its answer is published into, as
@@ -1104,6 +1117,7 @@ pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest 
 | popup surfaces | an owned `WS_POPUP` window, `SetWindowPos` against the work area | `xdg_popup` with `xdg_positioner`, `grab` | an override-redirect window and a grab | none: a layer | `PopupWindow` | none: a layer |
 | pointer lock | `ClipCursor`, raw input, `ShowCursor` | `zwp_pointer_constraints_v1` | `XGrabPointer` with `confine_to`, XFixes's `HideCursor` | `requestPointerLock({ unadjustedMovement })` | `View.requestPointerCapture` | `prefersPointerLocked` |
 | drop answer | `IDropTarget::DragOver`'s effect | `wl_data_offer.accept`, `set_actions` | XDND's `XdndStatus` | `dropEffect`, `preventDefault` | `DragEvent`'s result | `UIDropProposal` |
+| a content stream's layer | `IDCompositionVisual::SetOffsetX`, `SetClip`, committed with the window's frame | `wl_subsurface.set_position`, `wp_viewport.set_destination` and `set_source` | `XConfigureWindow` on a child window | the element's style, set in the animation frame that draws the canvas | `SurfaceControl.Transaction.setPosition`, `setCrop` | `CALayer.frame` in the transaction of the present |
 | rumble, haptic | `XInputSetState`, GameInput's rumble; no haptic | evdev's `EV_FF`; no haptic | evdev's `EV_FF`; no haptic | `GamepadHapticActuator.playEffect`; `navigator.vibrate` | `VibratorManager`, `View.performHapticFeedback` | `GCController.haptics`; `UIFeedbackGenerator` |
 
 ### 7.4 The text-input session
@@ -1622,6 +1636,7 @@ pub fn box(self: *Self, element: Element) void                                  
 pub fn text(self: *Self, content: []const u8, style: TextStyle) void                  // Text != void
 pub fn image(self: *Self, image: Image, element: Element) void                        // ImageHandle != void
 pub fn custom(self: *Self, data: config.CustomData, element: Element) void            // CustomData != void
+pub fn stream(self: *Self, stream: Stream, element: Element) void                     // stream_paths not empty (§16.9.2)
 pub fn wrapChildren(self: *Self) void                    // the open row wraps (§8.1); features.flex_wrap
 
 pub const Image = struct {
@@ -1637,7 +1652,9 @@ An image's natural size is its content, inside its padding. Its width
 may shrink below the natural width, as any leaf does when its parent is
 narrower; its height then keeps the natural proportions, unless the
 height's rule is `aspect_ratio`, `fixed` or `percent`, which take
-precedence.
+precedence. A content stream's element is sized the same way, by its
+`natural_size`; what it shows is drawn elsewhere, on its producer's
+schedule (§16.9).
 
 ```zig
 pub const Element = struct {
@@ -1908,6 +1925,7 @@ pub fn typedText(self: *const Self) []const u8                  // committed tex
 pub fn composition(self: *const Self) ?Composition              // the focused field's preedit (§7.4)
 pub fn textEdits(self: *const Self) []const TextEdit            // the host's edits to the focused field this frame (§7.4)
 pub fn inputOrigins(self: *const Self, id: Id) EventOrigins     // whose events acted on `id` this frame (§7.5)
+pub fn streamInput(self: *const Self, id: Id) StreamInput       // a content stream's input, in its element's coordinates (§16.9.5)
 pub fn dt(self: *const Self) f32                                // seconds between this record's expectedOnScreen() and the last's
 pub fn now(self: *const Self) Instant
 pub fn viewport(self: *const Self) [2]f32
@@ -2155,11 +2173,13 @@ pub const RenderCommand = struct {
 
 **Base commands** exist for every renderer: `rectangle`, `border`,
 `text` (one per line), `clip_begin`, `clip_end`, plus `image` when
-`ImageHandle` is set and `custom` when `CustomData` is set. An `image`
-carries its handle, tint and corner radius, as declared (§10.1).
-**Optional commands** exist only when `Config.commands` includes them:
-`gradient`, `shadow`, `backdrop_blur`,
-`transform_begin`/`transform_end`, `material`.
+`ImageHandle` is set, `custom` when `CustomData` is set and `stream`
+when `stream_paths` names a path. An `image` carries its handle, tint
+and corner radius, as declared (§10.1); a `stream` its stream's id, its
+corners and the path it takes this frame (§16.9.2). **Optional
+commands** exist only when `Config.commands` includes them: `gradient`,
+`shadow`, `backdrop_blur`, `transform_begin`/`transform_end`,
+`material`.
 
 `Payload` is a union built with `@Union` from exactly those variants, so
 a renderer's exhaustive `switch` covers what it draws and nothing else.
@@ -2491,7 +2511,10 @@ maps `[6]f32` (a, b, c, d, e, f, mapping (x, y) to (a·x + c·y + e, b·x +
 d·y + f)), `to_device` and its inverse `to_local`, entry 0 the identity;
 and **textures**, entry by entry the glyph atlas's pages and the images
 the frame draws, each image handle given an entry the first time it is
-drawn.
+drawn, and the content streams it draws, each an entry naming the
+stream, which the executor binds to the stream's newest finished frame
+when it executes, its source mapped to the part that frame drew
+(§16.9.4).
 
 **What the builder guarantees,** so an executor checks none of it:
 
@@ -2523,6 +2546,7 @@ drawn.
 | `backdrop_blur` | on a device whose `zui_draw.Device.backdrop_blurs` is true, a batch of its own: one solid rectangle, its tint first, even a clear one, its corners, clip and transform, naming its command, beneath which the renderer first draws what lies there blurred, inside the same shape; on any other device the same rectangle among the others, listed as lowered |
 | `material` | a batch of its own: one solid rectangle, its fallback first, its corners, clip and transform, which the material's pipeline draws in its place (§16.8); on a device whose `zui_draw.Device.materials` is false, the same rectangle among the others, listed as lowered |
 | `custom` | a batch boundary that hands the command to the renderer in its place |
+| `stream` | by its path (§16.9.2): `texture`, an image of the stream's texture entry, tint white, its corners, source 0, 0, 1, 1; `layer_below`, a batch of its own, one solid rectangle, transparent, square, over its bounds, which the renderer draws with `replace` blending, so the window's pixels there are cleared; `layer_above`, none |
 
 **Limits.** The builder's memory is fixed at `init`: its primitives,
 clips, transforms, textures and batches each have a capacity, the tables
@@ -2545,8 +2569,9 @@ outside its clip.
 - **What ends a batch:** a primitive that needs a texture when the
   batch's 8 texture slots are full of others; a batch boundary (a
   backdrop blur, a custom command); a material, whose rectangle is a
-  batch alone, binding no texture and naming its command; and nothing
-  else.
+  batch alone, binding no texture and naming its command; a content
+  stream's hole, a batch alone drawn with `replace` blending; and
+  nothing else.
 - **A clip is carried by each primitive,** as its index, so a clip never
   ends a batch; nor does a transform, a kind, a corner shape or a color.
   A batch's clip would end it at every clip the frame begins and ends,
@@ -2778,6 +2803,9 @@ encoding**, extended past SDR white for HDR, with premultiplied alpha.
   primitive: in an SDR target, @floor(clamp(value, 0, 1) × 255 + 0.5);
   in an `scrgb_fp16` target, the value as an `f16`, its color unclamped
   and its alpha clamped to 0 and 1.
+- **Replace,** for a content stream's hole alone (§16.9.2): each channel
+  of the target becomes target × (1 − κ), so a pixel the hole covers
+  whole is cleared to 0, alpha included, and an edge pixel in part.
 
 This is today's SDR appearance, kept exactly, and it makes an HDR frame
 the same frame with only its brightness above SDR white added. **What
@@ -3099,6 +3127,7 @@ const SokolRenderer = struct {
     pub const zui_extended_color = false;                                                      // accepts HDR colors
     pub const zui_output_formats: zui.OutputFormats = .initOne(.sdr);                          // targets it draws into; .scrgb_fp16 needs zui_extended_color
     pub const zui_render_thread = true;                                                        // zuiSubmit may run on zui_app's render thread
+    pub const zui_stream_paths: zui.StreamPaths = .initEmpty();                                // optional: how it shows content streams (§16.9)
     pub const ImageHandle = Texture;
     pub const MaterialHandle = void;
     pub const FontId = u16;
@@ -3139,6 +3168,14 @@ with straight alpha and the top row first, on the thread that submits,
 after that frame is drawn. `zui_agent`'s `picture` reads it (§19.14.3);
 a renderer without it draws as before, and a picture of its frames is
 unsupported.
+
+`zui_stream_paths` (optional, *planned: stage 28*, default none) names
+the paths by which the renderer shows a content stream; with any, it
+declares the calls that make and serve streams, `zuiMakeStream`,
+`zuiDestroyStream`, `zuiStreamProducer`, `zuiExportStream` and
+`zuiStreamReport`, and with `.layer` also `zuiStreamSurface`, each
+checked by `checkRenderer` (§16.9.7, §16.9.8). `contextConfig` copies it
+into `Config.stream_paths`.
 
 **Conformance.** A renderer passes `zui_testing.expectRendererConforms`
 (§19.4). Held to the CPU reference (§13.6), its pixels are within
@@ -3182,6 +3219,7 @@ const Win32Host = struct {
     pub fn zuiChromeRegions(self: *Win32Host, window: zui.WindowId, regions: []const zui.ChromeRegion) void { ... } // optional: a custom title bar
     pub fn zuiFrameClock(self: *Win32Host, window: zui.WindowId) zui.FrameClock { ... }                  // optional, with zuiPresenting: the frame clock
     pub fn zuiPresenting(self: *Win32Host, window: zui.WindowId, frame: zui.PresentedFrame) void { ... } // on the thread that submits
+    pub fn zuiStreamSurface(self: *Win32Host, window: zui.WindowId, stream: zui.StreamId) ?zui.Surface { ... } // with stream_layers: a stream's layer (§16.9)
 
     pub const zuiClipboard = struct { ... };       // optional services: write(host, text); read(host, request, sink)
     pub const zuiNotifications = struct { ... };   // show(host, request, notification, sink)
@@ -3268,7 +3306,9 @@ pub const HostCapabilities = struct {
     windows: enum { one, many } = .one,   // .many: the host declares zuiOpenWindow and zuiCloseWindow
     system_material: bool = false,
     custom_title_bar: bool = false,   // leaves the title bar to the application; needs `zuiChromeRegions`
+    stream_layers: StreamLayers = .{},   // .{ .above, .below }: the content streams' layers a window holds; needs `zuiStreamSurface`
 };
+pub const StreamLayers = struct { above: u8 = 0, below: u8 = 0 };
 /// What a host opens a window with (`zui_app` passes it to the host's `init`, and to `zuiOpenWindow`).
 pub const WindowOptions = struct { title: [:0]const u8 = "zui", size: [2]u32 = .{ 1280, 720 }, visible: bool = true, resizable: bool = true, material: SystemMaterial = .none, semantics: SemanticsCapacity = .{}, title_bar: TitleBar = .native };
 /// Who draws a window's title bar: the system, or the application (§13.4).
@@ -3364,9 +3404,26 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
 
 - **`zuiApply`** takes the frame's `HostRequests` (§7.3): the cursor,
   the text-input session, the window's title and operations, popups, the
-  pointer lock, the drop answer, rumble and haptics. It applies what its
-  platform has and ignores the rest. It says nothing about when the
-  frame is shown: that is the frame clock's.
+  pointer lock, the drop answer, rumble and haptics, and the content
+  streams' placements. It applies what its platform has and ignores the
+  rest. It says nothing about when the frame is shown: that is the frame
+  clock's.
+
+- **Content streams' layers** *(planned:
+  `28-embed:04-compositor-layers`)*. A host whose
+  `zui_capabilities.stream_layers` is not zero reports those free now in
+  `Environment.stream_layers` and declares
+  `zuiStreamSurface(window, stream) ?zui.Surface`, the child surface
+  (§16.4) it placed for a stream's layer, or null when it placed none.
+  `zuiApply` makes a child surface for each placement that is a layer in
+  the first frame that has it and removes it in the first that has none,
+  and the commit `zuiPresenting` prepares carries each layer's position,
+  size and crop from the same frame as the window's pixels; a layer's
+  own frames reach the screen by its producer's commits, at its rate
+  (§16.9.7). A layer takes no input: the window receives every event
+  over it. A host that offers layers below opens its windows' surfaces
+  `transparent`. One without the other, or `zuiStreamSurface` of another
+  type, is a compile error (§16.9.8).
 
 - **The frame clock.** Each surface has one, which a host keeps with the
   best its platform offers: a compositor's frame callbacks and
@@ -3558,7 +3615,7 @@ pub const Surface = struct {   // planned: 19-present:02; today a union by kind,
 };
 pub const PresentPath = enum { native_window, host_buffers, cells, wire, target };
 pub const PresentPaths = std.EnumSet(PresentPath);
-pub const ChildPlacement = struct { parent: WindowId, origin: [2]i32, size: [2]u32, stacking: enum { above, below } = .above };
+pub const ChildPlacement = struct { parent: WindowId, origin: [2]i32, size: [2]u32, clip: ?PixelRect = null, stacking: enum { above, below } = .above };   // clip: the part shown, in the parent's pixels
 ```
 
 | Path | The renderer | Who commits |
@@ -3586,11 +3643,14 @@ pub const ChildPlacement = struct { parent: WindowId, origin: [2]i32, size: [2]u
   size acknowledges a resize to it (§16.3).
 - **A child surface** is placed in a window's surface, at `origin`
   pixels from the parent's top-left, above or below the parent's own
-  pixels, and is committed with the parent's frame, so the two are
-  always shown together: a Wayland subsurface in synchronized mode, a
-  DirectComposition visual, a `CALayer`. A host composites a layer of
-  content drawn elsewhere (`28-embed:01-embedding-in-spec`) this way. No
-  host makes one yet.
+  pixels, shown at `size` and cropped to `clip`, and its placement is
+  committed with the parent's frame, so the two always move together: a
+  Wayland subsurface with a viewport, a DirectComposition visual, a
+  `CALayer`, an Android `SurfaceControl`, an element over a page's
+  canvas. A content stream's layer is one (§16.9): its placement moves
+  with the parent's frames, and its producer presents to it at its own
+  rate, a swapchain of its own whose pixels the platform scales to
+  `size`. No host makes one yet.
 
 **Today's surface** is the tagged union `zui.Surface`, by `SurfaceKind`,
 each kind on one path (`SurfaceKind.presentPath()`): `win32`, `cocoa`,
@@ -3936,25 +3996,48 @@ pipelines at all, as the CPU reference, builds with
 `zui_draw.Device.materials` false, and the scene builder lowers every
 material as before.
 
-**Content drawn elsewhere** (`28-embed:01-embedding-in-spec`) is
-expressed in the contract and implemented by no backend yet. A backend
-that declares `zui_sharing` with `.within_device` also declares
+**Content drawn elsewhere** (§16.9) is expressed in the contract and
+implemented by no backend yet. A backend that declares `zui_sharing`
+with `.within_device` also declares
 `zuiCreateFence(self, Fence) ResourceError!void`,
 `zuiDestroyFence(self, Fence) void` and
 `zuiFenceCompleted(self, Fence) u64`, the highest value the GPU has
 reached; a `Pass` then `waits` for and `signals` `FenceValue`s, so a
 producer on another thread draws into a `zui_gpu.TextureRing` and
 signals each texture finished, and the renderer samples the newest
-finished one without waiting. With `.across_processes`, which needs
-`.within_device`, it also declares
-`zuiExport(self, Shareable) ShareError!SharedHandle` and
+finished one without waiting. Since a backend is called on one thread at
+a time, a producer draws with the API itself: `.within_device` also
+declares `zuiNativeDevice(self) NativeDevice`, the API's device and a
+queue the producer may submit to from its own thread (Direct3D 12's
+device and a direct queue of its own; Vulkan's instance, physical
+device, device and a queue the backend reserved at start, or its own
+with a lock it shares where the family has one queue; an EGL context in
+the backend's share group, made for the producer's thread; Metal's
+device), and `zuiNativeTexture(self, Texture) NativeTexture`, a ring's
+texture and its fence as the API's objects (`ID3D12Resource` and
+`ID3D12Fence`, `VkImage` and a timeline `VkSemaphore`, a texture name
+and the sync object the producer hands back, `MTLTexture` and
+`MTLSharedEvent`). The renderer signals a fence of its own in each
+frame's last pass, by which a ring knows when a texture it lent a frame
+is free again: `TextureRing.acquire` never hands the producer a texture
+a frame in flight still samples, and returns null when every one is
+held. With `.across_processes`, which needs `.within_device`, it also
+declares `zuiExport(self, Shareable) ShareError!SharedHandle` and
 `zuiImport(self, Shareable, SharedHandle) ShareError!void`, a
 `Shareable` being a texture with its description or a fence, and a
 `SharedHandle` a Windows `HANDLE` (DXGI's shared handles and shared
 fences), a file descriptor with a dma-buf's modifier, stride and offset
 or a sync file (Vulkan's external memory and semaphores, and OpenGL's
 `EXT_memory_object` and `EXT_semaphore`), or an `IOSurface` and a Mach
-port (Metal). Without `zui_sharing` none of these is declared.
+port (Metal); and `Capabilities.adapter`, 16 bytes naming the adapter (a
+LUID on Direct3D 12, Vulkan's `deviceUUID`, OpenGL's
+`GL_DEVICE_UUID_EXT`, Metal's `registryID`), which two processes compare
+before they share. Without `zui_sharing` none of these is declared. For
+a stream's layer, `zuiCreateSwapchain` takes a surface whose `child` is
+set (§16.4): a swapchain for composition bound to the host's visual on
+Direct3D 12, a subsurface's `wl_surface` on Vulkan and EGL, a sublayer
+on Metal. A stream's hole is drawn by the drawing pipeline made a second
+time with `replace` blending (§13.6.5).
 
 **Each API's model,** side by side, so that none is bent to fit:
 
@@ -3996,6 +4079,394 @@ and so for each call `.within_device` and `.across_processes` need;
 `"zui: VulkanBackend.zui_sharing includes .across_processes but not .within_device, whose fences it shares"`;
 `` "zui: VulkanBackend declares `zuiCreateFence`, but its zui_sharing does not include .within_device" ``,
 and so for each.
+
+### 16.9 Content streams *(planned: stage 28)*
+
+A **content stream** is pixels another thread, another process or
+another GPU queue draws on its own schedule, which an element of zui's
+layout shows, as a game's minimap drawn at 20 frames a second beside a
+HUD drawn at the display's rate. zui never waits for the producer and
+the producer never waits for zui: each frame shows the newest frame the
+producer has finished, or the system's compositor combines the
+producer's surface with zui's. The application makes a stream with its
+renderer, declares the element that shows it each frame, and reads each
+frame's placement of it, which the producer draws by.
+
+#### 16.9.1 The stream
+
+```zig
+pub const StreamId = enum(u32) { _ };   // given by the renderer that made it; never given twice in a run
+
+pub const StreamOptions = struct {
+    producer: StreamProducerKind,       // gpu, cpu, other_process_gpu or other_process_cpu
+    max_pixel_size: [2]u32,             // the largest frame it draws, which its textures are made for
+    ring: u8 = 4,                       // frames kept: one shown, the rest finished or being drawn; 2 to 16
+    layer: StreamLayer = .none,         // none, below or above: asks for a layer the system composites (§16.9.6)
+    opaque_pixels: bool = false,        // every pixel it draws has alpha 1; a layer below needs it
+    format: OutputFormat = .sdr,
+    waker: ?Waker = null,               // the host's: a finished frame wakes it, so an idle UI shows it
+};
+pub const StreamProducerKind = enum { gpu, cpu, other_process_gpu, other_process_cpu };
+pub const StreamLayer = enum { none, below, above };
+
+/// What the element declares: the stream, and the layer it may be here.
+pub const StreamHandle = struct { id: StreamId, layer: StreamLayer };
+pub const StreamError = error{ TooManyStreams, RingOutOfRange, TooLarge, Unsupported, OutOfMemory, DeviceLost };
+
+const minimap = try renderer.zuiMakeStream(.{ .producer = .gpu, .max_pixel_size = .{ 512, 512 }, .layer = .below, .opaque_pixels = true, .waker = host.zuiWaker() });
+```
+
+- **Made with the renderer.** A stream is the renderer's: it makes the
+  stream's ring of textures, or of pixel buffers, on its device, and
+  names it by a `StreamId`. `zuiMakeStream` is called on the thread that
+  submits, as `zuiAttachSurface` is, before the first frame that
+  declares the stream; `zuiDestroyStream` after the last frame that did
+  is released. The renderer reserves its streams' memory when it starts,
+  so making one allocates nothing: past the streams it holds,
+  `error.TooManyStreams`; a `max_pixel_size` past what its device makes,
+  `error.TooLarge`; a ring under 2 or over 16, `error.RingOutOfRange`; a
+  producer this renderer has no path for, `error.Unsupported`.
+- **The handle says what the element may be.** `StreamHandle.layer` is
+  the layer asked for, or `.none` when this stream cannot be one here:
+  the renderer has no `.layer` path, a layer below was asked of a stream
+  that is not `opaque_pixels`, or the producer is in another process on
+  a platform that shares no surface between processes (§16.9.6).
+- **A stream's texture path is chosen when it is made,** since the
+  producer must know where it draws: the first of §16.9.6's texture
+  paths that the producer's kind and the device allow. The renderer
+  reports it (§16.9.6). Whether a stream is a layer is chosen again in
+  every frame, by its element.
+- **Waking.** A finished frame wakes `waker` at most once between two
+  frames zui draws, so a producer faster than the display costs zui no
+  more frames than the display shows, and an idle UI still shows the
+  producer's frames. A stream that is a layer does not wake it: the
+  compositor shows the producer's frames itself.
+
+#### 16.9.2 The element
+
+```zig
+pub fn stream(self: *Self, stream: Stream, element: Element) void   // Config.stream_paths not empty
+
+pub const Stream = struct {
+    handle: StreamHandle,
+    natural_size: ?[2]f32 = null,       // layout units: a `fit` element takes this size
+    corner_radius: CornerRadius = .{},
+    corner_shape: CornerShape = .round,
+};
+
+ui.stream(.{ .handle = minimap, .natural_size = .{ 192, 192 } }, .{ .id = .of("minimap"), .interactive = true });
+```
+
+- **An element content of its own,** beside text, an image and a custom
+  payload (§5.1), sized as an image is (§10.1). It exists only when
+  `Config.stream_paths` names a path, which `contextConfig` copies from
+  the renderer's `zui_stream_paths`: a context whose renderer shows no
+  stream has no `stream` and no `stream` command, so a renderer that has
+  none is checked, by its exhaustive `switch`, to draw none.
+- **The command.** A `stream` command (§13.1) carries the stream's id,
+  its corners and the path this frame takes, `texture`, `layer_below` or
+  `layer_above`, the same as its placement's. The scene builder makes of
+  it an image primitive whose texture names the stream, which the
+  renderer binds to the newest finished frame when it draws; a hole for
+  a layer below; or nothing for a layer above (§13.6.2).
+- **Declaring never waits.** The element names the stream and nothing of
+  its frames, so declaration, layout and emission are the same whatever
+  the producer is doing, and a replay of the frame draws the same
+  commands. Until the producer finishes its first frame, the element
+  shows what is beneath it.
+- **One element shows a stream.** A second element declaring the same
+  stream in one frame is drawn from its textures, never as a layer, and
+  has no placement: its producer draws at the first's size.
+- **A limit.** A frame places at most `Limits.max_streams` streams; an
+  element past them draws nothing and is reported on that limit (§17.2).
+
+#### 16.9.3 The placement report
+
+```zig
+pub const StreamPlacement = struct {
+    stream: StreamId,
+    element: u64,                   // the declaring element's id hash
+    bounds: PixelRect,              // the element's box in the surface's pixels, snapped, without its transforms
+    clip: PixelRect,                // the part of bounds shown, inside every clip around it; empty when none is
+    scale: f32,                     // the frame's scale × zoom, times the largest axis scale of the transforms around it
+    pixel_size: [2]u32,             // what fills bounds pixel for pixel: its size times the transforms' scale, rounded up
+    path: StreamPlacementPath,      // texture, layer_below or layer_above
+    not_layer: StreamNotLayer = .none,   // when the handle asked for a layer and this frame is not one: why
+};
+pub const PixelRect = struct { origin: [2]i32 = .{ 0, 0 }, size: [2]u32 = .{ 0, 0 } };
+pub const StreamPlacementPath = enum { texture, layer_below, layer_above };
+pub const StreamNotLayer = enum { none, not_asked, no_layer_free, corners, transformed, effect, covered, in_popup, second_element };
+```
+
+- **Every frame reports every stream it shows,** in paint order, as
+  `Frame.requests().streams` (§7.3): plain data, so it relays, replays
+  and goes over the wire with the frame (§19.6). A stream no element
+  showed has no placement, and its producer may stop drawing.
+- **The producer reads it,** through `StreamProducer.placement()`
+  (§16.9.4), which the renderer publishes when it submits the frame. A
+  producer that draws at `pixel_size` before each frame is drawn at the
+  size its element had when the frame was declared, one frame late at
+  worst: a resize shows the producer's last frame scaled into the new
+  bounds until the producer finishes one at the new size.
+- **The host places a layer with it** (§16.3): `bounds` is where the
+  layer goes, `clip` what of it shows, and both move in the commit of
+  the frame they came from, so a layer follows its element through a
+  scroll and a resize with no frame between them.
+- **The core decides the layer.** A placement is a layer only when its
+  handle asks for one, the environment has a layer of that kind free
+  (`Environment.stream_layers`, §7.2), counted in paint order, and the
+  element keeps everything a layer can: its clips are rectangles in
+  pixels, which a layer is cropped to, and it has no rounded corner, no
+  transform on it or around it, no effect around it or over it, no
+  command painted after it over its clip when the layer is above, and it
+  is not in a popup that is a surface of its own. Otherwise the
+  placement's path is `texture`, and `not_layer` says the first of these
+  that failed. Finding what is painted over a layer above costs one pass
+  over the commands after it, made only for a stream that asks for one.
+
+#### 16.9.4 The producer's side
+
+```zig
+/// Given by the renderer for a producer in this process; used on one thread of the producer's.
+pub const StreamProducer = struct {
+    context: *anyopaque,
+    calls: *const Calls,
+    pub fn placement(self: StreamProducer) ?StreamPlacement   // the newest frame's; null when it placed none
+    pub fn acquire(self: StreamProducer) ?StreamFrame          // where to draw next; null when every frame of the ring is held
+    pub fn finish(self: StreamProducer, frame: StreamFrame, drawn: [2]u32) void   // the pixels from the top-left it drew
+    pub fn close(self: StreamProducer) void                    // the element keeps the last frame finished
+};
+pub const StreamFrame = union(enum) {
+    pixels: struct { bytes: []u8, stride: u32 },       // cpu: rows from the top, sRGB, straight alpha
+    texture: NativeStreamTexture,                      // gpu: the API's texture, and the fence and value its last pass signals
+    layer: Surface,                                    // gpu or cpu, as a layer: the child surface the host placed, to present to
+};
+/// The API's own objects, as integers: a pointer, a Vulkan handle or an OpenGL name.
+pub const NativeStreamTexture = struct { texture: u64, fence: u64, value: u64 };
+
+/// What a producer in another process is sent: the shared region, the fence, then each texture of the ring.
+pub const StreamExport = struct {
+    handles: [18]OsHandle,
+    count: u8,
+    pub fn slice(self: *const StreamExport) []const OsHandle
+};
+pub const OsHandle = union(enum) { fd: i32, windows: usize };   // a file descriptor, or a Windows HANDLE
+```
+
+- **The ring.** A stream's frames are a ring of `ring` textures, or
+  pixel buffers, with a fence. `acquire` hands the producer the oldest
+  frame that no frame zui is drawing still samples; `finish` marks it
+  finished, for pixels at once and for a texture when its fence passes.
+  The renderer samples the newest finished frame when it draws, and
+  holds it until the frame that sampled it is done. No side waits: when
+  every frame of the ring is held, `acquire` returns null and the
+  producer skips a frame or waits on its own side, which the report
+  counts.
+- **A producer on the GPU** draws with the graphics API itself, on the
+  device and a queue the renderer's backend gives it (§16.8), into the
+  texture `acquire` names, and signals its fence at the value given in
+  its last submission. It needs no type of zui's beyond these.
+- **A producer on the CPU** writes pixels, which the renderer copies
+  into a texture when it next draws, once for each finished frame.
+- **A producer in another process** is handed the stream by the
+  application: `zuiExportStream` gives the handles of its ring, its
+  fence and a shared region holding the ring's state and the newest
+  placement, which the application sends over a connection of its own (a
+  Unix socket's `SCM_RIGHTS`, `DuplicateHandle` on Windows). A small
+  library the producer links opens them and gives it the same
+  `placement`, `acquire`, `finish` and `close`. Where the producer's
+  adapter is not the renderer's, it draws into pixels in the shared
+  region instead, reported. A producer process that exits or closes the
+  connection is reported lost; the element keeps its last frame.
+- **A stalled producer** costs nothing: the element shows its last
+  finished frame for as long as the producer takes, and the UI's frames
+  are drawn as if it had none.
+- **On a layer,** `acquire` gives the child surface the host placed
+  (§16.4), and the producer presents to it with its own API and its own
+  frame clock, at its own rate. In a frame whose placement is not a
+  layer, `acquire` gives a frame of the ring again; the element shows
+  nothing of the stream until one is finished, so a stream that may stop
+  being a layer draws into its ring whenever its placement says
+  `texture`.
+
+#### 16.9.5 Input
+
+The element takes input as any element does: it is hovered, pressed,
+focused and hit-tested by its region, and a layer over it takes no input
+of its own (an empty input region, a visual or an element that takes no
+pointer), so the window receives every event. What the producer should
+see is the application's to pass on, by a channel of its own:
+
+```zig
+pub fn streamInput(self: *const Self, id: Id) StreamInput   // Config.stream_paths not empty
+
+while (ui.streamInput(.of("minimap")).next()) |event| game.minimap_input.push(event);
+```
+
+`StreamInput` iterates this frame's pointer events over the element or
+pressed on it, and its key and text events while it is focused, in
+order, each pointer's position in layout units from the element's
+top-left, through the transforms around it as hit testing inverts them
+(§10.1); `pixelsPerUnit()` takes it into the placement's pixels. Without
+an id, or for an element that is not interactive, it yields nothing.
+
+#### 16.9.6 The paths
+
+A renderer tries the paths for an element in this order, and takes the
+first that holds:
+
+| Path | Taken when | How it is composited | What applies to it |
+|---|---|---|---|
+| `layer` | the handle asks for one, the element keeps it (§16.9.3), and the host has one free | the producer presents to a child surface the host places in the window (§16.4); below zui's surface, zui clears a hole through its own pixels; above, it covers them | its clip, as a crop; no corner, transform or effect; a layer below shows through what zui draws over it, and only an opaque stream is one |
+| `texture_on_device` | a producer on the GPU, on a device whose backend shares `.within_device` | the renderer samples the newest finished texture of the ring | everything an image takes: clips, corners, transforms, effects |
+| `texture_across_processes` | a producer in another process on the same adapter, on a backend that shares `.across_processes` | as above, the ring and its fence imported by handle | as above |
+| `pixels_copied` | a producer on the CPU, in this process or another, or on another adapter | the renderer copies the newest finished pixels into a texture of its own, then as above | as above |
+
+```zig
+pub const StreamPath = enum { layer, texture_on_device, texture_across_processes, pixels_copied };
+pub const StreamPaths = std.EnumSet(StreamPath);
+pub const StreamReport = struct {
+    path: StreamPath,                   // its texture path, chosen when it was made
+    reason: StreamPathReason,           // why not an earlier texture path
+    frames_finished: u64 = 0,
+    acquires_refused: u32 = 0,          // times every frame of its ring was held
+    producer_lost: bool = false,
+};
+pub const StreamPathReason = enum { first, cpu_producer, device_shares_nothing, device_shares_within_only, other_adapter };
+```
+
+- **What is taken, and why,** is reported each frame. A placement says
+  whether its stream is a layer this frame and, if it asked for one and
+  is not, why (`StreamNotLayer`). `zuiStreamReport` says the texture
+  path it was made on and why not an earlier one, and how its producer
+  is doing. `zui_draw.Diagnostics.streams` lists, for each stream the
+  frame drew, its path and both reasons, as it lists each lowering
+  (§13.6.2), and `zui_app` logs each stream's path once when it changes.
+- **Where each is.** A layer is a Wayland subsurface, a
+  DirectComposition visual, a sublayer of a `CAMetalLayer`'s, an Android
+  `SurfaceControl` child, an element over the canvas in a browser (a
+  second canvas, a video, or a canvas a worker draws through
+  `OffscreenCanvas`), and on X11 a child window, above only. A layer
+  from another process is possible only on Windows, where
+  DirectComposition shares a surface by handle
+  (`DCompositionCreateSurfaceHandle`). Shared textures follow §16.8's
+  table: a texture on the device everywhere but WebGL 2 and WebGPU, and
+  across processes on Direct3D 12, Vulkan, OpenGL with
+  `EXT_memory_object` and Metal. Pixels copied work everywhere a
+  renderer draws pixels: in a browser from a worker's `ArrayBuffer`, a
+  `SharedArrayBuffer` or an `ImageBitmap`.
+- **The terminal and the wire** show no stream: their renderers declare
+  no `zui_stream_paths`.
+
+#### 16.9.7 What each contract provides
+
+**The renderer.** A renderer that shows streams declares the paths it
+can take and the calls that serve them, each on the thread that submits
+but for the producer's own calls:
+
+```zig
+pub const zui_stream_paths: zui.StreamPaths = .initMany(&.{ .layer, .texture_on_device, .pixels_copied }); // optional: none by default
+
+pub fn zuiMakeStream(self: *GpuRenderer, options: zui.StreamOptions) zui.StreamError!zui.StreamHandle { ... }
+pub fn zuiDestroyStream(self: *GpuRenderer, stream: zui.StreamId) void { ... }
+pub fn zuiStreamProducer(self: *GpuRenderer, stream: zui.StreamId) zui.StreamProducer { ... }
+pub fn zuiExportStream(self: *GpuRenderer, stream: zui.StreamId) zui.StreamError!zui.StreamExport { ... }
+pub fn zuiStreamReport(self: *const GpuRenderer, stream: zui.StreamId) zui.StreamReport { ... }
+pub fn zuiStreamSurface(self: *GpuRenderer, stream: zui.StreamId, surface: ?zui.Surface) void { ... } // with .layer
+```
+
+`zuiSubmit` publishes each placement of the frame to its stream's
+producer before it draws, binds each stream's newest finished frame
+where the scene names it, holds that frame until the GPU is done with
+it, and copies pixels where the path is `pixels_copied`. A stream that
+is a layer below is drawn as a hole: one rectangle, transparent, over
+the element's clip, drawn with `replace` blending, so the window's
+pixels there are cleared and the compositor shows the layer through
+them. `zuiStreamSurface` gives the renderer the child surface a host
+placed for a stream, or null when the host took it away, which the
+producer's next `acquire` hands on. The CPU renderer, executing the
+reference, takes `pixels_copied` and draws a layer's hole; a GPU
+renderer takes every path its backend and its host allow. `zui_app`
+calls `zuiStreamSurface` with each layer `zuiApply` placed or removed,
+before the frame that shows it is submitted.
+
+**The GPU contract** (§16.8), for each path:
+
+- `texture_on_device`: `.within_device`, its fences and a pass's `waits`
+  and `signals`; textures made with `.sampled` and `.drawn_into` for the
+  ring; and, for a producer on another thread,
+  `zuiNativeDevice(self) zui_gpu.NativeDevice`, the API's device and a
+  queue the producer may submit to from its own thread (Direct3D 12's
+  device and a direct queue of its own; Vulkan's instance, physical
+  device, device and a queue the backend reserved, or the backend's with
+  a lock it shares; an EGL context in the backend's share group; Metal's
+  device), and `zuiNativeTexture(self, Texture) zui_gpu.NativeTexture`
+  with the fence the producer signals (Direct3D 12's `ID3D12Fence`, a
+  Vulkan timeline semaphore, a `MTLSharedEvent`, or, on OpenGL, the sync
+  object the producer hands to `finish`). The renderer signals a fence
+  of its own in each frame's last pass, by which the ring knows when a
+  frame it held is done.
+- `texture_across_processes`: `.across_processes`, its `zuiExport` and
+  `zuiImport`, and `Capabilities.adapter`, the adapter's identity (a
+  LUID on Direct3D 12, Vulkan's `deviceUUID`, OpenGL's
+  `GL_DEVICE_UUID_EXT`, Metal's `registryID`), which the two processes
+  compare before they share.
+- `pixels_copied`: `zuiWriteTexture`, with `staging_bytes` to hold one
+  finished frame of each stream that copies; a copy that does not fit
+  leaves the element on its last frame and is counted, never drawn in
+  part.
+- `layer`: a swapchain for a surface whose `child` is set (§16.4): a
+  swapchain for composition on Direct3D, bound to the visual the host
+  made; a Wayland subsurface's `wl_surface` on Vulkan and EGL; a
+  sublayer on Metal. The producer may make it on its own device. The
+  hole needs the drawing pipeline made a second time with `replace`
+  blending, and a window surface that keeps alpha.
+
+**The present contract** (§16.3, §16.4), for each path:
+
+- `layer`: a host declares the layers it can place,
+  `zui_capabilities.stream_layers`, reports those free now as
+  `Environment.stream_layers`, and declares
+  `zuiStreamSurface(window, stream) ?zui.Surface`. `zuiApply` makes a
+  child surface for each placement that is a layer in the first frame
+  that has it, and removes it in the first that has none. The commit
+  `zuiPresenting` prepares carries each layer's position, size and crop
+  from the same frame as the window's pixels, so the two move together;
+  the producer's frames reach the screen by the layer's own commits, at
+  its rate. On Wayland the subsurface is desynchronized for the
+  producer's commits and synchronized for a frame that moves it, the two
+  committed under one lock held only for the commit; elsewhere the
+  platform's own transaction holds both. A host that offers layers below
+  opens its windows' surfaces `transparent` (§16.4), since a swapchain's
+  alpha is fixed when it is made. A layer has no frame clock of the
+  host's: its producer paces by its own surface.
+- The texture paths need nothing of the present contract: what they show
+  is in zui's own frame, committed as any other.
+
+#### 16.9.8 Compile errors
+
+Each is pinned by a compile-error test:
+
+- `"zui: stream() needs Config.stream_paths set to the paths your renderer shows a stream by"`;
+- `"zui: streamInput() needs Config.stream_paths set to the paths your renderer shows a stream by"`;
+- `"zui: stream_paths includes .layer but no texture path, which a stream takes when its element cannot be a layer"`;
+- `"zui: stream_paths includes .texture_across_processes but not .texture_on_device, whose ring and fences it shares"`;
+- the renderer's own, from `checkRenderer`, on its `zui_stream_paths`:
+  `"zui: GpuRenderer.zui_stream_paths includes .layer but no texture path, which a stream takes when its element cannot be a layer"`,
+  and so for the rule before it;
+- `` "zui: GpuRenderer.zui_stream_paths is not empty but GpuRenderer does not declare `zuiMakeStream`, which must be fn (*GpuRenderer, zui.StreamOptions) zui.StreamError!zui.StreamHandle" ``,
+  and so for `zuiDestroyStream`, `zuiStreamProducer`, `zuiExportStream`
+  and `zuiStreamReport`;
+- `` "zui: GpuRenderer.zui_stream_paths includes .layer but GpuRenderer does not declare `zuiStreamSurface`, which must be fn (*GpuRenderer, zui.StreamId, ?zui.Surface) void" ``;
+- `` "zui: GpuRenderer declares `zuiMakeStream`, but its zui_stream_paths is empty" ``,
+  and so for each of the calls above;
+- `"zui: GpuRenderer.zuiMakeStream must be fn (*GpuRenderer, zui.StreamOptions) zui.StreamError!zui.StreamHandle, found fn (*GpuRenderer) void"`,
+  and so for each;
+- `` "zui: Win32Host.zui_capabilities.stream_layers is not zero but Win32Host does not declare `zuiStreamSurface`, which must be fn (*Win32Host, zui.WindowId, zui.StreamId) ?zui.Surface" ``;
+- `` "zui: Win32Host declares `zuiStreamSurface`, but its zui_capabilities.stream_layers is zero" ``;
+- for the GPU contract, `.within_device` adds `zuiNativeDevice` and
+  `zuiNativeTexture` to the calls it requires, each with §16.8's
+  messages.
 
 ---
 
@@ -8916,3 +9387,14 @@ settled, and its outcome is recorded in `roadmap/decisions.md`.
    which a host divides further, at a cost in every frame with the
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`roadmap/decisions.md`, *Open*).
+
+3. **A frame for a stream's new frame alone.** A producer that finishes
+   a frame wakes the host, and zui declares, lays out and draws a whole
+   frame to show it (§16.9.1), so a minimap at 30 frames a second over
+   an idle UI costs 30 declarations a second. Planned: that is the cost,
+   since a declaration of an unchanged UI is within its budget and
+   damage (`19-present:05-damage`) draws only the stream's element. The
+   other option has the renderer draw its last scene again with the
+   stream's newer frame, declaring nothing, which saves the declaration
+   but makes a frame that no record made and that a replay cannot
+   reproduce (`roadmap/decisions.md`, *Open*).
