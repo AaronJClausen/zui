@@ -18,14 +18,14 @@ their source location, at the top of the report and of the JSON; and a
 scripted run and a guided run of the tour each produce the same kinds of
 findings.
 
-**Status.** In progress: 01, 03 and 04 done.
+**Status.** In progress: 01, 02, 03 and 04 done.
 
 ## Items
 
 | Item | Status |
 |---|---|
 | `26-profile:01-profiler-in-spec` The profiler, in the spec | done |
-| `26-profile:02-collector` The collector and the raw trace | in progress |
+| `26-profile:02-collector` The collector and the raw trace | done |
 | `26-profile:03-io-and-waits` I/O and waits | done |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | done |
 | `26-profile:05-analyzer` The analyzer and its two reports | built; the slow close waiting on `26-profile:08-startup-and-close` |
@@ -145,12 +145,9 @@ label an instant.
 
 **Done when.**
 
-- [ ] a run of the tour with the profiler writes a trace the analyzer
+- [x] a run of the tour with the profiler writes a trace the analyzer
   reads, with zui's zones and the tour's own (read and reported, with
-  its I/O, samples and loads; waiting on the tour's `Kit` chaining
-  `zui_profile.TracerOver`, since its tracer is
-  `ZoneTimer(zui_tracy.Tracer)` and the tour declares no zone of its
-  own)
+  its I/O, samples and loads)
 - [x] an empty zone costs within the budget of SPEC.md §20.2, measured
   in benchmarking mode
 - [x] `zig build counts` without the profiler is unchanged, and nothing
@@ -162,8 +159,7 @@ label an instant.
 
 **Spec.** The profiler's section of §19, §16.5.
 
-**Status.** In progress: the collector is built, and one check remains,
-the tour's run. `zui_profile`, in `core/zui_profile/`, records zui's
+**Status.** Done. `zui_profile`, in `core/zui_profile/`, records zui's
 zones through `TracerOver(Inner)`, and the application's `zone(@src())`,
 `mark`, `region` and each limit's high-water mark through `observe`,
 into a ring for each thread. Its clock is `rdtsc` where `cpuid` reports
@@ -182,21 +178,33 @@ the `powersave` governor). In benchmarking mode (Turbo Boost off, the
 ticks, 18.57 ns (18.31 to 18.63), within the budget of under 20 ns:
 without Turbo Boost the core runs nearer the counter's 3.7 GHz, so a
 zone takes more ticks. `zig build counts` is unchanged, every one of its
-175 rows +0.00%. The owner chose to prove the first *Done when* with a
-test application in `core/zui_profile/tests.zig`, whose trace the reader
-parses with zui's zones and its own by name and source location, and to
-check the tour once `26-profile:05-analyzer` reads traces, without
-editing `apps/tour/`. `Io(inner)` records from
-`26-profile:03-io-and-waits` on; `Config.counters` and `Config.sampling`
-are accepted and read nothing until
-`26-profile:04-counters-and-sampling`; `MODS` names no module and `RUN`
-no instant the process was created. The owner set aside the inspector's
-reading of `frameTimes()`, which `zui_profile` gives.
-`zui-profile report` reads a profiled run of the tour on the terminal
-renderer, 300 frames with their I/O, samples and loads, but the tour's
-`Kit` chains `ZoneTimer(zui_tracy.Tracer)`, not `zui_profile`'s tracer,
-so the trace holds none of zui's zones, and the first box waits on the
-tour taking `zui_profile.TracerOver`.
+175 rows +0.00%. `RUN` gives no instant the process was created. The
+owner set aside the inspector's reading of `frameTimes()`, which
+`zui_profile` gives.
+
+The owner first chose to prove the first *Done when* with a test
+application in `core/zui_profile/tests.zig`, whose trace the reader
+parses with zui's zones and its own by name and source location, and
+then allowed editing `apps/tour/` for the run of the tour itself: its
+`Kit` chains `zui_profile.TracerOver(ZoneTimer)`, which is `ZoneTimer`
+itself in a build without `-Dzui-profile`, and `zuiDeclare` and
+`zuiLoader` each declare a `zone(@src())`, which compiles to nothing
+there. A profiled run of the tour on the terminal renderer
+(`--cycle 5 --frames 300`, on a pseudo-terminal) wrote a trace that
+`zui-profile report` reads: 300 frames in 1276 ms; on the UI thread 14
+zones besides the clock read, 12 of them zui's (`begin_frame`,
+`measure_text`, `wrap_text`, `fit_widths`, `fit_heights`,
+`distribute_widths`, `distribute_heights`, `position`, `evict_state`,
+`emit`, `end_frame` and `swap_sources`, each counted 300 times) and the
+tour's `zuiDeclare` and `zuiLoader`; the I/O of 63 sleeps, 5 futex waits
+and 10223 clock reads; 295 sampled loads that missed; the limits'
+high-water marks; and, among its findings, the collector's own, 706
+records dropped past `max_threads` (16, which the tour's task threads
+pass) and 3 past `wait_frames`. Counters are empty, as the tour declares
+no `profile` config. The tour's `check` also compiles its tests under
+`-Dzui-profile=true`. A build without the option generates the same
+code: the terminal tour in ReleaseFast is 17890736 bytes before and
+after, and the disassembly of the two differs in no instruction.
 
 ## 26-profile:03-io-and-waits — I/O and waits
 

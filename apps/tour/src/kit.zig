@@ -5,6 +5,7 @@
 const std = @import("std");
 const zui_app = @import("zui_app");
 const zui_debug = @import("zui_debug");
+const zui_profile = @import("zui_profile");
 const zui_tracy = @import("zui_tracy");
 const shared = @import("shared.zig");
 const tour_designs = @import("designs.zig");
@@ -59,11 +60,14 @@ pub fn Kit(comptime spec: Spec) type {
         pub const Fonts = Text.Fonts;
         /// Times each zone for `zui_debug`'s panel, and passes it on to Tracy.
         pub const ZoneTimer = if (spec.inspector) zui_debug.ZoneTimer(zui_tracy.Tracer) else void;
+        /// Records each zone into `zui_profile`'s trace when a build asks
+        /// for it, and passes it on to the zone timer.
+        pub const Tracer = zui_profile.TracerOver(ZoneTimer);
 
         pub const config = zui_app.contextConfig(Renderer, .{
             .Text = Text,
             .Sources = Sources,
-            .features = .{ .semantics = true, .chrome_regions = true, .Tracer = ZoneTimer },
+            .features = .{ .semantics = true, .chrome_regions = true, .Tracer = Tracer },
             .limits = .{
                 .max_elements = 16384,
                 .max_depth = 128,

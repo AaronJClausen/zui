@@ -22,6 +22,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
+const zui_profile = @import("zui_profile");
 const zui_tracy = @import("zui_tracy");
 const shared = @import("shared.zig");
 const host_services = @import("host_services.zig");
@@ -337,6 +338,8 @@ pub fn App(comptime config: Config) type {
         }
 
         pub fn zuiDeclare(app: *Self, ui: *Ui) void {
+            const declare_zone = zui_profile.zone(@src());
+            defer declare_zone.end();
             if (app.idle_measurement) |*measurement| {
                 if (measurement.reportAt(ui.now(), app.frames, app.tour.wakes.load(.monotonic))) |report| {
                     // Measuring idle is a native target's flag, and a
@@ -369,6 +372,8 @@ pub fn App(comptime config: Config) type {
         /// After each frame: records what it cost, runs the tour's
         /// loaders, and closes the host at the frame limit.
         pub fn zuiLoader(app: *Self, ui: *const Ui, _: std.Io) void {
+            const loader_zone = zui_profile.zone(@src());
+            defer loader_zone.end();
             app.recordPerf(ui);
             app.tour.afterFrame(ui);
             app.callHostServices();
