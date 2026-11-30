@@ -1036,7 +1036,7 @@ pub fn expectSkin(comptime Ui: type, comptime Skin: type) void {
 
 /// zui's own skin, every part styled from `tokens`, which the application
 /// resolves again when a preference changes, so the widgets follow the
-/// theme, contrast, density, text scale and color vision it was resolved
+/// theme, contrast, density, text scale and color adjustment it was resolved
 /// for.
 ///
 /// ```zig

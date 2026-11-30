@@ -148,7 +148,7 @@ last package has landed.
 | `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | in progress: `en-XA` and `ar-XB` are in `zui_locale`; the tour's run in them waits on the tour adopting catalogs |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | |
-| `17-draw:08-stacking-contexts` | `SPEC.md`, `core/src/`, `core/zui_widgets*/`, `core/bench/` | | |
+| `17-draw:08-stacking-contexts` | `SPEC.md`, `core/src/`, `core/zui_widgets*/`, `core/bench/` | | in progress: built, counts within 2%; waits on `bench-compare` in benchmarking mode, and on the owner for whether dialogs take the frame |
 | `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-zui-draw` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
