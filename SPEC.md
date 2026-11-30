@@ -5197,18 +5197,19 @@ task started by `async` or `concurrent` is a `spawn` where it was
 started, and a `task_begin` and `task_end` where it ran, so the analyzer
 links work to what started it. An await records an `await_begin` and an
 `await_end`, followed by up to `wait_frames` `address` records, its call
-stack read by walking frame pointers; an await whose task ended after it
-began is a wait, so blocking is shown however asynchronous the code
-meant to be. Up to `max_wrapped_ios` `Io`s are wrapped; past it, `Io`
-returns `inner` and counts it. On Linux, the scheduler's switches
-(`perf_event_open`'s `context-switches`, with call stacks where the
-kernel allows samples in its own mode, `perf_event_paranoid` 1 or less)
-give the time each thread spent off the processor and where it stopped,
-as `SAMP` records of kinds 1 and 2. The analyzer joins them: each
-frame's waits on the UI thread, the I/O each frame waited for, and work
-that ran in series though nothing made it depend on the work before it.
-A task started in a `Group` is followed the same way, and `groupAwait`
-and `groupCancel` are awaits of task 0.
+stack read by walking frame pointers, where they chain (not on x86-64
+Windows, whose waits are counted as cut short); an await whose task
+ended after it began is a wait, so blocking is shown however
+asynchronous the code meant to be. Up to `max_wrapped_ios` `Io`s are
+wrapped; past it, `Io` returns `inner` and counts it. On Linux, the
+scheduler's switches (`perf_event_open`'s `context-switches`, with call
+stacks where the kernel allows samples in its own mode,
+`perf_event_paranoid` 1 or less) give the time each thread spent off the
+processor and where it stopped, as `SAMP` records of kinds 1 and 2. The
+analyzer joins them: each frame's waits on the UI thread, the I/O each
+frame waited for, and work that ran in series though nothing made it
+depend on the work before it. A task started in a `Group` is followed
+the same way, and `groupAwait` and `groupCancel` are awaits of task 0.
 
 **Counters.** Each zone's begin and end read the counters of
 `Config.counters`, a set of `Counter`: `cycles` (0), `instructions` (1),

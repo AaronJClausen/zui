@@ -11,7 +11,8 @@ const ids = zui_profile.zone_ids;
 const Trace = tests.Trace;
 
 const frames_walked = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) {
-    .x86, .x86_64, .aarch64 => true,
+    .x86, .aarch64 => true,
+    .x86_64 => builtin.os.tag != .windows,
     else => false,
 };
 

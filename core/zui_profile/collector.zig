@@ -240,8 +240,11 @@ pub fn Collector(comptime enabled: bool) type {
         /// The task the calling thread runs, 0 for none.
         threadlocal var current_task: u32 = 0;
 
+        /// x86-64 Windows keeps a frame pointer at an offset into its frame
+        /// rather than at the saved one, so its frames do not chain.
         const can_walk_frames = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) {
-            .x86, .x86_64, .aarch64 => true,
+            .x86, .aarch64 => true,
+            .x86_64 => builtin.os.tag != .windows,
             else => false,
         };
         /// A frame further than this from the one inside it is taken for

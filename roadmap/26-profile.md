@@ -249,8 +249,11 @@ by; `groupAwait` and `groupCancel` are awaits of task 0. Each await
 keeps up to `wait_frames` return addresses from a walk of frame
 pointers, which Zig 0.16 keeps on x86-64 Linux in Debug, ReleaseSafe and
 ReleaseFast alike, so the tests find the awaiting function's call site
-in all three. On Linux each thread opens `perf_event_open`'s software
-`context-switches` with switch records as it claims its ring
+in all three. On x86-64 Windows the frame pointer sits at an offset into
+its frame rather than at the saved one, so the frames do not chain: CI
+found the walk empty there, and an await there keeps no frames and is
+counted as cut short. On Linux each thread opens `perf_event_open`'s
+software `context-switches` with switch records as it claims its ring
 (`core/zui_profile/perf_events.zig`), and the writer copies them into
 `SAMP` sections of kinds 1 and 2, their times converted to the clock's
 ticks. With `perf_event_paranoid` at 2 the kernel refuses a sample in
