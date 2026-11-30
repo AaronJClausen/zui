@@ -280,10 +280,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-      - run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-tour }}
-      - run: zig build check-all -Dpackages=${{ needs.changes.outputs.packages-tour }}
-      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=${{ needs.changes.outputs.packages-tour }}
-      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=${{ needs.changes.outputs.packages-tour }}
+      - run: zig build test-all "-Dpackages=${{ needs.changes.outputs.packages-tour }}"
+      - run: zig build check-all "-Dpackages=${{ needs.changes.outputs.packages-tour }}"
+      - run: zig build check-all -Dtarget=x86_64-windows "-Dpackages=${{ needs.changes.outputs.packages-tour }}"
+      - run: zig build check-all -Dtarget=aarch64-macos "-Dpackages=${{ needs.changes.outputs.packages-tour }}"
 
   packages-drawn:
     name: "the test card, the review and draw: tests and checks"
@@ -294,10 +294,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-      - run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-drawn }}
-      - run: zig build check-all -Dpackages=${{ needs.changes.outputs.packages-drawn }}
-      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=${{ needs.changes.outputs.packages-drawn }}
-      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=${{ needs.changes.outputs.packages-drawn }}
+      - run: zig build test-all "-Dpackages=${{ needs.changes.outputs.packages-drawn }}"
+      - run: zig build check-all "-Dpackages=${{ needs.changes.outputs.packages-drawn }}"
+      - run: zig build check-all -Dtarget=x86_64-windows "-Dpackages=${{ needs.changes.outputs.packages-drawn }}"
+      - run: zig build check-all -Dtarget=aarch64-macos "-Dpackages=${{ needs.changes.outputs.packages-drawn }}"
 
   packages-small:
     name: "the small packages: tests and checks"
@@ -308,10 +308,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-      - run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-small }}
-      - run: zig build check-all -Dpackages=${{ needs.changes.outputs.packages-small }}
-      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=${{ needs.changes.outputs.packages-small }}
-      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=${{ needs.changes.outputs.packages-small }}
+      - run: zig build test-all "-Dpackages=${{ needs.changes.outputs.packages-small }}"
+      - run: zig build check-all "-Dpackages=${{ needs.changes.outputs.packages-small }}"
+      - run: zig build check-all -Dtarget=x86_64-windows "-Dpackages=${{ needs.changes.outputs.packages-small }}"
+      - run: zig build check-all -Dtarget=aarch64-macos "-Dpackages=${{ needs.changes.outputs.packages-small }}"
 
   # The test card's snapshots are compared exactly, so its tests run where
   # each OS's own float and libm code would show a difference. The review's
@@ -332,7 +332,7 @@ jobs:
       - uses: ./.github/actions/setup-zig
       - name: Compare the test card's scenes and the review's verdicts and report with their snapshots
         if: needs.changes.outputs.packages-snapshots != ''
-        run: zig build test-all -Dpackages=${{ needs.changes.outputs.packages-snapshots }}
+        run: zig build test-all "-Dpackages=${{ needs.changes.outputs.packages-snapshots }}"
       - name: Run the terminal's tests and zui's renderer suite
         if: needs.changes.outputs.renderers-terminal == 'true'
         working-directory: renderers/terminal
