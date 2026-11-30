@@ -212,15 +212,15 @@ Each job, from its package's directory, fits within 10 minutes:
   host's. A headless Weston has no seat, so no clipboard, and the
   `services` example's `--check` runs on a desktop, as the Windows
   examples do;
-- `hosts/web/`: on Linux, its tests in Debug with `check` there and for
-  x86-64 Windows and ARM64 macOS, `test-demo`, `test-input`, and
-  `test-host`, the tour and the appearance review on the web host in
-  headless Google Chrome, each in a job of its own; `test-site`, the
-  published page, in headless Google Chrome; and `test-draw`, in
-  headless Google Chrome with no display, its reference drawn by the CPU
-  reference and compared, until `17-draw:05-renderers-on-zui-draw`, at
-  rectangles' interiors alone, keeping the frames that do not match as
-  the run's artifacts;
+- `hosts/web/`: on Linux, three jobs. One runs its tests in Debug with
+  `check` there and for x86-64 Windows and ARM64 macOS. One runs, one
+  after another, `test-demo` in Node, `test-input` in headless Google
+  Chrome, and `test-draw`, in headless Google Chrome with no display,
+  its reference drawn by the CPU reference and compared, until
+  `17-draw:05-renderers-on-zui-draw`, at rectangles' interiors alone,
+  keeping the frames that do not match as the run's artifacts. And one
+  runs `test-host`, the tour and the appearance review on the web host,
+  then `test-site`, the published page, both in headless Google Chrome;
 - `examples/template/`, in one job on Linux under a headless Weston
   (`.github/actions/wayland-session`): its tests in Debug, its `check`
   there and for x86-64 Windows and ARM64 macOS (on macOS, the test
@@ -266,9 +266,9 @@ trailing run id and attempt, all but the newest, and every
 never deletes Zig's own download, `setup-zig-tarball-`. It is a workflow
 of its own because local CI runs every job of `ci.yml`.
 
-When CI passes on a push to `main` and its `test-site` job ran, the
-Pages workflow sets Zig up through the same action, builds the site in
-ReleaseSmall, runs `test-site` on it, and publishes it;
+When CI passes on a push to `main` and its job that runs `test-site`
+ran, the Pages workflow sets Zig up through the same action, builds the
+site in ReleaseSmall, runs `test-site` on it, and publishes it;
 `workflow_dispatch` publishes without asking CI.
 
 Those targets exist to catch assumptions about the host machine early:

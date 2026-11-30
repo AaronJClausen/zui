@@ -40,7 +40,7 @@ jobs:
           if [ "$EVENT" = workflow_dispatch ]; then
             publish=true
           else
-            site_check="hosts/web: test-site (headless Chrome)"
+            site_check="hosts/web: the web host and the published page (headless Chrome)"
             # GitHub answers 502 for pages of a large run's jobs, so the pages are small and retried.
             for attempt in 1 2 3 4 5; do
               if conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN/jobs?filter=latest&per_page=20" --paginate --jq ".jobs[] | select(.name == \"$site_check\") | .conclusion"); then
