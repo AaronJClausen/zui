@@ -2,13 +2,14 @@
 
 `zui_sokol` is a [sokol](https://github.com/floooh/sokol) renderer,
 through [sokol-zig](https://github.com/floooh/sokol-zig): it measures
-text through zui's text contract, and draws zui's frames as a renderer
-with sokol_gl and shaders of its own, on D3D11 (Windows), Metal (macOS)
-or OpenGL (Linux), its text in the fonts of the text contract it is
-given, from a `zui_glyphs` atlas where `zui_glyphs` laid it out. It
-draws every optional command, gradients, shadows, backdrop blurs,
-transforms and materials, and extended colors. sokol-zig is fetched the
-first time it is built; on Linux it needs
+text through zui's text contract, and draws zui's frames as a renderer:
+each frame is built into a `zui_draw` scene and its primitives drawn
+through sokol_gfx alone, with shaders of its own, on D3D11 (Windows),
+Metal (macOS) or OpenGL (Linux), its text in the fonts of the text
+contract it is given, from `zui_draw`'s glyph atlas where `zui_glyphs`
+laid it out. It draws every optional command, gradients, shadows,
+backdrop blurs, transforms and materials, and extended colors. sokol-zig
+is fetched the first time it is built; on Linux it needs
 `libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev libegl-dev libwayland-dev`.
 
 ```zig
@@ -36,7 +37,7 @@ renderer.clear_color = background;
 ui.beginFrame(&record);
 // ... declare your UI ...
 const frame = ui.endFrame();
-try renderer.zuiSubmit(.library, frame); // one swapchain pass, cleared to clear_color
+try renderer.zuiSubmit(.{ .embedded = .{ .size = .{ @intCast(sapp.width()), @intCast(sapp.height()) } } }, frame); // one swapchain pass, cleared to clear_color
 ui.release(frame);
 ```
 
@@ -45,33 +46,32 @@ zui has no host on sokol_app: `zui_app` runs the renderer on
 [the tour on a native host](../../hosts/native/README.md#the-tour-on-a-native-host)).
 
 `zui_sokol.Renderer` implements zui's renderer contract. Its surfaces
-are `.library`, sokol_app's swapchain; `.offscreen`, an image of the
+are `.embedded`, sokol_app's swapchain; `.offscreen`, an image of the
 renderer's own in the surface's size and format (`.sdr` or
 `.scrgb_fp16`), which `renderer.offscreenImage()` returns after
 `zuiSubmit`, drawn with `renderer.offscreen_sample_count` samples per
-pixel (1 by default; 4 smooths its edges as a window with
-`.sample_count = 4` does) and resolved to one; and on Windows `.win32`:
-a native host's window, such as `zui_host`'s (in
-[hosts/native/](../../hosts/native/README.md)), which the renderer draws
-into without sokol_app, setting sokol_gfx up on a context of its own and
-presenting with vsync. With D3D11 (the default) that is a swapchain
-DirectComposition composes into the window with its alpha, so where the
-frame draws nothing a system backdrop (Mica, Acrylic) shows. With D3D11
-the renderer declares `zui_output_formats` with `.scrgb_fp16`, so a host
-on an HDR monitor can open the window in it: the swapchain then holds
-half-float scRGB, the frame is drawn as into an `.scrgb_fp16` offscreen
-image, and one pass copies it into the swapchain, multiplied by the
-monitor's SDR white over 80 nits (read again at most twice a second), so
-that SDR white shows as other windows' white does and a color above it
-shows brighter. With D3D11 it draws into many windows:
-`zuiAttachSurface` makes a swapchain for each window after the first on
-the first one's device, which the renderer holds until `deinit`, so any
-window may close first, and each window keeps its own scRGB and
-backdrop-blur targets; `zuiDetachSurface` frees them before the window
-closes, and `zui_app` calls both. With `-Dgl=true` it is an OpenGL 4.3
-context, whose alpha Windows ignores, and SDR only. On Linux the native
-surface is `.wayland`, a native host's Wayland surface, which the
-renderer draws into with an OpenGL 4.3 context made through EGL on a
+pixel (1 by default, whose edges are already smooth) and resolved to
+one; and on Windows `.win32`: a native host's window, such as
+`zui_host`'s (in [hosts/native/](../../hosts/native/README.md)), which
+the renderer draws into without sokol_app, setting sokol_gfx up on a
+context of its own and presenting with vsync. With D3D11 (the default)
+that is a swapchain DirectComposition composes into the window with its
+alpha, so where the frame draws nothing a system backdrop (Mica,
+Acrylic) shows. With D3D11 the renderer declares `zui_output_formats`
+with `.scrgb_fp16`, so a host on an HDR monitor can open the window in
+it: the swapchain then holds half-float scRGB, the frame is drawn as
+into an `.scrgb_fp16` offscreen image, and one pass copies it into the
+swapchain, multiplied by the monitor's SDR white over 80 nits (read
+again at most twice a second), so that SDR white shows as other windows'
+white does and a color above it shows brighter. With D3D11 it draws into
+many windows: `zuiAttachSurface` makes a swapchain for each window after
+the first on the first one's device, which the renderer holds until
+`deinit`, so any window may close first, and each window keeps its own
+scRGB and backdrop-blur targets; `zuiDetachSurface` frees them before
+the window closes, and `zui_app` calls both. With `-Dgl=true` it is an
+OpenGL 4.3 context, whose alpha Windows ignores, and SDR only. On Linux
+the native surface is `.wayland`, a native host's Wayland surface, which
+the renderer draws into with an OpenGL 4.3 context made through EGL on a
 `wl_egl_window`, sized to each frame's viewport in physical pixels, with
 a swap interval of 0: a swap never waits for the compositor, which for a
 window it hides, as on another workspace, would block the thread until
@@ -142,52 +142,63 @@ fn panel(seconds: f32) Ui.Decoration {
 }
 ```
 
+Each frame is built by a `zui_draw.SceneBuilder` over a
+`zui_draw.SceneMemory` that `init` reserves, so nothing is allocated
+after it, and drawn with one shader, `src/primitives.glsl`: each
+primitive, uploaded as the scene holds it (64 bytes, or 72 with
+`zui.ExtendedColor`), is an instanced quad over the pixels it may touch,
+and its fragment stage computes the pixel's coverage, gradient, shadow
+and sampling as `zui_draw.reference` does, line for line. Clips and
+transforms are two float tables the vertex stage reads, so neither ends
+a batch, and each batch is one draw:
+
 | zui | sokol |
 |---|---|
-| `rectangle` | sokol_gl quads, or a triangle fan with each corner's own radius |
-| `border` | a ring of triangles inside the bounds, with per-edge widths and per-corner radii |
-| corner shapes | every shape (`zui_corner_shapes` is `.initFull()`), traced into each outline: `round` and `continuous` corners in `corner_segments` segments each (8 by default), a continuous one along the superellipse \|x\|⁴ + \|y\|⁴ = r⁴, and a chamfer as one straight cut, which a border's inner edge or a shadow's spread moves parallel to itself; each point on a sixteenth of a physical pixel where it lands in the window, through any transform, where SwiftShader, which draws the WebGL renderer's page headless, and a GPU place it alike |
-| `text` | laid out by `zui_glyphs` as it was measured, in the fonts of the text contract `init` was given, its glyphs rasterized at the text's size in physical pixels into a `zui_glyphs` atlas and drawn as sokol_gl quads; text in a font id those fonts lack is not drawn |
-| `image` | a textured sokol_gl quad colored by the tint, or a triangle fan with each corner's own radius |
-| `gradient` | the rounded outline cut into bands at most 4 units long across the gradient (64 at most), each vertex colored by `colorAt`, so sokol_gl's sRGB blend between vertices stays within a step of zui's OKLab one |
-| `shadow` | the rounded box at the offset, grown by the spread, in the shadow's color, then six rings out to the blur, fading to clear along a smoothstep |
-| `backdrop_blur` | the frame is drawn into an offscreen target like the swapchain, and paused at each blur: a Gaussian along x, then along y, of what lies under the element, its edge pixels repeated, summed tap by tap into two float targets the size of the frame: RGBA32F (16 bytes a pixel), or RGBA16F where the GPU cannot render, blend and filter that, though half floats round each sum as the driver chooses, and one driver's blur can differ from another's by several color steps; the frame resumes with the result drawn inside the rounded outline and the tint over it, and is copied to the swapchain at the end. A frame without one is drawn as before |
-| `material` | `zui_sokol.Material`, a pattern between two colors (`solid`, `sheen`, `aurora`) moved by its phase: the rounded outline as a triangle fan, drawn by the material shader at the start of its own layer, before the layer's sokol_gl shapes. The shader and pipeline are made on the first frame with a material |
-| colors | `zui.ExtendedColor` (the renderer declares `zui_extended_color`) or `zui.Color`, as the application declares them. Into an 8-bit target an extended color is clamped into SDR and sRGB's gamut and encoded to 8 bits, as `ExtendedColor.toColor` does. Into an `.scrgb_fp16` offscreen image (RGBA16F) the frame is drawn in linear light through a shader of the renderer's own, which decodes each 8-bit sRGB vertex color and texel; a color brighter than SDR white is carried divided by its brightest channel, with that channel in sokol_gl's per-vertex point size, which the shader multiplies back. Negative (out-of-sRGB-gamut) channels are still clamped there, and materials mix their colors in linear light |
-| `clip_begin` / `clip_end` | `sg.applyScissorRect` per layer, at the record's `scale × zoom`; inside a transform, the box around the clip in the window |
-| `transform_begin` / `transform_end` | sokol_gl's modelview matrix, loaded with the composed transform; a backdrop blur inside one blurs the box around it in the window and samples where it is drawn |
+| `rectangle`, `border` | a solid rectangle's coverage, its fill inside its inner shape and its border between the two, with per-edge widths and per-corner radii |
+| corner shapes | every shape (`zui_corner_shapes` is `.initFull()`): `round`, `continuous` along the superellipse \|x\|⁴ + \|y\|⁴ = r⁴, and `chamfer`, each corner's coverage the exact area of the pixel inside its edge |
+| `text` | laid out by `zui_glyphs` as it was measured, in the fonts of the text contract `init` was given, its glyphs rasterized at the text's size in physical pixels into `zui_draw.GlyphAtlas`, an RG8 image, and sampled bilinearly within each glyph's texels; text in a font id those fonts lack is not drawn |
+| `image` | sampled bilinearly from its view, clamped to its edges, multiplied by the tint, inside its corners; the image's own sampler is not used |
+| `gradient` | its color at each pixel, mixed in OKLab |
+| `shadow` | its shape moved and spread, faded outward over its blur by a smoothstep of the distance from it |
+| `backdrop_blur` | a batch of its own (`zui_draw.Device.backdrop_blurs`): the frame is drawn into an offscreen target like the destination, which stops at each blur for a Gaussian of `zui_draw.BlurTaps` along x, then along y, of what lies under its pixels, its edge pixels repeated, into two float targets the size of the frame: RGBA32F, or RGBA16F where the GPU cannot render and filter that; the frame resumes with the result drawn inside the blur's shape and its tint over it, and is copied to the destination at the end. A frame without one is drawn straight into the destination |
+| `material` | `zui_sokol.Material`, a pattern between two colors (`solid`, `sheen`, `aurora`) moved by its phase: its batch, one rectangle, drawn by `src/material.glsl` with the same coverage and clip as any rectangle |
+| colors | `zui.ExtendedColor` (the renderer declares `zui_extended_color`) or `zui.Color`, as the application declares them. An 8-bit target blends in sRGB's encoding, an extended color clamped into SDR and sRGB's gamut first. An `.scrgb_fp16` offscreen image (RGBA16F) is drawn in linear light: each color is decoded, past SDR white and outside sRGB's gamut, before it blends |
+| `clip_begin` / `clip_end` | each primitive's clip, a rectangle of the table, cutting its coverage at each pixel; inside a transform, the box around the clip in the window |
+| `transform_begin` / `transform_end` | each primitive's transform, of the table: the quad covers the box around its shape in the window, and each pixel is mapped back into the shape's own pixels |
 
-To keep zui's paint order around what sokol_gl cannot draw in a batch of
-its own, the renderer starts a new layer whenever the clip changes, a
-backdrop blur must sample what came before it, or a material follows
-shapes, then replays the layers in order, each under its own scissor
-rectangle. The shaders, the material's, the linear-light one and the
-scRGB present, are written in `src/*.glsl` and checked in as their
+The shaders, the primitives', the material's, the backdrop's, the blur's
+and the scRGB present, are written in `src/*.glsl`, those of a primitive
+sharing `src/include/primitive.glsl`, and checked in as their
 `.glsl.zig`, translated by sokol-shdc to GLSL 410, HLSL 5 and Metal, so
 building `zui_sokol` never runs sokol-shdc; after changing the GLSL, run
 `zig build shaders`.
 
+`Renderer.last_frame` counts the last frame's draws and the bytes it
+sent the GPU: its primitives, its clip and transform tables, the glyph
+atlas when it changed, and the uniforms. The tour, at 1440 × 900, takes
+1.6 draws and 167 KB a frame.
+
 Current limits:
 
+- **A frame holds what `Renderer.capacities` reserves**, the defaults of
+  `zui_draw.Capacities`: 65,536 primitives, 4,096 clips, 1,024
+  transforms, 256 textures and 1,024 batches. A command that does not
+  fit is left out whole, listed in `Renderer.diagnostics`, and
+  `Renderer.frames_left_out` counts the frames that left one out.
 - **A backdrop blur's standard deviation stops at about 42 physical
-  pixels**, the widest its 129 taps per axis reach, and a frame blurs at
-  most 16 elements; the rest draw their tint alone, counted in
-  `Renderer.backdrop_blurs.lowered`, as do all of them on a GPU that
-  cannot render, blend and filter RGBA32F or RGBA16F. The format the
-  blurs are summed in is `Renderer.backdrop_blurs.accumulation_format`.
-- **A frame draws at most 256 materials**, of 32,768 vertices in all;
-  the rest draw their fallback background, counted in
-  `Renderer.materials.lowered`, as do all of them on a backend
-  sokol-shdc was not asked for (GLES, WebGPU, Vulkan) or where the
-  shader does not compile.
-- **A turned clip cuts to the box around it.** A scissor rectangle is
-  upright, so a clip inside a rotated transform lets through what lies
-  between it and the box around it in the window; moved or scaled, it
-  cuts exactly. Transforms nest 64 deep; deeper ones are drawn as their
-  parent is, counted in `Renderer.transform_overflows`.
-- **A shadow is geometry, not a blur.** Its fade is drawn in rings, so a
-  wide blur on a small box shows faint steps, and a translucent element
-  shows its own shadow through it.
+  pixels**, the widest `zui_draw.BlurTaps`' 129 taps per axis reach. On
+  a GPU that cannot render and filter RGBA32F or RGBA16F every blur
+  draws its tint alone, counted in `Renderer.backdrop_blurs.lowered`.
+  Each blur adds two passes over its pixels and stops the frame's pass.
+- **A material is drawn only where sokol-shdc built its shader** (GLSL
+  410, HLSL 5, Metal); elsewhere, or where it does not compile, the
+  scene draws its fallback background.
+- **A turned clip cuts to the box around it**, as `zui_draw` builds it:
+  a clip inside a rotated transform lets through what lies between it
+  and the box around it in the window; moved or scaled, it cuts exactly.
+- **An `.scrgb_fp16` target blends in linear light**, where an SDR one
+  blends in sRGB's encoding, so an edge or a translucent color looks
+  slightly different in HDR.
 - **Text has no kerning or shaping.** Each codepoint is one glyph,
   advanced by its own width, so measuring a run split at any word gives
   the same width. The atlas is one 1024×1024 image, reserved by `init`
@@ -214,9 +225,16 @@ in `zui.ExtendedColor`, HDR white among it, measured with
 `zui_truetype.Text`, and checks that each color is encoded as
 `ExtendedColor.toColor` does in an 8-bit target, and that HDR white
 reads back four times SDR white, with colors blended and blurs averaged
-in linear light, in the FP16 one. sokol_gfx cannot read a frame back, so
-the suite always renders with OpenGL, whatever `-Dgl` says. CI runs it
-on Linux under `xvfb-run`, and it passes on Windows.
+in linear light, in the FP16 one. Then it draws into `.sdr` offscreen
+images, with one sample per pixel and with four, at every scale of the
+suite, 1, 1.25, 1.5 and 2, and compares every pixel with the CPU
+reference's (`zui_draw.ConformanceReferenceOf`, which resolves the
+harness's images to their texels) within
+`zui_testing.reference_tolerances`, text included; those frames have no
+backdrop blur or material, which the reference draws as their tint and
+fallback. sokol_gfx cannot read a frame back, so the suite always
+renders with OpenGL, whatever `-Dgl` says. CI runs it on Linux under
+`xvfb-run`, and it passes on Windows.
 
 ## Development
 

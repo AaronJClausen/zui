@@ -57,14 +57,25 @@ for every executor. `zui_draw.testing.expectGuarantees` checks a scene.
 
 A frame with one atlas page and no image, material, backdrop blur or
 custom command is one batch. A batch ends only where a primitive needs a
-ninth texture, at a custom command, or at a material, whose rectangle is
-a batch alone; a clip, a transform, a kind or a color never ends one.
+ninth texture, at a custom command, or at a material or a blurred
+backdrop blur, whose rectangle is a batch alone naming its command
+(`Batch.material_command`, `Batch.backdrop_blur_command`); a clip, a
+transform, a kind or a color never ends one.
 
 `zui_draw.Device` says what the device a scene is built for draws, known
 only once it has started: its `corner_shapes`, whether its target has
-`extended_range`, and whether it has `materials`, pipelines of the
-application's own. The defaults draw everything; the CPU reference
-builds with `materials` false.
+`extended_range`, whether it has `materials`, pipelines of the
+application's own, and whether it blurs `backdrop_blurs`, beneath which
+the renderer draws what lies there blurred before the tint's rectangle.
+The defaults draw everything but blurs; the CPU reference builds with
+`materials` false. `zui_draw.BlurTaps` are a blur's taps, the Gaussian
+every renderer that blurs takes.
+
+`zui_draw.SceneMemory(ImageHandle)` reserves a builder's memory before
+the commands it builds are known, for a renderer that takes any
+context's frames: `memory.builder(SceneBuilder(RenderCommand))` gives
+the builder over it, which keeps its texts and its glyph atlas from one
+frame to the next.
 
 ## The CPU reference
 
@@ -120,7 +131,9 @@ which `reference.markKinds` records in a `reference.KindMap` by running
 the same executor with marks in place of blending. The suite then
 compares the backend's pixels with it at scales of 1 to 2, within
 `zui_testing.reference_tolerances` for each kind. Its frames' images are
-`reference.Image`s.
+`reference.Image`s; `zui_draw.ConformanceReferenceOf(Images)`, on
+`CpuRendererOf(Images, …)`, takes a backend's own, which
+`images.imageOf(handle)` resolves to texels.
 
 ```zig
 pub fn reference(harness: *OffscreenHarness) *zui_draw.ConformanceReference {
@@ -157,9 +170,9 @@ commands it left out, what the frame asked of it and the id of the first
 command left out; `check()` returns `error.CapacityExceeded` when any
 was. A full glyph atlas is a failure too. `lowered` counts, by name,
 what was drawn another way: a `backdrop_blur` as a rectangle in its
-tint, always, until its item; and, for what `zui_draw.Device` says this
-device cannot draw at run time, a `material` as a rectangle in its
-fallback among the others, a `corner_shape` drawn round and an
+tint, on a device that does not blur; and, for what `zui_draw.Device`
+says this device cannot draw at run time, a `material` as a rectangle in
+its fallback among the others, a `corner_shape` drawn round and an
 `extended_color` clamped to 0 and 1. `culled`, `texts_without_font`,
 `texts_not_stored` and `commands_consumed` are counts, not failures.
 

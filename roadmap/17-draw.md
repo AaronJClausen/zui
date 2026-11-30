@@ -32,7 +32,7 @@ slices it then.
 | `17-draw:02-scene-builder` The scene builder | done: the text wall in 102 µs and the box tree in 12.6 µs, in benchmarking mode |
 | `17-draw:03-cpu-reference` The CPU reference renderer | done |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | done; `test-draw` holds WebGL to interiors alone until `17-draw:05` |
-| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | in progress: slice 1, raylib removed; the sokol and WebGL renderers on `zui_draw` next |
+| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | in progress: slices 1 and 2, raylib removed and the sokol renderer on `zui_draw` (the tour from 165 draws and 978 KB a frame to 1.6 and 167 KB); the WebGL renderer next |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:08-stacking-contexts` Stacking contexts | built; dialogs take the frame; counts within 2%; `bench-compare` deferred by the owner |
@@ -437,7 +437,7 @@ running.
 
 **Done when.**
 
-- [ ] no file calls sokol_gl, and `renderers/raylib/` is gone
+- [x] no file calls sokol_gl, and `renderers/raylib/` is gone
 - [ ] one outline, one gradient, one shadow and one set of blur taps
   exist in the repository
 - [ ] the tour and the test card run on Windows, Wayland, X11 and the
@@ -449,9 +449,9 @@ running.
 
 **Spec.** §3.2, §16.2.
 
-**Status.** In progress: slice 1, raylib removed; next, the sokol
-renderer on `zui_draw`'s primitives (slice 2) and the page's drawer
-(slice 3).
+**Status.** In progress: slices 1 and 2, raylib removed and the sokol
+renderer on `zui_draw`'s primitives; next, the page's drawer (slice 3).
+Whether the tour and the test card run on Windows waits on CI.
 
 Slice 1 removed `renderers/raylib/` with its adapter host, its
 conformance harness, its `tour`, `test-card` and `review` targets, its
@@ -469,6 +469,38 @@ and 5 ms in ReleaseFast. The check of the Tracy client linked moved to
 native host captures its window on Windows alone), and the tour's
 `--measure-startup`, which read raylib's first present and is the
 profiler's to do (`26-profile:08-startup-and-close`).
+
+Slice 2 draws the sokol renderer through `zui_draw` and sokol_gfx alone;
+nothing in `renderers/` or `hosts/` calls sokol_gl. Each frame is built
+into a scene by a `zui_draw.SceneBuilder` over a `zui_draw.SceneMemory`
+reserved at `init`, and its primitives are uploaded as they are, 64 or
+72 bytes each, and drawn as instanced quads, one draw per batch, by one
+primitive shader (`renderers/sokol/src/primitives.glsl`, with
+`include/primitive.glsl`), whose fragment stage is the CPU reference's
+coverage, gradient, shadow and sampling line for line. Clips and
+transforms are two float tables the vertex stage reads; the glyph atlas
+is `zui_draw.GlyphAtlas`, RG8. A material's batch is drawn by the
+material shader over the same shape, and a backdrop blur, at its batch,
+by two passes of `zui_draw.BlurTaps`, the taps' one copy, before the
+blurred pixels are drawn inside its shape beneath its tint
+(`zui_draw.Device.backdrop_blurs`, the owner's decision of 2026-11-30 in
+`roadmap/decisions.md`). `zig build conformance` in `renderers/sokol/`
+passes the suite as before and, compared with the CPU reference within
+`zui_testing.reference_tolerances` at scales of 1, 1.25, 1.5 and 2, into
+`.sdr` images with one and four samples (without the blur or the
+material, which the reference draws as their tint and fallback).
+`hosts/native/`'s `conformance`, `smoke`, the tour's
+`--frames 300 --cycle 30` and the test card's `--frames 6` pass on
+Wayland and on X11. Windows is compiled by `zig build check` alone.
+
+The tour, `--frames 300 --cycle 30` in Debug on Wayland at 1440 × 900,
+counted by sokol_gfx's frame statistics (draws, and uniform bytes) and
+the renderer's writes (buffers and images), `Renderer.last_frame`:
+
+| | draws, in all | most in a frame | bytes uploaded, in all | most in a frame |
+|---|---|---|---|---|
+| before, sokol_gl | 49,544 (165 a frame) | 946 | 293.4 MB (978 KB a frame) | 8.4 MB |
+| after, `zui_draw` | 480 (1.6 a frame) | 7 | 50.1 MB (167 KB a frame) | 2.2 MB, the frame the atlas is uploaded |
 
 ## 17-draw:06-effects — Effects on the new pipeline
 

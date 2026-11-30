@@ -1920,7 +1920,7 @@ drawn.
 | `shadow` | a shadow: the bounds moved by the offset and grown by the spread on every side, the spread first raised to at least minus half the shorter side; each radius grown by the spread times m (§13.6.4), then clamped to half the shorter side |
 | `clip_begin`, `clip_end` | none: the clip stack; an entry is the device bounding box of the clip through its transforms, intersected with the enclosing entry |
 | `transform_begin`, `transform_end` | none: the transform stack; an entry composes the scale, the enclosing transforms and this one |
-| `backdrop_blur` | until `17-draw:06-effects`, a solid rectangle in its tint, listed as lowered; then a batch boundary that blurs, beneath the tint |
+| `backdrop_blur` | on a device whose `zui_draw.Device.backdrop_blurs` is true, a batch of its own: one solid rectangle, its tint first, even a clear one, its corners, clip and transform, naming its command, beneath which the renderer first draws what lies there blurred, inside the same shape; on any other device the same rectangle among the others, listed as lowered |
 | `material` | a batch of its own: one solid rectangle, its fallback first, its corners, clip and transform, which the material's pipeline draws in its place (§16.8); on a device whose `zui_draw.Device.materials` is false, the same rectangle among the others, listed as lowered |
 | `custom` | a batch boundary that hands the command to the renderer in its place |
 
@@ -2199,15 +2199,18 @@ coverage, quantized to 8 bits, moves by at most 1/510.
 
 #### 13.6.6 Where effects attach
 
-Until its item, a backdrop blur is drawn as its tint (§13.6.2); then it
-is a batch boundary, and `17-draw:06-effects` blurs a reduced copy of
-what lies beneath it. A material is a batch of its own, whose one
-rectangle its pipeline draws (§16.8). Each covers its shape with the
-same `shapeCoverage` and clip as any rectangle. `17-draw:07-vocabulary`
-adds group opacity, rounded and rotated clips, more gradient stops,
-radial gradients and image source rectangles, which `Image.source`
-already carries, and paths, each as a field, a fill or a kind with its
-own coverage written here first.
+A backdrop blur on a device that declares backdrop blurs is a batch of
+its own, its tint's rectangle, before which the renderer blurs what lies
+beneath the rectangle and draws that inside its shape; on a device that
+does not, it is its tint alone (§13.6.2). `17-draw:06-effects` moves the
+blur onto the GPU contract and blurs a reduced copy of what lies
+beneath. A material is a batch of its own, whose one rectangle its
+pipeline draws (§16.8). Each covers its shape with the same
+`shapeCoverage` and clip as any rectangle. `17-draw:07-vocabulary` adds
+group opacity, rounded and rotated clips, more gradient stops, radial
+gradients and image source rectangles, which `Image.source` already
+carries, and paths, each as a field, a fill or a kind with its own
+coverage written here first.
 
 ---
 
