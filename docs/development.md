@@ -57,7 +57,8 @@ Run these from the root:
 | `zig build fmt-check` | fail if any file is not formatted, as CI does |
 | `zig build fmt-md` | format every Markdown file with mdformat, run through [uv](https://docs.astral.sh/uv/) (see *Markdown*, below) |
 | `zig build fmt-md-check` | fail if any Markdown file is not formatted, as the `pre-commit` hook does for what is staged |
-| `zig build ci` | run CI's jobs for what `HEAD` changes since its upstream branch, on this machine (see *CI on this machine*, below); `-- --help` lists its options |
+| `zig build gate` | check what the working tree changes since its upstream branch, natively and in Debug: formatting, `check` for this machine, Windows and macOS, and the tests of the packages it reaches (see *CI on this machine*, below); `-- --help` lists its options |
+| `zig build ci` | rerun CI's Linux jobs for what `HEAD` changes since its upstream branch in a container, and its Windows and macOS legs as cross-checks (see *CI on this machine*, below); no longer what a push runs; `-- --help` lists its options |
 | `zig build hooks` | have git run the hooks in `.githooks/` (sets `core.hooksPath`), and `git blame` skip the commits in `.git-blame-ignore-revs`; run it once per clone |
 
 ## Markdown
@@ -283,10 +284,42 @@ index.
 
 ## CI on this machine
 
-`zig build ci`, and the `pre-push` hook, run `tools/ci/local_ci.py`
-through uv. It reads `.github/workflows/ci.yml` from the commit it
-tests, runs the `changes` job's script to find the affected jobs,
-expands each job's matrix and runs its legs side by side
+### The gate
+
+`zig build gate` runs `tools/ci/gate.py`, which needs only Python 3. It
+asks `.github/scripts/affected_packages.py` which packages the working
+tree's change since its upstream branch reaches, and runs, natively, in
+Debug and in this order, stopping at the first that fails:
+
+1. `zig build fmt-check`;
+2. `zig build check`;
+3. when core is reached, `check` for `wasm32-freestanding` and
+   `powerpc-linux`;
+4. `check-all` in the packages reached, for this machine, for
+   `x86_64-windows` and for `aarch64-macos`, leaving out of the last the
+   packages the script names as needing macOS's SDK (sokol);
+5. `test-all` in the packages reached.
+
+Each command is printed before it runs and timed after. A change that
+reaches no package and not the root's build has nothing to check. With
+no upstream branch, or with `-- --all`, every package is reached;
+`-- --base <commit>` compares with another commit (`-- --base HEAD`
+checks only what is not committed), and `-- --list` prints the commands
+and runs none. `-- --head <commit>` checks a commit instead of the
+working tree: in the working tree when it is clean and at that commit,
+and otherwise in a worktree kept at `.git/local-ci/gate-worktree`, with
+a global Zig cache of its own in `.git/local-ci/gate-global-cache`.
+
+The gate runs no release mode, no other target's tests and nothing that
+needs a display, a browser or a container: CI runs those.
+
+### CI's Linux legs in a container
+
+To reproduce one of CI's Linux legs, as it runs on GitHub, rerun it in
+its container with `zig build ci -- --only <regex>`. `zig build ci` runs
+`tools/ci/local_ci.py` through uv. It reads `.github/workflows/ci.yml`
+from the commit it tests, runs the `changes` job's script to find the
+affected jobs, expands each job's matrix and runs its legs side by side
 (`-- --jobs <n>`), each within its job's `timeout-minutes`:
 
 - a Linux leg runs its steps in an Ubuntu 26.04 container, the one

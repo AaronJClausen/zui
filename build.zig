@@ -114,7 +114,7 @@ pub fn build(b: *std.Build) void {
     addStepInEveryPackage(b, "test-all", "test", "Run every package's tests, each in its own directory, or in the -Dpackages given", selected_packages);
     addStepInEveryPackage(b, "check-all", "check", "Type-check every package for the selected target, each in its own directory, or in the -Dpackages given", selected_packages);
 
-    const hooks = b.step("hooks", "Have git run the hooks in .githooks: format and syntax checks before a commit, CI's jobs before a push; and blame skip the commits in .git-blame-ignore-revs");
+    const hooks = b.step("hooks", "Have git run the hooks in .githooks: format and syntax checks before a commit, the gate before a push; and blame skip the commits in .git-blame-ignore-revs");
     for ([_][2][]const u8{ .{ "core.hooksPath", ".githooks" }, .{ "blame.ignoreRevsFile", ".git-blame-ignore-revs" } }) |setting| {
         const set_git_config = b.addSystemCommand(&.{ "git", "config", setting[0], setting[1] });
         set_git_config.setCwd(b.path("."));
@@ -126,7 +126,14 @@ pub fn build(b: *std.Build) void {
     if (b.args) |arguments| local_ci.addArgs(arguments);
     local_ci.setCwd(b.path("."));
     local_ci.has_side_effects = true;
-    b.step("ci", "Run CI's jobs for what HEAD changes since its upstream, here: Linux's in a container, Windows' and macOS' as cross-checks (`-- --help`)").dependOn(&local_ci.step);
+    b.step("ci", "Rerun CI's Linux jobs for what HEAD changes since its upstream in a container, and Windows' and macOS' as cross-checks; a push runs gate instead (`-- --help`)").dependOn(&local_ci.step);
+
+    const gate = b.addSystemCommand(&.{"python3"});
+    gate.addFileArg(b.path("tools/ci/gate.py"));
+    if (b.args) |arguments| gate.addArgs(arguments);
+    gate.setCwd(b.path("."));
+    gate.has_side_effects = true;
+    b.step("gate", "Check what the working tree changes since its upstream, natively: formatting, check for this machine, Windows and macOS, and the Debug tests of the packages it reaches (`-- --help`)").dependOn(&gate.step);
 
     const formatted_paths = [_][]const u8{ "build.zig", "build.zig.zon", "tests" } ++ packages;
     var excluded_paths: [2 * packages.len + generated_sources.len][]const u8 = undefined;
