@@ -176,14 +176,14 @@ Each job, from its package's directory, fits within 10 minutes:
 - `profile/`, `zui-profile`, a native program: the same job on Linux,
   its tests in Debug with `check` there and for x86-64 Windows and ARM64
   macOS;
-- `renderers/raylib/`: its tests and `check` on Linux, Windows and
-  macOS, and `check -Dzui-tracy=true` on Linux; and in a job of its own
-  on Linux, under `xvfb-run`, its conformance, the `tour` target's visit
-  of every screen, five screenshots, the `test-card` target's drawing of
-  every scene, the test card's `--hidden --script` through the raylib
-  host, and the `review` target's opening of the appearance review, each
-  of which must report clean diagnostics. Only Linux runners give it
-  OpenGL 3.3, through Mesa;
+- `renderers/raylib/`: its tests and `check` on Windows and macOS; and
+  in one job on Linux, which builds it once, its tests, `check` and
+  `check -Dzui-tracy=true`, and under `xvfb-run` its conformance, the
+  `tour` target's visit of every screen, five screenshots, the
+  `test-card` target's drawing of every scene, the test card's
+  `--hidden --script` through the raylib host, and the `review` target's
+  opening of the appearance review, each of which must report clean
+  diagnostics. Only Linux runners give it OpenGL 3.3, through Mesa;
 - `renderers/sokol/`: its tests and `check` on Linux, Windows and macOS,
   its `check` for `wasm32-freestanding` on Linux and with `-Dgl=true` on
   Windows; and its conformance, which reads back through OpenGL, in a
