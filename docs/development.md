@@ -227,6 +227,12 @@ Each job, from its package's directory, fits within 10 minutes:
   alone), and `run -- --frames 120`, which draws the counter's window
   and closes it.
 
+On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
+and `renderers/terminal/`'s checks run in one job, and
+`renderers/raylib/`'s and `renderers/sokol/`'s in another. Each step
+runs when its own package is reached, so a change to one package runs
+that package's steps alone.
+
 Every job sets Zig up through `.github/actions/setup-zig`, which turns
 off Windows Defender's real-time scanning on Windows, where it slows
 every build, and keeps a cache of Zig's for each job, OS and the leg its

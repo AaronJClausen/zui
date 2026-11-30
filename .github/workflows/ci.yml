@@ -291,55 +291,60 @@ jobs:
       - run: ${{ matrix.run }}
 
   # The test card's snapshots are compared exactly, so its tests run where
-  # each OS's own float and libm code would show a difference.
-  test-card-snapshots:
-    name: "apps/test_card: snapshots (${{ matrix.os }})"
+  # each OS's own float and libm code would show a difference. The review's
+  # verdicts and report are compared exactly too, and carry each
+  # permutation's command hash and the audit's measurements.
+  snapshots-and-terminal:
+    name: "snapshots and the terminal (${{ matrix.os }})"
     needs: changes
-    if: needs.changes.outputs.apps-test_card == 'true'
+    if: needs.changes.outputs.apps-test_card == 'true' || needs.changes.outputs.apps-review == 'true' || needs.changes.outputs.renderers-terminal == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-    defaults:
-      run:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - name: Compare the test card's scenes with its snapshots
+        if: needs.changes.outputs.apps-test_card == 'true'
         working-directory: apps/test_card
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - run: zig build test
-
-  # The review's verdicts and report are compared exactly too, and carry
-  # each permutation's command hash and the audit's measurements.
-  review-snapshots:
-    name: "apps/review: snapshots (${{ matrix.os }})"
-    needs: changes
-    if: needs.changes.outputs.apps-review == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
+        run: zig build test
+      - name: Compare the review's verdicts and report with its snapshots
+        if: needs.changes.outputs.apps-review == 'true'
         working-directory: apps/review
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - run: zig build test
+        run: zig build test
+      - name: Run the terminal's tests and zui's renderer suite
+        if: needs.changes.outputs.renderers-terminal == 'true'
+        working-directory: renderers/terminal
+        run: zig build test
+      - if: needs.changes.outputs.renderers-terminal == 'true'
+        working-directory: renderers/terminal
+        run: zig build check
+      - name: Render every screen of the tour a terminal draws, failing on text cut short
+        if: needs.changes.outputs.renderers-terminal == 'true'
+        working-directory: renderers/terminal
+        run: zig build tour -- --dump --every-screen
+      - name: Compare every scene of the test card's cells with its snapshot
+        if: needs.changes.outputs.renderers-terminal == 'true'
+        working-directory: renderers/terminal
+        shell: bash
+        run: |
+          set -o pipefail
+          zig build test-card -- --dump --check 2>&1 | tee dump.txt
+          grep "diagnostics ok: true" dump.txt
+      - name: Run the test card's script through the terminal host's input decoder
+        if: needs.changes.outputs.renderers-terminal == 'true'
+        working-directory: renderers/terminal
+        run: zig build test-card -- --dump --script
 
   terminal:
-    name: "renderers/terminal: test, check and dumps (${{ matrix.os }})"
+    name: "renderers/terminal: test, check and dumps (ubuntu-latest)"
     needs: changes
     if: needs.changes.outputs.renderers-terminal == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         working-directory: renderers/terminal
@@ -360,24 +365,35 @@ jobs:
       - name: Run the test card's script through the terminal host's input decoder
         run: zig build test-card -- --dump --script
 
-  raylib:
-    name: "renderers/raylib: test and check (${{ matrix.os }})"
+  renderers-windows-macos:
+    name: "renderers/raylib and renderers/sokol: test and check (${{ matrix.os }})"
     needs: changes
-    if: needs.changes.outputs.renderers-raylib == 'true'
+    if: needs.changes.outputs.renderers-raylib == 'true' || needs.changes.outputs.renderers-sokol == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: renderers/raylib
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
-      - run: zig build test
-      - run: zig build check
+      - if: needs.changes.outputs.renderers-raylib == 'true'
+        working-directory: renderers/raylib
+        run: zig build test
+      - if: needs.changes.outputs.renderers-raylib == 'true'
+        working-directory: renderers/raylib
+        run: zig build check
+      - if: needs.changes.outputs.renderers-sokol == 'true'
+        working-directory: renderers/sokol
+        run: zig build test
+      - if: needs.changes.outputs.renderers-sokol == 'true'
+        working-directory: renderers/sokol
+        run: zig build check
+      - name: Check the sokol renderer for a native host's win32 window, with OpenGL
+        if: needs.changes.outputs.renderers-sokol == 'true' && runner.os == 'Windows'
+        working-directory: renderers/sokol
+        run: zig build check -Dgl=true
 
   # Only Linux runners give raylib a display, and an OpenGL 3.3 one, through
   # Xvfb and Mesa.
@@ -423,28 +439,6 @@ jobs:
           set -o pipefail
           xvfb-run --auto-servernum zig build review -- --hidden --frames 30 2>&1 | tee review.log
           grep "diagnostics ok: true" review.log
-
-  sokol:
-    name: "renderers/sokol: test and check (${{ matrix.os }})"
-    needs: changes
-    if: needs.changes.outputs.renderers-sokol == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: renderers/sokol
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - run: zig build test
-      - run: zig build check
-      - name: Check the renderer for a native host's win32 window, with OpenGL
-        if: runner.os == 'Windows'
-        run: zig build check -Dgl=true
 
   # The suite reads frames back through OpenGL, which only Linux runners
   # offer, through Xvfb and Mesa.
