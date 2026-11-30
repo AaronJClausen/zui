@@ -3,7 +3,7 @@
 //! ```sh
 //! zig build test-card                                   # interactive window, at rest
 //! zig build test-card -- --scene focused                # hold one scene
-//! zig build test-card -- --hidden --frames 6            # draw every scene once, in a hidden window, then quit
+//! zig build test-card -- --hidden --frames 6            # draw every scene once, in a hidden window, then quit, failing if a frame was not clean
 //! zig build test-card -- --screenshot $PWD/dialog.png --scene dialog  # render offscreen, save a PNG and quit
 //! zig build test-card -- --hidden --script              # run the script through Host.script, checking each step, then quit
 //! ```
@@ -60,6 +60,10 @@ const CardOnRaylib = struct {
 
     pub fn scriptOutcome(app: *const CardOnRaylib) zui_test_card.script.Outcome {
         return app.card.scriptOutcome();
+    }
+
+    pub fn runWasClean(app: *const CardOnRaylib) bool {
+        return app.card.runWasClean();
     }
 
     pub fn zuiRecord(app: *CardOnRaylib, record: *zui.RecordBuilder) void {

@@ -1,11 +1,12 @@
 //! zui's test card, which every backend draws for the checks that run it.
-//! A target names its host, renderer and font system, and `zui_app` runs it:
+//! A target names its host, renderer and font system, and `run` runs it
+//! through `zui_app`:
 //!
 //! ```zig
 //! const App = zui_test_card.App(.{ .Host = zui_raylib.Host, .Renderer = zui_raylib.Renderer, .Text = zui_truetype.Text, .renderer_name = "raylib" });
 //!
 //! pub fn main(init: std.process.Init) !void {
-//!     try zui_app.run(App, init, .{ .title = "zui test card (raylib)", .size = zui_test_card.window_size });
+//!     try zui_test_card.run(App, init, .{ .title = "zui test card (raylib)", .size = zui_test_card.window_size });
 //! }
 //! ```
 
@@ -62,7 +63,7 @@ pub const Config = struct {
 ///
 /// ```sh
 /// --scene <name>       hold one scene; without it, the scenes in turn, a frame each, while --frames is given, and rest otherwise
-/// --frames <count>     quit after this many frames, printing whether every frame was ok
+/// --frames <count>     quit after this many frames, printing whether every frame was ok, and fail if one was not or anything overflowed
 /// --hidden             for the target: keep the window hidden
 /// --screenshot <path>  for the target: save the window once the scene settles, then quit
 /// --script             run the script through the host's input, checking each step, then quit
@@ -207,6 +208,13 @@ pub fn App(comptime config: Config) type {
             return app.script_outcome;
         }
 
+        /// Whether a `--frames` run had every frame ok and no overflow the
+        /// renderer counted; true without `--frames`.
+        pub fn runWasClean(app: *const Self) bool {
+            if (app.options.frame_limit == null) return true;
+            return app.diagnostics_ok and app.layer_overflows == 0 and app.glyph_overflows == 0;
+        }
+
         pub fn zuiDeclare(app: *Self, ui: *Ui) void {
             if (app.script_run != null) {
                 ui.requestFrame();
@@ -246,11 +254,14 @@ pub fn App(comptime config: Config) type {
     };
 }
 
-/// Runs `Target`, a target's application around a card's `App`, as
-/// `zui_app.run` does, then logs how its `--script` ended, once the host
-/// has given back the terminal or closed its window. Fails with
-/// `error.ScriptFailed` when a step failed or the run ended first.
-/// `Target` declares `pub fn scriptOutcome(*const Target) script.Outcome`.
+/// Runs `Target`, a target's application around a card's `App` or the
+/// `App` itself, as `zui_app.run` does, then logs how its `--script`
+/// ended, once the host has given back the terminal or closed its window.
+/// Fails with `error.ScriptFailed` when a step failed or the run ended
+/// first, and then with `error.TestCardRunNotClean` when a `--frames` run
+/// had a frame that was not ok or an overflow. `Target` declares
+/// `pub fn scriptOutcome(*const Target) script.Outcome` and
+/// `pub fn runWasClean(*const Target) bool`.
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {
@@ -269,4 +280,5 @@ pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Optio
     const outcome = session.app.scriptOutcome();
     outcome.log();
     if (outcome.fails()) return error.ScriptFailed;
+    if (!session.app.runWasClean()) return error.TestCardRunNotClean;
 }

@@ -213,6 +213,13 @@ Run from `apps/test_card/`; the tests measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | declare every scene headlessly, in turn and held, on renderers that draw every optional command and none, in pixels and in cells: each region where the card puts it with its content inside it, each scene's hover, press, focus, dialog and scroll, a scene drawn after another the same as the scene held, clean diagnostics, and the text and focus ring meeting their contrast targets with `zui_design.audit`; compare every scene's snapshot with its approved one in `snapshots/`; run the script on the same renderers, and fail it with a button that ignores its press; run the card through `zui_app`, ignoring the host's input; and check the card's compile errors |
+| `zig build test` | declare every scene headlessly, in turn and held, on renderers that draw every optional command and none, in pixels and in cells: each region where the card puts it with its content inside it, each scene's hover, press, focus, dialog and scroll, a scene drawn after another the same as the scene held, clean diagnostics, and the text and focus ring meeting their contrast targets with `zui_design.audit`; compare every scene's snapshot with its approved one in `snapshots/`; run the script on the same renderers, and fail it with a button that ignores its press; run the card through `zui_app`, ignoring the host's input, and see a clean `--frames` run clean; and check the card's compile errors |
 | `zig build check` | compile the tests, natively and for `wasm32-freestanding`, and the program `approve` runs |
 | `zig build approve` | write every scene's snapshot, in pixels and in cells, into `snapshots/` |
+
+A target runs the card with `zui_test_card.run`. A `--frames <count>`
+run logs its frames, overflows and whether every frame's diagnostics
+were ok, and fails with `error.TestCardRunNotClean`, so its process
+exits with an error, when a frame was not ok or the renderer counted a
+layer or glyph atlas overflow; a `--script` run fails first with
+`error.ScriptFailed` when a step failed.

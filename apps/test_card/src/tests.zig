@@ -334,3 +334,19 @@ test "a target runs the card through zui_app at its own size, ignoring the host'
         try testing.expect(!session.ui.hovered(test_card.ids.button));
     }
 }
+
+test "a --frames run is clean when every frame was ok and nothing overflowed, and not after a frame that was not" {
+    if (builtin.os.tag == .freestanding) return error.SkipZigTest;
+    inline for (.{ FakeRenderer(true, .pixel_grid), FakeRenderer(false, cells) }) |Renderer| {
+        const App = test_card.App(.{ .Host = TestHost, .Renderer = Renderer, .Text = zui_truetype.Text, .renderer_name = "a fake renderer" });
+        var session: zui_app.Session(App) = undefined;
+        try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = ignoreNotice });
+        // Past the host's five frames, so the card never asks a host that cannot close to close.
+        session.app.options.frame_limit = 6;
+        while (try session.frame()) {}
+        session.stop();
+        try testing.expect(session.app.runWasClean());
+        session.app.diagnostics_ok = false;
+        try testing.expect(!session.app.runWasClean());
+    }
+}
