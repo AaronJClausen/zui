@@ -1,0 +1,784 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_gpu = @import("zui_gpu");
+const gl = @import("gl.zig");
+const egl = @import("egl.zig");
+const Message = @import("message.zig").Message;
+
+const Allocator = std.mem.Allocator;
+const pipelines = zui_gpu.pipelines;
+const Texture = zui_gpu.Texture;
+const Buffer = zui_gpu.Buffer;
+const Pipeline = zui_gpu.Pipeline;
+const Swapchain = zui_gpu.Swapchain;
+const PixelRegion = zui_gpu.PixelRegion;
+
+/// The texture unit textures are bound to while they are made and
+/// written, past every slot a draw binds, so a draw's bindings stay as
+/// they were.
+const setup_unit = zui_gpu.max_texture_bindings;
+/// How long an execute waits for the oldest in flight before the device
+/// is taken as lost.
+const frame_wait_nanoseconds = 5 * std.time.ns_per_s;
+
+const color_attributes = pipelines.instanceAttributes(.color);
+const extended_color_attributes = pipelines.instanceAttributes(.extended_color);
+const InstanceAttributes = @TypeOf(color_attributes);
+
+/// zui's GPU backend on OpenGL 3.3 core, through the system's EGL, which
+/// it opens at run time with everything of OpenGL it calls: nothing of
+/// either is linked. It draws into textures of its own, with no window,
+/// and an `offscreen` surface's swapchain is such a texture. Each
+/// pipeline is compiled from its `glsl` code when it is made, its
+/// textures and uniform blocks bound by `zui_gpu.pipelines.opengl_names`.
+/// It is called only on the thread that started it, where its context is
+/// current.
+///
+/// ```zig
+/// var gpu: zui_gpu.Gpu(.{ zui_gpu_gl.OpenGl, zui_gpu.Recording(.{}) }) = .{};
+/// try gpu.start(gpa, .{ .pipelines = &.{zui_gpu.pipelines.primitives(.{})} });
+/// ```
+pub const OpenGl = struct {
+    const Self = @This();
+
+    pub const zui_api: zui_gpu.Api = .opengl;
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+
+    gpa: ?Allocator = null,
+    device: enum { stopped, running, lost } = .stopped,
+    context: ?egl.Context = null,
+    functions: gl.Functions = undefined,
+    capacities: zui_gpu.Capacities = .{},
+    max_texture_side: u32 = 0,
+    adapter: []const u8 = "",
+    textures: []?TextureObject = &.{},
+    buffers: []?BufferObject = &.{},
+    programs: []?Program = &.{},
+    swapchains: []?SwapchainImage = &.{},
+    /// The fence of each execute that may still run, oldest at
+    /// `next_frame`.
+    frames: []?gl.Sync = &.{},
+    next_frame: usize = 0,
+    staged_bytes: u32 = 0,
+    vertex_array: gl.Uint = 0,
+    bound: Bound = .{},
+    /// Why the last call that failed did, in the driver's words where it
+    /// gave any: a shader's compile or link log among them.
+    message: Message = .{},
+
+    const TextureObject = struct {
+        description: zui_gpu.TextureDescription,
+        name: gl.Uint,
+        /// Draws into the texture and reads it back; 0 for a texture only
+        /// sampled.
+        framebuffer: gl.Uint,
+    };
+
+    const BufferObject = struct {
+        description: zui_gpu.BufferDescription,
+        name: gl.Uint,
+    };
+
+    const Program = struct {
+        name: gl.Uint,
+        blend: zui_gpu.Blend,
+        stride: u32,
+        attributes: ?*const InstanceAttributes,
+    };
+
+    const SwapchainImage = struct {
+        description: zui_gpu.SwapchainDescription,
+        image: TextureObject,
+        presented: u32 = 0,
+    };
+
+    /// What the context holds bound, so a draw changes only what differs.
+    const Bound = struct {
+        program: gl.Uint = 0,
+        blend: ?zui_gpu.Blend = null,
+        scissor_enabled: bool = false,
+        textures: [zui_gpu.max_texture_bindings]gl.Uint = @splat(0),
+        instances: ?InstanceBinding = null,
+        attributes_enabled: bool = false,
+    };
+
+    const InstanceBinding = struct { buffer: gl.Uint, offset: u32, stride: u32, attributes: *const InstanceAttributes };
+
+    pub fn zuiStart(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
+        const capacities = options.capacities;
+        self.* = .{ .gpa = gpa, .capacities = capacities };
+        errdefer self.release();
+        self.context = try egl.Context.create(&self.message, options.validation);
+        self.functions = switch (gl.Functions.load(&self.context.?)) {
+            .loaded => |functions| functions,
+            .missing => |name| {
+                self.message.set("the driver has no {s}", .{name});
+                return error.FeatureMissing;
+            },
+        };
+        try self.expectOpenGl33();
+        self.textures = try reserveTable(TextureObject, gpa, capacities.textures);
+        self.buffers = try reserveTable(BufferObject, gpa, capacities.buffers);
+        self.programs = try reserveTable(Program, gpa, capacities.pipelines);
+        self.swapchains = try reserveTable(SwapchainImage, gpa, capacities.swapchains);
+        self.frames = try reserveTable(gl.Sync, gpa, @max(1, capacities.frames_in_flight));
+
+        const f = &self.functions;
+        f.glGenVertexArrays(1, @ptrCast(&self.vertex_array));
+        f.glBindVertexArray(self.vertex_array);
+        for (0..color_attributes.len) |location| f.glVertexAttribDivisor(@intCast(location), 1);
+        f.glPixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        f.glPixelStorei(gl.PACK_ALIGNMENT, 1);
+        f.glDisable(gl.DITHER);
+        f.glEnable(gl.BLEND);
+        switch (self.takeError()) {
+            gl.NO_ERROR => {},
+            gl.OUT_OF_MEMORY => return error.OutOfMemory,
+            else => |code| {
+                self.message.set("setting up the context raised {s}", .{gl.errorName(code)});
+                return error.DeviceLost;
+            },
+        }
+        self.device = .running;
+    }
+
+    fn expectOpenGl33(self: *Self) zui_gpu.StartError!void {
+        const f = &self.functions;
+        var major: gl.Int = 0;
+        var minor: gl.Int = 0;
+        f.glGetIntegerv(gl.MAJOR_VERSION, &major);
+        f.glGetIntegerv(gl.MINOR_VERSION, &minor);
+        if (major < 3 or (major == 3 and minor < 3)) {
+            self.message.set("the context is OpenGL {d}.{d}, not 3.3", .{ major, minor });
+            return error.FeatureMissing;
+        }
+        var uniform_offset_alignment: gl.Int = 0;
+        f.glGetIntegerv(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT, &uniform_offset_alignment);
+        if (uniform_offset_alignment <= 0 or @rem(zui_gpu.uniform_alignment, uniform_offset_alignment) != 0) {
+            self.message.set("uniform blocks are bound at multiples of {d} bytes, which {d} is not", .{ uniform_offset_alignment, zui_gpu.uniform_alignment });
+            return error.FeatureMissing;
+        }
+        var max_uniform_block_size: gl.Int = 0;
+        f.glGetIntegerv(gl.MAX_UNIFORM_BLOCK_SIZE, &max_uniform_block_size);
+        if (max_uniform_block_size < zui_gpu.max_uniform_range) {
+            self.message.set("a uniform block holds {d} bytes, fewer than {d}", .{ max_uniform_block_size, zui_gpu.max_uniform_range });
+            return error.FeatureMissing;
+        }
+        var max_texture_size: gl.Int = 0;
+        f.glGetIntegerv(gl.MAX_TEXTURE_SIZE, &max_texture_size);
+        if (max_texture_size < 2048) {
+            self.message.set("textures are at most {d} texels on a side, fewer than 2048", .{max_texture_size});
+            return error.FeatureMissing;
+        }
+        self.max_texture_side = @intCast(max_texture_size);
+        self.adapter = std.mem.span(f.glGetString(gl.RENDERER) orelse "");
+    }
+
+    fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
+        const table = try gpa.alloc(?Entry, capacity);
+        @memset(table, null);
+        return table;
+    }
+
+    pub fn zuiStop(self: *Self) void {
+        self.release();
+    }
+
+    /// Frees everything and leaves the backend stopped, its message kept,
+    /// so a start that failed says why and a second release does nothing.
+    fn release(self: *Self) void {
+        defer {
+            const message = self.message;
+            self.* = .{ .message = message };
+        }
+        const gpa = self.gpa orelse return;
+        if (self.context) |*context| {
+            if (self.device != .lost and context.makeCurrent()) self.deleteObjects();
+            context.destroy();
+            self.context = null;
+        }
+        gpa.free(self.textures);
+        gpa.free(self.buffers);
+        gpa.free(self.programs);
+        gpa.free(self.swapchains);
+        gpa.free(self.frames);
+    }
+
+    fn deleteObjects(self: *Self) void {
+        const f = &self.functions;
+        for (self.frames) |frame| if (frame) |sync| f.glDeleteSync(sync);
+        for (self.textures) |held| if (held) |texture| self.deleteTexture(texture);
+        for (self.swapchains) |held| if (held) |swapchain| self.deleteTexture(swapchain.image);
+        for (self.buffers) |held| if (held) |buffer| f.glDeleteBuffers(1, @ptrCast(&buffer.name));
+        for (self.programs) |held| if (held) |program| f.glDeleteProgram(program.name);
+        if (self.vertex_array != 0) f.glDeleteVertexArrays(1, @ptrCast(&self.vertex_array));
+    }
+
+    /// Why the last call that failed did: start's reason, or a pipeline's
+    /// compile or link log. Valid until the next call.
+    pub fn failureMessage(self: *const Self) []const u8 {
+        return self.message.text();
+    }
+
+    /// Where the context was made: on an EGL device, Mesa's surfaceless
+    /// platform or the default display.
+    pub fn platform(self: *const Self) egl.Platform {
+        return self.context.?.platform;
+    }
+
+    pub fn zuiCapabilities(self: *const Self) zui_gpu.Capabilities {
+        std.debug.assert(self.device != .stopped);
+        return .{
+            .api = zui_api,
+            .adapter = self.adapter,
+            .max_texture_side = self.max_texture_side,
+            .sampled_formats = .initFull(),
+            .render_target_formats = .initFull(),
+            .output_formats = .initFull(),
+            .read_back = true,
+        };
+    }
+
+    pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
+        try self.expectRunning();
+        const slot = &self.programs[@intFromEnum(pipeline)];
+        if (slot.* != null) violation("pipeline {d} is made twice", .{@intFromEnum(pipeline)});
+        const code = description.codeFor(.glsl) orelse return error.ShaderMissing;
+        const attributes: ?*const InstanceAttributes = switch (description.instance_stride) {
+            0 => null,
+            pipelines.instanceStride(.color) => &color_attributes,
+            pipelines.instanceStride(.extended_color) => &extended_color_attributes,
+            else => {
+                self.message.set("{s}: instances of {d} bytes are no primitive's", .{ description.name, description.instance_stride });
+                return error.PipelineRejected;
+            },
+        };
+        const f = &self.functions;
+        const vertex = try self.compile(description.name, gl.VERTEX_SHADER, code.vertex.code);
+        defer f.glDeleteShader(vertex);
+        const fragment = try self.compile(description.name, gl.FRAGMENT_SHADER, code.fragment.code);
+        defer f.glDeleteShader(fragment);
+        const program = f.glCreateProgram();
+        errdefer f.glDeleteProgram(program);
+        f.glAttachShader(program, vertex);
+        f.glAttachShader(program, fragment);
+        f.glLinkProgram(program);
+        f.glDetachShader(program, vertex);
+        f.glDetachShader(program, fragment);
+        var linked: gl.Int = 0;
+        f.glGetProgramiv(program, gl.LINK_STATUS, &linked);
+        if (linked == 0) {
+            self.message.set("{s}: its stages do not link:\n", .{description.name});
+            var written: gl.Sizei = 0;
+            f.glGetProgramInfoLog(program, @intCast(self.message.unused().len), &written, self.message.unused().ptr);
+            self.message.commit(@intCast(written));
+            return error.PipelineRejected;
+        }
+        f.glUseProgram(program);
+        self.bound.program = program;
+        inline for (pipelines.opengl_names.textures, 0..) |name, unit| {
+            const location = f.glGetUniformLocation(program, comptime std.fmt.comptimePrint("{s}", .{name}));
+            if (location >= 0) f.glUniform1i(location, unit);
+        }
+        inline for (pipelines.opengl_names.uniform_blocks, 0..) |name, binding| {
+            const block = f.glGetUniformBlockIndex(program, comptime std.fmt.comptimePrint("{s}", .{name}));
+            if (block != gl.INVALID_INDEX) f.glUniformBlockBinding(program, block, binding);
+        }
+        switch (self.takeError()) {
+            gl.NO_ERROR => {},
+            gl.OUT_OF_MEMORY => return error.OutOfMemory,
+            else => |code_raised| {
+                self.message.set("{s}: binding its textures and uniforms raised {s}", .{ description.name, gl.errorName(code_raised) });
+                return error.PipelineRejected;
+            },
+        }
+        slot.* = .{ .name = program, .blend = description.blend, .stride = description.instance_stride, .attributes = attributes };
+    }
+
+    fn compile(self: *Self, pipeline_name: []const u8, shader_kind: gl.Enum, source: []const u8) zui_gpu.PipelineError!gl.Uint {
+        const f = &self.functions;
+        const shader = f.glCreateShader(shader_kind);
+        if (shader == 0) return self.lostOr(error.PipelineRejected);
+        errdefer f.glDeleteShader(shader);
+        const sources = [_][*]const u8{source.ptr};
+        const lengths = [_]gl.Int{@intCast(source.len)};
+        f.glShaderSource(shader, 1, &sources, &lengths);
+        f.glCompileShader(shader);
+        var compiled: gl.Int = 0;
+        f.glGetShaderiv(shader, gl.COMPILE_STATUS, &compiled);
+        if (compiled == 0) {
+            self.message.set("{s}: its {s} stage does not compile:\n", .{ pipeline_name, if (shader_kind == gl.VERTEX_SHADER) "vertex" else "fragment" });
+            var written: gl.Sizei = 0;
+            f.glGetShaderInfoLog(shader, @intCast(self.message.unused().len), &written, self.message.unused().ptr);
+            self.message.commit(@intCast(written));
+            return error.PipelineRejected;
+        }
+        return shader;
+    }
+
+    pub fn zuiCreateTexture(self: *Self, texture: Texture, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!void {
+        try self.expectRunning();
+        const slot = self.textureSlot(texture);
+        if (slot.* != null) violation("texture {d} is made twice", .{@intFromEnum(texture)});
+        if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
+        slot.* = try self.makeTexture(description);
+    }
+
+    fn makeTexture(self: *Self, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!TextureObject {
+        const f = &self.functions;
+        var made: TextureObject = .{ .description = description, .name = 0, .framebuffer = 0 };
+        f.glGenTextures(1, @ptrCast(&made.name));
+        errdefer self.deleteTexture(made);
+        self.bindForSetup(made.name);
+        f.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        f.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        f.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        f.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        f.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0);
+        f.glTexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0);
+        try self.specifyTexels(&made);
+        if (description.uses.contains(.render_target) or description.uses.contains(.read_back)) {
+            f.glGenFramebuffers(1, @ptrCast(&made.framebuffer));
+            f.glBindFramebuffer(gl.FRAMEBUFFER, made.framebuffer);
+            f.glFramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made.name, 0);
+            const status = f.glCheckFramebufferStatus(gl.FRAMEBUFFER);
+            f.glBindFramebuffer(gl.FRAMEBUFFER, 0);
+            if (status != gl.FRAMEBUFFER_COMPLETE) {
+                self.message.set("a {t} texture of {d} × {d} cannot be drawn into or read (framebuffer status 0x{x})", .{ description.format, description.size[0], description.size[1], status });
+                return error.Unsupported;
+            }
+        }
+        try self.expectNoResourceError();
+        return made;
+    }
+
+    /// Storage for `texture`'s size and format, its texels undefined.
+    fn specifyTexels(self: *Self, texture: *const TextureObject) zui_gpu.ResourceError!void {
+        const description = texture.description;
+        const layout = TexelLayout.of(description.format);
+        self.bindForSetup(texture.name);
+        self.functions.glTexImage2D(gl.TEXTURE_2D, 0, layout.internal_format, @intCast(description.size[0]), @intCast(description.size[1]), 0, layout.format, layout.kind, null);
+        try self.expectNoResourceError();
+    }
+
+    fn expectNoResourceError(self: *Self) zui_gpu.ResourceError!void {
+        switch (self.takeError()) {
+            gl.NO_ERROR => {},
+            gl.OUT_OF_MEMORY => return error.OutOfMemory,
+            else => |code| return self.lose(code),
+        }
+    }
+
+    pub fn zuiWriteTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
+        try self.expectRunning();
+        const held = self.textureAt(texture);
+        expectRegion(held.description, region, texels.len);
+        try self.countStaged(texels.len);
+        const layout = TexelLayout.of(held.description.format);
+        self.bindForSetup(held.name);
+        self.functions.glTexSubImage2D(gl.TEXTURE_2D, 0, @intCast(region.x), @intCast(region.y), @intCast(region.width), @intCast(region.height), layout.format, layout.kind, texels.ptr);
+        try self.expectNoErrorOrLose();
+    }
+
+    pub fn zuiDestroyTexture(self: *Self, texture: Texture) void {
+        if (self.device == .lost) return;
+        self.deleteTexture(self.textureAt(texture).*);
+        self.textures[@intFromEnum(texture)] = null;
+    }
+
+    /// Unbinds it from every unit first, so a texture made later with the
+    /// same name is not taken as bound.
+    fn deleteTexture(self: *Self, texture: TextureObject) void {
+        const f = &self.functions;
+        for (&self.bound.textures) |*bound| {
+            if (bound.* == texture.name) bound.* = 0;
+        }
+        if (texture.framebuffer != 0) f.glDeleteFramebuffers(1, @ptrCast(&texture.framebuffer));
+        if (texture.name != 0) f.glDeleteTextures(1, @ptrCast(&texture.name));
+    }
+
+    pub fn zuiCreateBuffer(self: *Self, buffer: Buffer, description: zui_gpu.BufferDescription) zui_gpu.ResourceError!void {
+        try self.expectRunning();
+        const slot = &self.buffers[@intFromEnum(buffer)];
+        if (slot.* != null) violation("buffer {d} is made twice", .{@intFromEnum(buffer)});
+        if (description.size == 0) return error.Unsupported;
+        const f = &self.functions;
+        var name: gl.Uint = 0;
+        f.glGenBuffers(1, @ptrCast(&name));
+        errdefer f.glDeleteBuffers(1, @ptrCast(&name));
+        const target = bufferTarget(description.use);
+        f.glBindBuffer(target, name);
+        f.glBufferData(target, description.size, null, gl.DYNAMIC_DRAW);
+        try self.expectNoResourceError();
+        slot.* = .{ .description = description, .name = name };
+    }
+
+    pub fn zuiWriteBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) zui_gpu.WriteError!void {
+        try self.expectRunning();
+        const held = self.bufferAt(buffer);
+        const size = held.description.size;
+        if (offset > size or bytes.len > size - offset) violation("a write of {d} bytes at {d} into buffer {d} of {d}", .{ bytes.len, offset, @intFromEnum(buffer), size });
+        try self.countStaged(bytes.len);
+        const target = bufferTarget(held.description.use);
+        self.functions.glBindBuffer(target, held.name);
+        self.functions.glBufferSubData(target, offset, @intCast(bytes.len), bytes.ptr);
+        try self.expectNoErrorOrLose();
+    }
+
+    pub fn zuiDestroyBuffer(self: *Self, buffer: Buffer) void {
+        if (self.device == .lost) return;
+        const held = self.bufferAt(buffer);
+        if (self.bound.instances) |instances| if (instances.buffer == held.name) {
+            self.bound.instances = null;
+        };
+        self.functions.glDeleteBuffers(1, @ptrCast(&held.name));
+        self.buffers[@intFromEnum(buffer)] = null;
+    }
+
+    pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
+        try self.expectRunning();
+        if (!zui_surfaces.contains(std.meta.activeTag(surface))) return error.SurfaceUnsupported;
+        const slot = &self.swapchains[@intFromEnum(swapchain)];
+        if (slot.* != null) violation("swapchain {d} is made twice", .{@intFromEnum(swapchain)});
+        const image = self.makeTexture(swapchainTexture(description)) catch |err| return switch (err) {
+            error.Unsupported => error.SurfaceUnsupported,
+            error.OutOfMemory => error.OutOfMemory,
+            error.DeviceLost => error.DeviceLost,
+        };
+        slot.* = .{ .description = description, .image = image };
+    }
+
+    pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
+        try self.expectRunning();
+        const held = self.swapchainAt(swapchain);
+        held.description.size = size;
+        held.image.description = swapchainTexture(held.description);
+        self.specifyTexels(&held.image) catch |err| return switch (err) {
+            error.Unsupported => error.SurfaceUnsupported,
+            error.OutOfMemory => error.OutOfMemory,
+            error.DeviceLost => error.DeviceLost,
+        };
+    }
+
+    fn swapchainTexture(description: zui_gpu.SwapchainDescription) zui_gpu.TextureDescription {
+        const format: zui_gpu.TextureFormat = switch (description.format) {
+            .sdr => .rgba8_unorm,
+            .scrgb_fp16 => .rgba16_float,
+        };
+        return .{ .size = description.size, .format = format, .uses = .initMany(&.{ .render_target, .read_back }) };
+    }
+
+    pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
+        if (self.device == .lost) return;
+        self.deleteTexture(self.swapchainAt(swapchain).image);
+        self.swapchains[@intFromEnum(swapchain)] = null;
+    }
+
+    /// An `offscreen` swapchain's image is drawn as soon as its execute
+    /// runs, so presenting it only counts it.
+    pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
+        try self.expectRunning();
+        self.swapchainAt(swapchain).presented += 1;
+    }
+
+    pub fn presentedCount(self: *const Self, swapchain: Swapchain) u32 {
+        return self.swapchainAt(swapchain).presented;
+    }
+
+    /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
+    /// reads a texture.
+    pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
+        try self.expectRunning();
+        try self.readTexels(&self.swapchainAt(swapchain).image, region, into);
+    }
+
+    pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
+        try self.expectRunning();
+        const held = self.textureAt(texture);
+        if (!held.description.uses.contains(.read_back)) violation("texture {d} is read back without .read_back", .{@intFromEnum(texture)});
+        try self.readTexels(held, region, into);
+    }
+
+    fn readTexels(self: *Self, texture: *const TextureObject, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
+        expectRegion(texture.description, region, into.len);
+        const f = &self.functions;
+        const layout = TexelLayout.of(texture.description.format);
+        f.glBindFramebuffer(gl.READ_FRAMEBUFFER, texture.framebuffer);
+        f.glReadBuffer(gl.COLOR_ATTACHMENT0);
+        f.glReadPixels(@intCast(region.x), @intCast(region.y), @intCast(region.width), @intCast(region.height), layout.format, layout.kind, into.ptr);
+        f.glBindFramebuffer(gl.READ_FRAMEBUFFER, 0);
+        try self.expectNoErrorOrLose();
+    }
+
+    pub fn zuiExecute(self: *Self, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {
+        try self.expectRunning();
+        if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
+        var draw_count: usize = 0;
+        for (passes) |*pass| draw_count += pass.draws.len;
+        if (draw_count > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draw_count, self.capacities.draws });
+        try self.waitForOldestFrame();
+        const f = &self.functions;
+        for (passes) |*pass| {
+            if (pass.waits.len != 0 or pass.signals.len != 0) violation("a pass waits for or signals a fence, which a backend without zui_sharing has none of", .{});
+            const target = self.targetOf(pass.target);
+            f.glBindFramebuffer(gl.DRAW_FRAMEBUFFER, target.framebuffer);
+            f.glViewport(0, 0, @intCast(target.description.size[0]), @intCast(target.description.size[1]));
+            switch (pass.load) {
+                .keep => {},
+                .clear => |color| {
+                    self.setScissorEnabled(false);
+                    f.glClearColor(color[0], color[1], color[2], color[3]);
+                    f.glClear(gl.COLOR_BUFFER_BIT);
+                },
+            }
+            for (pass.draws) |*draw| self.drawOne(draw, target);
+        }
+        f.glBindFramebuffer(gl.DRAW_FRAMEBUFFER, 0);
+        self.frames[self.next_frame] = f.glFenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        self.next_frame = (self.next_frame + 1) % self.frames.len;
+        f.glFlush();
+        self.staged_bytes = 0;
+        switch (self.takeError()) {
+            gl.NO_ERROR => {},
+            gl.OUT_OF_MEMORY => return error.OutOfMemory,
+            else => |code| return self.lose(code),
+        }
+    }
+
+    fn waitForOldestFrame(self: *Self) error{DeviceLost}!void {
+        const oldest = self.frames[self.next_frame] orelse return;
+        self.frames[self.next_frame] = null;
+        const result = self.functions.glClientWaitSync(oldest, gl.SYNC_FLUSH_COMMANDS_BIT, frame_wait_nanoseconds);
+        self.functions.glDeleteSync(oldest);
+        switch (result) {
+            gl.ALREADY_SIGNALED, gl.CONDITION_SATISFIED => {},
+            else => {
+                self.message.set("an execute did not finish within {d} s", .{frame_wait_nanoseconds / std.time.ns_per_s});
+                self.device = .lost;
+                return error.DeviceLost;
+            },
+        }
+    }
+
+    fn drawOne(self: *Self, draw: *const zui_gpu.Draw, target: *const TextureObject) void {
+        const f = &self.functions;
+        const pipeline_index = @intFromEnum(draw.pipeline);
+        if (pipeline_index >= self.programs.len) violation("pipeline {d} is past its capacity of {d}", .{ pipeline_index, self.programs.len });
+        const program = self.programs[pipeline_index] orelse violation("pipeline {d} was not made", .{pipeline_index});
+        if (self.bound.program != program.name) {
+            f.glUseProgram(program.name);
+            self.bound.program = program.name;
+        }
+        if (self.bound.blend != program.blend) {
+            switch (program.blend) {
+                .premultiplied_over => f.glBlendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA),
+                .replace => f.glBlendFuncSeparate(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA),
+            }
+            self.bound.blend = program.blend;
+        }
+        if (draw.scissor) |scissor| {
+            if (!scissor.fitsIn(target.description.size)) violation("a scissor outside its target", .{});
+            self.setScissorEnabled(true);
+            f.glScissor(@intCast(scissor.x), @intCast(scissor.y), @intCast(scissor.width), @intCast(scissor.height));
+        } else self.setScissorEnabled(false);
+        for (draw.uniforms, 0..) |bound_range, binding| {
+            const range = bound_range orelse continue;
+            const held = self.expectRange(range, .uniforms);
+            if (range.offset % zui_gpu.uniform_alignment != 0 or range.size > zui_gpu.max_uniform_range) violation("uniforms at {d}, {d} long", .{ range.offset, range.size });
+            f.glBindBufferRange(gl.UNIFORM_BUFFER, @intCast(binding), held.name, range.offset, range.size);
+        }
+        for (draw.textures, 0..) |bound_texture, unit| {
+            const name: gl.Uint = if (bound_texture) |texture| name: {
+                const held = self.textureAt(texture);
+                if (!held.description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(texture)});
+                if (held.name == target.name) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
+                break :name held.name;
+            } else 0;
+            if (self.bound.textures[unit] == name) continue;
+            f.glActiveTexture(gl.TEXTURE0 + @as(gl.Enum, @intCast(unit)));
+            f.glBindTexture(gl.TEXTURE_2D, name);
+            self.bound.textures[unit] = name;
+        }
+        self.bindInstances(program, draw.instances);
+        f.glDrawArraysInstanced(gl.TRIANGLE_STRIP, 0, @intCast(draw.vertex_count), @intCast(draw.instance_count));
+    }
+
+    fn bindInstances(self: *Self, program: Program, maybe_range: ?zui_gpu.BufferRange) void {
+        const f = &self.functions;
+        const attributes = program.attributes orelse {
+            self.setAttributesEnabled(false);
+            return;
+        };
+        const range = maybe_range orelse {
+            self.setAttributesEnabled(false);
+            return;
+        };
+        const held = self.expectRange(range, .instances);
+        const binding: InstanceBinding = .{ .buffer = held.name, .offset = range.offset, .stride = program.stride, .attributes = attributes };
+        self.setAttributesEnabled(true);
+        if (self.bound.instances) |bound| if (bound.buffer == binding.buffer and bound.offset == binding.offset and bound.stride == binding.stride and bound.attributes == binding.attributes) return;
+        f.glBindBuffer(gl.ARRAY_BUFFER, held.name);
+        for (attributes) |attribute| {
+            const offset: ?*const anyopaque = @ptrFromInt(range.offset + attribute.offset);
+            const stride: gl.Sizei = @intCast(program.stride);
+            switch (attribute.format) {
+                .uint8x4 => f.glVertexAttribIPointer(attribute.location, 4, gl.UNSIGNED_BYTE, stride, offset),
+                .uint16x2 => f.glVertexAttribIPointer(attribute.location, 2, gl.UNSIGNED_SHORT, stride, offset),
+                .uint16x4 => f.glVertexAttribIPointer(attribute.location, 4, gl.UNSIGNED_SHORT, stride, offset),
+                .unorm8x4 => f.glVertexAttribPointer(attribute.location, 4, gl.UNSIGNED_BYTE, 1, stride, offset),
+                .float16x4 => f.glVertexAttribPointer(attribute.location, 4, gl.HALF_FLOAT, 0, stride, offset),
+                .float32x4 => f.glVertexAttribPointer(attribute.location, 4, gl.FLOAT, 0, stride, offset),
+            }
+        }
+        self.bound.instances = binding;
+    }
+
+    fn setAttributesEnabled(self: *Self, enabled: bool) void {
+        if (self.bound.attributes_enabled == enabled) return;
+        for (0..color_attributes.len) |location| {
+            if (enabled) self.functions.glEnableVertexAttribArray(@intCast(location)) else self.functions.glDisableVertexAttribArray(@intCast(location));
+        }
+        self.bound.attributes_enabled = enabled;
+    }
+
+    fn setScissorEnabled(self: *Self, enabled: bool) void {
+        if (self.bound.scissor_enabled == enabled) return;
+        if (enabled) self.functions.glEnable(gl.SCISSOR_TEST) else self.functions.glDisable(gl.SCISSOR_TEST);
+        self.bound.scissor_enabled = enabled;
+    }
+
+    /// Unit `setup_unit` made active and `name` bound to it.
+    fn bindForSetup(self: *Self, name: gl.Uint) void {
+        self.functions.glActiveTexture(gl.TEXTURE0 + setup_unit);
+        self.functions.glBindTexture(gl.TEXTURE_2D, name);
+    }
+
+    fn expectRunning(self: *Self) error{DeviceLost}!void {
+        switch (self.device) {
+            .running => {},
+            .lost => return error.DeviceLost,
+            .stopped => violation("called before zuiStart", .{}),
+        }
+        if (!self.context.?.makeCurrent()) {
+            self.message.set("its context could not be made current on this thread", .{});
+            self.device = .lost;
+            return error.DeviceLost;
+        }
+    }
+
+    /// The first error GL raised since the last call, the rest cleared.
+    fn takeError(self: *Self) gl.Enum {
+        const first = self.functions.glGetError();
+        if (first == gl.NO_ERROR) return first;
+        var cleared: u8 = 0;
+        while (self.functions.glGetError() != gl.NO_ERROR and cleared < 32) cleared += 1;
+        return first;
+    }
+
+    fn expectNoErrorOrLose(self: *Self) error{DeviceLost}!void {
+        const code = self.takeError();
+        if (code != gl.NO_ERROR) return self.lose(code);
+    }
+
+    /// A lost context, or memory running out where the call has no other
+    /// way to say so, after which GL's state is undefined, loses the
+    /// device; any other error is a call this backend made wrongly.
+    fn lose(self: *Self, code: gl.Enum) error{DeviceLost} {
+        switch (code) {
+            gl.CONTEXT_LOST, gl.OUT_OF_MEMORY => {
+                self.message.set("the driver raised {s}", .{gl.errorName(code)});
+                self.device = .lost;
+                return error.DeviceLost;
+            },
+            else => std.debug.panic("zui_gpu_gl.OpenGl: the driver raised {s} (0x{x})", .{ gl.errorName(code), code }),
+        }
+    }
+
+    fn lostOr(self: *Self, failure: zui_gpu.PipelineError) zui_gpu.PipelineError {
+        const code = self.takeError();
+        if (code == gl.NO_ERROR) return failure;
+        return self.lose(code);
+    }
+
+    fn countStaged(self: *Self, byte_count: usize) error{StagingFull}!void {
+        if (byte_count > self.capacities.staging_bytes - self.staged_bytes) return error.StagingFull;
+        self.staged_bytes += @intCast(byte_count);
+    }
+
+    fn textureSlot(self: *const Self, texture: Texture) *?TextureObject {
+        const index = @intFromEnum(texture);
+        if (index >= self.textures.len) violation("texture {d} is past its capacity of {d}", .{ index, self.textures.len });
+        return &self.textures[index];
+    }
+
+    fn textureAt(self: *const Self, texture: Texture) *TextureObject {
+        if (self.textureSlot(texture).*) |*held| return held;
+        violation("texture {d} was not made", .{@intFromEnum(texture)});
+    }
+
+    fn bufferAt(self: *const Self, buffer: Buffer) *BufferObject {
+        const index = @intFromEnum(buffer);
+        if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
+        if (self.buffers[index]) |*held| return held;
+        violation("buffer {d} was not made", .{index});
+    }
+
+    fn swapchainAt(self: *const Self, swapchain: Swapchain) *SwapchainImage {
+        const index = @intFromEnum(swapchain);
+        if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
+        if (self.swapchains[index]) |*held| return held;
+        violation("swapchain {d} was not made", .{index});
+    }
+
+    fn targetOf(self: *const Self, target: zui_gpu.Target) *const TextureObject {
+        return switch (target) {
+            .swapchain => |swapchain| &self.swapchainAt(swapchain).image,
+            .texture => |texture| image: {
+                const held = self.textureAt(texture);
+                if (!held.description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
+                break :image held;
+            },
+        };
+    }
+
+    fn expectRange(self: *const Self, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) *const BufferObject {
+        const held = self.bufferAt(range.buffer);
+        if (held.description.use != use) violation("buffer {d} holds {t}, not {t}", .{ @intFromEnum(range.buffer), held.description.use, use });
+        const size = held.description.size;
+        if (range.offset > size or range.size > size - range.offset) violation("a range past buffer {d}", .{@intFromEnum(range.buffer)});
+        return held;
+    }
+};
+
+/// How a format's texels are stored and passed to GL.
+const TexelLayout = struct {
+    internal_format: gl.Int,
+    format: gl.Enum,
+    kind: gl.Enum,
+
+    fn of(format: zui_gpu.TextureFormat) TexelLayout {
+        return switch (format) {
+            .rgba8_unorm => .{ .internal_format = gl.RGBA8, .format = gl.RGBA, .kind = gl.UNSIGNED_BYTE },
+            .rg8_unorm => .{ .internal_format = gl.RG8, .format = gl.RG, .kind = gl.UNSIGNED_BYTE },
+            .rgba16_float => .{ .internal_format = gl.RGBA16F, .format = gl.RGBA, .kind = gl.HALF_FLOAT },
+            .rgba32_float => .{ .internal_format = gl.RGBA32F, .format = gl.RGBA, .kind = gl.FLOAT },
+        };
+    }
+};
+
+fn bufferTarget(use: zui_gpu.BufferUse) gl.Enum {
+    return switch (use) {
+        .instances => gl.ARRAY_BUFFER,
+        .uniforms => gl.UNIFORM_BUFFER,
+    };
+}
+
+/// A region within the texture, with exactly its texels' bytes.
+fn expectRegion(description: zui_gpu.TextureDescription, region: PixelRegion, byte_count: usize) void {
+    if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
+    if (byte_count != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(description.format) });
+}
+
+fn violation(comptime format: []const u8, arguments: anytype) noreturn {
+    std.debug.panic("zui_gpu_gl.OpenGl: " ++ format ++ ", which the GPU contract forbids", arguments);
+}

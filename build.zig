@@ -12,6 +12,7 @@ const packages = [_][]const u8{
     "apps/review",
     "draw",
     "gpu",
+    "gpu/gl",
     "themes",
     "examples",
     "examples/template",

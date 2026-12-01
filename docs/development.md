@@ -21,6 +21,7 @@ README lists its steps and what they need:
 [the appearance review](../apps/review/README.md#development),
 [the drawing stage](../draw/README.md#development),
 [the GPU contract](../gpu/README.md#development),
+[the OpenGL backend](../gpu/gl/README.md#development),
 [the text packages](../text/README.md#development),
 [the template project](../examples/template/README.md#build-and-run) and
 [`zui-profile`](../profile/README.md#development).
@@ -193,6 +194,11 @@ minutes:
   Khronos tools installed: `shaders-check`, which validates each GLSL
   and GLSL ES stage and each committed SPIR-V file, then `shaders`,
   failing when the SPIR-V it compiles differs from what is committed;
+- `gpu/gl/`, the OpenGL backend, when it or a package it names changes,
+  in a job from the root with Mesa's EGL installed, where its tests draw
+  on llvmpipe with no GPU and no display: `test-all` and `check-all`
+  with `-Dpackages=gpu/gl`, then `check-all` for x86-64 Windows and for
+  ARM64 macOS;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there, for `wasm32-freestanding` and with

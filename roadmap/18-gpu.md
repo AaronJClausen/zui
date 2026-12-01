@@ -11,8 +11,10 @@ Each backend is small because the stage has already done the work.
 renderer built with two backends starts the second when the first fails;
 no sokol anywhere in the repository.
 
-**Status.** In progress: `18-gpu:01-contract` is done; the shaders and
-the backends are next.
+**Status.** In progress: `18-gpu:01-contract` is done; the shaders are
+in GLSL, GLSL ES and SPIR-V, and OpenGL 3.3 draws them offscreen
+(`18-gpu:04-opengl`, slice 1); the other languages and backends are
+next.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -25,7 +27,7 @@ slices it then.
 | `18-gpu:01-contract` The GPU contract | done |
 | `18-gpu:02-shaders` The shaders | in progress |
 | `18-gpu:03-direct3d` Direct3D | not started |
-| `18-gpu:04-opengl` OpenGL and OpenGL ES | not started |
+| `18-gpu:04-opengl` OpenGL and OpenGL ES | in progress |
 | `18-gpu:05-webgl2` WebGL 2 | not started |
 | `18-gpu:06-vulkan` Vulkan | not started |
 | `18-gpu:07-webgpu` WebGPU | not started |
@@ -306,7 +308,63 @@ window surface on a subsurface's `wl_surface` for a layer.
 **Spec.** §16.4; the GPU contract, to be written by
 `18-gpu:01-contract`.
 
-**Status.** Not started.
+**Status.** In progress: slice 1 is done. The Grounding holds at
+`ccdb9be`, its lines moved: OpenGL 4.3 is asked for at
+`renderers/sokol/src/egl.zig:158`, the host's Linux libraries are linked
+at `hosts/native/build.zig:26` and the renderer's EGL, wayland-egl and
+X11 at `renderers/sokol/build.zig:142`.
+
+`gpu/gl/` is a package of its own, the module `zui_gpu_gl`, whose
+`OpenGl` keeps the GPU contract on OpenGL 3.3 core and links libc alone:
+`zuiStart` opens `libEGL.so.1`, finds every OpenGL entry point through
+`eglGetProcAddress` and makes a context with no window, on each EGL
+device in turn (`EGL_EXT_platform_device`), else Mesa's surfaceless
+platform, else the default display, with no surface where
+`EGL_KHR_surfaceless_context` allows it and a 1 × 1 pbuffer where not. A
+missing library, entry point, display or 3.3 core context is an error
+from `zuiStart` with EGL's reason in `failureMessage()`; where there is
+no EGL to open, as on Windows and macOS, it is `error.DriverMissing`.
+Textures are texture objects with a framebuffer when drawn into or read
+back, uniforms are uniform blocks bound by range, instances one vertex
+array, each pipeline compiled from its `glsl` code when it is made and
+bound by `pipelines.opengl_names`, a compile or link log in
+`failureMessage()`; an execute ends with a fence, the next past
+`frames_in_flight` waits for the oldest. An `offscreen` surface's
+swapchain is a texture; it declares no `zui_sharing`. The test binaries
+need only `libc.so.6` and the loader, and link through LLVM and LLD on
+Linux, as `renderers/sokol/` does, since Zig's linker rejects GCC 16's
+`crt1.o`.
+
+Its `test` runs 13 tests, in Debug and ReleaseSafe, on the RTX 2060
+SUPER's driver and on Mesa's llvmpipe (`__EGL_VENDOR_LIBRARY_FILENAMES`
+naming Mesa's vendor file and `LIBGL_ALWAYS_SOFTWARE=1`), both on the
+EGL device platform: `expectGpuConforms` with the primitive pipeline of
+either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it
+before the recording backend with a material; a debug context; every
+pipeline of `zui_gpu.pipelines` made, and a broken stage refused with
+its log; the present pass copying an SDR scene exactly and decoding
+white into scRGB at the SDR white given; a backdrop blur of one color
+leaving it within a level inside its rectangle and nothing outside; the
+sheen material drawing; and every scene of the test card, built by
+`zui_draw` as the CPU reference builds it, drawn, read back and compared
+with its approved image within `zui_testing.reference_tolerances` for
+the kinds the reference marks at each pixel, each pixel it marks none at
+the background exactly. On both drivers every scene's largest difference
+is 2 levels and no pixel is beyond its tolerance or off the background:
+at a glyph, (53, 6), in `rest`, `hovered`, `pressed`, `focused` and
+`scrolled`, and at (80, 7) in `dialog`, where the reference marks a
+rectangle's interior beneath a kind of larger tolerance. llvmpipe's
+rounding of each blend's products separately costs no scene a level more
+than NVIDIA's. Without the glyph atlas uploaded the comparison fails,
+13,764 pixels beyond in `rest`. The tests take about a second on each
+driver once compiled; where EGL has no device they are skipped, saying
+why. CI runs the package in a job of its own with Mesa's EGL installed,
+so its tests draw on llvmpipe there.
+
+Next: window swapchains on Wayland's and X11's surfaces, which the
+conformance suite against the reference then runs on; OpenGL ES 3; a
+machine without EGL starting the CPU renderer and saying so; and, with
+stage 28, content streams.
 
 ## 18-gpu:05-webgl2 — WebGL 2
 

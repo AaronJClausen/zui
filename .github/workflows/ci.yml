@@ -43,6 +43,7 @@ jobs:
       packages-snapshots: ${{ steps.affected.outputs.packages-snapshots }}
       draw: ${{ steps.affected.outputs.draw }}
       gpu: ${{ steps.affected.outputs.gpu }}
+      gpu-gl: ${{ steps.affected.outputs.gpu-gl }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
@@ -333,6 +334,23 @@ jobs:
       - run: zig build shaders-check
       - name: Fail if the committed SPIR-V is not what the sources compile to
         run: zig build shaders && git diff --exit-code -- src/shaders/spirv
+
+  # Mesa's EGL draws on llvmpipe, with no GPU and no display, so the
+  # backend's tests run here rather than skip.
+  gpu-gl:
+    name: "gpu/gl: OpenGL on llvmpipe, tests and checks"
+    needs: changes
+    if: needs.changes.outputs.gpu-gl == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1-mesa-dri
+      - run: zig build test-all -Dpackages=gpu/gl
+      - run: zig build check-all -Dpackages=gpu/gl
+      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=gpu/gl
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/gl
 
   # The test card's snapshots are compared exactly, so its tests run where
   # each OS's own float and libm code would show a difference. The review's
