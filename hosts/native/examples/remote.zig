@@ -155,6 +155,8 @@ const Script = struct {
     step: usize = 0,
     pressed: bool = false,
     done: bool = false,
+    messages_memory: [zui_tour.messages.memory_bytes]u8 = undefined,
+    messages: ?zui_tour.messages.Messages = null,
 
     const patience_seconds = 20;
     const poll_interval_ns = 50 * std.time.ns_per_ms;
@@ -186,11 +188,18 @@ const Script = struct {
     }
 
     fn saw(self: *Script, frame: anytype, now: zui.Instant) void {
-        if (self.done or !showsTagline(frame, kit.info(steps[self.step].screen).tagline)) return;
+        if (self.done or !showsTagline(frame, self.taglineOf(steps[self.step].screen))) return;
         std.debug.print("{t}: frame {d}, {d} commands, {d:.0} ms into the run\n", .{ steps[self.step].screen, frame.number, frame.commands().len, now.secondsSince(self.started_at) * 1000 });
         self.step += 1;
         self.pressed = false;
         self.done = self.step == steps.len;
+    }
+
+    /// The English tagline of `screen`, as the tour shows it in the base
+    /// language.
+    fn taglineOf(self: *Script, screen: zui_tour.Screen) []const u8 {
+        if (self.messages == null) self.messages = zui_tour.messages.initIn(&self.messages_memory);
+        return zui_tour.messages.taglineOf(&self.messages.?, screen);
     }
 
     /// The tagline's first line is one text command; the rail names every
