@@ -141,6 +141,17 @@ pub const checkHostAndRenderer = contracts.checkHostAndRenderer;
 /// ```
 pub const checkGpu = contracts.checkGpu;
 
+/// Fails to compile, with a message naming the declaration, unless
+/// `Model` implements the model contract: `zuiTurn` and `zuiCancel`, each
+/// of exactly its type in `assist`'s vocabulary. `assist` is
+/// `zui_assist`, which the core cannot import, and
+/// `zui_assist.checkModel(Model)` passes it:
+///
+/// ```zig
+/// comptime zui.checkModel(HarbourModel, zui_assist);
+/// ```
+pub const checkModel = contracts.checkModel;
+
 pub const Waker = sources.Waker;
 pub const Wake = sources.Wake;
 pub const EndFrameInfo = sources.EndFrameInfo;

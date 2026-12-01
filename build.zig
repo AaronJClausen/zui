@@ -37,7 +37,7 @@ const generated_sources = generated: {
     break :generated paths;
 };
 
-const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_async", "zui_tracy", "zui_profile", "zui_locale", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
+const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_async", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
 
 /// Packages with no third-party library, whose module of the same name the
 /// aggregator re-exports. One that links a C library is reached through

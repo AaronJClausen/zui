@@ -206,7 +206,6 @@ last package has landed.
 | `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` | waiting on `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` |
 | `11-polish:31-rich-text-and-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |
 | `30-assist:05-journal` | `core/zui_assist/` | `30-assist:01-assist-in-spec` | |
-| `30-assist:08-models` | `core/zui_assist/`, `core/src/contracts.zig` | `30-assist:01-assist-in-spec` | |
 | `30-assist:02-grants` | `core/zui_assist/`, `core/src/` | `30-assist:01-assist-in-spec`, `29-agents:03-changes-and-problems`, `20-input:02-core-and-modules-adopt` | |
 | `30-assist:03-a-person-first` | `core/zui_assist/`, `core/src/` | `30-assist:02-grants` | |
 | `30-assist:04-plans` | `core/zui_assist/` | `30-assist:03-a-person-first`, `29-agents:06-scripts` | |

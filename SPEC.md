@@ -9010,12 +9010,11 @@ and passes `zui_design.audit` in every design (§19.11).
 
 #### 19.15.9 Models
 
-*(planned: `30-assist:08-models`)*. An application that offers drafted
-actions supplies the model they use, from any provider it chooses, local
-or remote, through a contract checked as every contract is (§16.1). zui
-ships no model and no client of one, and makes no request to a network:
-a model that calls a service does it through the application's `Io`, in
-the application's code.
+An application that offers drafted actions supplies the model they use,
+from any provider it chooses, local or remote, through a contract
+checked as every contract is (§16.1). zui ships no model and no client
+of one, and makes no request to a network: a model that calls a service
+does it through the application's `Io`, in the application's code.
 
 ```zig
 const HarbourModel = struct {
@@ -9030,17 +9029,29 @@ pub fn zuiModel(app: *App) *HarbourModel { return &app.model; }
 ```
 
 ```zig
+pub const TurnId = enum(u32) { _ };
 pub const Conversation = struct {
     turn: TurnId,
     instructions: []const u8,           // zui_assist's, then the action's prompt
     messages: []const Message,          // the person's request, the model's turns, and each tool's result
     tools: []const Tool,                // what the grant allows: the views, propose_plan, and the actions it may name
+    pub fn hash(self: *const Conversation) u32
 };
-pub const Message = struct { role: enum { person, model, tool }, text: []const u8 = "", tool_call: ?ToolCall = null };
+pub const Message = struct { role: Role, text: []const u8 = "", tool_call: ?ToolCall = null, pub const Role = enum(u8) { person, model, tool } };
 pub const Tool = struct { name: []const u8, description: []const u8, parameters: []const u8 };   // a JSON Schema
 pub const ToolCall = struct { id: []const u8, name: []const u8, arguments: []const u8 };          // arguments as JSON
-pub const Piece = union(enum) { text: []const u8, tool_call: ToolCall, ended: enum { finished, cut_short, cancelled, failed } };
+pub const Piece = union(enum) { text: []const u8, tool_call: ToolCall, ended: Ending, pub const Ending = enum(u8) { finished, cut_short, cancelled, failed } };
 pub const TurnError = error{ Busy, Unavailable };
+
+pub const AnswerSink = struct {
+    context: *anyopaque,
+    publishFn: *const fn (*anyopaque, TurnId, Piece) error{TurnEnded}!void,
+    turn: TurnId,
+    /// Copies the piece; TurnEnded once the turn has taken its last.
+    pub fn publish(self: AnswerSink, piece: Piece) error{TurnEnded}!void
+};
+/// The source a model's answers arrive through: `answers.sink(turn, waker)` opens a turn.
+pub fn Answers(comptime answer_bytes: u32) type
 ```
 
 - **The conversation's tools** are those of the grant: `outline`,
@@ -9049,14 +9060,39 @@ pub const TurnError = error{ Busy, Unavailable };
   the actions the plan may call and each one's parameters as a JSON
   Schema. A model never acts: what it proposes is a plan, sealed and
   shown as any agent's is (§19.15.5).
-- **Answers are streamed** as pieces into `AnswerSink`, a source of
-  `zui_assist`'s of `answer_bytes`, so they arrive as deliveries that
-  relay and replay (§14), and the page shows the text as it comes.
+- **One turn at a time.** `zuiTurn` returns `Busy` while a turn of the
+  model's has not ended, and `Unavailable` when it cannot start one;
+  either fails the action, saying so. A turn ends with exactly one
+  `.ended`, which after `zuiCancel` is `.cancelled`.
+- **Answers are streamed** as pieces into `AnswerSink`, a sink of
+  `zui_assist.Answers(answer_bytes)`, a source of `zui_assist`'s (§14.2)
+  holding one ring of `answer_bytes`, so they arrive as deliveries that
+  relay and replay (§14), and the page shows the text as it comes. The
+  UI thread opens a turn with `answers.sink(turn, waker)` before
+  `zuiTurn`; the model publishes from one thread at a time, never waits,
+  and the sink wakes the host. A piece that does not fit is refused, as
+  a full source refuses (§14.7): of a text, what fits is kept, cut
+  between characters; a tool call is refused whole; and the sink ends
+  the turn `.cut_short` itself. Every publish after a turn's `.ended` is
+  refused, `TurnEnded`. A delivery is the bytes one swap took, so a
+  replay reads the same pieces with no model.
 - **A tool call is checked** before it is answered: a name not among the
   conversation's tools, or arguments that do not match the tool's
   schema, are refused, the refusal given to the model as the tool's
   result and counted; past `max_refused_calls` the turn is cancelled and
-  the action fails, saying why. A `propose_plan` whose plan does not
+  the action fails, saying why. `zui_assist.ToolCallChecker`, over the
+  conversation and the call in scratch fixed at `init`, checks the
+  keywords `type` (`object`, `array`, `string`, `integer`, `number`,
+  `boolean`), `properties`, `required`, `additionalProperties` as a
+  boolean, `items` as one schema and `enum` of strings, and reads past
+  `description` and `title`; every call of a tool whose schema uses
+  another keyword, or nests deeper than 32, is refused, never accepted
+  unchecked. A refusal says where: "refused: the arguments of berth do
+  not match its schema: crew[0].name must be a string".
+  `max_refused_calls` counts the refused calls of the whole drafted
+  action, and `max_model_turns` its turns, in
+  `zui_assist.DraftBudget(.{ .max_model_turns, .max_refused_calls })`,
+  which the action's runner owns. A `propose_plan` whose plan does not
   parse is answered with the error of §19.15.5, so the model can mend
   it, within `max_model_turns`.
 - **What the model reads is data.** View text reaches it inside tool
@@ -9067,10 +9103,33 @@ file of JSON lines, one piece a line under the hash of the conversation
 it answers, so a test runs with no network and fails when a prompt, a
 tool or a view the model was shown has changed: "RecordingModel: turn 1
 was recorded for conversation 9be4d07a, and is asked by 51f0c6e2; record
-it again with ZUI_ASSIST_RECORD".
-`zui_assist.testing.expectModelConforms` runs the contract's suite on
-any model, since `zui_testing` lies beneath `zui_assist` in the module
-graph and cannot name it.
+it again with ZUI_ASSIST_RECORD". It takes the recording's bytes at
+`init`, with scratch for one line, so it opens nothing (a test embeds
+them), and answers a whole turn inside `zuiTurn`; a failure is the
+turn's text, ending `.failed`.
+`RecordingModel.writeTurn(writer, conversation, pieces)` writes one
+turn's lines; *(planned: `30-assist:09-actions`)* with
+`ZUI_ASSIST_RECORD` set, the action's runner records the model it runs
+into the recording.
+
+**The conversation's hash,** `conversation.hash()`, is the first 32 bits
+of the SHA-256 of its instructions, then the count of its messages and,
+for each, its role as a byte (0 the person, 1 the model, 2 a tool), its
+text, and a byte saying whether it has a tool call (0 or 1) followed by
+the call's id, name and arguments, then the count of its tools and, for
+each, its name, description and parameters. Each count is a `u32`, and
+each text its length as a `u32` and then its bytes, little-endian. The
+turn is not hashed. It is written as 8 hex digits, `94e9a391`.
+
+`zui_assist.testing.expectModelConforms(Model, &model, .{ .io = io })`
+runs the contract's suite on any model, since `zui_testing` lies beneath
+`zui_assist` in the module graph and cannot name it. It checks the
+contract, then asks two turns of
+`zui_assist.testing.conformance_conversation`: the first must end in
+exactly one `.ended`, with nothing after it and each tool call accepted
+by the check; from inside the second's first piece, on the thread that
+publishes it, it asks a third turn, which must fail `Busy`, and cancels
+the second, which must end `.cancelled`.
 
 ```json
 {"conversation":"9be4d07a","text":"Three vessels arrive on Monday; berth 4 is free from 06:00."}
@@ -9252,10 +9311,18 @@ Each is pinned by a compile-error case:
   `"zui_assist: action plan_week is drafted, which needs a model; declare pub fn zuiModel(app: *demo.App) *Model"`.
 - A model of another shape:
   `"zui_assist: demo.HarbourModel.zuiTurn must be fn (*demo.HarbourModel, std.Io, *const zui_assist.Conversation, zui_assist.AnswerSink) zui_assist.TurnError!void"`,
-  in the same words for `zuiCancel`.
+  in the same words for `zuiCancel`; one without either: "zui_assist:
+  demo.HarbourModel does not implement the model contract: missing
+  `zuiTurn`"; a model that is not a struct: "zui_assist: a model must be
+  a struct type, got u8"; and `zui.checkModel` given another vocabulary
+  than `zui_assist`: "zui_assist: checkModel takes the model contract's
+  vocabulary, zui_assist, as its second argument, got u8". A misspelled
+  declaration is the core's: "zui: demo.HarbourModel declares unknown
+  `zuiCancle`".
 - A capacity out of its range: "zui_assist: Config.retention_days must
   be from 1 to 3650, got 0", and in the same words for every capacity of
-  §19.15.13.
+  §19.15.13, `Answers` checking `answer_bytes` and `DraftBudget`
+  `max_model_turns` and `max_refused_calls`.
 
 #### 19.15.15 What it costs
 

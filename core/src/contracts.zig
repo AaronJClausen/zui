@@ -16,7 +16,7 @@ const WidgetState = @import("interaction.zig").WidgetState;
 /// Every `zui`-prefixed declaration of every contract. One that is not
 /// here belongs to no contract, which is almost always a misspelling.
 const known_declarations = text_declarations ++ source_declarations ++ renderer_declarations ++
-    host_declarations ++ tracer_declarations ++ skin_declarations ++ wire_declarations ++ app_declarations ++ design_declarations ++ gpu_declarations;
+    host_declarations ++ tracer_declarations ++ skin_declarations ++ wire_declarations ++ app_declarations ++ design_declarations ++ gpu_declarations ++ model_declarations;
 
 const text_declarations = [_][]const u8{ "zuiMeasure", "zuiSegment", "zui_thread_safe", "zuiFingerprint" };
 const source_declarations = [_][]const u8{ "zuiSwap", "zuiView", "zuiDelivery", "zuiInject", "zuiPending", "zuiEndFrame", "zuiRefusedCount" };
@@ -39,7 +39,7 @@ const tracer_declarations = [_][]const u8{ "zuiBegin", "zuiEnd" };
 const skin_declarations = [_][]const u8{"zuiStyle"};
 const wire_declarations = [_][]const u8{ "zuiSerialize", "zuiDeserialize" };
 /// Declared by an application that `zui_app` runs.
-const app_declarations = [_][]const u8{ "zuiDeclare", "zuiLoader" };
+const app_declarations = [_][]const u8{ "zuiDeclare", "zuiLoader", "zuiModel" };
 /// Declared by a component that `zui.design.Tokens` styles, and by an
 /// application's extra roles.
 const design_declarations = [_][]const u8{ "zuiAppearance", "zuiDistinguish", "zuiPairs", "zuiPreviews" };
@@ -56,6 +56,10 @@ const gpu_required_calls = [_][]const u8{
 const gpu_fence_calls = [_][]const u8{ "zuiCreateFence", "zuiDestroyFence", "zuiFenceCompleted" };
 /// Declared exactly when `zui_sharing` includes `.across_processes`.
 const gpu_process_calls = [_][]const u8{ "zuiExport", "zuiImport" };
+/// A model's, which `zui_assist` runs its drafted actions on.
+const model_declarations = [_][]const u8{ "zuiTurn", "zuiCancel" };
+/// What `checkModel` reads from the vocabulary it is given.
+const model_vocabulary_declarations = [_][]const u8{ "Conversation", "AnswerSink", "TurnError", "TurnId" };
 /// What `checkGpu` reads from the vocabulary it is given.
 const gpu_vocabulary_declarations = [_][]const u8{
     "Api",           "StartOptions",      "StartError",         "Capabilities",         "Pipeline",       "PipelineDescription",
@@ -495,6 +499,27 @@ fn gpuCalls(comptime Backend: type, comptime gpu: type) []const HostCall {
         .{ .declaration = "zuiExport", .Expected = fn (*Backend, gpu.Shareable) gpu.ShareError!gpu.SharedHandle, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable) zui_gpu.ShareError!zui_gpu.SharedHandle" },
         .{ .declaration = "zuiImport", .Expected = fn (*Backend, gpu.Shareable, gpu.SharedHandle) gpu.ShareError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable, zui_gpu.SharedHandle) zui_gpu.ShareError!void" },
     };
+}
+
+/// The model contract. The core cannot import `zui_assist`, which names
+/// the core, so the caller passes it as `assist` and each signature is
+/// compared with its types.
+pub fn checkModel(comptime Model: type, comptime assist: type) void {
+    if (@typeInfo(Model) != .@"struct") @compileError("zui_assist: a model must be a struct type, got " ++ @typeName(Model));
+    const is_vocabulary = @typeInfo(assist) == .@"struct" and for (model_vocabulary_declarations) |declaration| {
+        if (!@hasDecl(assist, declaration)) break false;
+    } else true;
+    if (!is_vocabulary) @compileError("zui_assist: checkModel takes the model contract's vocabulary, zui_assist, as its second argument, got " ++ @typeName(assist));
+    const name = @typeName(Model);
+    checkKnownDeclarations(Model);
+    const calls = [_]HostCall{
+        .{ .declaration = "zuiTurn", .Expected = fn (*Model, std.Io, *const assist.Conversation, assist.AnswerSink) assist.TurnError!void, .expected_name = "fn (*" ++ name ++ ", std.Io, *const zui_assist.Conversation, zui_assist.AnswerSink) zui_assist.TurnError!void" },
+        .{ .declaration = "zuiCancel", .Expected = fn (*Model, assist.TurnId) void, .expected_name = "fn (*" ++ name ++ ", zui_assist.TurnId) void" },
+    };
+    for (calls) |call| {
+        if (!@hasDecl(Model, call.declaration)) @compileError("zui_assist: " ++ name ++ " does not implement the model contract: missing `" ++ call.declaration ++ "`");
+        if (@TypeOf(@field(Model, call.declaration)) != call.Expected) @compileError("zui_assist: " ++ name ++ "." ++ call.declaration ++ " must be " ++ call.expected_name);
+    }
 }
 
 pub fn checkSources(comptime Sources: type) void {

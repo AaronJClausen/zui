@@ -4530,6 +4530,35 @@ These names compile, but they don't do anything yet. This list is from
   ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
   ```
 
+- **A model for an application's actions, `zui_assist`**: a model from
+  any provider is checked by `zui_assist.checkModel`, answers a
+  `Conversation` in pieces through an `AnswerSink` into
+  `zui_assist.Answers`, a source that relays and replays, and has each
+  tool call checked against its tool's JSON Schema by `ToolCallChecker`.
+  `RecordingModel` answers from a file of JSON lines, and
+  `zui_assist.testing.expectModelConforms` runs the contract's suite on
+  any model. Nothing runs a model yet: the actions, plans and grants
+  that would are to come.
+
+  ```zig
+  const zui_assist = @import("zui_assist");
+
+  const HarbourModel = struct {
+      pub fn zuiTurn(self: *HarbourModel, io: std.Io, conversation: *const zui_assist.Conversation, answer: zui_assist.AnswerSink) zui_assist.TurnError!void {
+          try self.client.start(io, conversation, answer);
+      }
+      pub fn zuiCancel(self: *HarbourModel, turn: zui_assist.TurnId) void {
+          self.client.cancel(turn);
+      }
+  };
+
+  test "the harbour's model answers from its recording" {
+      var scratch: [4096]u8 = undefined;
+      var model: zui_assist.RecordingModel = .init(@embedFile("plan-week.jsonl"), &scratch);
+      try zui_assist.testing.expectModelConforms(zui_assist.RecordingModel, &model, .{ .io = std.testing.io });
+  }
+  ```
+
 - **The profiler's viewer and its later parts**: `zui-profile view`,
   `record` and `run`, and the reports' startup and closing, are to come;
   `zui-profile` names addresses only from DWARF, and on Windows nothing

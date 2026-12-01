@@ -31,6 +31,7 @@
         "zui_tracy",
         "zui_profile",
         "zui_locale",
+        "zui_assist",
         "zui_app",
         "zui_wire",
         "zui_debug",

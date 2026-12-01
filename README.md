@@ -150,6 +150,8 @@ exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
 exe.root_module.addImport("zui_profile", zui.module("zui_profile"));
 // Message catalogs, one per language, checked at comptime.
 exe.root_module.addImport("zui_locale", zui.module("zui_locale"));
+// What an application's users bring an agent through: so far the model contract and a recording model.
+exe.root_module.addImport("zui_assist", zui.module("zui_assist"));
 // Text: what font systems and renderers share, the bundled typefaces, and the default font system.
 exe.root_module.addImport("zui_glyphs", zui.module("zui_glyphs"));
 exe.root_module.addImport("zui_fonts", zui.module("zui_fonts"));
@@ -185,7 +187,7 @@ API, what it draws or reports, its limits, and its build steps.
 
 | Package | Directory | What it is |
 |---|---|---|
-| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing`, `zui_tracy`, `zui_profile` and `zui_locale` |
+| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing`, `zui_tracy`, `zui_profile`, `zui_locale` and `zui_assist` |
 | `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; no renderer draws through it yet |
 | `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU |
 | `zui_gpu_gl` | [gpu/gl/](gpu/gl/README.md) | zui's GPU backends on OpenGL 3.3 core and OpenGL ES 3.0, through EGL opened at run time, drawing the drawing stage's pipelines into textures of its own and into Wayland and X11 windows; no renderer drives it yet |

@@ -1,0 +1,6 @@
+{"conversation":"94e9a391","text":"Three vessels arrive on Monday; berth 4 is free from 06:00."}
+{"conversation":"94e9a391","tool_call":{"id":"c1","name":"propose_plan","arguments":{"title":"Berth Monday's arrivals","steps":["call berth {\"vessel\":4812,\"berth\":4}"]}}}
+{"conversation":"94e9a391","ended":"finished"}
+{"conversation":"94e9a391","text":"Kestrel arrives first, at 06:10."}
+{"conversation":"94e9a391","text":"Then Osprey, at 09:30."}
+{"conversation":"94e9a391","ended":"finished"}

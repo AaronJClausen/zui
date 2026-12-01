@@ -249,6 +249,15 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "locale_lacks_form", .expected_error = "zui_locale: fr's unread_messages lacks the form many, which fr's cardinal rules choose for 1000000" },
     .{ .name = "locale_never_chosen_form", .expected_error = "zui_locale: en's unread_messages has the form few, which en's cardinal rules never choose" },
     .{ .name = "locale_no_cldr_data", .expected_error = "zui_locale: CLDR has no data for the locale tlh" },
+    .{ .name = "assist_model_not_a_struct", .expected_error = "zui_assist: a model must be a struct type, got u8" },
+    .{ .name = "assist_model_not_given_vocabulary", .expected_error = "zui_assist: checkModel takes the model contract's vocabulary, zui_assist, as its second argument, got u8" },
+    .{ .name = "assist_model_missing_turn", .expected_error = "zui_assist: assist_model_missing_turn.HarbourModel does not implement the model contract: missing `zuiTurn`" },
+    .{ .name = "assist_model_turn_wrong_signature", .expected_error = "zui_assist: assist_model_turn_wrong_signature.HarbourModel.zuiTurn must be fn (*assist_model_turn_wrong_signature.HarbourModel, std.Io, *const zui_assist.Conversation, zui_assist.AnswerSink) zui_assist.TurnError!void" },
+    .{ .name = "assist_model_cancel_wrong_signature", .expected_error = "zui_assist: assist_model_cancel_wrong_signature.HarbourModel.zuiCancel must be fn (*assist_model_cancel_wrong_signature.HarbourModel, zui_assist.TurnId) void" },
+    .{ .name = "assist_model_unknown_declaration", .expected_error = "zui: assist_model_unknown_declaration.HarbourModel declares unknown `zuiCancle`" },
+    .{ .name = "assist_answer_bytes", .expected_error = "zui_assist: Config.answer_bytes must be from 4096 to 16777216, got 100" },
+    .{ .name = "assist_max_model_turns", .expected_error = "zui_assist: Config.max_model_turns must be from 1 to 255, got 0" },
+    .{ .name = "assist_max_refused_calls", .expected_error = "zui_assist: Config.max_refused_calls must be from 1 to 255, got 0" },
 };
 
 const module_graph = @import("module_graph.zig");
@@ -267,6 +276,7 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_profile", .root_source_file = "zui_profile/zui_profile.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_locale", .root_source_file = "zui_locale/zui_locale.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_assist", .root_source_file = "zui_assist/zui_assist.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_widgets_data", .root_source_file = "zui_widgets_data/zui_widgets_data.zig", .imports = &.{ "zui", "zui_widgets", "zui_color" }, .test_imports = &.{ "zui_testing", "zui_design", "zui_color" } },
     .{ .name = "zui_widgets_views", .root_source_file = "zui_widgets_views/zui_widgets_views.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
@@ -335,7 +345,7 @@ pub fn build(b: *std.Build) void {
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const TestedModule{
-        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect") },
+        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
         &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
@@ -395,6 +405,17 @@ pub fn build(b: *std.Build) void {
     modules.addExposedImportsTo(check_object.root_module);
     const check_step = b.step("check", "Type-check zui for the selected target");
     check_step.dependOn(&check_object.step);
+    // CI checks wasm32-freestanding too, where zui_assist must compile.
+    const assist_check_object = b.addObject(.{
+        .name = "zui_assist_check",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("zui_assist/instantiate.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    modules.addExposedImportsTo(assist_check_object.root_module);
+    check_step.dependOn(&assist_check_object.step);
 
     const bench_zui = releaseFastZui(b, target, build_options);
     const bench_options = b.addOptions();
@@ -499,7 +520,7 @@ pub fn build(b: *std.Build) void {
 
     addCldrStep(b);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }
