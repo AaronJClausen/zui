@@ -395,7 +395,11 @@ makes each again under its id once the device is back, its producer's
 `acquire` returning null meanwhile, and a producer in another process is
 sent its stream's handles again; a child surface the host loses leaves
 its stream on its textures until the host places one again (SPEC.md
-§16.9).
+§16.9). A lost device the program made is never made again by zui:
+`zui_app` stops the backend and asks the program for another through
+`zuiDevice` (SPEC.md §16.10.9), so the path that restores zui's own
+device restores from a device it is handed as well; that path is built
+here, and the adopted case is `31-compute:08-adopted-loss`'s.
 
 **Done when.**
 

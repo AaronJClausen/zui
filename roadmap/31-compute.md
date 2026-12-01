@@ -15,7 +15,8 @@ stream written by a compute kernel, on Direct3D 12 and on Vulkan; the
 simulation's queue is never waited on by zui before `zuiStop`; and each
 frame's budget reports zui's own CPU and GPU time.
 
-**Status.** Not started.
+**Status.** In progress: sharing the GPU is in the spec, SPEC.md §16.10
+(`31-compute:01-in-spec`); no code is built.
 
 The Direct3D 12 and Vulkan backends (`18-gpu:03-direct3d`,
 `18-gpu:06-vulkan`) are not yet written. `31-compute:01-in-spec` goes
@@ -27,7 +28,7 @@ rather than changed to afterwards.
 
 | Item | Status |
 |---|---|
-| `31-compute:01-in-spec` Sharing the GPU, in the spec | not started |
+| `31-compute:01-in-spec` Sharing the GPU, in the spec | done |
 | `31-compute:02-adopt-a-device` A device the program made | not started |
 | `31-compute:03-gpu-timing` zui's GPU time | not started |
 | `31-compute:04-frame-budget` Each frame's budget | not started |
@@ -119,9 +120,9 @@ adopted device's loss.
 
 **Done when.**
 
-- [ ] SPEC.md states each of the above, with the compile-error message
+- [x] SPEC.md states each of the above, with the compile-error message
   of each mistake
-- [ ] the Plans of the backends and of `19-present:04-loss-and-resize`
+- [x] the Plans of the backends and of `19-present:04-loss-and-resize`
   say what they build for it
 
 **Waits for** `18-gpu:01-contract`, `19-present:01-contract`.
@@ -129,7 +130,37 @@ adopted device's loss.
 **Spec.** §16.3, §16.8, §16.9, §19.5; the section on sharing the GPU,
 written by this item.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §16.10 states sharing the GPU: what a backend
+does as a tenant, declared in `zui_tenancy` as `.adopt`, `.timing`,
+`.record_into` and `.compute_streams`, and nothing without it; a device
+the program made, `zui.AdoptedDevice`, given in `RendererSetup.device`
+and `StartOptions.adopt`, checked for what zui needs, never destroyed,
+with one queue zui's and, on Vulkan, the program's
+`vkGetInstanceProcAddr` and lock, and `zuiSurfaceAdapter` naming the
+adapter that drives a window (§16.10.1); every backend waiting only on
+its own work, checked by a second queue in `expectGpuConforms`
+(§16.10.2); its queue's priority, its memory budget and the system's
+(§16.10.3); zui's GPU time on the program's clock, `zuiTimings` and the
+renderer's `zuiGpuTimes` (§16.10.4); `zui_app.FrameBudget` through
+`zuiFrameBudget`, with `FrameClock.refresh_range_ns` (§16.10.5);
+`zuiRecordInto` onto the program's image in its command list, the
+`target` path's `.recorded` case run by a `Session` (§16.10.6); a
+storage use, `zuiImportFence` and a stream's `.this_frame` sync, waited
+for on the GPU and only for work already submitted (§16.10.7); zui's
+tasks only through the program's `Io`, and `Session.threads()`
+(§16.10.8); a lost adopted device replaced by the program through the
+same `zuiDevice` that gave it (§16.10.9); and each mistake's
+compile-error message (§16.10.10). §15.1, §16.2, §16.3, §16.4, §16.8,
+§16.9 and §19.5 follow. Where the plan above differed, the spec's is
+kept: one call, `zuiDevice` with a reason, both starts and replaces a
+device, in place of `zuiDeviceLost`; what a backend does is one set,
+`zui_tenancy`, as `zui_sharing` is, in place of `zui_adopt`; and a
+window the program presents is the existing `target` path's, not a new
+one. The Plans of `18-gpu:03-direct3d`, `18-gpu:06-vulkan` and
+`19-present:04-loss-and-resize` say what they build for it. The
+compile-error cases land with the checks, in
+`31-compute:02-adopt-a-device` to `31-compute:08-adopted-loss`, as
+`28-embed:01-embedding-in-spec`'s did. Markdown only; no code changed.
 
 ## 31-compute:02-adopt-a-device — A device the program made
 
@@ -221,8 +252,9 @@ of its own.
 
 **Grounding** (at `d2cd78e`). As `31-compute:01-in-spec`'s.
 
-**Plan.** `zuiRecordInto` on Direct3D 12 and Vulkan; `zui_app` driving a
-window it does not present, the program calling `zuiPresenting`; the
+**Plan.** `zuiRecordInto` and `zuiImportFence` on Direct3D 12 and
+Vulkan; the `target` path's `.recorded` case on the stepped host, a
+`Session` calling `recordInto` and `presented` for the program; the
 renderer suite's scenes drawn into a test's own image and compared with
 the reference.
 
@@ -293,9 +325,9 @@ comes back with its state.
 **Grounding** (at `d2cd78e`). As `31-compute:01-in-spec`'s.
 
 **Plan.** On `DeviceLost` with an adopted device, `zui_app` stops the
-backend, calls `zuiDeviceLost`, holds the UI while it returns null, and
-restarts on the device it returns, as `19-present:04-loss-and-resize`
-restores a device zui made.
+backend, calls `zuiDevice` with `.lost`, holds the UI while it returns
+null, and restarts on the device it returns, as
+`19-present:04-loss-and-resize` restores a device zui made.
 
 **Done when.**
 

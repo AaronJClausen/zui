@@ -3057,6 +3057,7 @@ reader's tail, which races with the read.
 | a source | published into from any thread; swapped, read and settled by its one `Context` |
 | `Waker.wake` | any thread; sticky |
 | the text contract | the UI thread, and also zui's measuring tasks when `zui_thread_safe` |
+| zui's own tasks | no thread of zui's own: `zui_app`'s render task and the measuring tasks run through the program's `Io`, and `Session.threads()` says where they last ran (§16.10.8) |
 
 ### 15.2 Frames in flight
 
@@ -3170,10 +3171,14 @@ pub const RendererSetup = struct {
     io: std.Io,
     surface: ?Surface,          // the window drawn first; null when it starts before any exists
     preferences: RendererPreferences = .{},
+    device: ?AdoptedDevice = null,   // a device the program made, to draw on (§16.10.1)
 };
 pub const RendererPreferences = struct {
     power: PowerPreference = .default,
     validation: bool = false,   // the graphics API's validation layers, where it has them
+    queue_priority: QueuePriority = .high,   // §16.10.3
+    memory_budget_bytes: ?u64 = null,
+    timing: bool = false,                    // §16.10.4
 };
 pub const PowerPreference = enum { default, low_power, high_performance };
 
@@ -3384,6 +3389,7 @@ pub const FrameClock = struct {
     ready: bool = true,                  // false while the last frame committed is not yet shown, or the window is hidden
     predicted: ?Instant = null,          // when a frame committed now is expected on screen
     refresh_ns: u64 = 0,                 // the display's refresh interval; 0 when unknown or variable
+    refresh_range_ns: ?[2]u64 = null,    // the shortest and longest interval, when the refresh is variable (§16.10.5)
     shown: ?FrameShown = null,           // the last frame the platform showed
     unacknowledged_size: ?[2]u32 = null, // the pixel size the platform asked for, which no frame has been presented at yet
 };
@@ -3658,7 +3664,7 @@ pub const Surface = struct {
         host_buffers: HostBuffers,     // pixel buffers the host lends for a native window, as shared memory or a GPU's shared buffers
         cells: Cells,                  // the writer the host gives for a character grid
         wire: Wire,                    // a connection to another process (§19.6)
-        target: Target,                // an embedder's target: .offscreen, an image of the renderer's own, or .embedded, the framebuffer the embedder bound
+        target: Target,                // an embedder's target: .offscreen, an image of the renderer's own; .embedded, the framebuffer the embedder bound; or .recorded, the image and command list the program gives each frame (§16.10.6)
     };
     pub const NativeWindow = union(enum) {
         win32: struct { hwnd: *anyopaque },
@@ -3920,9 +3926,11 @@ with `.{}` and starts it.
   one of `StartError`: `DriverMissing` (the system's library is not
   there or not loadable), `NoSuitableAdapter`, `FeatureMissing` (the
   device lacks something the contract needs), `OutOfMemory` and
-  `DeviceLost`. An API that starts asynchronously, as WebGPU's
-  `requestDevice` does, is started by its page before `zuiStart`, which
-  then takes the device it was given.
+  `DeviceLost`. With `options.adopt`, it starts on a device the program
+  made instead of making one (§16.10.1), and on any device it waits only
+  on its own work (§16.10.2). An API that starts asynchronously, as
+  WebGPU's `requestDevice` does, is started by its page before
+  `zuiStart`, which then takes the device it was given.
 - **Handles.** `Texture`, `Buffer`, `Pipeline`, `Swapchain` and `Fence`
   are indices below their capacity, chosen by the caller, which never
   makes one that exists or names one that does not; the backend keeps a
@@ -4195,6 +4203,8 @@ pub const StreamOptions = struct {
     opaque_pixels: bool = false,        // every pixel it draws has alpha 1; a layer below needs it
     format: OutputFormat = .sdr,
     waker: ?Waker = null,               // the host's: a finished frame wakes it, so an idle UI shows it
+    storage: bool = false,              // a compute kernel writes its frames (§16.10.7)
+    sync: StreamSync = .newest_finished, // or .this_frame: each frame shows its own result, waited for on the GPU
 };
 pub const StreamProducerKind = enum { gpu, cpu, other_process_gpu, other_process_cpu };
 pub const StreamLayer = enum { none, below, above };
@@ -4421,6 +4431,7 @@ pub const StreamReport = struct {
     frames_finished: u64 = 0,
     acquires_refused: u32 = 0,          // times every frame of its ring was held
     producer_lost: bool = false,
+    late: u32 = 0,                      // with .this_frame: frames shown with an earlier result (§16.10.7)
 };
 pub const StreamPathReason = enum { first, cpu_producer, device_shares_nothing, device_shares_within_only, other_adapter };
 ```
@@ -4557,6 +4568,366 @@ Each is pinned by a compile-error test:
 - for the GPU contract, `.within_device` adds `zuiNativeDevice` and
   `zuiNativeTexture` to the calls it requires, each with §16.8's
   messages.
+
+### 16.10 Sharing the GPU *(planned: stage 31)*
+
+A program may do heavy work of its own on the GPU zui draws with: a
+game's renderer, its simulations, a compute library that places work
+across every device of the machine. zui is then one tenant of the device
+among several. It may draw on a device the program made, it submits only
+to its own queue and waits only on its own work, it says how much memory
+it holds and how long its work took, it gives the program each frame's
+budget, it can record its passes into the program's frame instead of
+presenting one of its own, and it shows what a compute kernel wrote with
+no copy. Each of these is declared by the backend that does it and asked
+for by the program, so a program that asks for none pays for none.
+
+A backend declares what it does as a tenant:
+
+```zig
+const VulkanBackend = struct {
+    pub const zui_api: zui_gpu.Api = .vulkan;
+    pub const zui_tenancy: zui_gpu.TenancyKinds = .initMany(&.{ .adopt, .timing, .record_into, .compute_streams }); // optional
+    // ...
+};
+pub const Tenancy = enum { adopt, timing, record_into, compute_streams };
+pub const TenancyKinds = std.EnumSet(Tenancy);
+```
+
+Without `zui_tenancy`, a backend does none of them, and the calls each
+needs are not declared. Direct3D 12 and Vulkan declare all four
+(`31-compute:02-adopt-a-device` to `31-compute:06-compute-streams`);
+OpenGL declares `.timing` alone; the other backends declare none.
+
+#### 16.10.1 A device the program made
+
+```zig
+/// A device the program made, for zui to draw on. The API's objects are integers, as in NativeStreamTexture.
+pub const AdoptedDevice = union(enum) {
+    direct3d12: struct {
+        device: u64,                       // an ID3D12Device; zui makes a direct queue of its own on it
+    },
+    vulkan: struct {
+        get_instance_proc_addr: u64,       // the program's vkGetInstanceProcAddr, so zui calls the same loader
+        instance: u64,
+        physical_device: u64,
+        device: u64,
+        api_version: u32,                  // the version the instance and device were made for
+        queue_family: u32,                 // a family with graphics and, for a window, present
+        queue_index: u32,                  // the queue zui submits to; the program submits to it only under queue_lock
+        queue_lock: ?QueueLock = null,     // given when the program must share zui's queue: its family has one
+        extensions: []const [*:0]const u8, // the device's enabled extensions
+        features: u64,                     // the VkPhysicalDeviceFeatures2 chain it was made with
+    },
+};
+pub const QueueLock = struct {
+    context: *anyopaque,
+    lock: *const fn (context: *anyopaque) void,
+    unlock: *const fn (context: *anyopaque) void,
+};
+/// The adapter a device runs on, as the API names it: a LUID on Direct3D 12, a deviceUUID on Vulkan.
+pub const AdapterId = struct { bytes: [16]u8 };
+```
+
+- **Asked for in `RendererSetup.device`** (§16.2) and passed to the
+  backend as `zui_gpu.StartOptions.adopt`. `zui_app` asks the
+  application for it through `zuiDevice` (§16.10.9).
+- **Checked when it starts.** `zuiStart` on an adopted device checks
+  that it has everything zui's own drawing needs: its API version, the
+  extensions and features its pipelines use, and a queue that can
+  present to `options.surface`. A device that lacks one fails with
+  `FeatureMissing`, and `zui_gpu.Diagnostics.missing` names it, so the
+  program can make its device with it. A device whose adapter cannot
+  present to the surface fails with `CannotPresent`.
+- **The device stays the program's.** zui makes its own objects on it,
+  and `zuiStop` destroys only those. A power preference is ignored on an
+  adopted device; the program chose the adapter.
+- **One queue is zui's.** On Direct3D 12, zui makes a direct queue of
+  its own on the device, which costs nothing the program would notice.
+  On Vulkan, the program reserves a queue for zui and submits to it only
+  under `queue_lock`; when the family has only one queue, the program
+  gives `queue_lock`, and zui takes it around each submission and each
+  present. zui never submits to another queue.
+- **A set of backends adopts by its API.** With `adopt`, `Gpu.start`
+  tries only the backends whose `zui_api` is the union's case and whose
+  `zui_tenancy` includes `.adopt`; each other is reported as an attempt
+  that failed with `CannotAdopt`.
+- **Which adapter drives a window.** A host may declare
+  `zuiSurfaceAdapter(self, window: zui.WindowId) ?zui.AdapterId`, the
+  adapter driving the display the window is on most, so a program makes
+  its device there rather than paying a copy to present from another.
+  `zui_app` gives it to `zuiDevice`.
+
+`zui_gpu.StartError` gains `CannotAdopt` (no backend of the set adopts a
+device of that API) and `CannotPresent`.
+
+#### 16.10.2 Waiting only on its own work
+
+On a device it shares, a wait for the whole device or a whole queue
+would stall the program's work too. Every backend, adopted or not:
+
+- **waits for no device or queue to empty** but in `zuiStop`: no
+  `vkDeviceWaitIdle` or `vkQueueWaitIdle`, and on Direct3D 12 no
+  signal-and-wait for a queue's last work outside `zuiStop`;
+- **recreates a swapchain,** for a resize or a loss, waiting only for
+  the fences of that swapchain's own frames;
+- **frees and reuses** staging memory, textures, buffers and descriptors
+  by its own fence values, never by a wait.
+
+`zui_gpu.expectGpuConforms` checks it: a second queue of the same device
+runs a job of a second's length while the backend resizes, presents,
+frees textures and reads back; the check fails if any call but
+`zuiReadTexture`, which waits for zui's own executes, takes longer than
+a frame. `Recording` passes it by recording every wait it makes, each on
+a fence of its own.
+
+#### 16.10.3 Priority and memory
+
+```zig
+pub const StartOptions = struct {
+    // ... as §16.8
+    adopt: ?zui.AdoptedDevice = null,       // §16.10.1
+    queue_priority: QueuePriority = .high,
+    memory_budget_bytes: ?u64 = null,       // the most device memory zui may reserve
+    timing: bool = false,                   // §16.10.4
+};
+pub const QueuePriority = enum { normal, high };
+```
+
+- **zui's queue is made at high priority** where the API has one:
+  `D3D12_COMMAND_QUEUE_PRIORITY_HIGH`, or `VK_EXT_global_priority`'s
+  `HIGH` on Vulkan, on the queue zui makes or, adopted, as the program
+  made it. A UI frame is small and late frames show, so the program's
+  background work yields to it. A priority the system refuses is not an
+  error: `Capabilities.queue_priority` says what was given.
+- **zui's device memory is fixed at `zuiStart`** (§16.8), and with
+  `memory_budget_bytes` it reserves no more: a start whose capacities
+  need more fails with `OutOfMemory`, and `Diagnostics` names the
+  capacity that did not fit. `Capabilities.device_memory_bytes` says
+  what zui reserved, so a program can plan the rest of the device's
+  memory around it.
+- **The system's budget is watched.** Where the API reports one
+  (`QueryVideoMemoryInfo`, `VK_EXT_memory_budget`), zui reads it once a
+  second, and when it falls below what zui holds, says so in
+  `Diagnostics` and through `zui_app`'s notify: what the program does
+  about it is the program's.
+
+`RendererPreferences` (§16.2) gains `queue_priority`,
+`memory_budget_bytes` and `timing`, which a GPU renderer passes on and
+other renderers ignore.
+
+#### 16.10.4 zui's GPU time
+
+A backend with `.timing` brackets each `zuiExecute`, and each
+`zuiRecordInto`, with timestamp queries, and reports them once the GPU
+has written them, a frame or two later, never waiting for one:
+
+```zig
+pub const ExecuteTiming = struct {
+    execute: u64,              // the execute's number, counted from 0 at zuiStart
+    begin: zui.Instant,        // on the program's monotonic clock
+    end: zui.Instant,
+};
+pub fn zuiTimings(self: *Backend, into: []zui_gpu.ExecuteTiming) usize   // those resolved since the last call, oldest first
+```
+
+- **On the program's clock.** Each GPU's timestamps are put on the
+  monotonic clock of the program's `Io` by the API's calibration,
+  `ID3D12CommandQueue::GetClockCalibration` or
+  `VK_EXT_calibrated_timestamps`, taken again each second, so zui's GPU
+  time lies on one timeline with the program's CPU work, its own GPU
+  work and `zui_profile`'s zones. OpenGL's `GL_TIMESTAMP` is put on it
+  by one query against the clock each second.
+- **Per frame, through the renderer.** A GPU renderer that times
+  declares `zuiGpuTimes(self, into: []zui.GpuTime) usize`, each with the
+  frame's number, from the executes of its submission: `zui_app` gives
+  them to `zuiFrameBudget` (§16.10.5) and `zui_profile` records them as
+  zones of a GPU track.
+- **Off, it is nothing.** Without `timing` no query is made, and a
+  backend without `.timing` declares no `zuiTimings`.
+
+```zig
+pub const GpuTime = struct { frame: u64, begin: Instant, end: Instant };
+```
+
+#### 16.10.5 Each frame's budget
+
+A program that does work of its own on the CPU and the GPU plans it
+around what zui leaves. `zui_app` gives it each frame's budget, after
+the frame clock's wait and before `zuiDeclare`, through the optional
+`zuiFrameBudget(app, budget)` (§19.5):
+
+```zig
+pub const FrameBudget = struct {
+    frame: u64,                        // the number the frame about to be declared will have
+    predicted_on_screen: ?zui.Instant, // the frame clock's
+    refresh_ns: u64,                   // the frame clock's; 0 when unknown or variable
+    refresh_range_ns: ?[2]u64,         // the shortest and longest interval, when the display's refresh is variable
+    paced_below_display: bool,         // zui_app is pacing slower than the display could show
+    gpu_deadline: ?zui.Instant,        // the latest the drawing GPU may finish and the frame still be shown when predicted
+    ui_cpu_ns: u64,                    // the last frame's time from the record to the submission, on the UI and render threads
+    ui_gpu: ?zui.GpuTime,              // the newest frame zui's GPU work was timed for, with timing on
+};
+```
+
+- **`gpu_deadline`** is `predicted_on_screen` less the time the newest
+  timed frame took from its GPU work's end to being shown, as the host's
+  frame clock reported it (`FrameShown`); null until both are known.
+- **`refresh_range_ns` and `paced_below_display`** tell a program
+  whether time left in a frame can be filled or should be left idle: a
+  display that waits for the next frame, or a cap below its rate, makes
+  spare time free, and filling it costs power and nothing else.
+- `zui.FrameClock` (§16.3) gains `refresh_range_ns`, which a host fills
+  where the display's refresh is variable.
+
+#### 16.10.6 Drawing into the program's frame
+
+A game draws its world into an image of its own and shows it; its UI
+should cost no second swapchain, submission or copy. A backend with
+`.record_into` records a frame's passes into the program's command list,
+drawing onto the program's image:
+
+```zig
+pub fn zuiRecordInto(
+    self: *Backend,
+    target: zui_gpu.ExternalTarget,
+    commands: zui_gpu.ExternalCommands,
+    passes: []const zui_gpu.Pass,
+    done: zui_gpu.FenceValue,   // a fence of the program's, imported (§16.10.7), and the value it signals after this list
+) zui_gpu.ExecuteError!void
+
+pub const ExternalTarget = union(enum) {
+    direct3d12: struct { resource: u64, state: u32, format: u32, size: [2]u32 },        // the D3D12_RESOURCE_STATES it is in
+    vulkan: struct { image: u64, view: u64, layout: u32, format: u32, size: [2]u32 },   // the VkImageLayout it is in
+};
+pub const ExternalCommands = union(enum) {
+    direct3d12: struct { list: u64 },     // an ID3D12GraphicsCommandList, recording, of a direct queue
+    vulkan: struct { buffer: u64 },       // a VkCommandBuffer, recording, of a family with graphics
+};
+```
+
+- **A pass targets it** as `.external`, a case of `Pass.target`, with
+  `keep` to draw over what the program drew or `clear`. Intermediate
+  textures, for a blur or an effect, stay zui's.
+- **The image is left as it was found:** in the state or layout given,
+  with every barrier zui needed recorded in the list and undone.
+- **Its format** is an 8-bit unsigned normalized one or a 16-bit float,
+  viewed without an sRGB conversion, since zui writes encoded values
+  itself (§13.6); a view that converts, or another format, is refused
+  with `error.Unsupported`.
+- **The program submits and presents.** zui knows its resources are free
+  once `done`'s fence passes its value; nothing of zui's waits for it.
+  Recording into a list is the program's thread's, and zui's backend is
+  called on it as on any (`zui_render_thread`).
+- **In `zui_app`**, a window drawn this way has no swapchain: its
+  surface's present path is `target` (§16.4), as `.recorded`, a target
+  the program gives each frame, and the program presents it, as an
+  embedder commits its own target. Its host is the stepped host, and a
+  `Session` (§19.5) runs it, since the program owns the loop: the
+  program calls `session.recordInto(target, commands, done)` where it
+  records its frame, and `session.presented(frame)` when it presents, in
+  place of the host's `zuiPresenting`. A renderer given a `.recorded`
+  target on a backend without `.record_into` fails the frame with
+  `error.Unsupported`, which `zui_app` reports.
+
+This is the reverse of a content stream (§16.9): there the program's
+pixels are an element in zui's frame, here zui's frame is drawn in the
+program's. An editor wants the first and a game's interface the second.
+
+#### 16.10.7 Streams a compute kernel writes
+
+A backend with `.compute_streams`, which needs `zui_sharing`'s
+`.within_device` (§16.8), lets a compute kernel on the program's queue
+write a stream's frames (§16.9) with no copy:
+
+- **A storage use.** `TextureUse` gains `.storage`, which
+  `Capabilities.storage_formats` says which formats take. A stream made
+  with `StreamOptions.storage = true` makes its ring with it, so a
+  kernel writes the texture `acquire` lends.
+- **The program's fence.** A backend with `.compute_streams` or
+  `.record_into` declares
+  `zuiImportFence(self, Fence, NativeFence) ResourceError!void`, which
+  makes a zui fence handle stand for the program's own `ID3D12Fence` or
+  timeline `VkSemaphore`, so a ring is finished by the fence the
+  program's queue already signals, and `zuiRecordInto`'s `done` names
+  one.
+- **A frame's own result.** `StreamOptions.sync` is `.newest_finished`
+  by default, as §16.9 says. With `.this_frame`, the producer finishes
+  each texture for a frame by number,
+  `finishFor(frame: StreamFrame, drawn: [2]u32, for_frame: u64)`, and
+  the renderer's pass for that frame waits on the GPU for the texture's
+  fence value. It waits only on a value the producer has already
+  submitted work to signal, so the GPU never waits on work that may not
+  come; when the producer has not finished that frame's texture by the
+  time the frame is submitted, the newest finished is shown, and
+  `StreamReport.late` counts it. The CPU never waits.
+
+```zig
+pub const NativeFence = union(enum) { direct3d12: u64, vulkan: u64 };   // an ID3D12Fence, a timeline VkSemaphore
+pub const StreamSync = enum { newest_finished, this_frame };
+```
+
+`StreamOptions` gains `storage: bool = false` and
+`sync: StreamSync = .newest_finished`; `StreamReport` gains
+`late: u32 = 0`.
+
+#### 16.10.8 The threads zui runs on
+
+zui starts no thread of its own: `zui_app`'s render task and zui's
+measuring tasks (§15.3) run through the program's `Io`, which decides
+where they run. A program that keeps its own work off zui's threads
+learns them from `Session.threads()`, the thread each task last ran on,
+as the OS numbers it:
+
+```zig
+pub const Threads = struct { ui: ?std.Thread.Id, render: ?std.Thread.Id };
+```
+
+A graphics driver may start threads of its own inside a backend; zui
+does not name them.
+
+#### 16.10.9 Losing a device zui adopted
+
+zui never makes again a device it did not make. When a backend on an
+adopted device returns `DeviceLost`, `zui_app` stops it and asks the
+program for a device through the same call it started with:
+
+```zig
+pub fn zuiDevice(app: *App, request: zui_app.DeviceRequest) ?zui.AdoptedDevice
+
+pub const DeviceRequest = struct {
+    reason: enum { start, lost },
+    adapter: ?zui.AdapterId,      // the adapter driving the main window's display, from zuiSurfaceAdapter
+};
+```
+
+At `start`, null makes zui start a device of its own. At `lost`, null
+holds the UI, drawing nothing and taking input as before, and `zui_app`
+asks again at each frame until the program gives one; then it restarts
+the backend on it and draws again from the state it kept, as
+`19-present:04-loss-and-resize` restores a device of zui's own. A
+program whose own work is lost with the device rebuilds it first, and
+gives zui the new device when it has one.
+
+#### 16.10.10 Compile errors
+
+Each is pinned by a compile-error test:
+
+- `"zui: VulkanBackend.zui_tenancy must be a zui_gpu.TenancyKinds, found @EnumLiteral()"`;
+- `"zui: OpenGlBackend.zui_tenancy includes .adopt but zui.AdoptedDevice has no case for .opengl"`;
+- `` "zui: VulkanBackend.zui_tenancy includes .timing but VulkanBackend does not declare `zuiTimings`, which must be fn (*VulkanBackend, []zui_gpu.ExecuteTiming) usize" ``,
+  and so for `.record_into`'s `zuiRecordInto` and `zuiImportFence`, and
+  `.compute_streams`' `zuiImportFence`;
+- `` "zui: VulkanBackend declares `zuiTimings`, but its zui_tenancy does not include .timing" ``,
+  and so for each;
+- `"zui: VulkanBackend.zui_tenancy includes .compute_streams but its zui_sharing does not include .within_device, whose rings a kernel writes"`;
+- the renderer's:
+  `` "zui: GpuRenderer declares `zuiGpuTimes`, which must be fn (*GpuRenderer, []zui.GpuTime) usize, found fn (*GpuRenderer) void" ``;
+- the host's:
+  `"zui: Win32Host.zuiSurfaceAdapter must be fn (*Win32Host, zui.WindowId) ?zui.AdapterId, found fn (*Win32Host) void"`;
+- `zui_app`'s:
+  `"zui_app: App.zuiDevice must be fn (*App, zui_app.DeviceRequest) ?zui.AdoptedDevice, found fn (*App) void"`;
+  `"zui_app: App.zuiFrameBudget must be fn (*App, zui_app.FrameBudget) void, found fn (*App) void"`.
 
 ---
 
@@ -5963,6 +6334,8 @@ const App = struct {
     pub fn zuiDeclare(app: *App, ui: *Ui) void { ... }
     pub fn zuiObserve(app: *App, ui: *const Ui, frame: *const Ui.Frame) void { ... } // optional
     pub fn zuiLoader(app: *App, ui: *const Ui, io: std.Io) void { ... } // optional
+    pub fn zuiDevice(app: *App, request: zui_app.DeviceRequest) ?zui.AdoptedDevice { ... } // optional: a device the program made (§16.10.1)
+    pub fn zuiFrameBudget(app: *App, budget: zui_app.FrameBudget) void { ... }            // optional: what zui leaves of a frame (§16.10.5)
     pub fn deinit(app: *App) void { ... }                              // optional
 };
 ```
@@ -5996,6 +6369,13 @@ const App = struct {
   the process, its host, its renderer, the `App.Text` it made (`void`
   without one), for the fonts the application adds and the ids they are
   given, and the host's `Waker`.
+
+- **A device the program made.** With `zuiDevice`, `zui_app` asks the
+  application for a device before it starts the renderer, giving the
+  adapter that drives the main window's display, and again whenever an
+  adopted device is lost (§16.10.9); without it, the renderer makes its
+  own. With `zuiFrameBudget`, it gives the application each frame's
+  budget after the frame clock's wait and before declaring (§16.10.5).
 
 - **The application's part of the record.** `zuiRecord` runs after the
   host's poll and before `beginFrame`: the application sets its zoom

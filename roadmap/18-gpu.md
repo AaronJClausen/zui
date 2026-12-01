@@ -358,7 +358,14 @@ contract says. For content streams (SPEC.md §16.8, §16.9.7), declare
 by handle, textures by `CreateSharedHandle`, a direct queue of the
 producer's own from `zuiNativeDevice`, the adapter's LUID in
 `Capabilities.adapter`, and a swapchain for composition on a child
-surface's visual.
+surface's visual. For sharing the GPU (SPEC.md §16.10), build it from
+the start to make its device or take the program's through
+`StartOptions.adopt`, keeping every object it makes in tables it can
+free without touching the device, and to wait only on its own fences: no
+wait for the queue to empty outside `zuiStop`, and a swapchain resized
+after its own frames' fences alone. Its queue's priority and the memory
+it reserves are `StartOptions`' (§16.10.3). Declaring `zui_tenancy` and
+its calls is `31-compute:02-adopt-a-device`'s, and later items'.
 
 **Done when.**
 
@@ -655,7 +662,14 @@ zui still uses one, and images zui allocates and hands to the host once
 reserved at start for producers where the family has a second, external
 memory and semaphores (dma-bufs and sync files on Linux, handles on
 Windows) for `.across_processes`, and `deviceUUID` as
-`Capabilities.adapter`.
+`Capabilities.adapter`. For sharing the GPU (SPEC.md §16.10), every
+Vulkan call goes through the `vkGetInstanceProcAddr` it was started
+with, its own loader's or the program's, so an adopted device needs no
+second loader; its device's features and extensions are checked rather
+than assumed; it submits to one queue, under the program's lock when it
+is given one; and it waits only on its own fences, as
+`18-gpu:03-direct3d` does. Declaring `zui_tenancy` and its calls is
+`31-compute:02-adopt-a-device`'s, and later items'.
 
 **Done when.**
 
