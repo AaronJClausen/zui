@@ -362,7 +362,7 @@ window surface on a subsurface's `wl_surface` for a layer.
 
 - [x] the backend passes `17-draw:04-conformance-on-the-reference`'s
   suite on Wayland and X11
-- [ ] it starts on OpenGL 3.3 and on OpenGL ES 3, each checked
+- [x] it starts on OpenGL 3.3 and on OpenGL ES 3, each checked
 - [ ] a machine without EGL starts the CPU renderer and says so
 
 **Waits for** `18-gpu:02-shaders`,
@@ -371,11 +371,11 @@ window surface on a subsurface's `wl_surface` for a layer.
 **Spec.** §16.4; the GPU contract, to be written by
 `18-gpu:01-contract`.
 
-**Status.** In progress: slices 1 and 2 are done. The Grounding holds at
-`ccdb9be`, its lines moved: OpenGL 4.3 is asked for at
-`renderers/sokol/src/egl.zig:158`, the host's Linux libraries are linked
-at `hosts/native/build.zig:26` and the renderer's EGL, wayland-egl and
-X11 at `renderers/sokol/build.zig:142`.
+**Status.** In progress: slices 1 to 3 are done. The Grounding holds at
+`ccdb9be`, and again at `021fa51`, its lines moved: OpenGL 4.3 is asked
+for at `renderers/sokol/src/egl.zig:158`, the host's Linux libraries are
+linked at `hosts/native/build.zig:26` and the renderer's EGL,
+wayland-egl and X11 at `renderers/sokol/build.zig:142`.
 
 `gpu/gl/` is a package of its own, the module `zui_gpu_gl`, whose
 `OpenGl` keeps the GPU contract on OpenGL 3.3 core and links libc alone:
@@ -474,8 +474,52 @@ none off the background. Without the display server its tests are
 skipped, saying so. CI compiles the harness through `check` but has no
 display to run it on.
 
-Next: OpenGL ES 3; a machine without EGL starting the CPU renderer and
-saying so; and, with stage 28, content streams.
+Slice 3 adds OpenGL ES 3.0. One implementation, generic over the API at
+comptime, is two backends: `OpenGl` (`zui_api = .opengl`) and `OpenGlEs`
+(`.opengl_es`), so a build names either or both, and `zui_gpu.Gpu`
+starts the first that starts. `OpenGlEs` binds `EGL_OPENGL_ES_API`,
+chooses a configuration of `EGL_OPENGL_ES3_BIT` and asks for a 3.0
+context, on the same displays in the same order as `OpenGl`; a display
+that makes none is `error.FeatureMissing` from `zuiStart`, its message
+naming OpenGL ES 3.0 with EGL's error. Its pipelines are compiled from
+their `glsl_es` code, every one of `zui_gpu.pipelines` unchanged. The
+entry points loaded are those both APIs have: `glDrawBuffer`, which ES
+lacks, gave way to `glDrawBuffers`, naming `GL_BACK_LEFT` on desktop
+OpenGL, which refuses `GL_BACK` there, and `GL_BACK` on ES; and
+`glGetStringi` was added to read ES's extensions. ES 3.0 draws into
+`rgba8_unorm` and `rg8_unorm` alone, so `Capabilities` adds
+`rgba16_float` where the driver offers `GL_EXT_color_buffer_float` or
+`GL_EXT_color_buffer_half_float`, `rgba32_float` with
+`GL_EXT_color_buffer_float` and `GL_EXT_float_blend`, and `scrgb_fp16`
+output only with a half-float target; a 32-bit float texture is sampled
+from the nearest texel without `GL_OES_texture_float_linear`, which the
+shaders' texel fetches read alike. ES reads a framebuffer as RGBA in
+unsigned bytes, or in floats where it holds floats, and in one pair its
+driver chooses; `rg8_unorm` and `rgba16_float` are read in that pair
+where it is theirs, else as RGBA a piece of a row at a time through 4
+KiB on the stack, narrowed into their bytes. Both drivers here choose
+their pair, so the narrowing path is not taken; forced on, all 25 tests
+pass with it on both.
+
+`test` runs 25 tests where it ran 14, in Debug and ReleaseSafe, on the
+RTX 2060 SUPER's driver and on Mesa's llvmpipe, none skipped: each of
+the 9 tests of `gpu/gl/src/tests.zig` that start a backend runs on each
+API (`Suite(OpenGl)` and `Suite(OpenGlEs)`), as does the test card's
+(`CardOn(Backend)`); and a new one starts a `zui_gpu.Gpu` naming
+`OpenGlEs` alone, which reports `.opengl_es`, and one naming
+`OpenGl, OpenGlEs`, which starts `.opengl`. A test of ES is skipped,
+saying why, where the display makes no ES context, and one drawing into
+a half-float texture where ES cannot. `conformance` runs its 3 tests on
+each API, 6 where it ran 3. On both drivers, offscreen and in a window
+on Wayland (Hyprland) and on X11 (Xwayland), OpenGL ES measures as
+OpenGL 3.3 does: every scene's largest difference is 2 levels, at a
+glyph, (53, 6), in `rest`, `hovered`, `pressed`, `focused` and
+`scrolled`, and at a rectangle's interior, (80, 7), in `dialog`, with no
+pixel beyond its tolerance and none off the background. `check` passes
+for Linux, x86-64 Windows and aarch64 macOS.
+
+Next: a machine without EGL starting the CPU renderer and saying so;
+and, with stage 28, content streams.
 
 ## 18-gpu:05-webgl2 — WebGL 2
 

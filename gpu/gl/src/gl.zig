@@ -1,5 +1,6 @@
-//! The OpenGL 3.3 core entry points the backend calls, each found through
-//! `eglGetProcAddress` when it starts, and the enumerants it passes them.
+//! The entry points the backend calls, each found through
+//! `eglGetProcAddress` when it starts, and the enumerants it passes them:
+//! only those OpenGL 3.3 core and OpenGL ES 3.0 both have.
 
 const std = @import("std");
 
@@ -23,6 +24,8 @@ pub const INVALID_FRAMEBUFFER_OPERATION = 0x0506;
 pub const CONTEXT_LOST = 0x0507;
 
 pub const RENDERER = 0x1F01;
+pub const EXTENSIONS = 0x1F03;
+pub const NUM_EXTENSIONS = 0x821D;
 pub const MAX_TEXTURE_SIZE = 0x0D33;
 pub const MAJOR_VERSION = 0x821B;
 pub const MINOR_VERSION = 0x821C;
@@ -38,6 +41,7 @@ pub const TEXTURE_WRAP_T = 0x2803;
 pub const TEXTURE_BASE_LEVEL = 0x813C;
 pub const TEXTURE_MAX_LEVEL = 0x813D;
 pub const LINEAR = 0x2601;
+pub const NEAREST = 0x2600;
 pub const CLAMP_TO_EDGE = 0x812F;
 pub const UNPACK_ALIGNMENT = 0x0CF5;
 pub const PACK_ALIGNMENT = 0x0D05;
@@ -58,6 +62,9 @@ pub const READ_FRAMEBUFFER = 0x8CA8;
 pub const DRAW_FRAMEBUFFER = 0x8CA9;
 pub const COLOR_ATTACHMENT0 = 0x8CE0;
 pub const BACK = 0x0405;
+pub const BACK_LEFT = 0x0402;
+pub const IMPLEMENTATION_COLOR_READ_TYPE = 0x8B9A;
+pub const IMPLEMENTATION_COLOR_READ_FORMAT = 0x8B9B;
 pub const FRAMEBUFFER_COMPLETE = 0x8CD5;
 pub const COLOR_BUFFER_BIT = 0x4000;
 
@@ -88,6 +95,7 @@ pub const CONDITION_SATISFIED = 0x911C;
 pub const Functions = struct {
     glGetError: *const fn () callconv(.c) Enum,
     glGetString: *const fn (name: Enum) callconv(.c) ?[*:0]const u8,
+    glGetStringi: *const fn (name: Enum, index: Uint) callconv(.c) ?[*:0]const u8,
     glGetIntegerv: *const fn (name: Enum, data: *Int) callconv(.c) void,
     glEnable: *const fn (capability: Enum) callconv(.c) void,
     glDisable: *const fn (capability: Enum) callconv(.c) void,
@@ -108,7 +116,7 @@ pub const Functions = struct {
     glFramebufferTexture2D: *const fn (target: Enum, attachment: Enum, texture_target: Enum, texture: Uint, level: Int) callconv(.c) void,
     glCheckFramebufferStatus: *const fn (target: Enum) callconv(.c) Enum,
     glReadBuffer: *const fn (source: Enum) callconv(.c) void,
-    glDrawBuffer: *const fn (target: Enum) callconv(.c) void,
+    glDrawBuffers: *const fn (count: Sizei, buffers: [*]const Enum) callconv(.c) void,
     glReadPixels: *const fn (x: Int, y: Int, width: Sizei, height: Sizei, format: Enum, kind: Enum, pixels: ?*anyopaque) callconv(.c) void,
     glViewport: *const fn (x: Int, y: Int, width: Sizei, height: Sizei) callconv(.c) void,
     glScissor: *const fn (x: Int, y: Int, width: Sizei, height: Sizei) callconv(.c) void,

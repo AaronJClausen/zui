@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    const test_step = b.step("test", "Run the OpenGL backend through the GPU contract's conformance suite, make and run every pipeline of the drawing stage, and draw every scene of the test card, compared with its approved image; skipped where EGL has no device");
+    const test_step = b.step("test", "On OpenGL 3.3 and on OpenGL ES 3.0, run the backend through the GPU contract's conformance suite, make and run every pipeline of the drawing stage, and draw every scene of the test card, compared with its approved image; skipped where EGL has no device");
     const check_step = b.step("check", "Compile the tests without running them");
 
     const unit_tests_module = b.createModule(backendModuleOptions(b, target, optimize, core_options));
@@ -29,7 +29,7 @@ pub fn build(b: *std.Build) void {
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-gl-conformance", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig") });
     linkThroughLlvmOnLinux(conformance_tests);
-    const conformance_step = b.step("conformance", "Run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server)");
+    const conformance_step = b.step("conformance", "On OpenGL 3.3 and on OpenGL ES 3.0, run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server)");
     conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
     if (target.result.os.tag == .linux) check_step.dependOn(&conformance_tests.step);
 }

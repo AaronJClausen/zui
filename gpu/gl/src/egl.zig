@@ -14,11 +14,13 @@ const Int = i32;
 const NONE = 0x3038;
 const EXTENSIONS = 0x3055;
 const OPENGL_API = 0x30A2;
+const OPENGL_ES_API = 0x30A0;
 const SURFACE_TYPE = 0x3033;
 const PBUFFER_BIT = 0x0001;
 const WINDOW_BIT = 0x0004;
 const RENDERABLE_TYPE = 0x3040;
 const OPENGL_BIT = 0x0008;
+const OPENGL_ES3_BIT = 0x0040;
 const RED_SIZE = 0x3024;
 const GREEN_SIZE = 0x3023;
 const BLUE_SIZE = 0x3022;
@@ -94,6 +96,33 @@ const WaylandEgl = struct {
     wl_egl_window_destroy: *const fn (window: *WaylandEglWindow) callconv(.c) void,
 };
 
+/// The API a context is made for: OpenGL 3.3 core, or OpenGL ES 3.0.
+pub const ClientApi = enum {
+    opengl,
+    opengl_es,
+
+    fn bindCode(api: ClientApi) c_uint {
+        return switch (api) {
+            .opengl => OPENGL_API,
+            .opengl_es => OPENGL_ES_API,
+        };
+    }
+
+    fn renderableBit(api: ClientApi) Int {
+        return switch (api) {
+            .opengl => OPENGL_BIT,
+            .opengl_es => OPENGL_ES3_BIT,
+        };
+    }
+
+    pub fn description(api: ClientApi) []const u8 {
+        return switch (api) {
+            .opengl => "OpenGL 3.3 core",
+            .opengl_es => "OpenGL ES 3.0",
+        };
+    }
+};
+
 /// Where the display a context was made on came from: the window's own
 /// display for `wayland` and `x11`, which can present to that window's
 /// surfaces and no one else's.
@@ -139,7 +168,7 @@ pub const WindowSurface = struct {
 pub const WindowError = error{ SurfaceUnsupported, SurfaceLost, DeviceLost };
 pub const SwapError = error{ SurfaceLost, DeviceLost };
 
-/// An OpenGL 3.3 core context through the system's EGL opened at run
+/// A context of its `ClientApi` through the system's EGL opened at run
 /// time. Made for a window, it is on that window's display; made for none,
 /// it is on an EGL device, else Mesa's surfaceless platform, else the
 /// default display, current on a 1 × 1 pbuffer where the display cannot
@@ -152,6 +181,7 @@ pub const Context = struct {
     /// Null where the display makes a context current without a surface.
     pbuffer: ?Surface,
     platform: Platform,
+    api: ClientApi,
     /// The native display the context was made on, for a window's.
     native_display: ?NativeDisplay = null,
     /// Null where the context was made with `EGL_KHR_no_config_context`,
@@ -164,7 +194,7 @@ pub const Context = struct {
     /// Opens EGL and makes a context, current on the calling thread: on
     /// `for_display` where one is named, and with no window otherwise. On
     /// failure, `message` says why.
-    pub fn create(message: *Message, debug: bool, for_display: ?NativeDisplay) zui_gpu.StartError!Context {
+    pub fn create(message: *Message, api: ClientApi, debug: bool, for_display: ?NativeDisplay) zui_gpu.StartError!Context {
         if (comptime library_name == null) {
             message.set("this system has no EGL", .{});
             return error.DriverMissing;
@@ -182,7 +212,7 @@ pub const Context = struct {
                 return error.DriverMissing;
             };
         }
-        var made: Made = .{ .egl = egl, .debug = debug, .message = message };
+        var made: Made = .{ .egl = egl, .api = api, .debug = debug, .message = message };
         const context = if (for_display) |native|
             made.onNativeDisplay(native)
         else
@@ -266,7 +296,7 @@ pub const Context = struct {
         var configs: [max_window_configs]Config = undefined;
         const candidates = self.windowConfigs(&configs, transparent);
         if (candidates.len == 0) {
-            message.set("the {t} display has no configuration of 8-bit red, green and blue that draws OpenGL into a window", .{self.platform});
+            message.set("the {t} display has no configuration of 8-bit red, green and blue that draws {s} into a window", .{ self.platform, self.api.description() });
             return error.SurfaceUnsupported;
         }
         for (candidates) |config| {
@@ -298,7 +328,7 @@ pub const Context = struct {
         }
         const attributes = [_]Int{
             SURFACE_TYPE,    WINDOW_BIT,
-            RENDERABLE_TYPE, OPENGL_BIT,
+            RENDERABLE_TYPE, self.api.renderableBit(),
             RED_SIZE,        8,
             GREEN_SIZE,      8,
             BLUE_SIZE,       8,
@@ -401,6 +431,7 @@ fn nativeAddress(native: NativeDisplay) usize {
 /// `message` and `failure`.
 const Made = struct {
     egl: Functions,
+    api: ClientApi,
     debug: bool,
     message: *Message,
     failure: zui_gpu.StartError = error.NoSuitableAdapter,
@@ -494,32 +525,42 @@ const Made = struct {
         defer if (!context_made) {
             _ = egl.eglTerminate(display);
         };
-        if (egl.eglBindAPI(OPENGL_API) == 0) {
-            made.fail(error.FeatureMissing, "the {t} display has no desktop OpenGL", .{platform});
+        if (egl.eglBindAPI(made.api.bindCode()) == 0) {
+            made.fail(error.FeatureMissing, "the {t} display has no {s}", .{ platform, made.api.description() });
             return null;
         }
         const display_extensions = std.mem.span(egl.eglQueryString(display, EXTENSIONS) orelse "");
         const surfaceless = hasExtension(display_extensions, "EGL_KHR_surfaceless_context");
         const for_windows = platform == .wayland or platform == .x11;
         const surface_types: Int = @as(Int, if (surfaceless) 0 else PBUFFER_BIT) | @as(Int, if (for_windows) WINDOW_BIT else 0);
-        const config_attributes = [_]Int{ RENDERABLE_TYPE, OPENGL_BIT, SURFACE_TYPE, surface_types, NONE };
+        const config_attributes = [_]Int{ RENDERABLE_TYPE, made.api.renderableBit(), SURFACE_TYPE, surface_types, NONE };
         var config: [1]Config = undefined;
         var config_count: Int = 0;
         if (egl.eglChooseConfig(display, &config_attributes, &config, 1, &config_count) == 0 or config_count == 0) {
-            made.fail(error.FeatureMissing, "the {t} display has no configuration that draws OpenGL", .{platform});
+            made.fail(error.FeatureMissing, "the {t} display has no configuration that draws {s}", .{ platform, made.api.description() });
             return null;
         }
         const context_config: ?Config = if (for_windows and hasExtension(display_extensions, "EGL_KHR_no_config_context")) null else config[0];
         // EGL 1.4's EGL_KHR_create_context refuses CONTEXT_OPENGL_DEBUG, so it is named only when asked for.
-        const context_attributes = [_]Int{
-            CONTEXT_MAJOR_VERSION,                          3,
-            CONTEXT_MINOR_VERSION,                          3,
-            CONTEXT_OPENGL_PROFILE_MASK,                    CONTEXT_OPENGL_CORE_PROFILE_BIT,
-            if (made.debug) CONTEXT_OPENGL_DEBUG else NONE, 1,
-            NONE,
+        const debug_or_end: Int = if (made.debug) CONTEXT_OPENGL_DEBUG else NONE;
+        const context_attributes: [9]Int = switch (made.api) {
+            .opengl => .{
+                CONTEXT_MAJOR_VERSION,       3,
+                CONTEXT_MINOR_VERSION,       3,
+                CONTEXT_OPENGL_PROFILE_MASK, CONTEXT_OPENGL_CORE_PROFILE_BIT,
+                debug_or_end,                1,
+                NONE,
+            },
+            .opengl_es => .{
+                CONTEXT_MAJOR_VERSION, 3,
+                CONTEXT_MINOR_VERSION, 0,
+                debug_or_end,          1,
+                NONE,                  NONE,
+                NONE,
+            },
         };
         const context = egl.eglCreateContext(display, context_config, null, &context_attributes) orelse {
-            made.fail(error.FeatureMissing, "the {t} display makes no OpenGL 3.3 core context", .{platform});
+            made.fail(error.FeatureMissing, "the {t} display makes no {s} context", .{ platform, made.api.description() });
             return null;
         };
         var pbuffer: ?Surface = null;
@@ -538,7 +579,7 @@ const Made = struct {
             return null;
         }
         context_made = true;
-        return .{ .library = undefined, .egl = egl, .display = display, .context = context, .pbuffer = pbuffer, .platform = platform, .config = context_config };
+        return .{ .library = undefined, .egl = egl, .display = display, .context = context, .pbuffer = pbuffer, .platform = platform, .api = made.api, .config = context_config };
     }
 };
 
