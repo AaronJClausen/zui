@@ -1592,9 +1592,9 @@ events. `beginFrame` applies the record and swaps in the sources. You
 declare, `endFrame` lays out and always returns a frame, the renderer
 draws it, and the host applies its requests. `release` hands the frame
 back, which lets a render thread hold one while the next is declared.
-Finally `nextFrame` tells the host whether to draw immediately, at a
-time, or only on the next event. [zui_app](#zui-app) runs all of this
-for you.
+Finally `nextFrame` tells the host whether to draw immediately, at the
+next display frame, at a time, or only on the next event.
+[zui_app](#zui-app) runs all of this for you.
 
 `src/loop.zig`
 
@@ -1633,12 +1633,19 @@ Without sources, the record is `builder.record()`, and `beginFrame` and
 
 ### Timing, animation and idling at 0% CPU · *shipped*
 
-Each record carries a timestamp, so `ui.now()` and `ui.dt()` are
-deterministic and replay identically. An app animates by asking for
-frames. `requestFrame` asks for the next one immediately, and
-`requestFrameAt` schedules a wake-up. When nothing asks, `nextFrame`
-returns `.on_event` and the host sleeps until input arrives or a source
-publishes.
+Each record carries two instants: `ui.now()`, when it was polled, and
+`ui.expectedOnScreen()`, when the host's frame clock expects its frame
+on screen, or `now` from a host that keeps none. Timers read `now`;
+`ui.dt()`, tweens and springs read the instant on screen, so motion is
+even however late input was polled. Both are in the record, so they
+replay identically. An app animates by asking for frames. `requestFrame`
+asks for the next display frame, which a host without a frame clock
+gives at once, and `requestFrameAt` schedules a wake-up. When nothing
+asks, `nextFrame` returns `.on_event` and the host sleeps until input
+arrives or a source publishes. When the platform asks for the window
+again, as after it was uncovered, a host appends a `.redraw` event, and
+the frame for it is declared and drawn like any other; zui's own hosts
+do not append it yet.
 
 `src/ui/import_progress.zig`
 

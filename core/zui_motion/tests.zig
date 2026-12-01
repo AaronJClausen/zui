@@ -94,7 +94,7 @@ test "a tween reaches its target at its duration, asking for every frame until t
     for (expected) |value| {
         try fixture.frame(&app);
         try testing.expectApproxEqAbs(value, app.value, 1e-4);
-        try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+        try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
     }
     for (0..3) |_| {
         try fixture.frame(&app);
@@ -184,7 +184,7 @@ test "a delayed tween holds its value and asks for a frame at the instant it sta
     fixture.driver.now = starts_at.addNanoseconds(100 * std.time.ns_per_ms - frame_interval_ns);
     try fixture.frame(&app);
     try testing.expectApproxEqAbs(4, app.value, 1e-4);
-    try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
 }
 
 test "a full state table reports state_slots and the tween returns its target" {
@@ -248,11 +248,11 @@ test "a spring follows its target without overshooting, then comes to rest and s
     app.target = 0;
     try fixture.frame(&app);
     try testing.expectEqual(-280, app.value);
-    try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
 
     var previous = app.value;
     var frames: usize = 0;
-    while (fixture.ui.nextFrame() == .immediately) : (frames += 1) {
+    while (fixture.ui.nextFrame() == .next_display_frame) : (frames += 1) {
         try testing.expect(frames < 100);
         try fixture.frame(&app);
         try testing.expect(app.value >= previous);

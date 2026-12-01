@@ -109,10 +109,10 @@ test "with the watch open the tour declares a frame only to show a value that ch
 
     try harness.click(tour.watch_compare_id);
     try testing.expect(harness.tour.watch_compare);
-    try testing.expectEqual(zui.NextFrame.immediately, harness.ui.nextFrame(&harness.tour.sources));
+    try testing.expectEqual(zui.NextFrame.next_display_frame, harness.ui.nextFrame(&harness.tour.sources));
     try harness.click(tour.watch_compare_id);
     for (0..60) |_| harness.ui.release(harness.frame(window));
-    try testing.expect(harness.ui.nextFrame(&harness.tour.sources) != .immediately);
+    try testing.expect(harness.ui.nextFrame(&harness.tour.sources) != .next_display_frame);
 }
 
 test "the watch counts the frames of the last minute in its foot" {

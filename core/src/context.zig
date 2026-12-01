@@ -919,7 +919,8 @@ pub fn Context(comptime config: Config) type {
 
         frame_released: std.Io.Event = .unset,
         now_instant: Instant = .zero,
-        previous_instant: ?Instant = null,
+        on_screen_instant: Instant = .zero,
+        previous_on_screen_instant: ?Instant = null,
         frame_requested: bool = false,
         requested_deadline: ?Instant = null,
         current_environment: Environment = .{},
@@ -1054,8 +1055,9 @@ pub fn Context(comptime config: Config) type {
         fn begin(self: *Self, frame: *Frame, record: *const FrameRecord, sources: SourcesPointer) void {
             frame.reset(self.frames_begun, record.params);
             self.frames_begun += 1;
-            self.previous_instant = if (self.frames_begun > 1) self.now_instant else null;
+            self.previous_on_screen_instant = if (self.frames_begun > 1) self.on_screen_instant else null;
             self.now_instant = record.params.now;
+            self.on_screen_instant = record.params.expectedOnScreen();
             self.frame_requested = false;
             self.requested_deadline = null;
             self.cursor_chain_position = no_cursor;
@@ -1233,12 +1235,13 @@ pub fn Context(comptime config: Config) type {
             self.frame_released.set(self.io);
         }
 
-        /// When the host should run the next frame: at once if one was
-        /// requested or a source has something not yet swapped, at the
-        /// earliest `requestFrameAt`, or else when input arrives. An idle UI
-        /// therefore uses no CPU. `nextFrame(sources)`, or `nextFrame()`
-        /// when `Sources` is `void`; called after the loader, so what it
-        /// published counts.
+        /// When the host should run the next frame: at once if a source has
+        /// something not yet swapped, at the next display frame if one was
+        /// requested, at the earliest `requestFrameAt`, or else when input
+        /// arrives. An idle UI therefore uses no CPU, and an animation draws
+        /// one frame for each display refresh. `nextFrame(sources)`, or
+        /// `nextFrame()` when `Sources` is `void`; called after the loader,
+        /// so what it published counts.
         pub const nextFrame = if (has_sources) nextFrameWithSources else nextFrameWithoutSources;
 
         fn nextFrameWithSources(self: *const Self, sources: *const Sources) NextFrame {
@@ -1249,12 +1252,13 @@ pub fn Context(comptime config: Config) type {
         }
 
         fn nextFrameWithoutSources(self: *const Self) NextFrame {
-            if (self.frame_requested) return .immediately;
+            if (self.frame_requested) return .next_display_frame;
             if (self.requested_deadline) |deadline| return .{ .at = deadline };
             return .on_event;
         }
 
-        /// Asks for one more frame as soon as possible.
+        /// Asks for one more frame, when the surface next takes one: a
+        /// running animation asks each frame.
         pub fn requestFrame(self: *Self) void {
             self.frame_requested = true;
         }
@@ -1368,16 +1372,31 @@ pub fn Context(comptime config: Config) type {
             if (self.focused(editable)) self.text_input_caret = caret.hash;
         }
 
-        /// The current record's `now`.
+        /// The current record's `now`: when it was polled, which timers,
+        /// gestures and deadlines measure from.
         pub fn now(self: *const Self) Instant {
             return self.now_instant;
         }
 
-        /// Seconds between this record's `now` and the previous one's; 0 on
-        /// the first frame.
+        /// When this frame is expected on screen: the record's predicted
+        /// instant, or its `now` from a host that keeps no frame clock.
+        /// Animation reads it, so motion is even however late input was
+        /// polled. A deadline in this timeline is asked for at the same
+        /// distance from `now`:
+        ///
+        /// ```zig
+        /// ui.requestFrameAt(ui.now().addNanoseconds(starts_at.nanoseconds -| ui.expectedOnScreen().nanoseconds));
+        /// ```
+        pub fn expectedOnScreen(self: *const Self) Instant {
+            return self.on_screen_instant;
+        }
+
+        /// Seconds between this record's `expectedOnScreen()` and the
+        /// previous one's; 0 on the first frame, and when a record expects
+        /// its frame no later than the previous one's.
         pub fn dt(self: *const Self) f32 {
-            const previous = self.previous_instant orelse return 0;
-            return self.now_instant.secondsSince(previous);
+            const previous = self.previous_on_screen_instant orelse return 0;
+            return self.on_screen_instant.secondsSince(previous);
         }
 
         /// How many times the cache has called the text contract. Useful
@@ -1944,6 +1963,7 @@ pub fn Context(comptime config: Config) type {
                 .lifecycle => |change| input_state.lifecycle.insert(change),
                 .files_dropped => |drop| keepDrop(frame, input_state, drop),
                 .action => |request| if (features.semantics) self.applyAction(request),
+                .redraw => {},
                 .text => |typed| {
                     const room = limits.max_text_input_bytes - input_state.text_len;
                     const copied: u16 = @intCast(@min(typed.len, room));

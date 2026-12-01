@@ -232,7 +232,7 @@ pub fn Card(comptime Ui: type) type {
                     .pointer_up => |*release| release.pointer.at = at,
                     .key_down, .key_up => |*key| key.at = at,
                     .wheel => |*wheel| wheel.at = at,
-                    .text, .lifecycle, .pointer_cancel, .pointer_leave => {},
+                    .text, .lifecycle, .pointer_cancel, .pointer_leave, .redraw => {},
                     .environment, .files_dropped, .action => continue,
                 }
                 record.event_buffer[kept] = restamped;

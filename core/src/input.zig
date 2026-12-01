@@ -241,6 +241,10 @@ pub const Event = union(enum) {
     /// An assistive technology's request, through the host's
     /// accessibility bridge. Ignored without `Config.features.semantics`.
     action: ActionEvent,
+    /// The platform asks for the surface to be drawn again, as after it
+    /// was uncovered or its contents were lost. It changes no state; the
+    /// record that carries it is declared and drawn like any other.
+    redraw,
 };
 
 /// Files the user dropped onto the surface.

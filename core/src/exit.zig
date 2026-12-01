@@ -59,14 +59,15 @@ pub const Ghost = struct {
     /// ghost holds this one's commands; 0 for none.
     enclosing_id: u64,
     exit: Exit,
-    /// The `now` of the last frame its element was declared.
+    /// When the last frame its element was declared in was expected on
+    /// screen.
     since: Instant,
     first_command: u32,
     command_count: u32,
     exited: bool,
 
-    pub fn progressAt(self: *const Ghost, now: Instant) f32 {
-        return now.secondsSince(self.since) / self.exit.seconds;
+    pub fn progressAt(self: *const Ghost, on_screen: Instant) f32 {
+        return on_screen.secondsSince(self.since) / self.exit.seconds;
     }
 };
 

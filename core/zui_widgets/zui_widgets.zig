@@ -6768,10 +6768,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         /// How far through its period a looping animation is, from 0 to 1,
-        /// by the frame's clock, so every looping part of a frame agrees.
+        /// by when the frame is expected on screen, so every looping part of
+        /// a frame agrees.
         fn loopPhase(ui: *const Ui, period_seconds: f64) f32 {
             const period: u64 = @intFromFloat(period_seconds * std.time.ns_per_s);
-            const into = ui.now().nanoseconds % period;
+            const into = ui.expectedOnScreen().nanoseconds % period;
             return @floatCast(@as(f64, @floatFromInt(into)) / @as(f64, @floatFromInt(period)));
         }
 

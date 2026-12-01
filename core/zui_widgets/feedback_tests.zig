@@ -394,7 +394,7 @@ test "a spinner turns its arc, asking for every frame, and reports itself as pro
     try testing.expectEqual(zui.SemanticRole.progress_bar, node.role);
     try testing.expectEqualStrings("Saving", node.label);
     try testing.expectEqual(zui.SemanticValue.none, node.value);
-    try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
     const before = try middleArcDot(frame);
     frame = try waitFor(driver, &app, Waiting.declare, 0.2);
     const after = try middleArcDot(frame);
@@ -467,7 +467,7 @@ test "a skeleton shimmers across its lines and pulses its circle, asking for eve
     var app: Placeholder = .{};
     _ = try driver.frame(&app, Placeholder.declare, &.{});
     var frame = try waitFor(driver, &app, Placeholder.declare, 0.4);
-    try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
     var room: [8]zui.Rect = undefined;
     const band_before = rectanglesIn(frame, skinColor(.skeleton_shimmer), &room)[0].x;
     try testing.expectEqual(4, rectangles(frame, skinColor(.skeleton_shimmer)));
@@ -550,7 +550,7 @@ test "an indeterminate progress bar slides a third of its track, or holds it at 
     var app: Upload = .{ .done = null };
     var frame = try driver.frame(&app, Upload.declare, &.{});
     try testing.expectEqual(zui.SemanticValue.none, (try nodeOf(frame, Upload.id)).value);
-    try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
     const before = try fillOf(frame);
     try testing.expectApproxEqAbs(60, before.width, 0.5);
     frame = try waitFor(driver, &app, Upload.declare, 0.3);
@@ -759,7 +759,7 @@ test "an async image shimmers while it loads, fades its image in once ready and 
     try testing.expectEqual(300, box.width);
     try testing.expectApproxEqAbs(200, box.height, 0.5);
     try testing.expectEqual(1, rectangles(frame, skinColor(.skeleton_shimmer)));
-    try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
     const node = try nodeOf(frame, Cover.id);
     try testing.expectEqual(zui.SemanticRole.image, node.role);
     try testing.expectEqualStrings("The book's cover", node.label);

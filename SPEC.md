@@ -614,7 +614,7 @@ display refresh and no more.
   surface to be drawn again, as after it was uncovered or its contents
   were lost, the host appends `.redraw` to the next record (§7.1) and
   ends the wait, so the frame is declared and drawn like any other and
-  relays and replays with it. *(Planned: `19-present:02-the-app-loop`.)*
+  relays and replays with it.
 
 `nextFrame` takes the sources, as `beginFrame` does, because zui holds
 no pointer into them between frames (§14.1), and it is called after the
@@ -699,7 +699,7 @@ pub const Event = union(enum) {
     popup_placed: PopupPlaced,      // where the host put a popup surface (§7.3)
     popup_closed: u64,              // the host closed a popup surface, by its element's id hash
     lifecycle: Lifecycle,           // suspend, resume, background, foreground, terminate request, low memory
-    redraw,                         // the platform asks for the surface again (§6.6; planned: 19-present:02)
+    redraw,                         // the platform asks for the surface again (§6.6)
 };
 
 pub const Pointer = struct {
@@ -1932,7 +1932,8 @@ pub fn textEdits(self: *const Self) []const TextEdit            // the host's ed
 pub fn inputOrigins(self: *const Self, id: Id) EventOrigins     // whose events acted on `id` this frame (§7.5)
 pub fn streamInput(self: *const Self, id: Id) StreamInput       // a content stream's input, in its element's coordinates (§16.9.5)
 pub fn dt(self: *const Self) f32                                // seconds between this record's expectedOnScreen() and the last's
-pub fn now(self: *const Self) Instant
+pub fn now(self: *const Self) Instant                           // the record's now: timers, gestures and deadlines
+pub fn expectedOnScreen(self: *const Self) Instant              // the record's params.expectedOnScreen(): animation (§6.2)
 pub fn viewport(self: *const Self) [2]f32
 pub fn pixelsPerUnit(self: *const Self) [2]f32                  // the record's scale × zoom on each axis, to round an inset to whole steps
 pub fn measureText(self: *Self, content: []const u8, style: TextStyle) [2]f32   // through the caches

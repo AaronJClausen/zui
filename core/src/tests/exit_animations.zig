@@ -104,7 +104,7 @@ test "an element that stops being declared keeps drawing, fading linearly, for i
         _ = fixture.begin();
         const frame = fixture.end();
         try testing.expectEqual(alpha, alphaOf(frame, red));
-        try testing.expectEqual(zui.NextFrame.immediately, fixture.ui.nextFrame());
+        try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
         try testing.expect(frame.diagnostics.ok());
     }
 

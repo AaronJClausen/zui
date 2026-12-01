@@ -1682,7 +1682,7 @@ test "the host waits for the earliest nextFrame of every window, and a publish m
     try testing.expectEqual(@as(u32, 4), try runToClose(&session));
 
     const at_main_deadline: zui.NextFrame = .{ .at = PacedWindowsApp.main_deadline };
-    try testing.expectEqualSlices(zui.NextFrame, &.{ .immediately, .immediately, at_main_deadline, at_main_deadline }, session.host.waitsSoFar());
+    try testing.expectEqualSlices(zui.NextFrame, &.{ .next_display_frame, .immediately, at_main_deadline, at_main_deadline }, session.host.waitsSoFar());
     try testing.expectEqual([2]u32{ 1, 3 }, session.app.declarations);
     try testing.expectEqual([2]?u32{ null, 7 }, session.app.seen);
 }
@@ -2098,4 +2098,42 @@ test "an application's own loop steps a Session on a host without a loop, which 
     try testing.expectEqual(@as(usize, 2), session.renderer.submitted);
     try testing.expectEqual(@as(usize, 0), session.host.base.wait_count);
     try testing.expectEqualSlices(zui.NextFrame, &.{ .on_event, .on_event, .on_event, .on_event }, nexts[0..turns]);
+}
+
+const AnimatingApp = struct {
+    pub const Host = SteppedHost;
+    pub const Renderer = TestRenderer(false);
+    pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 16 } }));
+    const animated_frames = 2;
+
+    host: *const SteppedHost,
+    declared_at_polls: [8]u32 = undefined,
+    declarations: u32 = 0,
+
+    pub fn init(app: *AnimatingApp, start: zui_app.Start(AnimatingApp)) !void {
+        app.* = .{ .host = start.host };
+        start.host.base.closes_after_polls = 6;
+        start.host.base.script = &.{ &.{}, &.{}, &.{}, &.{}, &.{.redraw}, &.{} };
+    }
+
+    pub fn zuiDeclare(app: *AnimatingApp, ui: *Ui) void {
+        app.declared_at_polls[app.declarations] = app.host.base.polls;
+        app.declarations += 1;
+        if (app.declarations <= animated_frames) ui.requestFrame();
+        ui.box(.{});
+    }
+};
+
+test "a requested frame waits for the next display frame, which a host without a frame clock gives at once, and a redraw is declared and drawn" {
+    var session: zui_app.Session(AnimatingApp) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+
+    var nexts: [8]zui.NextFrame = undefined;
+    var turns: usize = 0;
+    while (try session.step()) |next| : (turns += 1) nexts[turns] = next;
+
+    try testing.expectEqualSlices(zui.NextFrame, &.{ .next_display_frame, .next_display_frame, .on_event, .on_event, .on_event, .on_event }, nexts[0..turns]);
+    try testing.expectEqualSlices(u32, &.{ 1, 2, 3, 5 }, session.app.declared_at_polls[0..session.app.declarations]);
+    try testing.expectEqual(@as(usize, 4), session.renderer.submitted);
 }

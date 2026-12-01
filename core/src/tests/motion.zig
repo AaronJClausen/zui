@@ -23,7 +23,7 @@ test "zui.motion.tween eases toward its target, asking for frames only while it 
         const value = zui.motion.tween(harness.begin(), fade_id, f32, 16, sixteen_frame_linear_tween);
         _ = try harness.end();
         try testing.expect(value >= previous and value < 16);
-        try testing.expectEqual(zui.NextFrame.immediately, harness.ui.nextFrame());
+        try testing.expectEqual(zui.NextFrame.next_display_frame, harness.ui.nextFrame());
         previous = value;
     }
     try testing.expectEqual(16, zui.motion.tween(harness.begin(), fade_id, f32, 16, sixteen_frame_linear_tween));
@@ -73,5 +73,5 @@ test "a token's motion is a value zui.motion takes as it is" {
     const pressing = zui.motion.tween(harness.begin(), fade_id, f32, tokens.motion.press_scale, tokens.motion.press);
     _ = try harness.end();
     try testing.expectEqual(1, pressing);
-    try testing.expectEqual(zui.NextFrame.immediately, harness.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, harness.ui.nextFrame());
 }

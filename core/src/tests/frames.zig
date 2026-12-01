@@ -17,7 +17,7 @@ test "nextFrame: on input only, unless a frame is requested now or later" {
     var ui = harness.begin();
     ui.requestFrame();
     _ = try harness.end();
-    try testing.expectEqual(zui.NextFrame.immediately, harness.ui.nextFrame());
+    try testing.expectEqual(zui.NextFrame.next_display_frame, harness.ui.nextFrame());
 
     ui = harness.begin();
     const blink = ui.now().addSeconds(0.5);
@@ -41,6 +41,79 @@ test "dt is the time between two records" {
     const ui = harness.begin();
     try testing.expectApproxEqAbs(@as(f32, 0.016), ui.dt(), 1e-6);
     _ = try harness.end();
+}
+
+fn millisecondsIn(milliseconds: u64) zui.Instant {
+    return .fromNanoseconds(milliseconds * std.time.ns_per_ms);
+}
+
+fn beginPredicted(harness: *support.Harness, polled_ms: u64, predicted_ms: ?u64) *support.Ui {
+    var record = support.record(millisecondsIn(polled_ms), &.{});
+    record.params.predicted = if (predicted_ms) |milliseconds| millisecondsIn(milliseconds) else null;
+    harness.ui.beginFrame(&record);
+    return &harness.ui;
+}
+
+test "dt and a tween read when each frame is expected on screen, while now stays when it was polled" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const slide_id: zui.Id = .of("slide");
+    const delayed_id: zui.Id = .of("delayed");
+    const two_frames: zui.motion.TweenOptions = .{ .duration = 0.032, .easing = .linear };
+
+    var ui = beginPredicted(&harness, 16, 40);
+    try testing.expectEqual(millisecondsIn(16), ui.now());
+    try testing.expectEqual(millisecondsIn(40), ui.expectedOnScreen());
+    try testing.expectEqual(0, zui.motion.tween(ui, slide_id, f32, 0, two_frames));
+    _ = zui.motion.tween(ui, delayed_id, f32, 0, two_frames);
+    _ = try harness.end();
+
+    ui = beginPredicted(&harness, 20, 56);
+    try testing.expectApproxEqAbs(@as(f32, 0.016), ui.dt(), 1e-6);
+    try testing.expectEqual(0, zui.motion.tween(ui, slide_id, f32, 16, two_frames));
+    _ = try harness.end();
+
+    ui = beginPredicted(&harness, 50, 72);
+    try testing.expectApproxEqAbs(@as(f32, 0.016), ui.dt(), 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 8), zui.motion.tween(ui, slide_id, f32, 16, two_frames), 1e-4);
+    _ = zui.motion.tween(ui, delayed_id, f32, 16, .{ .duration = 0.032, .easing = .linear, .delay = 0.125 });
+    _ = try harness.end();
+    try testing.expectEqual(zui.NextFrame.next_display_frame, harness.ui.nextFrame());
+
+    const delayed_starts_on_screen_ms = 72 + 125;
+    ui = beginPredicted(&harness, 70, 100);
+    try testing.expectEqual(16, zui.motion.tween(ui, slide_id, f32, 16, two_frames));
+    _ = zui.motion.tween(ui, delayed_id, f32, 16, .{ .duration = 0.032, .easing = .linear, .delay = 0.125 });
+    _ = try harness.end();
+    try testing.expectEqual(zui.NextFrame{ .at = millisecondsIn(70 + delayed_starts_on_screen_ms - 100) }, harness.ui.nextFrame());
+
+    ui = beginPredicted(&harness, 80, null);
+    try testing.expectEqual(millisecondsIn(80), ui.expectedOnScreen());
+    try testing.expectEqual(@as(f32, 0), ui.dt());
+    _ = zui.motion.tween(ui, delayed_id, f32, 16, .{ .duration = 0.032, .easing = .linear, .delay = 0.125 });
+    _ = try harness.end();
+    try testing.expectEqual(zui.NextFrame{ .at = millisecondsIn(delayed_starts_on_screen_ms) }, harness.ui.nextFrame());
+}
+
+test "a redraw event begins a frame that changes nothing but is declared and drawn" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const panel: zui.Id = .of("panel");
+    const white_panel: zui.Element = .{ .id = panel, .decoration = .{ .background = .white }, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(20) } } };
+
+    harness.begin().box(white_panel);
+    const commands_before = (try harness.end()).commands().len;
+
+    const ui = harness.beginEvents(&.{.redraw});
+    try testing.expectApproxEqAbs(@as(f32, 0.016), ui.dt(), 1e-6);
+    ui.box(white_panel);
+    const redrawn = try harness.end();
+    try testing.expect(commands_before != 0);
+    try testing.expectEqual(commands_before, redrawn.commands().len);
+    try testing.expect(redrawn.diagnostics.ok());
+    try testing.expectEqual(zui.NextFrame.on_event, harness.ui.nextFrame());
 }
 
 test "frames are numbered from 0" {

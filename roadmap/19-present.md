@@ -236,9 +236,32 @@ not end the run; with many windows, only the first held window of a turn
 waits. A test with a 20 ms bound finds the held turn returns within a
 second, polls nothing and the run then finishes every frame. `zui_app`'s
 tests rose from 39 to 41, and the render-thread tests pass under
-ThreadSanitizer. Remains, for slice 3: the renderer's `init` with an
+ThreadSanitizer. Slice 3, in the core and `zui_app`, is done. `.redraw`
+is a `zui.Event`: it changes no state, so the record that carries it is
+declared and drawn like any other, and the wire relays and replays it
+with the other events, adding a kind without a new version. A requested
+frame asks `.next_display_frame` rather than `.immediately`, which a
+source with something to swap still asks, so an animation draws once per
+refresh on a host with a frame clock and at once on one without. The
+context keeps the record's `expectedOnScreen()` beside `now`, as
+`ui.expectedOnScreen()`: `ui.dt()` is the seconds between two of them, 0
+on the first frame and when a record expects its frame no later than the
+last; tweens, exit animations and the widgets' looping animations read
+it, while timers, gestures, momentum and deadlines keep `now`, and a
+tween's delay asks for the frame polled as far from `now` as its start
+is from the instant on screen. A core test drives records whose
+predicted instants differ from `now`, and finds `dt()`, a tween and a
+delayed tween's deadline on the predicted timeline and the fallback to
+`now` without one; a test sees a `.redraw` record declared and drawn;
+the wire's round-trip covers `.redraw`; a `zui_app` test steps an
+application on a host without a frame clock or a wait, and finds a
+requested frame declared on the very next turn after
+`.next_display_frame`, and a `.redraw` declaring a frame on a turn that
+would otherwise declare none. Core's `zui` tests rose from 387 to 389
+and `zui_app`'s from 41 to 42. Remains: the renderer's `init` with an
 allocator, `Io` and preferences; `zui.Surface` as the spec's struct;
-`.redraw`; `ui.dt()` on `expectedOnScreen()`; content streams.
+hosts appending `.redraw` (`19-present:03-hosts-keep-time`); content
+streams.
 
 ## 19-present:03-hosts-keep-time — Every host keeps time
 

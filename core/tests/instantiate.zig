@@ -97,7 +97,7 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     ui.setScrollOffset(list, ui.scrollOffset(list));
     ui.requestFocus(save);
     ui.requestTextInput(save, list);
-    ui.requestFrameAt(ui.now().addSeconds(ui.dt() + 0.5));
+    ui.requestFrameAt(ui.now().addSeconds(ui.dt() + ui.expectedOnScreen().secondsSince(ui.now()) + 0.5));
     _ = ui.pointerLocal(save);
     _ = ui.primaryPointer();
     _ = ui.measureText("measured", .{});

@@ -137,7 +137,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .steps_per_unit = frame.pixels_per_unit,
         .units_per_step = .{ 1 / frame.pixels_per_unit[0], 1 / frame.pixels_per_unit[1] },
         .ghosts = if (Ui.keeps_exit_ghosts) &ui.memory.exit_ghosts else {},
-        .now = if (Ui.keeps_exit_ghosts) ui.now() else {},
+        .on_screen = if (Ui.keeps_exit_ghosts) ui.expectedOnScreen() else {},
         .drawn_corner_radii = if (Ui.nests_corners) &ui.memory.drawn_corner_radii else {},
         .kept_ring = &ui.emit_kept_ring,
         .contexts = &ui.emit_contexts,
@@ -228,14 +228,14 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
     if (ui.current_environment.reduced_motion) return;
     const previous = ghosts.previous();
     const next = ghosts.next();
-    const now = emitter.now;
+    const on_screen = emitter.on_screen;
     var fading = false;
     inline for (.{ true, false }) |exited| {
         for (previous.keptGhosts()) |*ghost| {
             if (ghost.exited != exited) continue;
             if (frame.lookup(ghost.id) != null) continue;
             if (!exited and ghost.enclosing_id != 0 and frame.lookup(ghost.enclosing_id) == null) continue;
-            const progress = ghost.progressAt(now);
+            const progress = ghost.progressAt(on_screen);
             if (!(progress < 1)) continue;
             const commands = previous.commandsOf(ghost);
             emitter.ghost_commands_needed += @intCast(commands.len);
@@ -251,7 +251,7 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
             switch (ghost.exit.fade) {
                 .none => {
                     emitter.pushGhost(copied, false, 1);
-                    ui.requestFrameAt(ghost.since.addSeconds(ghost.exit.seconds));
+                    ui.requestFrameAt(ui.now().addNanoseconds(ghost.since.addSeconds(ghost.exit.seconds).nanoseconds -| on_screen.nanoseconds));
                 },
                 else => |curve| {
                     emitter.pushGhost(copied, true, curve.opacityAt(progress));
@@ -375,7 +375,7 @@ fn Emitter(comptime Ui: type) type {
         ghost_z: if (Ui.keeps_exit_ghosts) i16 else void = if (Ui.keeps_exit_ghosts) 0 else {},
         ghost_block: if (Ui.keeps_exit_ghosts) u32 else void = if (Ui.keeps_exit_ghosts) no_block else {},
         ghosts: if (Ui.keeps_exit_ghosts) *Ui.ExitGhosts else void,
-        now: if (Ui.keeps_exit_ghosts) Instant else void,
+        on_screen: if (Ui.keeps_exit_ghosts) Instant else void,
         /// Reported as `needed.exit_ghost_commands` once emission ends.
         ghost_commands_needed: if (Ui.keeps_exit_ghosts) u32 else void = if (Ui.keeps_exit_ghosts) 0 else {},
         drawn_corner_radii: if (Ui.nests_corners) *[Ui.max_elements]style.CornerRadius else void,
@@ -823,7 +823,7 @@ fn Emitter(comptime Ui: type) type {
                 .id = element_id,
                 .enclosing_id = track.enclosing_id,
                 .exit = Ui.exitListOf(frame).exits[track.candidate],
-                .since = self.now,
+                .since = self.on_screen,
                 .first_command = 0,
                 .command_count = 0,
                 .exited = false,

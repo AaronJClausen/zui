@@ -63,23 +63,23 @@ pub const TweenOptions = struct {
 pub fn tween(ui: anytype, element_id: Id, comptime T: type, target: T, options: TweenOptions) T {
     comptime checkAnimatable(T);
     const motion = ui.state(element_id, TweenState(T));
-    const now = ui.now();
+    const on_screen = ui.expectedOnScreen();
     if (motion.phase == .unset or ui.environment().reduced_motion) {
-        motion.* = .{ .from = target, .to = target, .starts_at = now, .phase = .at_rest };
+        motion.* = .{ .from = target, .to = target, .starts_at = on_screen, .phase = .at_rest };
         return target;
     }
     if (!std.meta.eql(motion.to, target)) {
-        motion.from = motion.valueAt(now, options);
+        motion.from = motion.valueAt(on_screen, options);
         motion.to = target;
-        motion.starts_at = now.addSeconds(options.delay);
+        motion.starts_at = on_screen.addSeconds(options.delay);
         motion.phase = .moving;
     }
     if (motion.phase == .at_rest) return motion.to;
-    if (now.isBefore(motion.starts_at)) {
-        ui.requestFrameAt(motion.starts_at);
+    if (on_screen.isBefore(motion.starts_at)) {
+        ui.requestFrameAt(ui.now().addNanoseconds(motion.starts_at.nanoseconds -| on_screen.nanoseconds));
         return motion.from;
     }
-    const progress = motion.progressAt(now, options);
+    const progress = motion.progressAt(on_screen, options);
     if (progress >= 1) {
         motion.phase = .at_rest;
         return motion.to;
@@ -146,15 +146,15 @@ fn TweenState(comptime T: type) type {
         starts_at: Instant,
         phase: Phase,
 
-        fn progressAt(self: *const Self, now: Instant, options: TweenOptions) f32 {
+        fn progressAt(self: *const Self, on_screen: Instant, options: TweenOptions) f32 {
             if (options.duration <= 0) return 1;
-            return now.secondsSince(self.starts_at) / options.duration;
+            return on_screen.secondsSince(self.starts_at) / options.duration;
         }
 
-        fn valueAt(self: *const Self, now: Instant, options: TweenOptions) T {
+        fn valueAt(self: *const Self, on_screen: Instant, options: TweenOptions) T {
             if (self.phase == .at_rest) return self.to;
-            if (now.isBefore(self.starts_at)) return self.from;
-            const progress = self.progressAt(now, options);
+            if (on_screen.isBefore(self.starts_at)) return self.from;
+            const progress = self.progressAt(on_screen, options);
             if (progress >= 1) return self.to;
             return interpolate(T, self.from, self.to, options.easing.apply(progress));
         }
