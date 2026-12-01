@@ -113,7 +113,7 @@ fn PushedRun(comptime Host: type, comptime HarnessPointer: type) type {
             const self = of(context);
             self.starts += 1;
             if (self.starts > 1) return self.fail(.init(error.StartedTwice, "called Driver.start twice", .{}));
-            const kind = std.meta.activeTag(self.host.zuiSurface(.main));
+            const kind = self.host.zuiSurface(.main).kind();
             if (!Host.zui_surfaces.contains(kind)) self.fail(.init(error.SurfaceNotDeclared, "gave a .{t} surface, which its zui_surfaces does not name", .{kind}));
         }
 
@@ -336,7 +336,7 @@ pub fn findSteppedHostViolation(comptime Host: type, harness: anytype, conforman
     for (0..empty_polls) |_| {
         if (try expectPromptPoll(host, &builder, conformance, "with nothing to report")) |violation| return violation;
     }
-    const surface_kind = std.meta.activeTag(host.zuiSurface(.main));
+    const surface_kind = host.zuiSurface(.main).kind();
     if (!Host.zui_surfaces.contains(surface_kind)) {
         return .init(error.SurfaceNotDeclared, "gave a .{t} surface, which its zui_surfaces does not name", .{surface_kind});
     }
@@ -436,7 +436,7 @@ fn PushedQueueHost(comptime flaw: PushedFlaw) type {
 
         pub fn zuiSurface(_: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
-            return .{ .offscreen = .{ .size = .{ 800, 600 } } };
+            return .offscreen(.{ .pixel_size = .{ 800, 600 } });
         }
 
         pub fn zuiApply(_: *Self, _: zui.WindowId, _: zui.HostRequests) void {}
@@ -505,7 +505,7 @@ fn SteppedQueueHost(comptime blocks_in_poll: bool) type {
 
         pub fn zuiSurface(_: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
-            return .{ .offscreen = .{ .size = .{ 800, 600 } } };
+            return .offscreen(.{ .pixel_size = .{ 800, 600 } });
         }
 
         pub fn zuiApply(_: *Self, _: zui.WindowId, _: zui.HostRequests) void {}

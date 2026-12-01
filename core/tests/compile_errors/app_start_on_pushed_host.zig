@@ -13,7 +13,7 @@ const PageHost = struct {
         return .{ .context = self, .wakeFn = wake };
     }
     pub fn zuiSurface(_: *PageHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1, 1 } } };
+        return .offscreen(.{ .pixel_size = .{ 1, 1 } });
     }
     pub fn zuiApply(_: *PageHost, _: zui.WindowId, _: zui.HostRequests) void {}
     fn wake(_: *anyopaque) void {}

@@ -36,6 +36,7 @@ pub const HostError = error{
     ZoomNotKept,
     NoViewport,
     SurfaceNotDeclared,
+    SurfaceOfAnotherWindow,
     OutputFormatNotDeclared,
     EventLost,
     ButtonLostInFlood,
@@ -199,12 +200,15 @@ pub fn findHostViolation(comptime Host: type, harness: anytype, conformance: Hos
     const viewport = builder.params.viewport;
     if (!(viewport[0] > 0 and viewport[1] > 0)) return .init(error.NoViewport, "reported a viewport of {d} by {d}", .{ viewport[0], viewport[1] });
     const surface = host.zuiSurface(window);
-    const surface_kind = std.meta.activeTag(surface);
+    const surface_kind = surface.kind();
     if (!Host.zui_surfaces.contains(surface_kind)) {
         return .init(error.SurfaceNotDeclared, "gave a .{t} surface, which its zui_surfaces does not name", .{surface_kind});
     }
-    if (!zui.declaredOutputFormats(Host).contains(surface.outputFormat())) {
-        return .init(error.OutputFormatNotDeclared, "gave a surface in .{t}, which its zui_output_formats does not name", .{surface.outputFormat()});
+    if (surface.window != window) {
+        return .init(error.SurfaceOfAnotherWindow, "gave window {d} a surface of window {d}", .{ @intFromEnum(window), @intFromEnum(surface.window) });
+    }
+    if (!zui.declaredOutputFormats(Host).contains(surface.format)) {
+        return .init(error.OutputFormatNotDeclared, "gave a surface in .{t}, which its zui_output_formats does not name", .{surface.format});
     }
 
     if (try expectPostedEvents(host, harness, &builder, conformance)) |violation| return violation;
@@ -952,7 +956,7 @@ fn QueueHost(comptime flaw: QueueHostFlaw) type {
         pub fn zuiSurface(_: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
             const format: zui.OutputFormat = if (flaw == .gives_undeclared_hdr_surface) .scrgb_fp16 else .sdr;
-            return .{ .offscreen = .{ .size = .{ 1600, 1200 }, .format = format } };
+            return .offscreen(.{ .pixel_size = .{ 1600, 1200 }, .format = format });
         }
 
         pub fn zuiApply(self: *Self, window: zui.WindowId, requests: zui.HostRequests) void {
@@ -1111,7 +1115,7 @@ fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
         }
 
         pub fn zuiSurface(_: *Self, id: zui.WindowId) zui.Surface {
-            return .{ .offscreen = .{ .size = .{ 100 + @intFromEnum(id), 100 } } };
+            return .offscreen(.{ .window = id, .pixel_size = .{ 100 + @intFromEnum(id), 100 } });
         }
 
         pub fn zuiApply(_: *Self, _: zui.WindowId, _: zui.HostRequests) void {}

@@ -11,7 +11,7 @@ const Host = struct {
     }
     pub fn zuiRun(_: *Host, _: zui.Driver) void {}
     pub fn zuiSurface(_: *Host, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1, 1 } } };
+        return .offscreen(.{ .pixel_size = .{ 1, 1 } });
     }
     pub fn zuiApply(_: *Host, _: zui.WindowId, _: zui.HostRequests) void {}
 };

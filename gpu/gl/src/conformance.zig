@@ -37,9 +37,13 @@ const Window = union(Backend) {
 
     fn surface(window: *const Window, format: zui.OutputFormat, transparent: bool) zui.Surface {
         return switch (window.*) {
-            .wayland => |*wayland| .{ .wayland = .{ .display = wayland.display, .surface = wayland.surface, .format = format, .transparent = transparent } },
-            .x11 => |*x11| .{ .x11 = .{ .display = x11.display, .window = x11.window, .format = format, .transparent = transparent } },
+            .wayland => |*wayland| windowSurface(.{ .wayland = .{ .display = wayland.display, .surface = wayland.surface, .transparent = transparent } }, format),
+            .x11 => |*x11| windowSurface(.{ .x11 = .{ .display = x11.display, .window = x11.window, .transparent = transparent } }, format),
         };
+    }
+
+    fn windowSurface(native_window: zui.Surface.NativeWindow, format: zui.OutputFormat) zui.Surface {
+        return .{ .window = .main, .pixel_size = card_drawing.card_size, .scale = 1, .format = format, .path = .{ .native_window = native_window } };
     }
 
     fn close(window: *Window) void {
@@ -306,7 +310,7 @@ fn expectTransparentWindow(comptime GpuBackend: type) !void {
     };
     defer backend.zuiStop();
     const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
-    try backend.zuiCreateSwapchain(swapchain, transparent, .of(transparent, .{ 8, 8 }));
+    try backend.zuiCreateSwapchain(swapchain, transparent, .of(transparent));
     try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0.2, 0.4, 0, 0.6 } } }});
     var read: [8 * 8][4]u8 = undefined;
     try backend.readSwapchain(swapchain, .whole(.{ 8, 8 }), std.mem.sliceAsBytes(&read));
@@ -316,6 +320,6 @@ fn expectTransparentWindow(comptime GpuBackend: type) !void {
     backend.zuiDestroySwapchain(swapchain);
 
     const extended = window.surface(.scrgb_fp16, false);
-    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, extended, .of(extended, .{ 8, 8 })));
+    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, extended, .of(extended)));
     try testing.expectEqualStrings("a window's swapchain is sdr, not scrgb_fp16", backend.failureMessage());
 }

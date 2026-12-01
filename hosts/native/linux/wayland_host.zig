@@ -393,6 +393,14 @@ pub const WaylandHost = struct {
             return @floatFromInt(self.buffer_scale);
         }
 
+        /// The buffer's size in physical pixels, which the renderer draws at.
+        pub fn bufferSize(self: *const Window) [2]u32 {
+            const pixels_per_surface_coordinate = self.pixelsPerSurfaceCoordinate();
+            var size: [2]u32 = undefined;
+            for (&size, self.surface_size) |*pixels, coordinates| pixels.* = std.math.lossyCast(u32, @round(@as(f32, @floatFromInt(coordinates)) * pixels_per_surface_coordinate));
+            return size;
+        }
+
         /// At a fractional scale the buffer is drawn at physical pixels, so
         /// the viewport gives the surface its size in surface coordinates; the
         /// renderer's next commit applies it.
@@ -1059,7 +1067,12 @@ pub const WaylandHost = struct {
     /// Asking for a window that is not open panics.
     pub fn zuiSurface(self: *Host, id: zui.WindowId) zui.Surface {
         const window = self.windowById(id) orelse std.debug.panic("zui_host: window {d} is not open", .{@intFromEnum(id)});
-        return .{ .wayland = .{ .display = self.display, .surface = window.surface, .transparent = window.window_material.holdsAlpha() } };
+        return .{
+            .window = id,
+            .pixel_size = window.bufferSize(),
+            .scale = self.forced_scale orelse window.pixelsPerSurfaceCoordinate(),
+            .path = .{ .native_window = .{ .wayland = .{ .display = self.display, .surface = window.surface, .transparent = window.window_material.holdsAlpha() } } },
+        };
     }
 
     /// Follows each frame drawn into `id`'s surface.

@@ -36,15 +36,15 @@ differs between drivers by several color steps; without
 are not drawn yet. `FrameDrawer.drawn` holds, for the last frame, the
 bytes it uploaded, the glyph atlas's apart, and the draw calls it made.
 
-`zui_webgl.Renderer` is the renderer: it draws into a `.web` surface,
-`.{ .web = .{ .canvas = id } }`, building each frame into a scene in
-memory reserved by `init` (`zui_draw.SceneMemory`), in the same
-WebAssembly instance, and handing the built frame, a
-`zui_webgl.DrawnFrame` that points at the scene's primitives, clips,
-transforms and batches, to the `FrameDrawer` the page keeps for that
-canvas id, through the two imports `frameDrawerImports` gives the
-module. A canvas given back after its WebGL context was lost is
-`zuiAttachSurface`, and the next frame hands the page the whole glyph
+`zui_webgl.Renderer` is the renderer: it draws into a `.web` surface, a
+native window whose handle is `.{ .web = .{ .canvas = id } }`, building
+each frame into a scene in memory reserved by `init`
+(`zui_draw.SceneMemory`), in the same WebAssembly instance, and handing
+the built frame, a `zui_webgl.DrawnFrame` that points at the scene's
+primitives, clips, transforms and batches, to the `FrameDrawer` the page
+keeps for that canvas id, through the two imports `frameDrawerImports`
+gives the module. A canvas given back after its WebGL context was lost
+is `zuiAttachSurface`, and the next frame hands the page the whole glyph
 atlas, since the page's copy went with the context. Its
 `init(surface, text)` takes the text the frames were measured with, or
 anything `zui_glyphs.Fonts.of` erases, and reserves its memory; it
@@ -55,9 +55,10 @@ carries what it draws:
 ```zig
 const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_truetype.Text }));
 var renderer: zui_webgl.Renderer = .{};
-try renderer.init(.{ .web = .{ .canvas = 0 } }, &text);
+const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 1280, 720 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
+try renderer.init(canvas, &text);
 defer renderer.deinit();
-try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, ui.endFrame());
+try renderer.zuiSubmit(canvas, ui.endFrame());
 ```
 
 ```js

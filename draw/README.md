@@ -113,7 +113,7 @@ const Ui = zui.Context(zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = My
 var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 640, 384 } });
 defer renderer.deinit(gpa);
 renderer.clear_color = background;
-try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 640, 384 } } }, frame);
+try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
 const drawn = renderer.sdrTarget(); // or renderer.pixel(x, y)
 ```
 

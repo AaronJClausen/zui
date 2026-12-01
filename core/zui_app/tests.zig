@@ -70,7 +70,7 @@ const TestHost = struct {
 
     pub fn zuiSurface(self: *TestHost, _: zui.WindowId) zui.Surface {
         const format: zui.OutputFormat = if (self.window.output_formats.contains(.scrgb_fp16)) .scrgb_fp16 else .sdr;
-        return .{ .offscreen = .{ .size = .{ 800, 600 }, .format = format } };
+        return .offscreen(.{ .pixel_size = .{ 800, 600 }, .format = format });
     }
 
     pub fn zuiApply(self: *TestHost, _: zui.WindowId, requests: zui.HostRequests) void {
@@ -103,7 +103,7 @@ fn TestRenderer(comptime submits_on_any_thread: bool) type {
         }
 
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
-            if (surface != .offscreen) return error.UnsupportedSurface;
+            if (surface.kind() != .offscreen) return error.UnsupportedSurface;
             self.frame_numbers[self.submitted] = frame.number;
             self.threads[self.submitted] = std.Thread.getCurrentId();
             self.submitted += 1;
@@ -422,7 +422,7 @@ fn ScriptedRenderer(comptime submits_on_any_thread: bool) type {
 
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
             self.attempts += 1;
-            Calls.record(.submit, surface.offscreen.size[0] / 100 - 1, frame.number, .{ 0, 0 });
+            Calls.record(.submit, @intFromEnum(surface.window), frame.number, .{ 0, 0 });
             if (self.holds_frames) {
                 self.holding_a_frame.set(self.io);
                 waitBounded(&self.frames_let_go, self.io);
@@ -652,7 +652,7 @@ test "a window is declared only when its frame clock is ready, and the host is t
             try testing.expectEqual(@as(u64, 0), call.frame);
             try testing.expectEqual(calls[0].thread, call.thread);
         }
-        try testing.expectEqual([2]u32{ 400, 300 }, calls[0].pixel_size);
+        try testing.expectEqual([2]u32{ 100, 100 }, calls[0].pixel_size);
         if (submits_on_any_thread) {
             try testing.expect(calls[0].thread != std.Thread.getCurrentId());
         } else {
@@ -670,6 +670,7 @@ const ClockHost = struct {
     base: TestHost = undefined,
     applied_count: u32 = 0,
     applied_on: ?std.Thread.Id = null,
+    pixel_size: [2]u32 = .{ 400, 300 },
 
     pub fn init(self: *ClockHost, io: std.Io, window: zui.WindowOptions) !void {
         self.* = .{};
@@ -694,7 +695,10 @@ const ClockHost = struct {
     }
 
     pub fn zuiSurface(self: *ClockHost, window: zui.WindowId) zui.Surface {
-        return self.base.zuiSurface(window);
+        var surface = self.base.zuiSurface(window);
+        surface.pixel_size = self.pixel_size;
+        surface.scale = self.base.scale;
+        return surface;
     }
 
     pub fn zuiApply(self: *ClockHost, window: zui.WindowId, requests: zui.HostRequests) void {
@@ -766,6 +770,32 @@ test "with a render thread, the host is told of a frame only once the frames bef
     try testing.expectEqual([2]u32{ 400, 300 }, calls[0].pixel_size);
 }
 
+test "the host is told a frame's size is its surface's, though a fractional scale rounds the viewport to another" {
+    const FractionalScaleApp = struct {
+        pub const Host = ClockHost;
+        pub const Renderer = ScriptedRenderer(false);
+        pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 16 } }));
+
+        pub fn init(_: *@This(), start: zui_app.Start(@This())) !void {
+            start.host.base.scale = 1.25;
+            start.host.pixel_size = .{ 501, 375 };
+        }
+
+        pub fn zuiDeclare(_: *@This(), ui: *Ui) void {
+            ui.box(.{ .layout = .{ .sizing = .grow_both } });
+        }
+    };
+    Calls.clear();
+    var session: zui_app.Session(FractionalScaleApp) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    _ = try runToClose(&session);
+    session.stop();
+
+    const calls = Calls.recorded();
+    try testing.expectEqual(Calls.Kind.presenting, calls[0].kind);
+    try testing.expectEqual([2]u32{ 501, 375 }, calls[0].pixel_size);
+}
+
 test "a waited-on loop waits for a frame the render thread holds no longer than Options.render_thread_answer_ns, and lives on" {
     Notices.clear();
     const App = HeldFramesApp(4);
@@ -822,7 +852,7 @@ const HdrRenderer = struct {
     drawn_in: ?zui.OutputFormat = null,
 
     pub fn zuiSubmit(self: *HdrRenderer, surface: zui.Surface, _: anytype) !void {
-        self.drawn_in = surface.outputFormat();
+        self.drawn_in = surface.format;
     }
 };
 
@@ -1482,7 +1512,7 @@ const WindowsHost = struct {
     }
 
     pub fn zuiSurface(_: *WindowsHost, id: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 100 * (@intFromEnum(id) + 1), 100 } } };
+        return .offscreen(.{ .window = id, .pixel_size = .{ 100 * (@intFromEnum(id) + 1), 100 } });
     }
 
     pub fn zuiApply(self: *WindowsHost, id: zui.WindowId, requests: zui.HostRequests) void {
@@ -1536,7 +1566,7 @@ fn WindowsRenderer(comptime submits_on_any_thread: bool) type {
         }
 
         fn windowOf(surface: zui.Surface) u32 {
-            return surface.offscreen.size[0] / 100 - 1;
+            return surface.pixel_size[0] / 100 - 1;
         }
 
         fn recordThread(self: *Self) void {
@@ -1903,7 +1933,7 @@ fn PushHost(comptime callbacks: []const Callback, comptime owns_io: bool) type {
         }
 
         pub fn zuiSurface(self: *Self, _: zui.WindowId) zui.Surface {
-            return .{ .offscreen = .{ .size = .{ 100 * self.surfaces_given, 100 } } };
+            return .offscreen(.{ .pixel_size = .{ 100 * self.surfaces_given, 100 } });
         }
 
         pub fn zuiApply(_: *Self, _: zui.WindowId, _: zui.HostRequests) void {}
@@ -2013,7 +2043,7 @@ const NeverReturningHost = struct {
     }
 
     pub fn zuiSurface(_: *NeverReturningHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1, 1 } } };
+        return .offscreen(.{ .pixel_size = .{ 1, 1 } });
     }
 
     pub fn zuiApply(_: *NeverReturningHost, _: zui.WindowId, _: zui.HostRequests) void {}

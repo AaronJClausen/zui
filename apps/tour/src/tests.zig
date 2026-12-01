@@ -1526,7 +1526,7 @@ const ScriptedHost = struct {
     pub fn zuiWait(_: *ScriptedHost, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *ScriptedHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1440, 900 } } };
+        return .offscreen(.{ .pixel_size = .{ 1440, 900 } });
     }
 
     pub fn zuiApply(_: *ScriptedHost, _: zui.WindowId, _: zui.HostRequests) void {}

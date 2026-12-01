@@ -192,7 +192,7 @@ fn expectPipelinesAndDraws(backend: anytype, maybe_pipeline: ?contract.PipelineD
 
 fn expectSwapchain(backend: anytype, surface: zui.Surface) !void {
     const swapchain: contract.Swapchain = @enumFromInt(0);
-    try backend.zuiCreateSwapchain(swapchain, surface, .of(surface, .{ 16, 16 }));
+    try backend.zuiCreateSwapchain(swapchain, surface, .of(surface));
     defer backend.zuiDestroySwapchain(swapchain);
     try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
     try backend.zuiPresent(swapchain);

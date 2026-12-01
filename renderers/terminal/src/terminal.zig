@@ -63,7 +63,7 @@ pub const Terminal = struct {
     /// written through `output`, a writer on `stdout`.
     pub fn surface(self: *Terminal, output: *std.Io.Writer) zui.Surface {
         const columns, const rows = self.size();
-        return .{ .terminal = .{ .columns = columns, .rows = rows, .output = output } };
+        return .cells(.main, columns, rows, output);
     }
 
     /// The host's monotonic clock, for frame records.

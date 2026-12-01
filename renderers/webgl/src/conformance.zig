@@ -41,8 +41,8 @@ const UndrawnHarness = struct {
         return &self.measuring;
     }
 
-    pub fn beginDraw(_: *UndrawnHarness, _: [2]u32) zui.Surface {
-        return .{ .web = .{ .canvas = 0 } };
+    pub fn beginDraw(_: *UndrawnHarness, size: [2]u32) zui.Surface {
+        return canvasOf(size);
     }
 
     pub fn image(_: *UndrawnHarness, _: zui.Color) webgl.Image {
@@ -54,9 +54,13 @@ const UndrawnHarness = struct {
     }
 };
 
+fn canvasOf(pixel_size: [2]u32) zui.Surface {
+    return .{ .window = .main, .pixel_size = pixel_size, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
+}
+
 test "the renderer conforms, its frames handed to a page that draws none" {
     var harness: UndrawnHarness = .{};
-    try harness.drawn.init(.{ .web = .{ .canvas = 0 } }, &harness.boxes);
+    try harness.drawn.init(canvasOf(.{ 1, 1 }), &harness.boxes);
     defer harness.drawn.deinit();
     try zui_testing.expectRendererConforms(PageRenderer, &harness, .{ .gpa = std.testing.allocator, .io = std.testing.io });
     try std.testing.expectEqual(6, harness.drawn.page.frames);

@@ -9,7 +9,7 @@ const testing = std.testing;
 const pipelines = zui_gpu.pipelines;
 const Primitive = zui_draw.Primitives(zui.Color).Primitive;
 
-const offscreen: zui.Surface = .{ .offscreen = .{ .size = .{ 16, 16 } } };
+const offscreen: zui.Surface = .offscreen(.{ .pixel_size = .{ 16, 16 } });
 
 const capacities: zui_gpu.Capacities = .{
     .textures = 16,
@@ -107,16 +107,16 @@ fn Suite(comptime Backend: type) type {
             defer backend.zuiStop();
             var display_stand_in: u8 = 0;
             var surface_stand_in: u8 = 0;
-            const wayland_window: zui.Surface = .{ .wayland = .{ .display = &display_stand_in, .surface = &surface_stand_in } };
+            const wayland_window: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .wayland = .{ .display = &display_stand_in, .surface = &surface_stand_in } } } };
             const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
-            try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, wayland_window, .of(wayland_window, .{ 16, 16 })));
+            try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, wayland_window, .of(wayland_window)));
             try testing.expect(std.mem.indexOf(u8, backend.failureMessage(), "StartOptions.surface") != null);
-            const x11_window: zui.Surface = .{ .x11 = .{ .display = &display_stand_in, .window = 7 } };
-            try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, x11_window, .of(x11_window, .{ 16, 16 })));
-            const canvas: zui.Surface = .{ .web = .{ .canvas = 1 } };
-            try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, canvas, .of(canvas, .{ 16, 16 })));
+            const x11_window: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .x11 = .{ .display = &display_stand_in, .window = 7 } } } };
+            try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, x11_window, .of(x11_window)));
+            const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 1 } } } };
+            try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, canvas, .of(canvas)));
             try testing.expectEqualStrings("a web surface is not one " ++ api_name ++ " presents to", backend.failureMessage());
-            try backend.zuiCreateSwapchain(swapchain, offscreen, .of(offscreen, .{ 16, 16 }));
+            try backend.zuiCreateSwapchain(swapchain, offscreen, .of(offscreen));
             backend.zuiDestroySwapchain(swapchain);
         }
 

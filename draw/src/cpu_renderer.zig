@@ -19,7 +19,7 @@ const Diagnostics = @import("diagnostics.zig").Diagnostics;
 /// const Ui = zui.Context(zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = MyText }));
 /// var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 640, 384 } });
 /// defer renderer.deinit(gpa);
-/// try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 640, 384 } } }, frame);
+/// try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
 /// const drawn = renderer.sdrTarget(); // its texels, premultiplied, the top row first
 /// ```
 pub const CpuRenderer = CpuRendererWith(.{});
@@ -122,20 +122,17 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
         }
 
         fn drawFrame(self: *Self, surface: zui.Surface, frame: anytype, kinds: ?[]reference.PixelKinds) !void {
-            const offscreen = switch (surface) {
-                .offscreen => |offscreen| offscreen,
-                else => return error.UnsupportedSurface,
-            };
-            const size = offscreen.size;
+            if (surface.kind() != .offscreen) return error.UnsupportedSurface;
+            const size = surface.pixel_size;
             if (size[0] > self.target_size_limit[0] or size[1] > self.target_size_limit[1]) return error.TargetTooLarge;
             const commands = frame.commands();
             const RenderCommand = @typeInfo(@TypeOf(commands)).pointer.child;
             const Builder = scene_builder.SceneBuilder(RenderCommand);
             const builder = self.storage.builder(Builder);
-            builder.build(commands, frame.params, &self.fonts, .{ .extended_range = offscreen.format == .scrgb_fp16, .materials = false });
+            builder.build(commands, frame.params, &self.fonts, .{ .extended_range = surface.format == .scrgb_fp16, .materials = false });
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
-            switch (offscreen.format) {
+            switch (surface.format) {
                 inline else => |format| {
                     const target = self.targetOf(format, size) orelse return error.OutputFormatNotReserved;
                     reference.clear(target, self.clear_color);
@@ -148,7 +145,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
                 reference.markKinds(scene, map, self.images);
             }
             self.drawn_size = size;
-            self.drawn_format = offscreen.format;
+            self.drawn_format = surface.format;
         }
 
         fn targetOf(self: *Self, comptime format: zui.OutputFormat, size: [2]u32) ?reference.Target(format) {

@@ -99,7 +99,7 @@ pub fn main(init: std.process.Init) !void {
         defer gpa.free(times);
         for (times) |*time| {
             const start = Io.Timestamp.now(io, .awake);
-            try renderer.zuiSubmit(.{ .offscreen = .{ .size = window } }, settled);
+            try renderer.zuiSubmit(.offscreen(.{ .pixel_size = window }), settled);
             const end = Io.Timestamp.now(io, .awake);
             time.* = @intCast(start.durationTo(end).nanoseconds);
         }

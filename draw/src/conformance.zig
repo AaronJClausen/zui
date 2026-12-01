@@ -52,7 +52,7 @@ fn OffscreenHarness(comptime Renderer: type, comptime format: zui.OutputFormat) 
         }
 
         pub fn beginDraw(_: *Harness, size: [2]u32) zui.Surface {
-            return .{ .offscreen = .{ .size = size, .format = format } };
+            return .offscreen(.{ .pixel_size = size, .format = format });
         }
 
         pub fn pixel(harness: *Harness, x: u32, y: u32) zui.Color {
@@ -143,7 +143,7 @@ test "the renderer allocates nothing after init, drawing frames of either color 
             ui.close();
             const frame = ui.endFrame();
             defer ui.release(frame);
-            try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 64, 48 }, .format = format } }, frame);
+            try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 64, 48 }, .format = format }), frame);
             try renderer.diagnostics.check();
         }
     }
@@ -161,8 +161,8 @@ test "a surface the renderer did not reserve is refused" {
     ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 16, 16 } } });
     const frame = ui.endFrame();
     defer ui.release(frame);
-    try testing.expectError(error.TargetTooLarge, renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 32, 16 } } }, frame));
-    try testing.expectError(error.OutputFormatNotReserved, renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 16, 16 }, .format = .scrgb_fp16 } }, frame));
-    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, frame));
-    try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 16, 16 } } }, frame);
+    try testing.expectError(error.TargetTooLarge, renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 32, 16 } }), frame));
+    try testing.expectError(error.OutputFormatNotReserved, renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 16, 16 }, .format = .scrgb_fp16 }), frame));
+    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.embedded(.{ .pixel_size = .{ 16, 16 } }), frame));
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 16, 16 } }), frame);
 }

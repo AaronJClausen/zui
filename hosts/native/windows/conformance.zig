@@ -976,7 +976,7 @@ test "on an HDR display a window opened with scRGB gets an scRGB surface and the
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(&window.window_host);
-    try testing.expectEqual(zui.OutputFormat.scrgb_fp16, window.window_host.zuiSurface(.main).outputFormat());
+    try testing.expectEqual(zui.OutputFormat.scrgb_fp16, window.window_host.zuiSurface(.main).format);
     try testing.expectEqual(@as(?f32, 5), reportedHeadroom(&polled));
 }
 
@@ -987,7 +987,7 @@ test "a window opened only in SDR stays SDR on an HDR display, with no headroom"
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(&window.window_host);
-    try testing.expectEqual(zui.OutputFormat.sdr, window.window_host.zuiSurface(.main).outputFormat());
+    try testing.expectEqual(zui.OutputFormat.sdr, window.window_host.zuiSurface(.main).format);
     try testing.expectEqual(@as(?f32, 1), reportedHeadroom(&polled));
 }
 
@@ -1002,7 +1002,7 @@ test "turning HDR off returns the surface to SDR and the headroom to 1" {
     window.window_host.forced_display_color = .sdr;
     window.send(win32.WM_DISPLAYCHANGE, 32, 0);
     _ = polled.poll(&window.window_host);
-    try testing.expectEqual(zui.OutputFormat.sdr, window.window_host.zuiSurface(.main).outputFormat());
+    try testing.expectEqual(zui.OutputFormat.sdr, window.window_host.zuiSurface(.main).format);
     try testing.expectEqual(@as(?f32, 1), reportedHeadroom(&polled));
 }
 

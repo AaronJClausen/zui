@@ -13,7 +13,7 @@ const BaseRenderer = struct {
     pixels_per_unit: [2]f32 = .{ 0, 0 },
 
     pub fn zuiSubmit(self: *BaseRenderer, surface: zui.Surface, frame: anytype) !void {
-        if (surface != .offscreen) return error.UnsupportedSurface;
+        if (surface.kind() != .offscreen) return error.UnsupportedSurface;
         self.pixels_per_unit = .{ frame.params.scale[0] * frame.params.zoom, frame.params.scale[1] * frame.params.zoom };
         for (frame.commands()) |command| {
             const slot: usize = switch (command.payload) {
@@ -44,10 +44,10 @@ test "a renderer that declares nothing optional draws a frame with a switch over
     const frame = try harness.end();
 
     var renderer: BaseRenderer = .{};
-    try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 800, 600 } }), frame);
     try testing.expectEqual([5]u32{ 1, 1, 1, 1, 1 }, renderer.painted);
     try testing.expectEqual([2]f32{ 1, 1 }, renderer.pixels_per_unit);
-    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .web = .{ .canvas = 1 } }, frame));
+    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .window = .main, .pixel_size = .{ 800, 600 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 1 } } } }, frame));
 }
 
 test "image and custom commands exist only when their payload types are set" {

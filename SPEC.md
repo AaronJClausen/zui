@@ -3607,19 +3607,30 @@ present path, the way its frames reach the screen, which says who
 commits them.
 
 ```zig
-pub const Surface = struct {   // planned: 19-present:02; today a union by kind, below
+pub const Surface = struct {
     window: WindowId,
-    pixel_size: [2]u32,         // the size the host's platform gave it, not round(viewport × scale × zoom)
+    pixel_size: [2]u32,         // the size the host's platform gave it, not round(viewport × scale × zoom); a .cells surface's grid in cells
     scale: f32,                 // physical pixels per layout unit
     format: OutputFormat = .sdr,
-    path: union(PresentPath) {
-        native_window: NativeWindow,   // a handle for the GPU API's own window integration: win32, cocoa, wayland, x11, web
-        host_buffers: HostBuffers,     // pixel buffers the host lends, as shared memory or a GPU's shared buffers
-        cells: Cells,                  // a character grid, by its size in cells, and the writer the host gives
-        wire: Wire,                    // a connection to another process (§19.6)
-        target: Target,                // an embedder's target: the offscreen image or the bound framebuffer
-    },
+    path: Path,
     child: ?ChildPlacement = null,     // set for a surface placed in a window's surface
+
+    pub const Path = union(PresentPath) {
+        native_window: NativeWindow,   // a handle for the GPU API's own window integration
+        host_buffers: HostBuffers,     // pixel buffers the host lends for a native window, as shared memory or a GPU's shared buffers
+        cells: Cells,                  // the writer the host gives for a character grid
+        wire: Wire,                    // a connection to another process (§19.6)
+        target: Target,                // an embedder's target: .offscreen, an image of the renderer's own, or .embedded, the framebuffer the embedder bound
+    };
+    pub const NativeWindow = union(enum) {
+        win32: struct { hwnd: *anyopaque },
+        cocoa: struct { view: *anyopaque },
+        wayland: struct { display: *anyopaque, surface: *anyopaque, transparent: bool = false },
+        x11: struct { display: *anyopaque, window: u64, transparent: bool = false },
+        web: struct { canvas: u32 },
+    };
+    pub fn kind(self: Surface) SurfaceKind { ... }                        // what zui_surfaces names it as
+    pub fn offscreen(options: TargetOptions) Surface { ... }              // and embedded(options), cells(window, columns, rows, output)
 };
 pub const PresentPath = enum { native_window, host_buffers, cells, wire, target };
 pub const PresentPaths = std.EnumSet(PresentPath);
@@ -3660,18 +3671,27 @@ pub const ChildPlacement = struct { parent: WindowId, origin: [2]i32, size: [2]u
   rate, a swapchain of its own whose pixels the platform scales to
   `size`. No host makes one yet.
 
-**Today's surface** is the tagged union `zui.Surface`, by `SurfaceKind`,
+**A surface's kind** is what `zui_surfaces` names, `surface.kind()`,
 each kind on one path (`SurfaceKind.presentPath()`): `win32`, `cocoa`,
-`wayland`, `x11` and `web` are native windows; `offscreen`, an image of
-the renderer's own at a size in physical pixels, and `embedded`, the
+`wayland`, `x11` and `web` are native windows, by their handle's tag;
+`offscreen`, an image of the renderer's own, and `embedded`, the
 framebuffer an application that embeds zui has bound, which the renderer
 draws into and the embedder presents, are targets; `embedded` is a
-stepped host's surface (§16.3). `terminal` is cells, by its size in
-cells, with the `*std.Io.Writer` the host gives its renderer to write
-the grid through; and `wire` is a connection to another process that
-`zui_wire`'s host makes and only its renderer writes into (§19.6). A
-host and renderer whose `zui_surfaces` share no kind are a compile error
-naming both, from `checkHostAndRenderer` (§16.3).
+stepped host's surface (§16.3). `terminal` is cells, with the
+`*std.Io.Writer` the host gives its renderer to write the grid through;
+and `wire` is a connection to another process that `zui_wire`'s host
+makes and only its renderer writes into (§19.6). A `host_buffers`
+surface is of its window's kind. A host and renderer whose
+`zui_surfaces` share no kind are a compile error naming both, from
+`checkHostAndRenderer` (§16.3).
+
+- **A cells surface's size is in cells.** A terminal has no pixels a
+  renderer can address, so its `pixel_size` is the grid, columns by
+  rows, and its `scale` is 1; the cells a layout unit covers on each
+  axis are the record's scale (§6.2).
+- **The scale is one number.** A platform scales both axes alike; the
+  one output whose axes differ, a terminal's cells, carries its scale
+  for each axis in the record, not in the surface.
 
 **Output formats** (an FP16 swapchain for HDR) are negotiated through
 it, and fall back to SDR unless both sides support them: a host and a
@@ -3681,14 +3701,13 @@ must include `.sdr` (SDR alone when left out), and a renderer that names
 error. The window is opened with `WindowOptions.output_formats`, the
 formats both declare (`zui.sharedOutputFormats(Host, Renderer)`); the
 host picks the best its display shows, and a surface of pixels carries
-the one it chose, which the renderer reads with
-`surface.outputFormat()`. A `wayland` or `x11` surface also carries
-`transparent`, true for a window that shows the system's material
-(§16.3): a Wayland compositor blends a surface over what is behind it by
-the alpha its buffer holds, as an X11 compositing manager blends a
-window made with a 32-bit visual, so the renderer keeps alpha only there
-and presents every other surface opaque, whatever alpha its blended
-draws leave.
+the one it chose in `format`; a surface of cells or a wire is `.sdr`. A
+`wayland` or `x11` native window also carries `transparent`, true for a
+window that shows the system's material (§16.3): a Wayland compositor
+blends a surface over what is behind it by the alpha its buffer holds,
+as an X11 compositing manager blends a window made with a 32-bit visual,
+so the renderer keeps alpha only there and presents every other surface
+opaque, whatever alpha its blended draws leave.
 
 ### 16.5 Tracer
 

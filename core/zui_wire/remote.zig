@@ -201,9 +201,18 @@ pub fn Host(comptime Ui: type) type {
             self.signal.reset();
         }
 
+        /// The connection, at the client's viewport in pixels at its
+        /// scale, as its last record measured them.
         pub fn zuiSurface(self: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
-            return .{ .wire = .{ .connection = self } };
+            var surface: zui.Surface = .{ .window = window, .pixel_size = .{ 0, 0 }, .scale = 1, .path = .{ .wire = .{ .connection = self } } };
+            const link = self.link orelse return surface;
+            link.mutex.lockUncancelable(self.io);
+            defer link.mutex.unlock(self.io);
+            const params = link.inbox.params;
+            surface.scale = params.scale[0];
+            for (&surface.pixel_size, params.viewport, params.scale) |*pixels, units, scale| pixels.* = std.math.lossyCast(u32, @round(units * scale));
+            return surface;
         }
 
         /// Host requests travel with the frame, for the client's host to
@@ -361,8 +370,8 @@ pub fn Renderer(comptime Ui: type) type {
         }
 
         fn hostOf(surface: zui.Surface) error{UnsupportedSurface}!*Host(Ui) {
-            return switch (surface) {
-                .wire => |connection| @ptrCast(@alignCast(connection.connection)),
+            return switch (surface.path) {
+                .wire => |wire_path| @ptrCast(@alignCast(wire_path.connection)),
                 else => error.UnsupportedSurface,
             };
         }

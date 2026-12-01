@@ -906,7 +906,7 @@ pub fn Session(comptime App: type) type {
             if (!self.host.zuiPoll(.main, &self.builder)) return null;
             if (@hasDecl(App, "zuiRecord")) self.app.zuiRecord(&self.builder);
             self.noticeDroppedInput(&self.builder);
-            const format = self.host.zuiSurface(.main).outputFormat();
+            const format = self.host.zuiSurface(.main).format;
             if (waited or self.isDue(&self.ui, .main, &self.builder, self.drawn, format)) {
                 self.drawn = .{ .params = self.builder.params, .format = format };
                 self.frameWindow(&self.ui, &self.builder, .main, &self.recovery);
@@ -1005,7 +1005,7 @@ pub fn Session(comptime App: type) type {
                 }
                 if (@hasDecl(App, "zuiRecord")) self.app.zuiRecord(window.id, &window.builder);
                 self.noticeDroppedInput(&window.builder);
-                const format = self.host.zuiSurface(window.id).outputFormat();
+                const format = self.host.zuiSurface(window.id).format;
                 if (!self.isDue(&window.ui, window.id, &window.builder, window.drawn, format)) continue;
                 window.drawn = .{ .params = window.builder.params, .format = format };
                 self.frameWindow(&window.ui, &window.builder, window.id, &window.recovery);
@@ -1374,25 +1374,13 @@ pub fn Session(comptime App: type) type {
         /// failed frame has its frames skipped.
         fn submit(self: *Self, window: zui.WindowId, surface: zui.Surface, drawn: *const Ui.Frame, recovery: *Recovery) Submitted {
             if (recovery.failed_frame_error.load(.acquire) != 0) return .skipped;
-            if (host_keeps_frame_clock) self.host.zuiPresenting(window, presentedFrame(drawn));
+            if (host_keeps_frame_clock) self.host.zuiPresenting(window, .{ .frame = drawn.number, .pixel_size = surface.pixel_size });
             self.renderer.zuiSubmit(surface, drawn) catch |err| {
                 recovery.failed_frame_error.store(@intFromError(err), .release);
                 return .failed;
             };
             if (recovery.failed_in_a_row.load(.monotonic) != 0) recovery.failed_in_a_row.store(0, .monotonic);
             return .drawn;
-        }
-
-        /// The size in pixels is the record's viewport at its scale, which
-        /// is what the host measured the window as when the frame was
-        /// declared.
-        fn presentedFrame(drawn: *const Ui.Frame) zui.PresentedFrame {
-            const params = drawn.params;
-            return .{ .frame = drawn.number, .pixel_size = .{ pixelsOf(params.viewport[0], params.scale[0]), pixelsOf(params.viewport[1], params.scale[1]) } };
-        }
-
-        fn pixelsOf(units: f32, scale: f32) u32 {
-            return std.math.lossyCast(u32, @round(units * scale));
         }
 
         fn noticeDroppedSemantics(self: *Self, dropped: zui.SemanticsDropped) void {

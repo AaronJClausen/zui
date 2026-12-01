@@ -14,9 +14,10 @@ const zui_draw = @import("zui_draw");
 /// ```zig
 /// const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_truetype.Text }));
 /// var renderer: zui_webgl.Renderer = .{};
-/// try renderer.init(.{ .web = .{ .canvas = 0 } }, &text);
+/// const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 1280, 720 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
+/// try renderer.init(canvas, &text);
 /// defer renderer.deinit();
-/// try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, ui.endFrame());
+/// try renderer.zuiSubmit(canvas, ui.endFrame());
 /// ```
 pub const Renderer = RendererOn(BrowserPage);
 
@@ -198,7 +199,8 @@ pub fn RendererOn(comptime Page: type) type {
         }
 
         fn canvasOf(surface: zui.Surface) error{UnsupportedSurface}!u32 {
-            return switch (surface) {
+            const native = surface.nativeWindow() orelse return error.UnsupportedSurface;
+            return switch (native) {
                 .web => |web| web.canvas,
                 else => error.UnsupportedSurface,
             };
@@ -429,6 +431,10 @@ const ListedFrame = struct {
     }
 };
 
+fn canvasSurface(canvas: u32) zui.Surface {
+    return .{ .window = .main, .pixel_size = .{ 100, 100 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = canvas } } } };
+}
+
 fn headerOf(frame: DrawnFrame, index: usize) *const zui_draw.Header {
     return @ptrCast(@alignCast(frame.primitives + index * frame.primitive_bytes));
 }
@@ -443,7 +449,7 @@ test "a context configured for the renderer declares exactly the commands it dra
 test "a frame is built and handed to the canvas its surface names, the atlas only when it changed or the canvas came back" {
     const boxes: zui_glyphs.testing.BoxFonts = .{};
     var renderer: TestRenderer = .{};
-    try renderer.init(.{ .web = .{ .canvas = 3 } }, &boxes);
+    try renderer.init(canvasSurface(3), &boxes);
     defer renderer.deinit();
     const square = [_]TestUi.RenderCommand{
         .{ .bounds = .{ .x = 0, .y = 0, .width = 10, .height = 10 }, .id = 1, .payload = .{ .rectangle = .{ .color = .rgb(0x102030), .corner_radius = .zero } } },
@@ -451,7 +457,7 @@ test "a frame is built and handed to the canvas its surface names, the atlas onl
     };
     const frame: ListedFrame = .{ .params = .{ .now = .zero, .viewport = .{ 40, 20 }, .scale = @splat(2) }, .list = &square };
 
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 3 } }, &frame);
+    try renderer.zuiSubmit(canvasSurface(3), &frame);
     try std.testing.expectEqual(1, renderer.page.draws);
     try std.testing.expectEqual(3, renderer.page.canvas);
     const drawn = renderer.page.frame;
@@ -465,21 +471,21 @@ test "a frame is built and handed to the canvas its surface names, the atlas onl
     try std.testing.expectEqual(2, drawn.pixels_per_unit);
     try std.testing.expect(drawn.changed_glyph_atlas != null);
 
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 3 } }, &frame);
+    try renderer.zuiSubmit(canvasSurface(3), &frame);
     try std.testing.expectEqual(null, renderer.page.frame.changed_glyph_atlas);
     try std.testing.expectEqual(0, renderer.sceneOverflows());
     try std.testing.expectEqual(0, renderer.glyphOverflows());
 
-    renderer.zuiDetachSurface(.{ .web = .{ .canvas = 3 } });
-    try renderer.zuiAttachSurface(.{ .web = .{ .canvas = 3 } });
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 3 } }, &frame);
+    renderer.zuiDetachSurface(canvasSurface(3));
+    try renderer.zuiAttachSurface(canvasSurface(3));
+    try renderer.zuiSubmit(canvasSurface(3), &frame);
     try std.testing.expect(renderer.page.frame.changed_glyph_atlas != null);
-    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiAttachSurface(.{ .offscreen = .{ .size = .{ 1, 1 } } }));
+    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiAttachSurface(.offscreen(.{ .pixel_size = .{ 1, 1 } })));
 }
 
 test "rows clipped and transformed share one batch, each carrying its clip and transform" {
     var renderer: TestRenderer = .{};
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &zui_glyphs.Fonts.none);
+    try renderer.init(canvasSurface(0), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
     const list: zui.Rect = .{ .x = 0, .y = 0, .width = 40, .height = 30 };
     const commands = [_]TestUi.RenderCommand{
@@ -490,7 +496,7 @@ test "rows clipped and transformed share one batch, each carrying its clip and t
         .{ .bounds = .{ .x = 0, .y = 4, .width = 40, .height = 1 }, .id = 4, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
         .{ .bounds = list, .id = 3, .payload = .transform_end },
     };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 40, 40 } }, .list = &commands });
+    try renderer.zuiSubmit(canvasSurface(0), &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 40, 40 } }, .list = &commands });
     const drawn = renderer.page.frame;
     try std.testing.expectEqual(1, drawn.batch_count);
     try std.testing.expectEqual(2, drawn.primitive_count);
@@ -503,13 +509,13 @@ test "rows clipped and transformed share one batch, each carrying its clip and t
 
 test "a backdrop blur runs before a batch of its own, its tint, with taps that sum to one" {
     var renderer: TestRenderer = .{};
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &zui_glyphs.Fonts.none);
+    try renderer.init(canvasSurface(0), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
     const blurred = [_]TestUi.RenderCommand{
         .{ .bounds = .{ .x = 0, .y = 0, .width = 30, .height = 30 }, .id = 1, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
         .{ .bounds = .{ .x = 10.5, .y = 20, .width = 30, .height = 40 }, .id = 2, .payload = .{ .backdrop_blur = .{ .radius = 5, .tint = .rgba(0xffffff33), .corner_radius = .all(4) } } },
     };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 100, 100 }, .scale = @splat(2) }, .list = &blurred });
+    try renderer.zuiSubmit(canvasSurface(0), &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 100, 100 }, .scale = @splat(2) }, .list = &blurred });
     const drawn = renderer.page.frame;
     try std.testing.expectEqual(1, drawn.backdrop_blur_count);
     try std.testing.expectEqual(DrawnBatch{ .first_primitive = 1, .primitive_count = 1, .backdrop_blur = 0 }, drawn.batches[1]);
@@ -523,12 +529,12 @@ test "a backdrop blur runs before a batch of its own, its tint, with taps that s
 
 test "a canvas that cannot blur has its backdrop blurs drawn as their tint, among the other primitives" {
     var renderer: TestRenderer = .{ .page = .{ .blurs = false } };
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &zui_glyphs.Fonts.none);
+    try renderer.init(canvasSurface(0), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
     const blurred = [_]TestUi.RenderCommand{
         .{ .bounds = .{ .x = 0, .y = 0, .width = 10, .height = 10 }, .id = 1, .payload = .{ .backdrop_blur = .{ .radius = 4, .tint = .rgba(0xffffff80) } } },
     };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } }, .list = &blurred });
+    try renderer.zuiSubmit(canvasSurface(0), &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } }, .list = &blurred });
     try std.testing.expectEqual(1, renderer.page.frame.primitive_count);
     try std.testing.expectEqual(0, renderer.page.frame.backdrop_blur_count);
     try std.testing.expectEqual(1, renderer.diagnostics.lowered.get(.backdrop_blur));
@@ -536,18 +542,18 @@ test "a canvas that cannot blur has its backdrop blurs drawn as their tint, amon
 
 test "blurs past the frame's limit are their tint alone, and counted" {
     var renderer: TestRenderer = .{};
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &zui_glyphs.Fonts.none);
+    try renderer.init(canvasSurface(0), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
     const frost: TestUi.RenderCommand = .{ .bounds = .{ .x = 0, .y = 0, .width = 10, .height = 10 }, .id = 1, .payload = .{ .backdrop_blur = .{ .radius = 4, .tint = .rgba(0xffffff80) } } };
     const too_many: [TestRenderer.max_backdrop_blurs + 1]TestUi.RenderCommand = @splat(frost);
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } }, .list = &too_many });
+    try renderer.zuiSubmit(canvasSurface(0), &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } }, .list = &too_many });
     try std.testing.expectEqual(TestRenderer.max_backdrop_blurs, renderer.page.frame.backdrop_blur_count);
     try std.testing.expectEqual(1, renderer.sceneOverflows());
 }
 
 test "a material is a batch of its own, which names its pattern" {
     var renderer: TestRenderer = .{};
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &zui_glyphs.Fonts.none);
+    try renderer.init(canvasSurface(0), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
     const aurora: Material = .{ .pattern = .aurora, .first = .rgb(0x336699), .second = .white, .phase = 0.25, .scale = 20 };
     const commands = [_]TestUi.RenderCommand{
@@ -555,7 +561,7 @@ test "a material is a batch of its own, which names its pattern" {
         .{ .bounds = .{ .x = 0, .y = 0, .width = 30, .height = 20 }, .id = 2, .payload = .{ .material = .{ .handle = aurora, .fallback = .black } } },
         .{ .bounds = .{ .x = 0, .y = 0, .width = 10, .height = 10 }, .id = 3, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
     };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 40, 40 } }, .list = &commands });
+    try renderer.zuiSubmit(canvasSurface(0), &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 40, 40 } }, .list = &commands });
     const drawn = renderer.page.frame;
     try std.testing.expectEqual(3, drawn.batch_count);
     try std.testing.expectEqual(DrawnBatch{ .first_primitive = 1, .primitive_count = 1, .material = 0 }, drawn.batches[1]);
@@ -567,9 +573,9 @@ test "a material is a batch of its own, which names its pattern" {
 
 test "a surface of another kind is refused" {
     var renderer: TestRenderer = .{};
-    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.{ .offscreen = .{ .size = .{ 1, 1 } } }, &zui_glyphs.Fonts.none));
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &zui_glyphs.Fonts.none);
+    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.offscreen(.{ .pixel_size = .{ 1, 1 } }), &zui_glyphs.Fonts.none));
+    try renderer.init(canvasSurface(0), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
-    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 1, 1 } } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 1, 1 } }, .list = &.{} }));
+    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 1, 1 } }), &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 1, 1 } }, .list = &.{} }));
     try std.testing.expectEqual(0, renderer.page.draws);
 }

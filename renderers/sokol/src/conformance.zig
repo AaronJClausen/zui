@@ -76,11 +76,11 @@ const WindowHarness = struct {
         switch (self.target) {
             .swapchain => {
                 std.debug.assert(size[0] == sapp.width() and size[1] == sapp.height());
-                return .{ .embedded = .{ .size = size } };
+                return .embedded(.{ .pixel_size = size });
             },
             .offscreen => |offscreen| {
                 self.drawn.offscreen_sample_count = offscreen.sample_count;
-                return .{ .offscreen = .{ .size = size, .format = offscreen.format } };
+                return .offscreen(.{ .pixel_size = size, .format = offscreen.format });
             },
             .compared => unreachable,
         }
@@ -193,7 +193,7 @@ const ReferenceHarness = struct {
     pub fn beginDraw(self: *ReferenceHarness, size: [2]u32) zui.Surface {
         self.window.drawn.offscreen_sample_count = self.sample_count;
         self.size = size;
-        return .{ .offscreen = .{ .size = size, .format = .sdr } };
+        return .offscreen(.{ .pixel_size = size, .format = .sdr });
     }
 
     pub fn endDraw(self: *ReferenceHarness) void {

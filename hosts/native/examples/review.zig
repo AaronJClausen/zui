@@ -305,7 +305,7 @@ const ReferenceImages = struct {
 
     /// Draws `frame` into `size` pixels and writes it to `sub_path` of `directory`.
     fn save(images: *ReferenceImages, frame: anytype, size: [2]u32, directory: std.Io.Dir, sub_path: []const u8) !void {
-        try images.renderer.zuiSubmit(.{ .offscreen = .{ .size = size } }, frame);
+        try images.renderer.zuiSubmit(.offscreen(.{ .pixel_size = size }), frame);
         const drawn = images.renderer.sdrTarget();
         var encoded: std.Io.Writer.Allocating = .init(images.gpa);
         defer encoded.deinit();

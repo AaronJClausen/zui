@@ -184,11 +184,7 @@ fn check(host: *Host, renderer: *Renderer, ui: *Ui, window_options: zui.WindowOp
 
 fn checkAlpha(host: *Host, renderer: *Renderer, blurred: bool, window_options: zui.WindowOptions) !void {
     const surface = host.zuiSurface(.main);
-    const transparent = switch (surface) {
-        .wayland => |wayland| wayland.transparent,
-        .x11 => |x11| x11.transparent,
-        else => unreachable,
-    };
+    const transparent = surface.nativeWindow().?.transparent();
     const presents_alpha = renderer.presentsAlpha(surface);
     std.debug.print("the window presents alpha: {}\n", .{presents_alpha});
     if (transparent != blurred or (!transparent and presents_alpha)) return error.AlphaDisagreesWithMaterial;
@@ -202,7 +198,7 @@ fn checkAlpha(host: *Host, renderer: *Renderer, blurred: bool, window_options: z
     const second = try host.zuiOpenWindow(second_options);
     defer host.zuiCloseWindow(second);
     var transparent_surface = host.zuiSurface(second);
-    switch (transparent_surface) {
+    switch (transparent_surface.path.native_window) {
         .wayland => |*wayland| wayland.transparent = true,
         .x11 => |x11| if (!x11.transparent) return error.NoAlphaVisual,
         else => unreachable,

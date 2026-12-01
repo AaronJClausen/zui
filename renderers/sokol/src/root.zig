@@ -58,7 +58,7 @@ test "the renderer draws the base commands, images, gradients, shadows, backdrop
     const frame = ui.endFrame();
     defer ui.release(frame);
     var renderer: Renderer = .{ .scene_memory = undefined, .drawing = undefined };
-    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, frame));
+    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .window = .main, .pixel_size = .{ 100, 100 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, frame));
 }
 
 test {

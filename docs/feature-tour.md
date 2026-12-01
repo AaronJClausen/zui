@@ -562,8 +562,8 @@ Every type that holds a color follows it: `Ui.Decoration`, `Ui.Border`,
 them. A host and a renderer that both declare `.scrgb_fp16` in
 `zui_output_formats` open the window with it in
 `WindowOptions.output_formats`, and the host picks it while its display
-shows HDR; `surface.outputFormat()` says which it chose. the native
-Windows host picks it on a monitor in HDR and reports
+shows HDR; `surface.format` says which it chose. the native Windows host
+picks it on a monitor in HDR and reports
 `ui.environment().hdr_headroom`, the monitor's peak over SDR white (1 in
 SDR), so a theme can tell how bright a highlight may go. The sokol
 renderer draws that window into a half-float scRGB swapchain, with SDR
@@ -3758,7 +3758,7 @@ pub const Renderer = struct {
     scissors: ScissorStack,
 
     pub fn init(self: *Renderer, surface: zui.Surface) !void {
-        self.device = try .create(surface.win32.hwnd);
+        self.device = try .create(surface.path.native_window.win32.hwnd);
     }
 
     pub fn zuiSubmit(self: *Renderer, surface: zui.Surface, frame: anytype) !void {
@@ -3863,7 +3863,7 @@ pub const Host = struct {
     }
 
     pub fn zuiSurface(self: *Host, _: zui.WindowId) zui.Surface {
-        return .{ .embedded = .{ .size = self.window.framebufferSize() } };
+        return .embedded(.{ .pixel_size = self.window.framebufferSize() });
     }
 
     pub fn zuiApply(self: *Host, _: zui.WindowId, requests: zui.HostRequests) void {
@@ -4140,7 +4140,7 @@ test "the settings screen draws its approved pixels" {
     var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 800, 600 } });
     defer renderer.deinit(gpa);
     renderer.clear_color = app.background;
-    try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 800, 600 } }), frame);
     const drawn = renderer.sdrTarget();
 
     const approved = try zui_draw.png.read(gpa, @embedFile("snapshots/settings.png"));
@@ -4334,7 +4334,7 @@ const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_
 var renderer: zui_webgl.Renderer = .{};
 
 export fn sketchpadInit() bool {
-    renderer.init(.{ .web = .{ .canvas = 0 } }, &text) catch return false;
+    renderer.init(.{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, &text) catch return false;
     return true;
 }
 
@@ -4343,7 +4343,7 @@ export fn sketchpadDraw() void {
     app.declare(&ui);
     const frame = ui.endFrame();
     defer ui.release(frame);
-    renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, frame) catch {};
+    renderer.zuiSubmit(.{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, frame) catch {};
 }
 
 // On the page:

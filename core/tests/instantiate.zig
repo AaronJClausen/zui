@@ -492,7 +492,7 @@ const EveryCommandRenderer = struct {
     drawn: usize = 0,
 
     pub fn zuiSubmit(self: *EveryCommandRenderer, surface: zui.Surface, frame: anytype) !void {
-        if (surface != .offscreen) return error.UnsupportedSurface;
+        if (surface.kind() != .offscreen) return error.UnsupportedSurface;
         for (frame.commands()) |command| {
             self.drawn += switch (command.payload) {
                 .rectangle, .border, .text, .clip_begin, .clip_end => 1,
@@ -533,7 +533,7 @@ export fn zuiCheckRenderer() usize {
     const frame = ui.endFrame();
     defer ui.release(frame);
     var renderer: EveryCommandRenderer = .{};
-    renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 100, 100 } } }, frame) catch return 0;
+    renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 100, 100 } }), frame) catch return 0;
     return renderer.drawn;
 }
 
@@ -605,7 +605,7 @@ const OffscreenHost = struct {
     pub fn zuiWait(_: *OffscreenHost, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(self: *OffscreenHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 100, 100 }, .format = self.format } };
+        return .offscreen(.{ .pixel_size = .{ 100, 100 }, .format = self.format });
     }
 
     pub fn zuiApply(self: *OffscreenHost, _: zui.WindowId, requests: zui.HostRequests) void {
@@ -645,7 +645,7 @@ export fn zuiCheckHost() usize {
     }
     host.zuiWaker().wake();
     const shared = comptime zui.sharedOutputFormats(OffscreenHost, EveryCommandRenderer);
-    return renderer.drawn + shared.count() + @intFromEnum(host.zuiSurface(.main).outputFormat());
+    return renderer.drawn + shared.count() + @intFromEnum(host.zuiSurface(.main).format);
 }
 
 const CheckApp = struct {
@@ -728,7 +728,7 @@ const PushCheckHost = struct {
     }
 
     pub fn zuiSurface(_: *PushCheckHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 100, 100 } } };
+        return .offscreen(.{ .pixel_size = .{ 100, 100 } });
     }
 
     pub fn zuiApply(_: *PushCheckHost, _: zui.WindowId, _: zui.HostRequests) void {}
@@ -868,7 +868,7 @@ const EveryCommandHarness = struct {
     }
 
     pub fn beginDraw(_: *EveryCommandHarness, size: [2]u32) zui.Surface {
-        return .{ .offscreen = .{ .size = size } };
+        return .offscreen(.{ .pixel_size = size });
     }
 
     pub fn pixel(_: *EveryCommandHarness, _: u32, _: u32) zui.Color {
@@ -1382,7 +1382,7 @@ const FileWatchingHost = struct {
     pub fn zuiWait(_: *FileWatchingHost, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *FileWatchingHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1, 1 } } };
+        return .offscreen(.{ .pixel_size = .{ 1, 1 } });
     }
 
     pub fn zuiApply(_: *FileWatchingHost, _: zui.WindowId, _: zui.HostRequests) void {}
@@ -1430,7 +1430,7 @@ const ServicesHost = struct {
     pub fn zuiWait(_: *ServicesHost, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *ServicesHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1, 1 } } };
+        return .offscreen(.{ .pixel_size = .{ 1, 1 } });
     }
 
     pub fn zuiApply(_: *ServicesHost, _: zui.WindowId, _: zui.HostRequests) void {}

@@ -16,7 +16,6 @@ pub var records: DemoRecords = undefined;
 var renderer: Renderer = .{};
 var text: Text = undefined;
 var last_error: ?anyerror = null;
-const canvas_surface: zui.Surface = .{ .web = .{ .canvas = 0 } };
 const key_name_bytes_most = 64;
 var key_names: [2 * key_name_bytes_most]u8 = undefined;
 var typed_text: [DemoUi.limits.max_text_input_bytes]u8 = undefined;
@@ -61,7 +60,7 @@ export fn zuiWebInit() bool {
         last_error = err;
         return false;
     };
-    renderer.init(canvas_surface, &text) catch |err| {
+    renderer.init(canvasSurface(0, .{ 1, 1 }, 1), &text) catch |err| {
         last_error = err;
         return false;
     };
@@ -140,8 +139,18 @@ export fn zuiWebErrorName() [*:0]const u8 {
 /// `frameDrawerImports`: false, drawing nothing, before the first frame.
 export fn zuiWebDrawNewestFrame(canvas: u32) bool {
     const frame = newest orelse return false;
-    renderer.zuiSubmit(.{ .web = .{ .canvas = canvas } }, frame) catch unreachable;
+    const params = frame.params;
+    const pixel_size: [2]u32 = .{ pixelsOf(params.viewport[0] * params.scale[0] * params.zoom), pixelsOf(params.viewport[1] * params.scale[1] * params.zoom) };
+    renderer.zuiSubmit(canvasSurface(canvas, pixel_size, params.scale[0]), frame) catch unreachable;
     return true;
+}
+
+fn canvasSurface(canvas: u32, pixel_size: [2]u32, scale: f32) zui.Surface {
+    return .{ .window = .main, .pixel_size = pixel_size, .scale = scale, .path = .{ .native_window = .{ .web = .{ .canvas = canvas } } } };
+}
+
+fn pixelsOf(physical: f32) u32 {
+    return std.math.lossyCast(u32, @round(physical));
 }
 
 /// Since `zuiWebInit`, the commands frames left out because the scene was

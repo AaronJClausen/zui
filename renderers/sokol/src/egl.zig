@@ -88,15 +88,6 @@ extern "wayland-egl" fn wl_egl_window_resize(window: *WaylandEglWindow, width: c
 pub const NativeWindow = union(enum) {
     wayland: struct { display: *anyopaque, surface: *anyopaque },
     x11: struct { display: *anyopaque, window: u64 },
-
-    /// What tells the window apart from the others: the `wl_surface`'s
-    /// address, or the X11 window's id.
-    pub fn key(self: NativeWindow) usize {
-        return switch (self) {
-            .wayland => |wayland| @intFromPtr(wayland.surface),
-            .x11 => |x11| @intCast(x11.window),
-        };
-    }
 };
 
 /// The OpenGL 4.3 core context every window draws with, on the display of

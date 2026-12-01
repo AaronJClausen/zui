@@ -189,7 +189,12 @@ test "on X11 the first poll reports focus and the environment, and a viewport in
     try testing.expectEqual([2]f32{ 320 / 1.25, 240 / 1.25 }, polled.builder.params.viewport);
     try testing.expectEqual(false, polled.find(.environment).?.window_focused);
     try testing.expectEqual(@as(usize, 13), countOf(&polled, .environment));
-    try testing.expectEqual(zui.Surface{ .x11 = .{ .display = window.host().display, .window = mainOf(window.host()).x_window } }, window.host().zuiSurface(.main));
+    try testing.expectEqual(zui.Surface{
+        .window = .main,
+        .pixel_size = .{ 640, 480 },
+        .scale = 2,
+        .path = .{ .native_window = .{ .x11 = .{ .display = window.host().display, .window = mainOf(window.host()).x_window } } },
+    }, window.host().zuiSurface(.main));
 }
 
 test "on X11 a key reports its key, its evdev code and the modifiers XKB reports, and types its text, but not with Control held" {
@@ -517,11 +522,11 @@ test "zui_host.Host connects to the backend forced, or follows ZUI_HOST_BACKEND,
         try testing.expectEqual(@as(zui.SurfaceKind, switch (expected) {
             .wayland => .wayland,
             .x11 => .x11,
-        }), std.meta.activeTag(host.zuiSurface(.main)));
+        }), host.zuiSurface(.main).kind());
         if (expected == .x11) {
             const second = try host.zuiOpenWindow(.{ .visible = false });
             try testing.expect(second != .main);
-            try testing.expectEqual(zui.SurfaceKind.x11, std.meta.activeTag(host.zuiSurface(second)));
+            try testing.expectEqual(zui.SurfaceKind.x11, host.zuiSurface(second).kind());
             host.zuiCloseWindow(second);
             try testing.expectEqual(@as(?WindowManagerSupport, null), host.backend.x11.forced_window_manager_support);
             host.zuiChromeRegions(.main, &.{});
@@ -2057,7 +2062,7 @@ fn systemMaterialOf(polled: *const zui_testing.PolledRecord) ?bool {
 }
 
 fn holdsAlpha(window_host: *X11Host, id: zui.WindowId) bool {
-    return window_host.zuiSurface(id).x11.transparent;
+    return window_host.zuiSurface(id).path.native_window.x11.transparent;
 }
 
 fn depthOf(window_host: *X11Host, x_window: x11.Window) !u8 {

@@ -115,36 +115,130 @@ pub const OutputFormat = enum {
 /// ```
 pub const OutputFormats = std.EnumSet(OutputFormat);
 
-/// What a host hands a renderer to draw into, by its kind. A surface of
-/// pixels carries the output format the host opened it in, one of
-/// `zui.WindowOptions.output_formats`.
-pub const Surface = union(SurfaceKind) {
-    win32: struct { hwnd: *anyopaque, format: OutputFormat = .sdr },
-    cocoa: struct { view: *anyopaque, format: OutputFormat = .sdr },
-    /// `transparent`: the compositor blends the surface over what is behind
-    /// the window by the alpha it holds, so its renderer keeps alpha;
-    /// otherwise every pixel it presents is opaque.
-    wayland: struct { display: *anyopaque, surface: *anyopaque, format: OutputFormat = .sdr, transparent: bool = false },
-    /// `transparent`, as on `.wayland`: the window was made with a 32-bit
-    /// visual, which a compositing manager blends by its alpha, so its
-    /// renderer draws it in a configuration of that visual that keeps alpha.
-    x11: struct { display: *anyopaque, window: u64, format: OutputFormat = .sdr, transparent: bool = false },
-    /// The canvas the web host created, by the id it gave it.
-    web: struct { canvas: u32, format: OutputFormat = .sdr },
-    /// Physical pixels.
-    offscreen: struct { size: [2]u32, format: OutputFormat = .sdr },
-    /// The terminal's size in cells, and where the host lets the renderer
-    /// write the sequences that draw them.
-    terminal: struct { columns: u16, rows: u16, output: *std.Io.Writer },
-    /// The bound framebuffer's size, in physical pixels.
-    embedded: struct { size: [2]u32, format: OutputFormat = .sdr },
-    wire: struct { connection: *anyopaque },
+/// What a host hands a renderer to draw one window into: the window, its
+/// size and scale, the output format the host opened it in (one of
+/// `zui.WindowOptions.output_formats`), and the path its frames take.
+///
+/// ```zig
+/// const image: zui.Surface = .offscreen(.{ .pixel_size = .{ 640, 384 } });
+/// const window: zui.Surface = .{
+///     .window = .main,
+///     .pixel_size = .{ 2561, 1441 },
+///     .scale = 1.25,
+///     .path = .{ .native_window = .{ .wayland = .{ .display = display, .surface = wl_surface } } },
+/// };
+/// ```
+pub const Surface = struct {
+    window: WindowId,
+    /// The size the host's platform gave the surface, which at a fractional
+    /// scale may differ by a pixel from the viewport times the scale. A
+    /// `.cells` surface's is the grid's size in cells.
+    pixel_size: [2]u32,
+    /// Physical pixels per layout unit.
+    scale: f32,
+    format: OutputFormat = .sdr,
+    path: Path,
+    /// Set for a surface placed in a window's surface.
+    child: ?ChildPlacement = null,
 
-    /// `.sdr` for a surface that carries no format.
-    pub fn outputFormat(self: Surface) OutputFormat {
-        return switch (self) {
-            inline .win32, .cocoa, .wayland, .x11, .web, .offscreen, .embedded => |carrying_format| carrying_format.format,
-            .terminal, .wire => .sdr,
+    pub const Path = union(PresentPath) {
+        native_window: NativeWindow,
+        host_buffers: HostBuffers,
+        cells: Cells,
+        wire: Wire,
+        target: Target,
+    };
+
+    /// A handle for the GPU API's own window integration, by its kind.
+    pub const NativeWindow = union(enum) {
+        win32: struct { hwnd: *anyopaque },
+        cocoa: struct { view: *anyopaque },
+        /// `transparent`: the compositor blends the surface over what is
+        /// behind the window by the alpha it holds, so its renderer keeps
+        /// alpha; otherwise every pixel it presents is opaque.
+        wayland: struct { display: *anyopaque, surface: *anyopaque, transparent: bool = false },
+        /// `transparent`, as on `.wayland`: the window was made with a
+        /// 32-bit visual, which a compositing manager blends by its alpha.
+        x11: struct { display: *anyopaque, window: u64, transparent: bool = false },
+        /// The canvas the web host created, by the id it gave it.
+        web: struct { canvas: u32 },
+
+        /// Whether the renderer keeps the alpha it draws.
+        pub fn transparent(self: NativeWindow) bool {
+            return switch (self) {
+                .wayland => |wayland| wayland.transparent,
+                .x11 => |x11| x11.transparent,
+                .win32, .cocoa, .web => false,
+            };
+        }
+    };
+
+    /// Pixel buffers the host lends for a window, which no host lends yet.
+    pub const HostBuffers = struct { window: NativeWindow };
+
+    /// The writer the host lets the renderer write the grid's cells through.
+    pub const Cells = struct { output: *std.Io.Writer };
+
+    pub const Wire = struct { connection: *anyopaque };
+
+    pub const Target = enum {
+        /// An image of the renderer's own.
+        offscreen,
+        /// The framebuffer the application that embeds zui has bound, which
+        /// the embedder presents: a stepped host's surface.
+        embedded,
+    };
+
+    pub const TargetOptions = struct {
+        window: WindowId = .main,
+        pixel_size: [2]u32,
+        scale: f32 = 1,
+        format: OutputFormat = .sdr,
+    };
+
+    /// An offscreen image of `options.pixel_size` pixels.
+    pub fn offscreen(options: TargetOptions) Surface {
+        return .{ .window = options.window, .pixel_size = options.pixel_size, .scale = options.scale, .format = options.format, .path = .{ .target = .offscreen } };
+    }
+
+    /// The embedder's bound framebuffer, of `options.pixel_size` pixels.
+    pub fn embedded(options: TargetOptions) Surface {
+        return .{ .window = options.window, .pixel_size = options.pixel_size, .scale = options.scale, .format = options.format, .path = .{ .target = .embedded } };
+    }
+
+    /// A terminal's grid of `columns` by `rows` cells, drawn through
+    /// `output`.
+    pub fn cells(window: WindowId, columns: u16, rows: u16, output: *std.Io.Writer) Surface {
+        return .{ .window = window, .pixel_size = .{ columns, rows }, .scale = 1, .path = .{ .cells = .{ .output = output } } };
+    }
+
+    /// The kind of surface this is, as `zui_surfaces` names it. A
+    /// `.host_buffers` surface is of its window's kind.
+    pub fn kind(self: Surface) SurfaceKind {
+        return switch (self.path) {
+            .native_window => |native| kindOf(native),
+            .host_buffers => |buffers| kindOf(buffers.window),
+            .cells => .terminal,
+            .wire => .wire,
+            .target => |target| switch (target) {
+                .offscreen => .offscreen,
+                .embedded => .embedded,
+            },
+        };
+    }
+
+    fn kindOf(native: NativeWindow) SurfaceKind {
+        return switch (native) {
+            inline else => |_, tag| @field(SurfaceKind, @tagName(tag)),
+        };
+    }
+
+    /// The native window this surface presents to, or null for one that
+    /// presents another way.
+    pub fn nativeWindow(self: Surface) ?NativeWindow {
+        return switch (self.path) {
+            .native_window => |native| native,
+            else => null,
         };
     }
 };

@@ -37,7 +37,7 @@ renderer.clear_color = background;
 ui.beginFrame(&record);
 // ... declare your UI ...
 const frame = ui.endFrame();
-try renderer.zuiSubmit(.{ .embedded = .{ .size = .{ @intCast(sapp.width()), @intCast(sapp.height()) } } }, frame); // one swapchain pass, cleared to clear_color
+try renderer.zuiSubmit(.embedded(.{ .pixel_size = .{ @intCast(sapp.width()), @intCast(sapp.height()) } }), frame); // one swapchain pass, cleared to clear_color
 ui.release(frame);
 ```
 

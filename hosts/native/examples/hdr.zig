@@ -90,7 +90,7 @@ pub fn main(init: std.process.Init) !void {
     while (host.zuiPoll(.main, &builder)) {
         const surface = host.zuiSurface(.main);
         ui.beginFrame(&builder.record());
-        declare(&ui, surface.outputFormat());
+        declare(&ui, surface.format);
         const frame = ui.endFrame();
         try renderer.zuiSubmit(surface, frame);
         host.zuiApply(.main, frame.requests());
@@ -98,7 +98,7 @@ pub fn main(init: std.process.Init) !void {
         if (measure and frames == 3) {
             // Long enough for the compositor to show the window.
             try io.sleep(.fromMilliseconds(750), .awake);
-            const measured = report(host, frame, surface.outputFormat(), ui.environment().hdr_headroom);
+            const measured = report(host, frame, surface.format, ui.environment().hdr_headroom);
             ui.release(frame);
             return measured;
         }

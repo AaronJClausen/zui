@@ -615,10 +615,18 @@ pub fn HostOn(comptime Platform: type) type {
             if (self.woken.load(.acquire)) self.needTurn();
         }
 
-        /// The canvas the page attached, by its id.
+        /// The canvas the page attached, by its id, at its size in CSS
+        /// pixels times `devicePixelRatio`.
         pub fn zuiSurface(self: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
-            return .{ .web = .{ .canvas = self.canvas.? } };
+            var pixel_size: [2]u32 = undefined;
+            for (&pixel_size, self.canvas_css_size) |*pixels, css| pixels.* = std.math.lossyCast(u32, @round(css * self.device_pixel_ratio));
+            return .{
+                .window = window,
+                .pixel_size = pixel_size,
+                .scale = self.device_pixel_ratio,
+                .path = .{ .native_window = .{ .web = .{ .canvas = self.canvas.? } } },
+            };
         }
 
         /// Shows the cursor the frame asks for, and the text field at its
@@ -922,12 +930,12 @@ test "the driver starts on the first turn after the canvas arrives, which its su
     try host.turns().take();
     try testing.expectEqual(0, driver.starts);
 
-    host.attachCanvas(7, .{ 640, 480 }, 1);
+    host.attachCanvas(7, .{ 640.4, 480 }, 1.5);
     try testing.expectEqual(Schedule.animation_frame, host.platform.scheduled);
     try host.turns().take();
     try testing.expectEqual(1, driver.starts);
     try testing.expectEqual(1, driver.steps);
-    try testing.expectEqual(zui.Surface{ .web = .{ .canvas = 7 } }, host.zuiSurface(.main));
+    try testing.expectEqual(zui.Surface{ .window = .main, .pixel_size = .{ 961, 720 }, .scale = 1.5, .path = .{ .native_window = .{ .web = .{ .canvas = 7 } } } }, host.zuiSurface(.main));
 }
 
 test "an input batch becomes the next record's events in layout units at the page's ratio" {

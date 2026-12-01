@@ -259,15 +259,10 @@ pub const SwapchainDescription = struct {
     /// Its alpha is kept, as the surface's compositor blends by it.
     transparent: bool = false,
 
-    /// The size in pixels the window is drawn at, and the format and
-    /// transparency its surface carries.
-    pub fn of(surface: zui.Surface, size: [2]u32) SwapchainDescription {
-        const transparent = switch (surface) {
-            .wayland => |window| window.transparent,
-            .x11 => |window| window.transparent,
-            else => false,
-        };
-        return .{ .size = size, .format = surface.outputFormat(), .transparent = transparent };
+    /// The size, format and transparency `surface` carries.
+    pub fn of(surface: zui.Surface) SwapchainDescription {
+        const transparent = if (surface.nativeWindow()) |window| window.transparent() else false;
+        return .{ .size = surface.pixel_size, .format = surface.format, .transparent = transparent };
     }
 };
 

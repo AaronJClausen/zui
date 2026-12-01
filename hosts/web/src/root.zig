@@ -82,6 +82,8 @@ fn expectFrame(expected: *const ListedFrame, decoded: *const FrameStream(SmallUi
     try testing.expectEqualDeep(expected.commands(), decoded.commands());
 }
 
+const test_canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 100, 100 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
+
 test "a stream that arrives in pieces of any size decodes to every frame written" {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
@@ -392,10 +394,10 @@ test "text in a font the page did not hand over is not drawn" {
     var text = try textWith(&.{zui_fonts.atkinson_hyperlegible_regular});
     defer text.deinit(testing.allocator);
     var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &text);
+    try renderer.init(test_canvas, &text);
     defer renderer.deinit();
     const line: DemoCommand = .{ .bounds = .{ .width = 12, .height = 16 }, .id = 1, .payload = .{ .text = .{ .content = "x", .style = .{ .size = 16, .color = .white, .font = 1 }, .line = 0 } } };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &DemoFrame{ .params = demo_params, .list = &.{line} });
+    try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{line} });
     try testing.expectEqual(0, renderer.page.frame.primitive_count);
     try testing.expectEqual(1, renderer.diagnostics.texts_without_font);
 }
@@ -404,10 +406,10 @@ test "TrueType text is a glyph primitive for each inked glyph, where the layout 
     var text = try textWith(&.{zui_fonts.atkinson_hyperlegible_regular});
     defer text.deinit(testing.allocator);
     var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &text);
+    try renderer.init(test_canvas, &text);
     defer renderer.deinit();
     const line: DemoCommand = .{ .bounds = .{ .x = 10, .y = 0, .width = 80, .height = 20 }, .id = 1, .payload = .{ .text = .{ .content = "Hi you", .style = .{ .size = 16, .color = .white, .font = 0, .letter_spacing = 1 }, .line = 0 } } };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &DemoFrame{ .params = demo_params, .list = &.{line} });
+    try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{line} });
     const drawn = renderer.page.frame;
     try testing.expect(drawn.changed_glyph_atlas != null);
     const glyphs = primitivesOf(drawn);
@@ -427,7 +429,7 @@ test "a material is a batch of its own, its pattern's colors in sRGB's encoding"
     var text = try textWith(&.{});
     defer text.deinit(testing.allocator);
     var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(.{ .web = .{ .canvas = 0 } }, &text);
+    try renderer.init(test_canvas, &text);
     defer renderer.deinit();
     const backdrop: DemoCommand = .{ .bounds = .{ .width = 200, .height = 100 }, .id = 1, .payload = .{ .rectangle = .{ .color = .black, .corner_radius = .zero } } };
     const material: DemoCommand = .{ .bounds = .{ .x = 10, .y = 20, .width = 40, .height = 30 }, .id = 3, .payload = .{ .material = .{
@@ -435,7 +437,7 @@ test "a material is a batch of its own, its pattern's colors in sRGB's encoding"
         .fallback = .rgb(0x336699),
         .corner_radius = .all(6),
     } } };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &DemoFrame{ .params = demo_params, .list = &.{ backdrop, material, backdrop } });
+    try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{ backdrop, material, backdrop } });
     const drawn = renderer.page.frame;
     try testing.expectEqual(3, drawn.batch_count);
     try testing.expectEqual(zui_webgl.DrawnBatch.none, drawn.batches[0].material);

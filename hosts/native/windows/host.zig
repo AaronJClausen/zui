@@ -1087,7 +1087,13 @@ pub const Host = struct {
         const window = self.openWindowOrPanic(id);
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
-        return .{ .win32 = .{ .hwnd = window.hwnd, .format = window.inbox.output_format } };
+        return .{
+            .window = id,
+            .pixel_size = window.inbox.client_size,
+            .scale = self.forced_scale orelse @as(f32, @floatFromInt(window.inbox.dpi)) / win32.USER_DEFAULT_SCREEN_DPI,
+            .format = window.inbox.output_format,
+            .path = .{ .native_window = .{ .win32 = .{ .hwnd = window.hwnd } } },
+        };
     }
 
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {

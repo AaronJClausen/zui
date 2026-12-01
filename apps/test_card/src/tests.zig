@@ -310,7 +310,7 @@ const TestHost = struct {
     pub fn zuiWait(_: *TestHost, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *TestHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1280, 720 }, .format = .sdr } };
+        return .offscreen(.{ .pixel_size = .{ 1280, 720 }, .format = .sdr });
     }
 
     pub fn zuiApply(_: *TestHost, _: zui.WindowId, _: zui.HostRequests) void {}

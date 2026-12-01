@@ -255,7 +255,7 @@ fn PacingHost(comptime flaw: PacingFlaw) type {
         }
 
         pub fn zuiSurface(self: *Self, _: zui.WindowId) zui.Surface {
-            return .{ .offscreen = .{ .size = self.pixel_size } };
+            return .offscreen(.{ .pixel_size = self.pixel_size });
         }
 
         pub fn zuiApply(_: *Self, _: zui.WindowId, _: zui.HostRequests) void {}
@@ -305,7 +305,7 @@ const UnpacedHost = struct {
     pub fn zuiWait(_: *UnpacedHost, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *UnpacedHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 640, 480 } } };
+        return .offscreen(.{ .pixel_size = .{ 640, 480 } });
     }
 
     pub fn zuiApply(_: *UnpacedHost, _: zui.WindowId, _: zui.HostRequests) void {}

@@ -84,9 +84,9 @@ print `warning(link): unexpected LLD stderr` and still succeed.
 ## The Windows host
 
 `zui_host.Host` opens Win32 windows and gives renderers each one's
-`win32` surface (the `HWND`). Its message loop runs on a thread of its
-own, so a window keeps drawing while the user drags its edges or moves
-it. It:
+`win32` surface (the `HWND`, at the client area's size in pixels). Its
+message loop runs on a thread of its own, so a window keeps drawing
+while the user drags its edges or moves it. It:
 
 - opens many windows (`zui_capabilities.windows = .many`): `init` opens
   `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
@@ -212,9 +212,10 @@ ZUI_HOST_BACKEND=x11 zig build tour    # the tour on X11, under Xwayland too
 
 `zui_host.linux.WaylandHost` opens Wayland windows through
 libwayland-client and xdg-shell, and gives renderers each one's
-`wayland` surface (the `wl_display` and its `wl_surface`). It reads and
-dispatches the compositor's events on the thread that polls it, since a
-Wayland client has no modal loop to escape. So far it:
+`wayland` surface (the `wl_display` and its `wl_surface`, at its
+buffer's size in pixels). It reads and dispatches the compositor's
+events on the thread that polls it, since a Wayland client has no modal
+loop to escape. So far it:
 
 - opens many windows (`zui_capabilities.windows = .many`): `init` opens
   `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
@@ -420,9 +421,9 @@ ZUI_HOST_TEST_SESSION_BUS=unix:abstract=/zui-host-test zig build test
 `zui_host.linux.X11Host` opens X11 windows through Xlib's display, which
 EGL's X11 platform takes, and speaks the protocol through the xcb
 connection beneath it, which owns its event queue. It gives renderers
-each window's `x11` surface (the Xlib `Display` and the window's id),
-and reads and dispatches the server's events on the thread that polls
-it. So far it:
+each window's `x11` surface (the Xlib `Display` and the window's id, at
+the window's size in pixels), and reads and dispatches the server's
+events on the thread that polls it. So far it:
 
 - opens many windows (`zui_capabilities.windows = .many`): `init` opens
   `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`

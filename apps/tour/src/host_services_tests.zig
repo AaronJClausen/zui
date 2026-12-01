@@ -87,7 +87,7 @@ const ServicesHost = struct {
     pub fn zuiWait(_: *ServicesHost, _: zui.NextFrame) void {}
 
     pub fn zuiSurface(_: *ServicesHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1440, 900 } } };
+        return .offscreen(.{ .pixel_size = .{ 1440, 900 } });
     }
 
     pub fn zuiApply(_: *ServicesHost, _: zui.WindowId, _: zui.HostRequests) void {}

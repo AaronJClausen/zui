@@ -170,7 +170,7 @@ const ViewerHost = struct {
     }
 
     pub fn zuiSurface(_: *ViewerHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 400, 300 } } };
+        return .offscreen(.{ .pixel_size = .{ 400, 300 } });
     }
 
     pub fn zuiApply(self: *ViewerHost, _: zui.WindowId, requests: zui.HostRequests) void {

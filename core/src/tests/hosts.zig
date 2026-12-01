@@ -57,7 +57,7 @@ const TestHost = struct {
 
     pub fn zuiSurface(_: *TestHost, window: zui.WindowId) zui.Surface {
         std.debug.assert(window == .main);
-        return .{ .offscreen = .{ .size = surface_size } };
+        return .offscreen(.{ .pixel_size = surface_size });
     }
 
     pub fn zuiApply(self: *TestHost, window: zui.WindowId, requests: zui.HostRequests) void {
@@ -106,8 +106,8 @@ const OffscreenRenderer = struct {
     surface_size: [2]u32 = .{ 0, 0 },
 
     pub fn zuiSubmit(self: *OffscreenRenderer, surface: zui.Surface, frame: anytype) !void {
-        if (surface != .offscreen) return error.UnsupportedSurface;
-        self.surface_size = surface.offscreen.size;
+        if (surface.kind() != .offscreen) return error.UnsupportedSurface;
+        self.surface_size = surface.pixel_size;
         for (frame.commands()) |command| {
             if (command.payload == .rectangle) self.rectangles += 1;
         }
@@ -412,13 +412,42 @@ test "a host and a renderer share SDR output, and HDR only when both declare it"
     try testing.expectEqual(sdr, (zui.WindowOptions{}).output_formats);
 }
 
-test "a native surface carries its output format, and every other surface is SDR" {
-    const hdr_surface: zui.Surface = .{ .offscreen = .{ .size = .{ 4, 4 }, .format = .scrgb_fp16 } };
-    const default_surface: zui.Surface = .{ .offscreen = .{ .size = .{ 4, 4 } } };
+test "a surface carries its output format, SDR unless the host chose another" {
+    const hdr_surface: zui.Surface = .offscreen(.{ .pixel_size = .{ 4, 4 }, .format = .scrgb_fp16 });
+    const default_surface: zui.Surface = .offscreen(.{ .pixel_size = .{ 4, 4 } });
     var discarding: std.Io.Writer.Discarding = .init(&.{});
-    const grid: zui.Surface = .{ .terminal = .{ .columns = 80, .rows = 24, .output = &discarding.writer } };
-    try testing.expectEqual(zui.OutputFormat.scrgb_fp16, hdr_surface.outputFormat());
-    try testing.expectEqual(zui.OutputFormat.sdr, default_surface.outputFormat());
-    try testing.expectEqual(zui.OutputFormat.sdr, grid.outputFormat());
-    try testing.expectEqual(zui.OutputFormat.sdr, (zui.Surface{ .wire = .{ .connection = @ptrCast(&discarding) } }).outputFormat());
+    const grid: zui.Surface = .cells(.main, 80, 24, &discarding.writer);
+    try testing.expectEqual(zui.OutputFormat.scrgb_fp16, hdr_surface.format);
+    try testing.expectEqual(zui.OutputFormat.sdr, default_surface.format);
+    try testing.expectEqual(zui.OutputFormat.sdr, grid.format);
+    try testing.expectEqual([2]u32{ 80, 24 }, grid.pixel_size);
+}
+
+test "a surface's kind presents through its path, and lent buffers are of their window's kind" {
+    var discarding: std.Io.Writer.Discarding = .init(&.{});
+    var stand_in: u8 = 0;
+    const window: zui.Surface.NativeWindow = .{ .wayland = .{ .display = &stand_in, .surface = &stand_in, .transparent = true } };
+    const surfaces = [_]zui.Surface{
+        .offscreen(.{ .pixel_size = .{ 4, 4 } }),
+        .embedded(.{ .pixel_size = .{ 4, 4 } }),
+        .cells(.main, 80, 24, &discarding.writer),
+        .{ .window = .main, .pixel_size = .{ 4, 4 }, .scale = 1, .path = .{ .wire = .{ .connection = &stand_in } } },
+        .{ .window = .main, .pixel_size = .{ 2561, 1441 }, .scale = 1.25, .path = .{ .native_window = window } },
+        .{ .window = .main, .pixel_size = .{ 4, 4 }, .scale = 1, .path = .{ .native_window = .{ .x11 = .{ .display = &stand_in, .window = 7 } } } },
+        .{ .window = .main, .pixel_size = .{ 4, 4 }, .scale = 1, .path = .{ .native_window = .{ .win32 = .{ .hwnd = &stand_in } } } },
+        .{ .window = .main, .pixel_size = .{ 4, 4 }, .scale = 1, .path = .{ .native_window = .{ .cocoa = .{ .view = &stand_in } } } },
+        .{ .window = .main, .pixel_size = .{ 4, 4 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 1 } } } },
+    };
+    var kinds: zui.SurfaceKinds = .initEmpty();
+    for (surfaces) |surface| {
+        try testing.expectEqual(std.meta.activeTag(surface.path), surface.kind().presentPath());
+        kinds.insert(surface.kind());
+    }
+    try testing.expectEqual(zui.SurfaceKinds.initFull(), kinds);
+
+    const lent: zui.Surface = .{ .window = .main, .pixel_size = .{ 4, 4 }, .scale = 1, .path = .{ .host_buffers = .{ .window = window } } };
+    try testing.expectEqual(zui.SurfaceKind.wayland, lent.kind());
+    try testing.expect(surfaces[4].nativeWindow().?.transparent());
+    try testing.expect(!surfaces[5].nativeWindow().?.transparent());
+    try testing.expectEqual(null, surfaces[0].nativeWindow());
 }

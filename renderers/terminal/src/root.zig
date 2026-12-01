@@ -74,11 +74,8 @@ pub const Renderer = struct {
     /// nothing.
     pub fn init(self: *Renderer, surface: zui.Surface, text: anytype) !void {
         _ = text;
-        const terminal = switch (surface) {
-            .terminal => |terminal| terminal,
-            else => return error.UnsupportedSurface,
-        };
-        _ = try self.screen.begin(self.gpa, .{ terminal.columns, terminal.rows }, self.background);
+        if (surface.path != .cells) return error.UnsupportedSurface;
+        _ = try self.screen.begin(self.gpa, gridOf(surface), self.background);
     }
 
     pub fn deinit(self: *Renderer) void {
@@ -86,12 +83,16 @@ pub const Renderer = struct {
     }
 
     pub fn zuiSubmit(self: *Renderer, surface: zui.Surface, frame: anytype) !void {
-        const terminal = switch (surface) {
-            .terminal => |terminal| terminal,
+        const grid = switch (surface.path) {
+            .cells => |cells_path| cells_path,
             else => return error.UnsupportedSurface,
         };
-        render(try self.screen.begin(self.gpa, .{ terminal.columns, terminal.rows }, self.background), cellsPerUnit(frame.params), frame.commands());
-        try self.screen.present(terminal.output);
+        render(try self.screen.begin(self.gpa, gridOf(surface), self.background), cellsPerUnit(frame.params), frame.commands());
+        try self.screen.present(grid.output);
+    }
+
+    fn gridOf(surface: zui.Surface) [2]u16 {
+        return .{ std.math.lossyCast(u16, surface.pixel_size[0]), std.math.lossyCast(u16, surface.pixel_size[1]) };
     }
 };
 
@@ -137,8 +138,8 @@ test "the renderer draws the base commands only, into a terminal" {
     var output: std.Io.Writer = .fixed(&written);
     var renderer: Renderer = .{ .gpa = std.testing.allocator };
     defer renderer.deinit();
-    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 1, 1 } } }, frame));
-    try renderer.zuiSubmit(.{ .terminal = .{ .columns = 4, .rows = 1, .output = &output } }, frame);
+    try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 1, 1 } }), frame));
+    try renderer.zuiSubmit(.cells(.main, 4, 1, &output), frame);
     try std.testing.expect(std.mem.indexOf(u8, output.buffered(), "zui") != null);
 }
 
@@ -147,8 +148,8 @@ test "init sizes the screen to the surface" {
     var renderer: Renderer = .{ .gpa = std.testing.allocator };
     defer renderer.deinit();
     const text: Text = .{};
-    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.{ .offscreen = .{ .size = .{ 1, 1 } } }, &text));
-    try renderer.init(.{ .terminal = .{ .columns = 6, .rows = 2, .output = &discarding.writer } }, &text);
+    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.offscreen(.{ .pixel_size = .{ 1, 1 } }), &text));
+    try renderer.init(.cells(.main, 6, 2, &discarding.writer), &text);
     try std.testing.expectEqual(@as(usize, 12), renderer.screen.back.cells.len);
 }
 

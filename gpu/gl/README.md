@@ -29,7 +29,12 @@ To present to a window, name it as `StartOptions.surface`, so the
 context is made on the window's own display:
 
 ```zig
-const window: zui.Surface = .{ .wayland = .{ .display = wl_display, .surface = wl_surface } };
+const window: zui.Surface = .{
+    .window = .main,
+    .pixel_size = size,
+    .scale = scale,
+    .path = .{ .native_window = .{ .wayland = .{ .display = wl_display, .surface = wl_surface } } },
+};
 try gpu.start(gpa, .{ .start = .{ .surface = window }, .pipelines = &drawing_pipelines });
 ```
 

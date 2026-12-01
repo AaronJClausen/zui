@@ -529,24 +529,20 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         /// format but `sdr`.
         pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
             try self.expectRunning();
-            if (!zui_surfaces.contains(std.meta.activeTag(surface))) {
-                self.message.set("a {t} surface is not one " ++ api_name ++ " presents to", .{std.meta.activeTag(surface)});
+            if (!zui_surfaces.contains(surface.kind())) {
+                self.message.set("a {t} surface is not one " ++ api_name ++ " presents to", .{surface.kind()});
                 return error.SurfaceUnsupported;
             }
             const slot = &self.swapchains[@intFromEnum(swapchain)];
             if (slot.* != null) violation("swapchain {d} is made twice", .{@intFromEnum(swapchain)});
-            const native_window: egl.NativeWindow = switch (surface) {
-                .wayland => |wayland| .{ .wayland = .{ .display = wayland.display, .surface = wayland.surface } },
-                .x11 => |x11| .{ .x11 = .{ .display = x11.display, .window = x11.window } },
-                else => {
-                    const image = self.makeTexture(swapchainTexture(description)) catch |err| return switch (err) {
-                        error.Unsupported => error.SurfaceUnsupported,
-                        error.OutOfMemory => error.OutOfMemory,
-                        error.DeviceLost => error.DeviceLost,
-                    };
-                    slot.* = .{ .description = description, .image = .{ .texture = image } };
-                    return;
-                },
+            const native_window: egl.NativeWindow = if (eglWindowOf(surface)) |window| window else {
+                const image = self.makeTexture(swapchainTexture(description)) catch |err| return switch (err) {
+                    error.Unsupported => error.SurfaceUnsupported,
+                    error.OutOfMemory => error.OutOfMemory,
+                    error.DeviceLost => error.DeviceLost,
+                };
+                slot.* = .{ .description = description, .image = .{ .texture = image } };
+                return;
             };
             if (description.format != .sdr) {
                 self.message.set("a window's swapchain is sdr, not {t}", .{description.format});
@@ -990,10 +986,15 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 }
 
 fn nativeDisplayOf(surface: ?zui.Surface) ?egl.NativeDisplay {
-    return switch (surface orelse return null) {
-        .wayland => |wayland| .{ .wayland = wayland.display },
-        .x11 => |x11| .{ .x11 = x11.display },
-        else => null,
+    const window = eglWindowOf(surface orelse return null) orelse return null;
+    return window.display();
+}
+
+fn eglWindowOf(surface: zui.Surface) ?egl.NativeWindow {
+    return switch (surface.nativeWindow() orelse return null) {
+        .wayland => |wayland| .{ .wayland = .{ .display = wayland.display, .surface = wayland.surface } },
+        .x11 => |x11| .{ .x11 = .{ .display = x11.display, .window = x11.window } },
+        .win32, .cocoa, .web => null,
     };
 }
 

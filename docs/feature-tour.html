@@ -740,7 +740,7 @@ fn albumCard(ui: *Ui, album: *const Album) void {
 
       <article class="feature" id="extended-color" data-title="HDR and wide-gamut color">
         <div class="feature-head"><h3>HDR and wide-gamut color</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">Config.Color = zui.ExtendedColor</code> declares colors in linear scRGB, where 1.0 is SDR white: above it for HDR, outside 0 to 1 for wide gamut, written <code class="z">.linear(4, 4, 4, 1)</code> or with <code class="z">Color</code>'s own <code class="z">.rgb(0x3366ff)</code>. Every type that holds a color follows it: <code class="z">Ui.Decoration</code>, <code class="z">Ui.Border</code>, <code class="z">Ui.Effects</code>, <code class="z">Ui.TextStyle</code>. For a renderer that draws only <code class="z">zui.Color</code>, each is clamped as it is emitted, and <code class="z">frame.diagnostics.clamped_colors</code> says when that changed one; <code class="z">zui_wire</code> carries them unclamped when its context's renderer draws them. A host and a renderer that both declare <code class="z">.scrgb_fp16</code> in <code class="z">zui_output_formats</code> open the window with it in <code class="z">WindowOptions.output_formats</code>, and the host picks it while its display shows HDR; <code class="z">surface.outputFormat()</code> says which it chose. the native Windows host picks it on a monitor in HDR and reports <code class="z">ui.environment().hdr_headroom</code>, the monitor's peak over SDR white (1 in SDR), so a theme can tell how bright a highlight may go. The sokol renderer draws that window into a half-float scRGB swapchain, with SDR white where other windows show theirs, and the native hosts'<code class="z">zig build hdr</code> shows two and four times SDR white beside it, measured off the desktop at 2.00× and 4.00×. The renderer suite reads an FP16 target back and expects HDR white there at four times SDR white.</p>
+        <p><code class="z">Config.Color = zui.ExtendedColor</code> declares colors in linear scRGB, where 1.0 is SDR white: above it for HDR, outside 0 to 1 for wide gamut, written <code class="z">.linear(4, 4, 4, 1)</code> or with <code class="z">Color</code>'s own <code class="z">.rgb(0x3366ff)</code>. Every type that holds a color follows it: <code class="z">Ui.Decoration</code>, <code class="z">Ui.Border</code>, <code class="z">Ui.Effects</code>, <code class="z">Ui.TextStyle</code>. For a renderer that draws only <code class="z">zui.Color</code>, each is clamped as it is emitted, and <code class="z">frame.diagnostics.clamped_colors</code> says when that changed one; <code class="z">zui_wire</code> carries them unclamped when its context's renderer draws them. A host and a renderer that both declare <code class="z">.scrgb_fp16</code> in <code class="z">zui_output_formats</code> open the window with it in <code class="z">WindowOptions.output_formats</code>, and the host picks it while its display shows HDR; <code class="z">surface.format</code> says which it chose. the native Windows host picks it on a monitor in HDR and reports <code class="z">ui.environment().hdr_headroom</code>, the monitor's peak over SDR white (1 in SDR), so a theme can tell how bright a highlight may go. The sokol renderer draws that window into a half-float scRGB swapchain, with SDR white where other windows show theirs, and the native hosts'<code class="z">zig build hdr</code> shows two and four times SDR white beside it, measured off the desktop at 2.00× and 4.00×. The renderer suite reads an FP16 target back and expects HDR white there at four times SDR white.</p>
 <script type="text/x-zig" data-file="src/ui/exposure.zig">
 const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Color = zui.ExtendedColor }));
 
@@ -2768,7 +2768,7 @@ pub const Renderer = struct {
     scissors: ScissorStack,
 
     pub fn init(self: *Renderer, surface: zui.Surface) !void {
-        self.device = try .create(surface.win32.hwnd);
+        self.device = try .create(surface.path.native_window.win32.hwnd);
     }
 
     pub fn zuiSubmit(self: *Renderer, surface: zui.Surface, frame: anytype) !void {
@@ -2850,7 +2850,7 @@ pub const Host = struct {
     }
 
     pub fn zuiSurface(self: *Host, _: zui.WindowId) zui.Surface {
-        return .{ .embedded = .{ .size = self.window.framebufferSize() } };
+        return .embedded(.{ .pixel_size = self.window.framebufferSize() });
     }
 
     pub fn zuiApply(self: *Host, _: zui.WindowId, requests: zui.HostRequests) void {
@@ -3045,7 +3045,7 @@ test "the settings screen draws its approved pixels" {
     var renderer: zui_draw.CpuRenderer = try .init(gpa, &text, .{ .target_size_limit = .{ 800, 600 } });
     defer renderer.deinit(gpa);
     renderer.clear_color = app.background;
-    try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 800, 600 } }), frame);
     const drawn = renderer.sdrTarget();
 
     const approved = try zui_draw.png.read(gpa, @embedFile("snapshots/settings.png"));
@@ -3184,7 +3184,7 @@ const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_
 var renderer: zui_webgl.Renderer = .{};
 
 export fn sketchpadInit() bool {
-    renderer.init(.{ .web = .{ .canvas = 0 } }, &text) catch return false;
+    renderer.init(.{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, &text) catch return false;
     return true;
 }
 
@@ -3193,7 +3193,7 @@ export fn sketchpadDraw() void {
     app.declare(&ui);
     const frame = ui.endFrame();
     defer ui.release(frame);
-    renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, frame) catch {};
+    renderer.zuiSubmit(.{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, frame) catch {};
 }
 
 // On the page:

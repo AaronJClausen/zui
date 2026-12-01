@@ -95,7 +95,7 @@ pub fn CardOn(comptime Backend: type) type {
             try backend.zuiCreatePipeline(drawing_pipeline, &pipelines.primitives(.{ .colors = colors }));
             switch (card.target) {
                 .texture => try backend.zuiCreateTexture(handles.target, .{ .size = card_size, .format = .rgba8_unorm, .uses = .initMany(&.{ .render_target, .read_back }) }),
-                .window => |surface| backend.zuiCreateSwapchain(handles.window, surface, .of(surface, card_size)) catch |err| {
+                .window => |surface| backend.zuiCreateSwapchain(handles.window, surface, .of(surface)) catch |err| {
                     std.debug.print("the window's swapchain was refused ({t}): {s}\n", .{ err, backend.failureMessage() });
                     return err;
                 },

@@ -43,11 +43,12 @@ pub fn main(init: std.process.Init) !void {
 
 The host enters raw mode on the alternate screen, decodes what the
 terminal sends into each record, and hands the renderer, in each
-`.terminal` surface, the size in cells and its writer on stdout. The
-renderer keeps the screen, which `init` sizes to the first surface. A
-line written to stdout or stderr meanwhile stays among the cells until
-they change, so its targets pass `zui_app` a `notify` that leaves out
-the `.started` report. The same parts make a loop of your own:
+`.terminal` surface, whose `pixel_size` is the grid in cells, and its
+writer on stdout. The renderer keeps the screen, which `init` sizes to
+the first surface. A line written to stdout or stderr meanwhile stays
+among the cells until they change, so its targets pass `zui_app` a
+`notify` that leaves out the `.started` report. The same parts make a
+loop of your own:
 
 ```zig
 var terminal = try zui_terminal.Terminal.enter(io);
@@ -64,7 +65,7 @@ while (running) {
     for (events) |event| if (event == .lifecycle and event.lifecycle == .terminate_requested) {
         running = false; // Ctrl+C; finish this frame first
     };
-    const surface = terminal.surface(stdout); // .terminal: the size in cells and the writer
+    const surface = terminal.surface(stdout); // .terminal: the grid in cells and the writer
     ui.beginFrame(&.{ .params = .{ .now = terminal.now(), .viewport = viewportFor(surface), .scale = zui_terminal.scale }, .events = events });
     // ... declare your UI ...
     const frame = ui.endFrame();

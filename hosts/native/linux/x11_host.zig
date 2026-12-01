@@ -968,7 +968,12 @@ pub const X11Host = struct {
     /// Asking for a window that is not open panics.
     pub fn zuiSurface(self: *Host, id: zui.WindowId) zui.Surface {
         const window = self.windowById(id) orelse std.debug.panic("zui_host: window {d} is not open", .{@intFromEnum(id)});
-        return .{ .x11 = .{ .display = self.display, .window = window.x_window, .transparent = window.window_material.holdsAlpha() } };
+        return .{
+            .window = id,
+            .pixel_size = window.size,
+            .scale = self.forced_scale orelse self.resource_scale,
+            .path = .{ .native_window = .{ .x11 = .{ .display = self.display, .window = window.x_window, .transparent = window.window_material.holdsAlpha() } } },
+        };
     }
 
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {

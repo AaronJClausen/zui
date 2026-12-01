@@ -767,8 +767,9 @@ test "a fractional scale of 1.25 or 1.5 is the record's scale, and the viewport 
         try testing.expectEqual(@as([2]f32, @splat(step[1])), params.scale);
         try testing.expectEqual([2]f32{ 320, 240 }, params.viewport);
         try testing.expectEqual(@as(i32, 1), mainOf(window_host).buffer_scale);
-        const buffer_width = @round(params.viewport[0] * params.scale[0] * params.zoom);
-        try testing.expectEqual(@round(320 * step[1]), buffer_width);
+        const surface = window_host.zuiSurface(.main);
+        try testing.expectEqual([2]u32{ @intFromFloat(@round(320 * step[1])), @intFromFloat(@round(240 * step[1])) }, surface.pixel_size);
+        try testing.expectEqual(step[1], surface.scale);
 
         polled.builder.params.zoom = 2;
         window_host.onPointerMotion(.{ 100, 50 });
@@ -789,6 +790,8 @@ test "a forced scale still wins over a fractional one, and the buffer still take
     try testing.expectEqual(@as([2]f32, @splat(1)), polled.builder.params.scale);
     try testing.expectApproxEqAbs(@as(f32, 400), polled.builder.params.viewport[0], 1e-3);
     try testing.expectApproxEqAbs(@as(f32, 300), polled.builder.params.viewport[1], 1e-3);
+    try testing.expectEqual([2]u32{ 400, 300 }, window.host().zuiSurface(.main).pixel_size);
+    try testing.expectEqual(1, window.host().zuiSurface(.main).scale);
 }
 
 const ClipboardReplies = struct {
@@ -1972,7 +1975,7 @@ fn systemMaterialOf(polled: *const zui_testing.PolledRecord) ?bool {
 }
 
 fn holdsAlpha(window_host: *Host, id: zui.WindowId) bool {
-    return window_host.zuiSurface(id).wayland.transparent;
+    return window_host.zuiSurface(id).path.native_window.wayland.transparent;
 }
 
 const MaterialWindow = struct {

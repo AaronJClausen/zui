@@ -226,7 +226,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
 
         pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: contract.SwapchainDescription) contract.SwapchainError!void {
             try self.expectRunning();
-            if (!zui_surfaces.contains(std.meta.activeTag(surface))) return error.SurfaceUnsupported;
+            if (!zui_surfaces.contains(surface.kind())) return error.SurfaceUnsupported;
             const slot = &self.swapchains[@intFromEnum(swapchain)];
             if (slot.* != null) violation("swapchain {d} is made twice", .{@intFromEnum(swapchain)});
             slot.* = .{ .description = description, .image = try self.swapchainImage(description) };

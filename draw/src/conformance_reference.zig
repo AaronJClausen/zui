@@ -66,7 +66,7 @@ pub fn ConformanceReferenceOf(comptime Images: type) type {
         /// `format`, cleared to `drawn.clear_color`, and marks what drew each
         /// pixel.
         pub fn draw(self: *Self, frame: anytype, size: [2]u32, format: zui.OutputFormat) !void {
-            try self.drawn.submitMarkingKinds(.{ .offscreen = .{ .size = size, .format = format } }, frame, self.kinds);
+            try self.drawn.submitMarkingKinds(.offscreen(.{ .pixel_size = size, .format = format }), frame, self.kinds);
             try self.drawn.diagnostics.check();
             self.size = size;
         }

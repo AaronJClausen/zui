@@ -258,10 +258,33 @@ application on a host without a frame clock or a wait, and finds a
 requested frame declared on the very next turn after
 `.next_display_frame`, and a `.redraw` declaring a frame on a turn that
 would otherwise declare none. Core's `zui` tests rose from 387 to 389
-and `zui_app`'s from 41 to 42. Remains: the renderer's `init` with an
-allocator, `Io` and preferences; `zui.Surface` as the spec's struct;
-hosts appending `.redraw` (`19-present:03-hosts-keep-time`); content
-streams.
+and `zui_app`'s from 41 to 42. Slice 4, across the core, the renderers,
+the hosts and `gpu/`, is done. `zui.Surface` is the spec's struct: a
+window's id, its `pixel_size`, its `scale`, its `format` and a `path`
+over `PresentPath`, with `child` declared and set by nothing. A native
+window is a union by its kind, `wayland` and `x11` carrying
+`transparent`; a target is `offscreen` or `embedded`; `host_buffers`
+names the window whose buffers a host would lend, and no host lends one.
+`SurfaceKind` stays what `zui_surfaces` declares, read from a surface
+with `surface.kind()`, and `.offscreen(.{ .pixel_size = … })`,
+`.embedded(…)` and `.cells(window, columns, rows, output)` make the
+common ones. The Wayland host fills `pixel_size` with its buffer's size,
+the surface's size at its fractional or buffer scale; the X11 host with
+the window's size; the Win32 host with the client area; the web host
+with the canvas's CSS size at `devicePixelRatio`; the wire hosts with
+the client's viewport at its scale; and the terminal with its grid in
+cells, which SPEC.md §16.4 now says, with why the scale is one number.
+`zuiPresenting` is given the surface's `pixel_size`, and a `zui_app`
+test finds it given 501 by 375 where the viewport at a scale of 1.25 is
+500 by 375. The sokol renderer matches a window's context by
+`surface.window`, not by its handle, and sizes a Wayland or X11
+swapchain by the surface; `zui_gpu.SwapchainDescription.of(surface)`
+takes its size from it. The host suite fails a surface given for another
+window. A core test finds every kind on its own path and lent buffers of
+their window's kind. Core's `zui` tests rose from 389 to 390 and
+`zui_app`'s from 42 to 43. Remains: the renderer's `init` with an
+allocator, `Io` and preferences; hosts appending `.redraw`
+(`19-present:03-hosts-keep-time`); content streams.
 
 ## 19-present:03-hosts-keep-time — Every host keeps time
 

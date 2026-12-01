@@ -14,7 +14,7 @@ const OffscreenHost = struct {
     }
     pub fn zuiWait(_: *OffscreenHost, _: zui.NextFrame) void {}
     pub fn zuiSurface(_: *OffscreenHost, _: zui.WindowId) zui.Surface {
-        return .{ .offscreen = .{ .size = .{ 1, 1 } } };
+        return .offscreen(.{ .pixel_size = .{ 1, 1 } });
     }
     pub fn zuiApply(_: *OffscreenHost, _: zui.WindowId, _: zui.HostRequests) void {}
     fn wake(_: *anyopaque) void {}

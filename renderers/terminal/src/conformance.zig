@@ -33,11 +33,12 @@ const ScreenHarness = struct {
     pub const scale = zui_terminal.scale;
 
     pub fn beginDraw(self: *ScreenHarness, size: [2]u32) zui.Surface {
-        return .{ .terminal = .{
-            .columns = @intFromFloat(@as(f32, @floatFromInt(size[0])) * scale[0]),
-            .rows = @intFromFloat(@as(f32, @floatFromInt(size[1])) * scale[1]),
-            .output = &self.discarded.writer,
-        } };
+        return .cells(
+            .main,
+            @intFromFloat(@as(f32, @floatFromInt(size[0])) * scale[0]),
+            @intFromFloat(@as(f32, @floatFromInt(size[1])) * scale[1]),
+            &self.discarded.writer,
+        );
     }
 
     /// The cell that covers the pixel, a layout unit at the suite's size.

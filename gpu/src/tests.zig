@@ -27,7 +27,7 @@ const opengl = zui_gpu.Recording(.{ .api = .opengl });
 test "the recording backend keeps the GPU contract" {
     try zui_gpu.expectGpuConforms(zui_gpu.Recording(.{}), testing.allocator, .{
         .pipeline = primitives_pipeline,
-        .surface = .{ .offscreen = .{ .size = .{ 16, 16 } } },
+        .surface = .offscreen(.{ .pixel_size = .{ 16, 16 } }),
     });
 }
 
@@ -184,7 +184,7 @@ test "nothing is allocated after start" {
     const allocations = counting.allocations;
     for (0..3) |_| {
         const target = try gpu.createTexture(.{ .size = .{ 8, 8 }, .format = .rgba8_unorm, .uses = .initMany(&.{ .render_target, .read_back }) });
-        const swapchain = try gpu.createSwapchain(.{ .offscreen = .{ .size = .{ 8, 8 } } }, .{ .size = .{ 8, 8 } });
+        const swapchain = try gpu.createSwapchain(.offscreen(.{ .pixel_size = .{ 8, 8 } }), .{ .size = .{ 8, 8 } });
         try gpu.execute(&.{
             .{ .target = .{ .texture = target }, .load = .{ .clear = .{ 1, 0, 0, 1 } } },
             .{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 1, 0, 1 } } },
@@ -204,8 +204,8 @@ test "a swapchain is drawn into, presented, and resized" {
     var gpu: zui_gpu.Gpu(.{opengl}) = .{};
     try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines });
     defer gpu.stop();
-    const surface: zui.Surface = .{ .offscreen = .{ .size = .{ 2, 1 } } };
-    const swapchain = try gpu.createSwapchain(surface, .of(surface, .{ 2, 1 }));
+    const surface: zui.Surface = .offscreen(.{ .pixel_size = .{ 2, 1 } });
+    const swapchain = try gpu.createSwapchain(surface, .of(surface));
     try gpu.execute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0.2, 0.4, 0.6, 1 } } }});
     try gpu.present(swapchain);
     const backend = gpu.backendAt(0).?;
@@ -213,7 +213,7 @@ test "a swapchain is drawn into, presented, and resized" {
     try gpu.resizeSwapchain(swapchain, .{ 3, 3 });
     try testing.expectEqual(3 * 3 * 4, backend.swapchainTexels(swapchain).len);
     try testing.expectEqual(1, backend.presentedCount(swapchain));
-    try testing.expectError(error.SurfaceUnsupported, gpu.createSwapchain(.{ .web = .{ .canvas = 1 } }, .{ .size = .{ 2, 2 } }));
+    try testing.expectError(error.SurfaceUnsupported, gpu.createSwapchain(.{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 1 } } } }, .{ .size = .{ 2, 2 } }));
 }
 
 test "a stream's ring of textures and its fence: the newest finished texture is shown" {
@@ -748,6 +748,6 @@ test "the recording backend makes every drawing pipeline and the sheen material,
 
     try zui_gpu.expectGpuConforms(zui_gpu.Recording(.{}), testing.allocator, .{
         .pipeline = zui_gpu.pipelines.primitives(.{}),
-        .surface = .{ .offscreen = .{ .size = .{ 16, 16 } } },
+        .surface = .offscreen(.{ .pixel_size = .{ 16, 16 } }),
     });
 }

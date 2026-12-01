@@ -293,7 +293,7 @@ pub fn findRendererViolation(comptime Renderer: type, harness: anytype, conforma
                 return .init(error.SubmitFailed, "returned error.{t} drawing {s} at a scale of {d}", .{ err, scene.description(), scale });
             };
             if (@hasDecl(Harness, "endDraw")) harness.endDraw();
-            const format = surface.outputFormat();
+            const format = surface.format;
             if (!PixelCheck(Harness).canRead(format)) continue;
 
             if (has_reference) {
@@ -908,8 +908,8 @@ fn PixelRenderer(comptime flaw: Flaw, comptime commands: zui.CommandSet, comptim
         const nowhere: zui.Affine = .{ .x_axis = .{ 0, 0 }, .y_axis = .{ 0, 0 }, .offset = .{ std.math.inf(f32), 0 } };
 
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
-            if (surface != .offscreen) return error.UnsupportedSurface;
-            const format = surface.outputFormat();
+            if (surface.kind() != .offscreen) return error.UnsupportedSurface;
+            const format = surface.format;
             if (!zui_output_formats.contains(format)) return error.UnsupportedOutputFormat;
             self.clip_depth = 0;
             self.transform_depth = 0;
@@ -1185,7 +1185,7 @@ fn PixelHarness(comptime Renderer: type) type {
                 .sdr => @memset(&self.drawn.sdr.pixels, .black),
                 .scrgb_fp16 => @memset(&self.drawn.hdr.pixels, .black),
             }
-            return .{ .offscreen = .{ .size = size, .format = self.format } };
+            return .offscreen(.{ .pixel_size = size, .format = self.format });
         }
 
         pub fn pixel(self: *Self, x: u32, y: u32) zui.Color {

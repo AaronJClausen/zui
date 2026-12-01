@@ -32,7 +32,7 @@ pub const CardImages = struct {
         const frame = images.harness.heldFrame(scene);
         defer images.harness.ui.release(frame);
         try frame.diagnostics.check();
-        try images.renderer.zuiSubmit(.{ .offscreen = .{ .size = test_card.window_size } }, frame);
+        try images.renderer.zuiSubmit(.offscreen(.{ .pixel_size = test_card.window_size }), frame);
         try images.renderer.diagnostics.check();
         const target = images.renderer.sdrTarget();
         return .{ .width = target.width, .height = target.height, .texels = target.texels };

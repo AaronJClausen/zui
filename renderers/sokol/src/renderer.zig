@@ -83,6 +83,7 @@ pub const Renderer = struct {
     /// sized to it, which would be made again every frame if windows of
     /// two sizes shared them.
     const AttachedSurface = struct {
+        window: zui.WindowId,
         context: native.Context,
         offscreen: OffscreenTarget = .{},
         backdrop_blurs: BackdropBlurs = .{},
@@ -104,6 +105,8 @@ pub const Renderer = struct {
     /// The context of the surface `initForSurface` was given, until it is
     /// detached.
     native: ?native.Context = null,
+    /// The window `native` draws into.
+    native_window: zui.WindowId = .main,
     attached: [max_attached_surfaces]?AttachedSurface = @splat(null),
     /// The device every native window draws with, held from
     /// `initForSurface` to `deinit`, so it outlives the first window.
@@ -139,11 +142,12 @@ pub const Renderer = struct {
     /// sokol_gfx up on it, then does what `init` does. `deinit` then also
     /// shuts sokol_gfx down.
     pub fn initForSurface(text: anytype, surface: zui.Surface) !Renderer {
-        var context = switch (surface) {
+        const native_window = surface.nativeWindow() orelse return error.UnsupportedSurface;
+        var context = switch (native_window) {
             .win32 => |window| if (comptime draws_into_win32) try native.Context.init(window.hwnd) else return error.UnsupportedSurface,
             .wayland => |window| if (comptime draws_through_egl) try native.Context.init(.{ .wayland = .{ .display = window.display, .surface = window.surface } }, window.transparent) else return error.UnsupportedSurface,
             .x11 => |window| if (comptime draws_through_egl) try native.Context.init(.{ .x11 = .{ .display = window.display, .window = window.window } }, window.transparent) else return error.UnsupportedSurface,
-            else => return error.UnsupportedSurface,
+            .cocoa, .web => return error.UnsupportedSurface,
         };
         errdefer context.deinit();
         sg.setup(.{ .environment = context.environment(), .logger = .{ .func = sokol.log.func } });
@@ -151,6 +155,7 @@ pub const Renderer = struct {
         errdefer sg.shutdown();
         var renderer: Renderer = try .init(text);
         renderer.native = context;
+        renderer.native_window = surface.window;
         renderer.owns_gfx = true;
         if (comptime draws_into_many_windows) renderer.shared_device = context.retainDevice();
         return renderer;
@@ -182,31 +187,32 @@ pub const Renderer = struct {
     /// One already drawn into is left as it is.
     pub fn zuiAttachSurface(self: *Renderer, surface: zui.Surface) error{ UnsupportedSurface, NoCompositionSwapchain, NoWindowSurface, NoOpenGlContext, TooManySurfaces }!void {
         if (comptime !draws_into_many_windows) return error.UnsupportedSurface;
-        const window = nativeWindowOf(surface) orelse return error.UnsupportedSurface;
-        if (self.contextOf(window) != null) return;
+        const native_window = drawnNativeWindow(surface) orelse return error.UnsupportedSurface;
+        if (self.contextOf(surface.window) != null) return;
         const device = self.shared_device orelse return error.UnsupportedSurface;
         const slot = for (&self.attached) |*slot| {
             if (slot.* == null) break slot;
         } else return error.TooManySurfaces;
-        const context = switch (surface) {
+        const context = switch (native_window) {
             .wayland => |wayland| if (comptime draws_through_egl) try native.Context.initSharing(.{ .wayland = .{ .display = wayland.display, .surface = wayland.surface } }, device, wayland.transparent) else unreachable,
             .x11 => |x11| if (comptime draws_through_egl) try native.Context.initSharing(.{ .x11 = .{ .display = x11.display, .window = x11.window } }, device, x11.transparent) else unreachable,
-            else => if (comptime draws_into_win32) try native.Context.initSharing(@ptrFromInt(window), device) else unreachable,
+            .win32 => |win32| if (comptime draws_into_win32) try native.Context.initSharing(win32.hwnd, device) else unreachable,
+            .cocoa, .web => unreachable,
         };
-        slot.* = .{ .context = context };
+        slot.* = .{ .window = surface.window, .context = context };
     }
 
     /// Frees what the renderer keeps for `surface`'s window, the first one
     /// included, before the window closes.
     pub fn zuiDetachSurface(self: *Renderer, surface: zui.Surface) void {
         if (comptime !draws_into_many_windows) return;
-        const window = nativeWindowOf(surface) orelse return;
-        if (self.native) |*context| if (windowOfContext(context) == window) {
+        if (drawnNativeWindow(surface) == null) return;
+        if (self.native) |*context| if (self.native_window == surface.window) {
             context.deinit();
             self.native = null;
             return;
         };
-        for (&self.attached) |*slot| if (slot.*) |*attached| if (windowOfContext(&attached.context) == window) {
+        for (&self.attached) |*slot| if (slot.*) |*attached| if (attached.window == surface.window) {
             attached.backdrop_blurs.deinit();
             attached.offscreen.deinit();
             attached.context.deinit();
@@ -222,33 +228,25 @@ pub const Renderer = struct {
     /// visual. False for a window the renderer does not draw into.
     pub fn presentsAlpha(self: *Renderer, surface: zui.Surface) bool {
         if (comptime !draws_through_egl) return false;
-        const window = nativeWindowOf(surface) orelse return false;
-        const context = self.contextOf(window) orelse return false;
+        if (drawnNativeWindow(surface) == null) return false;
+        const context = self.contextOf(surface.window) orelse return false;
         return context.holds_alpha;
     }
 
-    /// What names the window a native surface draws into, which finds the
-    /// context that draws into it: its address, or an X11 window's id.
-    fn nativeWindowOf(surface: zui.Surface) ?usize {
-        return switch (surface) {
-            .win32 => |window| if (comptime draws_into_win32) @intFromPtr(window.hwnd) else null,
-            .wayland => |window| if (comptime draws_through_egl) @intFromPtr(window.surface) else null,
-            .x11 => |window| if (comptime draws_through_egl) @intCast(window.window) else null,
-            else => null,
-        };
+    /// The native window of `surface` when it is of a kind this build
+    /// draws into.
+    fn drawnNativeWindow(surface: zui.Surface) ?zui.Surface.NativeWindow {
+        const native_window = surface.nativeWindow() orelse return null;
+        return if (native_surfaces.contains(surface.kind())) native_window else null;
     }
 
-    fn windowOfContext(context: *const native.Context) usize {
-        return if (comptime draws_into_win32) @intFromPtr(context.hwnd) else context.native_window.key();
-    }
-
-    fn contextOf(self: *Renderer, window: usize) ?*native.Context {
-        if (self.native) |*context| if (windowOfContext(context) == window) return context;
+    fn contextOf(self: *Renderer, window: zui.WindowId) ?*native.Context {
+        if (self.native) |*context| if (self.native_window == window) return context;
         return if (self.attachedOf(window)) |attached| &attached.context else null;
     }
 
-    fn attachedOf(self: *Renderer, window: usize) ?*AttachedSurface {
-        for (&self.attached) |*slot| if (slot.*) |*attached| if (windowOfContext(&attached.context) == window) return attached;
+    fn attachedOf(self: *Renderer, window: zui.WindowId) ?*AttachedSurface {
+        for (&self.attached) |*slot| if (slot.*) |*attached| if (attached.window == window) return attached;
         return null;
     }
 
@@ -257,11 +255,11 @@ pub const Renderer = struct {
     ///
     /// ```zig
     /// const frame = ui.endFrame();
-    /// try renderer.zuiSubmit(.{ .embedded = .{ .size = .{ @intCast(sapp.width()), @intCast(sapp.height()) } } }, frame);
+    /// try renderer.zuiSubmit(.embedded(.{ .pixel_size = .{ @intCast(sapp.width()), @intCast(sapp.height()) } }), frame);
     /// ui.release(frame);
     /// ```
     pub fn zuiSubmit(self: *Renderer, surface: zui.Surface, frame: anytype) error{UnsupportedSurface}!void {
-        if (comptime draws_into_many_windows) if (nativeWindowOf(surface)) |window| if (self.attachedOf(window)) |attached| {
+        if (comptime draws_into_many_windows) if (drawnNativeWindow(surface) != null) if (self.attachedOf(surface.window)) |attached| {
             std.mem.swap(OffscreenTarget, &self.offscreen, &attached.offscreen);
             std.mem.swap(BackdropBlurs, &self.backdrop_blurs, &attached.backdrop_blurs);
             defer {
@@ -274,15 +272,15 @@ pub const Renderer = struct {
     }
 
     fn submitInto(self: *Renderer, surface: zui.Surface, native_context: ?*native.Context, frame: anytype) error{UnsupportedSurface}!void {
-        const target: Target = switch (surface) {
+        const target: Target = switch (surface.kind()) {
             .embedded => .{ .swapchain = sokol.glue.swapchain() },
-            .win32 => |window| if (comptime !draws_into_win32) return error.UnsupportedSurface else if (native_context) |context| try self.win32Target(context, window.format) else return error.UnsupportedSurface,
+            .win32 => if (comptime !draws_into_win32) return error.UnsupportedSurface else if (native_context) |context| try self.win32Target(context, surface.format) else return error.UnsupportedSurface,
             .wayland, .x11 => if (comptime !draws_through_egl) return error.UnsupportedSurface else if (native_context) |context| blk: {
                 context.makeCurrent();
-                break :blk .{ .swapchain = context.swapchain(physicalSize(frame.params)) };
+                break :blk .{ .swapchain = context.swapchain(.{ std.math.lossyCast(i32, surface.pixel_size[0]), std.math.lossyCast(i32, surface.pixel_size[1]) }) };
             } else return error.UnsupportedSurface,
-            .offscreen => |offscreen| if (self.offscreen.prepare(offscreen.size, offscreen.format, self.offscreen_sample_count)) .offscreen else return error.UnsupportedSurface,
-            else => return error.UnsupportedSurface,
+            .offscreen => if (self.offscreen.prepare(surface.pixel_size, surface.format, self.offscreen_sample_count)) .offscreen else return error.UnsupportedSurface,
+            .cocoa, .web, .terminal, .wire => return error.UnsupportedSurface,
         };
         const into: Destination, const size: [2]i32 = switch (target) {
             .swapchain => |swapchain| .{ .swapchain(), .{ swapchain.width, swapchain.height } },
@@ -340,7 +338,7 @@ pub const Renderer = struct {
         counts.bytes_uploaded += stats.size_apply_uniforms;
         self.last_frame = counts;
         sg.commit();
-        if (comptime native_surfaces.count() > 0) if (native_surfaces.contains(std.meta.activeTag(surface))) native_context.?.present();
+        if (comptime native_surfaces.count() > 0) if (native_surfaces.contains(surface.kind())) native_context.?.present();
     }
 
     const Target = union(enum) {
@@ -385,11 +383,6 @@ fn blurRadius(command: anytype) f32 {
         .backdrop_blur => |blur| blur.radius,
         else => 0,
     };
-}
-
-/// The frame's viewport in physical pixels.
-fn physicalSize(params: zui.FrameParams) [2]i32 {
-    return .{ @intFromFloat(@round(params.viewport[0] * params.scale[0] * params.zoom)), @intFromFloat(@round(params.viewport[1] * params.scale[1] * params.zoom)) };
 }
 
 /// An `.scrgb_fp16` target is cleared in linear light.

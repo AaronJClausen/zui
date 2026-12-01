@@ -273,8 +273,12 @@ pub const PageHost = struct {
         return .{ .context = self, .wakeFn = ignoreWake };
     }
 
-    pub fn zuiSurface(self: *PageHost, _: zui.WindowId) zui.Surface {
-        return .{ .wire = .{ .connection = self.page } };
+    /// The page, at the canvas's size in pixels as it last measured it.
+    pub fn zuiSurface(self: *PageHost, window: zui.WindowId) zui.Surface {
+        const measured = self.page.measured orelse return .{ .window = window, .pixel_size = .{ 0, 0 }, .scale = 1, .path = .{ .wire = .{ .connection = self.page } } };
+        var pixel_size: [2]u32 = undefined;
+        for (&pixel_size, measured.viewport, measured.scale) |*pixels, units, scale| pixels.* = std.math.lossyCast(u32, @round(units * scale));
+        return .{ .window = window, .pixel_size = pixel_size, .scale = measured.scale[0], .path = .{ .wire = .{ .connection = self.page } } };
     }
 
     /// A frame's requests reach the page inside its wire bytes.
@@ -320,7 +324,7 @@ pub const PageRenderer = struct {
     }
 
     fn pageOf(surface: zui.Surface) error{UnsupportedSurface}!*TourSession {
-        return switch (surface) {
+        return switch (surface.path) {
             .wire => |link| @ptrCast(@alignCast(link.connection)),
             else => error.UnsupportedSurface,
         };
