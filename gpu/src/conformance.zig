@@ -10,8 +10,10 @@ pub const ConformanceOptions = struct {
     /// pipelines are checked only to be refused when they hold no code,
     /// and nothing is drawn.
     pipeline: ?contract.PipelineDescription = null,
-    /// A surface the backend can make a swapchain for. Without one,
-    /// swapchains are not checked.
+    /// A surface the backend can make a swapchain for, which it is also
+    /// started for, as `StartOptions.surface`, so a backend whose device
+    /// must be made on the window's own display can present to it.
+    /// Without one, swapchains are not checked.
     surface: ?zui.Surface = null,
 };
 
@@ -28,12 +30,13 @@ const capacities: contract.Capacities = .{
 
 const empty_pipeline: contract.PipelineDescription = .{ .name = "no code", .shaders = .{}, .target_format = .rgba8_unorm };
 
-/// Fails unless `Backend` keeps the GPU contract: it starts, reports what
-/// it can do, updates textures in part, clears and keeps targets, refuses
-/// what it cannot hold with the contract's errors, makes pipelines and
-/// draws with them, makes, resizes and presents a swapchain, allocates
-/// nothing after `zuiStart`, and starts again after it stops. Pixels a
-/// draw computes are checked against the CPU reference elsewhere.
+/// Fails unless `Backend` keeps the GPU contract: it starts, for
+/// `options.surface` where there is one, reports what it can do, updates
+/// textures in part, clears and keeps targets, refuses what it cannot
+/// hold with the contract's errors, makes pipelines and draws with them,
+/// makes, resizes and presents a swapchain, allocates nothing after
+/// `zuiStart`, and starts again after it stops. Pixels a draw computes
+/// are checked against the CPU reference elsewhere.
 ///
 /// ```zig
 /// test "the Vulkan backend keeps the GPU contract" {
@@ -44,7 +47,7 @@ pub fn expectGpuConforms(comptime Backend: type, gpa: Allocator, options: Confor
     comptime zui.checkGpu(Backend, contract);
     var counting: std.testing.FailingAllocator = .init(gpa, .{});
     var backend: Backend = .{};
-    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities });
+    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface });
     {
         errdefer backend.zuiStop();
         const allocations_at_start = counting.allocations;
@@ -60,7 +63,7 @@ pub fn expectGpuConforms(comptime Backend: type, gpa: Allocator, options: Confor
     backend.zuiStop();
     try testing.expectEqual(counting.allocations, counting.deallocations);
 
-    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities });
+    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface });
     defer backend.zuiStop();
     try backend.zuiCreateTexture(texture(0), .{ .size = .{ 4, 4 }, .format = .rgba8_unorm });
 }

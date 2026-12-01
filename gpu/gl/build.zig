@@ -22,10 +22,16 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     check_step.dependOn(&unit_tests.step);
 
-    const card_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-gl-test-card", .root_module = testCardTestsModule(b, target, optimize, core_options, backend_module) });
+    const card_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-gl-test-card", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/test_card_tests.zig") });
     linkThroughLlvmOnLinux(card_tests);
     test_step.dependOn(&b.addRunArtifact(card_tests).step);
     check_step.dependOn(&card_tests.step);
+
+    const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-gl-conformance", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig") });
+    linkThroughLlvmOnLinux(conformance_tests);
+    const conformance_step = b.step("conformance", "Run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server)");
+    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+    check_step.dependOn(&conformance_tests.step);
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the
@@ -57,9 +63,10 @@ fn drawModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     return b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw");
 }
 
-/// The test card's scenes as `draw/` holds its approved images: its
-/// headless harness, and each `<scene>.reference.png` embedded.
-fn testCardTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, backend_module: *std.Build.Module) *std.Build.Module {
+/// A module rooted at `root_path` with the test card's scenes as `draw/`
+/// holds its approved images: its headless harness, and each
+/// `<scene>.reference.png` embedded.
+fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, backend_module: *std.Build.Module, root_path: []const u8) *std.Build.Module {
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
     const zui_glyphs = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs");
@@ -88,7 +95,7 @@ fn testCardTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         \\
     );
     return b.createModule(.{
-        .root_source_file = b.path("src/test_card_tests.zig"),
+        .root_source_file = b.path(root_path),
         .target = target,
         .optimize = optimize,
         .imports = &.{

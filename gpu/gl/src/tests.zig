@@ -63,6 +63,25 @@ test "zui_gpu.Gpu starts OpenGL before the next backend, with the drawing stage'
     gpu.destroyImage(image);
 }
 
+test "a window on a display the backend did not start on is refused with a reason, as is a surface it cannot draw to" {
+    var backend: OpenGl = .{};
+    try startOrSkip(&backend, testing.allocator, capacities);
+    defer backend.zuiStop();
+    var display_stand_in: u8 = 0;
+    var surface_stand_in: u8 = 0;
+    const wayland_window: zui.Surface = .{ .wayland = .{ .display = &display_stand_in, .surface = &surface_stand_in } };
+    const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
+    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, wayland_window, .of(wayland_window, .{ 16, 16 })));
+    try testing.expect(std.mem.indexOf(u8, backend.failureMessage(), "StartOptions.surface") != null);
+    const x11_window: zui.Surface = .{ .x11 = .{ .display = &display_stand_in, .window = 7 } };
+    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, x11_window, .of(x11_window, .{ 16, 16 })));
+    const canvas: zui.Surface = .{ .web = .{ .canvas = 1 } };
+    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, canvas, .of(canvas, .{ 16, 16 })));
+    try testing.expectEqualStrings("a web surface is not one OpenGL presents to", backend.failureMessage());
+    try backend.zuiCreateSwapchain(swapchain, offscreen, .of(offscreen, .{ 16, 16 }));
+    backend.zuiDestroySwapchain(swapchain);
+}
+
 test "a backend asked for validation starts on a debug context" {
     try skipWithoutOpenGl();
     var backend: OpenGl = .{};

@@ -27,8 +27,10 @@ const InstanceAttributes = @TypeOf(color_attributes);
 
 /// zui's GPU backend on OpenGL 3.3 core, through the system's EGL, which
 /// it opens at run time with everything of OpenGL it calls: nothing of
-/// either is linked. It draws into textures of its own, with no window,
-/// and an `offscreen` surface's swapchain is such a texture. Each
+/// either is linked. It draws into textures of its own, and presents to
+/// the Wayland or X11 window `StartOptions.surface` names, on whose
+/// display it starts; an `offscreen` surface's swapchain is a texture.
+/// Each
 /// pipeline is compiled from its `glsl` code when it is made, its
 /// textures and uniform blocks bound by `zui_gpu.pipelines.opengl_names`.
 /// It is called only on the thread that started it, where its context is
@@ -42,7 +44,7 @@ pub const OpenGl = struct {
     const Self = @This();
 
     pub const zui_api: zui_gpu.Api = .opengl;
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .wayland, .x11 });
 
     gpa: ?Allocator = null,
     device: enum { stopped, running, lost } = .stopped,
@@ -88,8 +90,21 @@ pub const OpenGl = struct {
 
     const SwapchainImage = struct {
         description: zui_gpu.SwapchainDescription,
-        image: TextureObject,
+        image: union(enum) {
+            texture: TextureObject,
+            window: egl.WindowSurface,
+        },
         presented: u32 = 0,
+    };
+
+    /// What a pass draws into: a texture's framebuffer, or a window's
+    /// default framebuffer, 0, whose rows count up from the bottom.
+    const RenderTarget = struct {
+        framebuffer: gl.Uint,
+        size: [2]u32,
+        /// 0 for a window, which no draw samples.
+        texture_name: gl.Uint,
+        window: ?*const egl.WindowSurface,
     };
 
     /// What the context holds bound, so a draw changes only what differs.
@@ -108,7 +123,7 @@ pub const OpenGl = struct {
         const capacities = options.capacities;
         self.* = .{ .gpa = gpa, .capacities = capacities };
         errdefer self.release();
-        self.context = try egl.Context.create(&self.message, options.validation);
+        self.context = try egl.Context.create(&self.message, options.validation, nativeDisplayOf(options.surface));
         self.functions = switch (gl.Functions.load(&self.context.?)) {
             .loaded => |functions| functions,
             .missing => |name| {
@@ -194,6 +209,10 @@ pub const OpenGl = struct {
         const gpa = self.gpa orelse return;
         if (self.context) |*context| {
             if (self.device != .lost and context.makeCurrent()) self.deleteObjects();
+            for (self.swapchains) |*held| if (held.*) |*swapchain| switch (swapchain.image) {
+                .texture => {},
+                .window => |*window| context.destroyWindowSurface(window),
+            };
             context.destroy();
             self.context = null;
         }
@@ -208,7 +227,7 @@ pub const OpenGl = struct {
         const f = &self.functions;
         for (self.frames) |frame| if (frame) |sync| f.glDeleteSync(sync);
         for (self.textures) |held| if (held) |texture| self.deleteTexture(texture);
-        for (self.swapchains) |held| if (held) |swapchain| self.deleteTexture(swapchain.image);
+        for (self.swapchains) |*held| if (held.*) |*swapchain| self.deleteSwapchainImage(swapchain);
         for (self.buffers) |held| if (held) |buffer| f.glDeleteBuffers(1, @ptrCast(&buffer.name));
         for (self.programs) |held| if (held) |program| f.glDeleteProgram(program.name);
         if (self.vertex_array != 0) f.glDeleteVertexArrays(1, @ptrCast(&self.vertex_array));
@@ -220,8 +239,9 @@ pub const OpenGl = struct {
         return self.message.text();
     }
 
-    /// Where the context was made: on an EGL device, Mesa's surfaceless
-    /// platform or the default display.
+    /// Where the context was made: on the display of the window
+    /// `StartOptions.surface` named, or else on an EGL device, Mesa's
+    /// surfaceless platform or the default display.
     pub fn platform(self: *const Self) egl.Platform {
         return self.context.?.platform;
     }
@@ -435,29 +455,53 @@ pub const OpenGl = struct {
         self.buffers[@intFromEnum(buffer)] = null;
     }
 
+    /// A window's swapchain is refused, `failureMessage()` saying why,
+    /// unless the backend started on that window's display, and in any
+    /// format but `sdr`.
     pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
-        if (!zui_surfaces.contains(std.meta.activeTag(surface))) return error.SurfaceUnsupported;
+        if (!zui_surfaces.contains(std.meta.activeTag(surface))) {
+            self.message.set("a {t} surface is not one OpenGL presents to", .{std.meta.activeTag(surface)});
+            return error.SurfaceUnsupported;
+        }
         const slot = &self.swapchains[@intFromEnum(swapchain)];
         if (slot.* != null) violation("swapchain {d} is made twice", .{@intFromEnum(swapchain)});
-        const image = self.makeTexture(swapchainTexture(description)) catch |err| return switch (err) {
-            error.Unsupported => error.SurfaceUnsupported,
-            error.OutOfMemory => error.OutOfMemory,
-            error.DeviceLost => error.DeviceLost,
+        const native_window: egl.NativeWindow = switch (surface) {
+            .wayland => |wayland| .{ .wayland = .{ .display = wayland.display, .surface = wayland.surface } },
+            .x11 => |x11| .{ .x11 = .{ .display = x11.display, .window = x11.window } },
+            else => {
+                const image = self.makeTexture(swapchainTexture(description)) catch |err| return switch (err) {
+                    error.Unsupported => error.SurfaceUnsupported,
+                    error.OutOfMemory => error.OutOfMemory,
+                    error.DeviceLost => error.DeviceLost,
+                };
+                slot.* = .{ .description = description, .image = .{ .texture = image } };
+                return;
+            },
         };
-        slot.* = .{ .description = description, .image = image };
+        if (description.format != .sdr) {
+            self.message.set("a window's swapchain is sdr, not {t}", .{description.format});
+            return error.SurfaceUnsupported;
+        }
+        const window = try self.context.?.createWindowSurface(&self.message, native_window, description.size, description.transparent);
+        slot.* = .{ .description = description, .image = .{ .window = window } };
     }
 
     pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
         held.description.size = size;
-        held.image.description = swapchainTexture(held.description);
-        self.specifyTexels(&held.image) catch |err| return switch (err) {
-            error.Unsupported => error.SurfaceUnsupported,
-            error.OutOfMemory => error.OutOfMemory,
-            error.DeviceLost => error.DeviceLost,
-        };
+        switch (held.image) {
+            .window => |*window| self.context.?.resizeWindowSurface(window, size),
+            .texture => |*texture| {
+                texture.description = swapchainTexture(held.description);
+                self.specifyTexels(texture) catch |err| return switch (err) {
+                    error.Unsupported => error.SurfaceUnsupported,
+                    error.OutOfMemory => error.OutOfMemory,
+                    error.DeviceLost => error.DeviceLost,
+                };
+            },
+        }
     }
 
     fn swapchainTexture(description: zui_gpu.SwapchainDescription) zui_gpu.TextureDescription {
@@ -469,16 +513,37 @@ pub const OpenGl = struct {
     }
 
     pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
-        if (self.device == .lost) return;
-        self.deleteTexture(self.swapchainAt(swapchain).image);
+        const held = self.swapchainAt(swapchain);
+        switch (held.image) {
+            .texture => |texture| if (self.device != .lost) self.deleteTexture(texture),
+            .window => |*window| self.context.?.destroyWindowSurface(window),
+        }
         self.swapchains[@intFromEnum(swapchain)] = null;
     }
 
-    /// An `offscreen` swapchain's image is drawn as soon as its execute
-    /// runs, so presenting it only counts it.
+    /// A window's surface is left for `release`, which destroys it after
+    /// the GL objects.
+    fn deleteSwapchainImage(self: *Self, swapchain: *const SwapchainImage) void {
+        switch (swapchain.image) {
+            .texture => |texture| self.deleteTexture(texture),
+            .window => {},
+        }
+    }
+
+    /// A window's swapchain swaps its surface's buffers; an `offscreen`
+    /// one's image is drawn as soon as its execute runs, so presenting it
+    /// only counts it.
     pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
-        self.swapchainAt(swapchain).presented += 1;
+        const held = self.swapchainAt(swapchain);
+        switch (held.image) {
+            .texture => {},
+            .window => |*window| self.context.?.swap(&self.message, window) catch |err| {
+                if (err == error.DeviceLost) self.device = .lost;
+                return err;
+            },
+        }
+        held.presented += 1;
     }
 
     pub fn presentedCount(self: *const Self, swapchain: Swapchain) u32 {
@@ -486,10 +551,41 @@ pub const OpenGl = struct {
     }
 
     /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
-    /// reads a texture.
+    /// reads a texture, rows from the top: for a window, its back buffer,
+    /// read before it is presented.
     pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
-        try self.readTexels(&self.swapchainAt(swapchain).image, region, into);
+        const held = self.swapchainAt(swapchain);
+        switch (held.image) {
+            .texture => |*texture| try self.readTexels(texture, region, into),
+            .window => |*window| try self.readWindow(window, held.description.size, region, into),
+        }
+    }
+
+    fn readWindow(self: *Self, window: *const egl.WindowSurface, size: [2]u32, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
+        const format: zui_gpu.TextureFormat = .rgba8_unorm;
+        expectRegion(.{ .size = size, .format = format }, region, into.len);
+        try self.makeCurrentOn(window);
+        const f = &self.functions;
+        const layout = TexelLayout.of(format);
+        f.glBindFramebuffer(gl.READ_FRAMEBUFFER, 0);
+        f.glReadBuffer(gl.BACK);
+        const y_from_bottom = size[1] - region.y - region.height;
+        f.glReadPixels(@intCast(region.x), @intCast(y_from_bottom), @intCast(region.width), @intCast(region.height), layout.format, layout.kind, into.ptr);
+        try self.expectNoErrorOrLose();
+        const row_bytes = region.width * format.bytesPerTexel();
+        for (0..region.height / 2) |row| {
+            const top = into[row * row_bytes ..][0..row_bytes];
+            const bottom = into[(region.height - 1 - row) * row_bytes ..][0..row_bytes];
+            for (top, bottom) |*upper, *lower| std.mem.swap(u8, upper, lower);
+        }
+    }
+
+    fn makeCurrentOn(self: *Self, window: *const egl.WindowSurface) error{DeviceLost}!void {
+        if (self.context.?.makeCurrentOn(window)) return;
+        self.message.set("its context could not be made current on a window's surface", .{});
+        self.device = .lost;
+        return error.DeviceLost;
     }
 
     pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
@@ -521,8 +617,11 @@ pub const OpenGl = struct {
         for (passes) |*pass| {
             if (pass.waits.len != 0 or pass.signals.len != 0) violation("a pass waits for or signals a fence, which a backend without zui_sharing has none of", .{});
             const target = self.targetOf(pass.target);
+            if (target.window) |window| try self.makeCurrentOn(window);
             f.glBindFramebuffer(gl.DRAW_FRAMEBUFFER, target.framebuffer);
-            f.glViewport(0, 0, @intCast(target.description.size[0]), @intCast(target.description.size[1]));
+            // A context first made current with no surface draws into no buffer of its default framebuffer until told to.
+            if (target.window != null) f.glDrawBuffer(gl.BACK);
+            f.glViewport(0, 0, @intCast(target.size[0]), @intCast(target.size[1]));
             switch (pass.load) {
                 .keep => {},
                 .clear => |color| {
@@ -531,7 +630,7 @@ pub const OpenGl = struct {
                     f.glClear(gl.COLOR_BUFFER_BIT);
                 },
             }
-            for (pass.draws) |*draw| self.drawOne(draw, target);
+            for (pass.draws) |*draw| self.drawOne(draw, &target);
         }
         f.glBindFramebuffer(gl.DRAW_FRAMEBUFFER, 0);
         self.frames[self.next_frame] = f.glFenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -560,7 +659,7 @@ pub const OpenGl = struct {
         }
     }
 
-    fn drawOne(self: *Self, draw: *const zui_gpu.Draw, target: *const TextureObject) void {
+    fn drawOne(self: *Self, draw: *const zui_gpu.Draw, target: *const RenderTarget) void {
         const f = &self.functions;
         const pipeline_index = @intFromEnum(draw.pipeline);
         if (pipeline_index >= self.programs.len) violation("pipeline {d} is past its capacity of {d}", .{ pipeline_index, self.programs.len });
@@ -577,9 +676,10 @@ pub const OpenGl = struct {
             self.bound.blend = program.blend;
         }
         if (draw.scissor) |scissor| {
-            if (!scissor.fitsIn(target.description.size)) violation("a scissor outside its target", .{});
+            if (!scissor.fitsIn(target.size)) violation("a scissor outside its target", .{});
             self.setScissorEnabled(true);
-            f.glScissor(@intCast(scissor.x), @intCast(scissor.y), @intCast(scissor.width), @intCast(scissor.height));
+            const y = if (target.window != null) target.size[1] - scissor.y - scissor.height else scissor.y;
+            f.glScissor(@intCast(scissor.x), @intCast(y), @intCast(scissor.width), @intCast(scissor.height));
         } else self.setScissorEnabled(false);
         for (draw.uniforms, 0..) |bound_range, binding| {
             const range = bound_range orelse continue;
@@ -591,7 +691,7 @@ pub const OpenGl = struct {
             const name: gl.Uint = if (bound_texture) |texture| name: {
                 const held = self.textureAt(texture);
                 if (!held.description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(texture)});
-                if (held.name == target.name) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
+                if (held.name == target.texture_name) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
                 break :name held.name;
             } else 0;
             if (self.bound.textures[unit] == name) continue;
@@ -730,15 +830,22 @@ pub const OpenGl = struct {
         violation("swapchain {d} was not made", .{index});
     }
 
-    fn targetOf(self: *const Self, target: zui_gpu.Target) *const TextureObject {
-        return switch (target) {
-            .swapchain => |swapchain| &self.swapchainAt(swapchain).image,
-            .texture => |texture| image: {
+    fn targetOf(self: *const Self, target: zui_gpu.Target) RenderTarget {
+        const texture = switch (target) {
+            .swapchain => |swapchain| texture: {
+                const held = self.swapchainAt(swapchain);
+                switch (held.image) {
+                    .texture => |*texture| break :texture texture,
+                    .window => |*window| return .{ .framebuffer = 0, .size = held.description.size, .texture_name = 0, .window = window },
+                }
+            },
+            .texture => |texture| texture: {
                 const held = self.textureAt(texture);
                 if (!held.description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
-                break :image held;
+                break :texture held;
             },
         };
+        return .{ .framebuffer = texture.framebuffer, .size = texture.description.size, .texture_name = texture.name, .window = null };
     }
 
     fn expectRange(self: *const Self, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) *const BufferObject {
@@ -749,6 +856,14 @@ pub const OpenGl = struct {
         return held;
     }
 };
+
+fn nativeDisplayOf(surface: ?zui.Surface) ?egl.NativeDisplay {
+    return switch (surface orelse return null) {
+        .wayland => |wayland| .{ .wayland = wayland.display },
+        .x11 => |x11| .{ .x11 = x11.display },
+        else => null,
+    };
+}
 
 /// How a format's texels are stored and passed to GL.
 const TexelLayout = struct {

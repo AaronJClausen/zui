@@ -201,7 +201,8 @@ minutes:
   in a job from the root with Mesa's EGL installed, where its tests draw
   on llvmpipe with no GPU and no display: `test-all` and `check-all`
   with `-Dpackages=gpu/gl`, then `check-all` for x86-64 Windows and for
-  ARM64 macOS;
+  ARM64 macOS; its `conformance`, which needs a display, is compiled by
+  `check` but run only by hand;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there, for `wasm32-freestanding` and with

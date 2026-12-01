@@ -57,6 +57,7 @@ pub const FRAMEBUFFER = 0x8D40;
 pub const READ_FRAMEBUFFER = 0x8CA8;
 pub const DRAW_FRAMEBUFFER = 0x8CA9;
 pub const COLOR_ATTACHMENT0 = 0x8CE0;
+pub const BACK = 0x0405;
 pub const FRAMEBUFFER_COMPLETE = 0x8CD5;
 pub const COLOR_BUFFER_BIT = 0x4000;
 
@@ -107,6 +108,7 @@ pub const Functions = struct {
     glFramebufferTexture2D: *const fn (target: Enum, attachment: Enum, texture_target: Enum, texture: Uint, level: Int) callconv(.c) void,
     glCheckFramebufferStatus: *const fn (target: Enum) callconv(.c) Enum,
     glReadBuffer: *const fn (source: Enum) callconv(.c) void,
+    glDrawBuffer: *const fn (target: Enum) callconv(.c) void,
     glReadPixels: *const fn (x: Int, y: Int, width: Sizei, height: Sizei, format: Enum, kind: Enum, pixels: ?*anyopaque) callconv(.c) void,
     glViewport: *const fn (x: Int, y: Int, width: Sizei, height: Sizei) callconv(.c) void,
     glScissor: *const fn (x: Int, y: Int, width: Sizei, height: Sizei) callconv(.c) void,

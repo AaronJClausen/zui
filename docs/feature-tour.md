@@ -4493,10 +4493,12 @@ These names compile, but they don't do anything yet. This list is from
   checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and
   keeps the first that starts at run time, reporting why each earlier
   one failed; an image and a material are `zui_gpu`'s own handles, made
-  without naming any backend's types. Only the recording backend exists,
-  which draws nothing; zui's own Direct3D 12, OpenGL, WebGL 2, Vulkan,
-  WebGPU and Metal backends, and the renderer that drives them, are to
-  come.
+  without naming any backend's types. Besides the recording backend,
+  which draws nothing, `zui_gpu_gl.OpenGl` draws on OpenGL 3.3 into
+  textures and into the Wayland or X11 window named as
+  `StartOptions.surface`; zui's own Direct3D 12, OpenGL ES, WebGL 2,
+  Vulkan, WebGPU and Metal backends, and the renderer that drives them,
+  are to come.
 
   ```zig
   const zui_gpu = @import("zui_gpu");

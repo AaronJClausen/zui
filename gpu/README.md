@@ -146,7 +146,9 @@ pass's own target.
 backend: what it reports, textures written in part and read back,
 refusals past its limits, clears into SDR and HDR targets, pipelines and
 draws, a swapchain made, resized and presented, nothing allocated after
-`zuiStart`, and starting again after it stops. A draw's pixels are
+`zuiStart`, and starting again after it stops. It starts the backend for
+`.surface`, as `StartOptions.surface`, so a backend that must make its
+device on a window's display can present to it. A draw's pixels are
 checked against the CPU reference by
 `17-draw:04-conformance-on-the-reference`.
 

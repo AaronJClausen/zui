@@ -322,7 +322,7 @@ window surface on a subsurface's `wl_surface` for a layer.
 
 **Done when.**
 
-- [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
+- [x] the backend passes `17-draw:04-conformance-on-the-reference`'s
   suite on Wayland and X11
 - [ ] it starts on OpenGL 3.3 and on OpenGL ES 3, each checked
 - [ ] a machine without EGL starts the CPU renderer and says so
@@ -333,7 +333,7 @@ window surface on a subsurface's `wl_surface` for a layer.
 **Spec.** §16.4; the GPU contract, to be written by
 `18-gpu:01-contract`.
 
-**Status.** In progress: slice 1 is done. The Grounding holds at
+**Status.** In progress: slices 1 and 2 are done. The Grounding holds at
 `ccdb9be`, its lines moved: OpenGL 4.3 is asked for at
 `renderers/sokol/src/egl.zig:158`, the host's Linux libraries are linked
 at `hosts/native/build.zig:26` and the renderer's EGL, wayland-egl and
@@ -386,10 +386,58 @@ driver once compiled; where EGL has no device they are skipped, saying
 why. CI runs the package in a job of its own with Mesa's EGL installed,
 so its tests draw on llvmpipe there.
 
-Next: window swapchains on Wayland's and X11's surfaces, which the
-conformance suite against the reference then runs on; OpenGL ES 3; a
-machine without EGL starting the CPU renderer and saying so; and, with
-stage 28, content streams.
+Slice 2 adds window swapchains. `OpenGl.zui_surfaces` is `offscreen`,
+`wayland` and `x11`. When `StartOptions.surface` names a Wayland or X11
+window, `zuiStart` makes the context on that window's own display
+(`eglGetPlatformDisplayEXT` with `EGL_PLATFORM_WAYLAND_KHR` or
+`EGL_PLATFORM_X11_KHR`), without a configuration where
+`EGL_KHR_no_config_context` allows, and does not fall back to another
+display; with no window named it starts as slice 1 did. A window's
+swapchain is its EGL surface, made with
+`eglCreatePlatformWindowSurfaceEXT` in the first 8-bit RGB configuration
+without multisampling that the window takes, those with alpha first for
+a transparent window and last otherwise; on Wayland through
+`libwayland-egl.so.1`, opened with `dlopen` when the first Wayland
+swapchain is made. A pass targeting it makes the surface current and
+draws into its default framebuffer, `glDrawBuffer(GL_BACK)` set each
+time since a context first made current with no surface draws into no
+buffer; the scissor is flipped for its rows counting up, as
+`DrawUniforms.rows_count_up` does in the shaders. `readSwapchain` reads
+its back buffer rows from the top; `zuiPresent` swaps, a Wayland
+surface's at interval 0, paced by its host, an X11 window's at 1;
+resizing calls `wl_egl_window_resize` on Wayland. A window on a display
+other than the one started on, or a format other than `sdr`, is
+`error.SurfaceUnsupported` with the reason in `failureMessage()`; a
+failed swap is `SurfaceLost` or `DeviceLost`. `expectGpuConforms` now
+starts the backend for the surface it is given, as
+`StartOptions.surface` (`gpu/src/conformance.zig`), since a backend
+whose device must be made on the window's display could not otherwise
+present to it; the recording backend's 30 tests in `gpu/` still pass.
+
+`test` runs 14 tests, in Debug and ReleaseSafe, with no display: the new
+one refuses a Wayland and an X11 window on a backend started for none,
+saying to name the window as `StartOptions.surface`, and a `web`
+surface. The new `conformance` step (`gpu/gl/src/conformance.zig`) opens
+a Wayland surface with no role, or with `ZUI_HOST_BACKEND=x11` an
+unmapped X11 window, through `libwayland-client.so.0` or `libX11.so.6`
+opened at run time, every wait for the compositor bounded at 5 s, so its
+binary still needs only `libc.so.6` and the loader. It runs
+`expectGpuConforms` on the window's swapchain, draws every scene of the
+test card into the window with the same drawing code as `test`'s
+(`gpu/gl/src/card_drawing.zig`), reads each back before presenting it
+and compares it with its approved image, and checks a transparent window
+drawing and presenting and an scRGB one refused. On Wayland (Hyprland)
+and on X11 (Xwayland), on the RTX 2060 SUPER's driver and on Mesa's
+llvmpipe, all four runs measure the same as offscreen: every scene's
+largest difference is 2 levels, at a glyph, (53, 6), in `rest`,
+`hovered`, `pressed`, `focused` and `scrolled`, and at a rectangle's
+interior, (80, 7), in `dialog`, with no pixel beyond its tolerance and
+none off the background. Without the display server its tests are
+skipped, saying so. CI compiles the harness through `check` but has no
+display to run it on.
+
+Next: OpenGL ES 3; a machine without EGL starting the CPU renderer and
+saying so; and, with stage 28, content streams.
 
 ## 18-gpu:05-webgl2 — WebGL 2
 

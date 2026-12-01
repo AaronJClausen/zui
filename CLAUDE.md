@@ -193,6 +193,7 @@ what they need. CI runs them on every push that reaches them.
 | `renderers/terminal/`, the tour or the test card | `zig build smoke` in `renderers/terminal/` | nothing |
 | `examples/template/` | `zig build smoke` in `examples/template/` | a Wayland compositor |
 | `renderers/sokol/` | `zig build conformance` in the package | a display |
+| `gpu/gl/` | `zig build conformance` in the package, and again with `ZUI_HOST_BACKEND=x11` | a Wayland compositor, and an X server or Xwayland |
 | `hosts/web/`, `renderers/webgl/`, `text/`, the tour, or core's wire | `test-demo`, `test-input`, `test-draw`, `test-host` and `test-site` in `hosts/web/`, each under `timeout` | Node and Chromium |
 | index or hash arithmetic | `zig build test-unit -Dtarget=x86-linux` | nothing |
 | a host service | `zig build services -- --check` in `hosts/native/` | a desktop session, which CI has not |
