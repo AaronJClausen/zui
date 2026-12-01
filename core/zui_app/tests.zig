@@ -160,6 +160,52 @@ fn stopRenderThreadAfterFailure(session: anytype) void {
     session.stop();
 }
 
+/// `runToClose`, but before each turn waits until the render thread has
+/// released a frame of every open window, so no turn waits on a render
+/// thread the scheduler is slow to run. Adds the time spent in the turns
+/// themselves to `turns_ns`.
+fn runToCloseWithAFrameOfEveryWindowFree(session: anytype, turns_ns: ?*u64) !u32 {
+    var frames: u32 = 0;
+    while (true) {
+        waitForAFreeFrameOfEveryWindow(session);
+        const turn_started: std.Io.Clock.Timestamp = .now(testing.io, .awake);
+        const more = try session.frame();
+        if (turns_ns) |total| total.* += @intCast(turn_started.untilNow(testing.io).raw.nanoseconds);
+        if (!more) return frames;
+        frames += 1;
+    }
+}
+
+/// On the UI thread, between turns. Clearing the event before looking
+/// closes the race with a release that lands between the look and the wait.
+fn waitForAFreeFrameOfEveryWindow(session: anytype) void {
+    const deadline: std.Io.Clock.Timestamp = .fromNow(testing.io, .{ .raw = .fromNanoseconds(test_wait_bound_ns), .clock = .awake });
+    while (true) {
+        session.render_thread_released_frame.reset();
+        if (everyOpenWindowHasAFreeFrame(session)) return;
+        session.render_thread_released_frame.waitTimeout(testing.io, .{ .deadline = deadline }) catch |err| switch (err) {
+            error.Canceled => return,
+            error.Timeout => if (std.Io.Clock.Timestamp.now(testing.io, .awake).compare(.gte, deadline)) return,
+        };
+    }
+}
+
+fn everyOpenWindowHasAFreeFrame(session: anytype) bool {
+    if (@TypeOf(session.windows) == void) return session.ui.hasFreeFrame();
+    for (session.windows) |slot| {
+        const window = slot orelse continue;
+        if (!window.closing and !window.ui.hasFreeFrame()) return false;
+    }
+    return true;
+}
+
+/// Lets the render thread draw what is queued and end, so the `stop` after
+/// it is answered at once however slowly the thread is scheduled.
+fn waitForRenderThreadToFinish(session: anytype) void {
+    session.pending.close(testing.io);
+    waitBounded(&session.render_thread_finished, testing.io);
+}
+
 const save: zui.Id = .of("save");
 const pointer_at_save: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 10, 10 }, .at = .fromNanoseconds(frame_interval_ns) };
 const click_and_typing = [_]zui.Event{
@@ -482,12 +528,13 @@ test "a render thread that does not answer a detach or the stop is waited on no 
     errdefer stopRenderThreadAfterFailure(&session);
     session.renderer.io = testing.io;
     session.renderer.hangs_in_detach = true;
-    const started: std.Io.Clock.Timestamp = .now(testing.io, .awake);
-    try testing.expectEqual(@as(u32, 4), try runToClose(&session));
+    var waited_on_the_render_thread_ns: u64 = 0;
+    try testing.expectEqual(@as(u32, 4), try runToCloseWithAFrameOfEveryWindowFree(&session, &waited_on_the_render_thread_ns));
+    const stopping: std.Io.Clock.Timestamp = .now(testing.io, .awake);
     session.stop();
-    const waited = started.untilNow(testing.io);
+    waited_on_the_render_thread_ns += @intCast(stopping.untilNow(testing.io).raw.nanoseconds);
 
-    try testing.expect(waited.raw.nanoseconds < std.time.ns_per_s);
+    try testing.expect(waited_on_the_render_thread_ns < std.time.ns_per_s);
     try testing.expectEqual(zui_app.Notice{ .render_thread_unanswered = .detach }, Notices.first(.render_thread_unanswered));
     try testing.expectEqual(@as(usize, 1), Notices.countOf(.render_thread_unanswered));
     // Both windows' contexts are kept, and the host is still open.
@@ -496,6 +543,7 @@ test "a render thread that does not answer a detach or the stop is waited on no 
     try testing.expect(!session.host.deinitialized);
 
     session.renderer.detach_released.set(testing.io);
+    waitForRenderThreadToFinish(&session);
     session.stop();
     try testing.expect(!session.render_thread_started);
     try testing.expectEqual(@as(u32, 2), session.renderer.detached);
@@ -736,7 +784,8 @@ test "a waited-on loop waits for a frame the render thread holds no longer than 
     try testing.expectEqual(zui_app.Notice{ .render_thread_unanswered = .release }, Notices.first(.render_thread_unanswered));
 
     session.renderer.frames_let_go.set(testing.io);
-    try testing.expectEqual(@as(u32, 2), try runToClose(&session));
+    try testing.expectEqual(@as(u32, 2), try runToCloseWithAFrameOfEveryWindowFree(&session, null));
+    waitForRenderThreadToFinish(&session);
     session.stop();
     try testing.expectEqual(@as(u32, 4), session.renderer.drawn);
     try testing.expectEqual(@as(usize, 1), Notices.countOf(.render_thread_unanswered));

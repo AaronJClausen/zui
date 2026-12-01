@@ -1161,10 +1161,16 @@ test "a host that reports every window's events in the first fails the suite" {
     try std.testing.expectEqualStrings("reported a move posted to its second window in the first", violation.description());
 }
 
-test "a host whose wait strands an event posted to one window between the polls of two fails the suite" {
+test "a host whose wait strands an event posted to one window between the polls of two fails the suite's check of many windows" {
     const Host = WindowsQueueHost(.strands_events_polled_in_another_window);
     var harness: WindowsQueueHostHarness(Host) = .{ .windows_host = .{ .io = std.testing.io } };
-    const violation = (try findHostViolation(Host, &harness, .{ .io = std.testing.io, .prompt_ns = 100 * std.time.ns_per_ms, .lost_wake_ns = 300 * std.time.ns_per_ms })).?;
+    var event_buffer: [64]zui.Event = undefined;
+    var text_buffer: [64]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
+    // The suite's earlier checks judge waits on a `prompt_ns` this short,
+    // which a loaded machine can exceed, while the stranded wait lasts until
+    // the rescue at `lost_wake_ns`, whatever the load.
+    const violation = (try expectWindowsKeptApart(harness.host(), &harness, &builder, .{ .io = std.testing.io, .prompt_ns = 100 * std.time.ns_per_ms, .lost_wake_ns = 300 * std.time.ns_per_ms })).?;
     try std.testing.expectEqual(error.EventStranded, violation.kind);
     try std.testing.expect(std.mem.startsWith(u8, violation.description(), "took "));
     try std.testing.expect(std.mem.endsWith(u8, violation.description(), " ms to end an .on_event wait with a key posted to its first window, polled before it, after its second was polled"));

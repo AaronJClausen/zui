@@ -69,7 +69,7 @@ slices it then.
 | `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:31-gate-on-windows` The gate runs on Windows | waiting on Windows |
 | `16-defects:32-profile-tests-on-windows` profile's tests that name functions fail on Windows | not started |
-| `16-defects:33-render-thread-tests-under-load` zui_app's and zui_testing's timing tests fail on a loaded machine | not started |
+| `16-defects:33-render-thread-tests-under-load` zui_app's and zui_testing's timing tests fail on a loaded machine | done: 800 runs in 800 of each under load, from 78, 41 and 9 failures |
 
 ---
 
@@ -1911,11 +1911,46 @@ not depend on when threads run. No timeout is raised and no retry added.
 
 **Done when.**
 
-- [ ] each of the three passes 800 runs of the pinned load above, where
+- [x] each of the three passes 800 runs of the pinned load above, where
   it failed before
 
 **Waits for** nothing.
 
 **Spec.** None.
 
-**Status.** Opened 2026-12-01 from `16-defects:30`'s runs on Windows.
+**Status.** Done. Each test waited on the render thread, or judged a
+wait, for less time than a loaded scheduler can take to run a thread.
+The first, with `render_thread_answer_ns` at 20 ms, waited in its second
+and third turns for the render thread to release one of the second
+window's frames, and reported `.release` unanswered when the thread was
+not run in time, before the detach it hangs in. The second ran to close
+once its held frames were let go, and a turn that found no frame
+released within 20 ms was held back, so it counted three turns, not two
+("expected 2, found 3"); and both stopped their session while the render
+thread could still be drawing, so `stop` too could go unanswered
+("expected 4, found 3" frames drawn). Each zui_app test now decides it:
+`runToCloseWithAFrameOfEveryWindowFree` waits, bounded and on the
+session's release event, before every turn until each open window has a
+frame free, so the only wait that can pass the bound is the one the
+scripted renderer hangs in, and the first test judges the time spent in
+its turns and its `stop`, not its own waits;
+`waitForRenderThreadToFinish` closes the queue and waits for the render
+thread to end before the `stop` that must succeed. The step that the
+second test judges needs no wait: its two frames are held from their
+`endFrame`, the first in the renderer's submit until it is let go. The
+third found an earlier check of the suite failing first: with
+`prompt_ns` at 100 ms, the wait woken before it began (`WakeNotSticky`)
+took longer under load. It now runs the suite's check of many windows,
+`expectWindowsKeptApart`, which the other hosts of many windows reach
+through `findHostViolation`, and is named for it; the stranded wait
+lasts until the rescue at `lost_wake_ns`, 300 ms, whatever the load.
+Neither `zui_app` nor the suite changed, and no bound was raised.
+Measured here on Linux with shard 2's two binaries in ReleaseFast,
+pinned to four cores, eight drivers: under four busy loops the tests
+passed 800 runs in 800 before and after, so the load was raised until
+they failed, to sixteen busy loops with the tests at `nice 19`. There,
+before: the first failed 78 times in 800 (77 `.release`, one a turn held
+back), the second 41 (31 turns held back, 10 a `stop` unanswered), the
+third 9 (`WakeNotSticky`); after: 800 in 800 for each, and 800 in 800
+under four busy loops. `test-unit-2` passes in Debug, 404 tests, and the
+three pass under ThreadSanitizer.
