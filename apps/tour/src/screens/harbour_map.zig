@@ -2,7 +2,8 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 const zui_design = @import("zui_design");
-const groupedThousands = @import("telemetry.zig").groupedThousands;
+const messages_module = @import("../messages.zig");
+const Messages = messages_module.Messages;
 
 /// What the Harbour map draws of the effects a renderer may offer, as
 /// Settings › Appearance › Map rendering chooses.
@@ -25,13 +26,9 @@ pub const Layer = enum {
     cranes,
     grid,
 
-    pub fn title(layer: Layer) []const u8 {
+    pub fn title(layer: Layer, messages: *const Messages) []const u8 {
         return switch (layer) {
-            .traffic => "Traffic",
-            .tide => "Tide",
-            .weather => "Weather",
-            .cranes => "Cranes",
-            .grid => "Grid",
+            inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "harbour_map_layer_" ++ @tagName(named))),
         };
     }
 };
@@ -86,7 +83,7 @@ const most_zoom = 1.5;
 const zoom_step = 1.25;
 const double_tap_zoom = 2;
 const default_map_rect: zui.Rect = .{ .width = 820, .height = 560 };
-const default_panel_width = 300;
+const default_panel_width = 400;
 const least_pane_width = 240;
 
 /// Every vessel the model can hold.
@@ -154,9 +151,9 @@ const boom_shadow: zui.Color = .rgba(0x00000060);
 const Light = struct {
     daylight: f32,
     warmth: f32,
-    word: []const u8,
+    word: Messages.Key,
 
-    const words = [_][]const u8{ "night", "dawn", "day", "dusk" };
+    const words = [_]Messages.Key{ .harbour_map_light_night, .harbour_map_light_dawn, .harbour_map_light_day, .harbour_map_light_dusk };
 
     fn at(seconds_of_day: u32) Light {
         const hour = @as(f32, @floatFromInt(seconds_of_day)) / std.time.s_per_hour;
@@ -511,7 +508,7 @@ pub fn Using(comptime kit: type) type {
 
                 if (ui.rectOf(split_id)) |container| self.split_width = container.width - self.panel_width;
                 const data = kit.zui_widgets_data.of(shell.widgets);
-                const panes = data.splitPane(ui, split_id, &self.split_width, .{ .min = least_pane_width, .label = "Map and vessel panel" });
+                const panes = data.splitPane(ui, split_id, &self.split_width, .{ .min = least_pane_width, .label = shell.message(.harbour_map_split_label, .{}) });
                 if (panes.resized) if (ui.rectOf(split_id)) |container| {
                     self.panel_width = container.width - self.split_width;
                 };
@@ -641,22 +638,24 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
+                ui.wrapChildren();
                 for (std.enums.values(Layer)) |layer| {
-                    _ = widgets.chip(ui, layerId(layer), layer.title(), .{ .selected = self.layers.getPtr(layer) });
+                    _ = widgets.chip(ui, layerId(layer), layer.title(shell.messages), .{ .selected = self.layers.getPtr(layer) });
                 }
                 if (kit.draws_material_patterns and self.rendering != .flat) {
-                    shell.label(ui, .caption, "Map");
-                    _ = widgets.segmented(ui, map_style_id, &self.map_style, .{ .label = "Map" });
+                    shell.label(ui, .caption, shell.message(.harbour_map_map, .{}));
+                    _ = widgets.segmented(ui, map_style_id, &self.map_style, .{ .label = shell.message(.harbour_map_map, .{}) });
                 }
-                _ = widgets.chip(ui, lasso_tool_id, "Lasso", .{ .selected = &self.lasso_by_mouse, .label = "Lasso with the mouse" });
-                _ = widgets.button(ui, fit_id, "Fit", .{ .variant = .secondary, .size = .small });
+                _ = widgets.chip(ui, lasso_tool_id, shell.message(.harbour_map_lasso, .{}), .{ .selected = &self.lasso_by_mouse, .label = shell.message(.harbour_map_lasso_label, .{}) });
+                _ = widgets.button(ui, fit_id, shell.message(.harbour_map_fit, .{}), .{ .variant = .secondary, .size = .small });
                 shell.spacer(ui);
                 const clock = clockOf(shell.port.snapshot.timeOfDay(), shell.units);
-                shell.label(ui, .caption, "Lit for");
-                widgets.readout(ui, .of("harbour_map.light"), .{ .widest = widestOf(ui, widgets, &Light.words), .label = "The map is lit for" }, "{s}", .{light.word});
+                shell.label(ui, .caption, shell.message(.harbour_map_lit_for, .{}));
+                const light_words = wordsOf(Light.words.len, shell.messages, &Light.words);
+                widgets.readout(ui, .of("harbour_map.light"), .{ .widest = widestOf(ui, widgets, &light_words), .label = shell.message(.harbour_map_lit_label, .{}) }, "{s}", .{messages_module.plainText(shell.messages, light.word)});
                 switch (shell.units.hours) {
-                    .twenty_four => widgets.readout(ui, .of("harbour_map.clock"), .{ .widest = "88:88", .label = "Port time" }, "{d:0>2}:{d:0>2}", .{ clock.hour, clock.minute }),
-                    .twelve => widgets.readout(ui, .of("harbour_map.clock"), .{ .widest = "88:88 PM", .label = "Port time" }, "{d}:{d:0>2} {s}", .{ if (clock.hour % 12 == 0) 12 else clock.hour % 12, clock.minute, if (clock.hour < 12) "AM" else "PM" }),
+                    .twenty_four => widgets.readout(ui, .of("harbour_map.clock"), .{ .widest = "88:88", .label = shell.message(.harbour_map_port_time, .{}) }, "{d:0>2}:{d:0>2}", .{ clock.hour, clock.minute }),
+                    .twelve => widgets.readout(ui, .of("harbour_map.clock"), .{ .widest = "88:88 PM", .label = shell.message(.harbour_map_port_time, .{}) }, "{d}:{d:0>2} {s}", .{ if (clock.hour % 12 == 0) 12 else clock.hour % 12, clock.minute, if (clock.hour < 12) "AM" else "PM" }),
                 }
             }
 
@@ -666,7 +665,7 @@ pub fn Using(comptime kit: type) type {
                     .id = map_id,
                     .gestures = .{ .pan = .both, .zoom = true, .double_tap = true, .long_press = true, .custom = true },
                     .cursor = if (lassoing or self.measure.from != null) .crosshair else .grab,
-                    .semantics = .{ .role = .group, .label = "Chart of the Port of Saltmere" },
+                    .semantics = .{ .role = .group, .label = shell.message(.harbour_map_chart_label, .{}) },
                     .layout = .{ .sizing = .grow_both },
                     .decoration = .{ .background = light.sea(true), .corner_radius = .all(8), .corner_shape = look.panel_corners },
                     .clip = .both,
@@ -746,8 +745,8 @@ pub fn Using(comptime kit: type) type {
                 };
                 const gate = self.camera.rectToLocal(map_rect, .{ .x = 1000, .y = 680, .width = 120, .height = 60 });
                 if (overlapsLocal(map_rect, gate)) placeBox(ui, gate, .{ .background = colors.get(.outline), .corner_radius = .all(2) }, null, 1);
-                _ = plate(ui, shell, map_rect, self.camera.toLocal(map_rect, .{ -760, 640 }), "Yard", look.label_corners, false);
-                _ = plate(ui, shell, map_rect, .{ gate.x + gate.width + 4, gate.y }, "Gate", look.label_corners, false);
+                _ = plate(ui, shell, map_rect, self.camera.toLocal(map_rect, .{ -760, 640 }), shell.message(.harbour_map_yard, .{}), look.label_corners, false);
+                _ = plate(ui, shell, map_rect, .{ gate.x + gate.width + 4, gate.y }, shell.message(.harbour_map_gate, .{}), look.label_corners, false);
             }
 
             fn channel(self: *const HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect, look: Look, light: Light, snapshot: *const Snapshot) void {
@@ -800,7 +799,7 @@ pub fn Using(comptime kit: type) type {
                 const ring = self.camera.rectToLocal(map_rect, .{ .x = anchor_at[0] - anchorage_radius_metres, .y = anchor_at[1] - anchorage_radius_metres, .width = 2 * anchorage_radius_metres, .height = 2 * anchorage_radius_metres });
                 if (overlapsLocal(map_rect, ring)) placeBox(ui, ring, .{ .border = .{ .color = colors.get(.warning), .widths = .all(1) }, .corner_radius = .all(ring.width / 2) }, null, 1);
                 const anchor_local = self.camera.toLocal(map_rect, anchor_at);
-                _ = plate(ui, shell, map_rect, .{ anchor_local[0] - 40, anchor_local[1] - 10 }, "Hollis Bay · anchorage", look.label_corners, false);
+                _ = plate(ui, shell, map_rect, .{ anchor_local[0] - 40, anchor_local[1] - 10 }, shell.message(.harbour_map_anchorage, .{}), look.label_corners, false);
 
                 const basin_at = worldOf(port.turning_basin_decimetres);
                 const basin = self.camera.rectToLocal(map_rect, .{ .x = basin_at[0] - turning_basin_radius_metres, .y = basin_at[1] - turning_basin_radius_metres, .width = 2 * turning_basin_radius_metres, .height = 2 * turning_basin_radius_metres });
@@ -812,7 +811,7 @@ pub fn Using(comptime kit: type) type {
                     const effects: Ui.Effects = .{ .transform = .{ .rotation = std.math.pi / 4.0 } };
                     placeBox(ui, .{ .x = pilot[0] - side / 2, .y = pilot[1] - side / 2, .width = side, .height = side }, .{ .background = colors.get(.accent) }, if (look.transforms) &effects else null, 2);
                 }
-                _ = plate(ui, shell, map_rect, .{ pilot[0] + 10, pilot[1] - 10 }, "Pilot station", look.label_corners, false);
+                _ = plate(ui, shell, map_rect, .{ pilot[0] + 10, pilot[1] - 10 }, shell.message(.harbour_map_pilot_station, .{}), look.label_corners, false);
             }
 
             fn berths(self: *const HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect, look: Look, light: Light, snapshot: *const Snapshot) void {
@@ -820,16 +819,14 @@ pub fn Using(comptime kit: type) type {
                 for (port.berth_plans, snapshot.berths, 0..) |plan, state, index| {
                     const at = berthRect(self.camera, map_rect, plan);
                     const closed = state.closed_until > snapshot.now;
-                    var occupant_bytes: [40]u8 = undefined;
-                    const occupant = if (snapshot.vesselBySerial(state.occupant)) |held| std.fmt.bufPrint(&occupant_bytes, ", held by {f}", .{held.name}) catch "" else "";
-                    var label_bytes: [96]u8 = undefined;
-                    const label = std.fmt.bufPrint(&label_bytes, "Berth {d}, {d} m, depth {d:.1} m{s}{s}", .{
-                        index + 1,
-                        plan.length_metres,
-                        @as(f32, @floatFromInt(plan.depth_decimetres)) / 10,
-                        if (closed) ", closed" else "",
-                        occupant,
-                    }) catch plan.name;
+                    var occupant_bytes: [messages_module.name_bytes]u8 = undefined;
+                    const occupant = if (snapshot.vesselBySerial(state.occupant)) |held| messages_module.textOf(held.name, &occupant_bytes) else null;
+                    const number: u32 = @intCast(index + 1);
+                    const length = plan.length_metres;
+                    const depth = @as(f32, @floatFromInt(plan.depth_decimetres)) / 10;
+                    const label = if (occupant) |name|
+                        (if (closed) shell.message(.harbour_map_berth_label_closed_held, .{ .number = number, .length = length, .depth = depth, .vessel = name }) else shell.message(.harbour_map_berth_label_held, .{ .number = number, .length = length, .depth = depth, .vessel = name }))
+                    else if (closed) shell.message(.harbour_map_berth_label_closed, .{ .number = number, .length = length, .depth = depth }) else shell.message(.harbour_map_berth_label, .{ .number = number, .length = length, .depth = depth });
                     const effects: Ui.Effects = .{ .shadow = .glow(berth_light, 10) };
                     const lit = look.glows and light.isDark();
                     ui.box(.{
@@ -879,8 +876,7 @@ pub fn Using(comptime kit: type) type {
                 const side: f32 = 12;
                 const state_color = if (snapshot.grid.breaker_open_until > snapshot.now) colors.get(.danger) else if (snapshot.grid.cranes_throttled) colors.get(.warning) else colors.get(.success);
                 if (insideLocal(map_rect, station, side)) placeBox(ui, .{ .x = station[0] - side / 2, .y = station[1] - side / 2, .width = side, .height = side }, .{ .background = state_color, .corner_radius = .all(2) }, null, 2);
-                var text_bytes: [48]u8 = undefined;
-                const text = std.fmt.bufPrint(&text_bytes, "Shore power {d}%{s}", .{ snapshot.gridPercent(), if (snapshot.grid.cranes_throttled) ", cranes slowed" else "" }) catch "Shore power";
+                const text = if (snapshot.grid.cranes_throttled) shell.message(.harbour_map_shore_power_slowed, .{ .percent = snapshot.gridPercent() }) else shell.message(.harbour_map_shore_power, .{ .percent = snapshot.gridPercent() });
                 _ = plate(ui, shell, map_rect, .{ station[0] + side, station[1] - side / 2 }, text, look.label_corners, false);
             }
 
@@ -963,27 +959,23 @@ pub fn Using(comptime kit: type) type {
             fn stressNotice(self: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
                 const colors = shell.colors;
                 const counts = self.counts;
-                ui.open(.{ .id = stress_notice_id, .semantics = .{ .role = .status, .label = "Stress scenario" }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16 } });
+                ui.open(.{ .id = stress_notice_id, .semantics = .{ .role = .status, .label = shell.message(.harbour_map_stress_label, .{}) }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16 } });
                 defer ui.close();
-                var drawn_bytes: [16]u8 = undefined;
-                var tracked_bytes: [16]u8 = undefined;
                 const tracked = shell.port.snapshot.vessel_count + shell.stress.extra_vessels;
                 const drawn = counts.vessels_drawn + counts.stress_targets_drawn;
                 if (counts.stress_targets_over_the_limit != 0) {
-                    shell.printColored(ui, .caption, colors.get(.on_warning_container), "showing {s} of {s} vessels: display limit", .{ groupedThousands(&drawn_bytes, drawn), groupedThousands(&tracked_bytes, tracked) });
+                    shell.labelColored(ui, .caption, colors.get(.on_warning_container), shell.message(.harbour_map_showing_vessels_limit, .{ .shown = drawn, .total = tracked }));
                 } else if (shell.stress.extra_vessels != 0) {
-                    shell.print(ui, .caption, "showing {s} of {s} vessels", .{ groupedThousands(&drawn_bytes, drawn), groupedThousands(&tracked_bytes, tracked) });
+                    shell.label(ui, .caption, shell.message(.harbour_map_showing_vessels, .{ .shown = drawn, .total = tracked }));
                 }
                 if (shell.stress.overlays == 0) return;
                 const dropped = stressRingsDropped(shell);
-                var kept_bytes: [16]u8 = undefined;
-                var asked_bytes: [16]u8 = undefined;
-                const kept = groupedThousands(&kept_bytes, shell.stress.overlays - dropped);
-                const asked = groupedThousands(&asked_bytes, shell.stress.overlays);
+                const kept = shell.stress.overlays - dropped;
+                const asked = shell.stress.overlays;
                 if (dropped != 0) {
-                    shell.printColored(ui, .caption, colors.get(.on_warning_container), "showing {s} of {s} range rings: the frame's element limit, in Diagnostics", .{ kept, asked });
+                    shell.labelColored(ui, .caption, colors.get(.on_warning_container), shell.message(.harbour_map_showing_rings_limit, .{ .shown = kept, .total = asked }));
                 } else {
-                    shell.print(ui, .caption, "showing {s} of {s} range rings", .{ kept, asked });
+                    shell.label(ui, .caption, shell.message(.harbour_map_showing_rings, .{ .shown = kept, .total = asked }));
                 }
             }
 
@@ -1011,8 +1003,7 @@ pub fn Using(comptime kit: type) type {
                 const id = vesselId(listed.serial);
                 const selected = self.selection.contains(listed.serial);
                 const target_side = @max(vessel_target_side, shell.tokens.target_floors.get(.pointer));
-                var label_bytes: [128]u8 = undefined;
-                const label = describe(&label_bytes, listed);
+                const label = describe(shell.messages, listed);
                 var effects: Ui.Effects = .{};
                 if (trouble and look.glows) {
                     var glow_color = colors.get(.danger);
@@ -1038,8 +1029,8 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 shell.widgets.tooltip(ui, id, label, .{});
                 if (!selected and self.camera.zoom < label_zoom) return;
-                var name_bytes: [40]u8 = undefined;
-                const name = std.fmt.bufPrint(&name_bytes, "{f}", .{listed.name}) catch "";
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                const name = messages_module.textOf(listed.name, &name_bytes);
                 if (self.counts.labels_drawn == most_vessel_labels or !plate(ui, shell, map_rect, .{ local[0] + target_side / 2, local[1] - 8 }, name, look.label_corners, true)) {
                     self.counts.labels_left_out += 1;
                     return;
@@ -1093,29 +1084,33 @@ pub fn Using(comptime kit: type) type {
                     .effects = if (look.frost) &effects else null,
                 });
                 defer ui.close();
-                legendLabel(ui, shell, "PORT OF SALTMERE");
+                legendLabel(ui, shell, shell.message(.harbour_map_legend_title, .{}));
                 if (self.layers.get(.tide)) {
                     const draft = self.referenceDraft(snapshot);
                     const band = safeBand(snapshot, draft);
                     const metres = @as(f32, @floatFromInt(snapshot.tide_millimetres)) / 1000;
-                    legendRow(ui, shell, "Tide");
-                    widgets.readout(ui, .of("harbour_map.tide"), .{ .widest = "flood -88.8", .label = "Tide" }, "{s} {d:.1}", .{ if (snapshot.tide_rising) "flood" else "ebb", depthIn(units, metres) });
+                    legendRow(ui, shell, shell.message(.harbour_map_tide, .{}));
+                    var flood_bytes: [Messages.capacity(.harbour_map_flood)]u8 = undefined;
+                    var ebb_bytes: [Messages.capacity(.harbour_map_ebb)]u8 = undefined;
+                    const widest_tide = longerOf(shell.messages.format(.harbour_map_flood, .{ .height = -88.8 }, &flood_bytes), shell.messages.format(.harbour_map_ebb, .{ .height = -88.8 }, &ebb_bytes));
+                    widgets.readout(ui, .of("harbour_map.tide"), .{ .widest = widest_tide, .label = shell.message(.harbour_map_tide, .{}) }, "{s}", .{if (snapshot.tide_rising) shell.message(.harbour_map_flood, .{ .height = depthIn(units, metres) }) else shell.message(.harbour_map_ebb, .{ .height = depthIn(units, metres) })});
                     legendLabel(ui, shell, depthUnit(units));
                     ui.close();
-                    legendRow(ui, shell, "Channel at");
-                    widgets.readout(ui, .of("harbour_map.draft"), .{ .widest = "88.8", .overflow = "99+", .label = "Draft the safe band is for" }, "{d:.1}", .{depthIn(units, @as(f32, @floatFromInt(draft)) / 10)});
+                    legendRow(ui, shell, shell.message(.harbour_map_channel_at, .{}));
+                    widgets.readout(ui, .of("harbour_map.draft"), .{ .widest = "88.8", .overflow = "99+", .label = shell.message(.harbour_map_draft_label, .{}) }, "{d:.1}", .{depthIn(units, @as(f32, @floatFromInt(draft)) / 10)});
                     legendLabel(ui, shell, depthUnit(units));
-                    widgets.readout(ui, .of("harbour_map.band"), .{ .widest = "closed", .label = "Safe band" }, "{s}", .{if (band.open) "open" else "closed"});
+                    const widest_band = longerOf(messages_module.plainText(shell.messages, .harbour_map_band_open), messages_module.plainText(shell.messages, .harbour_map_band_closed));
+                    widgets.readout(ui, .of("harbour_map.band"), .{ .widest = widest_band, .label = shell.message(.harbour_map_band_label, .{}) }, "{s}", .{if (band.open) shell.message(.harbour_map_band_open, .{}) else shell.message(.harbour_map_band_closed, .{})});
                     ui.close();
                 }
                 if (self.layers.get(.weather)) {
                     const wind = if (self.weather_readings == 0) snapshot.weather.wind else self.wind_tenths;
                     const gust = if (self.weather_readings == 0) snapshot.weather.gust else self.gust_tenths;
-                    legendRow(ui, shell, "Wind");
-                    widgets.readout(ui, .of("harbour_map.wind"), .{ .widest = "888", .overflow = "high", .label = "Wind" }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(wind)) / 10)});
+                    legendRow(ui, shell, shell.message(.harbour_map_wind, .{}));
+                    widgets.readout(ui, .of("harbour_map.wind"), .{ .widest = "888", .overflow = "high", .label = shell.message(.harbour_map_wind, .{}) }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(wind)) / 10)});
                     legendLabel(ui, shell, speedUnit(units));
-                    legendLabel(ui, shell, "gusts");
-                    widgets.readout(ui, .of("harbour_map.gust"), .{ .widest = "888", .overflow = "high", .label = "Gusts" }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(gust)) / 10)});
+                    legendLabel(ui, shell, shell.message(.harbour_map_gusts, .{}));
+                    widgets.readout(ui, .of("harbour_map.gust"), .{ .widest = "888", .overflow = "high", .label = shell.message(.harbour_map_gusts_label, .{}) }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(gust)) / 10)});
                     legendLabel(ui, shell, speedUnit(units));
                     ui.close();
                 }
@@ -1143,7 +1138,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .floating = .{ .anchor = .bottom_left, .attach_point = .bottom_left, .offset = .{ 12, -12 }, .z = overlay_layer, .clip = .target } });
                 defer ui.close();
                 const views = kit.zui_widgets_views.of(shell.widgets);
-                const moved = views.minimap(ui, minimap_id, .{ .size = .{ chart_world.width, chart_world.height }, .items = items[0..count] }, &view, .{ .label = "Chart overview" });
+                const moved = views.minimap(ui, minimap_id, .{ .size = .{ chart_world.width, chart_world.height }, .items = items[0..count] }, &view, .{ .label = shell.message(.harbour_map_chart_overview, .{}) });
                 const moved_by_user = ui.pressed(minimap_id) or ui.focused(minimap_id) or ui.adjusted(minimap_id) != null;
                 if (moved and moved_by_user) self.camera.center = .{ view.x + chart_world.x + view.width / 2, view.y + chart_world.y + view.height / 2 };
             }
@@ -1155,7 +1150,7 @@ pub fn Using(comptime kit: type) type {
                     .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = look.panel_corners },
                 });
                 defer ui.close();
-                const area = shell.widgets.scrollArea(ui, side_panel_id, .{ .padding = .all(14), .child_gap = 8, .label = "Selected vessels" });
+                const area = shell.widgets.scrollArea(ui, side_panel_id, .{ .padding = .all(14), .child_gap = 8, .label = shell.message(.harbour_map_selected_vessels, .{}) });
                 defer area.end(ui);
                 const snapshot = shell.port.snapshot;
                 if (self.primary(snapshot)) |selected| {
@@ -1163,8 +1158,9 @@ pub fn Using(comptime kit: type) type {
                 } else if (self.selection.count > 1) {
                     self.selectionPanel(ui, shell, snapshot);
                 } else {
-                    shell.label(ui, .heading, "No vessel selected");
-                    shell.label(ui, .caption, "Click a vessel, or lasso several with a pen, with Shift and a drag, or with the Lasso chip. A right click or a long press on the water opens the chart's menu.");
+                    shell.label(ui, .heading, shell.message(.harbour_map_none_selected, .{}));
+                    shell.label(ui, .caption, shell.message(.harbour_map_select_help, .{}));
+                    shell.label(ui, .caption, shell.message(.harbour_map_menu_help, .{}));
                 }
                 shell.divider(ui);
                 self.leftOut(ui, shell);
@@ -1173,52 +1169,55 @@ pub fn Using(comptime kit: type) type {
             fn vesselPanel(self: *const HarbourMap, ui: *Ui, shell: *const Shell, selected: *const Vessel) void {
                 const widgets = shell.widgets;
                 const units = shell.units;
-                shell.print(ui, .heading, "MV {f}", .{selected.name});
-                shell.print(ui, .caption, "{s} · {d} m · draft {d:.1} m", .{ kindName(selected.kind), selected.length_metres, @as(f32, @floatFromInt(selected.draft_decimetres)) / 10 });
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                shell.label(ui, .heading, shell.message(.vessel_with_prefix, .{ .vessel = messages_module.textOf(selected.name, &name_bytes) }));
+                shell.label(ui, .caption, shell.message(.harbour_map_vessel_particulars, .{ .kind = kindName(shell.messages, selected.kind), .length = selected.length_metres, .draft = @as(f32, @floatFromInt(selected.draft_decimetres)) / 10 }));
                 const eta = clockOf(selected.estimated_eta % seconds_per_day, units);
                 const late = selected.minutesLate();
-                panelRow(ui, shell, "ETA");
-                widgets.readout(ui, .of("harbour_map.eta"), .{ .widest = "88:88", .label = "Estimated arrival" }, "{d:0>2}:{d:0>2}", .{ eta.hour, eta.minute });
-                widgets.readout(ui, .of("harbour_map.late"), .{ .widest = "+8888", .unit = "min", .overflow = "9999+", .label = "Late by" }, "{s}{d}", .{ if (late < 0) "-" else "+", @abs(late) });
+                panelRow(ui, shell, shell.message(.harbour_map_eta, .{}));
+                widgets.readout(ui, .of("harbour_map.eta"), .{ .widest = "88:88", .label = shell.message(.harbour_map_eta_label, .{}) }, "{d:0>2}:{d:0>2}", .{ eta.hour, eta.minute });
+                widgets.readout(ui, .of("harbour_map.late"), .{ .widest = "+8888", .unit = "min", .overflow = "9999+", .label = shell.message(.harbour_map_late_label, .{}) }, "{s}{d}", .{ if (late < 0) "-" else "+", @abs(late) });
                 ui.close();
-                panelRow(ui, shell, "Berth");
-                widgets.readout(ui, .of("harbour_map.berth"), .{ .widest = "B8", .label = "Berth" }, "{s}", .{if (selected.berth) |berth_index| port.berth_plans[berth_index].name else "-"});
+                panelRow(ui, shell, shell.message(.harbour_map_berth, .{}));
+                widgets.readout(ui, .of("harbour_map.berth"), .{ .widest = "B8", .label = shell.message(.harbour_map_berth, .{}) }, "{s}", .{if (selected.berth) |berth_index| port.berth_plans[berth_index].name else "-"});
                 ui.close();
-                panelRow(ui, shell, "Phase");
-                widgets.readout(ui, .of("harbour_map.phase"), .{ .widest = widestOf(ui, widgets, &phase_words), .label = "Phase" }, "{s}", .{phaseWord(selected)});
+                panelRow(ui, shell, shell.message(.harbour_map_phase, .{}));
+                const phase_words = wordsOf(phase_keys.len, shell.messages, &phase_keys);
+                widgets.readout(ui, .of("harbour_map.phase"), .{ .widest = widestOf(ui, widgets, &phase_words), .label = shell.message(.harbour_map_phase, .{}) }, "{s}", .{phaseWord(shell.messages, selected)});
                 ui.close();
-                panelRow(ui, shell, "Speed");
-                widgets.readout(ui, .of("harbour_map.speed"), .{ .widest = "88.8", .unit = speedUnit(units), .overflow = "99+", .label = "Speed" }, "{d:.1}", .{speedIn(units, @as(f32, @floatFromInt(selected.speed_centimetres_per_second)) / centimetres_per_second_per_knot)});
+                panelRow(ui, shell, shell.message(.harbour_map_speed, .{}));
+                widgets.readout(ui, .of("harbour_map.speed"), .{ .widest = "88.8", .unit = speedUnit(units), .overflow = "99+", .label = shell.message(.harbour_map_speed, .{}) }, "{d:.1}", .{speedIn(units, @as(f32, @floatFromInt(selected.speed_centimetres_per_second)) / centimetres_per_second_per_knot)});
                 ui.close();
-                kit.zui_widgets_views.of(widgets).sparkline(ui, .of("harbour_map.speed_history"), self.speed.slice(), .{ .label = "Speed over the last snapshots", .height = 28 });
+                kit.zui_widgets_views.of(widgets).sparkline(ui, .of("harbour_map.speed_history"), self.speed.slice(), .{ .label = shell.message(.harbour_map_speed_history, .{}), .height = 28 });
                 const can_hold = holdable(selected);
-                _ = widgets.button(ui, hold_id, "Hold at anchor", .{ .variant = .secondary, .disabled = !can_hold, .width = .grow });
-                if (!can_hold) shell.label(ui, .caption, holdReason(selected));
-                _ = widgets.button(ui, open_schedule_id, "Open schedule", .{ .variant = .tertiary, .width = .grow });
+                _ = widgets.button(ui, hold_id, shell.message(.harbour_map_hold, .{}), .{ .variant = .secondary, .disabled = !can_hold, .width = .grow });
+                if (!can_hold) shell.label(ui, .caption, holdReason(shell.messages, selected));
+                _ = widgets.button(ui, open_schedule_id, shell.message(.harbour_map_open_schedule, .{}), .{ .variant = .tertiary, .width = .grow });
             }
 
             fn selectionPanel(self: *const HarbourMap, ui: *Ui, shell: *const Shell, snapshot: *const Snapshot) void {
-                shell.print(ui, .heading, "{d} vessels selected", .{self.selection.count});
+                shell.label(ui, .heading, shell.message(.harbour_map_vessels_selected, .{ .count = @as(u32, @intCast(self.selection.count)) }));
                 var any_holdable = false;
                 for (self.selection.slice()) |serial| {
                     const listed = snapshot.vesselBySerial(serial) orelse continue;
                     if (holdable(listed)) any_holdable = true;
-                    shell.print(ui, .caption, "MV {f} · {s}", .{ listed.name, phaseWord(listed) });
+                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    shell.label(ui, .caption, shell.message(.harbour_map_selected_line, .{ .vessel = messages_module.textOf(listed.name, &name_bytes), .phase = phaseWord(shell.messages, listed) }));
                 }
-                if (self.selection.left_out != 0) shell.print(ui, .caption, "and {d} more inside the lasso", .{self.selection.left_out});
-                _ = shell.widgets.button(ui, hold_all_id, "Hold all at anchor", .{ .variant = .secondary, .disabled = !any_holdable, .width = .grow });
-                if (!any_holdable) shell.label(ui, .caption, "None of them is cleared to approach without a pilot aboard.");
+                if (self.selection.left_out != 0) shell.label(ui, .caption, shell.message(.harbour_map_more_in_lasso, .{ .count = @as(u32, @intCast(self.selection.left_out)) }));
+                _ = shell.widgets.button(ui, hold_all_id, shell.message(.harbour_map_hold_all, .{}), .{ .variant = .secondary, .disabled = !any_holdable, .width = .grow });
+                if (!any_holdable) shell.label(ui, .caption, shell.message(.harbour_map_none_holdable, .{}));
             }
 
             fn leftOut(self: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
                 const counts = self.counts;
-                shell.label(ui, .caption, "THE LAST FRAME");
+                shell.label(ui, .caption, shell.message(.harbour_map_last_frame, .{}));
                 const rows = [_]struct { []const u8, u32 }{
-                    .{ "Vessels drawn", counts.vessels_drawn },
-                    .{ "At sea, off the chart", counts.vessels_off_chart },
-                    .{ "Out of view", counts.vessels_out_of_view },
-                    .{ "Past the limit", counts.vessels_over_the_limit + counts.stress_targets_over_the_limit },
-                    .{ "Names left out", counts.labels_left_out },
+                    .{ messages_module.plainText(shell.messages, .harbour_map_row_drawn), counts.vessels_drawn },
+                    .{ messages_module.plainText(shell.messages, .harbour_map_row_off_chart), counts.vessels_off_chart },
+                    .{ messages_module.plainText(shell.messages, .harbour_map_row_out_of_view), counts.vessels_out_of_view },
+                    .{ messages_module.plainText(shell.messages, .harbour_map_row_past_limit), counts.vessels_over_the_limit + counts.stress_targets_over_the_limit },
+                    .{ messages_module.plainText(shell.messages, .harbour_map_row_names_left_out), counts.labels_left_out },
                 };
                 for (rows, 0..) |row, index| {
                     panelRow(ui, shell, row[0]);
@@ -1228,14 +1227,17 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn chartMenu(self: *HarbourMap, ui: *Ui, shell: *const Shell) void {
-                const opened = shell.widgets.contextMenu(ui, chart_menu_id, map_id, &self.chart_menu_open, .{ .label = "Chart" }) orelse return;
+                const opened = shell.widgets.contextMenu(ui, chart_menu_id, map_id, &self.chart_menu_open, .{ .label = shell.message(.harbour_map_menu, .{}) }) orelse return;
                 defer opened.end(ui);
-                _ = opened.item(ui, "Mark hazard here", .{ .disabled = true });
-                shell.widgets.tooltip(ui, chart_menu_id.indexedChild("item", 0), "The port model has no hazards to mark yet", .{ .placement = .trailing });
-                _ = opened.item(ui, "Restrict area", .{ .disabled = true });
-                shell.widgets.tooltip(ui, chart_menu_id.indexedChild("item", 1), "The port model has no restricted areas yet", .{ .placement = .trailing });
-                if (opened.item(ui, "Measure distance", .{})) self.measure = .{ .from = self.chart_menu_at };
-                opened.section(ui, "Hazards and restricted areas are not in the port model yet.");
+                _ = opened.item(ui, shell.message(.harbour_map_mark_hazard, .{}), .{ .disabled = true });
+                shell.widgets.tooltip(ui, chart_menu_id.indexedChild("item", 0), shell.message(.harbour_map_no_hazards_tip, .{}), .{ .placement = .trailing });
+                _ = opened.item(ui, shell.message(.harbour_map_restrict_area, .{}), .{ .disabled = true });
+                shell.widgets.tooltip(ui, chart_menu_id.indexedChild("item", 1), shell.message(.harbour_map_no_restricted_tip, .{}), .{ .placement = .trailing });
+                if (opened.item(ui, shell.message(.harbour_map_measure, .{}), .{})) self.measure = .{ .from = self.chart_menu_at };
+                opened.separator(ui);
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(12, 6) } });
+                shell.widgets.labelWith(ui, shell.message(.harbour_map_menu_note, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
+                ui.close();
             }
         };
 
@@ -1425,10 +1427,10 @@ pub fn Using(comptime kit: type) type {
             return listed.phase == .cleared and !listed.pilot_aboard;
         }
 
-        fn holdReason(listed: *const Vessel) []const u8 {
-            if (listed.phase == .cleared) return "The pilot is aboard: too late to hold her at anchor.";
-            if (listed.phase.isPlanned()) return "Not cleared to approach, so there is no approach to hold.";
-            return "Past the approach: she is in the harbour's hands.";
+        fn holdReason(messages: *Messages, listed: *const Vessel) []const u8 {
+            if (listed.phase == .cleared) return messages.text(.harbour_map_hold_reason_pilot_aboard, .{});
+            if (listed.phase.isPlanned()) return messages.text(.harbour_map_hold_reason_not_cleared, .{});
+            return messages.text(.harbour_map_hold_reason_past_approach, .{});
         }
 
         fn inTrouble(listed: *const Vessel) bool {
@@ -1463,64 +1465,72 @@ pub fn Using(comptime kit: type) type {
             return best;
         }
 
-        fn kindName(kind: port.Kind) []const u8 {
+        fn kindName(messages: *const Messages, kind: port.Kind) []const u8 {
             return switch (kind) {
-                .container => "Container",
-                .bulk => "Bulk",
-                .reefer => "Reefer",
-                .ro_ro => "Ro-ro",
+                inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "vessels_kind_" ++ @tagName(named))),
             };
         }
 
-        fn kindNoun(kind: port.Kind) []const u8 {
+        fn kindNoun(messages: *const Messages, kind: port.Kind) []const u8 {
             return switch (kind) {
-                .container => "container ship",
-                .bulk => "bulk carrier",
-                .reefer => "reefer ship",
-                .ro_ro => "ro-ro ship",
+                inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "harbour_map_noun_" ++ @tagName(named))),
             };
         }
 
-        const phase_words = [_][]const u8{ "Announced", "Requested", "Accepted", "Approach queue", "At anchor", "Approach", "Awaiting pilot", "Awaiting water", "Berthing", "Working cargo", "Departing", "Departed" };
+        const phase_keys = [_]Messages.Key{ .harbour_map_phase_announced, .harbour_map_phase_requested, .harbour_map_phase_accepted, .harbour_map_phase_approach_queue, .harbour_map_phase_at_anchor, .harbour_map_phase_approach, .harbour_map_phase_awaiting_pilot, .harbour_map_phase_awaiting_water, .harbour_map_phase_berthing, .harbour_map_phase_working_cargo, .harbour_map_phase_departing, .harbour_map_phase_departed };
 
-        fn phaseWord(listed: *const Vessel) []const u8 {
-            return switch (listed.phase) {
-                .announced => phase_words[0],
-                .requested => phase_words[1],
-                .accepted => phase_words[2],
-                .queued => if (listed.motion == .anchored) phase_words[4] else phase_words[3],
+        fn wordsOf(comptime count: usize, messages: *const Messages, keys: *const [count]Messages.Key) [count][]const u8 {
+            var words: [count][]const u8 = undefined;
+            for (&words, keys) |*word, key| word.* = messages_module.plainText(messages, key);
+            return words;
+        }
+
+        fn longerOf(first: []const u8, second: []const u8) []const u8 {
+            return if (second.len > first.len) second else first;
+        }
+
+        fn phaseWord(messages: *const Messages, listed: *const Vessel) []const u8 {
+            const key = switch (listed.phase) {
+                .announced => phase_keys[0],
+                .requested => phase_keys[1],
+                .accepted => phase_keys[2],
+                .queued => if (listed.motion == .anchored) phase_keys[4] else phase_keys[3],
                 .cleared => switch (listed.motion) {
-                    .waiting_for_pilot => phase_words[6],
-                    .waiting_for_water => phase_words[7],
-                    else => phase_words[5],
+                    .waiting_for_pilot => phase_keys[6],
+                    .waiting_for_water => phase_keys[7],
+                    else => phase_keys[5],
                 },
-                .berthing => phase_words[8],
-                .working => phase_words[9],
-                .departing => phase_words[10],
-                .departed => phase_words[11],
+                .berthing => phase_keys[8],
+                .working => phase_keys[9],
+                .departing => phase_keys[10],
+                .departed => phase_keys[11],
             };
+            return messages_module.plainText(messages, key);
         }
 
         /// "MV Aster Meridian, container ship, approaching berth 3".
-        fn describe(buffer: []u8, listed: *const Vessel) []const u8 {
-            const doing = switch (listed.phase) {
-                .announced, .requested, .accepted => "inbound",
-                .queued => if (listed.motion == .anchored) "at anchor, queued for" else "queued for",
+        fn describe(messages: *Messages, listed: *const Vessel) []const u8 {
+            const doing = messages_module.plainText(messages, switch (listed.phase) {
+                .announced, .requested, .accepted => Messages.Key.harbour_map_doing_inbound,
+                .queued => if (listed.motion == .anchored) .harbour_map_doing_anchored_queued else .harbour_map_doing_queued,
                 .cleared => switch (listed.motion) {
-                    .waiting_for_pilot => "waiting for the pilot for",
-                    .waiting_for_water => "waiting for water for",
-                    else => "approaching",
+                    .waiting_for_pilot => .harbour_map_doing_waiting_for_pilot,
+                    .waiting_for_water => .harbour_map_doing_waiting_for_water,
+                    else => .harbour_map_doing_approaching,
                 },
-                .berthing => "berthing at",
-                .working => "working cargo at",
-                .departing, .departed => "departing",
-            };
+                .berthing => .harbour_map_doing_berthing,
+                .working => .harbour_map_doing_working,
+                .departing, .departed => .harbour_map_doing_departing,
+            });
             const names_berth = switch (listed.phase) {
                 .announced, .requested, .accepted, .departing, .departed => false,
                 else => listed.berth != null,
             };
-            if (!names_berth) return std.fmt.bufPrint(buffer, "MV {f}, {s}, {s}", .{ listed.name, kindNoun(listed.kind), doing }) catch "A vessel";
-            return std.fmt.bufPrint(buffer, "MV {f}, {s}, {s} berth {d}", .{ listed.name, kindNoun(listed.kind), doing, listed.berth.? + 1 }) catch "A vessel";
+            var name_bytes: [messages_module.name_bytes]u8 = undefined;
+            const vessel = messages_module.textOf(listed.name, &name_bytes);
+            const kind = kindNoun(messages, listed.kind);
+            if (!names_berth) return messages.text(.harbour_map_describe, .{ .vessel = vessel, .kind = kind, .doing = doing });
+            return messages.text(.harbour_map_describe_berth, .{ .vessel = vessel, .kind = kind, .doing = doing, .berth = @as(u32, listed.berth.?) + 1 });
         }
     };
 }

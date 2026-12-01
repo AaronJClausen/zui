@@ -21,7 +21,7 @@ after `init`.
 | `27-locale:01-localization-in-spec` Localization, in the spec | done |
 | `27-locale:02-catalogs` Message catalogs | done |
 | `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | done |
-| `27-locale:04-pseudo-locale` A pseudo-locale | in progress: slices 1 to 3 done; six pages and `--locale` in the terminal remain |
+| `27-locale:04-pseudo-locale` A pseudo-locale | in progress: slices 1 to 4 done, every page is in the catalog; `--locale` in the terminal's dump and `tabs` and `segmented` labels remain |
 | `27-locale:05-every-script` The tour in every script | not started |
 
 ---
@@ -226,15 +226,17 @@ every screen in it.
 **Spec.** §19.13.
 
 **Status.** In progress: slice 1, the pseudo-locales in `zui_locale`,
-slice 2, the tour on a catalog, and slice 3, the Handbook, Settings,
-Dashboard, Telemetry, Cargo flow and Dues statement in it, done; the
-other screens' strings remain. `pseudo = true` declares `en-XA` and
-`ar-XB`, made at comptime in `core/zui_locale/pseudo.zig` from the
-base's encoded messages, so a placeholder is left whole; they take the
-base's `LocaleData`, `ar-XB`'s direction right to left; `capacity`
-counts their bytes. A letter with no accented form in Latin-1 Supplement
-or Latin Extended-A stays, which SPEC.md §19.13.9 now says. A pseudo tag
-a catalog declares itself is a compile error with a case
+slice 2, the tour on a catalog, slice 3, the Handbook, Settings,
+Dashboard, Telemetry, Cargo flow and Dues statement in it, and slice 4,
+the Vessels, Schedule, Manifests, Inspections, Captain portal and
+Harbour map pages in it, done; `--locale` in the terminal's dump and the
+labels of `tabs` and `segmented` remain. `pseudo = true` declares
+`en-XA` and `ar-XB`, made at comptime in `core/zui_locale/pseudo.zig`
+from the base's encoded messages, so a placeholder is left whole; they
+take the base's `LocaleData`, `ar-XB`'s direction right to left;
+`capacity` counts their bytes. A letter with no accented form in Latin-1
+Supplement or Latin Extended-A stays, which SPEC.md §19.13.9 now says. A
+pseudo tag a catalog declares itself is a compile error with a case
 (`locale_pseudo_declared`, which replaces `locale_pseudo`). Ten tests in
 `core/zui_locale/tests.zig`, and `core/tests/instantiate.zig`
 instantiates `pseudo = true`.
@@ -341,10 +343,70 @@ Layout direction, Map rendering, Role, Readout and Corners segments are
 labeled from the enum's identifiers, in English, since `tabs`,
 `segmented` and `dropdownEnum` take no labels.
 
-Remaining: the Vessels, Schedule, Manifests, Inspections, Captain portal
-and Harbour map pages' strings in the catalog, `--locale` in the
-terminal's dump, and a way to give `tabs` and `segmented` their labels,
-which belongs to `zui_widgets`.
+Slice 4: the Vessels, Schedule, Manifests, Inspections, Captain portal
+and Harbour map pages are in the catalog, which goes from 652 to 1,206
+messages and the `Tour`'s memory for it from 56,161 to 101,558 bytes.
+Sea state 9, the one page left that is only offered by `Kit.offers`, was
+already there since slice 2, and `clickable_chaos.zig` has no literal
+copy. A table of text a page keeps holds the message's key: the
+register's kinds and statuses, the crew's ranks, the hazard classes and
+the captures' defects, which `messages.plainText` reads; the register's
+and the containers' columns, their rows and the Manifests' palette are
+made from the catalog each frame, a row carrying the `Messages` its
+cells say their words in. The Schedule's conflicts and refusals take the
+messages (`describeConflict`, `describeRefusal`) and are copied into the
+page's own buffers, sized by the catalog's `capacity`, where it keeps
+them; the Manifests' hold and bay titles and the Harbour map's berth
+labels are formatted each frame; its import's toasts are one message for
+each way a file ended, since a sentence joined from pieces is what the
+brackets expose. A text argument that holds a message has room for
+`en-XA`'s version of it, about three times its English bytes, since an
+accented letter takes two and the lengthening and the brackets add more.
+Plurals the English copy lacked are made: a vessel's moves to discharge
+and reefer units to plug in, the tugs free and the tugs a request asks
+for, the rows of a manifest's scope, the containers an import read and
+the moves released. No other English copy changed. The layout needed
+these changes, each held by the checks of the pseudo-locales: the
+Harbour map's toolbar wraps and its side panel is 400 wide (300 before)
+and takes its first help caption as two, since the run of `~` that
+lengthens a message is a word that cannot break; the chart's menu says
+its note in a wrapped caption beneath a separator, since `section` is a
+single line that `en-XA` makes wider than the menu's panel; and four
+rows of the request form wrap. The fit check now names the screen whose
+text argument was cut, instead of failing once at its end.
+
+`zig build test`: 174 to 175 tests, in about 3 minutes. The new test,
+"the pages' other states fit and audit clean in en-XA and ar-XB", sets
+each page's states that the default frame does not show (each tab of a
+vessel and her dues as her master sees them, the Timeline, a refusal's
+banner and the clearance dialog, the import panel, the command palette
+and a container's papers, the loupe, the form's notes and the delay's
+outcomes, a vessel or several selected and the chart's menu) and checks
+the frame's diagnostics, a cut argument, text past the stage, the page
+scrolling sideways and the audit, in both pseudo-locales, in pixels and
+in cells; it passes in English too. The test of the brackets now probes
+a message of each page. `zig build check`, the terminal's
+`--dump --every-screen`, `smoke` there and in `hosts/native/`, and
+`test-site` in `hosts/web/` pass.
+
+Left as literals in these pages, beyond slice 3's: the names the model
+makes (flags, operators, masters, crew, origins and ports of call, the
+berths', Saltmere's, the containers' owners, IDs and size codes, and the
+goods a box holds); the engine room's log, whose lines are in the words
+of the system that sent them and are matched by the level; the
+register's IMO and delta columns; the unit symbols, the hours' marks of
+the fuel chart and the readouts' overflow marks (`deep`, `late`, `far`,
+`far behind`, `gale`, `high`, `+9d`); the shortcuts `Home` and `End`,
+the file types `.csv` and `.pdf`, the tariff's address and the contact's
+example address; the zoom buttons' `+` and `-`; the sea's waves in
+cells; the Port rules' and the container papers' grids, whose labels
+`zui_inspector` reads at comptime; and the labels `tabs`, `segmented`
+and `dropdownEnum` make from identifiers: a vessel's tabs, the
+Schedule's views, the Inspections' *Show*, the request's cargo, the
+delay's reasons and the map's style.
+
+Remaining: `--locale` in the terminal's dump, and a way to give `tabs`
+and `segmented` their labels, which belongs to `zui_widgets`.
 
 ## 27-locale:05-every-script — The tour in every script
 

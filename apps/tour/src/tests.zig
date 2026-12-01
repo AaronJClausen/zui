@@ -26,6 +26,7 @@ test {
     _ = @import("designs_tests.zig");
     _ = @import("rules_tests.zig");
     _ = @import("about_tests.zig");
+    _ = @import("pseudo_states_tests.zig");
 }
 
 const testing = std.testing;
@@ -1678,7 +1679,7 @@ test "the pseudo-locales bracket every message of a screen, so text built by joi
     try testing.expect(textOf(frame, harness.tour.messages.text(.incidents_play, .{})));
 }
 
-test "the Handbook, Settings, Dashboard, Telemetry and Cargo flow show their text from the catalog, in brackets in en-XA" {
+test "every page shows its text from the catalog, in brackets in en-XA" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var harness: Harness(kit) = .{};
     try harness.init();
@@ -1694,12 +1695,25 @@ test "the Handbook, Settings, Dashboard, Telemetry and Cargo flow show their tex
         .{ tour.Screen.telemetry, .telemetry_following_newest },
         .{ tour.Screen.cargo_flow, .cargo_flow_boxes_an_hour },
         .{ tour.Screen.cargo_flow, .cargo_flow_port_cargo },
+        .{ tour.Screen.vessels, .vessels_open },
+        .{ tour.Screen.vessels, .vessels_filter_hazmat },
+        .{ tour.Screen.schedule, .schedule_you_plan },
+        .{ tour.Screen.schedule, .schedule_column_pilot },
+        .{ tour.Screen.manifests, .manifests_import },
+        .{ tour.Screen.manifests, .manifests_select_a_container },
+        .{ tour.Screen.inspections, .inspections_captures },
+        .{ tour.Screen.inspections, .inspections_next_unsorted },
+        .{ tour.Screen.request_berth, .captain_request_heading },
+        .{ tour.Screen.voyage_plan, .captain_route },
+        .{ tour.Screen.harbour_map, .harbour_map_legend_title },
+        .{ tour.Screen.harbour_map, .harbour_map_none_selected },
     };
     inline for (probes) |probe| {
         const frame = harness.settledFrame(probe[0], default_window);
         defer harness.ui.release(frame);
         const message = harness.tour.messages.text(probe[1], .{});
         try testing.expect(std.mem.startsWith(u8, message, "["));
+        if (!textOf(frame, message)) std.debug.print("{t} does not show {s}\n", .{ probe[0], message });
         try testing.expect(textOf(frame, message));
     }
 }
