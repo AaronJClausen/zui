@@ -3275,6 +3275,7 @@ fn fillCache(cache: *ThumbnailCache) void {
         <li><b>The drawing stage, <code class="z">zui_draw</code></b><span><code class="z">SceneBuilder</code> builds any frame's commands into 64-byte primitives in batches, with clip, transform and texture tables, in memory fixed at <code class="z">init</code>, and reports what it left out and what it lowered for the device in its own <code class="z">Diagnostics</code>. The CPU reference executes its scenes on the processor (above), but no window's renderer draws through it yet, and no GPU backend executes them yet.</span></li>
         <li><b>The GPU contract, <code class="z">zui_gpu</code></b><span>a backend for each graphics API is checked by <code class="z">zui.checkGpu</code>; <code class="z">Gpu(.{ ... })</code> names a set of them and keeps the first that starts at run time, reporting why each earlier one failed; an image and a material are <code class="z">zui_gpu</code>'s own handles, made without naming any backend's types. Besides the recording backend, which draws nothing, <code class="z">zui_gpu_gl.OpenGl</code> draws on OpenGL 3.3 and <code class="z">zui_gpu_gl.OpenGlEs</code> on OpenGL ES 3.0, into textures and into the Wayland or X11 window named as <code class="z">StartOptions.surface</code>; zui's own Direct3D 12, WebGL 2, Vulkan, WebGPU and Metal backends, and the renderer that drives them, are to come.</span></li>
         <li><b>A model for an application's actions, <code class="z">zui_assist</code></b><span>a model from any provider is checked by <code class="z">zui_assist.checkModel</code>, answers a <code class="z">Conversation</code> in pieces through an <code class="z">AnswerSink</code> into <code class="z">zui_assist.Answers</code>, a source that relays and replays, and has each tool call checked against its tool's JSON Schema by <code class="z">ToolCallChecker</code>. <code class="z">RecordingModel</code> answers from a file of JSON lines, and <code class="z">zui_assist.testing.expectModelConforms</code> runs the contract's suite on any model. Nothing runs a model yet: the actions, plans and grants that would are to come.</span></li>
+        <li><b>The journal of an agent's runs, <code class="z">zui_assist.Journal</code></b><span>an application's <code class="z">zuiJournal</code> names its domains, checked by <code class="z">zui_assist.checkJournal</code>: plain data is taken by name, its schema written once, and anything else by its own <code class="z">zuiSnapshot</code> and <code class="z">zuiRestore</code>, rows by a <code class="z">u64</code> key. A run's domains are taken before and after it, its steps recorded, and <code class="z">takeBack</code> undoes it whole or takes back one domain or one row, in this session or from the run's bytes in another, asking before it overwrites what changed since, and journaling itself as the person's run. Nothing calls it yet: the runner of plans and actions, the storage that keeps runs for days and the history page are to come.</span></li>
         <li><b>The profiler's viewer and its later parts</b><span><code>zui-profile view</code>, <code>record</code> and <code>run</code>, and the reports' startup and closing, are to come; <code>zui-profile</code> names addresses only from DWARF, and on Windows nothing is sampled yet.</span></li>
         <li><b>Still to come</b><span>Multi-line text editing, the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
       </ul>
@@ -3320,6 +3321,28 @@ test "the harbour's model answers from its recording" {
     var model: zui_assist.RecordingModel = .init(@embedFile("plan-week.jsonl"), &scratch);
     try zui_assist.testing.expectModelConforms(zui_assist.RecordingModel, &model, .{ .io = std.testing.io });
 }
+      </script>
+      <script type="text/x-zig" data-file="src/journal.zig">
+const Vessel = struct { id: u64, berth: u8 = 0 };
+
+const VesselTable = struct {
+    rows: struct { buffer: [256]Vessel = undefined, len: u16 = 0 } = .{},
+
+    pub const zui_journal: zui_assist.DomainOptions(@This()) = .{ .items = .rows, .key = .id };
+};
+
+pub fn zuiJournal(app: *App) struct { vessels: *VesselTable } {
+    return .{ .vessels = &app.vessels };
+}
+
+var journal: zui_assist.Journal(App, .{ .application_name = "Harbour" }) = try .init(gpa);
+_ = try journal.beginRun(.{ .agent_id = 3, .agent_name = "Claude Code", .what = "Berth the arrivals" });
+journal.touch(app, .vessels);
+app.berthArrivals();
+const run = journal.endRun(app, .done, now_ns);
+
+try journal.open(run);
+_ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_light } }, .{});
       </script>
     </section>
 

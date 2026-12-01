@@ -258,6 +258,20 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "assist_answer_bytes", .expected_error = "zui_assist: Config.answer_bytes must be from 4096 to 16777216, got 100" },
     .{ .name = "assist_max_model_turns", .expected_error = "zui_assist: Config.max_model_turns must be from 1 to 255, got 0" },
     .{ .name = "assist_max_refused_calls", .expected_error = "zui_assist: Config.max_refused_calls must be from 1 to 255, got 0" },
+    .{ .name = "assist_journal_wrong_type", .expected_error = "zui_assist: assist_journal_wrong_type.App.zuiJournal must be fn (*assist_journal_wrong_type.App) T, where each field of the struct T is a pointer to a domain, got fn (*assist_journal_wrong_type.App) void" },
+    .{ .name = "assist_journal_missing", .expected_error = "zui_assist: assist_journal_missing.App.zuiJournal must be fn (*assist_journal_missing.App) T, where each field of the struct T is a pointer to a domain, got no declaration" },
+    .{ .name = "assist_journal_cannot_take", .expected_error = "zui_assist: the domain schedule is assist_journal_cannot_take.Schedule, whose field owner is *assist_journal_cannot_take.Person, which the journal cannot take; declare zuiSnapshot and zuiRestore, or keep plain data" },
+    .{ .name = "assist_journal_domain_not_plain", .expected_error = "zui_assist: the domain names is []const u8, which the journal cannot take; declare zuiSnapshot and zuiRestore, or keep plain data" },
+    .{ .name = "assist_journal_snapshot_without_restore", .expected_error = "zui_assist: assist_journal_snapshot_without_restore.Schedule declares zuiSnapshot but not zuiRestore, which must be fn (*assist_journal_snapshot_without_restore.Schedule, *zui_assist.SnapshotReader) zui_assist.RestoreError!void" },
+    .{ .name = "assist_journal_restore_without_snapshot", .expected_error = "zui_assist: assist_journal_restore_without_snapshot.Schedule declares zuiRestore but not zuiSnapshot, which must be fn (*const assist_journal_restore_without_snapshot.Schedule, *zui_assist.SnapshotWriter) zui_assist.SnapshotError!void" },
+    .{ .name = "assist_journal_snapshot_wrong_signature", .expected_error = "zui_assist: assist_journal_snapshot_wrong_signature.Schedule.zuiSnapshot must be fn (*const assist_journal_snapshot_wrong_signature.Schedule, *zui_assist.SnapshotWriter) zui_assist.SnapshotError!void" },
+    .{ .name = "assist_journal_restore_wrong_signature", .expected_error = "zui_assist: assist_journal_restore_wrong_signature.Schedule.zuiRestore must be fn (*assist_journal_restore_wrong_signature.Schedule, *zui_assist.SnapshotReader) zui_assist.RestoreError!void" },
+    .{ .name = "assist_journal_items_not_keyed", .expected_error = "zui_assist: assist_journal_items_not_keyed.VesselTable.zui_journal.items names rows, which must be an array or a bounded list of structs with a u64 key field id" },
+    .{ .name = "assist_journal_untyped_options", .expected_error = "; declare it as `pub const zui_journal: zui_assist.DomainOptions(@This())`" },
+    .{ .name = "assist_run_bytes", .expected_error = "zui_assist: Config.run_bytes must be from 65536 to 1073741824, got 1000" },
+    .{ .name = "assist_max_run_steps", .expected_error = "zui_assist: Config.max_run_steps must be from 1 to 65535, got 0" },
+    .{ .name = "assist_max_run_items", .expected_error = "zui_assist: Config.max_run_items must be from 1 to 16777216, got 0" },
+    .{ .name = "assist_max_schema_entries", .expected_error = "zui_assist: Config.max_schema_entries must be from 16 to 65535, got 8" },
 };
 
 const module_graph = @import("module_graph.zig");

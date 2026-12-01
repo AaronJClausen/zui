@@ -13,6 +13,71 @@ comptime {
 
 fn ignoreWake(_: *anyopaque) void {}
 
+const CheckVessel = struct { id: u64, berth: u8 = 0, state: enum { at_sea, berthed } = .at_sea, pilot: ?u16 = null };
+
+const CheckVessels = struct {
+    rows: struct { buffer: [8]CheckVessel = undefined, len: u8 = 0 } = .{},
+
+    pub const zui_journal: zui_assist.DomainOptions(@This()) = .{ .items = .rows, .key = .id };
+};
+
+const CheckSchedule = struct {
+    slots: []u8,
+
+    pub fn zuiSnapshot(schedule: *const CheckSchedule, writer: *zui_assist.SnapshotWriter) zui_assist.SnapshotError!void {
+        try writer.whole(&.{@intCast(schedule.slots.len)});
+        for (schedule.slots, 0..) |berth, slot| try writer.item(slot, &.{berth});
+    }
+
+    pub fn zuiRestore(schedule: *CheckSchedule, reader: *zui_assist.SnapshotReader) zui_assist.RestoreError!void {
+        _ = reader.whole();
+        for (reader.items()) |item| {
+            if (item.key >= schedule.slots.len) return error.Corrupt;
+            schedule.slots[@intCast(item.key)] = (item.bytes orelse return error.Corrupt)[0];
+        }
+    }
+};
+
+const CheckHarbour = struct {
+    vessels: CheckVessels = .{},
+    schedule: CheckSchedule,
+
+    pub fn zuiJournal(harbour: *CheckHarbour) struct { vessels: *CheckVessels, schedule: *CheckSchedule } {
+        return .{ .vessels = &harbour.vessels, .schedule = &harbour.schedule };
+    }
+};
+
+fn ignoreCompensation(_: *anyopaque, _: zui_assist.Compensation) void {}
+
+export fn zuiAssistJournalCheck(memory_bytes: [*]u8, memory_len: usize, slot_bytes: [*]u8, slot_len: usize) usize {
+    var memory: std.heap.FixedBufferAllocator = .init(memory_bytes[0..memory_len]);
+    const CheckJournal = zui_assist.Journal(CheckHarbour, .{ .run_bytes = 64 * 1024, .max_run_items = 16, .max_schema_entries = 32 });
+    var journal = CheckJournal.init(memory.allocator()) catch return 0;
+    defer journal.deinit(memory.allocator());
+    var harbour: CheckHarbour = .{ .schedule = .{ .slots = slot_bytes[0..slot_len] } };
+    var total = journal.measure(&harbour, .vessels);
+    _ = journal.beginRun(.{ .agent_id = 1, .agent_name = "check", .what = "check" }) catch return 0;
+    journal.touch(&harbour, .vessels);
+    journal.touch(&harbour, .schedule);
+    journal.recordStep(.{ .line = "run send {}", .effect = .irreversible });
+    if (zui_assist.needsConfirmation(.irreversible)) total += 1;
+    total += @intFromBool(journal.runIsUndoable());
+    const run = journal.endRun(&harbour, .done, 0);
+    journal.open(run) catch return 0;
+    total += journal.openedRun().?.step_count;
+    var steps = journal.steps();
+    while (steps.next()) |recorded| total += recorded.index;
+    if (journal.changes(.vessels) catch null) |changes| {
+        var iterator = changes;
+        while (iterator.next()) |change| total += @intFromEnum(change.kind);
+    }
+    var no_context: u8 = 0;
+    const report = journal.takeBack(&harbour, .run, .{ .compensator = .{ .context = &no_context, .compensateFn = ignoreCompensation } }) catch return 0;
+    total += report.items_restored + journal.conflicts().len + journal.openedBytes().len + journal.diagnostics.restores_refused;
+    total += report.restore.get(.vessels).listedEntries().len;
+    return total;
+}
+
 export fn zuiAssistCheck(recording_bytes: [*]const u8, recording_len: usize, scratch_bytes: [*]u8, scratch_len: usize) usize {
     const scratch = scratch_bytes[0..scratch_len];
     var answers: CheckAnswers = .{};

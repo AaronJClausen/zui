@@ -4559,6 +4559,41 @@ These names compile, but they don't do anything yet. This list is from
   }
   ```
 
+- **The journal of an agent's runs, `zui_assist.Journal`**: an
+  application's `zuiJournal` names its domains, checked by
+  `zui_assist.checkJournal`: plain data is taken by name, its schema
+  written once, and anything else by its own `zuiSnapshot` and
+  `zuiRestore`, rows by a `u64` key. A run's domains are taken before
+  and after it, its steps recorded, and `takeBack` undoes it whole or
+  takes back one domain or one row, in this session or from the run's
+  bytes in another, asking before it overwrites what changed since, and
+  journaling itself as the person's run. Nothing calls it yet: the
+  runner of plans and actions, the storage that keeps runs for days and
+  the history page are to come.
+
+  ```zig
+  const Vessel = struct { id: u64, berth: u8 = 0 };
+
+  const VesselTable = struct {
+      rows: struct { buffer: [256]Vessel = undefined, len: u16 = 0 } = .{},
+
+      pub const zui_journal: zui_assist.DomainOptions(@This()) = .{ .items = .rows, .key = .id };
+  };
+
+  pub fn zuiJournal(app: *App) struct { vessels: *VesselTable } {
+      return .{ .vessels = &app.vessels };
+  }
+
+  var journal: zui_assist.Journal(App, .{ .application_name = "Harbour" }) = try .init(gpa);
+  _ = try journal.beginRun(.{ .agent_id = 3, .agent_name = "Claude Code", .what = "Berth the arrivals" });
+  journal.touch(app, .vessels);
+  app.berthArrivals();
+  const run = journal.endRun(app, .done, now_ns);
+
+  try journal.open(run);
+  _ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_light } }, .{});
+  ```
+
 - **The profiler's viewer and its later parts**: `zui-profile view`,
   `record` and `run`, and the reports' startup and closing, are to come;
   `zui-profile` names addresses only from DWARF, and on Windows nothing

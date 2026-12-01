@@ -216,7 +216,7 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_widgets.Widgets` they draw through, and *(planned: stage 29)*
 `zui_app` names `zui_agent`, which names `zui_testing`, `zui_design`,
 `zui_reflect` and `zui_wire` (§19.14), and *(planned: stage 30)*
-`zui_assist`, which names `zui_agent`, `zui_reflect`, `zui_widgets` and
+`zui_assist`, which names `zui_agent`, `zui_widgets` and
 `zui_widgets_data` (§19.15). A module may also import its own build
 options (`zui_tracy_options`, `zui_profile_options`) and a third-party
 library it binds, never another part of zui.
@@ -8732,9 +8732,11 @@ actions supplies its model through a contract (§19.15.9).
 
 In the module graph (§3.3), `zui_assist` names `zui_agent`, whose
 protocol it serves and whose views, selectors and runner of scripts it
-uses; `zui_reflect`, which takes and restores a domain of plain data
-(§19.15.7); and `zui_widgets` and `zui_widgets_data`, through which it
-draws its pages in the application's skin. `zui_app` names `zui_assist`,
+uses; and `zui_widgets` and `zui_widgets_data`, through which it draws
+its pages in the application's skin. It takes and restores a domain of
+plain data itself (§19.15.7): `zui_reflect` is the inspector, which
+names `zui_widgets`, and `zui_wire` writes a value by position, where a
+journal kept across builds reads by name. `zui_app` names `zui_assist`,
 and attaches it when the application declares it. It compiles for
 `wasm32-freestanding`: it opens nothing itself, and reads and writes
 only through the host's services and the channel `zui_app` gives it.
@@ -9223,20 +9225,23 @@ const actions: zui_assist.Actions(App) = .{
 
 #### 19.15.7 The journal contract
 
-*(planned: `30-assist:05-journal`)*. zui never holds an application's
-state (§12), so the application says how its state is taken and given
-back. `zuiJournal` returns a struct of pointers, one field a *domain*,
-named as the areas' and actions' `changes` name it:
+zui never holds an application's state (§12), so the application says
+how its state is taken and given back. `zuiJournal` returns a struct of
+pointers, one field a *domain*, named as the areas' and actions'
+`changes` name it, and `zui_assist.checkJournal(App)` checks it:
 
 ```zig
 pub fn zuiJournal(app: *App) struct { vessels: *VesselTable, schedule: *Schedule, berths: *[24]Berth }
 ```
 
-- **A domain of plain data** (numbers, booleans, enums, arrays, and
-  structs, optionals and tagged unions of them) is taken and restored by
-  `zui_reflect`, which writes each field by its name, so a run taken by
-  an earlier build restores what the later build's type still has, and
-  reports the rest.
+- **A domain of plain data** (numbers, booleans, exhaustive enums,
+  arrays, and structs, optionals and tagged unions of them, with no
+  pointer anywhere) is taken and restored by `zui_assist` itself, by
+  name, so a run taken by an earlier build restores what the later
+  build's type still has, and reports the rest in a `RestoreReport`:
+  fields the bytes have that the type lacks, fields whose type changed,
+  and cases the type no longer has, each skipped. Fields the bytes lack
+  keep their current value, as does a value whose stored case is gone.
 
 - **A domain of anything else**, a handle, a pointer, a slice, or what
   lies outside the process, declares its own pair:
@@ -9256,10 +9261,42 @@ pub fn zuiJournal(app: *App) struct { vessels: *VesselTable, schedule: *Schedule
 - **Items by key.** A domain is one item unless it says what its items
   are: a domain of plain data by its type's
   `pub const zui_journal: zui_assist.DomainOptions(@This()) = .{ .items = .rows, .key = .id }`,
-  naming a field that is an array or a bounded list of structs and the
-  field of each that is its key, a `u64`; a domain of its own pair by
-  the keys it writes. So a single vessel can be taken back without the
-  rest of the table.
+  naming a field that is an array or a bounded list of structs (a struct
+  of two fields, `buffer`, an array, and `len`, an unsigned integer) and
+  the field of each that is its key, a `u64`; a domain of its own pair
+  by the keys it writes. So a single vessel can be taken back without
+  the rest of the table. A row taken back that no longer exists is added
+  to a bounded list, and one the run added is removed from it, keeping
+  the order of the rest; an array has a row for every slot, so a row
+  that would be added or removed there is counted in the report's
+  `rows_without_room` instead, as a row is that a full list has no room
+  for.
+
+**Plain data as bytes.** A domain's half is its whole part, then its
+items, as `SnapshotWriter` writes them (§19.15.8's `DOMB`). A domain of
+plain data writes, at the head of its whole part, its schema, once, then
+its values, which carry no names, so a table of 10,000 rows carries its
+field names once. Integers are little-endian, and a string is a `u16`
+length and its UTF-8 bytes.
+
+| Part | Bytes |
+|---|---|
+| the schema | a `u16` count of the struct, enum and union types the domain's type reaches, each as below, then the domain's own shape |
+| a struct | `u8` 0, a `u16` count of fields, and for each its name, a string, and its shape; a field's index is its place |
+| an enum | `u8` 1, the bytes of its tag, `u8`, whether the tag is signed, `u8`, a `u16` count of cases, and for each its name, a string, and the integer stored for it, `u64` |
+| a tagged union | `u8` 2, then as an enum, each case followed by its payload's shape |
+| a shape | a tag, `u8`: 0 `void`; 1 `bool`; 2, 3 and 4 an unsigned or signed integer or a float, and its bits, `u16`; 5 an array, its length, `u32`, and its element's shape; 6 an optional and its child's shape; 7 a struct, enum or union, its index among the types, `u16`; 8 the domain's rows, written as items, and their shape |
+| the values | in the schema's order, each of fixed width: `bool` one byte; an integer its bits rounded up to whole bytes; a float its bits; an enum the integer stored for its case; an optional a `u8` present and the value; a union its tag's integer and the payload; the rows' field nothing |
+| an item | one row's values, read by the same schema |
+
+Restoring reads the stored schema once, before any value, into tables of
+`max_schema_entries` entries, and resolves it against the current type
+by name: each stored field to the current field or to none, each stored
+case to the current case or to none. A field resolves when its shape is
+the same kind, with the same bits or length, or a struct, enum or union
+resolved in turn. Reading the values is then one pass of table lookups
+with no comparison of names, and bytes that do not hold the schema's
+values whole are refused, `error.Corrupt`, before any is read.
 
 **A run** is what one agent did between its start and its end: a plan's
 steps, an action, or a paired agent's acts in its grant, from its first
@@ -9271,20 +9308,46 @@ domain it took before again. The difference, item by item, is what the
 run changed: items added, removed and changed, each with its value
 before and after, which the history shows.
 
+`zui_assist.Journal(App, config)` holds this in memory fixed at `init`,
+and the runner of plans and actions drives it:
+
+```zig
+var journal: zui_assist.Journal(App, .{ .application_name = "Harbour" }) = try .init(gpa);
+_ = try journal.beginRun(.{ .agent_id = 3, .agent_name = "Claude Code", .what = "Archive the vessels that left in October" });
+journal.touch(app, .vessels);                                  // before the first step that may change it
+journal.recordStep(.{ .line = "run send_manifest {}", .effect = .irreversible, .confirmed = true });
+const run = journal.endRun(app, .done, now_ns);                // the run's bytes, §19.15.8's format
+
+try journal.open(run);                                         // in this session or a later one
+var changes = (try journal.changes(.vessels)).?;               // null when the after halves were left out
+_ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_light } }, .{});
+```
+
+`zui_assist.needsConfirmation(step.effect)` is true for every
+irreversible step, whatever was answered before, so the runner asks on
+every run that reaches one.
+
 **Undoing.** The person, in the history, undoes a run whole or takes
 back what they pick of it: a domain, or an item in one.
 
 - **An item still as the run left it** gets its value from before the
   run, or is removed when the run added it, or is restored when the run
   removed it.
-- **An item changed since the run** is shown with all three values, and
-  taken back only when the person confirms it, so later work is not lost
-  unseen.
+- **An item changed since the run** is shown with all three values,
+  which `journal.conflicts()` lists, and taken back only when the person
+  confirms it, `.confirm_changed_since = true`, so later work is not
+  lost unseen. When the run's after halves were left out, every piece
+  that differs from before the run counts as changed since.
+- **An item taken back before** is not taken back again: the run records
+  each taking back (§19.15.8's `BACK`).
 - **Compensable steps** are undone by calling their inverses in reverse
-  order, before the domains are restored.
+  order, before the domains are restored, once. Until actions (§19.15.6)
+  call them, the caller hands `takeBack` a `zui_assist.Compensator`, and
+  a run with compensable steps is not undone whole without one.
 - **Irreversible steps** are listed as done and not undone.
-- **What a taking back did** is journaled as a run of the person's, so
-  it can be undone in turn.
+- **What a taking back did** is journaled as a run of the person's,
+  whose agent id is `zui_assist.person_agent_id`, its domains taken
+  before the first inverse is called, so it can be undone in turn.
 
 ```text
 Run 118, Claude Code, 2026-11-29 14:02, plan "Archive the vessels that left in October"
@@ -9349,13 +9412,19 @@ little-endian, and a string is a `u16` length and its UTF-8 bytes.
 
 | Section | Payload |
 |---|---|
-| `RUN ` | the run's number, `u64`; its start and end, `i64` ns of the wall clock; its outcome, `u8` (0 done, 1 halted, 2 stopped, 3 cut short); its agent's id, `u32`, and name, a string; the application's name and version, strings |
+| `RUN ` | the run's number, `u64`; its start and end, `i64` ns of the wall clock; its outcome, `u8` (0 done, 1 halted, 2 stopped, 3 cut short); whether it can be undone, `u8`; its agent's id, `u32` (0 the person), and name, a string; the application's name and version, strings; what it ran, a string: the plan's title, the action's label, or empty for a paired agent's acts in its grant. Each string is cut to 1,024 bytes at a character's boundary |
 | `PLAN` | the plan's hash, 32 bytes, and its text, as approved; none for a paired agent's acts in its grant |
-| `STEP` | for each step: its index, `u32`; the frame it ran in, `u64`; its effect, `u8` (0 reversible, 1 compensated, 2 irreversible); whether the person confirmed it, `u8`; the step's line, a string |
+| `STEP` | one step, a section each, in the order they ran: its index, `u32`; the frame it ran in, `u64`; its effect, `u8` (0 reversible, 1 compensated, 2 irreversible); whether the person confirmed it, `u8`; the step's line, a string; and for a compensated step, its action, its inverse and their parameters as JSON, strings |
 | `READ` | the areas the run read and acted in, each an `AgentArea`, `u32`, and `u8` (0 read, 1 act); the inputs refused, `u32` |
-| `DOMN` | one domain: its name, a string; whether its items are by key, `u8`; then two halves, before and after, each a `u64` length and what `zui_reflect` or `zuiSnapshot` wrote: its whole part, then its items, each a `u64` key, a `u8` present and a `u32` length and bytes |
-| `BACK` | what was taken back since: for each, the wall clock, `i64`, the domain, a string, and the keys, a `u32` count and `u64` each, none for the whole domain |
+| `DOMB` | one domain before the run, written as it is taken: its name, a string; whether its items are by key, `u8`; then a `u64` length and the half `SnapshotWriter` wrote: its whole part, a `u32` length and its bytes (for plain data, its schema and values, §19.15.7), then its items, each a `u64` key, a `u8` present and a `u32` length and bytes |
+| `DOMA` | the same domain after the run, written at its end: its name, a string, then a `u64` length and the half; none when it did not fit |
+| `BACK` | one taking back, a section each: the wall clock, `i64`, the domain, a string, and the keys, a `u32` count and `u64` each, none for the whole domain; an empty domain records that the run's compensable steps were undone |
 | `END ` | nothing; a run without it was cut short and is undone from its before halves alone |
+
+A domain's two halves are two sections, since its before is taken in the
+middle of the run and its after at the end: so nothing written is moved.
+`BACK` sections follow `END`, appended to the run as each taking back is
+done, and a reader takes the sections in any order.
 
 A reader skips a section whose tag it does not know, refuses a version
 it does not know, and refuses a domain whose before half does not match
@@ -9620,6 +9689,9 @@ pub fn Config(comptime App: type) type {
         max_plan_bytes: u32 = 64 * 1024,                 // one plan's text; 256 to 1 << 24
         max_plan_steps: u16 = 256,                       // 1 to 4096
         run_bytes: u32 = 4 << 20,                        // one run's journal in memory; 64 KiB to 1 << 30
+        max_run_steps: u16 = 1024,                       // steps one run keeps; 1 to 65535
+        max_run_items: u32 = 16 * 1024,                  // items of one domain's half; 1 to 1 << 24
+        max_schema_entries: u16 = 1024,                  // types, fields and shapes of a stored schema; 16 to 65535
         stored_bytes: u64 = 256 << 20,                   // every run in the host's storage; 0 keeps none past the session
         max_runs: u32 = 1000,                            // runs kept; 1 to 1 << 20
         conversation_bytes: u32 = 1 << 20,               // one conversation with the model; 4096 to 1 << 26
@@ -9647,6 +9719,9 @@ pub fn AreaOptions(comptime App: type) type {
 | `max_plans` | 4 | the plan is answered `busy`, and nothing of it is shown |
 | `max_plan_bytes`, `max_plan_steps` | 64 KiB, 256 | the plan is refused whole, `too_large` |
 | `run_bytes` | 4 MiB | told before the run, which runs only as one that cannot be undone if the person chooses; after halves that do not fit are left out (§19.15.8) |
+| `max_run_steps` | 1,024 | later steps are left out of the run and counted; a compensable one left out makes the run one that cannot be undone |
+| `max_run_items` | 16,384 | a domain whose half holds more items is not compared or taken back item by item, and is counted |
+| `max_schema_entries` | 1,024 | a domain whose stored schema needs more is not restored, and is counted |
 | `stored_bytes`, `max_runs` | 256 MiB, 1,000 | the oldest run is dropped, and the history says which |
 | `conversation_bytes` | 1 MiB | the oldest tool results are cut to their first line, and the model is told; past that, the action fails, saying so |
 | `answer_bytes` | 256 KiB | the model's publish is refused, as a full source refuses (§14.7), and the turn ends `cut_short` |
@@ -9668,13 +9743,25 @@ Each is pinned by a compile-error case:
   area vessels changes the domain fleet, which demo.App.zuiJournal does
   not return".
 - A `zuiJournal` of another type:
-  `"zui_assist: demo.App.zuiJournal must be fn (*demo.App) T, where each field of the struct T is a pointer to a domain, got fn (*demo.App) void"`.
+  `"zui_assist: demo.App.zuiJournal must be fn (*demo.App) T, where each field of the struct T is a pointer to a domain, got fn (*demo.App) void"`,
+  and, a `Journal` of an application without it, the same words ending
+  `got no declaration`.
 - A domain the journal cannot take:
-  `"zui_assist: the domain schedule is demo.Schedule, whose field owner is *demo.Person, which the journal cannot take; declare zuiSnapshot and zuiRestore, or keep plain data"`.
+  `"zui_assist: the domain schedule is demo.Schedule, whose field owner is *demo.Person, which the journal cannot take; declare zuiSnapshot and zuiRestore, or keep plain data"`,
+  and for a domain that is not a struct,
+  `"zui_assist: the domain names is []const u8, which the journal cannot take; declare zuiSnapshot and zuiRestore, or keep plain data"`.
 - One of the pair without the other:
-  `"zui_assist: demo.Schedule declares zuiSnapshot but not zuiRestore, which must be fn (*demo.Schedule, *zui_assist.SnapshotReader) zui_assist.RestoreError!void"`.
+  `"zui_assist: demo.Schedule declares zuiSnapshot but not zuiRestore, which must be fn (*demo.Schedule, *zui_assist.SnapshotReader) zui_assist.RestoreError!void"`,
+  and the other way,
+  `"zui_assist: demo.Schedule declares zuiRestore but not zuiSnapshot, which must be fn (*const demo.Schedule, *zui_assist.SnapshotWriter) zui_assist.SnapshotError!void"`;
+  one of another shape,
+  `"zui_assist: demo.Schedule.zuiSnapshot must be fn (*const demo.Schedule, *zui_assist.SnapshotWriter) zui_assist.SnapshotError!void"`,
+  in the same words for `zuiRestore`.
 - Items that are not a list of keyed structs:
-  `"zui_assist: demo.VesselTable.zui_journal.items names rows, which must be an array or a bounded list of structs with a u64 key field id"`.
+  `"zui_assist: demo.VesselTable.zui_journal.items names rows, which must be an array or a bounded list of structs with a u64 key field id"`;
+  a `zui_journal` of another type: "zui_assist:
+  demo.VesselTable.zui_journal is ...; declare it as
+  `pub const zui_journal: zui_assist.DomainOptions(@This())`".
 - A reversible action without a domain: "zui_assist: action
   archive_selected is reversible and changes no domain, so nothing would
   undo it; name what it changes, or make it compensable or
@@ -9701,8 +9788,9 @@ Each is pinned by a compile-error case:
   `zuiCancle`".
 - A capacity out of its range: "zui_assist: Config.retention_days must
   be from 1 to 3650, got 0", and in the same words for every capacity of
-  §19.15.13, `Answers` checking `answer_bytes` and `DraftBudget`
-  `max_model_turns` and `max_refused_calls`.
+  §19.15.13, `Answers` checking `answer_bytes`, `DraftBudget`
+  `max_model_turns` and `max_refused_calls`, and `Journal` `run_bytes`,
+  `max_run_steps`, `max_run_items` and `max_schema_entries`.
 
 #### 19.15.15 What it costs
 
@@ -9717,9 +9805,9 @@ model's answers, and, once the channel is opened, `zui_agent`'s memory
 for it (§19.14.14); nothing after. A frame with no agent attached and no
 run pays one comparison. While an agent is attached, a reply's views
 cost what `zui_agent`'s do, and filtering by grant one pass over the
-frame's semantic nodes; a run costs its domains taken twice, by
-`zui_reflect` or the application's own pair, and their difference, item
-by item, once.
+frame's semantic nodes; a run costs its domains taken twice, as plain
+data, whose schema is written once, or by the application's own pair,
+and their difference, item by item, once.
 
 ---
 
