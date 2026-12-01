@@ -17,7 +17,8 @@ const GlyphBox = zui_glyphs.GlyphBox;
 /// @memcpy(room, regular_ttf);
 /// const body_font = try text.addTrueTypeFont(regular_ttf.len);
 /// stream.fingerprint = zui_wire.fingerprintOf(&text);
-/// try renderer.init(.{ .window = .main, .pixel_size = .{ 1280, 720 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, &text);
+/// const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 1280, 720 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
+/// try renderer.init(.{ .gpa = gpa, .io = io, .surface = canvas }, &text);
 /// ```
 pub const Text = struct {
     pub const max_font_bytes = 1 << 20;

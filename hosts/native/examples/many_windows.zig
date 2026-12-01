@@ -372,8 +372,8 @@ const SokolRenderer = struct {
 
     sokol: zui_sokol.Renderer,
 
-    pub fn init(self: *SokolRenderer, surface: zui.Surface, text: anytype) !void {
-        self.sokol = try .initForSurface(text, surface);
+    pub fn init(self: *SokolRenderer, setup: zui.RendererSetup, text: anytype) !void {
+        self.sokol = try .initForSurface(text, setup.surface orelse return error.SurfaceRequired);
     }
 
     pub fn deinit(self: *SokolRenderer) void {

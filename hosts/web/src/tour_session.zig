@@ -305,8 +305,8 @@ pub const PageRenderer = struct {
 
     /// Puts the fingerprint of the fonts frames are measured with in the
     /// stream's header, so a client with other fonts refuses the stream.
-    pub fn init(_: *PageRenderer, surface: zui.Surface, text: anytype) error{UnsupportedSurface}!void {
-        (try pageOf(surface)).fingerprint = zui_wire.fingerprintOf(text);
+    pub fn init(_: *PageRenderer, setup: zui.RendererSetup, text: anytype) error{ SurfaceRequired, UnsupportedSurface }!void {
+        (try pageOf(setup.surface orelse return error.SurfaceRequired)).fingerprint = zui_wire.fingerprintOf(text);
     }
 
     pub fn zuiSubmit(_: *PageRenderer, surface: zui.Surface, frame: anytype) error{ UnsupportedSurface, FrameTooLarge }!void {

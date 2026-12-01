@@ -46,17 +46,18 @@ keeps for that canvas id, through the two imports `frameDrawerImports`
 gives the module. A canvas given back after its WebGL context was lost
 is `zuiAttachSurface`, and the next frame hands the page the whole glyph
 atlas, since the page's copy went with the context. Its
-`init(surface, text)` takes the text the frames were measured with, or
-anything `zui_glyphs.Fonts.of` erases, and reserves its memory; it
-declares the commands and the corner shapes it draws, with the sokol
-renderer's image and material shapes, so a context configured for it
-carries what it draws:
+`init(setup, text)` takes a `zui.RendererSetup`, whose surface it needs
+(`error.SurfaceRequired` without one), and the text the frames were
+measured with, or anything `zui_glyphs.Fonts.of` erases, and reserves
+its memory from the setup's allocator; it declares the commands and the
+corner shapes it draws, with the sokol renderer's image and material
+shapes, so a context configured for it carries what it draws:
 
 ```zig
 const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_truetype.Text }));
 var renderer: zui_webgl.Renderer = .{};
 const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 1280, 720 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
-try renderer.init(canvas, &text);
+try renderer.init(.{ .gpa = gpa, .io = io, .surface = canvas }, &text);
 defer renderer.deinit();
 try renderer.zuiSubmit(canvas, ui.endFrame());
 ```

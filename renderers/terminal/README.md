@@ -45,10 +45,11 @@ The host enters raw mode on the alternate screen, decodes what the
 terminal sends into each record, and hands the renderer, in each
 `.terminal` surface, whose `pixel_size` is the grid in cells, and its
 writer on stdout. The renderer keeps the screen, which `init` sizes to
-the first surface. A line written to stdout or stderr meanwhile stays
-among the cells until they change, so its targets pass `zui_app` a
-`notify` that leaves out the `.started` report. The same parts make a
-loop of your own:
+the first surface, from the allocator in the `zui.RendererSetup` it is
+started with. A line written to stdout or stderr meanwhile stays among
+the cells until they change, so its targets pass `zui_app` a `notify`
+that leaves out the `.started` report. The same parts make a loop of
+your own:
 
 ```zig
 var terminal = try zui_terminal.Terminal.enter(io);

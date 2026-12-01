@@ -32,7 +32,7 @@ const FontsRenderer = struct {
 
     fonts: *const Fonts = undefined,
 
-    pub fn init(self: *FontsRenderer, _: zui.Surface, fonts: *const u8) error{OutOfMemory}!void {
+    pub fn init(self: *FontsRenderer, _: zui.RendererSetup, fonts: *const u8) error{OutOfMemory}!void {
         _ = fonts;
         self.* = .{};
     }

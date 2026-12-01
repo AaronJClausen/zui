@@ -60,7 +60,7 @@ fn canvasOf(pixel_size: [2]u32) zui.Surface {
 
 test "the renderer conforms, its frames handed to a page that draws none" {
     var harness: UndrawnHarness = .{};
-    try harness.drawn.init(canvasOf(.{ 1, 1 }), &harness.boxes);
+    try harness.drawn.init(.{ .gpa = std.testing.allocator, .io = std.testing.io, .surface = canvasOf(.{ 1, 1 }) }, &harness.boxes);
     defer harness.drawn.deinit();
     try zui_testing.expectRendererConforms(PageRenderer, &harness, .{ .gpa = std.testing.allocator, .io = std.testing.io });
     try std.testing.expectEqual(6, harness.drawn.page.frames);

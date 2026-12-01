@@ -60,7 +60,7 @@ export fn zuiWebInit() bool {
         last_error = err;
         return false;
     };
-    renderer.init(canvasSurface(0, .{ 1, 1 }, 1), &text) catch |err| {
+    renderer.init(.{ .gpa = std.heap.wasm_allocator, .io = .failing, .surface = canvasSurface(0, .{ 1, 1 }, 1) }, &text) catch |err| {
         last_error = err;
         return false;
     };

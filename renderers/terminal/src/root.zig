@@ -64,17 +64,20 @@ pub const Renderer = struct {
     /// measured.
     pub const glyph_placement: zui_glyphs.Placement = .{ .cells = units_per_cell };
 
-    /// Holds the screen's cells, which grow when the terminal does.
+    /// Holds the screen's cells, which grow when the terminal does; `init`
+    /// sets it to the allocator it is started with.
     gpa: std.mem.Allocator = std.heap.page_allocator,
     screen: Screen = .{},
     /// The color of cells no command paints.
     background: zui.Color = .black,
 
-    /// Sizes the screen to `surface`, so frames at that size allocate
-    /// nothing.
-    pub fn init(self: *Renderer, surface: zui.Surface, text: anytype) !void {
+    /// Sizes the screen to `setup.surface` from `setup.gpa`, so frames at
+    /// that size allocate nothing.
+    pub fn init(self: *Renderer, setup: zui.RendererSetup, text: anytype) !void {
         _ = text;
+        const surface = setup.surface orelse return error.SurfaceRequired;
         if (surface.path != .cells) return error.UnsupportedSurface;
+        self.gpa = setup.gpa;
         _ = try self.screen.begin(self.gpa, gridOf(surface), self.background);
     }
 
@@ -143,13 +146,15 @@ test "the renderer draws the base commands only, into a terminal" {
     try std.testing.expect(std.mem.indexOf(u8, output.buffered(), "zui") != null);
 }
 
-test "init sizes the screen to the surface" {
+test "init sizes the screen to its surface from the allocator it is given, and needs a surface" {
     var discarding: std.Io.Writer.Discarding = .init(&.{});
-    var renderer: Renderer = .{ .gpa = std.testing.allocator };
+    var renderer: Renderer = .{};
     defer renderer.deinit();
     const text: Text = .{};
-    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.offscreen(.{ .pixel_size = .{ 1, 1 } }), &text));
-    try renderer.init(.cells(.main, 6, 2, &discarding.writer), &text);
+    const setup: zui.RendererSetup = .{ .gpa = std.testing.allocator, .io = std.testing.io, .surface = .cells(.main, 6, 2, &discarding.writer) };
+    try std.testing.expectError(error.SurfaceRequired, renderer.init(.{ .gpa = setup.gpa, .io = setup.io, .surface = null }, &text));
+    try std.testing.expectError(error.UnsupportedSurface, renderer.init(.{ .gpa = setup.gpa, .io = setup.io, .surface = .offscreen(.{ .pixel_size = .{ 1, 1 } }) }, &text));
+    try renderer.init(setup, &text);
     try std.testing.expectEqual(@as(usize, 12), renderer.screen.back.cells.len);
 }
 

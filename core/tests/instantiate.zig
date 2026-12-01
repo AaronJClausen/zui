@@ -756,7 +756,7 @@ const TextDrawingRenderer = struct {
     text: *const CheckText,
     drawn: usize = 0,
 
-    pub fn init(self: *TextDrawingRenderer, _: zui.Surface, text: *const CheckText) !void {
+    pub fn init(self: *TextDrawingRenderer, _: zui.RendererSetup, text: *const CheckText) !void {
         self.* = .{ .text = text };
     }
 
@@ -1554,8 +1554,8 @@ export fn zuiCheckRemote(port: u16) usize {
     host.init(io, .{}) catch return 0;
     defer host.deinit();
     var renderer: zui_wire.Renderer(WireUi) = .{};
-    renderer.init(host.zuiSurface(.main), &check_text) catch return 0;
     var fixed: std.heap.FixedBufferAllocator = .init(&wire_memory);
+    renderer.init(.{ .gpa = fixed.allocator(), .io = io, .surface = host.zuiSurface(.main) }, &check_text) catch return 0;
     const address: std.Io.net.IpAddress = .{ .ip4 = .loopback(port) };
     const stream = address.connect(io, .{ .mode = .stream }) catch return 0;
     host.attach(fixed.allocator(), stream) catch return 0;

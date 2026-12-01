@@ -869,6 +869,50 @@ test "a host and a renderer that both draw HDR open the window in it" {
     try testing.expectEqual(@as(?zui.OutputFormat, .scrgb_fp16), session.renderer.drawn_in);
 }
 
+/// Keeps what its `init` was started with, and fixes its memory from the
+/// allocator it was given.
+const SetupKeepingRenderer = struct {
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+
+    setup: zui.RendererSetup,
+    vertices: []f32,
+
+    pub fn init(self: *SetupKeepingRenderer, setup: zui.RendererSetup) !void {
+        self.* = .{ .setup = setup, .vertices = try setup.gpa.alloc(f32, 64) };
+    }
+
+    pub fn deinit(self: *SetupKeepingRenderer) void {
+        self.setup.gpa.free(self.vertices);
+    }
+
+    pub fn zuiSubmit(_: *SetupKeepingRenderer, _: zui.Surface, _: anytype) !void {}
+};
+
+test "the renderer is started with the session's allocator and Io, the main surface and the application's preferences" {
+    const App = FramesApp(SetupKeepingRenderer, 1, 1);
+    var session: zui_app.Session(App) = undefined;
+    const preferences: zui.RendererPreferences = .{ .power = .low_power, .validation = true };
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record, .renderer_preferences = preferences });
+    defer session.stop();
+
+    const setup = session.renderer.setup;
+    try testing.expectEqual(testing.allocator.ptr, setup.gpa.ptr);
+    try testing.expectEqual(testing.allocator.vtable, setup.gpa.vtable);
+    try testing.expectEqual(testing.io.userdata, setup.io.userdata);
+    try testing.expectEqual(testing.io.vtable, setup.io.vtable);
+    try testing.expectEqual(zui.WindowId.main, setup.surface.?.window);
+    try testing.expectEqual(session.host.zuiSurface(.main).pixel_size, setup.surface.?.pixel_size);
+    try testing.expectEqual(preferences, setup.preferences);
+}
+
+test "a renderer's preferences default to the system's GPU without validation" {
+    const App = FramesApp(SetupKeepingRenderer, 1, 1);
+    var session: zui_app.Session(App) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+    try testing.expectEqual(zui.RendererPreferences{ .power = .default, .validation = false }, session.renderer.setup.preferences);
+}
+
 const FloodApp = struct {
     pub const Host = TestHost;
     pub const Renderer = TestRenderer(false);
@@ -1039,7 +1083,7 @@ const FontsRenderer = struct {
     zoom: f32 = 0,
     clear_color: zui.Color = .black,
 
-    pub fn init(self: *FontsRenderer, _: zui.Surface, fonts: *const Fonts) !void {
+    pub fn init(self: *FontsRenderer, _: zui.RendererSetup, fonts: *const Fonts) !void {
         self.fonts = fonts;
     }
 
@@ -1108,7 +1152,7 @@ const AnyTextRenderer = struct {
 
     text: ?*const anyopaque = null,
 
-    pub fn init(self: *AnyTextRenderer, _: zui.Surface, text: anytype) !void {
+    pub fn init(self: *AnyTextRenderer, _: zui.RendererSetup, text: anytype) !void {
         self.text = text;
     }
 

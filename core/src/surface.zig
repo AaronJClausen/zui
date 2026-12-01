@@ -243,6 +243,41 @@ pub const Surface = struct {
     }
 };
 
+/// What a renderer's `init` is started with: the allocator its memory is
+/// fixed from, the `Io` it does its I/O through, the window it draws
+/// first, and the application's preferences. A renderer that cannot start
+/// without a surface returns `error.SurfaceRequired` when `surface` is
+/// null.
+///
+/// ```zig
+/// pub fn init(self: *Renderer, setup: zui.RendererSetup) !void {
+///     const surface = setup.surface orelse return error.SurfaceRequired;
+///     self.vertices = try setup.gpa.alloc(Vertex, max_vertices);
+///     try self.device.start(surface, setup.preferences.power);
+/// }
+/// ```
+pub const RendererSetup = struct {
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    /// The window drawn first, or null for a renderer started before any
+    /// surface exists; it is then given its first window by
+    /// `zuiAttachSurface`.
+    surface: ?Surface,
+    preferences: RendererPreferences = .{},
+};
+
+/// How the application would have its renderer start, which a renderer
+/// without a choice to make ignores.
+pub const RendererPreferences = struct {
+    power: PowerPreference = .default,
+    /// The graphics API's validation layers, where it has them.
+    validation: bool = false,
+};
+
+/// Which GPU a renderer that can choose one prefers: the system's
+/// default, the one that draws least power, or the fastest.
+pub const PowerPreference = enum { default, low_power, high_performance };
+
 /// The output formats `Party`, a host or a renderer, declares: its
 /// `zui_output_formats`, or SDR alone.
 pub fn declaredOutputFormats(comptime Party: type) OutputFormats {

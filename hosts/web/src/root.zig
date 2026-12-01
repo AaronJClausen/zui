@@ -394,7 +394,7 @@ test "text in a font the page did not hand over is not drawn" {
     var text = try textWith(&.{zui_fonts.atkinson_hyperlegible_regular});
     defer text.deinit(testing.allocator);
     var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(test_canvas, &text);
+    try renderer.init(.{ .gpa = testing.allocator, .io = .failing, .surface = test_canvas }, &text);
     defer renderer.deinit();
     const line: DemoCommand = .{ .bounds = .{ .width = 12, .height = 16 }, .id = 1, .payload = .{ .text = .{ .content = "x", .style = .{ .size = 16, .color = .white, .font = 1 }, .line = 0 } } };
     try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{line} });
@@ -406,7 +406,7 @@ test "TrueType text is a glyph primitive for each inked glyph, where the layout 
     var text = try textWith(&.{zui_fonts.atkinson_hyperlegible_regular});
     defer text.deinit(testing.allocator);
     var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(test_canvas, &text);
+    try renderer.init(.{ .gpa = testing.allocator, .io = .failing, .surface = test_canvas }, &text);
     defer renderer.deinit();
     const line: DemoCommand = .{ .bounds = .{ .x = 10, .y = 0, .width = 80, .height = 20 }, .id = 1, .payload = .{ .text = .{ .content = "Hi you", .style = .{ .size = 16, .color = .white, .font = 0, .letter_spacing = 1 }, .line = 0 } } };
     try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{line} });
@@ -429,7 +429,7 @@ test "a material is a batch of its own, its pattern's colors in sRGB's encoding"
     var text = try textWith(&.{});
     defer text.deinit(testing.allocator);
     var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(test_canvas, &text);
+    try renderer.init(.{ .gpa = testing.allocator, .io = .failing, .surface = test_canvas }, &text);
     defer renderer.deinit();
     const backdrop: DemoCommand = .{ .bounds = .{ .width = 200, .height = 100 }, .id = 1, .payload = .{ .rectangle = .{ .color = .black, .corner_radius = .zero } } };
     const material: DemoCommand = .{ .bounds = .{ .x = 10, .y = 20, .width = 40, .height = 30 }, .id = 3, .payload = .{ .material = .{

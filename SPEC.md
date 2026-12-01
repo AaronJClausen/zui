@@ -3157,6 +3157,44 @@ surface, so `zui_app` may submit from a render thread of its own. A
 renderer bound to its thread's graphics context, as sokol's is, leaves
 it out.
 
+`init` (optional) starts a renderer before its first frame. `zui_app`
+calls it once, after the host has opened its first window, as
+`init(self, setup) !void`, or, for a renderer that draws the
+application's text, `init(self, setup, text) !void`, `text` a
+`*const Text`, a `*Text`, or `anytype` for a renderer that draws any
+text's fonts:
+
+```zig
+pub const RendererSetup = struct {
+    gpa: std.mem.Allocator,     // the renderer's memory is fixed from it here
+    io: std.Io,
+    surface: ?Surface,          // the window drawn first; null when it starts before any exists
+    preferences: RendererPreferences = .{},
+};
+pub const RendererPreferences = struct {
+    power: PowerPreference = .default,
+    validation: bool = false,   // the graphics API's validation layers, where it has them
+};
+pub const PowerPreference = enum { default, low_power, high_performance };
+
+pub fn init(self: *SokolRenderer, setup: zui.RendererSetup, text: anytype) !void {
+    self.sokol = try .initForSurface(text, setup.surface orelse return error.SurfaceRequired);
+}
+```
+
+A renderer started with `surface` null is given its first window by
+`zuiAttachSurface`; one that cannot start without a window returns
+`error.SurfaceRequired`. `PowerPreference` has
+`zui_gpu.PowerPreference`'s cases, so a GPU renderer passes it on to its
+backend. `zui_app` passes its allocator and `Io`, the main window's
+surface and `Options.renderer_preferences` (§19.5). A renderer whose
+`init` takes another shape is a compile error naming it:
+`"zui_app: SokolRenderer.init must be fn (*SokolRenderer, zui.RendererSetup) !void, found fn (*SokolRenderer, surface.Surface) !void"`;
+with the application's text,
+`"zui_app: SokolRenderer.init must be fn (*SokolRenderer, zui.RendererSetup, *const Text) !void, found ..."`,
+or, when it takes its text as `anytype` after another parameter,
+`` "zui_app: SokolRenderer.init must be fn (*SokolRenderer, zui.RendererSetup, *const Text) !void, or take its text as `anytype`" ``.
+
 `zuiAttachSurface(self, surface) !void` and
 `zuiDetachSurface(self, surface) void` (optional, declared together)
 give a renderer each window after the first that `zui_app` opens, and
@@ -5947,14 +5985,17 @@ const App = struct {
   without `features.chrome_regions` makes `start`, or `run`, return
   `error.CustomTitleBarWithoutChromeRegions`) and `deinit`; a pushed
   host is given the same options by `zuiRun`. The renderer may declare
-  `init(self, surface) !void`, or
-  `init(self, surface, text: *const Text) !void` beside `App.Text`, and
-  `deinit`. Each field with a default holds it when `init` is called, so
-  a setting made on the type survives. `Start(App)` gives the
-  application the allocator, the `Io`, the process, its host, its
-  renderer, the `App.Text` it made (`void` without one), for the fonts
-  the application adds and the ids they are given, and the host's
-  `Waker`.
+  `init(self, setup: zui.RendererSetup) !void`, or
+  `init(self, setup: zui.RendererSetup, text: *const Text) !void` beside
+  `App.Text`, and `deinit` (§16.2). `zui_app` starts it once the host
+  has opened its first window, with its own allocator and `Io`, that
+  window's surface and `Options.renderer_preferences` (by default `.{}`:
+  the system's GPU, no validation layers). Each field with a default
+  holds it when `init` is called, so a setting made on the type
+  survives. `Start(App)` gives the application the allocator, the `Io`,
+  the process, its host, its renderer, the `App.Text` it made (`void`
+  without one), for the fonts the application adds and the ids they are
+  given, and the host's `Waker`.
 
 - **The application's part of the record.** `zuiRecord` runs after the
   host's poll and before `beginFrame`: the application sets its zoom

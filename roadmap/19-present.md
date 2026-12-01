@@ -282,8 +282,26 @@ swapchain by the surface; `zui_gpu.SwapchainDescription.of(surface)`
 takes its size from it. The host suite fails a surface given for another
 window. A core test finds every kind on its own path and lent buffers of
 their window's kind. Core's `zui` tests rose from 389 to 390 and
-`zui_app`'s from 42 to 43. Remains: the renderer's `init` with an
-allocator, `Io` and preferences; hosts appending `.redraw`
+`zui_app`'s from 42 to 43. Slice 5, across the core, the renderers, the
+hosts and the examples, is done. A renderer's `init` takes a
+`zui.RendererSetup`, its allocator, its `Io`, the window it draws first,
+null for one started before any surface exists, and
+`zui.RendererPreferences`, a `zui.PowerPreference` with
+`zui_gpu.PowerPreference`'s cases and whether to turn on the API's
+validation layers; with the application's text it takes the text after
+it. `zui_app` passes its own allocator and `Io`, the main window's
+surface and the new `Options.renderer_preferences`. The forms that took
+a `zui.Surface` are compile errors naming the new shape, pinned by
+`app_renderer_init_takes_surface` and the two cases updated; a renderer
+that needs a surface and is given none returns `error.SurfaceRequired`,
+as the terminal, WebGL, wire and page renderers and the sokol adapters
+do. The terminal and WebGL renderers fix their memory from the setup's
+allocator instead of the page allocator, the browser's client from
+`std.heap.wasm_allocator`. A `zui_app` test finds the renderer given the
+session's allocator and `Io`, the main surface and a low-power,
+validating preference, its memory allocated from that allocator and
+freed by its `deinit`, and another the default preferences. `zui_app`'s
+tests rose from 43 to 45. Remains: hosts appending `.redraw`
 (`19-present:03-hosts-keep-time`); content streams.
 
 ## 19-present:03-hosts-keep-time — Every host keeps time

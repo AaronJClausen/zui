@@ -2770,8 +2770,9 @@ pub const Renderer = struct {
     batch: QuadBatch,
     scissors: ScissorStack,
 
-    pub fn init(self: *Renderer, surface: zui.Surface) !void {
-        self.device = try .create(surface.path.native_window.win32.hwnd);
+    pub fn init(self: *Renderer, setup: zui.RendererSetup) !void {
+        const surface = setup.surface orelse return error.SurfaceRequired;
+        self.device = try .create(surface.path.native_window.win32.hwnd, setup.preferences.power);
     }
 
     pub fn zuiSubmit(self: *Renderer, surface: zui.Surface, frame: anytype) !void {
@@ -3134,7 +3135,7 @@ pub fn main(init: std.process.Init) !void {
     try host.init(init.io, .{ .title = "Darkroom (remote)", .size = .{ 1440, 900 } });
     defer host.deinit();
     var renderer: Renderer = undefined;
-    try renderer.init(host.zuiSurface(.main));
+    try renderer.init(.{ .gpa = init.gpa, .io = init.io, .surface = host.zuiSurface(.main) });
     defer renderer.deinit();
 
     const stream = try connectTo(init.io, "127.0.0.1:7420");
@@ -3187,7 +3188,8 @@ const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_
 var renderer: zui_webgl.Renderer = .{};
 
 export fn sketchpadInit() bool {
-    renderer.init(.{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, &text) catch return false;
+    const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
+    renderer.init(.{ .gpa = std.heap.wasm_allocator, .io = .failing, .surface = canvas }, &text) catch return false;
     return true;
 }
 

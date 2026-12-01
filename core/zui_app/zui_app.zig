@@ -74,6 +74,8 @@ pub const Options = struct {
     /// detach a surface, to release a frame when it holds every one, or to
     /// finish its queue when the run stops.
     render_thread_answer_ns: u64 = default_render_thread_answer_ns,
+    /// Passed to the renderer's `init` in its `zui.RendererSetup`.
+    renderer_preferences: zui.RendererPreferences = .{},
     /// Receives each notice once: what the loop runs with when it starts,
     /// then the first time each limit is exceeded. The default logs them.
     notify: *const fn (Notice) void = logNotice,
@@ -440,11 +442,11 @@ pub fn loopOf(comptime Host: type) Loop {
 /// each frame's list on the UI thread, after `zuiObserve` and before the
 /// frame is submitted. With `features.chrome_regions`, a host that declares
 /// `zuiChromeRegions` is handed each frame's chrome regions at the same
-/// point. The renderer may declare `pub fn init(self: *Renderer, surface:
-/// zui.Surface) !void`, or with `App.Text` `pub fn init(self: *Renderer,
-/// surface: zui.Surface, text: *const Text) !void`, or with `text: anytype`
-/// for a renderer that draws any text's fonts, and `pub fn deinit(self:
-/// *Renderer) void`. `App.Text` may declare `pub fn init(self:
+/// point. The renderer may declare `pub fn init(self: *Renderer, setup:
+/// zui.RendererSetup) !void`, or with `App.Text` `pub fn init(self:
+/// *Renderer, setup: zui.RendererSetup, text: *const Text) !void`, or with
+/// `text: anytype` for a renderer that draws any text's fonts, and `pub fn
+/// deinit(self: *Renderer) void`. `App.Text` may declare `pub fn init(self:
 /// *Text) !void` and `pub fn deinit(self: *Text) void`. Without `init`,
 /// every field needs a default; with it, the fields that have a default
 /// hold it when `init` is called.
@@ -749,10 +751,11 @@ pub fn Session(comptime App: type) type {
             errdefer if (Text != void and @hasDecl(Text, "deinit")) self.text.deinit();
             if (@hasDecl(Renderer, "init")) {
                 setFieldDefaults(Renderer, &self.renderer);
+                const renderer_setup: zui.RendererSetup = .{ .gpa = setup.gpa, .io = setup.io, .surface = self.host.zuiSurface(.main), .preferences = options.renderer_preferences };
                 if (comptime rendererInitTakesText(App)) {
-                    try self.renderer.init(self.host.zuiSurface(.main), &self.text);
+                    try self.renderer.init(renderer_setup, &self.text);
                 } else {
-                    try self.renderer.init(self.host.zuiSurface(.main));
+                    try self.renderer.init(renderer_setup);
                 }
             } else {
                 self.renderer = .{};
@@ -1562,17 +1565,17 @@ pub fn checkApp(comptime App: type) void {
 
     const renderer_name = @typeName(App.Renderer);
     if (rendererInitTakesText(App)) {
-        const expected_name = "fn (*" ++ renderer_name ++ ", zui.Surface, *const " ++ @typeName(Text) ++ ") !void";
+        const expected_name = "fn (*" ++ renderer_name ++ ", zui.RendererSetup, *const " ++ @typeName(Text) ++ ") !void";
         const parameters = @typeInfo(@TypeOf(App.Renderer.init)).@"fn".params;
         if (parameters[2].type == null) {
-            if (parameters[0].type != *App.Renderer or parameters[1].type != zui.Surface) @compileError("zui_app: " ++ renderer_name ++ ".init must be " ++ expected_name ++ ", or take its text as `anytype`");
+            if (parameters[0].type != *App.Renderer or parameters[1].type != zui.RendererSetup) @compileError("zui_app: " ++ renderer_name ++ ".init must be " ++ expected_name ++ ", or take its text as `anytype`");
         } else if (parameters[2].type == *Text) {
-            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.Surface, *Text) anyerror!void, expected_name);
+            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup, *Text) anyerror!void, expected_name);
         } else {
-            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.Surface, *const Text) anyerror!void, expected_name);
+            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup, *const Text) anyerror!void, expected_name);
         }
     } else if (@hasDecl(App.Renderer, "init")) {
-        expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.Surface) anyerror!void, "fn (*" ++ renderer_name ++ ", zui.Surface) !void");
+        expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup) anyerror!void, "fn (*" ++ renderer_name ++ ", zui.RendererSetup) !void");
     } else for (@typeInfo(App.Renderer).@"struct".fields) |field| {
         if (field.default_value_ptr == null) @compileError("zui_app: " ++ renderer_name ++ " has no `init`, so every field needs a default; `" ++ field.name ++ "` has none");
     }

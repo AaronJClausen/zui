@@ -352,17 +352,18 @@ pub fn Renderer(comptime Ui: type) type {
         pub const MaterialHandle = @FieldType(Ui.RenderCommand.Material, "handle");
         pub const FontId = Ui.FontId;
 
-        /// `init(self, surface, text)` when `Ui` measures text, so the
-        /// stream carries the fonts' fingerprint; `init(self, surface)`
-        /// otherwise.
+        /// `init(self, setup, text)` when `Ui` measures text, so the
+        /// stream carries the fonts' fingerprint; `init(self, setup)`
+        /// otherwise. It writes to its window's connection, so it needs
+        /// `setup.surface`.
         pub const init = if (Ui.has_text) initWithText else initWithoutText;
 
-        fn initWithText(_: *Self, surface: zui.Surface, text: *const Ui.Text) error{UnsupportedSurface}!void {
-            (try hostOf(surface)).fingerprint = wire.fingerprintOf(text);
+        fn initWithText(_: *Self, setup: zui.RendererSetup, text: *const Ui.Text) error{ SurfaceRequired, UnsupportedSurface }!void {
+            (try hostOf(setup.surface orelse return error.SurfaceRequired)).fingerprint = wire.fingerprintOf(text);
         }
 
-        fn initWithoutText(_: *Self, surface: zui.Surface) error{UnsupportedSurface}!void {
-            _ = try hostOf(surface);
+        fn initWithoutText(_: *Self, setup: zui.RendererSetup) error{ SurfaceRequired, UnsupportedSurface }!void {
+            _ = try hostOf(setup.surface orelse return error.SurfaceRequired);
         }
 
         pub fn zuiSubmit(_: *Self, surface: zui.Surface, frame: anytype) error{UnsupportedSurface}!void {
