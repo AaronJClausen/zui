@@ -147,6 +147,19 @@ fn runToClose(session: anytype) !u32 {
     return frames;
 }
 
+/// For an `errdefer` after a session starts: while its render thread runs,
+/// lets go of what the renderer holds and stops the session. A test that
+/// fails without it leaves the render thread waiting for work, and the test
+/// runner waiting for that thread, for ever.
+fn stopRenderThreadAfterFailure(session: anytype) void {
+    if (!session.render_thread_started) return;
+    if (@hasField(@TypeOf(session.renderer), "frames_let_go")) {
+        session.renderer.frames_let_go.set(testing.io);
+        session.renderer.detach_released.set(testing.io);
+    }
+    session.stop();
+}
+
 const save: zui.Id = .of("save");
 const pointer_at_save: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 10, 10 }, .at = .fromNanoseconds(frame_interval_ns) };
 const click_and_typing = [_]zui.Event{
@@ -262,6 +275,7 @@ test "zuiObserve reads each frame on the UI thread, before it is submitted" {
         const App = ObservingApp(Renderer);
         var session: zui_app.Session(App) = undefined;
         try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
         try testing.expectEqual(@as(u32, App.frame_count), try runToClose(&session));
         session.stop();
 
@@ -281,6 +295,7 @@ test "a renderer that declares zui_render_thread draws every frame, in order, on
     const App = FramesApp(TestRenderer(true), 2, 12);
     var session: zui_app.Session(App) = undefined;
     try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    errdefer stopRenderThreadAfterFailure(&session);
     try testing.expectEqual(zui_app.Submission.render_thread, session.report.submission);
     try testing.expectEqual(@as(u32, 12), try runToClose(&session));
     session.stop();
@@ -426,6 +441,7 @@ test "a frame the renderer fails is drawn again once its surface is attached aga
         const App = RecoveringApp(ScriptedRenderer(submits_on_any_thread), .first_frame);
         var session: zui_app.Session(App) = undefined;
         try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
         // A turn detaches the surface, and the next attaches it and polls.
         try testing.expectEqual(@as(u32, App.polls + 1), try runToClose(&session));
         session.stop();
@@ -447,6 +463,7 @@ test "a renderer that fails every frame ends the run once a window has failed ma
         const App = RecoveringApp(ScriptedRenderer(submits_on_any_thread), .always);
         var session: zui_app.Session(App) = undefined;
         try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
         try testing.expectError(error.DeviceLost, runToClose(&session));
         session.stop();
 
@@ -462,6 +479,7 @@ test "a render thread that does not answer a detach or the stop is waited on no 
     const App = TwoWindowsApp(ScriptedRenderer(true));
     var session: zui_app.Session(App) = undefined;
     try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record, .render_thread_answer_ns = 20 * std.time.ns_per_ms });
+    errdefer stopRenderThreadAfterFailure(&session);
     session.renderer.io = testing.io;
     session.renderer.hangs_in_detach = true;
     const started: std.Io.Clock.Timestamp = .now(testing.io, .awake);
@@ -569,6 +587,7 @@ test "a window is declared only when its frame clock is ready, and the host is t
         const App = ClockApp(ScriptedRenderer(submits_on_any_thread));
         var session: zui_app.Session(App) = undefined;
         try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
         try testing.expectEqual(@as(u32, 4), try runToClose(&session));
         session.stop();
 
@@ -669,6 +688,7 @@ test "with a render thread, the host is told of a frame only once the frames bef
     const App = HeldFramesApp(4);
     var session: zui_app.Session(App) = undefined;
     try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    errdefer stopRenderThreadAfterFailure(&session);
     // The render thread holds frame 0 in its submit while the UI thread declares frame 1.
     try testing.expect(try session.frame());
     try testing.expect(try session.frame());
@@ -703,6 +723,7 @@ test "a waited-on loop waits for a frame the render thread holds no longer than 
     const App = HeldFramesApp(4);
     var session: zui_app.Session(App) = undefined;
     try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record, .render_thread_answer_ns = 20 * std.time.ns_per_ms });
+    errdefer stopRenderThreadAfterFailure(&session);
     try testing.expect(try session.frame());
     try testing.expect(try session.frame());
 
@@ -1163,6 +1184,7 @@ test "a host that bridges semantics is handed each frame's list on the UI thread
         const App = AccessibleApp(SemanticsHost, Renderer, true);
         var session: zui_app.Session(App) = undefined;
         try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
         try testing.expectEqual(zui.SemanticsCapacity{ .nodes = 16, .text_bytes = App.Ui.limits.max_text_bytes }, session.host.base.window.semantics);
         try testing.expectEqual(zui_app.Accessibility.bridged, session.report.accessibility);
         try testing.expectEqual(@as(u32, App.frame_count), try runToClose(&session));
@@ -1292,6 +1314,7 @@ test "a custom title bar opens the window with it, and the host is handed each f
     const App = TitleBarApp(TitleBarHost, true);
     var session: zui_app.Session(App) = undefined;
     try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .title_bar = .custom, .notify = Notices.record });
+    errdefer stopRenderThreadAfterFailure(&session);
     try testing.expectEqual(zui.TitleBar.custom, session.host.base.window.title_bar);
     try testing.expect(session.report.capabilities.custom_title_bar);
     try testing.expectEqual(@as(u32, App.frame_count), try runToClose(&session));
@@ -1557,6 +1580,7 @@ test "with a render thread, every window's frames and surfaces go through it, an
     const App = TwoWindowsApp(WindowsRenderer(true));
     var session: zui_app.Session(App) = undefined;
     try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    errdefer stopRenderThreadAfterFailure(&session);
     try testing.expectEqual(zui_app.Submission.render_thread, session.report.submission);
     try testing.expectEqual(@as(u32, 4), try runToClose(&session));
     session.stop();

@@ -67,7 +67,7 @@ slices it then.
 | `16-defects:27-lint-job-name` The lint job is named for what it runs | done: the name lists the scripts' tests |
 | `16-defects:28-gate-caches` The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
 | `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
-| `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: the run steps are named; a hang to reproduce and a stack to take, on Windows |
+| `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 
 ---
 
@@ -1753,9 +1753,9 @@ No timeout is raised and no retry is added.
 **Done when.**
 
 - [x] a failing run step names the module it tests
-- [ ] the hang reproduced on Windows, or 200 runs of every shard-2
+- [x] the hang reproduced on Windows, or 200 runs of every shard-2
   binary in ReleaseFast under load pass without it
-- [ ] its cause found from the hung process's stacks and fixed, or
+- [x] its cause found from the hung process's stacks and fixed, or
   reported to Zig with a reduced case
 - [ ] three full-matrix runs pass core's Windows shards
 
@@ -1766,5 +1766,53 @@ No timeout is raised and no retry is added.
 **Status.** Opened 2026-11-30 from the failure above. The first slice is
 done: each of core's unit-test run steps is named after the module it
 tests, such as `run test zui_wire`, and the summary lines read
-`+- run test zui_widgets 1 pass (1 total)`. What remains needs Windows:
-reproducing the hang, taking the stacks and fixing the cause.
+`+- run test zui_widgets 1 pass (1 total)`.
+
+The second slice ran on Windows 11, 20 logical cores, with Zig 0.16.0,
+shard 2's eight binaries built in ReleaseFast and copied out of the
+cache. A Python driver spoke the build runner's protocol to each
+(`--listen=-`: the metadata, every test by index, then `exit`), allowed
+60 s for every answer outside a test and 120 s inside one, and took
+every thread's stack with `cdb` from a process that passed either.
+Without a pinned affinity, 16 drivers beside 20 busy loops ran each
+binary 200 times in 157 s, and 381 runs of
+`zig build test-unit-2 -Doptimize=ReleaseFast`, six at a time beside 16
+busy loops, ran 3,048 binaries in 360 s, a watcher taking the stacks of
+any test binary alive 20 s: neither met a timeout or a binary that
+outlived its runner. Pinned to four cores, as CI's runner has, with
+eight drivers and four busy loops, `zui_app` hung 6 times in about 650
+runs, always in "a waited-on loop waits for a frame the render thread
+holds no longer than Options.render_thread_answer_ns, and lives on".
+All four captures read alike: the main thread was in the test runner's
+`mainServer` → `Io.Threaded.deinit` → `join`, waiting for its pool, and
+the one worker was `zui_app`'s `submitPending` →
+`Queue.getOneUncancelable`, waiting for a frame or the queue's close.
+The test had failed under load before its `session.stop()`, the only
+call that closes that queue, and returned with its render thread still
+running on the session in its dead stack frame. In Debug, a failure
+injected at the same place made that thread panic on the overwritten
+`frames_let_go` event ("reached unreachable", `std/Io.zig:1842`); in
+ReleaseFast the same use after return is undefined, and here ended as
+the wait above.
+
+The fix is in `zui_app`'s tests: eleven tests that run a render thread
+and stop their session only after their expectations now
+`errdefer stopRenderThreadAfterFailure(&session)`, which, while the
+render thread runs, lets go of what the scripted renderer holds and
+stops the session. With the same failure injected the binary reports
+the failure and exits; the pinned run that hung 4 times before ran its
+800 runs with no hang, the test's 18 failures under load each reported
+as one. `test-unit-2` passes in Debug and in ReleaseFast.
+
+The hang reproduced here was inside a test, where the build runner has
+no limit, and CI's failure was the 60 s limit outside one, so this does
+not show what CI met: a render thread left on a dead frame can write
+into the runner's own state, but no run here showed that. Two tests
+fail under the pinned load and pass otherwise: in 800 pinned runs, "a
+render thread that does not answer a detach or the stop is waited on no
+longer than Options.render_thread_answer_ns" failed 61 times ("expected
+.detach, found .release"), "a waited-on loop …" 18 times ("expected 2,
+found 3"), and `zui_testing`'s "a host whose wait strands an event
+posted to one window between the polls of two fails the suite" 10
+times; each wants its own item. What remains is three full-matrix runs
+that pass core's Windows shards.
