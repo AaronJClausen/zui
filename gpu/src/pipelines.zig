@@ -168,6 +168,12 @@ pub const MaterialOptions = struct {
     /// `material_uniforms.material_parameters[0]` and `[1]`. Without it
     /// the material has no WGSL, and a WebGPU backend draws its fallback.
     wgsl_color_function: ?[]const u8 = null,
+    /// MSL defining `float4 zuiMaterialColor(float2 position, float2 size,
+    /// float4 fallback, constant MaterialUniforms& material_uniforms)`, as
+    /// `color_function` in GLSL, the parameters being
+    /// `material_uniforms.material_parameters[0]` and `[1]`. Without it
+    /// the material has no MSL, and a Metal backend draws its fallback.
+    msl_color_function: ?[]const u8 = null,
 };
 
 /// The material hook: the pipeline a material's batch is drawn with in
@@ -185,6 +191,7 @@ pub const MaterialOptions = struct {
 ///     .spirv_fragment = &aurora_spirv,
 ///     .hlsl_fragment = @embedFile("aurora.dxbc"),
 ///     .wgsl_color_function = @embedFile("aurora.wgsl"),
+///     .msl_color_function = @embedFile("aurora.metal"),
 /// });
 /// try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
 /// ```
@@ -201,6 +208,10 @@ pub fn material(comptime options: MaterialOptions) gpu.MaterialDescription {
             .wgsl = if (options.wgsl_color_function) |wgsl_color_function| .{
                 .vertex = .{ .code = comptime vertex.source(.wgsl) },
                 .fragment = .{ .code = comptime materialWgslSource(options.name, wgsl_color_function) },
+            } else null,
+            .msl = if (options.msl_color_function) |msl_color_function| .{
+                .vertex = .{ .code = comptime vertex.source(.msl), .entry = metal_bindings.entry_point },
+                .fragment = .{ .code = comptime materialMslSource(options.name, msl_color_function), .entry = metal_bindings.entry_point },
             } else null,
         },
     };
@@ -239,6 +250,20 @@ pub fn materialHlslSource(comptime material_name: []const u8, comptime color_fun
 /// ```
 pub fn materialWgslSource(comptime material_name: []const u8, comptime color_function: []const u8) []const u8 {
     return comptime Variant.materialFragment(material_name, .{ .wgsl = color_function }).source(.wgsl);
+}
+
+/// The MSL of a material's fragment stage, which `material` makes itself
+/// from `MaterialOptions.msl_color_function`, since Metal takes its
+/// shaders as text. Compiling it while writing the material catches what
+/// a Metal backend would otherwise reject when it starts:
+///
+/// ```zig
+/// const aurora_msl = zui_gpu.pipelines.materialMslSource("aurora", @embedFile("aurora.metal"));
+/// // Written to aurora.frag.metal, then, on a Mac:
+/// // xcrun -sdk macosx metal -std=metal3.0 -Werror -c aurora.frag.metal -o aurora.air
+/// ```
+pub fn materialMslSource(comptime material_name: []const u8, comptime color_function: []const u8) []const u8 {
+    return comptime Variant.materialFragment(material_name, .{ .msl = color_function }).source(.msl);
 }
 
 /// zui's own material: a soft band of a second color, the working color
@@ -293,6 +318,10 @@ fn shadersOf(comptime vertex: Variant, comptime fragment: Variant) contract.Shad
         .spirv = .{ .vertex = .{ .code = vertex.spirv() }, .fragment = .{ .code = fragment.spirv() } },
         .hlsl = .{ .vertex = .{ .code = vertex.dxbc() }, .fragment = .{ .code = fragment.dxbc() } },
         .wgsl = assembledCode(vertex, fragment, .wgsl),
+        .msl = .{
+            .vertex = .{ .code = vertex.source(.msl), .entry = metal_bindings.entry_point },
+            .fragment = .{ .code = fragment.source(.msl), .entry = metal_bindings.entry_point },
+        },
     };
 }
 
@@ -455,6 +484,24 @@ pub const webgpu_bindings = struct {
     pub const uniform_group = 1;
 };
 
+/// The argument tables of every pipeline's one layout on Metal. Texture
+/// slot `n` is `[[texture(n)]]`, read only by `read`, and uniform range
+/// `n` is `[[buffer(n)]]`, each block a `constant` struct whose MSL
+/// layout is the same bytes as its std140 one. The instance attribute at
+/// `location` n is the vertex stage's `[[attribute(n)]]`, its vertex
+/// buffer at `instance_buffer`. Each stage's entry point is
+/// `entry_point`, in a library of its own.
+pub const metal_bindings = struct {
+    /// MSL reserves `main`.
+    pub const entry_point = "main0";
+    /// The one sampler, bilinear and clamped to the edge, is
+    /// `[[sampler(sampler)]]`.
+    pub const sampler = 0;
+    /// The buffer index the instances' vertex buffer is bound at, the
+    /// last of the vertex stage's, clear of every uniform range.
+    pub const instance_buffer = 30;
+};
+
 comptime {
     std.debug.assert(@sizeOf(DrawUniforms) == 48);
     std.debug.assert(@offsetOf(DrawUniforms, "scene_texture_in_slot") == 16);
@@ -476,6 +523,14 @@ comptime {
     std.debug.assert(std.mem.indexOf(u8, shader_sources.Dialect.hlsl.preamble(), hlsl_sampler) != null);
     const wgsl_sampler = std.fmt.comptimePrint("@group({d}) @binding({d}) var zui_sampler: sampler;", .{ webgpu_bindings.texture_group, webgpu_bindings.sampler_binding });
     std.debug.assert(std.mem.eql(u8, shader_sources.Dialect.wgsl.preamble(), wgsl_sampler ++ "\n"));
+    std.debug.assert(metal_bindings.instance_buffer >= contract.max_uniform_bindings);
+    const metal_sampler = std.fmt.comptimePrint("sampler zui_sampler [[sampler({d})]]", .{metal_bindings.sampler});
+    const metal_entry_point = std.fmt.comptimePrint(" {s}(", .{metal_bindings.entry_point});
+    for (Variant.all) |variant| {
+        const msl = variant.source(.msl);
+        std.debug.assert(std.mem.indexOf(u8, msl, metal_sampler) != null);
+        std.debug.assert(std.mem.indexOf(u8, msl, metal_entry_point) != null);
+    }
     const hlsl_vertex = Variant.primitiveVertex(.color).source(.hlsl);
     for (0..instanceAttributes(.color).len) |location| {
         const semantic = std.fmt.comptimePrint(": {s}{d},", .{ direct3d_registers.instance_semantic, location });

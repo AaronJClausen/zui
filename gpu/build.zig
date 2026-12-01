@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const shader_sources = @import("src/shader_sources.zig");
 
 pub fn build(b: *std.Build) void {
@@ -35,23 +36,26 @@ pub fn build(b: *std.Build) void {
 }
 
 /// None of these steps is part of `test` or `check`: each needs the
-/// Khronos tools, the Windows SDK's fxc or naga on the path, and the build
-/// reads only the SPIR-V and DXBC committed beside the sources and the
-/// WGSL it assembles itself.
+/// Khronos tools, the Windows SDK's fxc, naga or Xcode's Metal compiler,
+/// and the build reads only the SPIR-V and DXBC committed beside the
+/// sources and the WGSL and MSL it assembles itself.
 fn addShaderSteps(b: *std.Build) void {
     const check_glsl = b.step("shaders-check-glsl", "Validate each GLSL and GLSL ES stage with glslangValidator and each committed SPIR-V file with spirv-val");
     const check_hlsl = b.step("shaders-check-hlsl", "Compile each HLSL stage with fxc, warnings as errors");
     const check_wgsl = b.step("shaders-check-wgsl", "Validate each WGSL stage with naga");
+    const check_msl = b.step("shaders-check-msl", "Compile each MSL stage with Xcode's metal, warnings as errors (macOS)");
     const regenerate_spirv = b.step("shaders-spirv", "Compile each stage's Vulkan GLSL into its committed SPIR-V file with glslangValidator");
     const regenerate_dxbc = b.step("shaders-dxbc", "Compile each stage's HLSL into its committed DXBC file with fxc");
-    const check_shaders = b.step("shaders-check", "Run shaders-check-glsl, shaders-check-hlsl and shaders-check-wgsl");
+    const check_shaders = b.step("shaders-check", "Run shaders-check-glsl, shaders-check-hlsl and shaders-check-wgsl, and on macOS shaders-check-msl");
     const regenerate_shaders = b.step("shaders", "Run shaders-spirv and shaders-dxbc");
     check_shaders.dependOn(check_glsl);
     check_shaders.dependOn(check_hlsl);
     check_shaders.dependOn(check_wgsl);
+    if (builtin.os.tag == .macos) check_shaders.dependOn(check_msl);
     regenerate_shaders.dependOn(regenerate_spirv);
     regenerate_shaders.dependOn(regenerate_dxbc);
     const naga = nagaProgram(b);
+    const xcrun = b.findProgram(&.{"xcrun"}, &.{}) catch null;
 
     const sources = b.addWriteFiles();
     const update_spirv = b.addUpdateSourceFiles();
@@ -96,7 +100,19 @@ fn addShaderSteps(b: *std.Build) void {
             validate_wgsl.stdio = .inherit;
             check_wgsl.dependOn(&validate_wgsl.step);
         }
+
+        const msl_source = sources.add("msl/" ++ name ++ ".metal", comptime variant.source(.msl));
+        if (xcrun) |xcrun_path| {
+            const compile_msl = b.addSystemCommand(&.{ xcrun_path, "-sdk", "macosx", "metal", "-std=metal3.0", "-Werror", "-c" });
+            compile_msl.setName("metal " ++ name);
+            compile_msl.addFileArg(msl_source);
+            compile_msl.addArg("-o");
+            _ = compile_msl.addOutputFileArg(name ++ ".air");
+            compile_msl.stdio = .inherit;
+            check_msl.dependOn(&compile_msl.step);
+        }
     }
+    if (xcrun == null) check_msl.dependOn(&b.addFail("xcrun is not on the path; MSL compiles only on macOS, with Xcode and its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`)").step);
     if (naga == null) check_wgsl.dependOn(&b.addFail("naga is neither on the path nor in cargo's bin directory; install it with `cargo install naga-cli --locked`").step);
 }
 

@@ -362,6 +362,26 @@ jobs:
       - name: Fail if the committed DXBC is not what the sources compile to
         run: zig build shaders-dxbc && git diff --exit-code -- src/shaders/dxbc
 
+  # Xcode 26 ships the Metal compiler as a component downloaded apart from
+  # Xcode itself.
+  gpu-shaders-msl:
+    name: "gpu: compile the MSL (macos-latest)"
+    needs: changes
+    if: needs.changes.outputs.gpu == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: gpu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - name: Make sure Xcode's Metal toolchain is installed
+        run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - run: zig build shaders-check-msl
+
   # Mesa's EGL draws on llvmpipe, with no GPU and no display, so the
   # backend's tests run here rather than skip.
   gpu-gl:

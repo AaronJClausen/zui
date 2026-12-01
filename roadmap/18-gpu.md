@@ -12,9 +12,9 @@ renderer built with two backends starts the second when the first fails;
 no sokol anywhere in the repository.
 
 **Status.** In progress: `18-gpu:01-contract` is done; the shaders are
-in GLSL, GLSL ES and SPIR-V, and OpenGL 3.3 draws them offscreen
-(`18-gpu:04-opengl`, slice 1); the other languages and backends are
-next.
+in GLSL, GLSL ES, SPIR-V, HLSL (DXBC), WGSL and MSL, and OpenGL 3.3
+draws them offscreen (`18-gpu:04-opengl`, slice 1); the other backends
+are next.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -25,7 +25,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `18-gpu:01-contract` The GPU contract | done |
-| `18-gpu:02-shaders` The shaders | in progress |
+| `18-gpu:02-shaders` The shaders | in progress, waiting on CI |
 | `18-gpu:03-direct3d` Direct3D | not started |
 | `18-gpu:04-opengl` OpenGL and OpenGL ES | in progress |
 | `18-gpu:05-webgl2` WebGL 2 | not started |
@@ -174,7 +174,9 @@ offline by `zig build shaders` in `gpu/`, and the SPIR-V committed. HLSL
 is Shader Model 5.1, one source per stage beside the GLSL, compiled to
 DXBC by fxc in the same step and committed. WGSL is one source per stage
 beside them too, a variant's defines given as `bool` constants, and
-embedded as text, since WebGPU compiles it.
+embedded as text, since WebGPU compiles it. MSL is one source per stage
+beside them as well, a variant's defines given as `#define`s, and
+embedded as text, since Metal compiles it.
 
 **Waits for** `18-gpu:01-contract`, `17-draw:03-cpu-reference`.
 
@@ -273,7 +275,56 @@ tests go from 30 to 35: every description's entry points, every
 `@location`s against `instanceAttributes`, each uniform block's WGSL
 layout member by member against its Zig struct, and the WGSL material.
 No pixel has been drawn by the WGSL yet: `18-gpu:07-webgpu` checks it
-against the CPU reference. Next: MSL, then sokol-shdc removed with
+against the CPU reference. Slice 5 is written: every stage of the set in
+MSL, Metal Shading Language 3.0, by hand beside the HLSL and WGSL, line
+for line, in the same shared parts (`gpu/src/shaders/*.metal`),
+assembled per variant at comptime with the defines as `#define`s; the
+assembled GLSL, GLSL ES, Vulkan GLSL, HLSL and WGSL of all 11 variants
+hash the same as at `a482dea`, and `zig build shaders-spirv` leaves the
+committed SPIR-V unchanged. Each description's `msl` is the assembled
+text, entry point `main0` in each stage, since MSL reserves `main`;
+nothing is compiled or committed from it. Where MSL's rules differ from
+the HLSL's, the MSL is restructured without changing a result: MSL has
+no mutable variable at program scope, so the HLSL's `static` copies of
+the varyings, `varyingsAt` and `readVaryings` go, and the vertex stage
+fills a `Varyings` struct, which is the fragment stage's `[[stage_in]]`
+and is passed as `thread const Varyings&` to each function that read a
+copy; textures, uniform buffers and the sampler are the entry point's
+parameters, so each function that read one takes it (`pixelCentre` and
+`slotOfSceneTexture` the `DrawUniforms`, `blurAlong` the `BlurUniforms`
+and its source, and a material's `zuiMaterialColor` its
+`MaterialUniforms` as a fourth parameter); the two table reads are one
+`tableTexel(table, texel)`; the scene texture is picked by its slot
+once, in the fragment entry point's `switch`, and passed through
+`textured` to `glyph` or `image`, where the HLSL picks it at each texel
+read, the same texture either way; `device` and `fragment`, which MSL
+reserves, are renamed; the instance attributes are an `Instance`
+struct's members; vector choices are `select`; and, as in HLSL, the
+vertex stage flips y for Metal's clip space. No uniform block holds a
+3-vector, so MSL's 16-byte `float3` changes no layout. The binding
+layout is written down once in `pipelines.metal_bindings`: texture slot
+`n` at `[[texture(n)]]`, uniform range `n` at `[[buffer(n)]]`, the
+sampler at `[[sampler(0)]]`, instance attribute `n` at
+`[[attribute(n)]]` with the instances' vertex buffer at buffer index 30,
+clear of every uniform range. An application's material gives
+`MaterialOptions.msl_color_function`, and `materialMslSource` is its
+stage to compile; `sheenMaterial` ships `sheen.material.metal`.
+`shaders-check-msl` compiles all 11 stages with
+`xcrun -sdk macosx metal -std=metal3.0 -Werror`; on macOS it is part of
+`shaders-check`, and elsewhere it fails saying xcrun is not on the path.
+CI's `gpu-shaders-msl` runs it on `macos-latest`, downloading Xcode's
+Metal toolchain where the runner lacks it. No Metal compiler runs on
+Linux: here the MSL was compiled only as C++ against a stand-in for
+`metal_stdlib`, which checks names, arity and types but not Metal's own
+rules. `gpu`'s tests go from 35 to 40: the MSL material, every stage's
+entry points and qualifiers, every `[[texture]]`, `[[buffer]]` and
+`[[sampler]]` against `metal_bindings`, the vertex stage's
+`[[attribute]]`s against `instanceAttributes`, and each uniform block's
+MSL layout member by member against its Zig struct. No pixel has been
+drawn by the MSL yet: `14-macos:05-metal` checks it against the CPU
+reference, compiling it with fast math off, which Metal's compiler turns
+on by default. Waiting on CI: the first run of `gpu-shaders-msl`
+compiling all 11 stages. Next: sokol-shdc removed with
 `18-gpu:08-retire-sokol`.
 
 ## 18-gpu:03-direct3d — Direct3D

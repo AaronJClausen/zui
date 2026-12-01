@@ -14,6 +14,8 @@ pub const Dialect = enum {
     hlsl,
     /// WebGPU's, handed to its implementation as text.
     wgsl,
+    /// Metal's, Metal Shading Language 3.0, handed to Metal as text.
+    msl,
 
     pub fn preamble(dialect: Dialect) []const u8 {
         return switch (dialect) {
@@ -22,6 +24,7 @@ pub const Dialect = enum {
             .vulkan => "#version 450\n" ++ vulkan_macros,
             .hlsl => "SamplerState zui_sampler : register(s0);\n",
             .wgsl => "@group(0) @binding(16) var zui_sampler: sampler;\n",
+            .msl => "#include <metal_stdlib>\nusing namespace metal;\n",
         };
     }
 
@@ -31,6 +34,7 @@ pub const Dialect = enum {
             .glsl, .glsl_es, .vulkan => ".glsl",
             .hlsl => ".hlsl",
             .wgsl => ".wgsl",
+            .msl => ".metal",
         };
     }
 
@@ -94,18 +98,20 @@ pub const ColorFunction = struct {
     glsl: []const u8 = "",
     hlsl: []const u8 = "",
     wgsl: []const u8 = "",
+    msl: []const u8 = "",
 
     fn of(color_function: ColorFunction, dialect: Dialect) []const u8 {
         return switch (dialect) {
             .glsl, .glsl_es, .vulkan => color_function.glsl,
             .hlsl => color_function.hlsl,
             .wgsl => color_function.wgsl,
+            .msl => color_function.msl,
         };
     }
 };
 
 /// What sets a variant's text apart, each field `ZUI_<FIELD>` in the
-/// shared parts: defined or not in GLSL and HLSL, and in WGSL, which has
+/// shared parts: defined or not in GLSL, HLSL and MSL, and in WGSL, which has
 /// no preprocessor, a `bool` constant every variant declares.
 pub const Defines = struct {
     extended_color: bool = false,
@@ -120,7 +126,7 @@ pub const Defines = struct {
                 const name = "ZUI_" ++ upperCase(field.name);
                 const defined = @field(defines, field.name);
                 all = all ++ switch (dialect) {
-                    .glsl, .glsl_es, .vulkan, .hlsl => if (defined) "#define " ++ name ++ "\n" else "",
+                    .glsl, .glsl_es, .vulkan, .hlsl, .msl => if (defined) "#define " ++ name ++ "\n" else "",
                     .wgsl => "const " ++ name ++ " = " ++ (if (defined) "true" else "false") ++ ";\n",
                 };
             }
@@ -226,6 +232,7 @@ pub const Variant = struct {
         .glsl = @embedFile("shaders/sheen.material.glsl"),
         .hlsl = @embedFile("shaders/sheen.material.hlsl"),
         .wgsl = @embedFile("shaders/sheen.material.wgsl"),
+        .msl = @embedFile("shaders/sheen.material.metal"),
     });
 
     pub fn presentFragment(comptime presenting: Presenting) Variant {
@@ -245,7 +252,7 @@ pub const Variant = struct {
                     .vertex => "#define ZUI_VARYING out\n",
                     .fragment => "#define ZUI_VARYING in\n",
                 },
-                .hlsl, .wgsl => {},
+                .hlsl, .wgsl, .msl => {},
             }
             for (variant.parts, 0..) |part, index| {
                 text = text ++ (if (index == 0) "" else "\n") ++ @embedFile("shaders/" ++ part ++ dialect.extension());

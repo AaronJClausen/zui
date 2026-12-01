@@ -196,7 +196,10 @@ minutes:
   `shaders-spirv`, failing when the SPIR-V it compiles differs from what
   is committed; and in a job on Windows with the fxc of Windows SDK
   10.0.26100.0 on the path, `shaders-check-hlsl`, then `shaders-dxbc`,
-  failing when the DXBC it compiles differs from what is committed;
+  failing when the DXBC it compiles differs from what is committed; and
+  in a job on macOS, `gpu-shaders-msl`, which downloads Xcode's Metal
+  toolchain where the runner's Xcode lacks it, `shaders-check-msl`,
+  which compiles each MSL stage with `-Werror`;
 - `gpu/gl/`, the OpenGL backend, when it or a package it names changes,
   in a job from the root with Mesa's EGL installed, where its tests draw
   on llvmpipe with no GPU and no display: `test-all` and `check-all`

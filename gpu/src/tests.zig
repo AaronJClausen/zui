@@ -308,15 +308,11 @@ const every_primitive_pipeline = pipelines: {
     break :pipelines descriptions[0..].*;
 };
 
-test "the primitive pipelines have code in GLSL, GLSL ES, SPIR-V, HLSL and WGSL, and none yet in MSL" {
+test "the primitive pipelines have code in every language" {
     try testing.expectEqual(8, every_primitive_pipeline.len);
     for (&every_primitive_pipeline) |*description| {
         for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
-            const expected = switch (language) {
-                .glsl, .glsl_es, .spirv, .hlsl, .wgsl => true,
-                .msl => false,
-            };
-            try testing.expectEqual(expected, description.codeFor(language) != null);
+            try testing.expect(description.codeFor(language) != null);
         }
         const glsl = description.shaders.glsl.?;
         const glsl_es = description.shaders.glsl_es.?;
@@ -350,14 +346,10 @@ fn pipelineOfMaterial(material: zui_gpu.MaterialDescription, format: zui_gpu.Tex
     return .{ .name = material.name, .shaders = material.shaders, .target_format = format, .instance_stride = instance_stride };
 }
 
-test "the blur's passes, the sheen material and the present have code in GLSL, GLSL ES, SPIR-V, HLSL and WGSL, and none yet in MSL" {
+test "the blur's passes, the sheen material and the present have code in every language" {
     for (every_drawing_pipeline[every_primitive_pipeline.len..]) |description| {
         for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
-            const expected = switch (language) {
-                .glsl, .glsl_es, .spirv, .hlsl, .wgsl => true,
-                .msl => false,
-            };
-            try testing.expectEqual(expected, description.codeFor(language) != null);
+            try testing.expect(description.codeFor(language) != null);
         }
         try testing.expectStringStartsWith(description.shaders.glsl.?.fragment.code, "#version 330 core\n");
         try testing.expectStringStartsWith(description.shaders.glsl_es.?.fragment.code, "#version 300 es\n");
@@ -414,6 +406,7 @@ test "an application's material is the hook's fragment stage around its color fu
     try testing.expectEqual(null, glsl_only.shaders.spirv);
     try testing.expectEqual(null, glsl_only.shaders.hlsl);
     try testing.expectEqual(null, glsl_only.shaders.wgsl);
+    try testing.expectEqual(null, glsl_only.shaders.msl);
     try testing.expect(std.mem.endsWith(u8, glsl_only.shaders.glsl.?.fragment.code, color_function));
     try testing.expectStringStartsWith(zui_gpu.pipelines.materialVulkanSource("plain", color_function), "#version 450\n");
     const sheen_shaders = comptime zui_gpu.pipelines.sheenMaterial(.color).shaders;
@@ -608,6 +601,194 @@ test "each WGSL uniform block lays out the bytes of its Zig struct" {
         .{ "material_parameters", "parameters" },
     });
     try expectWgslStructMatches(pipelines.PresentUniforms, pipelines.present(.{ .output = .scrgb_fp16 }).shaders.wgsl.?.fragment.code, "PresentUniforms", &.{
+        .{ "sdr_white", "sdr_white" },
+    });
+}
+
+test "an application's MSL material is the hook's fragment stage around its color function" {
+    const color_function = "float4 zuiMaterialColor(float2 position, float2 size, float4 fallback, constant MaterialUniforms& material_uniforms) { return fallback; }\n";
+    const source = zui_gpu.pipelines.materialMslSource("plain", color_function);
+    try testing.expect(std.mem.endsWith(u8, source, color_function));
+    try testing.expect(std.mem.indexOf(u8, source, "constant MaterialUniforms& material_uniforms [[buffer(1)]]") != null);
+    const with_msl = zui_gpu.pipelines.material(.{
+        .name = "plain",
+        .colors = .extended_color,
+        .color_function = "vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback) { return fallback; }\n",
+        .msl_color_function = color_function,
+    });
+    const msl = with_msl.shaders.msl.?;
+    try testing.expectEqualStrings(source, msl.fragment.code);
+    try testing.expectEqualStrings(zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders.msl.?.vertex.code, msl.vertex.code);
+    try testing.expectEqualStrings(zui_gpu.pipelines.metal_bindings.entry_point, msl.fragment.entry);
+}
+
+test "each MSL stage's entry points are of its stage, named as its description names them" {
+    for (&every_drawing_pipeline) |*description| {
+        const msl = description.shaders.msl.?;
+        for ([_]struct { zui_gpu.ShaderStage, []const u8, []const u8 }{
+            .{ msl.vertex, "\nvertex ", "\nfragment " },
+            .{ msl.fragment, "\nfragment ", "\nvertex " },
+        }) |stage_and_qualifiers| {
+            const stage, const qualifier, const other_qualifier = stage_and_qualifiers;
+            try testing.expectStringStartsWith(stage.code, "#include <metal_stdlib>\nusing namespace metal;\n");
+            try testing.expectEqualStrings(zui_gpu.pipelines.metal_bindings.entry_point, stage.entry);
+            try testing.expectEqual(0, std.mem.count(u8, stage.code, other_qualifier));
+            const entry_points = std.mem.count(u8, stage.code, qualifier);
+            const has_alternatives = std.mem.indexOf(u8, stage.code, "\n#ifdef ZUI_") != null;
+            try testing.expect(entry_points == 1 or (entry_points == 2 and has_alternatives));
+            var rest = stage.code;
+            while (std.mem.indexOf(u8, rest, qualifier)) |qualifier_at| {
+                rest = rest[qualifier_at + qualifier.len ..];
+                const declaration = rest[0..std.mem.indexOfScalar(u8, rest, '(').?];
+                try testing.expect(std.mem.endsWith(u8, declaration, " " ++ zui_gpu.pipelines.metal_bindings.entry_point));
+            }
+        }
+    }
+}
+
+/// The number of the attribute `[[<attribute>(n)]]` that ends `line`.
+fn mslAttributeIndex(line: []const u8, attribute: []const u8) !u32 {
+    const attribute_at = std.mem.lastIndexOf(u8, line, "[[").? + "[[".len;
+    const opening = line[attribute_at..];
+    try testing.expectStringStartsWith(opening, attribute);
+    try testing.expectEqual('(', opening[attribute.len]);
+    return std.fmt.parseInt(u32, opening[attribute.len + 1 .. std.mem.indexOfScalar(u8, opening, ')').?], 10);
+}
+
+test "the MSL binds each texture, the sampler and each uniform block where metal_bindings says" {
+    const bindings = zui_gpu.pipelines.metal_bindings;
+    const texture_prefix = "texture2d<float> zui_texture_";
+    var texture_slots_seen: std.StaticBitSet(zui_gpu.max_texture_bindings) = .initEmpty();
+    var declarations: usize = 0;
+    for (&every_drawing_pipeline) |*description| {
+        const msl = description.shaders.msl.?;
+        for ([_][]const u8{ msl.vertex.code, msl.fragment.code }) |code| {
+            var lines = std.mem.tokenizeScalar(u8, code, '\n');
+            while (lines.next()) |untrimmed_line| {
+                const line = std.mem.trim(u8, untrimmed_line, " ,){");
+                if (std.mem.indexOf(u8, line, "[[texture(") != null) {
+                    const slot = try mslAttributeIndex(line, "texture");
+                    try testing.expectStringStartsWith(line, texture_prefix);
+                    const numbered = line[texture_prefix.len..];
+                    try testing.expectEqual(slot, try std.fmt.parseInt(u32, numbered[0..std.mem.indexOfScalar(u8, numbered, ' ').?], 10));
+                    texture_slots_seen.set(slot);
+                } else if (std.mem.indexOf(u8, line, "[[buffer(") != null) {
+                    const buffer = try mslAttributeIndex(line, "buffer");
+                    try testing.expectStringStartsWith(line, "constant ");
+                    const range: u32 = if (std.mem.indexOf(u8, line, "& draw_uniforms ") != null) zui_gpu.pipelines.uniform_ranges.draw else zui_gpu.pipelines.uniform_ranges.pass;
+                    try testing.expectEqual(range, buffer);
+                    try testing.expect(buffer != bindings.instance_buffer);
+                } else if (std.mem.indexOf(u8, line, "[[sampler(") != null) {
+                    try testing.expectStringStartsWith(line, "sampler zui_sampler ");
+                    try testing.expectEqual(bindings.sampler, try mslAttributeIndex(line, "sampler"));
+                } else continue;
+                declarations += 1;
+            }
+        }
+    }
+    try testing.expect(declarations > 3 * every_drawing_pipeline.len);
+    try testing.expectEqual(zui_gpu.pipelines.texture_slots.source + 1, texture_slots_seen.count());
+    try testing.expect(texture_slots_seen.isSet(zui_gpu.pipelines.texture_slots.source));
+}
+
+test "the MSL vertex stage reads each instance attribute at its index, as its format arrives" {
+    for (std.enums.values(zui_gpu.pipelines.Colors)) |colors| {
+        const vertex = switch (colors) {
+            inline else => |tag| zui_gpu.pipelines.primitives(.{ .colors = tag }).shaders.msl.?.vertex.code,
+        };
+        try testing.expect(std.mem.indexOf(u8, vertex, "Instance instance [[stage_in]]") != null);
+        const header = "struct Instance {\n";
+        const body_at = std.mem.indexOf(u8, vertex, header).? + header.len;
+        const body = vertex[body_at..][0..std.mem.indexOf(u8, vertex[body_at..], "};").?];
+        var members = std.mem.tokenizeScalar(u8, body, '\n');
+        for (zui_gpu.pipelines.instanceAttributes(colors)) |attribute| {
+            const member = std.mem.trim(u8, members.next().?, " ;");
+            try testing.expectEqual(attribute.location, try mslAttributeIndex(member, "attribute"));
+            const scalar = switch (attribute.format) {
+                .uint8x4, .uint16x2, .uint16x4 => "uint",
+                .unorm8x4, .float16x4, .float32x4 => "float",
+            };
+            try testing.expectStringStartsWith(member, scalar);
+        }
+        try testing.expectEqual(null, members.next());
+    }
+}
+
+const MslLayout = struct {
+    alignment: u32,
+    size: u32,
+
+    /// Each scalar or vector type's alignment and size in MSL's `constant`
+    /// address space, where a 3-vector takes a 4-vector's room.
+    fn ofType(type_name: []const u8) !MslLayout {
+        for ([_][]const u8{ "float", "uint", "int" }) |scalar_name| {
+            if (!std.mem.startsWith(u8, type_name, scalar_name)) continue;
+            const components_text = type_name[scalar_name.len..];
+            if (components_text.len == 0) return .{ .alignment = 4, .size = 4 };
+            const components = try std.fmt.parseInt(u32, components_text, 10);
+            const room: u32 = if (components == 3) 4 else components;
+            return .{ .alignment = 4 * room, .size = 4 * room };
+        }
+        return error.UnknownMslType;
+    }
+};
+
+/// Fails unless each member of the MSL struct `struct_name` in `code`
+/// lies at the offset, with the size, of the field of `Zig` it is paired
+/// with, and the struct fits in `Zig`'s bytes.
+fn expectMslStructMatches(comptime Zig: type, code: []const u8, struct_name: []const u8, msl_to_zig: []const [2][]const u8) !void {
+    const header = try std.mem.concat(testing.allocator, u8, &.{ "struct ", struct_name, " {\n" });
+    defer testing.allocator.free(header);
+    const body_at = std.mem.indexOf(u8, code, header).? + header.len;
+    const body = code[body_at .. body_at + std.mem.indexOf(u8, code[body_at..], "};").?];
+    var offset: u32 = 0;
+    var largest_alignment: u32 = 1;
+    var members = std.mem.tokenizeScalar(u8, body, '\n');
+    var paired: usize = 0;
+    while (members.next()) |line| {
+        const member = std.mem.trim(u8, line, " ;");
+        const space = std.mem.indexOfScalar(u8, member, ' ').?;
+        const element = try MslLayout.ofType(member[0..space]);
+        const declarator = member[space + 1 ..];
+        const bracket = std.mem.indexOfScalar(u8, declarator, '[');
+        const name = declarator[0 .. bracket orelse declarator.len];
+        const count = if (bracket) |at| try std.fmt.parseInt(u32, declarator[at + 1 .. declarator.len - 1], 10) else 1;
+        const size = count * element.size;
+        offset = std.mem.alignForward(u32, offset, element.alignment);
+        largest_alignment = @max(largest_alignment, element.alignment);
+        const zig_name = for (msl_to_zig) |pair| {
+            if (std.mem.eql(u8, pair[0], name)) break pair[1];
+        } else return error.UnpairedMslMember;
+        inline for (@typeInfo(Zig).@"struct".fields) |field| {
+            if (std.mem.eql(u8, field.name, zig_name)) {
+                try testing.expectEqual(@as(u32, @offsetOf(Zig, field.name)), offset);
+                try testing.expectEqual(@as(u32, @sizeOf(field.type)), size);
+                paired += 1;
+            }
+        }
+        offset += size;
+    }
+    try testing.expectEqual(msl_to_zig.len, paired);
+    try testing.expect(std.mem.alignForward(u32, offset, largest_alignment) <= @sizeOf(Zig));
+}
+
+test "each MSL uniform block lays out the bytes of its Zig struct" {
+    const pipelines = zui_gpu.pipelines;
+    try expectMslStructMatches(pipelines.DrawUniforms, pipelines.primitives(.{}).shaders.msl.?.vertex.code, "DrawUniforms", &.{
+        .{ "target_size", "target_size" },
+        .{ "rows_count_up", "rows_count_up" },
+        .{ "reserved_frame_word", "reserved" },
+        .{ "scene_texture_in_slot", "scene_texture_in_slot" },
+    });
+    try expectMslStructMatches(pipelines.BlurUniforms, pipelines.blurHorizontally(.{}).shaders.msl.?.fragment.code, "BlurUniforms", &.{
+        .{ "blur_region", "region" },
+        .{ "blur_tap_count", "tap_count" },
+        .{ "blur_taps", "taps" },
+    });
+    try expectMslStructMatches(extern struct { parameters: zui_gpu.MaterialParameters }, pipelines.sheenMaterial(.color).shaders.msl.?.fragment.code, "MaterialUniforms", &.{
+        .{ "material_parameters", "parameters" },
+    });
+    try expectMslStructMatches(pipelines.PresentUniforms, pipelines.present(.{ .output = .scrgb_fp16 }).shaders.msl.?.fragment.code, "PresentUniforms", &.{
         .{ "sdr_white", "sdr_white" },
     });
 }

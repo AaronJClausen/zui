@@ -83,7 +83,7 @@ as alpha. Beside it:
 |---|---|
 | `blurHorizontally(.{ .target_format })` | a backdrop blur's first pass: the scene, read at texture slot 10, blurred along rows into an intermediate texture (`rgba16_float` by default) of the scene's size, scissored to the blur's region; no instances |
 | `blurredBackdrop(.{ .colors, .target_format })` | its second pass, in the resumed scene pass: the intermediate, read at slot 10, blurred along columns and drawn times the blur's rectangle's coverage over the scene, before `primitives` draws the tint |
-| `material(.{ .name, .colors, .color_function, .spirv_fragment, .hlsl_fragment, .wgsl_color_function })` | the material hook, a `MaterialDescription`: a material's rectangle with a rectangle's coverage, clip and blending, its color from the application's GLSL `vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback)`, its 8 parameters in `material_parameters[0]` and `[1]`; `materialVulkanSource` is the stage to compile to SPIR-V, and `materialHlslSource`, around the same function in HLSL (`float4 zuiMaterialColor(float2 position, float2 size, float4 fallback)`), the stage to compile to DXBC; the same function in WGSL (`fn zuiMaterialColor(point: vec2<f32>, size: vec2<f32>, fallback: vec4<f32>) -> vec4<f32>`, its parameters in `material_uniforms.material_parameters`) is its WGSL, assembled by `material` itself, and `materialWgslSource` is that stage, to validate with `naga` |
+| `material(.{ .name, .colors, .color_function, .spirv_fragment, .hlsl_fragment, .wgsl_color_function, .msl_color_function })` | the material hook, a `MaterialDescription`: a material's rectangle with a rectangle's coverage, clip and blending, its color from the application's GLSL `vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback)`, its 8 parameters in `material_parameters[0]` and `[1]`; `materialVulkanSource` is the stage to compile to SPIR-V, and `materialHlslSource`, around the same function in HLSL (`float4 zuiMaterialColor(float2 position, float2 size, float4 fallback)`), the stage to compile to DXBC; the same function in WGSL (`fn zuiMaterialColor(point: vec2<f32>, size: vec2<f32>, fallback: vec4<f32>) -> vec4<f32>`, its parameters in `material_uniforms.material_parameters`) is its WGSL, assembled by `material` itself, and `materialWgslSource` is that stage, to validate with `naga`; in MSL (`float4 zuiMaterialColor(float2 position, float2 size, float4 fallback, constant MaterialUniforms& material_uniforms)`) it is its MSL, assembled the same way, and `materialMslSource` is that stage, to compile with Xcode's `metal` |
 | `sheenMaterial(colors)` | zui's own material through the hook: a band of the color in parameters 0 to 3 sweeping across the fallback, at the phase in parameter 4 |
 | `present(.{ .output })` | a scene drawn into a texture, read at slot 10, written into a swapchain's image: as it is for `sdr`, and for `scrgb_fp16` decoded into linear scRGB times the display's SDR white (`PresentUniforms`); no instances |
 
@@ -94,22 +94,23 @@ either side, read by texel, so the passes need no filterable format.
 
 Each holds its code in GLSL 3.30 core (OpenGL 3.3), GLSL ES 3.00 (OpenGL
 ES 3, WebGL 2), SPIR-V (Vulkan), HLSL as DXBC (Shader Model 5.1,
-Direct3D 12) and WGSL (WebGPU); MSL comes with the backend that reads
-it. An application's material has SPIR-V or DXBC only when it gives that
-compiled fragment stage, and WGSL only when it gives its color function
-in WGSL.
+Direct3D 12), WGSL (WebGPU) and MSL (Metal Shading Language 3.0). An
+application's material has SPIR-V or DXBC only when it gives that
+compiled fragment stage, and WGSL or MSL only when it gives its color
+function in that language.
 
 The shaders are written by hand in `src/shaders/`: one source per stage
-in GLSL, given each dialect's preamble at comptime, and one in HLSL and
-one in WGSL beside it, line for line, assembled the same way. A
+in GLSL, given each dialect's preamble at comptime, and one each in
+HLSL, WGSL and MSL beside it, line for line, assembled the same way. A
 variant's defines (`ZUI_EXTENDED_COLOR`, `ZUI_REPLACE`,
-`ZUI_PRESENT_SCRGB`) are `#define`s in GLSL and HLSL, and in WGSL, which
-has no preprocessor, `bool` constants every variant declares, branched
-on with `if`. The SPIR-V is compiled offline from the Vulkan dialect's
-and committed in `src/shaders/spirv/`, and the DXBC from the HLSL by the
-Windows SDK's `fxc` and committed in `src/shaders/dxbc/`; WebGPU takes
-the WGSL as text, so it is embedded as assembled and nothing is compiled
-from it. Building the module runs no shader tool.
+`ZUI_PRESENT_SCRGB`) are `#define`s in GLSL, HLSL and MSL, and in WGSL,
+which has no preprocessor, `bool` constants every variant declares,
+branched on with `if`. The SPIR-V is compiled offline from the Vulkan
+dialect's and committed in `src/shaders/spirv/`, and the DXBC from the
+HLSL by the Windows SDK's `fxc` and committed in `src/shaders/dxbc/`;
+WebGPU and Metal take the WGSL and the MSL as text, so they are embedded
+as assembled and nothing is compiled from them. Building the module runs
+no shader tool.
 
 Every pipeline binds alike, as `pipelines` writes down:
 
@@ -135,13 +136,19 @@ Vulkan, texture slot `n` at `@group(0) @binding(n)`, the sampler at
 `@group(0) @binding(16)` and uniform range `n` at
 `@group(1) @binding(n)`, the instance attribute at location `n` at the
 vertex stage's `@location(n)`, and each stage's entry point `main`
-(`webgpu_bindings`). Every texture is a `texture_2d<f32>` read by
-`textureLoad`, so the tables' `rgba32_float` bind as unfilterable
-floats. The uniform blocks pack the same under HLSL's rules and WGSL's
-as under std140, which the tests check member by member. Direct3D's and
-WebGPU's clip space points y up over rows that count down, so their
-vertex stages flip y where Vulkan's do not, and a strip's winding is
-reversed: a Direct3D or WebGPU backend draws with culling off.
+(`webgpu_bindings`); Metal, texture slot `n` at `[[texture(n)]]`,
+uniform range `n` at `[[buffer(n)]]` and the sampler at
+`[[sampler(0)]]`, the instance attribute at location `n` at the vertex
+stage's `[[attribute(n)]]`, its vertex buffer at buffer index 30, and
+each stage's entry point `main0`, since MSL reserves `main`
+(`metal_bindings`). Every texture is a `texture_2d<f32>` read by
+`textureLoad`, or in MSL a `texture2d<float>` read by `read`, so the
+tables' `rgba32_float` bind as unfilterable floats. The uniform blocks
+pack the same under HLSL's, WGSL's and MSL's rules as under std140,
+which the tests check member by member. Direct3D's, WebGPU's and Metal's
+clip space points y up over rows that count down, so their vertex stages
+flip y where Vulkan's do not, and a strip's winding is reversed: a
+Direct3D, WebGPU or Metal backend draws with culling off.
 
 ## The recording backend
 
@@ -174,10 +181,11 @@ Run from `gpu/`:
 | `zig build test` | the recording backend through the conformance suite, and the set of backends, the handles, a lost device, the capacities, the embedding types and the drawing stage's pipelines |
 | `zig build check` | compiles the tests, natively and for `wasm32-freestanding` |
 | `zig build fmt` | formats the package |
-| `zig build shaders-check` | runs `shaders-check-glsl`, `shaders-check-hlsl` and `shaders-check-wgsl`; neither `test` nor `check` runs any of the shader steps, which need their tools on the path |
+| `zig build shaders-check` | runs `shaders-check-glsl`, `shaders-check-hlsl` and `shaders-check-wgsl`, and on macOS `shaders-check-msl`; neither `test` nor `check` runs any of the shader steps, which need their tools on the path |
 | `zig build shaders-check-glsl` | validates each GLSL 3.30 and GLSL ES 3.00 stage with `glslangValidator`, and each committed SPIR-V file with `spirv-val` for Vulkan 1.0; CI runs it, and `shaders-spirv`, in a job of its own |
 | `zig build shaders-check-hlsl` | compiles each HLSL stage with `fxc /WX` for Shader Model 5.1, failing on any warning; CI runs it, and `shaders-dxbc`, in a job of its own on Windows with the fxc of SDK 10.0.26100.0, whose bytes the committed DXBC are |
 | `zig build shaders-check-wgsl` | validates each WGSL stage with `naga`, found on the path or in cargo's bin directory (`cargo install naga-cli --locked`); CI runs no job of it yet |
+| `zig build shaders-check-msl` | compiles each MSL stage with `xcrun -sdk macosx metal -std=metal3.0 -Werror`, failing on any warning; it needs macOS, Xcode and its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`), fails elsewhere saying so, and CI runs it in a job of its own on macOS |
 | `zig build shaders` | runs `shaders-spirv` and `shaders-dxbc`; run it after changing a shader, and commit what it writes |
 | `zig build shaders-spirv` | compiles each stage's Vulkan GLSL into its SPIR-V in `src/shaders/spirv/` with `glslangValidator -V` |
 | `zig build shaders-dxbc` | compiles each stage's HLSL into its DXBC in `src/shaders/dxbc/` with `fxc`, its debug and private data stripped and its reflection kept, so two runs write the same bytes |
