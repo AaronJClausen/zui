@@ -31,7 +31,7 @@ pub fn build(b: *std.Build) void {
     linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "Run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server)");
     conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
-    check_step.dependOn(&conformance_tests.step);
+    if (target.result.os.tag == .linux) check_step.dependOn(&conformance_tests.step);
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the

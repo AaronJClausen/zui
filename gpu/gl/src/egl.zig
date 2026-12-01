@@ -88,7 +88,7 @@ const WaylandEglWindow = opaque {};
 
 /// libwayland-egl's, which sizes the buffers EGL makes for a `wl_surface`.
 const WaylandEgl = struct {
-    library: std.DynLib,
+    library: Library,
     wl_egl_window_create: *const fn (surface: *anyopaque, width: c_int, height: c_int) callconv(.c) ?*WaylandEglWindow,
     wl_egl_window_resize: *const fn (window: *WaylandEglWindow, width: c_int, height: c_int, dx: c_int, dy: c_int) callconv(.c) void,
     wl_egl_window_destroy: *const fn (window: *WaylandEglWindow) callconv(.c) void,
@@ -202,8 +202,10 @@ pub const Context = struct {
         _ = egl.eglDestroyContext(self.display, self.context);
         _ = egl.eglTerminate(self.display);
         _ = egl.eglReleaseThread();
-        if (self.wayland_egl) |*wayland_egl| wayland_egl.library.close();
-        if (Library != void) self.library.close();
+        if (Library != void) {
+            if (self.wayland_egl) |*wayland_egl| wayland_egl.library.close();
+            self.library.close();
+        }
         self.* = undefined;
     }
 
@@ -335,6 +337,10 @@ pub const Context = struct {
 
     fn openWaylandEgl(self: *Context, message: *Message) WindowError!*const WaylandEgl {
         if (self.wayland_egl) |*opened| return opened;
+        if (Library == void) {
+            message.set("{s} is not there to open on this system", .{wayland_egl_library_name});
+            return error.SurfaceUnsupported;
+        }
         var library = std.DynLib.openZ(wayland_egl_library_name) catch {
             message.set("{s} is not there or does not load", .{wayland_egl_library_name});
             return error.SurfaceUnsupported;
