@@ -71,7 +71,8 @@ pub const Options = struct {
     /// flight.
     render_thread: bool = true,
     /// How long the UI thread waits for the render thread to attach or
-    /// detach a surface, or to finish its queue when the run stops.
+    /// detach a surface, to release a frame when it holds every one, or to
+    /// finish its queue when the run stops.
     render_thread_answer_ns: u64 = default_render_thread_answer_ns,
     /// Receives each notice once: what the loop runs with when it starts,
     /// then the first time each limit is exceeded. The default logs them.
@@ -89,7 +90,7 @@ pub const default_render_thread_answer_ns: u64 = 2 * std.time.ns_per_s;
 pub const max_frame_retries = 3;
 
 /// What `zui_app` asks of the render thread and waits for.
-pub const RenderThreadRequest = enum { attach, detach, stop };
+pub const RenderThreadRequest = enum { attach, detach, release, stop };
 
 /// What `zui_app` tells the developer, each at most once a run.
 pub const Notice = union(enum) {
@@ -111,8 +112,9 @@ pub const Notice = union(enum) {
     frame_failed: struct { window: zui.WindowId, error_name: []const u8 },
     /// The render thread did not answer within
     /// `Options.render_thread_answer_ns`, as a renderer hung in its driver
-    /// does not: an attach failed, or a detach or the stop left what that
-    /// thread may still use unfreed.
+    /// does not: an attach failed, a window whose every frame it held was
+    /// not drawn that turn, or a detach or the stop left what that thread
+    /// may still use unfreed.
     render_thread_unanswered: RenderThreadRequest,
 
     pub fn format(self: Notice, writer: *std.Io.Writer) std.Io.Writer.Error!void {
@@ -128,6 +130,7 @@ pub const Notice = union(enum) {
             .render_thread_unanswered => |request| switch (request) {
                 .attach => try writer.writeAll("the render thread did not attach a surface in time, so attaching it failed with error.RenderThreadUnanswered"),
                 .detach => try writer.writeAll("the render thread did not detach a surface in time, so the window's context is kept until it does"),
+                .release => try writer.writeAll("the render thread held every frame of a window past the time it is given, so the window was not drawn that turn and is tried again the next"),
                 .stop => try writer.writeAll("the render thread did not finish in time, so stop freed nothing it may still use; call stop again to finish"),
             },
         }
@@ -413,9 +416,12 @@ pub fn loopOf(comptime Host: type) Loop {
 /// On a host that declares `zuiFrameClock` and `zuiPresenting`, a window
 /// whose clock is not `ready` is not polled or declared, and waits for
 /// `.next_display_frame`; the host is told of each frame in
-/// `zuiPresenting` on the thread that submits, just before `zuiSubmit`.
-/// A frame the renderer fails is drawn again on a surface detached and
-/// attached again, up to `max_frame_retries` times in a row (`Session.step`).
+/// `zuiPresenting` on the thread that submits, just before `zuiSubmit`,
+/// and never before the frames handed over ahead of it are submitted.
+/// `zuiApply` carries only a frame's requests, on the UI thread, before
+/// the frame is handed to a render thread. A frame the renderer fails is
+/// drawn again on a surface detached and attached again, up to
+/// `max_frame_retries` times in a row (`Session.step`).
 ///
 /// Who turns the loop follows the host's loop half (`Loop`). A host that
 /// declares `zuiWait` is stepped and waited on until its windows close. A
@@ -679,6 +685,7 @@ pub fn Session(comptime App: type) type {
         /// True until `stop` has seen the render thread finish.
         render_thread_started: bool,
         render_thread_finished: std.Io.Event,
+        render_thread_released_frame: std.Io.Event,
         render_thread_answer_ns: u64,
         noticed: Noticed,
         /// Whether `start` began the profiler's run, which `stop` ends.
@@ -722,6 +729,7 @@ pub fn Session(comptime App: type) type {
             self.render_task = .init;
             self.render_thread_started = false;
             self.render_thread_finished = .unset;
+            self.render_thread_released_frame = .unset;
             self.render_thread_answer_ns = options.render_thread_answer_ns;
             self.declaring = false;
             self.host_waited = false;
@@ -870,11 +878,14 @@ pub fn Session(comptime App: type) type {
         /// when a source lacks `zuiPending`. An application with one
         /// window is also due on the turn after `wait`. While the surfaces
         /// are suspended a turn polls nothing and returns `.on_event`.
-        /// Unless the host is waited on, a window whose frames the render
-        /// thread holds every one of is not polled this turn, so its input
-        /// stays with the host, and the turn returns `.immediately`. On a
-        /// host that keeps a frame clock, a window whose clock is not
-        /// `ready` is not polled either, and waits for
+        /// When the render thread holds every frame of a window, a turn on a
+        /// host that is waited on waits for it to release one, for at most
+        /// `Options.render_thread_answer_ns`, reporting
+        /// `.render_thread_unanswered` the first time it does not; on any
+        /// other host, or past that time, the window is not polled this
+        /// turn, so its input stays with the host, and the turn returns
+        /// `.immediately`. On a host that keeps a frame clock, a window
+        /// whose clock is not `ready` is not polled either, and waits for
         /// `.next_display_frame`.
         ///
         /// A frame the renderer fails is drawn again: the turn that finds
@@ -888,7 +899,7 @@ pub fn Session(comptime App: type) type {
             if (windowed) return self.stepEveryWindow();
 
             if (!try self.recoverFromFailedFrame(&self.recovery, .main, &self.drawn)) return .immediately;
-            if (!canBeginWithoutWaiting(&self.ui)) return .immediately;
+            if (!self.hasFrameToBegin(&self.ui, true)) return .immediately;
             if (!self.frameClockReady(.main)) return .next_display_frame;
             const waited = self.host_waited;
             self.host_waited = false;
@@ -962,9 +973,15 @@ pub fn Session(comptime App: type) type {
             return true;
         }
 
-        /// A loop that is waited on may wait in `beginFrame` too.
-        fn canBeginWithoutWaiting(ui: *const Ui) bool {
-            return loop == .pulled or ui.hasFreeFrame();
+        /// Whether `beginFrame` would find a frame of `ui` without waiting.
+        /// A loop that is waited on first waits, when `may_wait`, for the
+        /// render thread to release one.
+        fn hasFrameToBegin(self: *Self, ui: *const Ui, may_wait: bool) bool {
+            if (ui.hasFreeFrame()) return true;
+            if (loop != .pulled or !may_wait) return false;
+            if (self.renderThreadReleasedFrame(ui)) return true;
+            self.noticeUnanswered(.release);
+            return false;
         }
 
         fn stepEveryWindow(self: *Self) !?zui.NextFrame {
@@ -974,7 +991,7 @@ pub fn Session(comptime App: type) type {
                 window.waiting_for_clock = false;
                 if (window.closing) continue;
                 if (!try self.recoverFromFailedFrame(&window.recovery, window.id, &window.drawn)) continue;
-                if (!canBeginWithoutWaiting(&window.ui)) {
+                if (!self.hasFrameToBegin(&window.ui, !held_back)) {
                     held_back = true;
                     continue;
                 }
@@ -1244,15 +1261,38 @@ pub fn Session(comptime App: type) type {
         /// Waits for the render thread to set `answered`, for at most
         /// `Options.render_thread_answer_ns`.
         fn renderThreadAnswered(self: *Self, answered: *std.Io.Event) bool {
-            const deadline: std.Io.Clock.Timestamp = .fromNow(self.io, .{ .raw = .fromNanoseconds(self.render_thread_answer_ns), .clock = .awake });
+            const deadline = self.answerDeadline();
+            while (!answered.isSet()) {
+                if (!self.waitForRenderThread(answered, deadline)) return answered.isSet();
+            }
+            return true;
+        }
+
+        /// Waits for the render thread to release a frame of `ui`, for at
+        /// most `Options.render_thread_answer_ns`. Resetting the event
+        /// before looking closes the race with a release that lands between
+        /// the look and the wait.
+        fn renderThreadReleasedFrame(self: *Self, ui: *const Ui) bool {
+            const deadline = self.answerDeadline();
+            while (true) {
+                self.render_thread_released_frame.reset();
+                if (ui.hasFreeFrame()) return true;
+                if (!self.waitForRenderThread(&self.render_thread_released_frame, deadline)) return ui.hasFreeFrame();
+            }
+        }
+
+        fn answerDeadline(self: *Self) std.Io.Clock.Timestamp {
+            return .fromNow(self.io, .{ .raw = .fromNanoseconds(self.render_thread_answer_ns), .clock = .awake });
+        }
+
+        /// False once `deadline` has passed without `event` being set.
+        fn waitForRenderThread(self: *Self, event: *std.Io.Event, deadline: std.Io.Clock.Timestamp) bool {
             const cancel_protection = self.io.swapCancelProtection(.blocked);
             defer _ = self.io.swapCancelProtection(cancel_protection);
-            while (!answered.isSet()) {
-                answered.waitTimeout(self.io, .{ .deadline = deadline }) catch |err| switch (err) {
-                    error.Canceled => unreachable,
-                    error.Timeout => if (std.Io.Clock.Timestamp.now(self.io, .awake).compare(.gte, deadline)) return answered.isSet(),
-                };
-            }
+            event.waitTimeout(self.io, .{ .deadline = deadline }) catch |err| switch (err) {
+                error.Canceled => unreachable,
+                error.Timeout => return std.Io.Clock.Timestamp.now(self.io, .awake).compare(.lt, deadline),
+            };
             return true;
         }
 
@@ -1310,6 +1350,7 @@ pub fn Session(comptime App: type) type {
                     .frame => |queued| {
                         if (self.submit(queued.window, queued.surface, queued.frame, queued.recovery) == .failed) self.waker.wake();
                         queued.ui.release(queued.frame);
+                        self.render_thread_released_frame.set(self.io);
                     },
                     .attach => |change| {
                         if (renderer_keeps_surfaces) self.renderer.zuiAttachSurface(change.surface) catch |err| {

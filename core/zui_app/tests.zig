@@ -338,8 +338,9 @@ const Calls = struct {
 };
 
 /// Keeps a swapchain per window in name only, logs each frame it is asked
-/// to draw, fails frames as `failing` says, and hangs in a detach until
-/// `detach_released` is set when `hangs_in_detach` is.
+/// to draw, fails frames as `failing` says, hangs in a detach until
+/// `detach_released` is set when `hangs_in_detach` is, and holds each frame
+/// until `frames_let_go` is set when `holds_frames` is.
 fn ScriptedRenderer(comptime submits_on_any_thread: bool) type {
     return struct {
         const Self = @This();
@@ -354,10 +355,17 @@ fn ScriptedRenderer(comptime submits_on_any_thread: bool) type {
         io: std.Io = undefined,
         hangs_in_detach: bool = false,
         detach_released: std.Io.Event = .unset,
+        holds_frames: bool = false,
+        holding_a_frame: std.Io.Event = .unset,
+        frames_let_go: std.Io.Event = .unset,
 
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
             self.attempts += 1;
             Calls.record(.submit, surface.offscreen.size[0] / 100 - 1, frame.number, .{ 0, 0 });
+            if (self.holds_frames) {
+                self.holding_a_frame.set(self.io);
+                waitBounded(&self.frames_let_go, self.io);
+            }
             switch (self.failing) {
                 .never => {},
                 .first_frame => if (frame.number == 0) return error.DeviceLost,
@@ -371,13 +379,27 @@ fn ScriptedRenderer(comptime submits_on_any_thread: bool) type {
         }
 
         pub fn zuiDetachSurface(self: *Self, _: zui.Surface) void {
-            if (self.hangs_in_detach) self.detach_released.waitUncancelable(self.io);
+            if (self.hangs_in_detach) waitBounded(&self.detach_released, self.io);
             self.detached += 1;
         }
     };
 }
 
 const Failing = enum { never, first_frame, always };
+
+/// Longer than any wait a passing test makes, so a broken one fails
+/// rather than hangs.
+const test_wait_bound_ns = 5 * std.time.ns_per_s;
+
+fn waitBounded(event: *std.Io.Event, io: std.Io) void {
+    const deadline: std.Io.Clock.Timestamp = .fromNow(io, .{ .raw = .fromNanoseconds(test_wait_bound_ns), .clock = .awake });
+    while (!event.isSet()) {
+        event.waitTimeout(io, .{ .deadline = deadline }) catch |err| switch (err) {
+            error.Canceled => return,
+            error.Timeout => if (std.Io.Clock.Timestamp.now(io, .awake).compare(.gte, deadline)) return,
+        };
+    }
+}
 
 fn RecoveringApp(comptime Renderer_: type, comptime failing: Failing) type {
     return struct {
@@ -570,6 +592,134 @@ test "a window is declared only when its frame clock is ready, and the host is t
             try testing.expectEqual(std.Thread.getCurrentId(), calls[0].thread);
         }
     }
+}
+
+/// `TestHost` with a frame clock that is always ready, which counts the
+/// requests it is applied, on the thread that applies them, and logs each
+/// frame it is told of.
+const ClockHost = struct {
+    pub const zui_surfaces = TestHost.zui_surfaces;
+
+    base: TestHost = undefined,
+    applied_count: u32 = 0,
+    applied_on: ?std.Thread.Id = null,
+
+    pub fn init(self: *ClockHost, io: std.Io, window: zui.WindowOptions) !void {
+        self.* = .{};
+        self.base.scale = 1;
+        try self.base.init(io, window);
+    }
+
+    pub fn deinit(self: *ClockHost) void {
+        self.base.deinit();
+    }
+
+    pub fn zuiPoll(self: *ClockHost, window: zui.WindowId, record: *zui.RecordBuilder) bool {
+        return self.base.zuiPoll(window, record);
+    }
+
+    pub fn zuiWaker(self: *ClockHost) zui.Waker {
+        return self.base.zuiWaker();
+    }
+
+    pub fn zuiWait(self: *ClockHost, next: zui.NextFrame) void {
+        self.base.zuiWait(next);
+    }
+
+    pub fn zuiSurface(self: *ClockHost, window: zui.WindowId) zui.Surface {
+        return self.base.zuiSurface(window);
+    }
+
+    pub fn zuiApply(self: *ClockHost, window: zui.WindowId, requests: zui.HostRequests) void {
+        self.base.zuiApply(window, requests);
+        self.applied_count += 1;
+        self.applied_on = std.Thread.getCurrentId();
+    }
+
+    pub fn zuiFrameClock(_: *ClockHost, _: zui.WindowId) zui.FrameClock {
+        return .{};
+    }
+
+    pub fn zuiPresenting(_: *ClockHost, window: zui.WindowId, frame: zui.PresentedFrame) void {
+        Calls.record(.presenting, @intFromEnum(window), frame.frame, frame.pixel_size);
+    }
+};
+
+fn HeldFramesApp(comptime polls: u32) type {
+    return struct {
+        const Self = @This();
+        pub const Host = ClockHost;
+        pub const Renderer = ScriptedRenderer(true);
+        pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 16 }, .frames_in_flight = 2 }));
+
+        pub fn init(_: *Self, start: zui_app.Start(Self)) !void {
+            start.host.base.closes_after_polls = polls;
+            start.renderer.io = start.io;
+            start.renderer.holds_frames = true;
+        }
+
+        pub fn zuiDeclare(_: *Self, ui: *Ui) void {
+            ui.box(.{ .layout = .{ .sizing = .grow_both } });
+        }
+    };
+}
+
+test "with a render thread, the host is told of a frame only once the frames before it are submitted, just before its own submit" {
+    Calls.clear();
+    const App = HeldFramesApp(4);
+    var session: zui_app.Session(App) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    // The render thread holds frame 0 in its submit while the UI thread declares frame 1.
+    try testing.expect(try session.frame());
+    try testing.expect(try session.frame());
+    waitBounded(&session.renderer.holding_a_frame, testing.io);
+    try testing.expect(session.renderer.holding_a_frame.isSet());
+    try testing.expectEqual(@as(u32, 2), session.host.applied_count);
+    const while_held = Calls.recorded();
+    try testing.expectEqual(@as(usize, 2), while_held.len);
+    try testing.expectEqual(Calls.Kind.presenting, while_held[0].kind);
+    try testing.expectEqual(Calls.Kind.submit, while_held[1].kind);
+    for (while_held) |call| try testing.expectEqual(@as(u64, 0), call.frame);
+
+    session.renderer.frames_let_go.set(testing.io);
+    try testing.expectEqual(@as(u32, 2), try runToClose(&session));
+    session.stop();
+
+    try testing.expectEqual(@as(u32, 4), session.host.applied_count);
+    try testing.expectEqual(std.Thread.getCurrentId(), session.host.applied_on.?);
+    const calls = Calls.recorded();
+    try testing.expectEqual(@as(usize, 8), calls.len);
+    for (calls, 0..) |call, index| {
+        try testing.expectEqual(if (index % 2 == 0) Calls.Kind.presenting else Calls.Kind.submit, call.kind);
+        try testing.expectEqual(@as(u64, index / 2), call.frame);
+        try testing.expectEqual(calls[0].thread, call.thread);
+    }
+    try testing.expect(calls[0].thread != std.Thread.getCurrentId());
+    try testing.expectEqual([2]u32{ 400, 300 }, calls[0].pixel_size);
+}
+
+test "a waited-on loop waits for a frame the render thread holds no longer than Options.render_thread_answer_ns, and lives on" {
+    Notices.clear();
+    const App = HeldFramesApp(4);
+    var session: zui_app.Session(App) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record, .render_thread_answer_ns = 20 * std.time.ns_per_ms });
+    try testing.expect(try session.frame());
+    try testing.expect(try session.frame());
+
+    const started: std.Io.Clock.Timestamp = .now(testing.io, .awake);
+    try testing.expectEqual(@as(?zui.NextFrame, .immediately), try session.step());
+    const waited = started.untilNow(testing.io);
+    try testing.expect(waited.raw.nanoseconds < std.time.ns_per_s);
+    // Neither frame was let go, so the window was not polled and its input stays with the host.
+    try testing.expectEqual(@as(u32, 2), session.host.base.polls);
+    try testing.expectEqual(zui_app.Notice{ .render_thread_unanswered = .release }, Notices.first(.render_thread_unanswered));
+
+    session.renderer.frames_let_go.set(testing.io);
+    try testing.expectEqual(@as(u32, 2), try runToClose(&session));
+    session.stop();
+    try testing.expectEqual(@as(u32, 4), session.renderer.drawn);
+    try testing.expectEqual(@as(usize, 1), Notices.countOf(.render_thread_unanswered));
+    try testing.expect(session.host.base.closed);
 }
 
 test "the start reports the host's capabilities, where frames are drawn, and every fallback" {

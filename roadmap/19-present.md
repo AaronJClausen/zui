@@ -184,11 +184,11 @@ display frame, not at once.
 
 - [x] `zui_app`'s tests cover a frame clock for each window, on a
   scripted host
-- [ ] with a render thread, the host learns of a frame after it is
+- [x] with a render thread, the host learns of a frame after it is
   presented
 - [x] a renderer that fails a frame is restarted and the application
   lives on
-- [ ] no wait on the render thread is unbounded
+- [x] no wait on the render thread is unbounded
 
 **Waits for** `19-present:01-contract`.
 
@@ -217,12 +217,28 @@ once; after `max_frame_retries` (3) failures in a row, or at once for
 render thread, a failed frame redrawn, a renderer that always fails
 ending after four attempts, and a hung detach whose detaches and stop
 return within 20 ms bounds; the render-thread tests pass under
-ThreadSanitizer. `zui_app`'s tests rose from 36 to 39. Remains: in a
-pulled loop `beginFrame` still waits for a frame the render thread holds
-without a bound, inside the core, so the last *Done when* stays open;
-telling the host of a frame after it is presented; the renderer's `init`
-with an allocator, `Io` and preferences; `zui.Surface` as the spec's
-struct; `.redraw`; `ui.dt()` on `expectedOnScreen()`; content streams.
+ThreadSanitizer. `zui_app`'s tests rose from 36 to 39. Slice 2, inside
+`core/zui_app/`, is done. SPEC.md §16.3 and §19.5 already settled who
+tells the host of a frame: `zuiApply` carries requests and no frame, on
+the UI thread before a render thread is handed the frame, and the host
+is told of a frame only by `zuiPresenting`, on the render thread just
+before its submit, and of its showing by the platform, as its clock's
+`shown`; §19.5 now says so. A test holds frame 0 in the renderer's
+submit while the UI thread declares and applies frame 1, and finds the
+host told of frame 0 alone, then of each frame just before its submit,
+in order, on the render thread. A pulled loop no longer waits in
+`beginFrame` for a frame the render thread holds: `zui_app` waits for a
+release itself, at most `Options.render_thread_answer_ns`, and past it
+reports `.render_thread_unanswered` once, with the new request
+`.release`, leaves the window unpolled that turn and returns
+`.immediately`, so a present that blocks, as a hidden window's may, does
+not end the run; with many windows, only the first held window of a turn
+waits. A test with a 20 ms bound finds the held turn returns within a
+second, polls nothing and the run then finishes every frame. `zui_app`'s
+tests rose from 39 to 41, and the render-thread tests pass under
+ThreadSanitizer. Remains, for slice 3: the renderer's `init` with an
+allocator, `Io` and preferences; `zui.Surface` as the spec's struct;
+`.redraw`; `ui.dt()` on `expectedOnScreen()`; content streams.
 
 ## 19-present:03-hosts-keep-time — Every host keeps time
 

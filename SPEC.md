@@ -5932,16 +5932,24 @@ const App = struct {
   frame in flight, frames go through a queue of `frames_in_flight`
   entries to a task on the application's `Io` that submits and releases
   them; the UI thread applies host requests before handing a frame over.
-  Attaching and detaching a surface and stopping wait for the render
-  thread at most `Options.render_thread_answer_ns`, by default
+  `zuiApply` carries the requests and no frame: the host is told of a
+  frame only by `zuiPresenting`, on the render thread, just before its
+  submit and so after every frame handed over before it, and learns it
+  was shown from the platform, as its clock's `shown`. Attaching and
+  detaching a surface, a frame of a window whose every frame the render
+  thread holds, on a host that is waited on, and stopping wait for the
+  render thread at most `Options.render_thread_answer_ns`, by default
   `zui_app.default_render_thread_answer_ns`, two seconds, longer than a
   slow driver's swap or a GPU's reset. When it does not answer, an
-  attach fails with `error.RenderThreadUnanswered`, a closing window
-  keeps its context until a later turn finds the detach done, and `stop`
-  frees and closes nothing, leaving the thread running and the session
-  in place, and tries again when called again; `run` leaves such a
-  session allocated. A detach after a failed frame that is not answered
-  ends the run with `error.RenderThreadUnanswered`.
+  attach fails with `error.RenderThreadUnanswered`; a window whose frame
+  is not released is not polled that turn, its input staying with the
+  host, and the turn returns `.immediately`, so a present that blocks,
+  as a hidden window's may, does not end the run; a closing window keeps
+  its context until a later turn finds the detach done, and `stop` frees
+  and closes nothing, leaving the thread running and the session in
+  place, and tries again when called again; `run` leaves such a session
+  allocated. A detach after a failed frame that is not answered ends the
+  run with `error.RenderThreadUnanswered`.
 
 - **A frame the renderer fails** is drawn again, on the UI thread or the
   render thread alike. The turn that finds the failure detaches the
@@ -6024,12 +6032,13 @@ const App = struct {
   *Many windows* below, for one window as for many; it returns when the
   next turn is wanted, or null once every window has closed. An
   application with one window is also due on the turn after `wait`,
-  since a wait may end for a repaint its record does not show. Unless
-  the host is waited on, a window whose frames the render thread holds
-  every one of is not polled, so its input stays with the host, and the
-  turn returns `.immediately`. `wait(next)` blocks in the host's
-  `zuiWait`, and `frame()` is `step` then `wait`; on a host without
-  `zuiWait` both are compile errors:
+  since a wait may end for a repaint its record does not show. A window
+  whose frames the render thread holds every one of is waited for, on a
+  host that is waited on, at most `Options.render_thread_answer_ns`;
+  otherwise, or past that, it is not polled, so its input stays with the
+  host, and the turn returns `.immediately`. `wait(next)` blocks in the
+  host's `zuiWait`, and `frame()` is `step` then `wait`; on a host
+  without `zuiWait` both are compile errors:
   `` "zui_app: demo.Host declares no `zuiWait`, so zui_app cannot wait on it; the loop that calls step waits as the zui.NextFrame it returns says" ``.
   `stop()` frees what `start` made, the application first, and closes
   the window, unless the render thread does not finish in time (*The
