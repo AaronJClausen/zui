@@ -6,6 +6,8 @@ const hueColor = @import("../shared.zig").hueColor;
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Clock = @import("dashboard.zig").Clock;
+const messages_module = @import("../messages.zig");
+const Messages = messages_module.Messages;
 const manifests = @import("manifests.zig");
 const Container = manifests.Container;
 const CustomsLedger = manifests.CustomsLedger;
@@ -87,10 +89,11 @@ fn mix(key: u64) u64 {
     return mixed;
 }
 
-const defects = [_][]const u8{ "dent, left side, 40 cm", "door seal torn", "corner casting cracked", "roof scraped, 2 m", "hole, front wall, 5 cm", "forklift gouge, right side" };
+const defects = [_]Messages.Key{ .inspections_defect_dent, .inspections_defect_door_seal, .inspections_defect_corner_casting, .inspections_defect_roof, .inspections_defect_hole, .inspections_defect_forklift };
 
-/// What the capture of `key` shows wrong with its box; null for none.
-pub fn defectOf(key: u64) ?[]const u8 {
+/// What the capture of `key` shows wrong with its box, as the message that
+/// says it; null for none.
+pub fn defectOf(key: u64) ?Messages.Key {
     const bits = mix(key);
     if (bits % 128 != 0) return null;
     return defects[@intCast((bits >> 8) % defects.len)];
@@ -178,7 +181,7 @@ pub const Capture = struct {
         return 60 + capture.container.index * 4;
     }
 
-    pub fn defect(capture: Capture) ?[]const u8 {
+    pub fn defect(capture: Capture) ?Messages.Key {
         return defectOf(capture.key());
     }
 };
@@ -257,7 +260,7 @@ pub const Claim = struct {
     key: u64,
     serial: u32,
     at: u32,
-    defect: []const u8,
+    defect: Messages.Key,
 };
 
 const claim_capacity = 16;
@@ -445,22 +448,22 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                widgets.readout(ui, ids.@"inspections.captures", .{ .widest = "8,888", .label = "Captures today" }, "{f}", .{manifests.Thousands{ .value = @as(u64, gate_capture_count) + page.ledger.count }});
-                shell.label(ui, .body, "captures today ·");
-                widgets.readout(ui, ids.@"inspections.flagged", .{ .widest = "888", .label = "Flagged" }, "{d}", .{flagged_gate_captures.len + page.ledger.count});
-                shell.label(ui, .body, "flagged ·");
+                widgets.readout(ui, ids.@"inspections.captures", .{ .widest = "8,888", .label = shell.message(.inspections_captures_label, .{}) }, "{f}", .{manifests.Thousands{ .value = @as(u64, gate_capture_count) + page.ledger.count }});
+                shell.label(ui, .body, shell.message(.inspections_captures, .{}));
+                widgets.readout(ui, ids.@"inspections.flagged", .{ .widest = "888", .label = shell.message(.inspections_flagged_label, .{}) }, "{d}", .{flagged_gate_captures.len + page.ledger.count});
+                shell.label(ui, .body, shell.message(.inspections_flagged, .{}));
                 var held: u32 = 0;
                 for (page.ledger.slice()) |entry| held += @intFromBool(entry.inspection.holds());
-                widgets.readout(ui, ids.@"inspections.held", .{ .widest = "88", .label = "On customs hold" }, "{d}", .{held});
-                shell.label(ui, .body, "on customs hold");
+                widgets.readout(ui, ids.@"inspections.held", .{ .widest = "88", .label = shell.message(.inspections_held_label, .{}) }, "{d}", .{held});
+                shell.label(ui, .body, shell.message(.inspections_held, .{}));
                 shell.spacer(ui);
-                shell.label(ui, .caption, "C clear · D damage · H hold · Space loupe · Ctrl+Z undo");
-                if (widgets.segmented(ui, filter_id, &page.filter, .{ .label = "Show" })) {
+                shell.label(ui, .caption, shell.message(.inspections_keys, .{}));
+                if (widgets.segmented(ui, filter_id, &page.filter, .{ .label = shell.message(.inspections_show, .{}) })) {
                     page.selected = 0;
                     ui.setScrollOffset(grid_id, .{ 0, 0 });
                 }
-                if (widgets.button(ui, ids.@"inspections.next", "Next unsorted", .{ .variant = .secondary, .size = .small })) page.selectNextUnsorted();
-                if (widgets.button(ui, undo_id, "Undo", .{ .variant = .secondary, .size = .small, .disabled = page.undo.len == 0 })) page.undoLast(shell);
+                if (widgets.button(ui, ids.@"inspections.next", shell.message(.inspections_next_unsorted, .{}), .{ .variant = .secondary, .size = .small })) page.selectNextUnsorted();
+                if (widgets.button(ui, undo_id, shell.message(.inspections_undo, .{}), .{ .variant = .secondary, .size = .small, .disabled = page.undo.len == 0 })) page.undoLast(shell);
             }
 
             fn handleKeys(page: *Inspections, ui: *Ui, shell: *const Shell) void {
@@ -515,7 +518,7 @@ pub fn Using(comptime kit: type) type {
                     if (was_held != holds) {
                         const command: port.Command = if (holds) .{ .customs_hold = .{ .vessel = entry.serial, .containers = 1 } } else .{ .clear_customs_hold = .{ .vessel = entry.serial, .containers = 1 } };
                         if (!shell.port.submit(command)) {
-                            _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take it; try again." });
+                            _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.inspections_port_busy, .{}) });
                             return false;
                         }
                     }
@@ -539,11 +542,11 @@ pub fn Using(comptime kit: type) type {
 
             fn raiseClaim(page: *Inspections, shell: *const Shell, capture: Capture) void {
                 if (!shell.port.submit(.{ .raise_damage_claim = .{ .vessel = capture.container.serial, .container = capture.container.index } })) {
-                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the claim; try again." });
+                    _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.inspections_port_busy_claim, .{}) });
                     return;
                 }
                 page.claims_newest = (page.claims_newest + 1) % claim_capacity;
-                page.claims[page.claims_newest] = .{ .key = capture.key(), .serial = capture.container.serial, .at = shell.port.snapshot.now, .defect = capture.defect() orelse "damage seen by the inspector" };
+                page.claims[page.claims_newest] = .{ .key = capture.key(), .serial = capture.container.serial, .at = shell.port.snapshot.now, .defect = capture.defect() orelse .inspections_defect_by_inspector };
                 page.claims_count = @min(page.claims_count + 1, claim_capacity);
                 page.claims_raised += 1;
             }
@@ -607,11 +610,11 @@ pub fn Using(comptime kit: type) type {
                         .id = grid_id,
                         .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .{ .left = tile_gap, .top = tile_gap } },
                         .scroll = .{},
-                        .semantics = .{ .role = .list_box, .label = "Captures" },
+                        .semantics = .{ .role = .list_box, .label = shell.message(.inspections_grid_label, .{}) },
                     });
                     defer ui.close();
                     if (list.count() == 0) {
-                        shell.labelColored(ui, .body, colors.get(.on_surface_muted), "Customs holds no containers. Hold some in Manifests.");
+                        shell.labelColored(ui, .body, colors.get(.on_surface_muted), shell.message(.inspections_none_held, .{}));
                     }
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(first_row)) * tile_pitch) } } });
                     for (first_row..last_row) |row| {
@@ -673,7 +676,7 @@ pub fn Using(comptime kit: type) type {
                     defer ui.close();
                     shell.labelColored(ui, .tiny, if (is_selected) colors.get(.on_surface) else colors.get(.on_surface_muted), name);
                     shell.spacer(ui);
-                    if (capture.ledger_index != null) shell.labelColored(ui, .tiny, colors.get(.on_surface), "held");
+                    if (capture.ledger_index != null) shell.labelColored(ui, .tiny, colors.get(.on_surface), shell.message(.inspections_tile_held, .{}));
                 }
                 return is_dragged;
             }
@@ -696,10 +699,10 @@ pub fn Using(comptime kit: type) type {
                     shell.print(ui, .heading, "{f}", .{capture.container});
                     shell.spacer(ui);
                     switch (page.verdictOf(capture)) {
-                        .clear => shell.chip(ui, "Clear", .success),
-                        .damage => shell.chip(ui, "Damage", .warning),
-                        .hold => shell.chip(ui, "Hold", .danger),
-                        .unsorted => shell.chip(ui, "To inspect", .neutral),
+                        .clear => shell.chip(ui, shell.message(.inspections_verdict_clear, .{}), .success),
+                        .damage => shell.chip(ui, shell.message(.inspections_verdict_damage, .{}), .warning),
+                        .hold => shell.chip(ui, shell.message(.inspections_verdict_hold, .{}), .danger),
+                        .unsorted => shell.chip(ui, shell.message(.inspections_verdict_to_inspect, .{}), .neutral),
                     }
                     ui.close();
                     page.details(ui, shell, capture);
@@ -707,41 +710,48 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8 } });
                     defer ui.close();
-                    page.bin(ui, shell, clear_bin_id, "Clear", .clear, .success);
-                    page.bin(ui, shell, damage_bin_id, "Damage", .damage, .warning);
-                    page.bin(ui, shell, hold_bin_id, "Hold", .hold, .danger);
+                    page.bin(ui, shell, clear_bin_id, shell.message(.inspections_verdict_clear, .{}), .clear, .success);
+                    page.bin(ui, shell, damage_bin_id, shell.message(.inspections_verdict_damage, .{}), .damage, .warning);
+                    page.bin(ui, shell, hold_bin_id, shell.message(.inspections_verdict_hold, .{}), .hold, .danger);
                 }
                 const inspected = page.inspectedCount();
                 const total = gate_capture_count + @as(u32, page.ledger.count);
-                shell.printColored(ui, .caption, colors.get(.on_surface_muted), "{d} of {d} inspected, {d} to go", .{ inspected, total, total - inspected });
-                shell.widgets.progressBar(ui, ids.@"inspections.inspected", @as(f32, @floatFromInt(inspected)) / @as(f32, @floatFromInt(total)), .{ .label = "Inspected" });
+                shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.inspections_progress, .{ .inspected = inspected, .total = total, .to_go = total - inspected }));
+                shell.widgets.progressBar(ui, ids.@"inspections.inspected", @as(f32, @floatFromInt(inspected)) / @as(f32, @floatFromInt(total)), .{ .label = shell.message(.inspections_progress_label, .{}) });
                 {
-                    ui.open(.{ .id = claims_id, .semantics = .{ .role = .group, .label = "Damage claims" }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 4 } });
+                    ui.open(.{ .id = claims_id, .semantics = .{ .role = .group, .label = shell.message(.inspections_claims_group, .{}) }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 4 } });
                     defer ui.close();
-                    shell.print(ui, .heading, "Claims · {d}", .{page.claims_raised});
-                    if (page.claims_count == 0) shell.labelColored(ui, .caption, colors.get(.on_surface_muted), "None raised this shift.");
+                    shell.label(ui, .heading, shell.message(.inspections_claims_heading, .{ .count = page.claims_raised }));
+                    if (page.claims_count == 0) shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.inspections_claims_none, .{}));
                     for (0..claims_shown) |age| {
                         const claim = page.claimAt(age) orelse break;
                         const container: Container = .{ .serial = @intCast(claim.key >> 32), .index = @truncate(claim.key) };
-                        const clock = Clock.of(claim.at % std.time.s_per_day, shell.units);
+                        var time_bytes: [16]u8 = undefined;
+                        var container_bytes: [24]u8 = undefined;
+                        var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                        const time = messages_module.textOf(Clock.of(claim.at % std.time.s_per_day, shell.units), &time_bytes);
+                        const container_text = messages_module.textOf(container, &container_bytes);
                         if (shell.port.snapshot.vesselBySerial(claim.serial)) |vessel| {
-                            shell.print(ui, .caption, "{f} · {f} · {f}", .{ clock, container, vessel.name });
-                        } else shell.print(ui, .caption, "{f} · {f} · by road", .{ clock, container });
-                        shell.labelColored(ui, .caption, colors.get(.on_surface_muted), claim.defect);
+                            shell.label(ui, .caption, shell.message(.inspections_claim_on_vessel, .{ .time = time, .container = container_text, .vessel = messages_module.textOf(vessel.name, &vessel_bytes) }));
+                        } else shell.label(ui, .caption, shell.message(.inspections_claim_by_road, .{ .time = time, .container = container_text }));
+                        shell.labelColored(ui, .caption, colors.get(.on_surface_muted), messages_module.plainText(shell.messages, claim.defect));
                     }
                 }
             }
 
             fn details(page: *const Inspections, ui: *Ui, shell: *const Shell, capture: Capture) void {
                 const colors = shell.colors;
-                const clock = Clock.of(capture.takenAt(&page.ledger) % std.time.s_per_day, shell.units);
-                const seen = capture.defect() orelse "no damage seen";
+                var time_bytes: [16]u8 = undefined;
+                const time = messages_module.textOf(Clock.of(capture.takenAt(&page.ledger) % std.time.s_per_day, shell.units), &time_bytes);
+                const seen = messages_module.plainText(shell.messages, capture.defect() orelse .inspections_no_damage_seen);
+                const muted = colors.get(.on_surface_muted);
                 if (capture.ledger_index != null) {
                     if (shell.port.snapshot.vesselBySerial(capture.container.serial)) |vessel| {
-                        shell.printColored(ui, .caption, colors.get(.on_surface_muted), "quay camera · held {f} · MV {f}", .{ clock, vessel.name });
-                    } else shell.printColored(ui, .caption, colors.get(.on_surface_muted), "quay camera · held {f}", .{clock});
-                } else shell.printColored(ui, .caption, colors.get(.on_surface_muted), "gate {d} · {f} · {s}", .{ capture.gate(), clock, capture.container.contents() });
-                shell.printColored(ui, .caption, colors.get(.on_surface_muted), "{s}", .{seen});
+                        var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                        shell.labelColored(ui, .caption, muted, shell.message(.inspections_quay_camera_vessel, .{ .time = time, .vessel = messages_module.textOf(vessel.name, &vessel_bytes) }));
+                    } else shell.labelColored(ui, .caption, muted, shell.message(.inspections_quay_camera, .{ .time = time }));
+                } else shell.labelColored(ui, .caption, muted, shell.message(.inspections_gate_camera, .{ .gate = capture.gate(), .time = time, .contents = capture.container.contents() }));
+                shell.labelColored(ui, .caption, muted, seen);
             }
 
             fn inspectedCount(page: *const Inspections) u32 {
@@ -785,22 +795,22 @@ pub fn Using(comptime kit: type) type {
                 });
                 defer ui.close();
                 shell.printColored(ui, .title, if (hovering) emphasis.onContainer(colors) else emphasis.text(colors), "{d}", .{page.binCount(verdict)});
-                shell.labelColored(ui, .caption, if (hovering) emphasis.onContainer(colors) else colors.get(.on_surface_muted), if (hovering) "drop to file" else name);
+                shell.labelColored(ui, .caption, if (hovering) emphasis.onContainer(colors) else colors.get(.on_surface_muted), if (hovering) shell.message(.inspections_drop_to_file, .{}) else name);
             }
 
             fn decoderLine(ui: *Ui, shell: *const Shell, on_screen: anytype) void {
                 const widgets = shell.widgets;
                 const outcomes = ui.source(.gate_photo_outcomes).get() orelse PhotoOutcomes{};
-                ui.open(.{ .semantics = .{ .role = .group, .label = "Decoder" }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
+                ui.open(.{ .semantics = .{ .role = .group, .label = shell.message(.inspections_decoder, .{}) }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                shell.label(ui, .caption, "decoded");
-                widgets.readout(ui, decoder_readout_ids[0], .{ .widest = "88888", .overflow = "99999+", .label = "Decoded" }, "{d}", .{outcomes.loaded});
-                shell.label(ui, .caption, "· in flight");
-                widgets.readout(ui, decoder_readout_ids[1], .{ .widest = "888", .label = "In flight" }, "{d}", .{on_screen.get(.running)});
-                shell.label(ui, .caption, "· abandoned");
-                widgets.readout(ui, decoder_readout_ids[2], .{ .widest = "88888", .overflow = "99999+", .label = "Abandoned" }, "{d}", .{outcomes.abandoned});
-                shell.label(ui, .caption, "· waiting for a thread");
-                widgets.readout(ui, decoder_readout_ids[3], .{ .widest = "888", .label = "Waiting for a thread" }, "{d}", .{on_screen.get(.idle)});
+                shell.label(ui, .caption, shell.message(.inspections_decoded, .{}));
+                widgets.readout(ui, decoder_readout_ids[0], .{ .widest = "88888", .overflow = "99999+", .label = shell.message(.inspections_decoded_label, .{}) }, "{d}", .{outcomes.loaded});
+                shell.label(ui, .caption, shell.message(.inspections_in_flight, .{}));
+                widgets.readout(ui, decoder_readout_ids[1], .{ .widest = "888", .label = shell.message(.inspections_in_flight_label, .{}) }, "{d}", .{on_screen.get(.running)});
+                shell.label(ui, .caption, shell.message(.inspections_abandoned, .{}));
+                widgets.readout(ui, decoder_readout_ids[2], .{ .widest = "88888", .overflow = "99999+", .label = shell.message(.inspections_abandoned_label, .{}) }, "{d}", .{outcomes.abandoned});
+                shell.label(ui, .caption, shell.message(.inspections_waiting, .{}));
+                widgets.readout(ui, decoder_readout_ids[3], .{ .widest = "888", .label = shell.message(.inspections_waiting_label, .{}) }, "{d}", .{on_screen.get(.idle)});
             }
 
             fn loupe(page: *const Inspections, ui: *Ui, shell: *const Shell, capture: Capture, status: PhotoLoads.Status) void {
@@ -808,7 +818,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{
                     .id = loupe_id,
                     .floating = .{ .attach_to = .parent, .offset = .{ 24, 24 }, .z = 60 },
-                    .semantics = .{ .role = .dialog, .label = "Loupe" },
+                    .semantics = .{ .role = .dialog, .label = shell.message(.inspections_loupe, .{}) },
                     .layout = .{ .direction = .top_to_bottom, .padding = .all(12), .child_gap = 8 },
                     .decoration = .{ .background = colors.get(.surface_raised), .border = .{ .color = colors.get(.accent), .widths = .all(1) }, .corner_radius = .all(10) },
                 });
@@ -817,7 +827,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 shell.print(ui, .heading, "{f}", .{capture.container});
                 shell.spacer(ui);
-                shell.label(ui, .caption, "Space or Escape closes");
+                shell.label(ui, .caption, shell.message(.inspections_loupe_closes, .{}));
                 ui.close();
                 page.details(ui, shell, capture);
             }
@@ -828,16 +838,16 @@ pub fn Using(comptime kit: type) type {
             const colors = shell.colors;
             switch (status) {
                 .ready => |photo| containerPhoto(ui, photo, size, radius),
-                .idle => shell.widgets.skeleton(ui, id, .{ .shape = .{ .block = size[0] / size[1] }, .width = .fixed(size[0]), .label = "Waiting for a thread" }),
+                .idle => shell.widgets.skeleton(ui, id, .{ .shape = .{ .block = size[0] / size[1] }, .width = .fixed(size[0]), .label = shell.message(.inspections_waiting_label, .{}) }),
                 .running => |progress| {
                     ui.open(placeholderOf(shell, size, radius));
                     defer ui.close();
-                    shell.widgets.progressBar(ui, id, progress, .{ .label = "Decoding", .width = .fixed(size[0] * 0.6) });
+                    shell.widgets.progressBar(ui, id, progress, .{ .label = shell.message(.inspections_decoding, .{}), .width = .fixed(size[0] * 0.6) });
                 },
                 .failed, .canceled => {
                     ui.open(placeholderOf(shell, size, radius));
                     defer ui.close();
-                    shell.labelColored(ui, .tiny, colors.get(.on_surface_muted), "not decoded");
+                    shell.labelColored(ui, .tiny, colors.get(.on_surface_muted), shell.message(.inspections_not_decoded, .{}));
                 },
             }
         }

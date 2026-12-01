@@ -37,8 +37,8 @@ fn Fixture(comptime kit: type) type {
             return &fixture.harness.tour.screens.vessels;
         }
 
-        fn rows(fixture: *Self) @TypeOf(fixture.page().shownRows(fixture.snapshot(), .{})) {
-            return fixture.page().shownRows(fixture.snapshot(), .{});
+        fn rows(fixture: *Self) @TypeOf(fixture.page().shownRows(fixture.snapshot(), .{}, &fixture.harness.tour.messages)) {
+            return fixture.page().shownRows(fixture.snapshot(), .{}, &fixture.harness.tour.messages);
         }
 
         fn settle(fixture: *Self) void {

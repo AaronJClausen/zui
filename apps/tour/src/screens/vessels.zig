@@ -7,6 +7,8 @@ const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Units = @import("../shared.zig").Units;
 const host_services = @import("../host_services.zig");
+const messages_module = @import("../messages.zig");
+const Messages = messages_module.Messages;
 const dashboard = @import("dashboard.zig");
 const Container = @import("manifests.zig").Container;
 const dues_statement = @import("dues_statement.zig");
@@ -111,12 +113,9 @@ pub const Filter = enum {
     anchored,
     hazmat,
 
-    pub fn title(filter: Filter) []const u8 {
+    pub fn title(filter: Filter, messages: *const Messages) []const u8 {
         return switch (filter) {
-            .in_port => "In port",
-            .inbound => "Inbound",
-            .anchored => "Anchored",
-            .hazmat => "Hazmat",
+            inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "vessels_filter_" ++ @tagName(named))),
         };
     }
 };
@@ -136,20 +135,9 @@ pub const Status = enum(u8) {
     departing,
     departed,
 
-    pub fn title(status: Status) []const u8 {
+    pub fn title(status: Status, messages: *const Messages) []const u8 {
         return switch (status) {
-            .at_sea => "At sea",
-            .announced => "Announced",
-            .requested => "Requested",
-            .inbound => "Inbound",
-            .queued => "Queued",
-            .anchored => "Anchored",
-            .pilot_station => "Pilot station",
-            .approach => "Approach",
-            .berthing => "Berthing",
-            .working => "Working cargo",
-            .departing => "Departing",
-            .departed => "Departed",
+            inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "vessels_status_" ++ @tagName(named))),
         };
     }
 
@@ -189,8 +177,8 @@ const operators = [_][]const u8{ "Saltmere Line", "Northway Shipping", "Tern and
 const masters = [_][]const u8{ "Capt. R. Okafor", "Capt. I. Lindqvist", "Capt. M. Duarte", "Capt. S. Haddad", "Capt. A. Novak", "Capt. J. Byrne", "Capt. K. Tanaka", "Capt. E. Moreau" };
 const origins = [_][]const u8{ "Santos", "Rotterdam", "Lisbon", "Halifax", "Bilbao", "Reykjavik", "Gdansk", "Antwerp" };
 const crew_names = [_][]const u8{ "M. Lind", "T. Okoro", "P. Silva", "D. Kowalski", "H. Berg", "L. Moreno", "F. Adeyemi", "C. Walsh", "N. Sato", "G. Petrov", "R. Quinn", "B. Haugen" };
-const crew_ranks = [_][]const u8{ "Chief officer", "Second officer", "Chief engineer", "Second engineer", "Bosun", "Able seaman" };
-const hazard_classes = [_][]const u8{ "", "1 explosives", "2 gases", "3 flammable liquids", "4 flammable solids", "5 oxidizers", "6 toxic", "7 radioactive", "8 corrosive", "9 miscellaneous" };
+const crew_ranks = [_]Messages.Key{ .vessels_rank_chief_officer, .vessels_rank_second_officer, .vessels_rank_chief_engineer, .vessels_rank_second_engineer, .vessels_rank_bosun, .vessels_rank_able_seaman };
+const hazard_classes = [_]Messages.Key{ .vessels_hazard_1, .vessels_hazard_2, .vessels_hazard_3, .vessels_hazard_4, .vessels_hazard_5, .vessels_hazard_6, .vessels_hazard_7, .vessels_hazard_8, .vessels_hazard_9 };
 
 const log_entries = [_][]const u8{
     "engine room: shaft at 92 rpm, steady",
@@ -252,21 +240,19 @@ pub fn isImoNumber(imo: u32) bool {
     return imo >= 1_000_000 and imo < 10_000_000 and imoOf(imo / 10) == imo;
 }
 
-fn kindWord(kind: port.Kind) []const u8 {
+fn draftMetres(entry: Entry) f32 {
+    return @as(f32, @floatFromInt(entry.draft_decimetres)) / 10;
+}
+
+fn kindWord(kind: port.Kind, messages: *const Messages) []const u8 {
     return switch (kind) {
-        .container => "Container",
-        .bulk => "Bulk",
-        .reefer => "Reefer",
-        .ro_ro => "Ro-ro",
+        inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "vessels_kind_" ++ @tagName(named))),
     };
 }
 
-fn kindPhrase(kind: port.Kind) []const u8 {
+fn kindPhrase(kind: port.Kind, messages: *const Messages) []const u8 {
     return switch (kind) {
-        .container => "container ship",
-        .bulk => "bulk carrier",
-        .reefer => "reefer ship",
-        .ro_ro => "ro-ro ferry",
+        inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "vessels_kind_phrase_" ++ @tagName(named))),
     };
 }
 
@@ -290,6 +276,8 @@ pub const Entry = struct {
     eta: u32 = 0,
     minutes_late: i32 = 0,
     units: Units = .{},
+    /// The language the table's words are said in; null before the table asks.
+    messages: ?*const Messages = null,
 
     pub fn isLive(entry: *const Entry) bool {
         return entry.serial != 0;
@@ -312,7 +300,7 @@ pub const Entry = struct {
     }
 
     fn kindText(entry: *const Entry, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
-        return kindWord(entry.kind);
+        return kindWord(entry.kind, entry.messages orelse return "");
     }
 
     fn lengthText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
@@ -324,7 +312,7 @@ pub const Entry = struct {
     }
 
     fn statusText(entry: *const Entry, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
-        return entry.status.title();
+        return entry.status.title(entry.messages orelse return "");
     }
 
     fn etaText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
@@ -340,16 +328,20 @@ pub const Entry = struct {
 
 pub const Column = enum { name, imo, kind, length, draft, status, eta, late };
 
-const columns = [_]zui_widgets_data.Column(Entry){
-    .{ .title = "Name", .text = Entry.nameText },
-    .{ .title = "IMO", .text = Entry.imoText, .width = 96, .numeric = true },
-    .{ .title = "Type", .text = Entry.kindText, .width = 104 },
-    .{ .title = "LOA", .text = Entry.lengthText, .width = 64, .numeric = true },
-    .{ .title = "Draft", .text = Entry.draftText, .width = 72, .numeric = true },
-    .{ .title = "Status", .text = Entry.statusText, .width = 132 },
-    .{ .title = "ETA", .text = Entry.etaText, .width = 92, .numeric = true },
-    .{ .title = "Δ", .text = Entry.lateText, .width = 72, .numeric = true },
-};
+const column_count = @typeInfo(Column).@"enum".fields.len;
+
+fn columnsIn(messages: *const Messages) [column_count]zui_widgets_data.Column(Entry) {
+    return .{
+        .{ .title = messages_module.plainText(messages, .vessels_column_name), .text = Entry.nameText },
+        .{ .title = "IMO", .text = Entry.imoText, .width = 96, .numeric = true },
+        .{ .title = messages_module.plainText(messages, .vessels_column_kind), .text = Entry.kindText, .width = 104 },
+        .{ .title = messages_module.plainText(messages, .vessels_column_length), .text = Entry.lengthText, .width = 64, .numeric = true },
+        .{ .title = messages_module.plainText(messages, .vessels_column_draft), .text = Entry.draftText, .width = 72, .numeric = true },
+        .{ .title = messages_module.plainText(messages, .vessels_column_status), .text = Entry.statusText, .width = 132 },
+        .{ .title = messages_module.plainText(messages, .vessels_column_eta), .text = Entry.etaText, .width = 92, .numeric = true },
+        .{ .title = "Δ", .text = Entry.lateText, .width = 72, .numeric = true },
+    };
+}
 
 fn generated(index: u32) Entry {
     const hashed = mix(index + 1);
@@ -478,13 +470,16 @@ const RegisterRows = struct {
     order: []const u16,
     snapshot: *const port_feed.Snapshot,
     units: Units,
+    messages: *const Messages,
 
     pub fn count(rows: RegisterRows) usize {
         return rows.order.len;
     }
 
     pub fn row(rows: RegisterRows, index: usize) Entry {
-        return entryOf(rows.order[index], rows.snapshot, rows.units);
+        var entry = entryOf(rows.order[index], rows.snapshot, rows.units);
+        entry.messages = rows.messages;
+        return entry;
     }
 };
 
@@ -568,17 +563,6 @@ const SpeedHistory = struct {
 
 const PendingPapers = struct { load: PaperLoads.Load, due: zui.Instant };
 
-/// A count with a comma between each three digits: "12,496".
-const Thousands = struct {
-    value: usize,
-
-    pub fn format(thousands: Thousands, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        if (thousands.value < 1000) return writer.print("{d}", .{thousands.value});
-        try (Thousands{ .value = thousands.value / 1000 }).format(writer);
-        try writer.print(",{d:0>3}", .{thousands.value % 1000});
-    }
-};
-
 const compass_points = [_][]const u8{ "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
 
 /// The page, declared through `kit`, the tour's `Kit`.
@@ -607,7 +591,7 @@ pub fn Using(comptime kit: type) type {
             query: zui_widgets.EditableText = undefined,
             selection_storage: [selection_capacity]u64 = undefined,
             selection: zui_widgets_data.KeySet = undefined,
-            column_widths: [columns.len]f32 = @splat(0),
+            column_widths: [column_count]f32 = @splat(0),
             /// The vessel whose page is open; null shows the register.
             open_key: ?u64 = null,
             tab: Tab = .voyage,
@@ -649,8 +633,8 @@ pub fn Using(comptime kit: type) type {
 
             /// The rows the register shows, in its order, as the table
             /// last asked for them.
-            pub fn shownRows(page: *const Vessels, snapshot: *const port_feed.Snapshot, units: Units) RegisterRows {
-                return .{ .order = page.order[0..page.order_len], .snapshot = snapshot, .units = units };
+            pub fn shownRows(page: *const Vessels, snapshot: *const port_feed.Snapshot, units: Units, messages: *const Messages) RegisterRows {
+                return .{ .order = page.order[0..page.order_len], .snapshot = snapshot, .units = units, .messages = messages };
             }
 
             /// `tour` is the tour, whose Harbour map shows a vessel.
@@ -782,24 +766,25 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    _ = widgets.searchField(ui, search_id, &page.query, .{ .placeholder = "Search name, IMO, operator", .width = .fixed(search_width) });
+                    _ = widgets.searchField(ui, search_id, &page.query, .{ .placeholder = shell.message(.vessels_search_placeholder, .{}), .width = .fixed(search_width) });
                     for (std.enums.values(Filter)) |filter| {
-                        _ = widgets.chip(ui, filterId(filter), filter.title(), .{ .selected = page.filters.getPtr(filter) });
+                        _ = widgets.chip(ui, filterId(filter), filter.title(shell.messages), .{ .selected = page.filters.getPtr(filter) });
                     }
                     shell.spacer(ui);
                     page.arrange(snapshot);
-                    shell.print(ui, .caption, "{f} of {f} in the regional AIS register", .{ Thousands{ .value = page.order_len }, Thousands{ .value = register_size + snapshot.vessel_count } });
-                    if (widgets.button(ui, open_id, "Open", .{ .variant = .secondary, .size = .small, .disabled = page.selection.len != 1 })) {
+                    shell.label(ui, .caption, shell.message(.vessels_register_count, .{ .shown = @as(u32, @intCast(page.order_len)), .total = @as(u32, register_size) + snapshot.vessel_count }));
+                    if (widgets.button(ui, open_id, shell.message(.vessels_open, .{}), .{ .variant = .secondary, .size = .small, .disabled = page.selection.len != 1 })) {
                         page.openKey(page.selection.keys()[0]);
                     }
                 }
-                const shown = data.table(ui, table_id, Entry, page.shownRows(snapshot, shell.units), .{
+                const columns = columnsIn(shell.messages);
+                const shown = data.table(ui, table_id, Entry, page.shownRows(snapshot, shell.units, shell.messages), .{
                     .columns = &columns,
                     .sort = &page.sort,
                     .selection = &page.selection,
                     .widths = &page.column_widths,
                     .key = Entry.keyOf,
-                    .label = "Vessels",
+                    .label = shell.message(.vessels_title, .{}),
                 });
                 if (shown.activated) |index| if (index < page.order_len) page.openKey(entryOf(page.order[index], snapshot, .{}).key);
             }
@@ -808,31 +793,30 @@ pub fn Using(comptime kit: type) type {
             fn copyImo(page: *Vessels, shell: *const Shell, imo: u32) void {
                 var imo_bytes: [16]u8 = undefined;
                 const imo_text = std.fmt.bufPrint(&imo_bytes, "{d}", .{imo}) catch unreachable;
-                var message_bytes: [96]u8 = undefined;
                 const message = if (shell.host_services.copy(.copy_imo, imo_text))
-                    std.fmt.bufPrint(&message_bytes, "Copied IMO {s}.", .{imo_text}) catch "Copied."
+                    shell.message(.vessels_copied_imo, .{ .imo = imo_text })
                 else
-                    std.fmt.bufPrint(&message_bytes, "IMO {s}: this host gives Berthline no clipboard.", .{imo_text}) catch "No clipboard on this host.";
+                    shell.message(.vessels_no_clipboard, .{ .imo = imo_text });
                 _ = page.toasts.push(.{ .message = message });
             }
 
             /// The host's answer to *Copy IMO*: only a refusal needs saying.
-            pub fn receiveHostReply(page: *Vessels, reply: *const host_services.Reply) void {
-                if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = "The host's clipboard did not take the IMO." });
+            pub fn receiveHostReply(page: *Vessels, messages: *Messages, reply: *const host_services.Reply) void {
+                if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = messages.text(.vessels_clipboard_refused, .{}) });
             }
 
             fn departedPage(page: *Vessels, ui: *Ui, shell: *const Shell) void {
-                if (shell.widgets.breadcrumbs(ui, crumbs_id, &.{ "Vessels", "A vessel" }, .{ .label = "Location" })) |depth| if (depth == 0) {
+                if (shell.widgets.breadcrumbs(ui, crumbs_id, &.{ shell.message(.vessels_title, .{}), shell.message(.vessels_a_vessel, .{}) }, .{ .label = shell.message(.vessels_location, .{}) })) |depth| if (depth == 0) {
                     page.open_key = null;
                 };
-                shell.label(ui, .body, "She has left the port's care, and the register no longer follows her.");
+                shell.label(ui, .body, shell.message(.vessels_departed, .{}));
             }
 
             fn vesselPage(page: *Vessels, ui: *Ui, shell: *const Shell, tour: anytype, entry: Entry) void {
                 const widgets = shell.widgets;
                 var name_bytes: [32]u8 = undefined;
                 const name = std.fmt.bufPrint(&name_bytes, "{f}", .{entry.name}) catch "";
-                if (widgets.breadcrumbs(ui, crumbs_id, &.{ "Vessels", name }, .{ .label = "Location" })) |depth| if (depth == 0) {
+                if (widgets.breadcrumbs(ui, crumbs_id, &.{ shell.message(.vessels_title, .{}), name }, .{ .label = shell.message(.vessels_location, .{}) })) |depth| if (depth == 0) {
                     page.open_key = null;
                 };
                 {
@@ -840,15 +824,15 @@ pub fn Using(comptime kit: type) type {
                     defer ui.close();
                     widgets.avatar(ui, ids.@"vessels.avatar", .{ .name = operators[entry.operator] });
                     shell.label(ui, .heading, name);
-                    shell.print(ui, .body, "· {s} · {s} · {s} · Master: {s}", .{ kindPhrase(entry.kind), flags[entry.flag], operators[entry.operator], masters[entry.master] });
+                    shell.label(ui, .body, shell.message(.vessels_particulars, .{ .kind = kindPhrase(entry.kind, shell.messages), .flag = flags[entry.flag], .operator = operators[entry.operator], .master = masters[entry.master] }));
                     shell.spacer(ui);
-                    if (entry.isLive() and widgets.button(ui, on_map_id, "Show on the map", .{ .variant = .secondary, .size = .small })) {
+                    if (entry.isLive() and widgets.button(ui, on_map_id, shell.message(.vessels_show_on_map, .{}), .{ .variant = .secondary, .size = .small })) {
                         tour.screens.harbour_map.showVessel(entry.serial);
                         shell.requestScreen(.harbour_map);
                     }
-                    if (widgets.button(ui, copy_imo_id, "Copy IMO", .{ .variant = .secondary, .size = .small })) page.copyImo(shell, entry.imo);
+                    if (widgets.button(ui, copy_imo_id, shell.message(.vessels_copy_imo, .{}), .{ .variant = .secondary, .size = .small })) page.copyImo(shell, entry.imo);
                 }
-                _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .label = "Vessel" });
+                _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .label = shell.message(.vessels_vessel, .{}) });
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 10 } });
                 defer ui.close();
                 switch (page.tab) {
@@ -864,8 +848,9 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 const vessel = if (entry.isLive()) snapshot.vesselBySerial(entry.serial) else null;
                 const shown = vessel orelse {
-                    shell.label(ui, .body, "Outside Saltmere's care: the register knows her from AIS alone.");
-                    shell.print(ui, .body, "IMO {d} · {d} m long · draft {d}.{d} m · from {s}", .{ entry.imo, entry.length_metres, entry.draft_decimetres / 10, entry.draft_decimetres % 10, origins[entry.origin] });
+                    shell.label(ui, .body, shell.message(.vessels_outside_care, .{}));
+                    var imo_bytes: [16]u8 = undefined;
+                    shell.label(ui, .body, shell.message(.vessels_ais_particulars, .{ .imo = std.fmt.bufPrint(&imo_bytes, "{d}", .{entry.imo}) catch "", .length = entry.length_metres, .draft = draftMetres(entry), .origin = origins[entry.origin] }));
                     return;
                 };
                 const minute = snapshot.now / 60;
@@ -882,26 +867,27 @@ pub fn Using(comptime kit: type) type {
                     shell.meter(ui, progress, shell.colors.get(.accent), 6);
                     shell.label(ui, .body, "Saltmere");
                     const late = shown.minutesLate();
-                    widgets.readout(ui, late_id, .{ .widest = "-9999", .unit = "min", .overflow = "9999+", .label = "Minutes behind her booking" }, "{d}", .{late});
+                    widgets.readout(ui, late_id, .{ .widest = "-9999", .unit = "min", .overflow = "9999+", .label = shell.message(.vessels_minutes_behind, .{}) }, "{d}", .{late});
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(late_label_width) } } });
-                    shell.label(ui, .body, if (late > 0) "behind" else if (late < 0) "ahead" else "on schedule");
+                    shell.label(ui, .body, if (late > 0) shell.message(.vessels_behind, .{}) else if (late < 0) shell.message(.vessels_ahead, .{}) else shell.message(.vessels_on_schedule, .{}));
                     ui.close();
                 }
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    shell.label(ui, .caption, "Speed");
+                    shell.label(ui, .caption, shell.message(.vessels_speed, .{}));
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(220) } } });
-                    views_of(widgets).sparkline(ui, ids.@"vessels.voyage.speed_trend", if (page.speed.count < 2) &.{} else page.speed.slice(), .{ .label = "Speed, the last hour", .height = 28 });
+                    views_of(widgets).sparkline(ui, ids.@"vessels.voyage.speed_trend", if (page.speed.count < 2) &.{} else page.speed.slice(), .{ .label = shell.message(.vessels_speed_trend, .{}), .height = 28 });
                     ui.close();
-                    widgets.readout(ui, ids.@"vessels.voyage.speed", .{ .widest = "88.8", .unit = "kn", .overflow = "99+", .label = "Speed" }, "{d:.1}", .{@as(f32, @floatFromInt(shown.speed_centimetres_per_second)) / centimetres_per_second_per_knot});
+                    widgets.readout(ui, ids.@"vessels.voyage.speed", .{ .widest = "88.8", .unit = "kn", .overflow = "99+", .label = shell.message(.vessels_speed, .{}) }, "{d:.1}", .{@as(f32, @floatFromInt(shown.speed_centimetres_per_second)) / centimetres_per_second_per_knot});
                     const weather = snapshot.weather;
-                    shell.print(ui, .caption, "· weather: wind {s} {d} kn, waves {d:.1} m ·", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], weather.wind / 10, @as(f32, @floatFromInt(weather.waves_centimetres)) / 100 });
-                    shell.label(ui, .caption, "new ETA");
+                    shell.label(ui, .caption, shell.message(.vessels_weather, .{ .direction = compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], .wind = weather.wind / 10, .waves = @as(f32, @floatFromInt(weather.waves_centimetres)) / 100 }));
+                    shell.label(ui, .caption, shell.message(.vessels_new_eta, .{}));
                     const widest = if (shell.units.hours == .twelve) "88:88 PM" else if (shell.units.clock == .utc) "88:88 UTC" else "88:88";
-                    widgets.readout(ui, eta_id, .{ .widest = widest, .label = "New ETA" }, "{f}", .{Clock.of(shown.estimated_eta % seconds_per_day, shell.units)});
+                    widgets.readout(ui, eta_id, .{ .widest = widest, .label = shell.message(.vessels_new_eta_label, .{}) }, "{f}", .{Clock.of(shown.estimated_eta % seconds_per_day, shell.units)});
                 }
-                shell.print(ui, .caption, "Booked for {f} · {s} · {d} m long, draft {d}.{d} m · {d} moves to discharge", .{ Clock.of(shown.booked_eta % seconds_per_day, shell.units), entry.status.title(), entry.length_metres, entry.draft_decimetres / 10, entry.draft_decimetres % 10, shown.moves });
+                var booked_bytes: [16]u8 = undefined;
+                shell.label(ui, .caption, shell.message(.vessels_booked, .{ .booked = messages_module.textOf(Clock.of(shown.booked_eta % seconds_per_day, shell.units), &booked_bytes), .status = entry.status.title(shell.messages), .length = entry.length_metres, .draft = draftMetres(entry), .moves = shown.moves }));
             }
 
             fn shipLink(page: *Vessels, ui: *Ui, shell: *const Shell, entry: Entry) void {
@@ -913,35 +899,35 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 8 } });
                     defer ui.close();
-                    widgets.labelWith(ui, "Engine room log", .{ .role = .title });
+                    widgets.labelWith(ui, shell.message(.vessels_engine_log, .{}), .{ .role = .title });
                     const minutes = (snapshot.now -| snapshot.scenario().starts_at) / 60;
                     const log: EngineLog = .{ .lines = log_lines_at_start + minutes, .offset = @intCast(entry.key % log_entries.len) };
-                    views.codeView(ui, log_id, log, .{ .follow_tail = &page.following, .level = EngineLog.levelOf, .label = "Engine room log" });
-                    shell.print(ui, .caption, "{d} lines, {s}", .{ log.lines, if (page.following) "following the latest" else "scrolled back" });
+                    views.codeView(ui, log_id, log, .{ .follow_tail = &page.following, .level = EngineLog.levelOf, .label = shell.message(.vessels_engine_log, .{}) });
+                    shell.label(ui, .caption, if (page.following) shell.message(.vessels_log_following, .{ .lines = @as(u32, @intCast(log.lines)) }) else shell.message(.vessels_log_scrolled_back, .{ .lines = @as(u32, @intCast(log.lines)) }));
                 }
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(fuel_chart_width) }, .child_gap = 8 } });
                 defer ui.close();
-                widgets.labelWith(ui, "Fuel, the last 12 hours", .{ .role = .title });
+                widgets.labelWith(ui, shell.message(.vessels_fuel_title, .{}), .{ .role = .title });
                 var burn: [fuel_points]f32 = undefined;
                 const base: f32 = @as(f32, @floatFromInt(entry.length_metres)) / 60;
                 for (&burn, 0..) |*tonnes, hour| tonnes.* = base + @as(f32, @floatFromInt(mix(@as(u32, @truncate(entry.key)) +% @as(u32, @intCast(hour))) % 80)) / 100;
-                const series = [_]kit.zui_widgets_views.Series{.{ .name = "Fuel, t/h", .values = &burn }};
-                _ = views.chart(ui, fuel_id, &series, .{ .kind = .line, .x_labels = &fuel_labels, .label = "Fuel, tonnes an hour", .legend = false, .height = .fixed(200) });
+                const series = [_]kit.zui_widgets_views.Series{.{ .name = shell.message(.vessels_fuel_series, .{}), .values = &burn }};
+                _ = views.chart(ui, fuel_id, &series, .{ .kind = .line, .x_labels = &fuel_labels, .label = shell.message(.vessels_fuel_label, .{}), .legend = false, .height = .fixed(200) });
             }
 
             fn papers(page: *Vessels, ui: *Ui, shell: *const Shell, entry: Entry) void {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    shell.label(ui, .caption, if (page.master_preview) "Her port dues statement, in the settings her master might keep" else "Her crew, the dangerous goods she declares and her cargo plan");
+                    shell.label(ui, .caption, if (page.master_preview) shell.message(.vessels_papers_of_master, .{}) else shell.message(.vessels_papers_of_vessel, .{}));
                     shell.spacer(ui);
-                    if (shell.widgets.button(ui, master_preview_id, if (page.master_preview) "Back to her papers" else "Preview as the master sees it", .{ .variant = .secondary, .size = .small })) page.master_preview = !page.master_preview;
+                    if (shell.widgets.button(ui, master_preview_id, if (page.master_preview) shell.message(.vessels_back_to_papers, .{}) else shell.message(.vessels_preview_as_master, .{}), .{ .variant = .secondary, .size = .small })) page.master_preview = !page.master_preview;
                 }
                 if (page.master_preview) {
                     var name_bytes: [32]u8 = undefined;
                     const vessel = if (entry.isLive()) shell.port.snapshot.vesselBySerial(entry.serial) else null;
                     return page.dues.declare(ui, shell, .{
-                        .name = std.fmt.bufPrint(&name_bytes, "MV {f}", .{entry.name}) catch "",
+                        .name = shell.message(.vessel_with_prefix, .{ .vessel = messages_module.textOf(entry.name, &name_bytes) }),
                         .length_metres = entry.length_metres,
                         .tugs = if (vessel) |in_care| in_care.tugs_requested else shell.port.snapshot.rules.minimumTugs(entry.length_metres, 0),
                         .reefer_units = if (vessel) |in_care| in_care.reefer_units else 0,
@@ -962,34 +948,34 @@ pub fn Using(comptime kit: type) type {
                     else => null,
                 };
                 {
-                    panel(ui, shell, crew_id, "Crew list");
+                    panel(ui, shell, crew_id, shell.message(.vessels_crew_list, .{}));
                     defer ui.close();
                     if (ready) |loaded| {
-                        shell.print(ui, .body, "{d} aboard, {s} in command", .{ loaded.crew, masters[entry.master] });
+                        shell.label(ui, .body, shell.message(.vessels_crew_aboard, .{ .crew = loaded.crew, .master = masters[entry.master] }));
                         for (0..4) |index| {
                             const hashed = mix(@as(u32, @truncate(entry.key)) +% @as(u32, @intCast(index)));
-                            shell.print(ui, .caption, "{s}, {s}", .{ crew_ranks[index % crew_ranks.len], crew_names[hashed % crew_names.len] });
+                            shell.label(ui, .caption, shell.message(.vessels_crew_member, .{ .rank = messages_module.plainText(shell.messages, crew_ranks[index % crew_ranks.len]), .name = crew_names[hashed % crew_names.len] }));
                         }
-                        shell.print(ui, .caption, "and {d} more", .{loaded.crew - 5});
-                    } else shell.widgets.skeleton(ui, crew_id.child("loading"), .{ .shape = .{ .lines = 5 }, .label = "Loading the crew list" });
+                        shell.label(ui, .caption, shell.message(.vessels_crew_more, .{ .count = loaded.crew - 5 }));
+                    } else shell.widgets.skeleton(ui, crew_id.child("loading"), .{ .shape = .{ .lines = 5 }, .label = shell.message(.vessels_loading_crew, .{}) });
                 }
                 {
-                    panel(ui, shell, goods_id, "Dangerous goods");
+                    panel(ui, shell, goods_id, shell.message(.vessels_dangerous_goods, .{}));
                     defer ui.close();
                     if (ready) |loaded| {
-                        if (loaded.dangerous_goods[0] == 0) shell.label(ui, .body, "None declared.");
+                        if (loaded.dangerous_goods[0] == 0) shell.label(ui, .body, shell.message(.vessels_none_declared, .{}));
                         for (loaded.dangerous_goods) |class| {
                             if (class == 0) break;
-                            shell.print(ui, .body, "Class {s}", .{hazard_classes[class]});
+                            shell.label(ui, .body, shell.message(.vessels_hazard_class, .{ .class = messages_module.plainText(shell.messages, hazard_classes[class - 1]) }));
                         }
-                    } else shell.widgets.skeleton(ui, goods_id.child("loading"), .{ .shape = .{ .lines = 2 }, .label = "Loading the dangerous goods" });
+                    } else shell.widgets.skeleton(ui, goods_id.child("loading"), .{ .shape = .{ .lines = 2 }, .label = shell.message(.vessels_loading_goods, .{}) });
                 }
-                panel(ui, shell, plan_id, "Cargo plan");
+                panel(ui, shell, plan_id, shell.message(.vessels_cargo_plan, .{}));
                 defer ui.close();
                 if (ready) |loaded| {
-                    shell.print(ui, .body, "{d} moves over {d} bays", .{ loaded.moves, loaded.bays });
-                    if (loaded.reefer_units != 0) shell.print(ui, .caption, "{d} reefer units to plug in", .{loaded.reefer_units});
-                } else shell.widgets.skeleton(ui, plan_id.child("loading"), .{ .shape = .{ .lines = 3 }, .label = "Loading the cargo plan" });
+                    shell.label(ui, .body, shell.message(.vessels_moves_over_bays, .{ .moves = loaded.moves, .bays = loaded.bays }));
+                    if (loaded.reefer_units != 0) shell.label(ui, .caption, shell.message(.vessels_reefer_units_to_plug_in, .{ .count = loaded.reefer_units }));
+                } else shell.widgets.skeleton(ui, plan_id.child("loading"), .{ .shape = .{ .lines = 3 }, .label = shell.message(.vessels_loading_plan, .{}) });
             }
 
             fn panel(ui: *Ui, shell: *const Shell, id: zui.Id, title: []const u8) void {
@@ -1002,10 +988,10 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn history(page: *const Vessels, ui: *Ui, shell: *const Shell, entry: Entry) void {
-                ui.open(.{ .id = history_id, .semantics = .{ .role = .group, .label = "Her events, newest first" }, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 4 }, .scroll = .{} });
+                ui.open(.{ .id = history_id, .semantics = .{ .role = .group, .label = shell.message(.vessels_history_label, .{}) }, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 4 }, .scroll = .{} });
                 defer ui.close();
                 if (!entry.isLive()) {
-                    shell.label(ui, .body, "No call at Saltmere that the port remembers.");
+                    shell.label(ui, .body, shell.message(.vessels_no_call, .{}));
                     return;
                 }
                 var shown: usize = 0;
@@ -1013,15 +999,17 @@ pub fn Using(comptime kit: type) type {
                     if (shown == history_shown) break;
                     const event = page.events[(page.events_newest + history_capacity - age) % history_capacity];
                     if (event.vessel != entry.serial) continue;
-                    var said_bytes: [96]u8 = undefined;
+                    var said_bytes: [384]u8 = undefined;
+                    var container_bytes: [32]u8 = undefined;
+                    var time_bytes: [16]u8 = undefined;
                     const said = if (event.kind == .damage_claim_raised)
-                        std.fmt.bufPrint(&said_bytes, "damage claim raised on {f}", .{Container{ .serial = entry.serial, .index = @intCast(@max(0, event.value)), .kind = entry.kind }}) catch continue
+                        shell.message(.vessels_damage_claim, .{ .container = messages_module.textOf(Container{ .serial = entry.serial, .index = @intCast(@max(0, event.value)), .kind = entry.kind }, &container_bytes) })
                     else
                         dashboard.describe(shell.messages, &said_bytes, event.kind, event.value, shell.units) orelse continue;
-                    shell.print(ui, .body, "{f}  {s}", .{ Clock.of(event.at % seconds_per_day, shell.units), said });
+                    shell.label(ui, .body, shell.message(.vessels_history_line, .{ .time = messages_module.textOf(Clock.of(event.at % seconds_per_day, shell.units), &time_bytes), .said = said }));
                     shown += 1;
                 }
-                if (shown == 0) shell.labelColored(ui, .body, shell.colors.get(.on_surface_muted), "Nothing reported since you came on shift.");
+                if (shown == 0) shell.labelColored(ui, .body, shell.colors.get(.on_surface_muted), shell.message(.vessels_nothing_reported, .{}));
             }
         };
     };

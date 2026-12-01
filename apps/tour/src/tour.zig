@@ -542,9 +542,9 @@ pub fn Tour(comptime kit: type) type {
             while (replies.next()) |reply| {
                 const request = shared.host_services.Request.of(reply.request) orelse continue;
                 switch (request) {
-                    .copy_imo => if (comptime kit.offers(.vessels)) tour.screens.vessels.receiveHostReply(reply),
+                    .copy_imo => if (comptime kit.offers(.vessels)) tour.screens.vessels.receiveHostReply(&tour.messages, reply),
                     .copy_summary, .copy_report, .save_report => if (comptime kit.offers(.dashboard)) tour.screens.dashboard.receiveHostReply(&tour.messages, request, reply),
-                    .open_manifest => if (comptime kit.offers(.manifests)) tour.screens.manifests.receiveHostReply(reply),
+                    .open_manifest => if (comptime kit.offers(.manifests)) tour.screens.manifests.receiveHostReply(&tour.messages, reply),
                 }
             }
         }

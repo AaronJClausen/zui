@@ -336,6 +336,7 @@ pub fn Harness(comptime kit: type) type {
                     defer harness.ui.release(settled);
                     const shown: Shown = .{ .language = tag, .screen = screen, .viewport = viewport };
                     try shown.expect(settled.diagnostics.ok(), "its frame's diagnostics are not ok");
+                    try shown.expect(harness.tour.messages.diagnostics().cut_arguments == 0, "a message's text argument was cut");
                     const root = settled.rectOf(tour.root_id).?;
                     try shown.expect(root.width <= viewport[0] and root.height <= viewport[1], "the shell is larger than the window");
                     for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.scenario_dropdown_id, tour.rail_id, tour.status_bar_id, tour.stage_id }) |part| {

@@ -5,6 +5,8 @@ const schedule_file = @This();
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Units = @import("../shared.zig").Units;
+const messages_module = @import("../messages.zig");
+const Messages = messages_module.Messages;
 
 const vessel_capacity = port_feed.capacity.vessels;
 const column_count = @typeInfo(Column).@"enum".fields.len;
@@ -70,15 +72,9 @@ pub const Column = enum(u8) {
         };
     }
 
-    pub fn title(column: Column) []const u8 {
+    pub fn title(column: Column, messages: *const Messages) []const u8 {
         return switch (column) {
-            .requested => "Requested",
-            .inbound => "Inbound",
-            .approach_queue => "Approach queue",
-            .pilot => "Pilot",
-            .berthing => "Berthing",
-            .working_cargo => "Working cargo",
-            .departing => "Departing",
+            inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "schedule_column_" ++ @tagName(named))),
         };
     }
 
@@ -224,42 +220,30 @@ pub fn checkApproach(snapshot: *const port_feed.Snapshot, vessel: port.Vessel) A
     return .{ .clear = plan };
 }
 
-/// The conflict as a harbourmaster would say it.
-pub fn describeConflict(buffer: []u8, conflict: ApproachConflict, units: Units) []const u8 {
-    const written = switch (conflict) {
-        .too_long => |too_long| std.fmt.bufPrint(buffer, "Too long for every berth: the longest quay takes a ship of {d} m.", .{too_long.longest_taken_metres}),
-        .too_deep => |too_deep| blk: {
+/// The conflict as a harbourmaster would say it, in the catalog's own buffer.
+pub fn describeConflict(messages: *Messages, conflict: ApproachConflict, units: Units) []const u8 {
+    switch (conflict) {
+        .too_long => |too_long| return messages.text(.schedule_conflict_too_long, .{ .length = too_long.longest_taken_metres }),
+        .too_deep => |too_deep| {
             const depth = Depth.of(too_deep.deepest_taken_decimetres, units);
-            break :blk std.fmt.bufPrint(buffer, "Too deep for every berth: the deepest takes a draft of {d:.1} {s}.", .{ depth.value, depth.unit });
+            return messages.text(.schedule_conflict_too_deep, .{ .depth = depth.value, .unit = depth.unit });
         },
-        .no_tide_window => |no_window| blk: {
+        .no_tide_window => |no_window| {
             const depth = Depth.of(no_window.needed_decimetres, units);
-            break :blk std.fmt.bufPrint(buffer, "No tide in the next two days gives her the {d:.1} {s} of water she needs.", .{ depth.value, depth.unit });
+            return messages.text(.schedule_conflict_no_tide_window, .{ .depth = depth.value, .unit = depth.unit });
         },
-        .wind_over_limit => |wind| blk: {
-            const clock = Clock.of(wind.at, units);
-            break :blk std.fmt.bufPrint(buffer, "Wind forecast at {d:0>2}:{d:0>2}{s} is {d} kn, over the {d} kn limit for berthing.", .{ clock.hour, clock.minute, clock.suffix, wind.forecast / 10, wind.limit / 10 });
+        .wind_over_limit => |wind| {
+            var time_bytes: [16]u8 = undefined;
+            return messages.text(.schedule_conflict_wind_over_limit, .{ .time = messages_module.textOf(Clock.of(wind.at, units), &time_bytes), .forecast = wind.forecast / 10, .limit = wind.limit / 10 });
         },
-        .too_few_tugs => |tugs| std.fmt.bufPrint(buffer, "Only {d} tugs are free; she needs {d} in the wind forecast.", .{ tugs.free, tugs.needed }),
-    };
-    return written catch "Refused by the port's rules.";
+        .too_few_tugs => |tugs| return messages.text(.schedule_conflict_too_few_tugs, .{ .free = tugs.free, .needed = tugs.needed }),
+    }
 }
 
 /// What a refusal of the model means for the vessel, as the banner says it.
-pub fn describeRefusal(refusal: port.Refusal) []const u8 {
+pub fn describeRefusal(messages: *const Messages, refusal: port.Refusal) []const u8 {
     return switch (refusal) {
-        .no_such_vessel => "she has left the port's care",
-        .wrong_phase => "she was no longer where the board showed her",
-        .berth_too_small => "the berth is too small for her",
-        .berth_taken => "her berth is still taken",
-        .berth_closed => "her berth is closed",
-        .too_few_tugs => "too few tugs for the wind now",
-        .not_enough_tugs_in_port => "not enough tugs are free",
-        .wind_over_limit => "the wind is over the berthing limit",
-        .no_such_crane => "no such crane",
-        .no_such_reefer_stack => "no such reefer stack",
-        .set_point_out_of_range => "the set point is out of range",
-        .log_full => "the port's command log is full",
+        inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "schedule_refusal_" ++ @tagName(named))),
     };
 }
 
@@ -280,6 +264,10 @@ const Clock = struct {
     hour: u32,
     minute: u32,
     suffix: []const u8,
+
+    pub fn format(clock: Clock, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
+    }
 
     fn of(seconds: u32, units: Units) Clock {
         const shown = switch (units.clock) {
@@ -376,23 +364,29 @@ const Clearing = struct {
     tugs: u8 = 0,
 };
 
+const reason_capacity = capacity: {
+    var most: usize = 0;
+    for (.{ .schedule_conflict_too_long, .schedule_conflict_too_deep, .schedule_conflict_no_tide_window, .schedule_conflict_wind_over_limit, .schedule_conflict_too_few_tugs }) |key| most = @max(most, Messages.capacity(key));
+    break :capacity most;
+};
+const refusal_capacity = @max(Messages.capacity(.schedule_refused_named), Messages.capacity(.schedule_refused_unnamed));
+const berth_label_capacity = Messages.capacity(.schedule_berth_label);
+
 const RefusedDrop = struct {
     column: Column = .approach_queue,
     until: zui.Instant = .zero,
-    reason_bytes: [192]u8 = undefined,
-    reason_len: u8 = 0,
+    reason_bytes: [reason_capacity]u8 = undefined,
+    reason_len: u16 = 0,
+
+    fn remember(refused: *RefusedDrop, said: []const u8) void {
+        const length = @min(said.len, refused.reason_bytes.len);
+        @memcpy(refused.reason_bytes[0..length], said[0..length]);
+        refused.reason_len = @intCast(length);
+    }
 
     fn reason(refused: *const RefusedDrop) []const u8 {
         return refused.reason_bytes[0..refused.reason_len];
     }
-};
-
-const berth_labels = labels: {
-    var labels: [port.berth_count][]const u8 = undefined;
-    for (port.berth_plans, &labels) |plan, *label| {
-        label.* = std.fmt.comptimePrint("{s} · {d} m quay · {d}.{d} m deep", .{ plan.name, plan.length_metres, plan.depth_decimetres / 10, plan.depth_decimetres % 10 });
-    }
-    break :labels labels;
 };
 
 /// The page, declared through `kit`, the tour's `Kit`.
@@ -424,8 +418,8 @@ pub fn Using(comptime kit: type) type {
             dialog_open: bool = false,
             clearing: Clearing = .{},
             refused: RefusedDrop = .{},
-            refusal_bytes: [192]u8 = undefined,
-            refusal_len: u8 = 0,
+            refusal_bytes: [refusal_capacity]u8 = undefined,
+            refusal_len: u16 = 0,
             /// The vessels this page sent commands for, newest last, whose
             /// refusals the banner reports.
             commanded: [commanded_capacity]u32 = @splat(0),
@@ -456,7 +450,7 @@ pub fn Using(comptime kit: type) type {
 
                 page.header(ui, shell);
                 if (page.refusal_len != 0) {
-                    const shown = shell.widgets.banner(ui, refusal_banner_id, .{ .tone = .danger, .title = "Refused by the port", .message = page.refusal_bytes[0..page.refusal_len], .dismissible = true });
+                    const shown = shell.widgets.banner(ui, refusal_banner_id, .{ .tone = .danger, .title = shell.message(.schedule_refused_title, .{}), .message = page.refusal_bytes[0..page.refusal_len], .dismissible = true });
                     if (shown.dismissed) page.refusal_len = 0;
                 }
                 switch (page.tab) {
@@ -483,8 +477,8 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                _ = shell.widgets.tabs(ui, tabs_id, &page.tab, .{ .label = "Schedule views" });
-                shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), if (snapshot.rules.automatic_planning) "The port plans calls itself; your moves go first." else "You plan every call.");
+                _ = shell.widgets.tabs(ui, tabs_id, &page.tab, .{ .label = shell.message(.schedule_views, .{}) });
+                shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), if (snapshot.rules.automatic_planning) shell.message(.schedule_automatic_planning, .{}) else shell.message(.schedule_manual_planning, .{}));
                 shell.spacer(ui);
                 frontWarning(ui, shell);
             }
@@ -504,11 +498,11 @@ pub fn Using(comptime kit: type) type {
                 });
                 defer ui.close();
                 const ink = tone.onContainer(shell.colors);
-                shell.labelColored(ui, .caption, ink, "Front from");
-                clockReadout(ui, shell, ids.@"schedule.front.at", front.starts_at, "Front arrives");
-                shell.labelColored(ui, .caption, ink, "wind to");
+                shell.labelColored(ui, .caption, ink, shell.message(.schedule_front_from, .{}));
+                clockReadout(ui, shell, ids.@"schedule.front.at", front.starts_at, shell.message(.schedule_front_arrives, .{}));
+                shell.labelColored(ui, .caption, ink, shell.message(.schedule_front_wind_to, .{}));
                 const peak = snapshot.forecastWindAt(front.starts_at + front.rises_seconds);
-                shell.widgets.readout(ui, ids.@"schedule.front.wind", .{ .widest = "888", .unit = "kn", .label = "Forecast wind" }, "{d}", .{peak / 10});
+                shell.widgets.readout(ui, ids.@"schedule.front.wind", .{ .widest = "888", .unit = "kn", .label = shell.message(.schedule_forecast_wind, .{}) }, "{d}", .{peak / 10});
             }
 
             fn declareBoard(page: *Schedule, ui: *Ui, shell: *const Shell) void {
@@ -519,7 +513,7 @@ pub fn Using(comptime kit: type) type {
                         if (half_index == 1) ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(1), .height = .grow } }, .decoration = .{ .background = shell.colors.get(.outline) } });
                         ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .height = .grow }, .child_gap = 6 } });
                         defer ui.close();
-                        shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), if (half_index == 0) "You plan: drag a card on, or Ctrl+Right" else "The ships report: each card moves itself");
+                        shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), if (half_index == 0) shell.message(.schedule_you_plan, .{}) else shell.message(.schedule_ships_report, .{}));
                         ui.open(.{ .layout = .{ .sizing = .{ .height = .grow }, .child_gap = column_gap } });
                         defer ui.close();
                         for (half) |column| {
@@ -536,8 +530,8 @@ pub fn Using(comptime kit: type) type {
             const Verdict = enum { none, accepts, refused };
 
             /// Whether `column` takes the vessel `serial` dragged over it, and
-            /// if the conflict check refuses it, why, written into `reason`.
-            fn verdictOf(shell: *const Shell, serial: u32, column: Column, reason: []u8) struct { Verdict, []const u8 } {
+            /// if the conflict check refuses it, why.
+            fn verdictOf(shell: *const Shell, serial: u32, column: Column) struct { Verdict, []const u8 } {
                 const vessel = shell.port.snapshot.vesselBySerial(serial) orelse return .{ .none, "" };
                 return switch (column) {
                     .inbound => .{ if (vessel.phase == .requested) .accepts else .none, "" },
@@ -545,7 +539,7 @@ pub fn Using(comptime kit: type) type {
                         .queued => .{ .accepts, "" },
                         .requested, .accepted => switch (checkApproach(shell.port.snapshot, vessel.*)) {
                             .clear => .{ .accepts, "" },
-                            .refused => |conflict| .{ .refused, describeConflict(reason, conflict, shell.units) },
+                            .refused => |conflict| .{ .refused, describeConflict(shell.messages, conflict, shell.units) },
                         },
                         else => .{ .none, "" },
                     },
@@ -557,9 +551,8 @@ pub fn Using(comptime kit: type) type {
                 const colors = shell.colors;
                 const list_id = columnListId(column);
                 const listed = page.board.list(column);
-                var reason_bytes: [192]u8 = undefined;
                 const incoming = if (column.isPlanned()) ui.draggedOver(list_id, CardDrag) else null;
-                const verdict, const hover_reason = if (incoming) |drag| verdictOf(shell, drag.serial, column, &reason_bytes) else .{ Verdict.none, "" };
+                const verdict, const hover_reason = if (incoming) |drag| verdictOf(shell, drag.serial, column) else .{ Verdict.none, "" };
                 if (verdict != .none) page.trackDrop(ui, shell, column, incoming.?.serial);
                 const refusal_shown = page.refused.reason_len != 0 and page.refused.column == column and ui.now().isBefore(page.refused.until);
                 if (refusal_shown) ui.requestFrameAt(page.refused.until);
@@ -582,11 +575,11 @@ pub fn Using(comptime kit: type) type {
                     var heading = shell.style(.body, if (refused) colors.get(.on_danger_container) else colors.get(.on_surface));
                     heading.font = shell.fonts.bold;
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
-                    ui.text(column.title(), heading);
+                    ui.text(column.title(shell.messages), heading);
                     ui.close();
                     const badge_room = ui.measureText("88", shell.style(.caption, colors.get(.on_surface)))[0] + 12;
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fitBetween(badge_room, std.math.inf(f32)) }, .child_alignment = .{ .x = .end } } });
-                    shell.widgets.badgeCount(ui, columnId(column).child("count"), @intCast(listed.len), .{ .tone = if (column.isPlanned()) .accent else .neutral, .label = column.title() });
+                    shell.widgets.badgeCount(ui, columnId(column).child("count"), @intCast(listed.len), .{ .tone = if (column.isPlanned()) .accent else .neutral, .label = column.title(shell.messages) });
                     ui.close();
                 }
                 if (reason.len != 0) {
@@ -599,7 +592,7 @@ pub fn Using(comptime kit: type) type {
                     .id = list_id,
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = column_gap },
                     .scroll = .{},
-                    .semantics = .{ .role = .list_box, .label = column.title() },
+                    .semantics = .{ .role = .list_box, .label = column.title(shell.messages) },
                 });
                 defer ui.close();
                 var dragged: ?DragSeen = null;
@@ -615,7 +608,7 @@ pub fn Using(comptime kit: type) type {
                 }
                 page.declareGapsBefore(ui, column, 0);
                 if (indicated and shown_position <= page.drop_position) dropIndicator(ui, shell);
-                if (listed.len == 0) shell.labelColored(ui, .caption, colors.get(.on_surface_muted), if (column.isPlanned()) "None yet." else "No ship reports here.");
+                if (listed.len == 0) shell.labelColored(ui, .caption, colors.get(.on_surface_muted), if (column.isPlanned()) shell.message(.schedule_none_yet, .{}) else shell.message(.schedule_no_ship_reports, .{}));
                 return dragged;
             }
 
@@ -676,8 +669,7 @@ pub fn Using(comptime kit: type) type {
                     .refused => |conflict| {
                         page.refused.column = .approach_queue;
                         page.refused.until = ui.now().addSeconds(refused_drop_seconds);
-                        const reason = describeConflict(&page.refused.reason_bytes, conflict, shell.units);
-                        page.refused.reason_len = @intCast(reason.len);
+                        page.refused.remember(describeConflict(shell.messages, conflict, shell.units));
                         ui.requestFrameAt(page.refused.until);
                         return;
                     },
@@ -699,7 +691,7 @@ pub fn Using(comptime kit: type) type {
                     else => 0,
                 };
                 if (!shell.port.submit(command)) {
-                    _ = page.toasts.push(.{ .message = "The port's command queue is full; try again in a moment.", .tone = .danger });
+                    _ = page.toasts.push(.{ .message = shell.message(.schedule_queue_full, .{}), .tone = .danger });
                     return;
                 }
                 if (std.mem.indexOfScalar(u32, &page.commanded, serial) != null) return;
@@ -713,11 +705,15 @@ pub fn Using(comptime kit: type) type {
                     if (std.mem.indexOfScalar(u32, &page.commanded, event.vessel) == null) continue;
                     const refusal: port.Refusal = @enumFromInt(event.value);
                     const vessel = shell.port.snapshot.vesselBySerial(event.vessel);
+                    const reason = describeRefusal(shell.messages, refusal);
+                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
                     const written = if (vessel) |named|
-                        std.fmt.bufPrint(&page.refusal_bytes, "{f}: {s}.", .{ named.name, describeRefusal(refusal) })
+                        shell.message(.schedule_refused_named, .{ .vessel = messages_module.textOf(named.name, &name_bytes), .reason = reason })
                     else
-                        std.fmt.bufPrint(&page.refusal_bytes, "A vessel: {s}.", .{describeRefusal(refusal)});
-                    page.refusal_len = if (written) |message| @intCast(message.len) else |_| 0;
+                        shell.message(.schedule_refused_unnamed, .{ .reason = reason });
+                    const length = @min(written.len, page.refusal_bytes.len);
+                    @memcpy(page.refusal_bytes[0..length], written[0..length]);
+                    page.refusal_len = @intCast(length);
                 }
             }
 
@@ -805,8 +801,8 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .id = id.child("room"), .layout = .{ .sizing = .{ .width = .grow, .height = if (room) |height| .fixed(height) else .fit } }, .clip = if (room != null) .vertical else .none });
                 defer ui.close();
 
-                var label_bytes: [96]u8 = undefined;
-                const label = std.fmt.bufPrint(&label_bytes, "{f}, {s}", .{ vessel.name, column.title() }) catch column.title();
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                const label = shell.message(.schedule_card_label, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes), .column = column.title(shell.messages) });
                 const focused = ui.focused(id);
                 ui.open(.{
                     .id = id,
@@ -922,8 +918,8 @@ pub fn Using(comptime kit: type) type {
                 if (vessel.phase == .cleared and !vessel.pilot_aboard) {
                     page.send(shell, .{ .hold = .{ .vessel = serial } });
                 } else {
-                    var message_bytes: [96]u8 = undefined;
-                    const message = std.fmt.bufPrint(&message_bytes, "Too late to undo: {f} has acted on her clearance.", .{vessel.name}) catch "Too late to undo.";
+                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    const message = shell.message(.schedule_too_late_to_undo, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes) });
                     _ = page.toasts.push(.{ .message = message, .tone = .danger });
                 }
             }
@@ -935,21 +931,20 @@ pub fn Using(comptime kit: type) type {
                     page.menu_serial = 0;
                     return;
                 };
-                var label_bytes: [64]u8 = undefined;
-                const label = std.fmt.bufPrint(&label_bytes, "{f}", .{vessel.name}) catch "Vessel";
+                var label_bytes: [messages_module.name_bytes]u8 = undefined;
+                const label = messages_module.textOf(vessel.name, &label_bytes);
                 const opened = shell.widgets.contextMenu(ui, card_menu_id, cardId(vessel.serial), &page.menu_open, .{ .label = label }) orelse return;
                 defer opened.end(ui);
                 const plannable = switch (vessel.phase) {
                     .requested, .accepted, .queued => true,
                     else => false,
                 };
-                if (opened.item(ui, "Clear to approach…", .{ .disabled = !plannable })) page.planIn(ui, shell, vessel);
-                if (opened.item(ui, "Hold", .{ .disabled = vessel.phase != .cleared or vessel.pilot_aboard })) page.send(shell, .{ .hold = .{ .vessel = vessel.serial } });
-                if (opened.item(ui, "Open in Harbour", .{})) shell.requestScreen(.harbour_map);
+                if (opened.item(ui, shell.message(.schedule_menu_clear_to_approach, .{}), .{ .disabled = !plannable })) page.planIn(ui, shell, vessel);
+                if (opened.item(ui, shell.message(.schedule_menu_hold, .{}), .{ .disabled = vessel.phase != .cleared or vessel.pilot_aboard })) page.send(shell, .{ .hold = .{ .vessel = vessel.serial } });
+                if (opened.item(ui, shell.message(.schedule_menu_open_in_harbour, .{}), .{})) shell.requestScreen(.harbour_map);
                 opened.separator(ui);
-                if (opened.item(ui, "Message master", .{})) {
-                    var message_bytes: [96]u8 = undefined;
-                    const message = std.fmt.bufPrint(&message_bytes, "Message sent to the master of {f}.", .{vessel.name}) catch "Message sent.";
+                if (opened.item(ui, shell.message(.schedule_menu_message_master, .{}), .{})) {
+                    const message = shell.message(.schedule_message_sent, .{ .vessel = label });
                     _ = page.toasts.push(.{ .message = message, .tone = .success });
                 }
             }
@@ -969,56 +964,59 @@ pub fn Using(comptime kit: type) type {
                 } else null;
                 if (plan == null) page.dialog_open = false;
 
-                var title_bytes: [64]u8 = undefined;
-                const title = if (vessel) |named| std.fmt.bufPrint(&title_bytes, "Clear {f} to approach", .{named.name}) catch "Clear to approach" else "Clear to approach";
-                const opened = widgets.dialog(ui, clear_dialog_id, &page.dialog_open, .{ .title = title, .description = "The berth, the tide window, the tugs and the pilot. After this the ship moves her own card.", .initial_focus = clear_confirm_id }) orelse return;
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                const title = if (vessel) |named| shell.message(.schedule_clear_title, .{ .vessel = messages_module.textOf(named.name, &name_bytes) }) else shell.message(.schedule_clear_to_approach, .{});
+                const opened = widgets.dialog(ui, clear_dialog_id, &page.dialog_open, .{ .title = title, .description = shell.message(.schedule_clear_description, .{}), .initial_focus = clear_confirm_id }) orelse return;
                 defer opened.end(ui);
                 const named = vessel orelse return;
                 const approach = plan orelse return;
 
+                var label_bytes: [port.berth_count][berth_label_capacity]u8 = undefined;
                 var labels: [port.berth_count][]const u8 = undefined;
-                for (approach.berths(), 0..) |berth, choice| labels[choice] = berth_labels[berth];
+                for (approach.berths(), 0..) |berth, choice| {
+                    const berth_plan = port.berth_plans[berth];
+                    labels[choice] = shell.messages.format(.schedule_berth_label, .{ .berth = berth_plan.name, .length = berth_plan.length_metres, .depth = @as(f32, @floatFromInt(berth_plan.depth_decimetres)) / 10 }, &label_bytes[choice]);
+                }
                 page.clearing.berth_choice = @min(page.clearing.berth_choice, approach.fitting_count - 1);
-                widgets.labeledRow(ui, "Berth");
-                _ = widgets.dropdown(ui, clear_berth_id, &page.clearing.berth_choice, labels[0..approach.fitting_count], .{ .label = "Berth" });
+                widgets.labeledRow(ui, shell.message(.schedule_berth, .{}));
+                _ = widgets.dropdown(ui, clear_berth_id, &page.clearing.berth_choice, labels[0..approach.fitting_count], .{ .label = shell.message(.schedule_berth, .{}) });
                 ui.close();
                 const berth = approach.fitting_berths[page.clearing.berth_choice];
 
-                widgets.labeledRow(ui, "Tide window");
-                clockReadout(ui, shell, ids.@"schedule.clear.window", approach.window.opens, "Window opens");
-                shell.label(ui, .caption, "to");
-                clockReadout(ui, shell, ids.@"schedule.clear.window_closes", approach.window.closes, "Window closes");
+                widgets.labeledRow(ui, shell.message(.schedule_tide_window, .{}));
+                clockReadout(ui, shell, ids.@"schedule.clear.window", approach.window.opens, shell.message(.schedule_window_opens, .{}));
+                shell.label(ui, .caption, shell.message(.schedule_window_to, .{}));
+                clockReadout(ui, shell, ids.@"schedule.clear.window_closes", approach.window.closes, shell.message(.schedule_window_closes, .{}));
                 ui.close();
 
-                widgets.labeledRow(ui, "Tugs");
+                widgets.labeledRow(ui, shell.message(.schedule_tugs, .{}));
                 page.clearing.tugs = std.math.clamp(page.clearing.tugs, approach.least_tugs, @max(approach.least_tugs, approach.free_tugs));
-                _ = widgets.numberStepper(ui, clear_tugs_id, &page.clearing.tugs, .{ .min = @floatFromInt(approach.least_tugs), .max = @floatFromInt(@max(approach.least_tugs, approach.free_tugs)), .unit = "tugs", .label = "Tugs" });
+                _ = widgets.numberStepper(ui, clear_tugs_id, &page.clearing.tugs, .{ .min = @floatFromInt(approach.least_tugs), .max = @floatFromInt(@max(approach.least_tugs, approach.free_tugs)), .unit = shell.message(.schedule_tugs_unit, .{}), .label = shell.message(.schedule_tugs, .{}) });
                 ui.close();
 
-                widgets.labeledRow(ui, "Pilot");
-                widgets.readout(ui, ids.@"schedule.clear.pilots", .{ .widest = "8", .unit = std.fmt.comptimePrint("of {d} free", .{port.pilot_count}), .label = "Pilots free" }, "{d}", .{port.pilot_count -| snapshot.pilots_in_use});
+                widgets.labeledRow(ui, shell.message(.schedule_pilot, .{}));
+                widgets.readout(ui, ids.@"schedule.clear.pilots", .{ .widest = "8", .unit = shell.message(.schedule_pilots_of_free, .{ .count = port.pilot_count }), .label = shell.message(.schedule_pilots_free, .{}) }, "{d}", .{port.pilot_count -| snapshot.pilots_in_use});
                 ui.close();
 
                 const occupant = snapshot.berths[berth].occupant;
                 if (occupant != 0 and occupant != named.serial) {
-                    shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), "That berth is still taken: queue her, and clear her once it is free.");
+                    shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_berth_still_taken, .{}));
                 } else if (snapshot.weather.wind > snapshot.rules.berthing_wind_limit) {
-                    shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), "Berthing is suspended in this wind: queue her for now.");
+                    shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_berthing_suspended, .{}));
                 }
 
                 opened.actions(ui);
-                if (widgets.button(ui, clear_cancel_id, "Cancel", .{ .variant = .tertiary })) page.dialog_open = false;
-                if (widgets.button(ui, clear_queue_id, "Queue", .{ .variant = .secondary })) {
+                if (widgets.button(ui, clear_cancel_id, shell.message(.schedule_cancel, .{}), .{ .variant = .tertiary })) page.dialog_open = false;
+                if (widgets.button(ui, clear_queue_id, shell.message(.schedule_queue, .{}), .{ .variant = .secondary })) {
                     page.sendPlan(shell, named, berth);
                     page.dialog_open = false;
                 }
-                if (widgets.button(ui, clear_confirm_id, "Clear to approach", .{ .variant = .primary })) {
+                if (widgets.button(ui, clear_confirm_id, shell.message(.schedule_clear_to_approach, .{}), .{ .variant = .primary })) {
                     page.sendPlan(shell, named, berth);
                     page.send(shell, .{ .clear_to_approach = .{ .vessel = named.serial, .tugs = page.clearing.tugs } });
                     page.dialog_open = false;
-                    var message_bytes: [96]u8 = undefined;
-                    const message = std.fmt.bufPrint(&message_bytes, "{f} cleared to approach {s}.", .{ named.name, port.berth_plans[berth].name }) catch "Cleared to approach.";
-                    _ = page.toasts.push(.{ .message = message, .action = "Undo", .tone = .success, .tag = named.serial });
+                    const message = shell.message(.schedule_cleared_to_approach, .{ .vessel = messages_module.textOf(named.name, &name_bytes), .berth = port.berth_plans[berth].name });
+                    _ = page.toasts.push(.{ .message = message, .action = shell.message(.schedule_undo, .{}), .tone = .success, .tag = named.serial });
                 }
                 ui.close();
             }
@@ -1051,7 +1049,7 @@ pub fn Using(comptime kit: type) type {
 
                 ui.open(.{ .id = timeline_id, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 10 }, .scroll = .{} });
                 defer ui.close();
-                shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), "Today in port time. Bars are bookings; dots mark high water and the fronts forecast; the line is now.");
+                shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), shell.message(.schedule_timeline_caption, .{}));
 
                 var ranges: [timeline_ranges_most]kit.zui_widgets_views.TimeRange = undefined;
                 var range_count: usize = 0;
@@ -1063,7 +1061,7 @@ pub fn Using(comptime kit: type) type {
                     range_count += 1;
                     at = window.closes + 1;
                 }
-                timelineRow(ui, shell, views, "Deep water", 0, ranges[0..range_count], markers[0..marker_count]);
+                timelineRow(ui, shell, views, shell.message(.schedule_deep_water, .{}), 0, ranges[0..range_count], markers[0..marker_count]);
 
                 for (port.berth_plans, 0..) |plan, berth| {
                     range_count = 0;
@@ -1101,8 +1099,7 @@ pub fn Using(comptime kit: type) type {
                 shell.label(ui, .body, name);
                 ui.close();
                 var playhead = minuteOfDay(shell.port.snapshot.now, shell.port.snapshot.now - shell.port.snapshot.timeOfDay());
-                var label_bytes: [48]u8 = undefined;
-                const label = std.fmt.bufPrint(&label_bytes, "{s}: now", .{name}) catch name;
+                const label = shell.message(.schedule_timeline_row_label, .{ .row = name });
                 _ = views.timeline(ui, timeline_id.indexedChild("row", row), &playhead, .{ .duration = minutes_per_day, .ranges = ranges, .markers = markers, .step = 15, .label = label });
             }
 
@@ -1118,7 +1115,7 @@ pub fn Using(comptime kit: type) type {
             const two_lines = ui.measureText("Ag", name_style)[1] * 2;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(0, two_lines) }, .child_gap = detail_gap }, .clip = .vertical });
             defer ui.close();
-            if (column == .approach_queue) shell.widgets.readout(ui, cardId(vessel.serial).child("place"), .{ .widest = "88", .label = "Place in the queue" }, "{d}", .{vessel.queue_position + 1});
+            if (column == .approach_queue) shell.widgets.readout(ui, cardId(vessel.serial).child("place"), .{ .widest = "88", .label = shell.message(.schedule_place_in_queue, .{}) }, "{d}", .{vessel.queue_position + 1});
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
             var name_bytes: [48]u8 = undefined;
             ui.text(std.fmt.bufPrint(&name_bytes, "{f}", .{vessel.name}) catch "", name_style);
@@ -1141,27 +1138,27 @@ pub fn Using(comptime kit: type) type {
             const id = cardId(vessel.serial);
             const widgets = shell.widgets;
             detailRow(ui);
-            caption(ui, shell, "ETA");
-            clockReadout(ui, shell, id.child("eta"), vessel.estimated_eta, "Estimated arrival");
+            caption(ui, shell, shell.message(.schedule_eta, .{}));
+            clockReadout(ui, shell, id.child("eta"), vessel.estimated_eta, shell.message(.schedule_estimated_arrival, .{}));
             const days_ahead = (vessel.estimated_eta / seconds_per_day) -| (shell.port.snapshot.now / seconds_per_day);
             var day_bytes: [8]u8 = undefined;
             const day = if (days_ahead == 0) "" else std.fmt.bufPrint(&day_bytes, "+{d}d", .{days_ahead}) catch "";
-            widgets.readout(ui, id.child("eta_day"), .{ .widest = "+8d", .overflow = "+9d", .label = "Days ahead" }, "{s}", .{day});
+            widgets.readout(ui, id.child("eta_day"), .{ .widest = "+8d", .overflow = "+9d", .label = shell.message(.schedule_days_ahead, .{}) }, "{s}", .{day});
             ui.close();
             detailRow(ui);
-            widgets.readout(ui, id.child("length"), .{ .widest = "888", .unit = "m", .label = "Length" }, "{d}", .{vessel.length_metres});
-            caption(ui, shell, "long");
+            widgets.readout(ui, id.child("length"), .{ .widest = "888", .unit = "m", .label = shell.message(.schedule_length_label, .{}) }, "{d}", .{vessel.length_metres});
+            caption(ui, shell, shell.message(.schedule_long, .{}));
             ui.close();
             detailRow(ui);
             const draft = Depth.of(vessel.draft_decimetres, shell.units);
-            widgets.readout(ui, id.child("draft"), .{ .widest = "88.8", .unit = draft.unit, .overflow = "deep", .label = "Draft" }, "{d:.1}", .{draft.value});
-            caption(ui, shell, "draft");
+            widgets.readout(ui, id.child("draft"), .{ .widest = "88.8", .unit = draft.unit, .overflow = "deep", .label = shell.message(.schedule_draft_label, .{}) }, "{d:.1}", .{draft.value});
+            caption(ui, shell, shell.message(.schedule_draft, .{}));
             ui.close();
             const late = vessel.minutesLate();
             if (late != 0) {
                 detailRow(ui);
-                widgets.readout(ui, id.child("late"), .{ .widest = "+888", .unit = "min", .overflow = "late", .label = "Minutes behind its booking" }, "{s}{d}", .{ if (late > 0) "+" else "-", @abs(late) });
-                caption(ui, shell, if (late > 0) "late" else "early");
+                widgets.readout(ui, id.child("late"), .{ .widest = "+888", .unit = "min", .overflow = "late", .label = shell.message(.schedule_minutes_behind_booking, .{}) }, "{s}{d}", .{ if (late > 0) "+" else "-", @abs(late) });
+                caption(ui, shell, if (late > 0) shell.message(.schedule_late, .{}) else shell.message(.schedule_early, .{}));
                 ui.close();
             }
         }
@@ -1171,14 +1168,14 @@ pub fn Using(comptime kit: type) type {
             const snapshot = shell.port.snapshot;
             detailRow(ui);
             if (vessel.berth) |berth| caption(ui, shell, port.berth_plans[berth].name);
-            caption(ui, shell, "ETA");
-            clockReadout(ui, shell, id.child("eta"), vessel.estimated_eta, "Estimated arrival");
+            caption(ui, shell, shell.message(.schedule_eta, .{}));
+            clockReadout(ui, shell, id.child("eta"), vessel.estimated_eta, shell.message(.schedule_estimated_arrival, .{}));
             ui.close();
             detailRow(ui);
             if (snapshot.nextTideWindow(vessel.draft_decimetres, @max(snapshot.now, vessel.estimated_eta))) |window| {
-                caption(ui, shell, "water");
-                clockReadout(ui, shell, id.child("window"), window.opens, "Tide window opens");
-            } else shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), "no tide window");
+                caption(ui, shell, shell.message(.schedule_water, .{}));
+                clockReadout(ui, shell, id.child("window"), window.opens, shell.message(.schedule_tide_window_opens, .{}));
+            } else shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_no_tide_window, .{}));
             ui.close();
         }
 
@@ -1186,16 +1183,16 @@ pub fn Using(comptime kit: type) type {
             const id = cardId(vessel.serial);
             detailRow(ui);
             caption(ui, shell, switch (vessel.motion) {
-                .at_sea, .underway => if (vessel.pilot_aboard) "pilot aboard, in the channel" else "steaming for the pilot",
-                .anchored => "at anchor",
-                .waiting_for_pilot => "waiting for a pilot",
-                .waiting_for_water => "pilot aboard, waiting for water",
-                .alongside => "alongside",
+                .at_sea, .underway => if (vessel.pilot_aboard) shell.message(.schedule_pilot_aboard_in_channel, .{}) else shell.message(.schedule_steaming_for_pilot, .{}),
+                .anchored => shell.message(.schedule_at_anchor, .{}),
+                .waiting_for_pilot => shell.message(.schedule_waiting_for_pilot, .{}),
+                .waiting_for_water => shell.message(.schedule_pilot_aboard_waiting_for_water, .{}),
+                .alongside => shell.message(.schedule_alongside, .{}),
             });
             ui.close();
             detailRow(ui);
-            caption(ui, shell, "ETA");
-            clockReadout(ui, shell, id.child("eta"), vessel.estimated_eta, "Estimated arrival");
+            caption(ui, shell, shell.message(.schedule_eta, .{}));
+            clockReadout(ui, shell, id.child("eta"), vessel.estimated_eta, shell.message(.schedule_estimated_arrival, .{}));
             if (vessel.berth) |berth| caption(ui, shell, port.berth_plans[berth].name);
             ui.close();
         }
@@ -1203,12 +1200,12 @@ pub fn Using(comptime kit: type) type {
         fn berthingDetails(ui: *Ui, shell: *const Shell, vessel: *const port.Vessel) void {
             const id = cardId(vessel.serial);
             detailRow(ui);
-            caption(ui, shell, "tugs fast");
-            shell.widgets.readout(ui, id.child("tugs"), .{ .widest = "8", .label = "Tugs fast" }, "{d}", .{vessel.tugs_fast});
+            caption(ui, shell, shell.message(.schedule_tugs_fast, .{}));
+            shell.widgets.readout(ui, id.child("tugs"), .{ .widest = "8", .label = shell.message(.schedule_tugs_fast_label, .{}) }, "{d}", .{vessel.tugs_fast});
             ui.close();
             detailRow(ui);
-            shell.widgets.readout(ui, id.child("to_quay"), .{ .widest = "888", .unit = "m", .label = "To the quay" }, "{d}", .{vessel.berthing_distance_millimetres / 1000});
-            caption(ui, shell, "to the quay");
+            shell.widgets.readout(ui, id.child("to_quay"), .{ .widest = "888", .unit = "m", .label = shell.message(.schedule_to_the_quay_label, .{}) }, "{d}", .{vessel.berthing_distance_millimetres / 1000});
+            caption(ui, shell, shell.message(.schedule_to_the_quay, .{}));
             ui.close();
         }
 
@@ -1219,34 +1216,34 @@ pub fn Using(comptime kit: type) type {
             for (snapshot.crane_berths) |crane_berth| cranes += @intFromBool(vessel.berth == crane_berth);
             detailRow(ui);
             if (vessel.berth) |berth| caption(ui, shell, port.berth_plans[berth].name);
-            shell.widgets.readout(ui, id.child("cranes"), .{ .widest = "8", .label = "Cranes working" }, "{d}", .{cranes});
-            caption(ui, shell, if (cranes == 1) "crane" else "cranes");
+            shell.widgets.readout(ui, id.child("cranes"), .{ .widest = "8", .label = shell.message(.schedule_cranes_working, .{}) }, "{d}", .{cranes});
+            caption(ui, shell, if (cranes == 1) shell.message(.schedule_crane, .{}) else shell.message(.schedule_cranes, .{}));
             ui.close();
             const fraction = @as(f32, @floatFromInt(vessel.discharged)) / @as(f32, @floatFromInt(@max(1, vessel.moves)));
             detailRow(ui);
-            shell.widgets.readout(ui, id.child("discharged"), .{ .widest = "100", .unit = "%", .label = "Discharged" }, "{d}", .{vessel.discharged * 100 / @max(1, vessel.moves)});
-            ui.open(.{ .id = id.child("progress"), .semantics = .{ .role = .progress_bar, .label = "Discharged", .value = .{ .range = .{ .value = fraction } } }, .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .y = .center } } });
+            shell.widgets.readout(ui, id.child("discharged"), .{ .widest = "100", .unit = "%", .label = shell.message(.schedule_discharged, .{}) }, "{d}", .{vessel.discharged * 100 / @max(1, vessel.moves)});
+            ui.open(.{ .id = id.child("progress"), .semantics = .{ .role = .progress_bar, .label = shell.message(.schedule_discharged, .{}), .value = .{ .range = .{ .value = fraction } } }, .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .y = .center } } });
             shell.meter(ui, fraction, shell.colors.get(.accent), 4);
             ui.close();
             ui.close();
             if (vessel.customs_holds != 0) {
                 detailRow(ui);
-                shell.widgets.readout(ui, id.child("holds"), .{ .widest = "888", .overflow = "999+", .label = "On customs hold" }, "{d}", .{vessel.customs_holds});
-                shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), "on customs hold");
+                shell.widgets.readout(ui, id.child("holds"), .{ .widest = "888", .overflow = "999+", .label = shell.message(.schedule_on_customs_hold_label, .{}) }, "{d}", .{vessel.customs_holds});
+                shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_on_customs_hold, .{}));
                 ui.close();
             }
         }
 
         fn departingDetails(ui: *Ui, shell: *const Shell, vessel: *const port.Vessel) void {
             detailRow(ui);
-            caption(ui, shell, if (vessel.pilot_aboard) "outbound, pilot aboard" else "outbound, pilot away");
+            caption(ui, shell, if (vessel.pilot_aboard) shell.message(.schedule_outbound_pilot_aboard, .{}) else shell.message(.schedule_outbound_pilot_away, .{}));
             ui.close();
         }
 
         fn clockReadout(ui: *Ui, shell: *const Shell, id: zui.Id, seconds: u32, label: []const u8) void {
             const clock = Clock.of(seconds, shell.units);
             const widest = if (shell.units.hours == .twelve) "88:88 PM" else if (shell.units.clock == .utc) "88:88 UTC" else "88:88";
-            shell.widgets.readout(ui, id, .{ .widest = widest, .label = label }, "{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
+            shell.widgets.readout(ui, id, .{ .widest = widest, .label = label }, "{f}", .{clock});
         }
 
         fn dropIndicator(ui: *Ui, shell: *const Shell) void {

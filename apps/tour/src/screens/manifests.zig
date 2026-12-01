@@ -7,6 +7,8 @@ const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Clock = @import("dashboard.zig").Clock;
 const host_services = @import("../host_services.zig");
+const messages_module = @import("../messages.zig");
+const Messages = messages_module.Messages;
 const manifests_file = @This();
 
 /// Every crane move works a thousand of the manifest's lines, so a big
@@ -256,7 +258,7 @@ const dry_goods = [_][]const u8{ "Machinery", "Textiles", "Steel coils", "Furnit
 const reefer_goods = [_][]const u8{ "Frozen fish", "Frozen prawns", "Frozen meat", "Vaccines", "Ice cream" };
 /// The UN classes the manifests' dangerous goods are in.
 const hazmat_classes = [_]u8{ 2, 3, 4, 5, 6, 8, 9 };
-const hazmat_names = [_][]const u8{ "", "explosives", "gases", "flammable liquids", "flammable solids", "oxidizers", "toxic substances", "radioactive", "corrosives", "miscellaneous" };
+const hazmat_names = [_]Messages.Key{ .manifests_hazmat_1, .manifests_hazmat_2, .manifests_hazmat_3, .manifests_hazmat_4, .manifests_hazmat_5, .manifests_hazmat_6, .manifests_hazmat_7, .manifests_hazmat_8, .manifests_hazmat_9 };
 
 /// A container, made from its vessel's serial and its line of her
 /// manifest whenever it is asked for, so a million cost nothing.
@@ -500,15 +502,15 @@ pub const Status = enum(u8) {
     damaged,
     cleared,
 
-    pub fn word(status: Status) []const u8 {
-        return switch (status) {
-            .on_board => "On board",
-            .released => "Released",
-            .discharged => "Discharged",
-            .awaiting_customs, .held => "On hold",
-            .damaged => "On hold, damaged",
-            .cleared => "Cleared",
-        };
+    pub fn word(status: Status, messages: *const Messages) []const u8 {
+        return messages_module.plainText(messages, switch (status) {
+            .on_board => .manifests_status_on_board,
+            .released => .manifests_status_released,
+            .discharged => .manifests_status_discharged,
+            .awaiting_customs, .held => .manifests_status_on_hold,
+            .damaged => .manifests_status_on_hold_damaged,
+            .cleared => .manifests_status_cleared,
+        });
     }
 };
 
@@ -591,12 +593,11 @@ const HoldNode = struct {
     }
 };
 
-const hold_titles = [holds_per_vessel][]const u8{ "Hold 1", "Hold 2", "Hold 3", "Hold 4" };
-const bay_titles = titles: {
-    var titles: [holds_per_vessel * bays_per_hold][]const u8 = undefined;
-    for (&titles, 0..) |*title, index| title.* = std.fmt.comptimePrint("Bay {d:0>2}", .{index * 2 + 2});
-    break :titles titles;
-};
+const bay_count = holds_per_vessel * bays_per_hold;
+const hold_title_capacity = Messages.capacity(.manifests_hold_title);
+const bay_title_capacity = Messages.capacity(.manifests_bay_title);
+const vessel_title_capacity = Messages.capacity(.manifests_vessel_inbound);
+const hazmat_class_capacity = Messages.capacity(.manifests_hazmat_class);
 
 /// One line of the containers table.
 pub const Row = struct {
@@ -605,6 +606,8 @@ pub const Row = struct {
     /// The line of an imported manifest that names it, shown in place of
     /// the line the port made.
     imported: ?*const ImportedLine = null,
+    /// The language the table's words are said in.
+    messages: *const Messages,
 
     fn key(row: *const Row) u64 {
         return row.container.key();
@@ -631,17 +634,21 @@ pub const Row = struct {
     }
 
     fn statusText(row: *const Row, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
-        return row.status.word();
+        return row.status.word(row.messages);
     }
 };
 
-const columns = [_]zui_widgets_data.Column(Row){
-    .{ .title = "ID", .text = Row.idText, .width = 140 },
-    .{ .title = "Size", .text = Row.sizeText, .width = 56, .sortable = false },
-    .{ .title = "Weight", .text = Row.weightText, .width = 76, .numeric = true, .sortable = false },
-    .{ .title = "Contents", .text = Row.contentsText, .sortable = false },
-    .{ .title = "Status", .text = Row.statusText, .sortable = false },
-};
+const column_count = 5;
+
+fn columnsIn(messages: *const Messages) [column_count]zui_widgets_data.Column(Row) {
+    return .{
+        .{ .title = messages_module.plainText(messages, .manifests_column_id), .text = Row.idText, .width = 140 },
+        .{ .title = messages_module.plainText(messages, .manifests_column_size), .text = Row.sizeText, .width = 56, .sortable = false },
+        .{ .title = messages_module.plainText(messages, .manifests_column_weight), .text = Row.weightText, .width = 76, .numeric = true, .sortable = false },
+        .{ .title = messages_module.plainText(messages, .manifests_column_contents), .text = Row.contentsText, .sortable = false },
+        .{ .title = messages_module.plainText(messages, .manifests_column_status), .text = Row.statusText, .sortable = false },
+    };
+}
 
 /// The lines of the chosen scope, in manifest order or reversed, made as
 /// the table asks for each.
@@ -650,6 +657,7 @@ pub const ContainerRows = struct {
     lines: Lines,
     descending: bool,
     ledger: *const CustomsLedger,
+    messages: *const Messages,
     /// The vessel's imported lines, which stand for her first lines.
     imported: []const ImportedLine = &.{},
 
@@ -661,7 +669,7 @@ pub const ContainerRows = struct {
         const offset: u32 = @intCast(if (rows.descending) rows.lines.count - 1 - index else index);
         const container: Container = .{ .serial = rows.vessel.serial, .index = rows.lines.first + offset, .kind = rows.vessel.kind };
         const imported = if (container.index < rows.imported.len) &rows.imported[container.index] else null;
-        return .{ .container = container, .status = statusOf(container, rows.vessel, rows.ledger), .imported = imported };
+        return .{ .container = container, .status = statusOf(container, rows.vessel, rows.ledger), .imported = imported, .messages = rows.messages };
     }
 };
 
@@ -704,7 +712,7 @@ const ReeferPapers = struct {
 const PaperTexts = struct {
     id: [24]u8 = undefined,
     gross_weight: [16]u8 = undefined,
-    hazmat_class: [40]u8 = undefined,
+    hazmat_class: [hazmat_class_capacity]u8 = undefined,
 };
 
 /// A set point sent to the port, shown until the port's snapshot has it.
@@ -716,14 +724,17 @@ const ImportPhase = enum { idle, requested, running, announced };
 
 const PaletteCommand = enum { release, hold, first, last, reverse, sidebar };
 
-const palette_commands = [_]zui_widgets_data.Command{
-    .{ .label = "Release the chosen hold for discharge", .group = "Manifest" },
-    .{ .label = "Hold the selected containers for customs", .group = "Manifest" },
-    .{ .label = "Go to the first container", .shortcut = "Home", .group = "Go" },
-    .{ .label = "Go to the last container", .shortcut = "End", .group = "Go" },
-    .{ .label = "Reverse the order", .group = "View" },
-    .{ .label = "Show or hide the holds", .group = "View" },
-};
+fn paletteCommandsIn(messages: *const Messages) [@typeInfo(PaletteCommand).@"enum".fields.len]zui_widgets_data.Command {
+    const text = messages_module.plainText;
+    return .{
+        .{ .label = text(messages, .manifests_command_release), .group = text(messages, .manifests_group_manifest) },
+        .{ .label = text(messages, .manifests_command_hold), .group = text(messages, .manifests_group_manifest) },
+        .{ .label = text(messages, .manifests_command_first), .shortcut = "Home", .group = text(messages, .manifests_group_go) },
+        .{ .label = text(messages, .manifests_command_last), .shortcut = "End", .group = text(messages, .manifests_group_go) },
+        .{ .label = text(messages, .manifests_command_reverse), .group = text(messages, .manifests_group_view) },
+        .{ .label = text(messages, .manifests_command_sidebar), .group = text(messages, .manifests_group_view) },
+    };
+}
 
 /// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
@@ -757,11 +768,15 @@ pub fn Using(comptime kit: type) type {
             sealed_storage: [selection_capacity]u64 = undefined,
             sealed: zui_widgets_data.KeySet = undefined,
             sort: zui_widgets_data.Sort = .{ .column = 0 },
-            column_widths: [columns.len]f32 = @splat(0),
+            column_widths: [column_count]f32 = @splat(0),
             vessel_nodes: [vessels_shown]HoldNode = undefined,
             hold_nodes: [vessels_shown][holds_per_vessel]HoldNode = undefined,
             bay_nodes: [vessels_shown][holds_per_vessel][bays_per_hold]HoldNode = undefined,
-            vessel_titles: [vessels_shown][48]u8 = undefined,
+            vessel_titles: [vessels_shown][vessel_title_capacity]u8 = undefined,
+            hold_title_bytes: [holds_per_vessel][hold_title_capacity]u8 = undefined,
+            hold_titles: [holds_per_vessel][]const u8 = undefined,
+            bay_title_bytes: [bay_count][bay_title_capacity]u8 = undefined,
+            bay_titles: [bay_count][]const u8 = undefined,
             vessel_node_count: usize = 0,
             papers: Papers = .{},
             reefer_papers: ReeferPapers = .{},
@@ -804,7 +819,7 @@ pub fn Using(comptime kit: type) type {
                 if (snapshot.run != page.run) page.restart(snapshot.run);
                 page.ledger = ledgerOf(ui.source(.customs_ledger).get(), snapshot.run);
                 page.ledger_changed = false;
-                page.buildTree(snapshot);
+                page.buildTree(snapshot, shell.messages);
                 const chosen = page.chosenScope(snapshot);
                 const vessel = if (chosen) |scope| snapshot.vesselBySerial(scope.serial) else null;
                 const data = data_of(shell.widgets);
@@ -815,7 +830,7 @@ pub fn Using(comptime kit: type) type {
                     ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
                     defer ui.close();
                     if (page.sidebar_shown) {
-                        const panes = data.splitPane(ui, ids.@"manifests.panes", &page.sidebar_width, .{ .min = sidebar_least_width, .label = "Holds width" });
+                        const panes = data.splitPane(ui, ids.@"manifests.panes", &page.sidebar_width, .{ .min = sidebar_least_width, .label = shell.message(.manifests_holds_width, .{}) });
                         page.holdsTree(ui, shell, data);
                         panes.second(ui);
                         page.containers(ui, shell, data, chosen, vessel, papers_placement);
@@ -824,7 +839,7 @@ pub fn Using(comptime kit: type) type {
                     if (papers_placement == .beside) page.properties(ui, shell, data, vessel, .beside);
                 }
                 page.statusBar(ui, shell, data, vessel);
-                if (data.commandPalette(ui, ids.@"manifests.palette", &page.palette_open, &palette_commands, .{ .query = &page.query })) |index| page.runCommand(ui, shell, @enumFromInt(index), chosen, vessel);
+                if (data.commandPalette(ui, ids.@"manifests.palette", &page.palette_open, &paletteCommandsIn(shell.messages), .{ .query = &page.query })) |index| page.runCommand(ui, shell, @enumFromInt(index), chosen, vessel);
                 _ = shell.widgets.toasts(ui, toasts_id, &page.toasts);
                 if (page.ledger_changed) {
                     _ = shell.sources.customs_ledger.publish(page.ledger);
@@ -863,8 +878,7 @@ pub fn Using(comptime kit: type) type {
                             page.import_run = null;
                             run.finish({});
                             page.import_phase = .announced;
-                            var message_bytes: [160]u8 = undefined;
-                            _ = page.toasts.push(.{ .tone = .danger, .message = std.fmt.bufPrint(&message_bytes, "Could not read {s} ({t}).", .{ page.import_name_bytes[0..page.import_name_len], err }) catch "Could not read the manifest." });
+                            _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.manifests_unreadable, .{ .name = page.import_name_bytes[0..page.import_name_len], .reason = @errorName(err) }) });
                         },
                     },
                     .announced => if (task.clear() != null) {
@@ -916,17 +930,27 @@ pub fn Using(comptime kit: type) type {
                 };
             }
 
-            fn buildTree(page: *Manifests, snapshot: *const port_feed.Snapshot) void {
+            fn buildTree(page: *Manifests, snapshot: *const port_feed.Snapshot, messages: *Messages) void {
+                for (&page.hold_titles, &page.hold_title_bytes, 1..) |*title, *title_bytes, number| {
+                    title.* = messages.format(.manifests_hold_title, .{ .number = @as(u32, @intCast(number)) }, title_bytes);
+                }
+                for (&page.bay_titles, &page.bay_title_bytes, 0..) |*title, *title_bytes, index| {
+                    var number_bytes: [4]u8 = undefined;
+                    const number = std.fmt.bufPrint(&number_bytes, "{d:0>2}", .{index * 2 + 2}) catch "";
+                    title.* = messages.format(.manifests_bay_title, .{ .number = number }, title_bytes);
+                }
                 page.vessel_node_count = 0;
                 for (snapshot.vesselList()) |*vessel| {
                     if (page.vessel_node_count == vessels_shown) break;
                     if (!page.listed(snapshot, vessel.serial)) continue;
                     const slot = page.vessel_node_count;
                     for (&page.hold_nodes[slot], &page.bay_nodes[slot], 0..) |*hold_node, *bays, hold| {
-                        for (bays, 0..) |*bay_node, bay| bay_node.* = .{ .title = bay_titles[hold * bays_per_hold + bay], .key = (Scope{ .serial = vessel.serial, .hold = @intCast(hold), .bay = @intCast(bay) }).key() };
-                        hold_node.* = .{ .title = hold_titles[hold], .key = (Scope{ .serial = vessel.serial, .hold = @intCast(hold) }).key(), .children = bays };
+                        for (bays, 0..) |*bay_node, bay| bay_node.* = .{ .title = page.bay_titles[hold * bays_per_hold + bay], .key = (Scope{ .serial = vessel.serial, .hold = @intCast(hold), .bay = @intCast(bay) }).key() };
+                        hold_node.* = .{ .title = page.hold_titles[hold], .key = (Scope{ .serial = vessel.serial, .hold = @intCast(hold) }).key(), .children = bays };
                     }
-                    const title = std.fmt.bufPrint(&page.vessel_titles[slot], "{f}{s}", .{ vessel.name, if (inPort(vessel)) "" else " (inbound)" }) catch "";
+                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    const name = messages_module.textOf(vessel.name, &name_bytes);
+                    const title = if (inPort(vessel)) std.fmt.bufPrint(&page.vessel_titles[slot], "{s}", .{name}) catch "" else messages.format(.manifests_vessel_inbound, .{ .vessel = name }, &page.vessel_titles[slot]);
                     page.vessel_nodes[slot] = .{ .title = title, .key = (Scope{ .serial = vessel.serial }).key(), .children = &page.hold_nodes[slot] };
                     if (page.expanded.len == 0 and slot == 0) _ = page.expanded.insert(page.vessel_nodes[slot].key);
                     page.vessel_node_count += 1;
@@ -934,24 +958,24 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn toolbar(page: *Manifests, ui: *Ui, shell: *const Shell, data: anytype, chosen: ?Scope, vessel: ?*const port.Vessel) void {
-                var bar = data.toolbar(ui, toolbar_id, .{ .label = "Manifest" });
-                if (bar.item(ui, import_id, "Import…", .{})) page.import_open = !page.import_open;
+                var bar = data.toolbar(ui, toolbar_id, .{ .label = shell.message(.manifests_toolbar, .{}) });
+                if (bar.item(ui, import_id, shell.message(.manifests_import, .{}), .{})) page.import_open = !page.import_open;
                 bar.separator(ui);
-                if (bar.item(ui, release_id, "Release for discharge", .{ .disabled = page.movesToRelease(chosen, vessel) == 0 })) page.release(shell, chosen, vessel);
-                if (bar.item(ui, hold_id, "Customs hold", .{ .disabled = page.selected.len == 0 })) page.holdSelected(shell, vessel);
+                if (bar.item(ui, release_id, shell.message(.manifests_release, .{}), .{ .disabled = page.movesToRelease(chosen, vessel) == 0 })) page.release(shell, chosen, vessel);
+                if (bar.item(ui, hold_id, shell.message(.manifests_customs_hold, .{}), .{ .disabled = page.selected.len == 0 })) page.holdSelected(shell, vessel);
                 bar.separator(ui);
-                if (bar.item(ui, weigh_id, "Weigh", .{ .disabled = page.selected.len == 0 })) page.weigh();
-                if (bar.item(ui, seal_id, "Seal", .{ .disabled = page.selected.len == 0 })) page.seal();
+                if (bar.item(ui, weigh_id, shell.message(.manifests_weigh, .{}), .{ .disabled = page.selected.len == 0 })) page.weigh(shell);
+                if (bar.item(ui, seal_id, shell.message(.manifests_seal, .{}), .{ .disabled = page.selected.len == 0 })) page.seal(shell);
                 bar.separator(ui);
-                if (bar.item(ui, commands_id, "Commands", .{})) page.palette_open = true;
+                if (bar.item(ui, commands_id, shell.message(.manifests_commands, .{}), .{})) page.palette_open = true;
                 bar.end(ui);
             }
 
             fn holdsTree(page: *Manifests, ui: *Ui, shell: *const Shell, data: anytype) void {
-                const area = shell.widgets.scrollArea(ui, ids.@"manifests.holds_scroll", .{ .label = "Holds" });
+                const area = shell.widgets.scrollArea(ui, ids.@"manifests.holds_scroll", .{ .label = shell.message(.manifests_holds, .{}) });
                 defer area.end(ui);
                 if (page.vessel_node_count == 0) {
-                    shell.widgets.labelWith(ui, "No vessel alongside.", .{ .role = .caption, .tone = .muted });
+                    shell.widgets.labelWith(ui, shell.message(.manifests_no_vessel, .{}), .{ .role = .caption, .tone = .muted });
                     return;
                 }
                 const shown = data.tree(ui, holds_id, HoldNode, page.vessel_nodes[0..page.vessel_node_count], .{
@@ -960,7 +984,7 @@ pub fn Using(comptime kit: type) type {
                     .label = HoldNode.label,
                     .children = HoldNode.inside,
                     .key = HoldNode.keyOf,
-                    .accessible_label = "Holds",
+                    .accessible_label = shell.message(.manifests_holds, .{}),
                 });
                 if (shown.selection_changed) page.selected.clear();
             }
@@ -969,22 +993,24 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 8 } });
                 defer ui.close();
                 const scope = chosen orelse {
-                    shell.label(ui, .body, "Containers show here once a vessel is alongside.");
+                    shell.label(ui, .body, shell.message(.manifests_containers_empty, .{}));
                     return;
                 };
                 const shown_vessel = vessel orelse return;
                 const lines = scope.lines(containerCount(shown_vessel));
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(caption_row_height) }, .child_alignment = .{ .y = .center } } });
-                shell.print(ui, .caption, "Containers ({f}, {f} rows)", .{ shown_vessel.name, Thousands{ .value = lines.count } });
+                var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                shell.label(ui, .caption, shell.message(.manifests_containers_caption, .{ .vessel = messages_module.textOf(shown_vessel.name, &vessel_bytes), .rows = lines.count }));
                 ui.close();
-                const rows: ContainerRows = .{ .vessel = shown_vessel, .lines = lines, .descending = page.sort.descending, .ledger = &page.ledger, .imported = page.imported_lines.of(shown_vessel.serial) };
+                const rows: ContainerRows = .{ .vessel = shown_vessel, .lines = lines, .descending = page.sort.descending, .ledger = &page.ledger, .messages = shell.messages, .imported = page.imported_lines.of(shown_vessel.serial) };
+                const columns = columnsIn(shell.messages);
                 _ = data.table(ui, table_id, Row, rows, .{
                     .columns = &columns,
                     .sort = &page.sort,
                     .selection = &page.selected,
                     .widths = &page.column_widths,
                     .key = Row.key,
-                    .label = "Containers",
+                    .label = shell.message(.manifests_containers, .{}),
                     .height = .grow,
                 });
                 if (papers_placement == .beneath) page.properties(ui, shell, data, vessel, .beneath);
@@ -1003,13 +1029,13 @@ pub fn Using(comptime kit: type) type {
                     .width = if (placement == .beside) .fixed(properties_width) else .grow,
                     .height = if (placement == .beside) .grow else .fixed(papers_beneath_height),
                     .child_gap = 10,
-                    .label = "Container",
+                    .label = shell.message(.manifests_container, .{}),
                 });
                 defer area.end(ui);
                 if (page.import_open) return page.importPanel(ui, shell, data);
-                shell.widgets.labelWith(ui, "Container", .{ .role = .title });
+                shell.widgets.labelWith(ui, shell.message(.manifests_container, .{}), .{ .role = .title });
                 const container = page.selectedContainer(vessel) orelse {
-                    shell.widgets.labelWith(ui, "Select a container to see its papers.", .{ .role = .caption, .tone = .muted, .wrap = .words });
+                    shell.widgets.labelWith(ui, shell.message(.manifests_select_a_container, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
                     return;
                 };
                 const status = statusOf(container, vessel.?, &page.ledger);
@@ -1034,12 +1060,10 @@ pub fn Using(comptime kit: type) type {
                         page.changeCustoms(shell, container, customs, page.reefer_papers.customs);
                         page.keepSealed(container.key(), page.reefer_papers.sealed);
                     }
-                    var caption_bytes: [120]u8 = undefined;
-                    const caption = std.fmt.bufPrint(&caption_bytes, "In the yard it plugs into reefer stack {s}: its set point is the stack's, which the grid's controller holds.", .{port.reefer_stack_names[stack]}) catch "Its set point is its reefer stack's.";
-                    shell.widgets.labelWith(ui, caption, .{ .role = .caption, .tone = .muted, .wrap = .words });
+                    shell.widgets.labelWith(ui, shell.message(.manifests_reefer_caption, .{ .stack = port.reefer_stack_names[stack] }), .{ .role = .caption, .tone = .muted, .wrap = .words });
                 } else {
                     const class = container.hazmatClass();
-                    const hazmat = if (class == 0) "—" else std.fmt.bufPrint(&texts.hazmat_class, "{d} · {s}", .{ class, hazmat_names[class] }) catch "";
+                    const hazmat = if (class == 0) "—" else shell.messages.format(.manifests_hazmat_class, .{ .class = class, .name = messages_module.plainText(shell.messages, hazmat_names[class - 1]) }, &texts.hazmat_class);
                     page.papers = .{ .id = id, .size = size_code, .gross_weight = weight, .contents = contents, .hazmat_class = hazmat, .customs = customs, .sealed = sealed };
                     if (data.propertyGrid(ui, properties_id, &page.papers)) {
                         page.changeCustoms(shell, container, customs, page.papers.customs);
@@ -1047,26 +1071,26 @@ pub fn Using(comptime kit: type) type {
                     }
                 }
                 const place = container.place(containerCount(vessel.?));
-                shell.print(ui, .caption, "{s}, {s} · {s}", .{ hold_titles[place.hold], bay_titles[place.hold * bays_per_hold + place.bay], status.word() });
+                shell.label(ui, .caption, shell.message(.manifests_place, .{ .hold = page.hold_titles[place.hold], .bay = page.bay_titles[place.hold * bays_per_hold + place.bay], .status = status.word(shell.messages) }));
             }
 
             fn importPanel(page: *Manifests, ui: *Ui, shell: *const Shell, data: anytype) void {
                 const widgets = shell.widgets;
-                widgets.labelWith(ui, "Import a manifest", .{ .role = .title });
-                widgets.labelWith(ui, "A pre-arrival manifest, as a .csv of a container a line, for the next vessel inbound.", .{ .role = .caption, .tone = .muted, .wrap = .words });
-                if (data.dropZone(ui, drop_id, void, .{ .accept = &.{".csv"}, .message = "Drop a manifest (.csv) here, or", .browse = "choose a file" })) |drop| switch (drop) {
+                widgets.labelWith(ui, shell.message(.manifests_import_title, .{}), .{ .role = .title });
+                widgets.labelWith(ui, shell.message(.manifests_import_description, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
+                if (data.dropZone(ui, drop_id, void, .{ .accept = &.{".csv"}, .message = shell.message(.manifests_drop_message, .{}), .browse = shell.message(.manifests_drop_browse, .{}) })) |drop| switch (drop) {
                     .files => |files| {
                         var paths = files.paths();
                         if (paths.next()) |path| page.startImport(path);
                     },
                     .browse => if (!shell.host_services.showDialog(.open_manifest)) {
-                        _ = page.toasts.push(.{ .message = "This host offers Berthline no file dialog; drop the manifest on the zone instead." });
+                        _ = page.toasts.push(.{ .message = shell.message(.manifests_no_file_dialog, .{}) });
                     },
                     .payload => {},
                 };
                 switch (page.import_phase) {
                     .requested => {
-                        widgets.progressBar(ui, ids.@"manifests.import_progress", 0, .{ .label = "Parsing the manifest" });
+                        widgets.progressBar(ui, ids.@"manifests.import_progress", 0, .{ .label = shell.message(.manifests_parsing_label, .{}) });
                         ui.requestFrameAt(ui.now().addSeconds(import_frame_seconds));
                     },
                     .running => {
@@ -1075,8 +1099,8 @@ pub fn Using(comptime kit: type) type {
                             .ready => 1,
                             else => 0,
                         };
-                        widgets.progressBar(ui, ids.@"manifests.import_progress", fraction, .{ .label = "Parsing the manifest" });
-                        shell.print(ui, .caption, "Parsing {s}", .{page.import_name_bytes[0..page.import_name_len]});
+                        widgets.progressBar(ui, ids.@"manifests.import_progress", fraction, .{ .label = shell.message(.manifests_parsing_label, .{}) });
+                        shell.label(ui, .caption, shell.message(.manifests_parsing, .{ .name = page.import_name_bytes[0..page.import_name_len] }));
                         ui.requestFrameAt(ui.now().addSeconds(import_frame_seconds));
                     },
                     .idle, .announced => {},
@@ -1101,13 +1125,13 @@ pub fn Using(comptime kit: type) type {
             }
 
             /// The host's answer to the import's file dialog.
-            pub fn receiveHostReply(page: *Manifests, reply: *const host_services.Reply) void {
+            pub fn receiveHostReply(page: *Manifests, messages: *Messages, reply: *const host_services.Reply) void {
                 switch (reply.kind) {
                     .files_chosen => {
                         var paths = reply.paths();
                         if (paths.next()) |path| page.startImport(path);
                     },
-                    .failed => _ = page.toasts.push(.{ .tone = .danger, .message = "The host could not open a file dialog; drop the manifest on the zone instead." }),
+                    .failed => _ = page.toasts.push(.{ .tone = .danger, .message = messages.text(.manifests_dialog_failed, .{}) }),
                     else => {},
                 }
             }
@@ -1176,9 +1200,8 @@ pub fn Using(comptime kit: type) type {
                 page.import_phase = .announced;
                 const snapshot = shell.port.snapshot;
                 const name = page.import_name_bytes[0..page.import_name_len];
-                var message_bytes: [200]u8 = undefined;
                 if (page.import_source == .file and page.imported_lines.count == 0) {
-                    _ = page.toasts.push(.{ .tone = .danger, .message = std.fmt.bufPrint(&message_bytes, "Read {s}, but no line names a container: ID, size, weight in tonnes, contents.", .{name}) catch "No line names a container." });
+                    _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.manifests_no_container_line, .{ .name = name }) });
                     return;
                 }
                 var next: ?*const port.Vessel = null;
@@ -1187,7 +1210,7 @@ pub fn Using(comptime kit: type) type {
                     if (next == null or candidate.estimated_eta < next.?.estimated_eta) next = candidate;
                 }
                 const vessel = next orelse {
-                    _ = page.toasts.push(.{ .message = std.fmt.bufPrint(&message_bytes, "Parsed {s}, but no vessel inbound is without her manifest.", .{name}) catch "Parsed." });
+                    _ = page.toasts.push(.{ .message = shell.message(.manifests_no_vessel_without_manifest, .{ .name = name }) });
                     return;
                 };
                 if (page.imported_count == imported_capacity) {
@@ -1198,46 +1221,52 @@ pub fn Using(comptime kit: type) type {
                 page.imported_count += 1;
                 page.choose(.{ .serial = vessel.serial });
                 page.import_open = false;
+                var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                const vessel_name = messages_module.textOf(vessel.name, &vessel_bytes);
                 const parse = switch (page.import_source) {
                     .file => |parse| parse,
                     else => {
-                        _ = page.toasts.push(.{ .tone = .success, .message = std.fmt.bufPrint(&message_bytes, "Parsed {s}: {f} lines for {f}. This host reads no files for Berthline, so they are her manifest as the port has it.", .{ name, Thousands{ .value = containerCount(vessel) }, vessel.name }) catch "Parsed." });
+                        _ = page.toasts.push(.{ .tone = .success, .message = shell.message(.manifests_parsed_generated, .{ .name = name, .count = containerCount(vessel), .vessel = vessel_name }) });
                         return;
                     },
                 };
                 page.imported_lines.serial = vessel.serial;
-                var message: std.Io.Writer = .fixed(&message_bytes);
-                message.print("Read {s}: {d} containers for {f}", .{ name, page.imported_lines.count, vessel.name }) catch {};
-                if (parse.refused != 0) message.print(", {d} {s} refused", .{ parse.refused, if (parse.refused == 1) "line" else "lines" }) catch {};
-                if (parse.left_out != 0) message.print(", {d} past the {d} Berthline keeps", .{ parse.left_out, imported_lines_capacity }) catch {};
-                message.writeAll(".") catch {};
-                _ = page.toasts.push(.{ .tone = if (parse.refused == 0 and parse.left_out == 0) .success else .neutral, .message = message.buffered() });
+                const count = page.imported_lines.count;
+                const message = if (parse.refused == 0 and parse.left_out == 0)
+                    shell.message(.manifests_read, .{ .name = name, .count = count, .vessel = vessel_name })
+                else if (parse.left_out == 0)
+                    shell.message(.manifests_read_refused, .{ .name = name, .count = count, .vessel = vessel_name, .refused = parse.refused })
+                else if (parse.refused == 0)
+                    shell.message(.manifests_read_left_out, .{ .name = name, .count = count, .vessel = vessel_name, .left_out = parse.left_out, .kept = imported_lines_capacity })
+                else
+                    shell.message(.manifests_read_refused_and_left_out, .{ .name = name, .count = count, .vessel = vessel_name, .refused = parse.refused, .left_out = parse.left_out, .kept = imported_lines_capacity });
+                _ = page.toasts.push(.{ .tone = if (parse.refused == 0 and parse.left_out == 0) .success else .neutral, .message = message });
             }
 
             fn statusBar(page: *const Manifests, ui: *Ui, shell: *const Shell, data: anytype, vessel: ?*const port.Vessel) void {
                 const widgets = shell.widgets;
-                data.statusBar(ui, status_id, .{ .label = "Manifest status" });
+                data.statusBar(ui, status_id, .{ .label = shell.message(.manifests_status_bar, .{}) });
                 defer ui.close();
-                widgets.readout(ui, status_readout_ids[0], .{ .widest = "88", .label = "Selected" }, "{d}", .{page.selected.len});
-                data.statusText(ui, "selected ·");
+                widgets.readout(ui, status_readout_ids[0], .{ .widest = "88", .label = shell.message(.manifests_selected_label, .{}) }, "{d}", .{page.selected.len});
+                data.statusText(ui, shell.message(.manifests_selected, .{}));
                 const shown = vessel orelse {
-                    data.statusText(ui, "no vessel alongside");
+                    data.statusText(ui, shell.message(.manifests_no_vessel_alongside, .{}));
                     return;
                 };
                 const snapshot = shell.port.snapshot;
-                widgets.readout(ui, status_readout_ids[1], .{ .widest = "8,888,888", .label = "TEU" }, "{f}", .{Thousands{ .value = page.manifestTeu(shown) }});
-                var name_bytes: [64]u8 = undefined;
-                data.statusText(ui, std.fmt.bufPrint(&name_bytes, "TEU on {f} · discharge", .{shown.name}) catch "TEU · discharge");
-                widgets.readout(ui, status_readout_ids[2], .{ .widest = "100", .unit = "%", .label = "Discharged" }, "{d}", .{shown.discharged * 100 / @max(1, shown.moves)});
+                widgets.readout(ui, status_readout_ids[1], .{ .widest = "8,888,888", .label = shell.message(.manifests_teu_label, .{}) }, "{f}", .{Thousands{ .value = page.manifestTeu(shown) }});
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                data.statusText(ui, shell.message(.manifests_teu_on, .{ .vessel = messages_module.textOf(shown.name, &name_bytes) }));
+                widgets.readout(ui, status_readout_ids[2], .{ .widest = "100", .unit = "%", .label = shell.message(.manifests_discharged_label, .{}) }, "{d}", .{shown.discharged * 100 / @max(1, shown.moves)});
                 data.statusText(ui, "·");
                 const cranes = cranesAt(snapshot, shown);
-                widgets.readout(ui, status_readout_ids[3], .{ .widest = "8", .label = "Cranes" }, "{d}", .{cranes});
-                data.statusText(ui, if (cranes == 1) "crane · est. finish" else "cranes · est. finish");
+                widgets.readout(ui, status_readout_ids[3], .{ .widest = "8", .label = shell.message(.manifests_cranes_label, .{}) }, "{d}", .{cranes});
+                data.statusText(ui, if (cranes == 1) shell.message(.manifests_crane_est_finish, .{}) else shell.message(.manifests_cranes_est_finish, .{}));
                 const left = shown.moves -| shown.discharged;
                 const finish = snapshot.now + if (cranes == 0) left * seconds_per_ramp_move else left * seconds_per_crane_move / cranes;
                 const clock = Clock.of(finish % std.time.s_per_day, shell.units);
                 const widest = if (shell.units.hours == .twelve) "88:88 PM" else if (shell.units.clock == .utc) "88:88 UTC" else "88:88";
-                widgets.readout(ui, status_readout_ids[4], .{ .widest = widest, .label = "Estimated finish" }, "{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
+                widgets.readout(ui, status_readout_ids[4], .{ .widest = widest, .label = shell.message(.manifests_estimated_finish, .{}) }, "{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
             }
 
             fn cranesAt(snapshot: *const port_feed.Snapshot, vessel: *const port.Vessel) u32 {
@@ -1271,12 +1300,12 @@ pub fn Using(comptime kit: type) type {
                 const shown = vessel orelse return;
                 const moves = page.movesToRelease(chosen, vessel);
                 if (moves == 0) return;
-                var message_bytes: [160]u8 = undefined;
                 if (!shell.port.submit(.{ .release_for_discharge = .{ .vessel = shown.serial, .moves = moves } })) {
-                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the release; try again." });
+                    _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.manifests_port_busy_release, .{}) });
                     return;
                 }
-                _ = page.toasts.push(.{ .tone = .success, .message = std.fmt.bufPrint(&message_bytes, "Released {d} moves of {f} for discharge; her cranes start on them.", .{ moves, shown.name }) catch "Released." });
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                _ = page.toasts.push(.{ .tone = .success, .message = shell.message(.manifests_released, .{ .moves = moves, .vessel = messages_module.textOf(shown.name, &name_bytes) }) });
             }
 
             fn holdSelected(page: *Manifests, shell: *const Shell, vessel: ?*const port.Vessel) void {
@@ -1290,18 +1319,18 @@ pub fn Using(comptime kit: type) type {
                     if (!held.hold(container, shell.port.snapshot.now)) break;
                     added += 1;
                 }
-                var message_bytes: [160]u8 = undefined;
                 if (added == 0) {
-                    _ = page.toasts.push(.{ .message = if (held.refused != page.ledger.refused) "Customs holds as many containers as it can look at; clear some in Inspections first." else "Those containers are on hold already." });
+                    _ = page.toasts.push(.{ .message = if (held.refused != page.ledger.refused) shell.message(.manifests_holds_full, .{}) else shell.message(.manifests_already_held, .{}) });
                     return;
                 }
                 if (!shell.port.submit(.{ .customs_hold = .{ .vessel = shown.serial, .containers = added } })) {
-                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the hold; try again." });
+                    _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.manifests_port_busy_hold, .{}) });
                     return;
                 }
                 page.ledger = held;
                 page.ledger_changed = true;
-                _ = page.toasts.push(.{ .message = std.fmt.bufPrint(&message_bytes, "{d} held for customs; {f} cannot sail until Inspections clears them.", .{ added, shown.name }) catch "Held." });
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                _ = page.toasts.push(.{ .message = shell.message(.manifests_held_for_customs, .{ .count = added, .vessel = messages_module.textOf(shown.name, &name_bytes) }) });
             }
 
             fn changeCustoms(page: *Manifests, shell: *const Shell, container: Container, before: Customs, after: Customs) void {
@@ -1311,7 +1340,7 @@ pub fn Using(comptime kit: type) type {
                 if (holds) {
                     var held = page.ledger;
                     if (!held.hold(container, shell.port.snapshot.now)) {
-                        _ = page.toasts.push(.{ .message = "Customs holds as many containers as it can look at; clear some in Inspections first." });
+                        _ = page.toasts.push(.{ .message = shell.message(.manifests_holds_full, .{}) });
                         return;
                     }
                     if (!shell.port.submit(.{ .customs_hold = .{ .vessel = container.serial, .containers = 1 } })) return;
@@ -1324,18 +1353,16 @@ pub fn Using(comptime kit: type) type {
                 page.ledger_changed = true;
             }
 
-            fn weigh(page: *Manifests) void {
-                var message_bytes: [160]u8 = undefined;
-                _ = page.toasts.push(.{ .message = std.fmt.bufPrint(&message_bytes, "Weighed {d} at the gate's bridge: each within 2% of its declared gross weight.", .{page.selected.len}) catch "Weighed." });
+            fn weigh(page: *Manifests, shell: *const Shell) void {
+                _ = page.toasts.push(.{ .message = shell.message(.manifests_weighed, .{ .count = @as(u32, @intCast(page.selected.len)) }) });
             }
 
-            fn seal(page: *Manifests) void {
+            fn seal(page: *Manifests, shell: *const Shell) void {
                 var sealed: usize = 0;
                 for (page.selected.keys()) |key| {
                     if (!page.sealed.contains(key) and page.sealed.insert(key)) sealed += 1;
                 }
-                var message_bytes: [160]u8 = undefined;
-                _ = page.toasts.push(.{ .message = std.fmt.bufPrint(&message_bytes, "Sealed {d}; {d} sealed this shift.", .{ sealed, page.sealed.len }) catch "Sealed." });
+                _ = page.toasts.push(.{ .message = shell.message(.manifests_sealed, .{ .sealed = @as(u32, @intCast(sealed)), .total = @as(u32, @intCast(page.sealed.len)) }) });
             }
 
             fn keepSealed(page: *Manifests, key: u64, sealed: bool) void {
@@ -1358,7 +1385,7 @@ pub fn Using(comptime kit: type) type {
 
             fn sendSetPoint(page: *Manifests, shell: *const Shell, stack: u8, celsius: i8) void {
                 if (!shell.port.submit(.{ .set_reefer_set_point = .{ .stack = stack, .set_point_decidegrees = @as(i16, celsius) * 10 } })) {
-                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the set point; try again." });
+                    _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.manifests_port_busy_set_point, .{}) });
                     return;
                 }
                 page.sent_set_point = .{ .stack = stack, .celsius = celsius, .sent_at = shell.port.snapshot.now };
