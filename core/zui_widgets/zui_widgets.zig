@@ -61,6 +61,22 @@ pub fn labelFromIdentifier(comptime identifier: []const u8) []const u8 {
     return &LabelFromIdentifier(identifier).label;
 }
 
+/// A label for each named tag of `Enum`, the `labels` option of `tabs`,
+/// `segmented`, `radioGroup` and `dropdownEnum`: the text each option
+/// shows and its name to an assistive technology. Every tag needs one, so
+/// a tag left out, or one added to the enum later, is a compile error
+/// rather than an option shown in another language.
+///
+/// ```zig
+/// _ = widgets.segmented(ui, .of("listing"), &app.listing, .{
+///     .label = catalog.text(.show_as, .{}),
+///     .labels = .{ .grid = catalog.text(.listing_grid, .{}), .list = catalog.text(.listing_list, .{}) },
+/// });
+/// ```
+pub fn TagLabels(comptime Enum: type) type {
+    return std.enums.EnumFieldStruct(Enum, []const u8, null);
+}
+
 fn LabelFromIdentifier(comptime identifier: []const u8) type {
     return struct {
         const label = blk: {
@@ -4016,17 +4032,39 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
-        /// `dropdown` over an enum's named tags, labeled with
-        /// `labelFromIdentifier`.
-        pub fn dropdownEnum(self: Self, ui: *Ui, id: zui.Id, value: anytype, options: DropdownOptions) bool {
+        /// `DropdownOptions` with a label for each of `Enum`'s tags.
+        pub fn DropdownEnumOptions(comptime Enum: type) type {
+            return struct {
+                disabled: bool = false,
+                /// Its name to an assistive technology.
+                label: []const u8 = "",
+                /// `.fit` is at least as wide as the widest label, so the
+                /// control keeps its size when the selection changes.
+                width: zui.Sizing = .fit,
+                /// Each option's text; null makes them from the tags with
+                /// `labelFromIdentifier`.
+                labels: ?TagLabels(Enum) = null,
+            };
+        }
+
+        /// `dropdown` over an enum's named tags, labeled with `labels`, or
+        /// with `labelFromIdentifier` without them.
+        ///
+        /// ```zig
+        /// _ = widgets.dropdownEnum(ui, .of("sort"), &app.sort, .{
+        ///     .label = catalog.text(.sort_by, .{}),
+        ///     .labels = .{ .name = catalog.text(.sort_name, .{}), .size = catalog.text(.sort_size, .{}) },
+        /// });
+        /// ```
+        pub fn dropdownEnum(self: Self, ui: *Ui, id: zui.Id, value: anytype, options: DropdownEnumOptions(EnumPointee(@TypeOf(value), "dropdownEnum"))) bool {
             const Enum = EnumPointee(@TypeOf(value), "dropdownEnum");
             const tags = @typeInfo(Enum).@"enum".fields;
-            const labels = comptime tagLabels(Enum);
+            const labels = labelsInTagOrder(Enum, options.labels);
             var selected: usize = tags.len;
             inline for (tags, 0..) |tag, index| {
                 if (@intFromEnum(value.*) == tag.value) selected = index;
             }
-            if (!self.dropdown(ui, id, &selected, &labels, options)) return false;
+            if (!self.dropdown(ui, id, &selected, &labels, .{ .disabled = options.disabled, .label = options.label, .width = options.width })) return false;
             inline for (tags, 0..) |tag, index| {
                 if (index == selected) value.* = @enumFromInt(tag.value);
             }
@@ -4467,26 +4505,35 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return .{ .widgets = self, .description = options.description };
         }
 
-        pub const TabsOptions = struct {
-            style: TabsStyle = .underline,
-            /// Its name to an assistive technology.
-            label: []const u8 = "",
-        };
+        /// The options of `tabs` over `Enum`.
+        pub fn TabsOptions(comptime Enum: type) type {
+            return struct {
+                style: TabsStyle = .underline,
+                /// Its name to an assistive technology.
+                label: []const u8 = "",
+                /// Each tab's text; null makes them from the tags with
+                /// `labelFromIdentifier`.
+                labels: ?TagLabels(Enum) = null,
+            };
+        }
 
         /// A tab for each named tag of the enum behind `selected`, labeled
-        /// with `labelFromIdentifier`. Clicking one selects it; the arrow
-        /// keys move the selection and the focus with it, wrapping, and
-        /// Home and End reach the first and the last. Only the selected tab
-        /// is in the Tab order. Returns whether the selection changed.
+        /// with `labels`, or with `labelFromIdentifier` without them.
+        /// Clicking one selects it; the arrow keys move the selection and
+        /// the focus with it, wrapping, and Home and End reach the first
+        /// and the last. Only the selected tab is in the Tab order.
+        /// Returns whether the selection changed.
         ///
         /// ```zig
-        /// _ = widgets.tabs(ui, .of("project.tabs"), &app.project_tab, .{});
+        /// _ = widgets.tabs(ui, .of("project.tabs"), &app.project_tab, .{
+        ///     .labels = .{ .overview = catalog.text(.tab_overview, .{}), .activity = catalog.text(.tab_activity, .{}) },
+        /// });
         /// switch (app.project_tab) { ... }
         /// ```
-        pub fn tabs(self: Self, ui: *Ui, id: zui.Id, selected: anytype, options: TabsOptions) bool {
+        pub fn tabs(self: Self, ui: *Ui, id: zui.Id, selected: anytype, options: TabsOptions(EnumPointee(@TypeOf(selected), "tabs"))) bool {
             const Enum = EnumPointee(@TypeOf(selected), "tabs");
             const tags = comptime std.enums.values(Enum);
-            const labels = comptime tagLabels(Enum);
+            const labels = labelsInTagOrder(Enum, options.labels);
             const current = std.mem.indexOfScalar(Enum, tags, selected.*) orelse 0;
             var chosen = current;
             for (0..tags.len) |index| {
@@ -4760,28 +4807,34 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
-        pub const RadioGroupOptions = struct {
-            /// Its name to an assistive technology.
-            label: []const u8 = "",
-            /// `.top_to_bottom` stacks the options; `.left_to_right` puts
-            /// them in a row.
-            direction: zui.Direction = .top_to_bottom,
-            disabled: bool = false,
-        };
+        /// The options of `radioGroup` over `Enum`.
+        pub fn RadioGroupOptions(comptime Enum: type) type {
+            return struct {
+                /// Its name to an assistive technology.
+                label: []const u8 = "",
+                /// `.top_to_bottom` stacks the options; `.left_to_right`
+                /// puts them in a row.
+                direction: zui.Direction = .top_to_bottom,
+                disabled: bool = false,
+                /// Each option's text; null makes them from the tags with
+                /// `labelFromIdentifier`.
+                labels: ?TagLabels(Enum) = null,
+            };
+        }
 
         /// An option for each named tag of the enum behind `selected`,
-        /// labeled with `labelFromIdentifier`. Clicking one chooses it; the
-        /// arrow keys move the choice and the focus with it, wrapping, and
-        /// only the chosen option is in the Tab order. Returns whether the
-        /// choice changed.
+        /// labeled with `labels`, or with `labelFromIdentifier` without
+        /// them. Clicking one chooses it; the arrow keys move the choice
+        /// and the focus with it, wrapping, and only the chosen option is
+        /// in the Tab order. Returns whether the choice changed.
         ///
         /// ```zig
         /// _ = widgets.radioGroup(ui, .of("delivery"), &order.delivery, .{ .label = "Delivery" });
         /// ```
-        pub fn radioGroup(self: Self, ui: *Ui, id: zui.Id, selected: anytype, options: RadioGroupOptions) bool {
+        pub fn radioGroup(self: Self, ui: *Ui, id: zui.Id, selected: anytype, options: RadioGroupOptions(EnumPointee(@TypeOf(selected), "radioGroup"))) bool {
             const Enum = EnumPointee(@TypeOf(selected), "radioGroup");
             const tags = comptime std.enums.values(Enum);
-            const labels = comptime tagLabels(Enum);
+            const labels = labelsInTagOrder(Enum, options.labels);
             const current = std.mem.indexOfScalar(Enum, tags, selected.*) orelse 0;
             var chosen = current;
             if (!options.disabled) {
@@ -4843,25 +4896,32 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return changed;
         }
 
-        pub const SegmentedOptions = struct {
-            /// Its name to an assistive technology.
-            label: []const u8 = "",
-        };
+        /// The options of `segmented` over `Enum`.
+        pub fn SegmentedOptions(comptime Enum: type) type {
+            return struct {
+                /// Its name to an assistive technology.
+                label: []const u8 = "",
+                /// Each segment's text; null makes them from the tags with
+                /// `labelFromIdentifier`.
+                labels: ?TagLabels(Enum) = null,
+            };
+        }
 
         /// A segment for each named tag of the enum behind `selected`, in a
-        /// groove, the selected one on a raised thumb that slides through
-        /// the toggle spring. Clicking a segment selects it; the arrow
-        /// keys move the selection and the focus with it, wrapping, and
-        /// only the selected segment is in the Tab order. Returns whether
-        /// the selection changed.
+        /// groove, labeled with `labels`, or with `labelFromIdentifier`
+        /// without them, the selected one on a raised thumb that slides
+        /// through the toggle spring. Clicking a segment selects it; the
+        /// arrow keys move the selection and the focus with it, wrapping,
+        /// and only the selected segment is in the Tab order. Returns
+        /// whether the selection changed.
         ///
         /// ```zig
         /// _ = widgets.segmented(ui, .of("layout"), &app.layout, .{ .label = "Layout" });
         /// ```
-        pub fn segmented(self: Self, ui: *Ui, id: zui.Id, selected: anytype, options: SegmentedOptions) bool {
+        pub fn segmented(self: Self, ui: *Ui, id: zui.Id, selected: anytype, options: SegmentedOptions(EnumPointee(@TypeOf(selected), "segmented"))) bool {
             const Enum = EnumPointee(@TypeOf(selected), "segmented");
             const tags = comptime std.enums.values(Enum);
-            const labels = comptime tagLabels(Enum);
+            const labels = labelsInTagOrder(Enum, options.labels);
             const current = std.mem.indexOfScalar(Enum, tags, selected.*) orelse 0;
             var chosen = current;
             for (0..tags.len) |index| {
@@ -7725,6 +7785,16 @@ fn tagLabels(comptime Enum: type) [@typeInfo(Enum).@"enum".fields.len][]const u8
     const tags = @typeInfo(Enum).@"enum".fields;
     var labels: [tags.len][]const u8 = undefined;
     for (tags, &labels) |tag, *label| label.* = labelFromIdentifier(tag.name);
+    return labels;
+}
+
+/// `given` in the enum's declaration order, or each tag's identifier made a
+/// label when it is null.
+fn labelsInTagOrder(comptime Enum: type, given: ?TagLabels(Enum)) [@typeInfo(Enum).@"enum".fields.len][]const u8 {
+    const chosen = given orelse return comptime tagLabels(Enum);
+    const tags = @typeInfo(Enum).@"enum".fields;
+    var labels: [tags.len][]const u8 = undefined;
+    inline for (tags, 0..) |tag, index| labels[index] = @field(chosen, tag.name);
     return labels;
 }
 

@@ -404,8 +404,9 @@ fn declareInputsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
         .leading_icon = .search,
         .trailing = "kg",
     });
-    _ = widgets.radioGroup(ui, scope.child("radio"), &settings.quality, .{ .direction = .left_to_right, .label = "quality" });
-    _ = widgets.segmented(ui, scope.child("segmented"), &container_section, .{ .label = "section" });
+    _ = widgets.radioGroup(ui, scope.child("radio"), &settings.quality, .{ .direction = .left_to_right, .label = "quality", .labels = .{ .low = "low", .high = "high" } });
+    _ = widgets.segmented(ui, scope.child("segmented"), &container_section, .{ .label = "section", .labels = .{ .overview = "overview", .activity = "activity" } });
+    _ = widgets.dropdownEnum(ui, scope.child("quality"), &settings.quality, .{ .width = .grow, .labels = .{ .low = "low", .high = "high" } });
     _ = widgets.numberStepper(ui, scope.child("retries"), &settings.retries, .{ .min = -5, .max = 5, .unit = "tries" });
     _ = widgets.numberStepper(ui, scope.child("gain"), &settings.volume, .{ .step = 0.1 });
     _ = widgets.searchField(ui, scope.child("search"), &settings.name, .{ .shortcut = "Ctrl K" });
@@ -432,7 +433,7 @@ fn declareContainersWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     const group = widgets.groupBox(ui, scope.child("group"), "group", .{ .description = "described" });
     widgets.label(ui, "row");
     group.end(ui);
-    _ = widgets.tabs(ui, scope.child("tabs"), &container_section, .{ .style = .pill });
+    _ = widgets.tabs(ui, scope.child("tabs"), &container_section, .{ .style = .pill, .labels = .{ .overview = "overview", .activity = "activity" } });
     _ = widgets.navigationList(ui, scope.child("places"), &.{ .{ .label = "heading", .heading = true }, .{ .label = "row", .count = "2", .shortcut = "Ctrl+2" } }, &container_place, .{});
     _ = widgets.breadcrumbs(ui, scope.child("path"), &.{ "a", "b", "c", "d", "e" }, .{});
     inline for (zui_widgets.previews.all) |Component| {

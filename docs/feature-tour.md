@@ -2368,7 +2368,11 @@ scrubs when its value is dragged sideways; Escape clears a search field
 and a second Escape leaves it. A text field shows its label above it,
 its help or its error below it, an icon at its start and a unit at its
 end; a dragged slider shows its value in a bubble and may tick each
-step; the dropdown checks its selected option.
+step; the dropdown checks its selected option. Tabs, segmented controls,
+radio groups and enum dropdowns label each of the enum's tags from its
+identifier, or from `.labels`, a `zui_widgets.TagLabels(Enum)` with a
+field for every tag, so a translation of each comes from a catalog and a
+tag left without one is a compile error.
 
 `src/ui/booking.zig`
 
@@ -2379,7 +2383,10 @@ fn booking(app: *App, ui: *Ui) void {
     if (ui.chordPressed(.{ .key = .k, .modifiers = .{ .control = true } })) ui.requestFocus(.of("search"));
     if (widgets.searchField(ui, .of("search"), &app.query, .{ .shortcut = "Ctrl K" }).changed) app.refilter();
     if (widgets.chip(ui, .of("sea_view"), "Sea view", .{ .selected = &app.sea_view }).toggled) app.refilter();
-    _ = widgets.segmented(ui, .of("listing"), &app.listing, .{ .label = "Show as" });
+    _ = widgets.segmented(ui, .of("listing"), &app.listing, .{
+        .label = app.messages.text(.show_as, .{}),
+        .labels = .{ .grid = app.messages.text(.listing_grid, .{}), .list = app.messages.text(.listing_list, .{}) },
+    });
     _ = widgets.radioGroup(ui, .of("room"), &app.room, .{ .label = "Room", .direction = .left_to_right });
     _ = widgets.slider(ui, .of("budget"), &app.budget, .{ .min = 40, .max = 240, .step = 20, .ticks = true });
 

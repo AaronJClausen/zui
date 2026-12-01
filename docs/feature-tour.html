@@ -1917,7 +1917,7 @@ fn library(app: *App, ui: *Ui) void {
 
       <article class="feature" id="widget-inputs" data-title="Inputs">
         <div class="feature-head"><h3>Inputs</h3><span class="pill shipped">Shipped</span></div>
-        <p>Radio groups and segmented controls over an enum, a number stepper over any integer or float, a search field with its shortcut and a clear button, filter chips and closable tags, and switches beside the checkbox, the slider, the text field and the dropdown. The arrow keys move a radio group's or a segmented control's choice and the focus with it; a number stepper steps with Up and Down, takes typed digits and scrubs when its value is dragged sideways; Escape clears a search field and a second Escape leaves it. A text field shows its label above it, its help or its error below it, an icon at its start and a unit at its end; a dragged slider shows its value in a bubble and may tick each step; the dropdown checks its selected option.</p>
+        <p>Radio groups and segmented controls over an enum, a number stepper over any integer or float, a search field with its shortcut and a clear button, filter chips and closable tags, and switches beside the checkbox, the slider, the text field and the dropdown. The arrow keys move a radio group's or a segmented control's choice and the focus with it; a number stepper steps with Up and Down, takes typed digits and scrubs when its value is dragged sideways; Escape clears a search field and a second Escape leaves it. A text field shows its label above it, its help or its error below it, an icon at its start and a unit at its end; a dragged slider shows its value in a bubble and may tick each step; the dropdown checks its selected option. Tabs, segmented controls, radio groups and enum dropdowns label each of the enum's tags from its identifier, or from <code>.labels</code>, a <code>zui_widgets.TagLabels(Enum)</code> with a field for every tag, so a translation of each comes from a catalog and a tag left without one is a compile error.</p>
 <script type="text/x-zig" data-file="src/ui/booking.zig">
 const Room = enum { cabin, lodge, treehouse };
 
@@ -1925,7 +1925,10 @@ fn booking(app: *App, ui: *Ui) void {
     if (ui.chordPressed(.{ .key = .k, .modifiers = .{ .control = true } })) ui.requestFocus(.of("search"));
     if (widgets.searchField(ui, .of("search"), &app.query, .{ .shortcut = "Ctrl K" }).changed) app.refilter();
     if (widgets.chip(ui, .of("sea_view"), "Sea view", .{ .selected = &app.sea_view }).toggled) app.refilter();
-    _ = widgets.segmented(ui, .of("listing"), &app.listing, .{ .label = "Show as" });
+    _ = widgets.segmented(ui, .of("listing"), &app.listing, .{
+        .label = app.messages.text(.show_as, .{}),
+        .labels = .{ .grid = app.messages.text(.listing_grid, .{}), .list = app.messages.text(.listing_list, .{}) },
+    });
     _ = widgets.radioGroup(ui, .of("room"), &app.room, .{ .label = "Room", .direction = .left_to_right });
     _ = widgets.slider(ui, .of("budget"), &app.budget, .{ .min = 40, .max = 240, .step = 20, .ticks = true });
 

@@ -563,6 +563,58 @@ test "each control lists what it is, and answers the actions it lists" {
     try testing.expect(frame.diagnostics.ok());
 }
 
+const LabeledForm = struct {
+    const ids = zui.ids(.{ "tabs", "segments", "rooms", "sort" });
+    const Pane = enum { overview, activity };
+    const Room = enum { single, double_room };
+
+    pane: Pane = .overview,
+    room: Room = .single,
+    sort: Room = .double_room,
+    labels: zui_widgets.TagLabels(Pane) = .{ .overview = "Übersicht", .activity = "Aktivität" },
+
+    fn declare(form: *LabeledForm, ui: *AccessibleUi) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(400) }, .child_gap = 10 } });
+        _ = accessible_widgets.tabs(ui, ids.tabs, &form.pane, .{ .labels = form.labels });
+        _ = accessible_widgets.segmented(ui, ids.segments, &form.pane, .{ .labels = form.labels });
+        _ = accessible_widgets.radioGroup(ui, ids.rooms, &form.room, .{ .labels = .{ .single = "Einzel", .double_room = "Doppel" } });
+        _ = accessible_widgets.dropdownEnum(ui, ids.sort, &form.sort, .{ .label = "Sort", .labels = .{ .single = "Einzel", .double_room = "Doppel" } });
+        ui.close();
+    }
+
+    fn drawsText(frame: *const AccessibleUi.Frame, content: []const u8) bool {
+        for (frame.commands()) |command| switch (command.payload) {
+            .text => |text| if (std.mem.eql(u8, text.content, content)) return true,
+            else => {},
+        };
+        return false;
+    }
+};
+
+test "tabs, segments, radio options and a dropdown's options take the labels given, by tag" {
+    var text: Text = .{};
+    var ui: AccessibleUi = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    var driver: zui_testing.Driver(AccessibleUi) = .{ .ui = &ui };
+    var form: LabeledForm = .{};
+    const ids = LabeledForm.ids;
+    const node = AccessibleForm.node;
+
+    var frame = try driver.frame(&form, LabeledForm.declare, &.{});
+    for ([_][]const u8{ "Übersicht", "Aktivität", "Einzel", "Doppel" }) |content| try testing.expect(LabeledForm.drawsText(frame, content));
+    for ([_][]const u8{ "Overview", "Activity", "Single", "Double room" }) |content| try testing.expect(!LabeledForm.drawsText(frame, content));
+    try testing.expectEqualStrings("Aktivität", (try node(frame, ids.tabs.indexedChild("tab", 1))).label);
+    try testing.expectEqualStrings("Aktivität", (try node(frame, ids.segments.indexedChild("segment", 1))).label);
+    try testing.expectEqualStrings("Doppel", (try node(frame, ids.rooms.indexedChild("option", 1))).label);
+    try testing.expectEqualStrings("Doppel", (try node(frame, ids.sort)).value.text);
+
+    form.labels.activity = "Activité";
+    frame = try driver.frame(&form, LabeledForm.declare, &.{});
+    try testing.expectEqualStrings("Activité", (try node(frame, ids.tabs.indexedChild("tab", 1))).label);
+    try testing.expect(!LabeledForm.drawsText(frame, "Aktivität"));
+    try testing.expect(frame.diagnostics.ok());
+}
+
 test "labels from identifiers" {
     try testing.expectEqualStrings("Max fps", zui_widgets.labelFromIdentifier("max_fps"));
     try testing.expectEqualStrings("X", zui_widgets.labelFromIdentifier("x"));

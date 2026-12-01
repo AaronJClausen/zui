@@ -110,6 +110,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "async_release_without_ownership", .expected_error = "zui_async: toRelease() needs .owns_resources = true" },
     .{ .name = "testing_deliver_nothing", .expected_error = "zui_testing: frameDelivering cannot deliver nothing to `other`, whose Delivery is neither optional nor declares `empty`; give it a delivery" },
     .{ .name = "widgets_slider_on_bool", .expected_error = "zui_widgets: slider needs a pointer to an integer or float, got *bool" },
+    .{ .name = "widgets_tag_labels_missing_tag", .expected_error = "missing struct field: columns" },
     .{ .name = "widgets_async_image_without_status", .expected_error = "zui_widgets: asyncImage needs a source with a status, a tagged union with a `ready` field or a value whose `status()` returns one, got u32" },
     .{ .name = "widgets_async_image_wrong_handle", .expected_error = "zui_widgets: asyncImage's source is ready with []const u8, not the context's ImageHandle, u32" },
     .{ .name = "widgets_data_not_widgets", .expected_error = "zui_widgets_data: of needs a zui_widgets.Widgets(Ui, Skin), got u32" },
