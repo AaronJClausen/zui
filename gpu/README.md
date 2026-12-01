@@ -130,5 +130,5 @@ Run from `gpu/`:
 | `zig build test` | the recording backend through the conformance suite, and the set of backends, the handles, a lost device, the capacities and the embedding types |
 | `zig build check` | compiles the tests, natively and for `wasm32-freestanding` |
 | `zig build fmt` | formats the package |
-| `zig build shaders-check` | validates each GLSL 3.30 and GLSL ES 3.00 stage with `glslangValidator`, and each committed SPIR-V file with `spirv-val` for Vulkan 1.0; needs both on the path, so neither `test` nor `check` runs it |
+| `zig build shaders-check` | validates each GLSL 3.30 and GLSL ES 3.00 stage with `glslangValidator`, and each committed SPIR-V file with `spirv-val` for Vulkan 1.0; needs both on the path, so neither `test` nor `check` runs it; CI runs it, and `shaders`, in a job of its own |
 | `zig build shaders` | compiles each stage's Vulkan GLSL into its SPIR-V in `src/shaders/spirv/` with `glslangValidator -V`; run it after changing a shader, and commit what it writes |

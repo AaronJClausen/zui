@@ -201,6 +201,7 @@ what they need. CI runs them on every push that reaches them.
 | a hot path | `zig build counts -- --compare <file>`, and `zig build bench -- --check-targets` in benchmarking mode | Valgrind |
 | anything claiming a speedup | `zig build bench-compare -- <base>` | benchmarking mode |
 | a shader's GLSL | `zig build shaders` in `renderers/sokol/`, and commit the `.glsl.zig` | |
+| a shader in `gpu/` | `zig build shaders-check` and `zig build shaders` in `gpu/`, and commit the SPIR-V | `glslangValidator` and `spirv-val` |
 
 `zig build ci -- --only <regex>` reruns one of CI's Linux jobs in its
 container, for a failure that shows only there.

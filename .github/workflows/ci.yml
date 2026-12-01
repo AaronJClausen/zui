@@ -42,6 +42,7 @@ jobs:
       packages-small: ${{ steps.affected.outputs.packages-small }}
       packages-snapshots: ${{ steps.affected.outputs.packages-snapshots }}
       draw: ${{ steps.affected.outputs.draw }}
+      gpu: ${{ steps.affected.outputs.gpu }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
@@ -311,6 +312,27 @@ jobs:
       - run: zig build check-all "-Dpackages=${{ needs.changes.outputs.packages-small }}"
       - run: zig build check-all -Dtarget=x86_64-windows "-Dpackages=${{ needs.changes.outputs.packages-small }}"
       - run: zig build check-all -Dtarget=aarch64-macos "-Dpackages=${{ needs.changes.outputs.packages-small }}"
+
+  # The SPIR-V is compiled offline and committed, so a shader changed
+  # without `zig build shaders` is caught here, where the tools are.
+  gpu-shaders:
+    name: "gpu: validate the shaders and their committed SPIR-V"
+    needs: changes
+    if: needs.changes.outputs.gpu == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: gpu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools spirv-tools
+      - run: zig build shaders-check
+      - name: Fail if the committed SPIR-V is not what the sources compile to
+        run: zig build shaders && git diff --exit-code -- src/shaders/spirv
 
   # The test card's snapshots are compared exactly, so its tests run where
   # each OS's own float and libm code would show a difference. The review's

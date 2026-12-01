@@ -189,6 +189,10 @@ minutes:
   snapshots exactly, and `apps/review/`'s, which compare a scripted
   review's verdicts and report with its snapshots exactly, also run on
   Windows and macOS, as `test-all` with `-Dpackages`;
+- `gpu/`'s shaders, when `gpu/` changes, in a job from `gpu/` with the
+  Khronos tools installed: `shaders-check`, which validates each GLSL
+  and GLSL ES stage and each committed SPIR-V file, then `shaders`,
+  failing when the SPIR-V it compiles differs from what is committed;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there, for `wasm32-freestanding` and with
