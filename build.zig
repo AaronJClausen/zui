@@ -29,11 +29,11 @@ const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts" };
 /// Core's options that every package on core declares and passes on.
 const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy", "zui-profile" };
 
-/// Checked in as sokol-shdc writes them, so formatting leaves them alone.
-const generated_sources = [_][]const u8{
-    "renderers/sokol/src/material.glsl.zig",
-    "renderers/sokol/src/linear_light.glsl.zig",
-    "renderers/sokol/src/present_scrgb.glsl.zig",
+const generated_sources = generated: {
+    const sokol_generated_paths = @import("zui_sokol").generated_paths;
+    var paths: [sokol_generated_paths.len][]const u8 = undefined;
+    for (sokol_generated_paths, &paths) |generated, *path| path.* = "renderers/sokol/" ++ generated;
+    break :generated paths;
 };
 
 const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_async", "zui_tracy", "zui_profile", "zui_locale", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };

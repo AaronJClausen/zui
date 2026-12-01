@@ -76,21 +76,44 @@ pub fn build(b: *std.Build) void {
 
     const regenerate_shaders = b.step("shaders", "Regenerate each src/*.glsl.zig from its GLSL with sokol-shdc");
     if (b.lazyImport(@This(), "sokol")) |sokol| {
-        inline for (shaders) |shader| {
-            regenerate_shaders.dependOn(sokol.shdc.createSourceFile(b, .{
-                .shdc_dep = sokol_dependency.builder.dependency("shdc", .{}),
-                .input = shader ++ ".glsl",
-                .output = shader ++ ".glsl.zig",
-                .slang = .{ .glsl410 = true, .hlsl5 = true, .metal_macos = true },
-            }) catch |err| std.debug.panic("sokol-shdc cannot run here: {t}", .{err}));
+        const shdc_subpath = sokol.shdc.getShdcSubPath() catch |err| std.debug.panic("sokol-shdc cannot run here: {t}", .{err});
+        const shdc = sokol_dependency.builder.dependency("shdc", .{}).path(shdc_subpath);
+        const includes = shaderIncludes(b);
+        const update_sources = b.addUpdateSourceFiles();
+        regenerate_shaders.dependOn(&update_sources.step);
+        for (shaders, generated_paths) |shader, generated| {
+            const run_shdc = std.Build.Step.Run.create(b, b.fmt("sokol-shdc {s}.glsl", .{shader}));
+            run_shdc.addFileArg(shdc);
+            run_shdc.addArgs(&.{ "-l", "glsl410:hlsl5:metal_macos", "-f", "sokol_zig", "--no-log-cmdline", "--input" });
+            run_shdc.addFileArg(b.path(b.fmt("{s}.glsl", .{shader})));
+            for (includes) |include| run_shdc.addFileInput(b.path(include));
+            run_shdc.addArg("--output");
+            update_sources.addCopyFileToSource(run_shdc.addOutputFileArg(std.fs.path.basename(generated)), generated);
         }
     }
 }
 
 /// Checked in as `.glsl.zig`, so that building zui_sokol never runs sokol-shdc.
 const shaders = [_][]const u8{ "src/primitives", "src/material", "src/backdrop", "src/backdrop_blur", "src/present_scrgb" };
+const shader_include_dir = "src/include";
 
-const generated_paths = generated: {
+/// sokol-shdc reads `@include`d files itself, so the build cannot see them unless each is declared as an input.
+fn shaderIncludes(b: *std.Build) []const []const u8 {
+    const io = b.graph.io;
+    var dir = b.build_root.handle.openDir(io, shader_include_dir, .{ .iterate = true }) catch |err|
+        std.debug.panic("cannot list {s}: {t}", .{ shader_include_dir, err });
+    defer dir.close(io);
+    var includes: std.ArrayList([]const u8) = .empty;
+    var entries = dir.iterate();
+    while (entries.next(io) catch |err| std.debug.panic("cannot list {s}: {t}", .{ shader_include_dir, err })) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".glsl")) continue;
+        includes.append(b.allocator, b.fmt("{s}/{s}", .{ shader_include_dir, entry.name })) catch @panic("OOM");
+    }
+    return includes.items;
+}
+
+/// Checked in as sokol-shdc writes them, so formatting leaves them alone.
+pub const generated_paths = generated: {
     var paths: [shaders.len][]const u8 = undefined;
     for (shaders, &paths) |shader, *path| path.* = shader ++ ".glsl.zig";
     break :generated paths;
