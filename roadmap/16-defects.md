@@ -19,11 +19,10 @@ unit tests compile and run in under 45 seconds after an edit.
 `16-defects:07-warm-glyphs` to `16-defects:12-scripted-text-on-wayland`,
 added on 2026-11-28 and 2026-11-29, are done;
 `16-defects:02-windows-host` is done, its tests run on Windows;
-`16-defects:13-test-compile-time`, added
-on 2026-11-28, and `16-defects:14-builder-glyph-path`, added on
-2026-11-28, are done; `16-defects:17-dashboard-layers`, added on
-2026-11-29, is not started; and
-`16-defects:15-node-graph-focus-ring-on-an-edge`,
+`16-defects:13-test-compile-time`, added on 2026-11-28, and
+`16-defects:14-builder-glyph-path`, added on 2026-11-28, are done;
+`16-defects:17-dashboard-layers`, added on 2026-11-29, is not started;
+and `16-defects:15-node-graph-focus-ring-on-an-edge`,
 `16-defects:16-wire-payload-check-quota` and
 `16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
 done; `16-defects:19-cells-audit`, added on 2026-11-29, is done; and
@@ -158,26 +157,25 @@ of a session in order. Report text scale, locale and reading direction.
 
 **Spec.** §7.1, §7.2, §16.3.
 
-**Status.** Done. Input
-arrival is a flag per window under the host's lock: an event sets its
-window's and the shared event, a poll clears its own and resets the
-event only when no open window's is set, and a window whose polls answer
-false (closed, or after its terminate request) sets none, so the host
-suite's case of a key posted between two windows' polls holds by
-construction, and no closed window keeps a wait from waiting. The inbox
-is `hosts/native/windows/inbox.zig`, which never drops a press or a
-release (its rule for moves and leaves is below). `WM_CAPTURECHANGED` to
-another window while a button is down ends the press as `pointer_cancel`
-and clears the count, so the next press captures. `WM_SYSCHAR` is
-swallowed in a window without a native menu bar, so Alt with a letter
-arrives as a key alone, types nothing and does not beep, and is left to
-`DefWindowProc` for Alt+Space and a menu bar's mnemonics. The session's
-end is reported once from `WM_QUERYENDSESSION` or `WM_ENDSESSION`, and
-`WM_ENDSESSION` (and the console's close, logoff and shutdown) returns
-once a poll has reported the request, or after 5 s, handling sent
-messages meanwhile. The environment reports `text_scale` from
-`TextScaleFactor`, followed through a registry watch on its key
-(`registry_watch.zig`), and `locale` and `direction` from
+**Status.** Done. Input arrival is a flag per window under the host's
+lock: an event sets its window's and the shared event, a poll clears its
+own and resets the event only when no open window's is set, and a window
+whose polls answer false (closed, or after its terminate request) sets
+none, so the host suite's case of a key posted between two windows'
+polls holds by construction, and no closed window keeps a wait from
+waiting. The inbox is `hosts/native/windows/inbox.zig`, which never
+drops a press or a release (its rule for moves and leaves is below).
+`WM_CAPTURECHANGED` to another window while a button is down ends the
+press as `pointer_cancel` and clears the count, so the next press
+captures. `WM_SYSCHAR` is swallowed in a window without a native menu
+bar, so Alt with a letter arrives as a key alone, types nothing and does
+not beep, and is left to `DefWindowProc` for Alt+Space and a menu bar's
+mnemonics. The session's end is reported once from `WM_QUERYENDSESSION`
+or `WM_ENDSESSION`, and `WM_ENDSESSION` (and the console's close, logoff
+and shutdown) returns once a poll has reported the request, or after 5
+s, handling sent messages meanwhile. The environment reports
+`text_scale` from `TextScaleFactor`, followed through a registry watch
+on its key (`registry_watch.zig`), and `locale` and `direction` from
 `GetUserDefaultLocaleName` and `LOCALE_IREADINGLAYOUT`, read again on
 `WM_SETTINGCHANGE` (`regional.zig`). Cross-checked here:
 `zig build check` from `hosts/native/` with `-Dtarget=x86_64-windows`
@@ -191,27 +189,26 @@ unit tests, 61 conformance tests, none skipped), among them zui's host
 suite (its flood and two-window cases) on a native and a custom title
 bar, and the new tests, run again alone by filter, 10 of 10: "the
 session's end is held until the record reporting it is polled, and
-reported once", "the session's
-end waits no longer than it is given, and is reported without being
-asked first", "Alt with a letter types nothing in a window without a
-menu bar", "a press whose capture another window takes ends as a cancel,
-and the next press captures again", "the text size, locale and reading
-direction are reported at the first poll, and again when they change",
-"without a text size set, the text scale is 1, and the user's locale is
-reported", "a key for one window that arrives after its poll and before
-another's ends the next wait, and once both are polled a wait waits", "a
-window closed by its close button between the polls of two ends the next
-wait, and then waits no more".
+reported once", "the session's end waits no longer than it is given, and
+is reported without being asked first", "Alt with a letter types nothing
+in a window without a menu bar", "a press whose capture another window
+takes ends as a cancel, and the next press captures again", "the text
+size, locale and reading direction are reported at the first poll, and
+again when they change", "without a text size set, the text scale is 1,
+and the user's locale is reported", "a key for one window that arrives
+after its poll and before another's ends the next wait, and once both
+are polled a wait waits", "a window closed by its close button between
+the polls of two ends the next wait, and then waits no more".
 `zig build tour -- --frames 300 --cycle 30` printed
 `drew 300 frames, 0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true`;
 `zig build conformance` passed 61 of 61; `zig build smoke` passed its
 four runs, the theme's check (restyled in frame 2), the tour through
 every screen (420 frames), the test card (6 frames) and the review (30
-frames), each with diagnostics ok;
-`material -- --check` and `hdr -- --measure` (twice SDR white read back
-at 2.00×, four times at 4.00×) exited 0; `hdr`'s first run through
-`zig build` exited 1 with its error not caught, and the three after it
-and one run of the executable alone passed.
+frames), each with diagnostics ok; `material -- --check` and
+`hdr -- --measure` (twice SDR white read back at 2.00×, four times at
+4.00×) exited 0; `hdr`'s first run through `zig build` exited 1 with its
+error not caught, and the three after it and one run of the executable
+alone passed.
 
 CI's first run on Windows lost the flood's press in both host-suite
 tests: each move re-armed `TrackMouseEvent` while the real cursor was
@@ -1785,8 +1782,8 @@ any test binary alive 20 s: neither met a timeout or a binary that
 outlived its runner. Pinned to four cores, as CI's runner has, with
 eight drivers and four busy loops, `zui_app` hung 6 times in about 650
 runs, always in "a waited-on loop waits for a frame the render thread
-holds no longer than Options.render_thread_answer_ns, and lives on".
-All four captures read alike: the main thread was in the test runner's
+holds no longer than Options.render_thread_answer_ns, and lives on". All
+four captures read alike: the main thread was in the test runner's
 `mainServer` → `Io.Threaded.deinit` → `join`, waiting for its pool, and
 the one worker was `zui_app`'s `submitPending` →
 `Queue.getOneUncancelable`, waiting for a frame or the queue's close.
@@ -1802,32 +1799,32 @@ The fix is in `zui_app`'s tests: eleven tests that run a render thread
 and stop their session only after their expectations now
 `errdefer stopRenderThreadAfterFailure(&session)`, which, while the
 render thread runs, lets go of what the scripted renderer holds and
-stops the session. With the same failure injected the binary reports
-the failure and exits; the pinned run that hung 4 times before ran its
-800 runs with no hang, the test's 18 failures under load each reported
-as one. `test-unit-2` passes in Debug and in ReleaseFast.
+stops the session. With the same failure injected the binary reports the
+failure and exits; the pinned run that hung 4 times before ran its 800
+runs with no hang, the test's 18 failures under load each reported as
+one. `test-unit-2` passes in Debug and in ReleaseFast.
 
 The hang reproduced here was inside a test, where the build runner has
 no limit, and CI's failure was the 60 s limit outside one, so this does
 not show what CI met: a render thread left on a dead frame can write
-into the runner's own state, but no run here showed that. Two tests
-fail under the pinned load and pass otherwise: in 800 pinned runs, "a
-render thread that does not answer a detach or the stop is waited on no
-longer than Options.render_thread_answer_ns" failed 61 times ("expected
+into the runner's own state, but no run here showed that. Two tests fail
+under the pinned load and pass otherwise: in 800 pinned runs, "a render
+thread that does not answer a detach or the stop is waited on no longer
+than Options.render_thread_answer_ns" failed 61 times ("expected
 .detach, found .release"), "a waited-on loop …" 18 times ("expected 2,
 found 3"), and `zui_testing`'s "a host whose wait strands an event
-posted to one window between the polls of two fails the suite" 10
-times; each wants its own item. What remains is three full-matrix runs
-that pass core's Windows shards.
+posted to one window between the polls of two fails the suite" 10 times;
+each wants its own item. What remains is three full-matrix runs that
+pass core's Windows shards.
 
 ## 16-defects:31-gate-on-windows — The gate runs on Windows
 
 **Grounding** (at `0f14247`). `zig build gate` fails on Windows before
 it checks anything: `tools/ci/gate.py:16` imports `fcntl`, which
-Windows' Python does not have, to lock the gate's worktree
-(`:119`, `:122`); `tools/ci/local_ci.py:21` does the same for its lock
-(`:553`, `:556`). On 2026-12-01 the gate's commands were run by hand on
-Windows 11 instead, each passing but `test-all`'s profile tests
+Windows' Python does not have, to lock the gate's worktree (`:119`,
+`:122`); `tools/ci/local_ci.py:21` does the same for its lock (`:553`,
+`:556`). On 2026-12-01 the gate's commands were run by hand on Windows
+11 instead, each passing but `test-all`'s profile tests
 (`16-defects:32`).
 
 **Plan.** Take the lock in a way both systems have, such as `msvcrt`'s
@@ -1865,8 +1862,8 @@ tests on Linux alone, so nothing caught it.
 
 **Plan.** Either read the PDB's public symbols and line table, so
 `report` names functions on Windows as it does on Linux, or until then
-have each test that needs a name skip on Windows with the reason, as
-the tests of counters and sampling skip, and say so in the README's
+have each test that needs a name skip on Windows with the reason, as the
+tests of counters and sampling skip, and say so in the README's
 *Limits*. Which comes first is the item's to settle with the owner.
 
 **Done when.**
@@ -1901,9 +1898,8 @@ Before `16-defects:30`'s fix, the second hung its runner when it failed.
 
 **Plan.** As `16-defects:21` and `16-defects:29` did for theirs: find
 what each assertion takes from the scheduler, and make the test decide
-it, by events the scripted renderer and host signal, so its verdict
-does not depend on when threads run. No timeout is raised and no retry
-added.
+it, by events the scripted renderer and host signal, so its verdict does
+not depend on when threads run. No timeout is raised and no retry added.
 
 **Done when.**
 

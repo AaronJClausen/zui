@@ -221,11 +221,11 @@ unchanged, byte for byte. fxc in `zig build shaders-dxbc` compiles the
 as each description's `hlsl`, its debug and private data stripped and
 its reflection kept; two runs from empty caches write the same bytes.
 `shaders-check-hlsl` compiles all 11 with `/WX`. Where SM 5.1's fxc
-warns of what the GLSL does, the HLSL is restructured without changing
-a result: early returns as `if`/`else`, table indices as `uint`, an
-`abs` on a base that is never negative, and an `edgeCoverage` branch
-that tests `b == 0` before dividing by it. `shaders` and `shaders-check`
-now run both halves, each also a step of its own (`shaders-spirv`,
+warns of what the GLSL does, the HLSL is restructured without changing a
+result: early returns as `if`/`else`, table indices as `uint`, an `abs`
+on a base that is never negative, and an `edgeCoverage` branch that
+tests `b == 0` before dividing by it. `shaders` and `shaders-check` now
+run both halves, each also a step of its own (`shaders-spirv`,
 `shaders-check-glsl`), since CI's runner has no fxc. The register
 mapping (`t<n>`, `b<n>`, `s0`, space 0) and the instance attributes'
 semantic, `ZUI_ATTRIBUTE` at index `location`, are written down once in
@@ -233,9 +233,9 @@ semantic, `ZUI_ATTRIBUTE` at index `location`, are written down once in
 `materialHlslSource` offline and passes the DXBC as
 `MaterialOptions.hlsl_fragment`, as with SPIR-V. `gpu`'s tests go from
 27 to 30, reading each DXBC container's header and the vertex stage's
-input signature against `instanceAttributes`. No pixel has been drawn
-by the HLSL yet: `18-gpu:03-direct3d` checks it against the CPU
-reference. Next: WGSL and MSL, then sokol-shdc removed with
+input signature against `instanceAttributes`. No pixel has been drawn by
+the HLSL yet: `18-gpu:03-direct3d` checks it against the CPU reference.
+Next: WGSL and MSL, then sokol-shdc removed with
 `18-gpu:08-retire-sokol`.
 
 ## 18-gpu:03-direct3d — Direct3D

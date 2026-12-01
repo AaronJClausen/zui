@@ -108,8 +108,8 @@ it. It:
   types nothing and does not beep in a window without a native menu bar,
   and is left to the menu bar's mnemonics and to Alt+Space's system menu
   otherwise;
-- keeps every press and release however much arrives between polls:
-  a move replaces the moves and leaves of its pointer queued just before
+- keeps every press and release however much arrives between polls: a
+  move replaces the moves and leaves of its pointer queued just before
   it, a leave replaces a leave, and a full inbox of 512 events drops its
   oldest move or leave to make room;
 - captures the mouse while a button is down, and ends the press as

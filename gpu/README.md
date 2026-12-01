@@ -124,11 +124,11 @@ at binding 16, and a uniform range at binding `<range>` of set 1
 (`vulkan_bindings`); Direct3D 12, in register space 0, texture slot `n`
 at `t<n>`, uniform range `n` at `b<n>` and the sampler at `s0`, and the
 instance attribute at location `n` as the per-instance input
-`ZUI_ATTRIBUTE` at semantic index `n` (`direct3d_registers`). The uniform
-blocks pack the same under HLSL's rules as under std140. Direct3D's clip
-space points y up over rows that count down, so its vertex stages flip y
-where Vulkan's do not, and a strip's winding is reversed: a Direct3D
-backend draws with culling off.
+`ZUI_ATTRIBUTE` at semantic index `n` (`direct3d_registers`). The
+uniform blocks pack the same under HLSL's rules as under std140.
+Direct3D's clip space points y up over rows that count down, so its
+vertex stages flip y where Vulkan's do not, and a strip's winding is
+reversed: a Direct3D backend draws with culling off.
 
 ## The recording backend
 
