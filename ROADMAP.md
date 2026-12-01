@@ -31,6 +31,7 @@ queue, and how items are labelled and judged. Everything else is in
 | [`roadmap/28-embed.md`](roadmap/28-embed.md) | stage 28, content drawn elsewhere: an element another thread, process or GPU queue draws, by a shared texture, shared GPU memory or a layer the system composites |
 | [`roadmap/29-agents.md`](roadmap/29-agents.md) | stage 29, agents in development: `zui_agent` and `zui-agent`, through which a coding agent runs, sees, drives, debugs and audits an application, and scripts what it found |
 | [`roadmap/30-assist.md`](roadmap/30-assist.md) | stage 30, agents for an application's users: `zui_assist`'s grants, plans approved and run as scripts, confirmations an agent cannot reach, the journal and its retention, models and an application's own actions |
+| [`roadmap/31-compute.md`](roadmap/31-compute.md) | stage 31, sharing the GPU with a program's compute: a device the program made, no wait on work not zui's, zui's GPU time and each frame's budget, drawing into the program's frame, streams a compute kernel writes |
 | [`roadmap/decisions.md`](roadmap/decisions.md) | the decisions made, and those still open |
 | [`roadmap/former-ids.md`](roadmap/former-ids.md) | the letter IDs items had before, for commit messages and older reports |
 
@@ -58,7 +59,7 @@ An item is named `{group}:{item}`, each part a number and a name:
   to `11`, the stages built first; `12-font-system`, and `14-macos` to
   `25-audio`, the platform plan's stages, which §21 lists in the order
   of the plan's waves, so their numbers are not their order;
-  `26-profile` to `30-assist`, stages added after the plan; and
+  `26-profile` to `31-compute`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
   aside. Its items live in `roadmap/<group>.md`.
 - **The item's number** is its place in the group's planned order when
@@ -98,6 +99,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [the platform plan](PLATFORM-AUDIT-2026-11-27-dbdf313.md), stages 12 and 14 to 25 | zui owning its windowing, GPU backends, drawing and text, in seven waves: [15, the charter](roadmap/15-charter.md) and [16, defects](roadmap/16-defects.md) (wave 0); [17, drawing](roadmap/17-draw.md), [18, the GPU](roadmap/18-gpu.md), [19, presentation](roadmap/19-present.md), [20, input](roadmap/20-input.md), [21, windowing](roadmap/21-windowing.md), [12, text](roadmap/12-font-system.md), [22, the web](roadmap/22-web.md), [23, accessibility](roadmap/23-accessibility.md), [24, mobile](roadmap/24-mobile.md), [25, audio](roadmap/25-audio.md) and [14, Metal](roadmap/14-macos.md) | in progress, wave 0: the scope is in the spec (`15-charter:01-scope-in-spec`), the plan in the roadmap (`15-charter:02-enter-the-roadmap`), and modules build on the modules beneath them in a graph the build checks (`15-charter:03-module-graph`); the Linux and web hosts report the environment (`16-defects:06-environment-on-linux-and-web`); `zui_truetype` reads and rasterizes fonts in Zig (`12-font-system:02-own-face`); the scene builder builds the warm text wall in 102 µs and the box tree in 12.6 µs (`17-draw:02-scene-builder`); the CPU reference draws the test card (`17-draw:03-cpu-reference`) and the renderer suite compares pixels with it (`17-draw:04-conformance-on-the-reference`); the GPU contract and its recording backend are in (`18-gpu:01-contract`); floating elements order in stacking contexts, the box tree's declaration 2.6% slower for it (`17-draw:08-stacking-contexts`); the present contract is in the spec and the host contract, with present paths, a frame clock and pacing checks no host passes yet (`19-present:01-contract`); the second breaking change's input, environment, requests and semantics are in the spec, not yet in code (`20-input:01-contract`) |
 | [26, profiling](roadmap/26-profile.md), [27, localization](roadmap/27-locale.md), [28, content drawn elsewhere](roadmap/28-embed.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | in progress: the profiler, localization and content streams are in the spec; `zui_locale`'s catalogs, plurals, numbers and dates are done; `zui_profile`'s I/O and waits, counters and sampling are done, `zui-profile setup` and `restore` leave Linux and Windows as they found them, and its collector, `report` and `query` are built |
 | [29, agents in development](roadmap/29-agents.md), [30, agents for users](roadmap/30-assist.md) | added at the owner's request of 2026-11-29: a coding agent runs, sees, drives, debugs and audits an application on zui by default in development, with feedback made for it and scripts made from what it did; an application's users bring their own agent or use the application's own actions, through grants, plans approved and run unchanged, confirmations only a person answers, and a journal that undoes any run for days | in progress: `zui_agent` and `zui-agent` (SPEC.md §19.14) and `zui_assist` (§19.15) are in the spec |
+| [31, sharing the GPU with a program's compute](roadmap/31-compute.md) | added at the owner's request of 2026-12-01: zui on a device the program made, beside a compute library that places a game's simulations across every device, waiting on nothing that is not its own, reporting its GPU time, memory and each frame's budget, drawing into the program's frame, and showing streams a compute kernel writes | not started |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -155,6 +157,7 @@ last package has landed.
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `26-profile:07-viewer` | `apps/profile/` | `26-profile:05-analyzer`, `11-polish:34-zui-widgets-views` | |
 | `18-gpu:02-shaders` | `gpu/` | `18-gpu:01-contract`, `17-draw:03-cpu-reference` | in progress: the primitives, the blur's passes, the material hook and the present in GLSL, GLSL ES, SPIR-V, HLSL (DXBC) and WGSL and MSL; waiting on CI: the first `gpu-shaders-msl` run compiling all 11 stages; next sokol-shdc removed with `18-gpu:08-retire-sokol` |
+| `31-compute:01-in-spec` | `SPEC.md` | `18-gpu:01-contract`, `19-present:01-contract` | |
 | `18-gpu:03-direct3d` | `gpu/direct3d/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | |
 | `18-gpu:04-opengl` | `gpu/gl/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | in progress: OpenGL 3.3 and OpenGL ES 3 through EGL loaded at run time, offscreen and in Wayland and X11 windows, passing the contract's suite and drawing the test card's scenes within the reference's tolerance in each; next a machine without EGL starting the CPU renderer, and content streams |
 | `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-zui-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
@@ -173,6 +176,10 @@ last package has landed.
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
 | `18-gpu:06-vulkan` | `gpu/vulkan/` | `18-gpu:03-direct3d`, `19-present:02-the-app-loop` | |
+| `31-compute:02-adopt-a-device` | `gpu/`, `hosts/native/` | `31-compute:01-in-spec`, `18-gpu:03-direct3d`, `18-gpu:06-vulkan` | |
+| `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
+| `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
+| `31-compute:07-threads` | `core/zui_app/` | `31-compute:01-in-spec`, `19-present:02-the-app-loop` | |
 | `20-input:02-core-and-modules-adopt` | `core/` | `20-input:01-contract` | |
 | `20-input:03-requests-in-the-frame` | `core/src/`, `core/zui_app/` | `20-input:02-core-and-modules-adopt` | |
 | `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-and-modules-adopt` | |
@@ -181,6 +188,9 @@ last package has landed.
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
 | `18-gpu:07-webgpu` | `gpu/webgpu/`, `hosts/web/` | `18-gpu:05-webgl2` | |
 | `19-present:05-damage` | `draw/`, `gpu/` | `19-present:03-hosts-keep-time` | |
+| `31-compute:04-frame-budget` | `core/src/`, `core/zui_app/`, `hosts/` | `31-compute:03-gpu-timing`, `19-present:03-hosts-keep-time` | |
+| `31-compute:06-compute-streams` | `gpu/`, `renderers/` | `31-compute:02-adopt-a-device`, `28-embed:02-shared-textures` | |
+| `31-compute:08-adopted-loss` | `gpu/`, `core/zui_app/` | `31-compute:02-adopt-a-device`, `19-present:04-loss-and-resize` | |
 | `28-embed:03-across-processes` | `gpu/`, `renderers/` | `28-embed:02-shared-textures`, `18-gpu:06-vulkan` | |
 | `23-accessibility:01-semantics` | `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/` | `20-input:02-core-and-modules-adopt` | |
 | `29-agents:02-attach-and-outline` | `core/zui_agent/`, `core/zui_app/`, `agent/` | `29-agents:01-agents-in-spec`, `20-input:02-core-and-modules-adopt` | |
@@ -218,6 +228,7 @@ last package has landed.
 | `11-polish:50-decorated-designs` | `core/src/`, `draw/`, `themes/`, `text/fonts/` | `11-polish:49-more-designs-from-tokens`, `17-draw:07-vocabulary` | |
 | `21-windowing:04-wayland-on-its-own-wire` | `hosts/native/linux/` | `17-draw:03-cpu-reference`, `19-present:03-hosts-keep-time`, `18-gpu:06-vulkan` | |
 | `28-embed:04-compositor-layers` | `hosts/`, `gpu/` | `28-embed:01-embedding-in-spec`, `21-windowing:02-popup-surfaces`, `21-windowing:04-wayland-on-its-own-wire`, `18-gpu:03-direct3d` | |
+| `31-compute:09-sample` | `examples/samples/` | `31-compute:04-frame-budget`, `31-compute:05-record-into`, `31-compute:06-compute-streams`, `31-compute:07-threads`, `31-compute:08-adopted-loss`, `11-polish:10-samples` | |
 | `28-embed:05-minimap-sample` | `examples/samples/` | `28-embed:03-across-processes`, `28-embed:04-compositor-layers`, `11-polish:10-samples` | |
 | `21-windowing:05-x11-on-its-own-wire` | `hosts/native/linux/` | `21-windowing:04-wayland-on-its-own-wire` | |
 | `21-windowing:06-link-nothing` | `hosts/native/build.zig`, `gpu/` | `21-windowing:05-x11-on-its-own-wire`, `18-gpu:04-opengl`, `18-gpu:06-vulkan` | |
@@ -270,6 +281,14 @@ each row waits for, "The queue, audited" under *Made*:
   `17-draw:09-color-filter` and the paths of `17-draw:11-paths-in-spec`
   to `17-draw:14-views-on-paths`, comes after sokol has left, so that no
   renderer about to leave is taught it.
+- **`31-compute`,** added on 2026-12-01 at the owner's request:
+  `31-compute:01-in-spec` ahead of `18-gpu:03-direct3d`, so the Direct3D
+  12 and Vulkan backends are written to adopt a program's device and to
+  wait only on their own work from the start; its device, timing,
+  drawing into the program's frame and threads after `18-gpu:06-vulkan`,
+  where the device it adopts first exists on both APIs; its budget,
+  streams and loss after the hosts keep time, `28-embed`'s shared
+  textures and loss and resize; its sample beside `28-embed`'s.
 - **Wave 3, time,** but for the rows nothing waits on,
   `18-gpu:07-webgpu`, `19-present:05-damage` and
   `28-embed:03-across-processes`, which follow wave 4's `20-input`,
