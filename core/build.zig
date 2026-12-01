@@ -280,6 +280,12 @@ const ModuleImportOutsideGraphFixture = module_graph.Modules(&.{
     .{ .name = "zui_fixture_upper", .root_source_file = "tests/compile_errors/module_import_outside_graph/upper.zig", .exposed = false },
 });
 
+const TestedModule = struct { name: []const u8, module: *std.Build.Module };
+
+fn testedModule(modules: ZuiModules, comptime name: []const u8) TestedModule {
+    return .{ .name = name, .module = modules.get(name) };
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -326,9 +332,9 @@ pub fn build(b: *std.Build) void {
     // Each binary compiles all of zui again, so a release build of every one
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
-    const unit_test_shards = [_][]const *std.Build.Module{
-        &.{ zui_module, bench_statistics_module, module_graph_tests_module, modules.get("zui_color"), modules.get("zui_design"), modules.get("zui_icons"), modules.get("zui_motion"), tracy_module, profile_module, modules.get("zui_locale"), modules.get("zui_reflect") },
-        &.{ modules.get("zui_testing"), modules.get("zui_app"), modules.get("zui_debug"), modules.get("zui_async"), modules.get("zui_widgets"), modules.get("zui_widgets_data"), modules.get("zui_widgets_views"), modules.get("zui_wire") },
+    const unit_test_shards = [_][]const TestedModule{
+        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect") },
+        &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
         const shard_step = b.step(
@@ -336,9 +342,11 @@ pub fn build(b: *std.Build) void {
             b.fmt("Run shard {d} of {d} of the unit tests, which CI runs as jobs of their own", .{ shard_number, unit_test_shards.len }),
         );
         unit_test_step.dependOn(shard_step);
-        for (shard_modules) |tested_module| {
-            const module_tests = b.addTest(.{ .filters = test_filters, .root_module = tested_module, .use_llvm = if (sanitize_thread) true else null });
+        for (shard_modules) |tested| {
+            const tested_module = tested.module;
+            const module_tests = b.addTest(.{ .name = tested.name, .filters = test_filters, .root_module = tested_module, .use_llvm = if (sanitize_thread) true else null });
             const run_module_tests = b.addRunArtifact(module_tests);
+            run_module_tests.setName(b.fmt("run test {s}", .{tested.name}));
             shard_step.dependOn(&run_module_tests.step);
             if (tested_module == tracy_module) tracy_unit_test_step.dependOn(&run_module_tests.step);
         }

@@ -67,7 +67,7 @@ slices it then.
 | `16-defects:27-lint-job-name` The lint job is named for what it runs | done: the name lists the scripts' tests |
 | `16-defects:28-gate-caches` The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
 | `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
-| `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | waiting on Windows: a hang to reproduce and a stack to take |
+| `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: the run steps are named; a hang to reproduce and a stack to take, on Windows |
 
 ---
 
@@ -1733,7 +1733,7 @@ No timeout is raised and no retry is added.
 
 **Done when.**
 
-- [ ] a failing run step names the module it tests
+- [x] a failing run step names the module it tests
 - [ ] the hang reproduced on Windows, or 200 runs of every shard-2
   binary in ReleaseFast under load pass without it
 - [ ] its cause found from the hung process's stacks and fixed, or
@@ -1744,5 +1744,8 @@ No timeout is raised and no retry is added.
 
 **Spec.** None.
 
-**Status.** Opened 2026-11-30 from the failure above; nothing built. The
-first slice, naming the run steps, can be done on Linux.
+**Status.** Opened 2026-11-30 from the failure above. The first slice is
+done: each of core's unit-test run steps is named after the module it
+tests, such as `run test zui_wire`, and the summary lines read
+`+- run test zui_widgets 1 pass (1 total)`. What remains needs Windows:
+reproducing the hang, taking the stacks and fixing the cause.
