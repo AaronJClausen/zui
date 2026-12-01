@@ -107,6 +107,7 @@ jobs:
           - apps/review
           - draw
           - gpu
+          - gpu/gl
           - themes
           - examples
           - renderers/webgl

@@ -9,12 +9,13 @@ has already made the primitives it draws. Pure Zig, importing only
 `zui`, for every target the core builds for, `wasm32-freestanding` among
 them.
 
-No backend draws on a GPU yet: `Recording` is the only one, and passes
-the contract's conformance suite with no GPU. zui's own backends for
-Direct3D 12, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal
-come with `18-gpu:03-direct3d` to `18-gpu:07-webgpu` and
-`14-macos:05-metal`, each in a directory of its own here, and the GPU
-renderer that drives them with `17-draw:05-renderers-on-zui-draw`.
+`Recording` passes the contract's conformance suite with no GPU, and
+`gpu/gl/` (`zui_gpu_gl`) draws through OpenGL 3.3 into textures of its
+own, with no window yet. zui's own backends for Direct3D 12, OpenGL and
+OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal come with
+`18-gpu:03-direct3d` to `18-gpu:07-webgpu` and `14-macos:05-metal`, each
+in a directory of its own here, and the GPU renderer that drives them
+with `17-draw:05-renderers-on-zui-draw`.
 
 ```zig
 const zui_gpu = @import("zui_gpu");
