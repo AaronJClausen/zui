@@ -295,3 +295,109 @@ test "a texture and a fence shared with another process are expressible in the c
     var gpu: zui_gpu.Gpu(.{SharingBackend}) = .{};
     try testing.expectError(error.NoBackendStarted, gpu.start(testing.allocator, .{}));
 }
+
+const every_primitive_pipeline = pipelines: {
+    var descriptions: []const zui_gpu.PipelineDescription = &.{};
+    for (std.enums.values(zui_gpu.pipelines.Colors)) |colors| {
+        for ([_]zui_gpu.TextureFormat{ .rgba8_unorm, .rgba16_float }) |target_format| {
+            for (std.enums.values(zui_gpu.Blend)) |blend| {
+                descriptions = descriptions ++ .{zui_gpu.pipelines.primitives(.{ .colors = colors, .target_format = target_format, .blend = blend })};
+            }
+        }
+    }
+    break :pipelines descriptions[0..].*;
+};
+
+test "the primitive pipelines have code in GLSL, GLSL ES and SPIR-V, and in no other language yet" {
+    try testing.expectEqual(8, every_primitive_pipeline.len);
+    for (&every_primitive_pipeline) |*description| {
+        for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
+            const expected = switch (language) {
+                .glsl, .glsl_es, .spirv => true,
+                .hlsl, .msl, .wgsl => false,
+            };
+            try testing.expectEqual(expected, description.codeFor(language) != null);
+        }
+        const glsl = description.shaders.glsl.?;
+        const glsl_es = description.shaders.glsl_es.?;
+        try testing.expectStringStartsWith(glsl.vertex.code, "#version 330 core\n");
+        try testing.expectStringStartsWith(glsl.fragment.code, "#version 330 core\n");
+        try testing.expectStringStartsWith(glsl_es.vertex.code, "#version 300 es\n");
+        try testing.expectStringStartsWith(glsl_es.fragment.code, "#version 300 es\n");
+    }
+}
+
+test "each SPIR-V stage is whole words, aligned, starting with SPIR-V's magic number" {
+    for (&every_primitive_pipeline) |*description| {
+        const spirv = description.shaders.spirv.?;
+        for ([_][]const u8{ spirv.vertex.code, spirv.fragment.code }) |code| {
+            try testing.expect(code.len > 20);
+            try testing.expectEqual(0, code.len % 4);
+            try testing.expectEqual(0, @intFromPtr(code.ptr) % 4);
+            try testing.expectEqual(0x07230203, std.mem.readInt(u32, code[0..4], .little));
+        }
+    }
+}
+
+test "an instance is a primitive record: 64 bytes with zui.Color, 72 with zui.ExtendedColor" {
+    try testing.expectEqual(64, zui_gpu.pipelines.instanceStride(.color));
+    try testing.expectEqual(72, zui_gpu.pipelines.instanceStride(.extended_color));
+    try testing.expectEqual(64, zui_gpu.pipelines.primitives(.{}).instance_stride);
+    try testing.expectEqual(72, zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).instance_stride);
+    for (std.enums.values(zui_gpu.pipelines.Colors)) |colors| {
+        const stride = zui_gpu.pipelines.instanceStride(colors);
+        const attributes = zui_gpu.pipelines.instanceAttributes(colors);
+        for (attributes, 0..) |attribute, location| {
+            try testing.expectEqual(location, attribute.location);
+            const size: u32 = switch (attribute.format) {
+                .uint8x4, .uint16x2, .unorm8x4 => 4,
+                .uint16x4, .float16x4 => 8,
+                .float32x4 => 16,
+            };
+            try testing.expect(attribute.offset + size <= stride);
+        }
+        const color_size = (stride - 56) / 2;
+        try testing.expectEqual(56, attributes[6].offset);
+        try testing.expectEqual(56 + color_size, attributes[7].offset);
+        try testing.expectEqual(56 + color_size, attributes[8].offset);
+    }
+}
+
+test "the replacing pipelines share one fragment stage, which writes coverage alone" {
+    const over = zui_gpu.pipelines.primitives(.{ .colors = .extended_color });
+    const replace = zui_gpu.pipelines.primitives(.{ .colors = .extended_color, .blend = .replace });
+    const replace_with_8_bit_colors = zui_gpu.pipelines.primitives(.{ .blend = .replace });
+    try testing.expectEqual(zui_gpu.Blend.replace, replace.blend);
+    try testing.expectEqualStrings(over.shaders.glsl.?.vertex.code, replace.shaders.glsl.?.vertex.code);
+    try testing.expectEqualStrings(replace.shaders.glsl.?.fragment.code, replace_with_8_bit_colors.shaders.glsl.?.fragment.code);
+    try testing.expect(std.mem.indexOf(u8, replace.shaders.glsl.?.fragment.code, "#define ZUI_REPLACE\n") != null);
+    try testing.expect(std.mem.indexOf(u8, over.shaders.glsl.?.fragment.code, "#define ZUI_REPLACE\n") == null);
+    try testing.expect(!std.mem.eql(u8, over.name, replace.name));
+}
+
+test "the GLSL declares each binding by the name an OpenGL backend looks up" {
+    const names = zui_gpu.pipelines.opengl_names;
+    const slots = zui_gpu.pipelines.texture_slots;
+    const code = zui_gpu.pipelines.primitives(.{}).shaders.glsl.?;
+    try testing.expectEqualStrings("zui_texture_15", names.textures[15]);
+    try testing.expectEqualStrings("zui_uniforms_3", names.uniform_blocks[3]);
+    for ([_]usize{ slots.clips, slots.transforms }) |slot| {
+        try testing.expect(std.mem.indexOf(u8, code.vertex.code, names.textures[slot]) != null);
+    }
+    for (slots.first_scene_texture..slots.first_scene_texture + slots.scene_textures) |slot| {
+        try testing.expect(std.mem.indexOf(u8, code.fragment.code, names.textures[slot]) != null);
+    }
+    try testing.expect(std.mem.indexOf(u8, code.vertex.code, names.uniform_blocks[zui_gpu.pipelines.uniform_ranges.draw]) != null);
+}
+
+test "the recording backend makes every primitive pipeline, and keeps the contract with one" {
+    var gpu: zui_gpu.Gpu(.{zui_gpu.Recording(.{ .api = .vulkan })}) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &every_primitive_pipeline });
+    defer gpu.stop();
+    try testing.expectEqual(zui_gpu.Outcome.started, gpu.report().attempts[0].outcome);
+
+    try zui_gpu.expectGpuConforms(zui_gpu.Recording(.{}), testing.allocator, .{
+        .pipeline = zui_gpu.pipelines.primitives(.{}),
+        .surface = .{ .offscreen = .{ .size = .{ 16, 16 } } },
+    });
+}

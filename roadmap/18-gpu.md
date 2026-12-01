@@ -23,7 +23,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `18-gpu:01-contract` The GPU contract | done |
-| `18-gpu:02-shaders` The shaders | not started |
+| `18-gpu:02-shaders` The shaders | in progress |
 | `18-gpu:03-direct3d` Direct3D | not started |
 | `18-gpu:04-opengl` OpenGL and OpenGL ES | not started |
 | `18-gpu:05-webgl2` WebGL 2 | not started |
@@ -164,17 +164,40 @@ a content stream's hole draws with (SPEC.md §13.6.5, §16.9.7).
   and the ones with no backend yet are at least compiled in CI
 - [ ] sokol-shdc and its generated files are gone
 
-**To settle.** How each language is produced; default: written by hand
-from the spec's mathematics, since the set is small. Alternatives to
-weigh: generating them from one description at comptime, and Zig's own
-SPIR-V backend.
+**Settled.** Each language is written by hand from the spec's
+mathematics, the default (`roadmap/decisions.md`). GLSL 3.30 core, GLSL
+ES 3.00 and Vulkan's GLSL share one source per stage, each given its
+dialect's preamble at comptime; the Vulkan GLSL is compiled to SPIR-V
+offline by `zig build shaders` in `gpu/`, and the SPIR-V committed.
 
 **Waits for** `18-gpu:01-contract`, `17-draw:03-cpu-reference`.
 
 **Spec.** the shader set, to be written by
 `17-draw:01-primitives-in-spec` and `18-gpu:01-contract`.
 
-**Status.** Not started.
+**Status.** In progress. Slice 1 is done: the drawing stage's primitive
+pipeline,
+`zui_gpu.pipelines.primitives(.{ .colors, .target_format, .blend })`, in
+GLSL 3.30 core, GLSL ES 3.00 and SPIR-V, ported from the sokol and WebGL
+renderers' coverage and checked against SPEC.md §13.6: every kind,
+corner shape, clip and transform, an HDR target blending in the sRGB
+encoding as an SDR one does, glyph and image texels mixed as 8-bit
+levels as the reference mixes them, and a `replace` variant whose
+fragments write their coverage, for a content stream's hole. Its binding
+layout is written down once in `zui_gpu.pipelines`: the clip and
+transform tables in texture slots 0 and 1, a batch's 8 scene textures in
+slots 2 to 9, `DrawUniforms` in uniform range 0, and the instance
+attributes at the primitive record's offsets, 64 or 72 bytes.
+`zig build shaders-check` in `gpu/` validates each of the 10 GLSL and
+GLSL ES stages with `glslangValidator` and the 5 SPIR-V files with
+`spirv-val` for Vulkan 1.0; `zig build shaders` regenerates the SPIR-V
+byte for byte; `gpu`'s tests check every description's languages, the
+SPIR-V's magic number and alignment, the instance layout and that the
+recording backend makes them all. No pixel has been drawn by these
+shaders yet: `18-gpu:04-opengl` and `18-gpu:06-vulkan` check them
+against the CPU reference. Next: the blur's passes, the material hook
+and the present pass, then HLSL, WGSL and MSL, then sokol-shdc removed
+with `18-gpu:08-retire-sokol`.
 
 ## 18-gpu:03-direct3d — Direct3D
 

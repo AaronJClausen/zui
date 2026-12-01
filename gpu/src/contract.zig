@@ -164,6 +164,9 @@ pub const Blend = enum {
     /// Source plus target times one minus the source's alpha, alpha
     /// included.
     premultiplied_over,
+    /// The target times one minus the source's alpha, alpha included,
+    /// the source's color unused: a content stream's hole, whose fragments
+    /// write their coverage as alpha.
     replace,
 };
 

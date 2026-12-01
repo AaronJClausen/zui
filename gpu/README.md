@@ -67,6 +67,40 @@ device is `DeviceLost` from every call after it, and `gpu.lost()`. A
 material whose pipeline this device did not make is drawn as its
 fallback and counted in `diagnostics.lowered_materials`.
 
+## The drawing stage's pipelines
+
+`pipelines.primitives(.{ .colors, .target_format, .blend })` is the
+pipeline that draws a batch of `zui_draw`'s primitives, every kind and
+corner shape, with the coverage, clip, transform and blending the CPU
+reference computes (SPEC.md §13.6): `.colors` is `.color` for
+`zui.Color` (64-byte instances) or `.extended_color` for
+`zui.ExtendedColor` (72), and `.blend = .replace` makes the pipeline a
+content stream's hole draws with, its fragments writing their coverage
+as alpha. Each holds its code in GLSL 3.30 core (OpenGL 3.3), GLSL ES
+3.00 (OpenGL ES 3, WebGL 2) and SPIR-V (Vulkan); HLSL, WGSL and MSL come
+with the backends that read them.
+
+The shaders are written by hand in `src/shaders/`: one source per stage
+in GLSL, given each dialect's preamble at comptime, and the SPIR-V
+compiled offline from the Vulkan dialect's and committed in
+`src/shaders/spirv/`, so building the module runs no shader tool.
+
+Every pipeline binds alike, as `pipelines` writes down:
+
+| Binding | What it holds |
+|---|---|
+| texture slot 0 (`texture_slots.clips`) | the clips, `rgba32_float`, one texel each, `table_row_texels` (1,024) to a row |
+| texture slot 1 (`texture_slots.transforms`) | the transforms, `rgba32_float`, three texels each: `to_device`, then `to_local` |
+| texture slots 2 to 9 | the batch's 8 scene textures: glyph atlas pages (`rg8_unorm`, coverage in green) and images (`rgba8_unorm`) |
+| uniform range 0 (`uniform_ranges.draw`) | `DrawUniforms`: the target's size, whether its rows count up, and the scene texture in each slot |
+| instances | the primitive records, read as `instanceAttributes(colors)` says; no vertex buffer, `vertex_count` (4) vertices of a strip each |
+
+OpenGL finds a texture slot by its sampler's name, `zui_texture_<slot>`,
+and a uniform range by its block's, `zui_uniforms_<range>`
+(`opengl_names`); Vulkan, at binding `<slot>` of set 0, its one sampler
+at binding 16, and a uniform range at binding `<range>` of set 1
+(`vulkan_bindings`).
+
 ## The recording backend
 
 `Recording(.{ ... })` records every call, keeps textures, buffers and
@@ -96,3 +130,5 @@ Run from `gpu/`:
 | `zig build test` | the recording backend through the conformance suite, and the set of backends, the handles, a lost device, the capacities and the embedding types |
 | `zig build check` | compiles the tests, natively and for `wasm32-freestanding` |
 | `zig build fmt` | formats the package |
+| `zig build shaders-check` | validates each GLSL 3.30 and GLSL ES 3.00 stage with `glslangValidator`, and each committed SPIR-V file with `spirv-val` for Vulkan 1.0; needs both on the path, so neither `test` nor `check` runs it |
+| `zig build shaders` | compiles each stage's Vulkan GLSL into its SPIR-V in `src/shaders/spirv/` with `glslangValidator -V`; run it after changing a shader, and commit what it writes |

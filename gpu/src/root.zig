@@ -17,6 +17,10 @@ const recording = @import("recording.zig");
 const embedding = @import("embedding.zig");
 const conformance = @import("conformance.zig");
 
+/// The drawing stage's pipelines, in GLSL, GLSL ES and SPIR-V, and the
+/// binding layout they share.
+pub const pipelines = @import("pipelines.zig");
+
 pub const Api = contract.Api;
 pub const Texture = contract.Texture;
 pub const Buffer = contract.Buffer;
@@ -105,5 +109,6 @@ test {
     _ = recording;
     _ = embedding;
     _ = conformance;
+    _ = pipelines;
     _ = @import("tests.zig");
 }

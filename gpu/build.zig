@@ -1,4 +1,5 @@
 const std = @import("std");
+const shader_sources = @import("src/shader_sources.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -12,7 +13,7 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    const test_step = b.step("test", "Run the recording backend through the GPU contract's conformance suite, and test the set of backends, the handles and the embedding types");
+    const test_step = b.step("test", "Run the recording backend through the GPU contract's conformance suite, and test the set of backends, the handles, the embedding types and the drawing stage's pipelines");
     const check_step = b.step("check", "Compile the tests, natively and for wasm32-freestanding, without running them");
 
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(gpuModuleOptions(b, target, optimize, core_options)) });
@@ -29,6 +30,51 @@ pub fn build(b: *std.Build) void {
     browser_tests.entry = .disabled;
     browser_tests.rdynamic = true;
     check_step.dependOn(&browser_tests.step);
+
+    addShaderSteps(b);
+}
+
+/// Neither step is part of `test` or `check`: each needs the Khronos tools
+/// on the path, and the build reads only the SPIR-V committed beside the
+/// sources.
+fn addShaderSteps(b: *std.Build) void {
+    const check_shaders = b.step("shaders-check", "Validate each GLSL and GLSL ES stage with glslangValidator and each committed SPIR-V file with spirv-val");
+    const regenerate_shaders = b.step("shaders", "Compile each stage's Vulkan GLSL into its committed SPIR-V file with glslangValidator");
+    const sources = b.addWriteFiles();
+    const update_sources = b.addUpdateSourceFiles();
+    regenerate_shaders.dependOn(&update_sources.step);
+    inline for (shader_sources.Variant.all) |variant| {
+        const stage = comptime variant.stage.glslangName();
+        const name = comptime variant.name();
+        inline for (.{ shader_sources.Dialect.glsl, shader_sources.Dialect.glsl_es }) |dialect| {
+            const source = sources.add(@tagName(dialect) ++ "/" ++ name ++ ".glsl", comptime variant.source(dialect));
+            const validate = glslang(b, "glslangValidator " ++ @tagName(dialect) ++ " " ++ name, &.{ "-S", stage });
+            validate.addFileArg(source);
+            check_shaders.dependOn(&validate.step);
+        }
+        const validate_spirv = b.addSystemCommand(&.{ "spirv-val", "--target-env", "vulkan1.0" });
+        validate_spirv.setName("spirv-val " ++ name);
+        validate_spirv.addFileArg(b.path(comptime variant.spirvPath()));
+        validate_spirv.stdio = .inherit;
+        check_shaders.dependOn(&validate_spirv.step);
+
+        const vulkan_source = sources.add("vulkan/" ++ name ++ ".glsl", comptime variant.source(.vulkan));
+        const compile = glslang(b, "glslangValidator -V " ++ name, &.{ "-V", "-g0", "-S", stage, "-o" });
+        const spirv = compile.addOutputFileArg(name ++ ".spv");
+        compile.addFileArg(vulkan_source);
+        update_sources.addCopyFileToSource(spirv, comptime variant.spirvPath());
+    }
+}
+
+/// Its output is shown as it prints it, the name of each file it read
+/// and its errors, all on standard output, which a run that checks its
+/// output would hide.
+fn glslang(b: *std.Build, name: []const u8, arguments: []const []const u8) *std.Build.Step.Run {
+    const run = b.addSystemCommand(&.{"glslangValidator"});
+    run.setName(name);
+    run.addArgs(arguments);
+    run.stdio = .inherit;
+    return run;
 }
 
 fn gpuModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {

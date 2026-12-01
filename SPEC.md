@@ -3881,7 +3881,13 @@ with `.{}` and starts it.
   from the vertex and instance indices. `PipelineError` is
   `ShaderMissing` (no code in this backend's language),
   `PipelineRejected` (the driver refused it), `OutOfMemory` or
-  `DeviceLost`.
+  `DeviceLost`. `replace` makes each channel of the target target × (1 −
+  α), alpha included, so the drawing pipeline made with it writes its
+  coverage κ as α. The drawing stage's pipelines are
+  `zui_gpu.pipelines`: the clips at texture slot 0 and the transforms at
+  1, each `rgba32_float` in rows of 1,024 texels; a batch's 8 textures
+  at 2 to 9; the draw's uniforms at range 0; and each primitive record
+  an instance, read at its own offsets.
 - **Textures** are `rgba8_unorm`, holding sRGB-encoded values with no
   conversion by the GPU, `rg8_unorm` (the glyph atlas), `rgba16_float`
   (an HDR target) or `rgba32_float` (tables), and are sampled, drawn
