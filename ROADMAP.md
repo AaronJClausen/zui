@@ -145,7 +145,6 @@ last package has landed.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
-| `16-defects:02-windows-host` | `hosts/native/windows/` | | waiting on Windows: `zig build test --summary all` (and `-Doptimize=ReleaseSafe`) and `zig build tour -- --frames 300 --cycle 30` from `hosts/native/` |
 | `16-defects:30-windows-test-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on Windows: reproduce the hang of core's ReleaseFast shard 2 and take the hung runner's stacks; each run step is named after its module |
 | `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | in progress: `en-XA` and `ar-XB` are in `zui_locale`; the tour's catalog holds its shell, Incidents and Sea state 9, and its checks run every screen in both; the other screens' strings are next |
 | `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | in progress: raylib removed; the sokol renderer and the WebGL renderer on zui_draw; Windows waiting on CI |

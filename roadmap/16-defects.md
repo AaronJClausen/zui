@@ -18,8 +18,8 @@ unit tests compile and run in under 45 seconds after an edit.
 `16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
 `16-defects:07-warm-glyphs` to `16-defects:12-scripted-text-on-wayland`,
 added on 2026-11-28 and 2026-11-29, are done;
-`16-defects:02-windows-host` is built and cross-checked on Linux, and
-waits on Windows for its tests; `16-defects:13-test-compile-time`, added
+`16-defects:02-windows-host` is done, its tests run on Windows;
+`16-defects:13-test-compile-time`, added
 on 2026-11-28, and `16-defects:14-builder-glyph-path`, added on
 2026-11-28, are done; `16-defects:17-dashboard-layers`, added on
 2026-11-29, is not started; and
@@ -39,7 +39,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `16-defects:01-core-limits` The limits the core does not yet keep | done |
-| `16-defects:02-windows-host` The Windows host | waiting on Windows |
+| `16-defects:02-windows-host` The Windows host | done: 94 tests pass on Windows in Debug and ReleaseSafe; the tour's 300 frames clean |
 | `16-defects:03-linux-host` The Linux host | done |
 | `16-defects:04-terminal-host` The terminal host | done |
 | `16-defects:05-glyph-atlas` The glyph atlas, until it is replaced | done |
@@ -142,29 +142,28 @@ of a session in order. Report text scale, locale and reading direction.
 
 **Done when.**
 
-- [ ] the host suite posts an event to one window between the polls of
+- [x] the host suite posts an event to one window between the polls of
   two, and the next wait ends
-- [ ] a release lost to another window arrives as `pointer_cancel`, and
+- [x] a release lost to another window arrives as `pointer_cancel`, and
   the next press captures
-- [ ] a flood of moves past the inbox's size keeps every press and
+- [x] a flood of moves past the inbox's size keeps every press and
   release
-- [ ] `text_scale`, `locale` and `direction` arrive in the environment
+- [x] `text_scale`, `locale` and `direction` arrive in the environment
   and follow a change
 
 **Waits for** nothing.
 
 **Spec.** §7.1, §7.2, §16.3.
 
-**Status.** Built, cross-checked on Linux, and waiting on Windows. Input
+**Status.** Done. Input
 arrival is a flag per window under the host's lock: an event sets its
 window's and the shared event, a poll clears its own and resets the
 event only when no open window's is set, and a window whose polls answer
 false (closed, or after its terminate request) sets none, so the host
 suite's case of a key posted between two windows' polls holds by
 construction, and no closed window keeps a wait from waiting. The inbox
-is `hosts/native/windows/inbox.zig`, with the Linux inbox's rule:
-consecutive moves of one pointer become the last, and a full inbox drops
-its oldest move, never a press or a release. `WM_CAPTURECHANGED` to
+is `hosts/native/windows/inbox.zig`, which never drops a press or a
+release (its rule for moves and leaves is below). `WM_CAPTURECHANGED` to
 another window while a button is down ends the press as `pointer_cancel`
 and clears the count, so the next press captures. `WM_SYSCHAR` is
 swallowed in a window without a native menu bar, so Alt with a letter
@@ -183,11 +182,13 @@ messages meanwhile. The environment reports `text_scale` from
 the host, its unit tests, its conformance tests and the examples; the
 pure tests of `inbox.zig` and `regional.zig` run on Linux with
 `zig test` (the package's `test` step runs `windows/` only on Windows);
-the Linux host's tests unchanged. Waits on Windows for: from
-`hosts/native/`, `zig build test --summary all` and the same with
-`-Doptimize=ReleaseSafe`, which run zui's host suite (its flood and
-two-window cases) and the new tests: "the session's end is held until
-the record reporting it is polled, and reported once", "the session's
+the Linux host's tests unchanged. On Windows 11, from `hosts/native/`,
+`zig build test` passed 94 tests of 94 in Debug and in ReleaseSafe (33
+unit tests, 61 conformance tests, none skipped), among them zui's host
+suite (its flood and two-window cases) on a native and a custom title
+bar, and the new tests, run again alone by filter, 10 of 10: "the
+session's end is held until the record reporting it is polled, and
+reported once", "the session's
 end waits no longer than it is given, and is reported without being
 asked first", "Alt with a letter types nothing in a window without a
 menu bar", "a press whose capture another window takes ends as a cancel,
@@ -197,9 +198,17 @@ direction are reported at the first poll, and again when they change",
 reported", "a key for one window that arrives after its poll and before
 another's ends the next wait, and once both are polled a wait waits", "a
 window closed by its close button between the polls of two ends the next
-wait, and then waits no more"; and
-`zig build tour -- --frames 300 --cycle 30`, which must print
-`0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true`.
+wait, and then waits no more".
+`zig build tour -- --frames 300 --cycle 30` printed
+`drew 300 frames, 0 layer overflows, 0 glyph atlas overflows, diagnostics ok: true`;
+`zig build conformance` passed 61 of 61; `zig build smoke` passed its
+four runs, the theme's check (restyled in frame 2), the tour through
+every screen (420 frames), the test card (6 frames) and the review (30
+frames), each with diagnostics ok;
+`material -- --check` and `hdr -- --measure` (twice SDR white read back
+at 2.00×, four times at 4.00×) exited 0; `hdr`'s first run through
+`zig build` exited 1 with its error not caught, and the three after it
+and one run of the executable alone passed.
 
 CI's first run on Windows lost the flood's press in both host-suite
 tests: each move re-armed `TrackMouseEvent` while the real cursor was
@@ -210,6 +219,16 @@ a leave replaces a leave, and a full inbox drops its oldest move or
 leave, so a drag outside the window under capture cannot flood it
 either. Replacing a move with the leave after it lost the suite's first
 posted move, so the last move is kept.
+
+The first run of `smoke` on Windows crashed in the theme's check, in
+`readTextScale`: the theme, HDR and material examples made their host
+with `create` and set only some of its settings, so `init` kept an
+undefined `text_scale_key`, and `forced_locale`, `session_end_wait_ms`,
+`forced_accent` and `service_fake` with it. `Host.setFieldsToDefaults`
+starts every field at its default, and the three examples call it before
+their own settings. `zig build check` passes natively; with
+`-Dtarget=x86_64-linux` it cannot link here, for want of Linux's
+libraries, so CI's Linux jobs check the examples' Linux arm.
 
 ## 16-defects:03-linux-host — The Linux host
 

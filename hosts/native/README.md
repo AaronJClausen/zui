@@ -31,11 +31,15 @@ const App = struct {
 The host must not move between `init` and `deinit`, since its window
 thread (on Windows) and the compositor's listeners (on Linux) hold a
 pointer to it, as does the Linux host's signal handler. `forced_scale`,
-`system_material_unavailable`, and on Linux `forced_backend`,
-`bus_addresses`, `forced_blur_offers` and `ignored_wayland_globals`, may
-be set before `init`, which keeps them; `zui_app` starts each field at
-its default. `service_fake` may be set before `init` too, or after it
-with `Host.fakeServices(fake)`, before the first service call.
+`system_material_unavailable`, on Windows `forced_display_color`,
+`forced_accent`, `forced_locale`, `text_scale_key` and
+`session_end_wait_ms`, and on Linux `forced_backend`, `bus_addresses`,
+`forced_blur_offers` and `ignored_wayland_globals`, may be set before
+`init`, which keeps them; `zui_app` starts each field at its default,
+and on Windows a host made with `create` starts them with
+`host.setFieldsToDefaults()`. `service_fake` may be set before `init`
+too, or after it with `Host.fakeServices(fake)`, before the first
+service call.
 
 The examples below are each drawn by the sokol renderer.
 
@@ -105,9 +109,9 @@ it. It:
   and is left to the menu bar's mnemonics and to Alt+Space's system menu
   otherwise;
 - keeps every press and release however much arrives between polls:
-  consecutive moves of one pointer become the last of them, and a full
-  inbox of 512 events drops its oldest move to make room, as the Linux
-  host does;
+  a move replaces the moves and leaves of its pointer queued just before
+  it, a leave replaces a leave, and a full inbox of 512 events drops its
+  oldest move or leave to make room;
 - captures the mouse while a button is down, and ends the press as
   `pointer_cancel` when another window takes the capture, so the next
   press captures again;

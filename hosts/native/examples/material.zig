@@ -94,10 +94,10 @@ pub fn main(init: std.process.Init) !void {
 
     const host = try gpa.create(Host);
     defer gpa.destroy(host);
-    host.forced_scale = null;
     switch (builtin.os.tag) {
-        .windows => host.forced_display_color = null,
+        .windows => host.setFieldsToDefaults(),
         .linux => {
+            host.forced_scale = null;
             host.forced_backend = null;
             host.bus_addresses = null;
             host.service_fake = null;

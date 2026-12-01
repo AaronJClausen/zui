@@ -72,8 +72,7 @@ pub fn main(init: std.process.Init) !void {
 
     const host = try gpa.create(Host);
     defer gpa.destroy(host);
-    host.forced_scale = null;
-    host.forced_display_color = null;
+    host.setFieldsToDefaults();
     try host.init(io, .{ .title = "zui: HDR white", .size = .{ 640, 320 }, .output_formats = zui.sharedOutputFormats(Host, Renderer) });
     defer host.deinit();
 
