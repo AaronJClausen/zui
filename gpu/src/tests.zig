@@ -327,8 +327,98 @@ test "the primitive pipelines have code in GLSL, GLSL ES and SPIR-V, and in no o
     }
 }
 
+const every_pass_pipeline = [_]zui_gpu.PipelineDescription{
+    zui_gpu.pipelines.blurHorizontally(.{}),
+    zui_gpu.pipelines.blurHorizontally(.{ .target_format = .rgba8_unorm }),
+    zui_gpu.pipelines.blurredBackdrop(.{}),
+    zui_gpu.pipelines.blurredBackdrop(.{ .colors = .extended_color, .target_format = .rgba16_float }),
+    zui_gpu.pipelines.present(.{}),
+    zui_gpu.pipelines.present(.{ .output = .scrgb_fp16 }),
+};
+
+const sheen_materials = [_]zui_gpu.MaterialDescription{
+    zui_gpu.pipelines.sheenMaterial(.color),
+    zui_gpu.pipelines.sheenMaterial(.extended_color),
+};
+
+const every_drawing_pipeline = every_primitive_pipeline ++ every_pass_pipeline ++ .{
+    pipelineOfMaterial(sheen_materials[0], .rgba8_unorm, 64),
+    pipelineOfMaterial(sheen_materials[1], .rgba16_float, 72),
+};
+
+fn pipelineOfMaterial(material: zui_gpu.MaterialDescription, format: zui_gpu.TextureFormat, instance_stride: u32) zui_gpu.PipelineDescription {
+    return .{ .name = material.name, .shaders = material.shaders, .target_format = format, .instance_stride = instance_stride };
+}
+
+test "the blur's passes, the sheen material and the present have code in GLSL, GLSL ES and SPIR-V, and in no other language yet" {
+    for (every_drawing_pipeline[every_primitive_pipeline.len..]) |description| {
+        for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
+            const expected = switch (language) {
+                .glsl, .glsl_es, .spirv => true,
+                .hlsl, .msl, .wgsl => false,
+            };
+            try testing.expectEqual(expected, description.codeFor(language) != null);
+        }
+        try testing.expectStringStartsWith(description.shaders.glsl.?.fragment.code, "#version 330 core\n");
+        try testing.expectStringStartsWith(description.shaders.glsl_es.?.fragment.code, "#version 300 es\n");
+    }
+}
+
+test "a pass with no instances covers its target, and a pass over a primitive reads its record" {
+    for ([_]zui_gpu.PipelineDescription{ zui_gpu.pipelines.blurHorizontally(.{}), zui_gpu.pipelines.present(.{}) }) |description| {
+        try testing.expectEqual(0, description.instance_stride);
+        try testing.expect(std.mem.indexOf(u8, description.shaders.glsl.?.vertex.code, "in uvec4 instance_header") == null);
+    }
+    try testing.expectEqual(64, zui_gpu.pipelines.blurredBackdrop(.{}).instance_stride);
+    try testing.expectEqual(72, zui_gpu.pipelines.blurredBackdrop(.{ .colors = .extended_color }).instance_stride);
+    const primitive_vertex = zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders.spirv.?.vertex.code;
+    try testing.expectEqual(primitive_vertex, zui_gpu.pipelines.blurredBackdrop(.{ .colors = .extended_color }).shaders.spirv.?.vertex.code);
+    try testing.expectEqual(primitive_vertex, zui_gpu.pipelines.sheenMaterial(.extended_color).shaders.spirv.?.vertex.code);
+    try testing.expectEqual(zui_gpu.TextureFormat.rgba8_unorm, zui_gpu.pipelines.present(.{}).target_format);
+    try testing.expectEqual(zui_gpu.TextureFormat.rgba16_float, zui_gpu.pipelines.present(.{ .output = .scrgb_fp16 }).target_format);
+}
+
+test "each pass reads its source and its own uniforms by the names an OpenGL backend looks up" {
+    const names = zui_gpu.pipelines.opengl_names;
+    const source = names.textures[zui_gpu.pipelines.texture_slots.source];
+    const draw = names.uniform_blocks[zui_gpu.pipelines.uniform_ranges.draw];
+    const pass = names.uniform_blocks[zui_gpu.pipelines.uniform_ranges.pass];
+    for ([_]zui_gpu.PipelineDescription{ zui_gpu.pipelines.blurHorizontally(.{}), zui_gpu.pipelines.blurredBackdrop(.{}), zui_gpu.pipelines.present(.{ .output = .scrgb_fp16 }) }) |description| {
+        const fragment = description.shaders.glsl_es.?.fragment.code;
+        for ([_][]const u8{ source, draw, pass }) |name| try testing.expect(std.mem.indexOf(u8, fragment, name) != null);
+    }
+    const sdr_present = zui_gpu.pipelines.present(.{}).shaders.glsl.?.fragment.code;
+    try testing.expect(std.mem.indexOf(u8, sdr_present, "#define ZUI_PRESENT_SCRGB\n") == null);
+    const sheen_fragment = zui_gpu.pipelines.sheenMaterial(.color).shaders.glsl.?.fragment.code;
+    try testing.expect(std.mem.indexOf(u8, sheen_fragment, pass) != null);
+    try testing.expect(std.mem.indexOf(u8, sheen_fragment, source) == null);
+}
+
+test "a blur's uniforms hold its region and two taps to an element" {
+    const offsets = [_]f32{ 0, 1.4, -1.4 };
+    const weights = [_]f32{ 0.5, 0.25, 0.25 };
+    const uniforms: zui_gpu.pipelines.BlurUniforms = .init(.{ .x = 4, .y = 6, .width = 20, .height = 10 }, &offsets, &weights);
+    try testing.expectEqual([4]f32{ 4, 6, 24, 16 }, uniforms.region);
+    try testing.expectEqual(3, uniforms.tap_count);
+    try testing.expectEqual([4]f32{ 0, 0.5, 1.4, 0.25 }, uniforms.taps[0]);
+    try testing.expectEqual([4]f32{ -1.4, 0.25, 0, 0 }, uniforms.taps[1]);
+    try testing.expectEqual([4]f32{ 0, 0, 0, 0 }, uniforms.taps[64]);
+}
+
+test "an application's material is the hook's fragment stage around its color function" {
+    const color_function = "vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback) { return fallback; }\n";
+    const without_spirv = zui_gpu.pipelines.material(.{ .name = "plain", .color_function = color_function });
+    try testing.expectEqual(null, without_spirv.shaders.spirv);
+    try testing.expect(std.mem.endsWith(u8, without_spirv.shaders.glsl.?.fragment.code, color_function));
+    try testing.expectStringStartsWith(zui_gpu.pipelines.materialVulkanSource("plain", color_function), "#version 450\n");
+    const sheen_spirv = comptime zui_gpu.pipelines.sheenMaterial(.color).shaders.spirv.?.fragment.code;
+    const with_spirv = zui_gpu.pipelines.material(.{ .name = "plain", .colors = .extended_color, .color_function = color_function, .spirv_fragment = sheen_spirv });
+    try testing.expectEqual(sheen_spirv, with_spirv.shaders.spirv.?.fragment.code);
+    try testing.expectEqual(zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders.spirv.?.vertex.code, with_spirv.shaders.spirv.?.vertex.code);
+}
+
 test "each SPIR-V stage is whole words, aligned, starting with SPIR-V's magic number" {
-    for (&every_primitive_pipeline) |*description| {
+    for (&every_drawing_pipeline) |*description| {
         const spirv = description.shaders.spirv.?;
         for ([_][]const u8{ spirv.vertex.code, spirv.fragment.code }) |code| {
             try testing.expect(code.len > 20);
@@ -390,11 +480,16 @@ test "the GLSL declares each binding by the name an OpenGL backend looks up" {
     try testing.expect(std.mem.indexOf(u8, code.vertex.code, names.uniform_blocks[zui_gpu.pipelines.uniform_ranges.draw]) != null);
 }
 
-test "the recording backend makes every primitive pipeline, and keeps the contract with one" {
+test "the recording backend makes every drawing pipeline and the sheen material, and keeps the contract with one" {
     var gpu: zui_gpu.Gpu(.{zui_gpu.Recording(.{ .api = .vulkan })}) = .{};
-    try gpu.start(testing.allocator, .{ .pipelines = &every_primitive_pipeline });
+    try gpu.start(testing.allocator, .{
+        .pipelines = &(every_primitive_pipeline ++ every_pass_pipeline),
+        .materials = &.{sheen_materials[1]},
+        .material_target = .{ .format = .rgba16_float, .instance_stride = 72 },
+    });
     defer gpu.stop();
     try testing.expectEqual(zui_gpu.Outcome.started, gpu.report().attempts[0].outcome);
+    try testing.expectEqual(0, gpu.report().materials_unavailable);
 
     try zui_gpu.expectGpuConforms(zui_gpu.Recording(.{}), testing.allocator, .{
         .pipeline = zui_gpu.pipelines.primitives(.{}),

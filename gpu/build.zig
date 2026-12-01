@@ -45,7 +45,7 @@ fn addShaderSteps(b: *std.Build) void {
     regenerate_shaders.dependOn(&update_sources.step);
     inline for (shader_sources.Variant.all) |variant| {
         const stage = comptime variant.stage.glslangName();
-        const name = comptime variant.name();
+        const name = comptime variant.name;
         inline for (.{ shader_sources.Dialect.glsl, shader_sources.Dialect.glsl_es }) |dialect| {
             const source = sources.add(@tagName(dialect) ++ "/" ++ name ++ ".glsl", comptime variant.source(dialect));
             const validate = glslang(b, "glslangValidator " ++ @tagName(dialect) ++ " " ++ name, &.{ "-S", stage });

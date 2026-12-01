@@ -193,11 +193,23 @@ GLSL ES stages with `glslangValidator` and the 5 SPIR-V files with
 `spirv-val` for Vulkan 1.0; `zig build shaders` regenerates the SPIR-V
 byte for byte; `gpu`'s tests check every description's languages, the
 SPIR-V's magic number and alignment, the instance layout and that the
-recording backend makes them all. No pixel has been drawn by these
-shaders yet: `18-gpu:04-opengl` and `18-gpu:06-vulkan` check them
-against the CPU reference. Next: the blur's passes, the material hook
-and the present pass, then HLSL, WGSL and MSL, then sokol-shdc removed
-with `18-gpu:08-retire-sokol`.
+recording backend makes them all. Slice 2 is done: a backdrop blur's two
+passes, `blurHorizontally` into an intermediate texture and
+`blurredBackdrop` along columns inside the blur's shape, with
+`zui_draw.BlurTaps`' taps packed into `BlurUniforms` and each sample
+clamped to the region and interpolated by texel; the material hook,
+`pipelines.material`, which wraps an application's GLSL
+`zuiMaterialColor` in a rectangle's coverage, clip and blending, with
+`sheenMaterial` as zui's own; and `present`, a copy for `sdr` and
+SPEC.md §13.6.5's decode into linear scRGB for `scrgb_fp16`. Each pass
+reads texture slot 10 and uniform range 1 besides the shared layout,
+which SPEC.md §16.8 now states. `shaders-check` validates 22 GLSL and
+GLSL ES stages and 11 SPIR-V files; `zig build shaders` from an empty
+cache writes the same bytes twice; `gpu`'s tests go from 22 to 27. No
+pixel has been drawn by these shaders yet: `18-gpu:04-opengl` and
+`18-gpu:06-vulkan` check them against the CPU reference, which has no
+blur, material or present of its own yet. Next: HLSL, WGSL and MSL, then
+sokol-shdc removed with `18-gpu:08-retire-sokol`.
 
 ## 18-gpu:03-direct3d — Direct3D
 

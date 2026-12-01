@@ -76,9 +76,25 @@ reference computes (SPEC.md §13.6): `.colors` is `.color` for
 `zui.Color` (64-byte instances) or `.extended_color` for
 `zui.ExtendedColor` (72), and `.blend = .replace` makes the pipeline a
 content stream's hole draws with, its fragments writing their coverage
-as alpha. Each holds its code in GLSL 3.30 core (OpenGL 3.3), GLSL ES
-3.00 (OpenGL ES 3, WebGL 2) and SPIR-V (Vulkan); HLSL, WGSL and MSL come
-with the backends that read them.
+as alpha. Beside it:
+
+| Pipeline | What it draws |
+|---|---|
+| `blurHorizontally(.{ .target_format })` | a backdrop blur's first pass: the scene, read at texture slot 10, blurred along rows into an intermediate texture (`rgba16_float` by default) of the scene's size, scissored to the blur's region; no instances |
+| `blurredBackdrop(.{ .colors, .target_format })` | its second pass, in the resumed scene pass: the intermediate, read at slot 10, blurred along columns and drawn times the blur's rectangle's coverage over the scene, before `primitives` draws the tint |
+| `material(.{ .name, .colors, .color_function, .spirv_fragment })` | the material hook, a `MaterialDescription`: a material's rectangle with a rectangle's coverage, clip and blending, its color from the application's GLSL `vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback)`, its 8 parameters in `material_parameters[0]` and `[1]`; `materialVulkanSource` is the stage to compile to SPIR-V |
+| `sheenMaterial(colors)` | zui's own material through the hook: a band of the color in parameters 0 to 3 sweeping across the fallback, at the phase in parameter 4 |
+| `present(.{ .output })` | a scene drawn into a texture, read at slot 10, written into a swapchain's image: as it is for `sdr`, and for `scrgb_fp16` decoded into linear scRGB times the display's SDR white (`PresentUniforms`); no instances |
+
+A blur's taps are `zui_draw.BlurTaps`', packed into `BlurUniforms` by
+`BlurUniforms.init`; each sample is clamped to the region's first and
+last pixel centres and interpolated linearly between the two pixels
+either side, read by texel, so the passes need no filterable format.
+
+Each holds its code in GLSL 3.30 core (OpenGL 3.3), GLSL ES 3.00 (OpenGL
+ES 3, WebGL 2) and SPIR-V (Vulkan); HLSL, WGSL and MSL come with the
+backends that read them. An application's material has SPIR-V only when
+it gives its compiled fragment stage.
 
 The shaders are written by hand in `src/shaders/`: one source per stage
 in GLSL, given each dialect's preamble at comptime, and the SPIR-V
@@ -92,7 +108,9 @@ Every pipeline binds alike, as `pipelines` writes down:
 | texture slot 0 (`texture_slots.clips`) | the clips, `rgba32_float`, one texel each, `table_row_texels` (1,024) to a row |
 | texture slot 1 (`texture_slots.transforms`) | the transforms, `rgba32_float`, three texels each: `to_device`, then `to_local` |
 | texture slots 2 to 9 | the batch's 8 scene textures: glyph atlas pages (`rg8_unorm`, coverage in green) and images (`rgba8_unorm`) |
+| texture slot 10 (`texture_slots.source`) | the texture a pass reads at the pixel it draws: the scene, or the blur's intermediate |
 | uniform range 0 (`uniform_ranges.draw`) | `DrawUniforms`: the target's size, whether its rows count up, and the scene texture in each slot |
+| uniform range 1 (`uniform_ranges.pass`) | a pass's own: `BlurUniforms`, a material's 8 parameters or `PresentUniforms` |
 | instances | the primitive records, read as `instanceAttributes(colors)` says; no vertex buffer, `vertex_count` (4) vertices of a strip each |
 
 OpenGL finds a texture slot by its sampler's name, `zui_texture_<slot>`,
@@ -127,7 +145,7 @@ Run from `gpu/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | the recording backend through the conformance suite, and the set of backends, the handles, a lost device, the capacities and the embedding types |
+| `zig build test` | the recording backend through the conformance suite, and the set of backends, the handles, a lost device, the capacities, the embedding types and the drawing stage's pipelines |
 | `zig build check` | compiles the tests, natively and for `wasm32-freestanding` |
 | `zig build fmt` | formats the package |
 | `zig build shaders-check` | validates each GLSL 3.30 and GLSL ES 3.00 stage with `glslangValidator`, and each committed SPIR-V file with `spirv-val` for Vulkan 1.0; needs both on the path, so neither `test` nor `check` runs it; CI runs it, and `shaders`, in a job of its own |

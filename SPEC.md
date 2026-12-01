@@ -3893,8 +3893,22 @@ with `.{}` and starts it.
   coverage κ as α. The drawing stage's pipelines are
   `zui_gpu.pipelines`: the clips at texture slot 0 and the transforms at
   1, each `rgba32_float` in rows of 1,024 texels; a batch's 8 textures
-  at 2 to 9; the draw's uniforms at range 0; and each primitive record
-  an instance, read at its own offsets.
+  at 2 to 9; the texture a pass reads whole, of its target's size, at
+  10; the draw's uniforms at range 0 and a pass's own at range 1; and
+  each primitive record an instance, read at its own offsets. A backdrop
+  blur on a device that blurs is two passes, a Gaussian along rows and
+  then along columns with `zui_draw.BlurTaps`' taps for its radius in
+  pixels: the scene's pass ends before the blur's batch;
+  `blurHorizontally` blurs the scene into an intermediate texture,
+  scissored to the region, the rectangle's touched pixels (§13.6.4); and
+  when the scene's pass resumes, `blurredBackdrop` blurs that along
+  columns and draws it times the rectangle's coverage over the scene,
+  before `primitives` draws the tint. Each tap's sample is clamped to
+  the region's first and last pixel centres and interpolated linearly
+  between the two pixels either side, so no sample is taken outside the
+  region. `present` writes a scene drawn into a texture into a
+  swapchain's image: as it is in SDR, and in `scrgb_fp16` as §13.6.5's
+  present pass.
 - **Textures** are `rgba8_unorm`, holding sRGB-encoded values with no
   conversion by the GPU, `rg8_unorm` (the glyph atlas), `rgba16_float`
   (an HDR target) or `rgba32_float` (tables), and are sampled, drawn
@@ -4000,7 +4014,12 @@ the application's own, and carries 8 `f32` parameters that its shader
 reads from its uniforms. A material's command is a batch of its own
 (§13.6.2): one rectangle, its fallback as its fill, which the material's
 pipeline draws in its place with the same `shapeCoverage`, clip and
-blending as any rectangle, so its shader computes only a color. A
+blending as any rectangle, so its shader computes only a color:
+`zui_gpu.pipelines.material` wraps the application's GLSL function
+`vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback)`, given the
+pixel's place in the rectangle and its size in pixels, the fallback as a
+working color and the parameters as `material_parameters[0]` and `[1]`,
+at uniform range 1, and returning a working color with straight alpha. A
 material whose pipeline this device could not make is not an error:
 `gpu.materialPipeline` is null for it, and the renderer draws its
 batch's rectangle, the fallback, with the drawing pipeline, counting it

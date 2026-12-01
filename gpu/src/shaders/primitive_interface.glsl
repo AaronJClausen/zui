@@ -1,10 +1,3 @@
-ZUI_UNIFORM_BLOCK(0) uniform zui_uniforms_0 {
-    vec2 target_size;
-    float rows_count_up;
-    float reserved_frame_word;
-    uvec4 scene_texture_in_slot[2];
-};
-
 ZUI_TEXTURE(0, zui_texture_0)
 ZUI_TEXTURE(1, zui_texture_1)
 
