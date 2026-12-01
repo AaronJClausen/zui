@@ -331,9 +331,36 @@ jobs:
         with:
           use-cache: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools spirv-tools
-      - run: zig build shaders-check
+      - run: zig build shaders-check-glsl
       - name: Fail if the committed SPIR-V is not what the sources compile to
-        run: zig build shaders && git diff --exit-code -- src/shaders/spirv
+        run: zig build shaders-spirv && git diff --exit-code -- src/shaders/spirv
+
+  # The DXBC was compiled by the fxc of Windows SDK 10.0.26100.0; another
+  # SDK's fxc may write other bytes, so that one is named rather than the
+  # newest found.
+  gpu-shaders-hlsl:
+    name: "gpu: validate the HLSL and its committed DXBC (windows-latest)"
+    needs: changes
+    if: needs.changes.outputs.gpu == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: gpu
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - name: Put the SDK's fxc on the path
+        run: |
+          fxc_dir="/c/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64"
+          test -x "$fxc_dir/fxc.exe"
+          cygpath -w "$fxc_dir" >> "$GITHUB_PATH"
+      - run: zig build shaders-check-hlsl
+      - name: Fail if the committed DXBC is not what the sources compile to
+        run: zig build shaders-dxbc && git diff --exit-code -- src/shaders/dxbc
 
   # Mesa's EGL draws on llvmpipe, with no GPU and no display, so the
   # backend's tests run here rather than skip.
