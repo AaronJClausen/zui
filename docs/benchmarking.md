@@ -260,19 +260,21 @@ fn reportFrame(ui: *const Ui, frame: *const Ui.Frame) void {
         if (diagnostics.duplicate_ids != 0) std.log.warn("{d} duplicate ids", .{diagnostics.duplicate_ids});
     }
     switch (ui.nextFrame()) {
-        .immediately => std.log.info("a frame was requested, so the loop does not sleep", .{}),
+        .next_display_frame => std.log.info("a frame was requested, so the loop waits only for the display", .{}),
+        .immediately => std.log.info("a source holds something not yet taken, so the loop does not sleep", .{}),
         .at => |deadline| std.log.info("next frame in {d:.3} s", .{deadline.secondsSince(ui.now())}),
         .on_event => {},
     }
 }
 ```
 
-`.immediately` comes from a `ui.requestFrame()` in the frame just
-declared, or a source holding something not yet taken: an animation that
-asks for every frame, or a producer that publishes faster than it needs
-to. `.at` comes from the earliest `ui.requestFrameAt`, such as a caret's
-blink. `zui_app` logs each limit exceeded, the first time it happens in
-a run, through `Options.notify`.
+`.next_display_frame` comes from a `ui.requestFrame()` in the frame just
+declared, such as an animation that asks for every frame; a host without
+a frame clock treats it as `.immediately`. `.immediately` comes from a
+source holding something not yet taken, such as a producer that
+publishes faster than it needs to. `.at` comes from the earliest
+`ui.requestFrameAt`, such as a caret's blink. `zui_app` logs each limit
+exceeded, the first time it happens in a run, through `Options.notify`.
 
 To measure idling, do what the tour's `--measure-idle` does: after a few
 seconds of warm-up, read the process's CPU time (`getrusage` on Linux

@@ -696,7 +696,7 @@ export fn zuiCheckSessionSteps(io: *const std.Io) usize {
     defer stepped_app_session.stop();
     var turns: usize = 0;
     while (stepped_app_session.step() catch return 0) |next| : (turns += 1) {
-        if (next == .immediately) stepped_app_session.suspendSurfaces();
+        if (next == .immediately or next == .next_display_frame) stepped_app_session.suspendSurfaces();
         stepped_app_session.resumeSurfaces() catch return 0;
     }
     return turns + stepped_app_session.app.frames;
