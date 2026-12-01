@@ -29,7 +29,7 @@ findings.
 | `26-profile:03-io-and-waits` I/O and waits | done |
 | `26-profile:04-counters-and-sampling` Hardware counters, sampling and hot paths | done |
 | `26-profile:05-analyzer` The analyzer and its two reports | built; the slow close waiting on `26-profile:08-startup-and-close` |
-| `26-profile:06-machine-setup` A steady machine, and back | built; waiting on a run with sudo and on Windows |
+| `26-profile:06-machine-setup` A steady machine, and back | built; Windows done; waiting on a run with sudo |
 | `26-profile:07-viewer` The viewer | not started |
 | `26-profile:08-startup-and-close` Startup and closing | not started |
 | `26-profile:09-scripted-runs` Scripted runs | not started |
@@ -478,14 +478,14 @@ limits reached during the run.
 
 - [ ] on Linux and Windows, `setup` then `restore` leaves every value as
   it was, checked by reading each before and after. Linux: verified on a
-  fake root; waiting on the owner's run with sudo and on Windows
+  fake root; Windows: done on 2026-12-01; waiting on the owner's run with sudo
 - [x] a run in an unsteady state is flagged in both reports
 
 **Waits for** `26-profile:01-profiler-in-spec`.
 
 **Spec.** The profiler's section of §19.
 
-**Status.** Built; waiting on a run with sudo and on Windows. `profile/`
+**Status.** Built and run on Windows; waiting on a run with sudo. `profile/`
 is a package of its own, not on core, whose `zui-profile` dispatches
 commands, `setup` and `restore` for now, each in a file of its own.
 `setup` reads Turbo Boost (`intel_pstate/no_turbo` or `cpufreq/boost`),
@@ -514,6 +514,14 @@ and `steadinessOfRun()` are what `26-profile:05-analyzer` flags an
 unsteady run with, in both reports, which is the second box, now ticked:
 the reports read the state `MACH` holds at `init`, the only reading a
 trace has, so throttling during a run is not yet one of their reasons.
+
+On Windows 11 on 2026-12-01, on mains under the High performance plan,
+`setup` read Turbo Boost on, boost mode 3 and a cap of 100%, proposed
+`PERFBOOSTMODE` 0 on mains and battery, and set it through the consent
+prompt; `restore` wrote back 3 on mains and 2 on battery and removed its
+file. Read again with `powercfg /qh` after `restore`: the same plan,
+`PERFBOOSTMODE` 3 and 2, `PROCTHROTTLEMAX` 100 and 100, as before
+`setup`. What remains is the owner's run with sudo on Linux.
 
 ## 26-profile:07-viewer — The viewer
 

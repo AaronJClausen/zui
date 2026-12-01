@@ -154,7 +154,7 @@ last package has landed.
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
-| `26-profile:06-machine-setup` | `profile/` | `26-profile:01-profiler-in-spec` | waiting on the owner: built, but for a run with sudo and a run on Windows |
+| `26-profile:06-machine-setup` | `profile/` | `26-profile:01-profiler-in-spec` | waiting on the owner: built and run on Windows, but for a run with sudo |
 | `26-profile:07-viewer` | `apps/profile/` | `26-profile:05-analyzer`, `11-polish:34-zui-widgets-views` | |
 | `18-gpu:02-shaders` | `gpu/` | `18-gpu:01-contract`, `17-draw:03-cpu-reference` | in progress: the primitives, the blur's passes, the material hook and the present in GLSL, GLSL ES and SPIR-V; next HLSL, WGSL and MSL |
 | `18-gpu:03-direct3d` | `gpu/direct3d/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | |

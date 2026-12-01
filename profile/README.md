@@ -253,7 +253,7 @@ its reasons.
   cpufreq or Turbo Boost in a virtual machine, it cannot change; it says
   Turbo Boost is unknown, which leaves a run unsteady.
 - The Windows path is checked by its parsing of `powercfg`'s output, on
-  captured samples; it has not run on a Windows machine yet.
+  captured samples, and by one round trip on a Windows 11 machine.
 
 ## Development
 
