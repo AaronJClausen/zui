@@ -68,6 +68,9 @@ slices it then.
 | `16-defects:28-gate-caches` The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
 | `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
 | `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
+| `16-defects:31-gate-on-windows` The gate runs on Windows | not started |
+| `16-defects:32-profile-tests-on-windows` profile's tests that name functions fail on Windows | not started |
+| `16-defects:33-render-thread-tests-under-load` zui_app's and zui_testing's timing tests fail on a loaded machine | not started |
 
 ---
 
@@ -1816,3 +1819,99 @@ found 3"), and `zui_testing`'s "a host whose wait strands an event
 posted to one window between the polls of two fails the suite" 10
 times; each wants its own item. What remains is three full-matrix runs
 that pass core's Windows shards.
+
+## 16-defects:31-gate-on-windows — The gate runs on Windows
+
+**Grounding** (at `0f14247`). `zig build gate` fails on Windows before
+it checks anything: `tools/ci/gate.py:16` imports `fcntl`, which
+Windows' Python does not have, to lock the gate's worktree
+(`:119`, `:122`); `tools/ci/local_ci.py:21` does the same for its lock
+(`:553`, `:556`). On 2026-12-01 the gate's commands were run by hand on
+Windows 11 instead, each passing but `test-all`'s profile tests
+(`16-defects:32`).
+
+**Plan.** Take the lock in a way both systems have, such as `msvcrt`'s
+`locking` on Windows beside `fcntl.flock` elsewhere, chosen at import,
+or an exclusive create of a lock file. `local_ci.py` runs Linux
+containers through Docker, which Windows has, so its lock is fixed the
+same way.
+
+**Done when.**
+
+- [ ] `zig build gate` runs to its end on Windows and on Linux, and a
+  second gate started while one runs waits for it on both
+- [ ] `zig build ci -- --list` runs on Windows
+
+**Waits for** nothing.
+
+**Spec.** None.
+
+**Status.** Opened 2026-12-01, found when the orchestrated run on
+Windows came to push.
+
+## 16-defects:32-profile-tests-on-windows — profile's tests that name functions fail on Windows
+
+**Grounding** (at `0f14247`). On Windows 11, `zig build test` in
+`profile/` passes 32 tests, skips 13 and fails 3: "a blocking read on
+the UI thread leads both reports with the call site of its await"
+(`profile/src/analyzer_tests.zig:169`), "a module rebuilt since the run
+is refused, and the reports say why" (`:342`) and "the waits on the UI
+thread are one query: --top waits" (`profile/src/query_tests.zig:135`,
+failing at `:144`, which expects `awaitTideReport`). `report` reads
+symbols only from DWARF beside an ELF, and on Windows says the PDB is
+not read yet (`profile/README.md`, *Limits*), so every address stays
+unnamed and each test's expected name is missing. CI runs `profile`'s
+tests on Linux alone, so nothing caught it.
+
+**Plan.** Either read the PDB's public symbols and line table, so
+`report` names functions on Windows as it does on Linux, or until then
+have each test that needs a name skip on Windows with the reason, as
+the tests of counters and sampling skip, and say so in the README's
+*Limits*. Which comes first is the item's to settle with the owner.
+
+**Done when.**
+
+- [ ] `zig build test` in `profile/` passes on Windows, every test that
+  cannot run there skipped with its reason
+- [ ] `profile/README.md`'s *Limits* says what Windows' reports name
+
+**Waits for** nothing.
+
+**Spec.** The profiler's section of §19.
+
+**Status.** Opened 2026-12-01 from the hand-run gate on Windows.
+
+## 16-defects:33-render-thread-tests-under-load — zui_app's and zui_testing's timing tests fail on a loaded machine
+
+**Grounding** (at `0f14247`, from `16-defects:30`'s runs). With core's
+shard 2 in ReleaseFast pinned to four cores (a CI runner's size) under
+eight drivers and four busy loops on Windows 11, in 800 runs: zui_app's
+"a render thread that does not answer a detach or the stop is waited on
+no longer than Options.render_thread_answer_ns"
+(`core/zui_app/tests.zig:477`) failed 61 times, "expected .detach, found
+.release", 48 of them in runs with no other failure, and 73 times in 200
+unpinned runs under heavy load; "a waited-on loop waits for a frame the
+render thread holds no longer than Options.render_thread_answer_ns, and
+lives on" (`:721`) failed 18 times, "expected 2, found 3"; zui_testing's
+"a host whose wait strands an event posted to one window between the
+polls of two fails the suite"
+(`core/zui_testing/host_conformance.zig:1164`) failed 10 times. Each
+judges an ordering or a count that the scheduler decides under load.
+Before `16-defects:30`'s fix, the second hung its runner when it failed.
+
+**Plan.** As `16-defects:21` and `16-defects:29` did for theirs: find
+what each assertion takes from the scheduler, and make the test decide
+it, by events the scripted renderer and host signal, so its verdict
+does not depend on when threads run. No timeout is raised and no retry
+added.
+
+**Done when.**
+
+- [ ] each of the three passes 800 runs of the pinned load above, where
+  it failed before
+
+**Waits for** nothing.
+
+**Spec.** None.
+
+**Status.** Opened 2026-12-01 from `16-defects:30`'s runs on Windows.
