@@ -18,7 +18,6 @@ cross-check: `zig build check -Dtarget=<its target>` with the leg's other
 import argparse
 import concurrent.futures
 import dataclasses
-import fcntl
 import hashlib
 import json
 import os
@@ -33,6 +32,8 @@ import threading
 import time
 
 import yaml
+
+from exclusive_lock import hold_exclusive_lock
 
 WORKFLOW = pathlib.Path(".github/workflows/ci.yml")
 DOCKERFILE = pathlib.Path(__file__).resolve().parent / "Dockerfile"
@@ -548,12 +549,7 @@ def main():
     os.chdir(git("rev-parse", "--show-toplevel"))
     state = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "local-ci"
     state.mkdir(exist_ok=True)
-    lock = (state / "lock").open("w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print("local CI: waiting for another run, which uses the same worktree", flush=True)
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = hold_exclusive_lock(state / "lock", "local CI: waiting for another run, which uses the same worktree")
     for cache in zig_caches(state):
         delete_cache_over_limit(cache)
     head = git("rev-parse", "--verify", f"{arguments.head}^{{commit}}")

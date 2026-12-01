@@ -13,7 +13,6 @@ it is checked out cleanly, or else in a worktree of the gate's own.
 """
 
 import argparse
-import fcntl
 import os
 import pathlib
 import shlex
@@ -21,6 +20,8 @@ import shutil
 import subprocess
 import sys
 import time
+
+from exclusive_lock import hold_exclusive_lock
 
 AFFECTED_PACKAGES = pathlib.Path(".github/scripts/affected_packages.py")
 CORE = "core"
@@ -114,12 +115,9 @@ def main():
     environment = dict(os.environ)
     if head and not tree_is_clean_at(head) and not arguments.list:
         state.mkdir(exist_ok=True)
-        gate_worktree_lock = (state / "gate-lock").open("w")
-        try:
-            fcntl.flock(gate_worktree_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("gate: waiting for another run, which uses the same worktree", flush=True)
-            fcntl.flock(gate_worktree_lock, fcntl.LOCK_EX)
+        gate_worktree_lock = hold_exclusive_lock(
+            state / "gate-lock", "gate: waiting for another run, which uses the same worktree"
+        )
         directory = prepare_gate_worktree(state, head)
         # A local cache named outside the worktree is shared by every checkout.
         environment.pop("ZIG_LOCAL_CACHE_DIR", None)

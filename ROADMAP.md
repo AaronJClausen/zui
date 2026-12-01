@@ -146,7 +146,7 @@ last package has landed.
 |---|---|---|---|
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
 | `16-defects:30-windows-test-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
-| `16-defects:31-gate-on-windows` | `tools/ci/` | | |
+| `16-defects:31-gate-on-windows` | `tools/ci/` | | waiting on Windows: zig build gate runs to its end and a second waits; zig build ci -- --list runs |
 | `16-defects:32-profile-tests-on-windows` | `profile/` | | |
 | `16-defects:33-render-thread-tests-under-load` | `core/zui_app/`, `core/zui_testing/` | | |
 | `27-locale:04-pseudo-locale` | `core/zui_locale/`, `apps/tour/` | `27-locale:02-catalogs` | in progress: `en-XA` and `ar-XB` are in `zui_locale`; the tour's catalog holds its shell, Incidents and Sea state 9, and its checks run every screen in both; the other screens' strings are next |

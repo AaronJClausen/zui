@@ -67,7 +67,7 @@ slices it then.
 | `16-defects:28-gate-caches` The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
 | `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
 | `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
-| `16-defects:31-gate-on-windows` The gate runs on Windows | not started |
+| `16-defects:31-gate-on-windows` The gate runs on Windows | waiting on Windows |
 | `16-defects:32-profile-tests-on-windows` profile's tests that name functions fail on Windows | not started |
 | `16-defects:33-render-thread-tests-under-load` zui_app's and zui_testing's timing tests fail on a loaded machine | not started |
 
@@ -1844,7 +1844,15 @@ same way.
 **Spec.** None.
 
 **Status.** Opened 2026-12-01, found when the orchestrated run on
-Windows came to push.
+Windows came to push. `tools/ci/exclusive_lock.py` now holds both
+scripts' locks (`fcntl.flock` where `fcntl` exists, else
+`msvcrt.locking` on one byte, retried every 0.2 s while it waits), and
+neither script imports `fcntl`. On Linux, `gate.py --all --list` and
+`local_ci.py --list` run, and a second holder of the lock printed its
+waiting message and acquired it 4 s later, when the first exited. The
+`msvcrt` branch is unrun, and the two Done-when boxes wait on the owner
+running them on Windows. `local_ci.py`'s `os.getuid`, `os.killpg` and
+`start_new_session` are reached only when a leg runs, not by `--list`.
 
 ## 16-defects:32-profile-tests-on-windows — profile's tests that name functions fail on Windows
 
