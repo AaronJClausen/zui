@@ -27,9 +27,13 @@ const zui_tracy = @import("zui_tracy");
 const shared = @import("shared.zig");
 const host_services = @import("host_services.zig");
 const perf = @import("perf.zig");
+const messages_module = @import("messages.zig");
 /// Every design the tour can be drawn in, zui's default first.
 pub const designs = @import("designs.zig");
 
+/// The tour's messages: a `zui_locale.Catalog` of English with the
+/// pseudo-locales `en-XA` and `ar-XB`, and the languages `--locale` takes.
+pub const messages = messages_module;
 pub const Screen = shared.Screen;
 pub const Typeface = shared.Typeface;
 pub const Section = shared.Section;
@@ -112,6 +116,7 @@ pub const Config = struct {
 /// ```sh
 /// --screen <name>              start on one screen
 /// --design <name>              draw in one design: default, or one of zui_themes', such as fluent
+/// --locale <tag>               show the tour in en, or in a pseudo-locale: en-XA, accented and 40% longer, or ar-XB, the same and right to left
 /// --frames <count>             quit after this many frames, printing whether every frame was ok
 /// --cycle <frames>             move to the next screen every this many frames, in live mode
 /// --visit-every-screen <frames> show every offered screen for this many frames each, then quit; not with --frames or --cycle
@@ -127,6 +132,8 @@ pub const Options = struct {
     screen: ?Screen = null,
     /// Its place in `designs.all`.
     design: ?usize = null,
+    /// One of `messages.tags`, as the user wrote it.
+    locale: ?[]const u8 = null,
     frame_limit: ?u64 = null,
     cycle_every: ?u32 = null,
     /// Frames to show each offered screen for, in a run that ends once
@@ -140,10 +147,10 @@ pub const Options = struct {
     measure_startup: bool = false,
     watch: bool = false,
 
-    pub const usage = "--screen <name>, --design <name>, --frames <count>, --cycle <frames>, --visit-every-screen <frames>, --list-screens, --zui-debug, --watch, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
+    pub const usage = "--screen <name>, --design <name>, --locale <tag>, --frames <count>, --cycle <frames>, --visit-every-screen <frames>, --list-screens, --zui-debug, --watch, --hidden, --screenshot <path>, --measure-idle or --measure-startup";
 
     /// The options `arguments` give, the program's name first.
-    pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScreen, UnknownDesign, ConflictingArguments, InvalidCharacter, Overflow }!Options {
+    pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, UnknownScreen, UnknownDesign, UnknownLocale, ConflictingArguments, InvalidCharacter, Overflow }!Options {
         var options: Options = .{};
         var index: usize = 1;
         while (index < arguments.len) : (index += 1) {
@@ -155,6 +162,10 @@ pub const Options = struct {
             } else if (std.mem.eql(u8, argument, "--design") and has_value) {
                 index += 1;
                 options.design = designs.indexOf(arguments[index]) orelse return error.UnknownDesign;
+            } else if (std.mem.eql(u8, argument, "--locale") and has_value) {
+                index += 1;
+                if (!messages_module.isOffered(arguments[index])) return error.UnknownLocale;
+                options.locale = arguments[index];
             } else if (std.mem.eql(u8, argument, "--frames") and has_value) {
                 index += 1;
                 options.frame_limit = try std.fmt.parseInt(u64, arguments[index], 10);
@@ -283,6 +294,7 @@ pub fn App(comptime config: Config) type {
             if (reads_files) app.tour.host_services.files = .{ .context = app, .readFn = HostFiles.read, .writeFn = HostFiles.write };
             if (options.screen) |screen| app.tour.show(screen);
             if (options.design) |design| app.tour.preference_choices.design = design;
+            if (options.locale) |tag| app.tour.chooseLanguage(tag);
             app.tour.cycle_every = options.cycle_every;
             if (options.visit_every_screen) |frames_on_each| {
                 app.tour.cycle_every = frames_on_each;

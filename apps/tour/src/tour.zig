@@ -7,6 +7,8 @@ const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 const zui_widgets_data = @import("zui_widgets_data");
 const shared = @import("shared.zig");
+const messages_module = @import("messages.zig");
+const Messages = messages_module.Messages;
 const port_feed = @import("port_feed.zig");
 const port_model = port_feed.port;
 const captain_portal = @import("screens/captain_portal.zig");
@@ -14,7 +16,8 @@ const Screen = shared.Screen;
 const Perf = shared.Perf;
 const FrameReason = @import("perf.zig").FrameReason;
 
-const rail_width = 236;
+const rail_least_width = 236;
+const rail_most_width = 360;
 const title_bar_height = 48;
 const caption_button_width = 46;
 const caption_glyph_side = 10;
@@ -27,11 +30,10 @@ const performance_panel_least_room = 120;
 const performance_panel_chrome = 120;
 const strip_sparkline_height = 28;
 const shortcut_keys_width = 190;
+const tide_widest_capacity = 32;
 const frame_step_link_width = 12;
 const wave_height = 28;
 const wave_bars = 24;
-const frame_steps = [_][]const u8{ "Declare", "Lay out", "Draw", "Sleep" };
-const about_zui_paragraph = "Berthline is built with zui, an immediate-mode UI engine for Zig. The application describes its whole interface every frame; zui lays it out, draws it on any renderer and host, and sleeps until something changes.";
 
 const port_time_ahead_of_utc = std.time.s_per_hour;
 const seconds_per_day = std.time.s_per_day;
@@ -85,6 +87,7 @@ const ids = zui.ids(.{
     "status.vessels",
     "status.grid",
     "status.diagnostics",
+    "status.telemetry_paused",
     "performance",
     "performance.loop",
     "performance.frame_time",
@@ -261,29 +264,7 @@ pub fn Tour(comptime kit: type) type {
     const ShellCommand = enum { live_mode, performance_panel, keyboard_shortcuts, about_zui };
 
     const palette_screens = listedPages(kit);
-    const commands = commands: {
-        var listed: [palette_screens.len]Command = undefined;
-        for (palette_screens, &listed) |screen, *command| command.* = .{ .label = kit.info(screen).title, .shortcut = shortcut.of(screen), .group = "Pages" };
-        break :commands listed ++ [_]Command{
-            .{ .label = "Live mode", .shortcut = "Ctrl+L", .group = "Commands" },
-            .{ .label = "Performance panel", .shortcut = "Ctrl+I", .group = "Commands" },
-            .{ .label = "Keyboard shortcuts", .group = "Commands" },
-            .{ .label = "About zui", .group = "Help" },
-        };
-    };
-    const make_waves_commands = [_]Command{.{ .label = "Make waves", .group = "Sea state 9" }};
-
-    const KeyboardShortcut = struct { keys: []const u8, action: []const u8 };
-    const keyboard_shortcuts = [_]KeyboardShortcut{
-        .{ .keys = "Ctrl+K", .action = "Search pages and commands" },
-        .{ .keys = "Ctrl+,", .action = "Settings" },
-        .{ .keys = "F1", .action = "The Handbook" },
-        .{ .keys = "Ctrl+1 to Ctrl+9, Ctrl+0", .action = "The first ten pages, in the rail's order" },
-        .{ .keys = "Ctrl+PgUp / Ctrl+PgDn", .action = "The previous or next page" },
-        .{ .keys = "Ctrl+= / Ctrl+-", .action = "Zoom in or out" },
-        .{ .keys = "Ctrl+I", .action = "The performance panel" },
-        .{ .keys = "Ctrl+L", .action = "Live mode" },
-    } ++ (if (kit.Inspector != void) [_]KeyboardShortcut{.{ .keys = "F12", .action = "zui_debug's inspector" }} else [_]KeyboardShortcut{});
+    const command_count = palette_screens.len + @typeInfo(ShellCommand).@"enum".fields.len;
 
     return struct {
         const Self = @This();
@@ -302,6 +283,10 @@ pub fn Tour(comptime kit: type) type {
         perf: Perf = .{},
         environment_changes: shared.EnvironmentQueue = .{},
         wakes: std.atomic.Value(u32) = .init(0),
+        /// The tour's messages, in the language the environment's locale
+        /// names.
+        messages: Messages = undefined,
+        messages_memory: [messages_module.memory_bytes]u8 = undefined,
         /// The host's waker, which a producer's wake is passed on to.
         host_waker: ?zui.Waker = null,
         started_at: zui.Instant,
@@ -377,6 +362,7 @@ pub fn Tour(comptime kit: type) type {
         /// The tour stays where it is from here on.
         pub fn init(tour: *Self, io: std.Io, started_at: zui.Instant, fonts: kit.Fonts) void {
             tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined };
+            tour.messages = messages_module.initIn(&tour.messages_memory);
             tour.settings.init();
             tour.port_feed.init(io, .{ .snapshot = &tour.sources.port_snapshot, .events = &tour.sources.port_events, .telemetry = &tour.sources.port_telemetry }, port_scenario_indices[0]);
             tour.port_snapshot = &tour.port_feed.stand_in;
@@ -386,6 +372,14 @@ pub fn Tour(comptime kit: type) type {
                 if (field.type != void) @field(tour.screens, field.name) = .{};
                 if (comptime hasHook(field.type, "init")) @field(tour.screens, field.name).init();
             }
+        }
+
+        /// Shows the tour in the language `tag` names, now and against the
+        /// host's locale: the same locale is also asked for as an environment
+        /// change, which the messages follow after any the host reported.
+        pub fn chooseLanguage(tour: *Self, tag: []const u8) void {
+            tour.messages.select(tag);
+            tour.environment_changes.push(.{ .locale = zui.Locale.parse(tag) catch .default });
         }
 
         /// Keeps the environment the host reports in `events`, before the
@@ -465,7 +459,7 @@ pub fn Tour(comptime kit: type) type {
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
             tour.appearance.follow(tour.preference_choices.design, kit.preferencesOf(&tour.system_environment, tour.preference_choices), tour.fonts);
-            return .init(tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, &tour.system_environment, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
+            return .init(&tour.messages, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, &tour.system_environment, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
         }
 
         /// The color the tour's page is drawn on, for a renderer to clear
@@ -475,6 +469,7 @@ pub fn Tour(comptime kit: type) type {
         }
 
         pub fn declare(tour: *Self, ui: *Ui) void {
+            tour.messages.follow(ui.environment());
             tour.readPort(ui);
             tour.receiveHostReplies(ui);
             var frame_shell = tour.shell(ui);
@@ -482,7 +477,7 @@ pub fn Tour(comptime kit: type) type {
             tour.countRequests(&frame_shell);
             tour.handleShortcuts(ui);
 
-            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both }, .decoration = .{ .background = frame_shell.colors.get(.background) } });
+            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.messages.mirrored() }, .decoration = .{ .background = frame_shell.colors.get(.background) } });
             tour.titleBar(ui, &frame_shell);
             tour.roleStrip(ui, &frame_shell);
             tour.trainingBanner(ui, &frame_shell);
@@ -650,8 +645,8 @@ pub fn Tour(comptime kit: type) type {
             });
             defer ui.close();
             ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
-            if (widgets.dropdown(ui, ids.port, &tour.port, &port_names, .{ .label = "Port" })) tour.restartPort(port_scenario_indices[tour.port]);
-            if (widgets.button(ui, ids.search, "Search pages and commands   Ctrl+K", .{ .variant = .secondary, .leading_icon = .search, .width = .grow })) tour.palette_open = true;
+            if (widgets.dropdown(ui, ids.port, &tour.port, &port_names, .{ .label = frame_shell.message(.title_port_label, .{}) })) tour.restartPort(port_scenario_indices[tour.port]);
+            if (widgets.button(ui, ids.search, frame_shell.message(.title_search_button, .{}), .{ .variant = .secondary, .leading_icon = .search, .width = .grow })) tour.palette_open = true;
             portReadouts(ui, frame_shell);
             tour.notificationsBell(ui, frame_shell);
             tour.accountMenu(ui, frame_shell);
@@ -674,31 +669,34 @@ pub fn Tour(comptime kit: type) type {
             const hour = shown / std.time.s_per_hour;
             const minute = shown / std.time.s_per_min % 60;
             const zone = if (units.clock == .utc) "UTC" else "";
+            const clock_label = frame_shell.message(.clock_label, .{});
             switch (units.hours) {
-                .twenty_four => widgets.readout(ui, ids.clock, .{ .widest = "88:88", .unit = zone, .label = "Port clock" }, "{d:0>2}:{d:0>2}", .{ hour, minute }),
-                .twelve => widgets.readout(ui, ids.clock, .{ .widest = "88:88 PM", .unit = zone, .label = "Port clock" }, "{d}:{d:0>2} {s}", .{ if (hour % 12 == 0) 12 else hour % 12, minute, if (hour < 12) "AM" else "PM" }),
+                .twenty_four => widgets.readout(ui, ids.clock, .{ .widest = "88:88", .unit = zone, .label = clock_label }, "{d:0>2}:{d:0>2}", .{ hour, minute }),
+                .twelve => widgets.readout(ui, ids.clock, .{ .widest = "88:88 PM", .unit = zone, .label = clock_label }, "{d}:{d:0>2} {s}", .{ if (hour % 12 == 0) 12 else hour % 12, minute, if (hour < 12) "AM" else "PM" }),
             }
 
             const tide_millimetres: f32 = @floatFromInt(snapshot.tide_millimetres);
-            const tide_word = if (snapshot.tide_rising) "flood" else "ebb";
-            const tide: kit.Widgets.ReadoutOptions = .{ .widest = "flood 88.8", .unit = if (units.depth == .metres) "m" else "ft", .label = "Tide" };
+            const tide_word = if (snapshot.tide_rising) frame_shell.message(.tide_flood, .{}) else frame_shell.message(.tide_ebb, .{});
+            var widest_tide_bytes: [tide_widest_capacity]u8 = undefined;
+            const tide: kit.Widgets.ReadoutOptions = .{ .widest = widestTide(ui, frame_shell, &widest_tide_bytes), .unit = if (units.depth == .metres) "m" else "ft", .label = frame_shell.message(.tide_label, .{}) };
             widgets.readout(ui, ids.tide, tide, "{s} {d:.1}", .{ tide_word, tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
 
             const weather = snapshot.weather;
             const knots = @as(f32, @floatFromInt(weather.wind)) / 10;
             const speed = if (units.speed == .knots) knots else knots * 1.852;
             const widest_wind = comptime .{ "NE 888", "SE 888", "SW 888", "NW 888" };
-            widgets.readout(ui, ids.wind, .{ .widest = widestOf(ui, widgets, &widest_wind), .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = "high", .label = "Wind" }, "{s} {d:.0}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], speed });
+            widgets.readout(ui, ids.wind, .{ .widest = widestOf(ui, widgets, &widest_wind), .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = frame_shell.message(.wind_high, .{}), .label = frame_shell.message(.wind_label, .{}) }, "{s} {d:.0}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], speed });
         }
 
         fn notificationsBell(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
             defer ui.close();
-            _ = widgets.button(ui, ids.notifications, "Alerts", .{ .variant = .tertiary, .size = .small });
-            widgets.badgeCount(ui, ids.@"notifications.count", tour.unseenRequests(), .{ .label = "Notifications" });
-            if (widgets.popover(ui, ids.@"notifications.panel", ids.notifications, &tour.notifications_open, .{ .label = "Notifications" })) |panel| {
-                widgets.labelWith(ui, "Notifications", .{ .role = .title });
+            const notifications_label = frame_shell.message(.notifications_label, .{});
+            _ = widgets.button(ui, ids.notifications, frame_shell.message(.notifications_button, .{}), .{ .variant = .tertiary, .size = .small });
+            widgets.badgeCount(ui, ids.@"notifications.count", tour.unseenRequests(), .{ .label = notifications_label });
+            if (widgets.popover(ui, ids.@"notifications.panel", ids.notifications, &tour.notifications_open, .{ .label = notifications_label })) |panel| {
+                widgets.labelWith(ui, notifications_label, .{ .role = .title });
                 tour.requestNotice(ui, frame_shell);
                 panel.end(ui);
             }
@@ -706,9 +704,10 @@ pub fn Tour(comptime kit: type) type {
         }
 
         fn requestNotice(tour: *const Self, ui: *Ui, frame_shell: *const Shell) void {
-            const vessel = frame_shell.port.snapshot.vesselBySerial(tour.latest_request) orelse return frame_shell.label(ui, .body, "Nothing new.");
-            frame_shell.print(ui, .body, "Request: MV {f}", .{vessel.name});
-            frame_shell.print(ui, .caption, "{d} new since you last looked, {d} this session", .{ tour.unseenRequests(), tour.requests_filed });
+            const vessel = frame_shell.port.snapshot.vesselBySerial(tour.latest_request) orelse return frame_shell.label(ui, .body, frame_shell.message(.notifications_nothing_new, .{}));
+            var name_bytes: [messages_module.name_bytes]u8 = undefined;
+            frame_shell.label(ui, .body, frame_shell.message(.notifications_request, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes) }));
+            frame_shell.label(ui, .caption, frame_shell.message(.notifications_counts, .{ .unseen = tour.unseenRequests(), .session = tour.requests_filed }));
         }
 
         /// The user's initials, opening a menu of their profile, the role,
@@ -722,40 +721,40 @@ pub fn Tour(comptime kit: type) type {
                 .interactive = true,
                 .focusable = true,
                 .cursor = .pointer,
-                .semantics = .{ .role = .button, .label = "Account", .state = .{ .expanded = tour.account_menu_open } },
+                .semantics = .{ .role = .button, .label = frame_shell.message(.account_label, .{}), .state = .{ .expanded = tour.account_menu_open } },
                 .layout = .{ .padding = .all(2) },
                 .decoration = .{ .corner_radius = .all(title_bar_height / 2), .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null },
             });
             const name = profile.name.slice();
             widgets.avatar(ui, ids.@"account.avatar", .{ .name = if (name.len == 0) "?" else name, .size = .small });
             ui.close();
-            const opened = widgets.menu(ui, ids.@"account.menu", ids.account, &tour.account_menu_open, .{ .label = "Account" }) orelse return;
+            const opened = widgets.menu(ui, ids.@"account.menu", ids.account, &tour.account_menu_open, .{ .label = frame_shell.message(.account_label, .{}) }) orelse return;
             defer opened.end(ui);
-            opened.section(ui, profile.role.name());
-            if (opened.item(ui, "Profile", .{})) tour.openSettings(.profile);
+            opened.section(ui, messages_module.roleNameOf(frame_shell.messages, profile.role));
+            if (opened.item(ui, frame_shell.message(.account_profile, .{}), .{})) tour.openSettings(.profile);
             const switched_role: shared.Role = switch (profile.role) {
                 .harbourmaster => .captain,
                 .captain => .harbourmaster,
             };
-            if (opened.item(ui, if (switched_role == .captain) "Switch to captain portal" else "Switch to harbourmaster", .{})) profile.role = switched_role;
-            if (opened.item(ui, "Settings", .{ .shortcut = "Ctrl+," })) tour.openSettings(null);
-            if (opened.item(ui, "Keyboard shortcuts", .{})) tour.shortcuts_open = true;
+            if (opened.item(ui, if (switched_role == .captain) frame_shell.message(.account_switch_to_captain, .{}) else frame_shell.message(.switch_to_harbourmaster, .{}), .{})) profile.role = switched_role;
+            if (opened.item(ui, frame_shell.message(.settings_title, .{}), .{ .shortcut = "Ctrl+," })) tour.openSettings(null);
+            if (opened.item(ui, frame_shell.message(.shortcuts_title, .{}), .{})) tour.shortcuts_open = true;
             opened.separator(ui);
-            if (opened.item(ui, "About zui", .{})) tour.openAbout();
-            if (opened.item(ui, "Sign out", .{})) tour.sign_out_open = true;
+            if (opened.item(ui, frame_shell.message(.about_title, .{}), .{})) tour.openAbout();
+            if (opened.item(ui, frame_shell.message(.account_sign_out, .{}), .{})) tour.sign_out_open = true;
         }
 
         fn captionButtons(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const maximized = ui.environment().window_maximized;
-            if (captionButton(ui, frame_shell, ids.minimize, .minimize_button, "Minimize")) tour.window_request = .minimize;
-            if (captionButton(ui, frame_shell, ids.maximize, .maximize_button, if (maximized) "Restore" else "Maximize")) tour.window_request = .toggle_maximized;
-            if (captionButton(ui, frame_shell, ids.close, .close_button, "Close")) tour.window_request = .close;
+            if (captionButton(ui, frame_shell, ids.minimize, .minimize_button, frame_shell.message(.caption_minimize, .{}), false)) tour.window_request = .minimize;
+            if (captionButton(ui, frame_shell, ids.maximize, .maximize_button, if (maximized) frame_shell.message(.caption_restore, .{}) else frame_shell.message(.caption_maximize, .{}), maximized)) tour.window_request = .toggle_maximized;
+            if (captionButton(ui, frame_shell, ids.close, .close_button, frame_shell.message(.close_button, .{}), false)) tour.window_request = .close;
         }
 
         /// True for the keyboard's click or an assistive technology's
         /// invoke. A pointer's press on a caption button is the host's,
         /// which works the button and ends the press without a click.
-        fn captionButton(ui: *Ui, frame_shell: *const Shell, id: zui.Id, kind: zui.ChromeKind, label: []const u8) bool {
+        fn captionButton(ui: *Ui, frame_shell: *const Shell, id: zui.Id, kind: zui.ChromeKind, label: []const u8, restoring: bool) bool {
             const colors = frame_shell.colors;
             const state = ui.widgetState(id);
             const focus_shown = ui.focused(id) and ui.focusVisible();
@@ -778,7 +777,7 @@ pub fn Tour(comptime kit: type) type {
             const glyph = if (kind == .close_button and (state == .hovered or state == .pressed)) colors.get(.on_danger) else colors.get(.on_surface);
             switch (kind) {
                 .minimize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(1) } }, .decoration = .{ .background = glyph } }),
-                .maximize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(caption_glyph_side) } }, .decoration = .{ .border = .{ .color = glyph, .widths = .all(1) }, .corner_radius = .all(if (std.mem.eql(u8, label, "Restore")) 3 else 1) } }),
+                .maximize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(caption_glyph_side) } }, .decoration = .{ .border = .{ .color = glyph, .widths = .all(1) }, .corner_radius = .all(if (restoring) 3 else 1) } }),
                 else => frame_shell.labelColored(ui, .body, glyph, "X"),
             }
             return ui.clicked(id);
@@ -791,8 +790,7 @@ pub fn Tour(comptime kit: type) type {
             if (tour.banner_dismissed) return;
             const widgets = frame_shell.widgets;
             const snapshot = frame_shell.port.snapshot;
-            var message_bytes: [128]u8 = undefined;
-            const message = std.fmt.bufPrint(&message_bytes, "TRAINING ENVIRONMENT · {s} · scenario \"{s}\"", .{ snapshot.speed.describe(), snapshot.scenario().name }) catch "TRAINING ENVIRONMENT";
+            const message = frame_shell.message(.banner_message, .{ .speed = snapshot.speed.describe(), .scenario = snapshot.scenario().name });
             const shown = widgets.banner(ui, ids.banner, .{ .message = message, .dismissible = true });
             if (shown.dismissed) {
                 tour.banner_dismissed = true;
@@ -803,24 +801,25 @@ pub fn Tour(comptime kit: type) type {
                 .layout = .{ .child_gap = 8, .child_alignment = .{ .y = .center } },
             });
             defer ui.close();
-            frame_shell.labelColored(ui, .caption, frame_shell.colors.get(.on_accent_container), "Scenario");
+            const scenario_label = frame_shell.message(.banner_scenario_label, .{});
+            frame_shell.labelColored(ui, .caption, frame_shell.colors.get(.on_accent_container), scenario_label);
             var chosen: usize = snapshot.scenario_index;
-            if (widgets.dropdown(ui, ids.@"banner.scenario", &chosen, &scenario_names, .{ .label = "Scenario" })) tour.restartPort(@intCast(chosen));
+            if (widgets.dropdown(ui, ids.@"banner.scenario", &chosen, &scenario_names, .{ .label = scenario_label })) tour.restartPort(@intCast(chosen));
         }
 
         /// The page's title and tagline, and the button that opens its own
         /// toggles when it has any.
         fn pageHeader(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
-            const info = kit.info(tour.current);
             ui.open(.{ .id = ids.page_header, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
             defer ui.close();
-            frame_shell.label(ui, .heading, info.title);
-            frame_shell.label(ui, .caption, info.tagline);
+            frame_shell.label(ui, .heading, messages_module.titleOf(frame_shell.messages, tour.current));
+            frame_shell.label(ui, .caption, messages_module.taglineOf(frame_shell.messages, tour.current));
             frame_shell.spacer(ui);
             if (!screenHasMenuToggles(tour.current)) return;
-            _ = widgets.button(ui, ids.view_options, "View options", .{ .variant = .secondary, .size = .small });
-            const panel = widgets.popover(ui, ids.@"view_options.panel", ids.view_options, &tour.view_options_open, .{ .label = "View options" }) orelse return;
+            const view_options_label = frame_shell.message(.view_options_label, .{});
+            _ = widgets.button(ui, ids.view_options, view_options_label, .{ .variant = .secondary, .size = .small });
+            const panel = widgets.popover(ui, ids.@"view_options.panel", ids.view_options, &tour.view_options_open, .{ .label = view_options_label }) orelse return;
             defer panel.end(ui);
             tour.declareScreenMenuToggles(ui, frame_shell);
         }
@@ -846,11 +845,11 @@ pub fn Tour(comptime kit: type) type {
             const colors = frame_shell.colors;
             ui.open(.{
                 .id = ids.rail,
-                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(rail_width), .height = .grow } },
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fitBetween(rail_least_width, rail_most_width), .height = .grow } },
                 .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = 1 } } },
             });
             defer ui.close();
-            const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = "Pages" });
+            const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = frame_shell.message(.rail_label, .{}) });
             defer area.end(ui);
 
             switch (tour.settings.profile.role) {
@@ -859,8 +858,9 @@ pub fn Tour(comptime kit: type) type {
         }
 
         fn railList(tour: *Self, ui: *Ui, frame_shell: *const Shell, comptime rows: type) void {
-            var selected = rows.findRow(tour.current) orelse rows.items.len;
-            if (frame_shell.widgets.navigationList(ui, rail_screens_id, &rows.items, &selected, .{ .label = "Pages" })) {
+            var selected = rows.findRow(tour.current) orelse rows.screens.len;
+            const items = rows.itemsIn(frame_shell.messages);
+            if (frame_shell.widgets.navigationList(ui, rail_screens_id, &items, &selected, .{ .label = frame_shell.message(.rail_label, .{}) })) {
                 tour.requested_screen = rows.screens[selected];
             }
         }
@@ -892,9 +892,10 @@ pub fn Tour(comptime kit: type) type {
             defer ui.close();
             ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(16) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(1.5) } });
             if (captain_portal.captainVessel(frame_shell.port.snapshot)) |vessel| {
-                frame_shell.print(ui, .body, "Captain portal · MV {f}", .{vessel.name});
-            } else frame_shell.label(ui, .body, "Captain portal");
-            if (frame_shell.widgets.button(ui, captain_portal.role_strip_switch_id, "Switch to harbourmaster", .{ .variant = .tertiary, .size = .small })) tour.settings.profile.role = .harbourmaster;
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                frame_shell.label(ui, .body, frame_shell.message(.role_strip_vessel, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes) }));
+            } else frame_shell.label(ui, .body, frame_shell.message(.section_captain, .{}));
+            if (frame_shell.widgets.button(ui, captain_portal.role_strip_switch_id, frame_shell.message(.switch_to_harbourmaster, .{}), .{ .variant = .tertiary, .size = .small })) tour.settings.profile.role = .harbourmaster;
         }
 
         /// Counts this frame's berth requests for the notifications bell.
@@ -945,16 +946,15 @@ pub fn Tour(comptime kit: type) type {
         /// performance panel, unless Settings hides it.
         fn statusBar(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const data = kit.zui_widgets_data.of(frame_shell.widgets);
-            data.statusBar(ui, ids.status_bar, .{ .label = "Status" });
+            data.statusBar(ui, ids.status_bar, .{ .label = frame_shell.message(.status_label, .{}) });
             defer ui.close();
             portStatus(ui, frame_shell);
             const diagnostics = tour.perf.diagnostics;
             if (diagnostics.ok()) {
-                data.statusText(ui, "Diagnostics ok");
+                data.statusText(ui, frame_shell.message(.status_diagnostics_ok, .{}));
             } else {
-                var problems: [48]u8 = undefined;
                 const count = diagnostics.exceeded.count() + diagnostics.duplicate_ids + diagnostics.refused_publishes;
-                const text = std.fmt.bufPrint(&problems, "Diagnostics: {d} {s}", .{ count, if (count == 1) "problem" else "problems" }) catch "Diagnostics: problems";
+                const text = frame_shell.message(.status_diagnostics_problems, .{ .count = @as(u32, @intCast(count)) });
                 if (diagnosticsWarning(ui, frame_shell, text)) tour.performance_open = true;
             }
             frame_shell.spacer(ui);
@@ -993,18 +993,24 @@ pub fn Tour(comptime kit: type) type {
             const widgets = frame_shell.widgets;
             const data = kit.zui_widgets_data.of(widgets);
             const snapshot = frame_shell.port.snapshot;
-            ui.open(.{ .id = ids.@"status.connection", .semantics = .{ .role = .status, .label = "Connected" }, .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
+            const connected = frame_shell.message(.status_connected, .{});
+            ui.open(.{ .id = ids.@"status.connection", .semantics = .{ .role = .status, .label = connected }, .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
             ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(loop_dot_side), .height = .fixed(loop_dot_side) } }, .decoration = .{ .background = frame_shell.colors.get(.success), .corner_radius = .all(loop_dot_side / 2) } });
-            data.statusText(ui, "Connected");
+            data.statusText(ui, connected);
             ui.close();
             data.statusText(ui, "·");
-            const tracked: kit.Widgets.ReadoutOptions = if (frame_shell.stress.extra_vessels == 0) .{ .widest = "99", .overflow = "99+", .label = "Vessels tracked" } else .{ .widest = "9999", .overflow = "9999+", .label = "Vessels tracked" };
+            const vessels_label = frame_shell.message(.status_vessels_label, .{});
+            const tracked: kit.Widgets.ReadoutOptions = if (frame_shell.stress.extra_vessels == 0) .{ .widest = "99", .overflow = "99+", .label = vessels_label } else .{ .widest = "9999", .overflow = "9999+", .label = vessels_label };
             widgets.readout(ui, ids.@"status.vessels", tracked, "{d}", .{snapshot.vessel_count + frame_shell.stress.extra_vessels});
-            data.statusText(ui, "vessels tracked");
+            data.statusText(ui, frame_shell.message(.status_vessels_tracked, .{}));
             data.statusText(ui, "·");
-            data.statusText(ui, "grid");
-            widgets.readout(ui, ids.@"status.grid", .{ .widest = "100", .unit = "%", .overflow = "999+", .label = "Grid load" }, "{d}", .{snapshot.gridPercent()});
-            if (frame_shell.port.telemetry_paused) data.statusText(ui, "· Telemetry paused: not on screen");
+            data.statusText(ui, frame_shell.message(.status_grid, .{}));
+            widgets.readout(ui, ids.@"status.grid", .{ .widest = "100", .unit = "%", .overflow = "999+", .label = frame_shell.message(.status_grid_load, .{}) }, "{d}", .{snapshot.gridPercent()});
+            if (frame_shell.port.telemetry_paused) {
+                ui.open(.{ .id = ids.@"status.telemetry_paused", .scroll = .{ .horizontal = true, .vertical = false } });
+                defer ui.close();
+                data.statusText(ui, frame_shell.message(.status_telemetry_paused, .{}));
+            }
         }
 
         /// What floats over the page: the command palette, the dialogs the
@@ -1014,37 +1020,67 @@ pub fn Tour(comptime kit: type) type {
             const about_chosen = tour.about_chosen;
             tour.about_chosen = false;
             const making_waves = kit.offers(.clickable_chaos) and std.ascii.eqlIgnoreCase(std.mem.trim(u8, tour.palette_query.slice(), " "), make_waves_query);
-            const listed: []const Command = if (making_waves) &make_waves_commands else &commands;
-            if (kit.zui_widgets_data.of(widgets).commandPalette(ui, ids.palette, &tour.palette_open, listed, .{ .query = &tour.palette_query, .placeholder = "Search pages and commands" })) |index| {
+            const make_waves_commands = [_]Command{.{ .label = frame_shell.message(.palette_make_waves, .{}), .group = frame_shell.message(.clickable_chaos_title, .{}) }};
+            var command_room: [command_count]Command = undefined;
+            const listed: []const Command = if (making_waves) &make_waves_commands else paletteCommands(frame_shell.messages, &command_room);
+            if (kit.zui_widgets_data.of(widgets).commandPalette(ui, ids.palette, &tour.palette_open, listed, .{ .query = &tour.palette_query, .placeholder = frame_shell.message(.palette_placeholder, .{}), .label = frame_shell.message(.palette_label, .{}) })) |index| {
                 if (making_waves) tour.makeWaves() else tour.runCommand(index);
             }
             if (about_chosen) tour.openAbout();
             tour.aboutDialog(ui, frame_shell);
 
-            if (widgets.dialog(ui, ids.shortcuts, &tour.shortcuts_open, .{ .title = "Keyboard shortcuts" })) |dialog| {
-                for (keyboard_shortcuts) |row| {
-                    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12 } });
-                    defer ui.close();
-                    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(shortcut_keys_width) } } });
-                    ui.text(row.keys, frame_shell.style(.body, frame_shell.colors.get(.on_surface)));
-                    ui.close();
-                    frame_shell.label(ui, .body, row.action);
-                }
+            if (widgets.dialog(ui, ids.shortcuts, &tour.shortcuts_open, .{ .title = frame_shell.message(.shortcuts_title, .{}) })) |dialog| {
+                shortcutRow(ui, frame_shell, "Ctrl+K", frame_shell.message(.shortcut_search, .{}));
+                shortcutRow(ui, frame_shell, "Ctrl+,", frame_shell.message(.settings_title, .{}));
+                shortcutRow(ui, frame_shell, "F1", frame_shell.message(.shortcut_handbook, .{}));
+                shortcutRow(ui, frame_shell, frame_shell.message(.shortcut_digits_keys, .{}), frame_shell.message(.shortcut_digits, .{}));
+                shortcutRow(ui, frame_shell, "Ctrl+PgUp / Ctrl+PgDn", frame_shell.message(.shortcut_neighbour_pages, .{}));
+                shortcutRow(ui, frame_shell, "Ctrl+= / Ctrl+-", frame_shell.message(.shortcut_zoom, .{}));
+                shortcutRow(ui, frame_shell, "Ctrl+I", frame_shell.message(.shortcut_performance_panel, .{}));
+                shortcutRow(ui, frame_shell, "Ctrl+L", frame_shell.message(.live_mode, .{}));
+                if (kit.Inspector != void) shortcutRow(ui, frame_shell, "F12", frame_shell.message(.shortcut_inspector, .{}));
                 dialog.end(ui);
             }
 
             if (widgets.dialog(ui, ids.sign_out, &tour.sign_out_open, .{
-                .title = "This is a training environment",
-                .description = "Berthline's simulator has no account to sign out of, and nothing done here reaches a real port.",
+                .title = frame_shell.message(.sign_out_title, .{}),
+                .description = frame_shell.message(.sign_out_description, .{}),
                 .initial_focus = ids.@"sign_out.stay",
             })) |dialog| {
                 dialog.actions(ui);
-                if (widgets.button(ui, ids.@"sign_out.stay", "Back to the port", .{})) tour.sign_out_open = false;
+                if (widgets.button(ui, ids.@"sign_out.stay", frame_shell.message(.sign_out_stay, .{}), .{})) tour.sign_out_open = false;
                 ui.close();
                 dialog.end(ui);
             }
 
             _ = widgets.toasts(ui, ids.toasts, &tour.toasts);
+        }
+
+        /// One row of the shortcuts dialog: the keys, then what they do.
+        fn shortcutRow(ui: *Ui, frame_shell: *const Shell, keys: []const u8, action: []const u8) void {
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12 } });
+            defer ui.close();
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(shortcut_keys_width) } } });
+            ui.text(keys, frame_shell.style(.body, frame_shell.colors.get(.on_surface)));
+            ui.close();
+            frame_shell.label(ui, .body, action);
+        }
+
+        /// The palette's commands in the language shown: the pages, then
+        /// what a `ShellCommand` runs.
+        fn paletteCommands(messages: *Messages, room: *[command_count]Command) []const Command {
+            const pages = messages.text(.palette_group_pages, .{});
+            inline for (palette_screens, 0..) |screen, index| {
+                room[index] = .{ .label = messages_module.titleOf(messages, screen), .shortcut = comptime shortcut.of(screen), .group = pages };
+            }
+            const commands = messages.text(.palette_group_commands, .{});
+            room[palette_screens.len..][0..4].* = .{
+                .{ .label = messages.text(.live_mode, .{}), .shortcut = "Ctrl+L", .group = commands },
+                .{ .label = messages.text(.performance_panel, .{}), .shortcut = "Ctrl+I", .group = commands },
+                .{ .label = messages.text(.shortcuts_title, .{}), .group = commands },
+                .{ .label = messages.text(.about_title, .{}), .group = messages.text(.palette_group_help, .{}) },
+            };
+            return room;
         }
 
         /// The readings a duty officer glances at, each in a slot of its
@@ -1055,52 +1091,64 @@ pub fn Tour(comptime kit: type) type {
             const widgets = frame_shell.widgets;
             const snapshot = frame_shell.port.snapshot;
             const units = frame_shell.units;
-            const panel = widgets.popover(ui, ids.watch, ids.status_bar, &tour.watch_open, .{ .placement = .above, .pinned = true, .label = "Watch" }) orelse return;
+            const panel = widgets.popover(ui, ids.watch, ids.status_bar, &tour.watch_open, .{ .placement = .above, .pinned = true, .label = frame_shell.message(.watch_title, .{}) }) orelse return;
             defer panel.end(ui);
             {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                widgets.labelWith(ui, "Watch", .{ .role = .title });
+                widgets.labelWith(ui, frame_shell.message(.watch_title, .{}), .{ .role = .title });
                 frame_shell.spacer(ui);
-                _ = widgets.toggle(ui, ids.@"watch.compare", "Compare", &tour.watch_compare, .{ .label = "Compare with a game loop" });
-                if (widgets.button(ui, ids.@"watch.close", "Close", .{ .variant = .tertiary, .size = .small })) tour.watch_open = false;
+                _ = widgets.toggle(ui, ids.@"watch.compare", frame_shell.message(.watch_compare, .{}), &tour.watch_compare, .{ .label = frame_shell.message(.watch_compare_label, .{}) });
+                if (widgets.button(ui, ids.@"watch.close", frame_shell.message(.close_button, .{}), .{ .variant = .tertiary, .size = .small })) tour.watch_open = false;
             }
 
             const clock = clockOf(snapshot.timeOfDay(), units);
-            watchRow(ui, frame_shell, "Port clock");
+            const clock_label = frame_shell.message(.clock_label, .{});
+            watchRow(ui, frame_shell, clock_label);
             switch (units.hours) {
-                .twenty_four => widgets.readout(ui, ids.@"watch.clock", .{ .widest = "88:88", .unit = clock.zone, .label = "Port clock" }, "{d:0>2}:{d:0>2}", .{ clock.hour, clock.minute }),
-                .twelve => widgets.readout(ui, ids.@"watch.clock", .{ .widest = "88:88 PM", .unit = clock.zone, .label = "Port clock" }, "{d}:{d:0>2} {s}", .{ if (clock.hour % 12 == 0) 12 else clock.hour % 12, clock.minute, if (clock.hour < 12) "AM" else "PM" }),
+                .twenty_four => widgets.readout(ui, ids.@"watch.clock", .{ .widest = "88:88", .unit = clock.zone, .label = clock_label }, "{d:0>2}:{d:0>2}", .{ clock.hour, clock.minute }),
+                .twelve => widgets.readout(ui, ids.@"watch.clock", .{ .widest = "88:88 PM", .unit = clock.zone, .label = clock_label }, "{d}:{d:0>2} {s}", .{ if (clock.hour % 12 == 0) 12 else clock.hour % 12, clock.minute, if (clock.hour < 12) "AM" else "PM" }),
             }
             ui.close();
 
             const tide_millimetres: f32 = @floatFromInt(snapshot.tide_millimetres);
-            watchRow(ui, frame_shell, "Tide");
-            widgets.readout(ui, ids.@"watch.tide", .{ .widest = "flood 88.8", .unit = if (units.depth == .metres) "m" else "ft", .label = "Tide" }, "{s} {d:.1}", .{ if (snapshot.tide_rising) "flood" else "ebb", tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
+            const tide_label = frame_shell.message(.tide_label, .{});
+            watchRow(ui, frame_shell, tide_label);
+            var widest_tide_bytes: [tide_widest_capacity]u8 = undefined;
+            widgets.readout(ui, ids.@"watch.tide", .{ .widest = widestTide(ui, frame_shell, &widest_tide_bytes), .unit = if (units.depth == .metres) "m" else "ft", .label = tide_label }, "{s} {d:.1}", .{ if (snapshot.tide_rising) frame_shell.message(.tide_flood, .{}) else frame_shell.message(.tide_ebb, .{}), tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
             ui.close();
 
             const knots = @as(f32, @floatFromInt(snapshot.weather.wind)) / 10;
-            watchRow(ui, frame_shell, "Wind");
-            widgets.readout(ui, ids.@"watch.wind", .{ .widest = "NW 888", .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = "high", .label = "Wind" }, "{s} {d:.0}", .{ compass_points[(@as(u32, snapshot.weather.direction_degrees) + 22) / 45 % compass_points.len], if (units.speed == .knots) knots else knots * 1.852 });
+            const wind_label = frame_shell.message(.wind_label, .{});
+            watchRow(ui, frame_shell, wind_label);
+            widgets.readout(ui, ids.@"watch.wind", .{ .widest = "NW 888", .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = frame_shell.message(.wind_high, .{}), .label = wind_label }, "{s} {d:.0}", .{ compass_points[(@as(u32, snapshot.weather.direction_degrees) + 22) / 45 % compass_points.len], if (units.speed == .knots) knots else knots * 1.852 });
             ui.close();
 
-            watchRow(ui, frame_shell, "Next arrival");
+            const arrival_label = frame_shell.message(.watch_arrival_label, .{});
+            watchRow(ui, frame_shell, arrival_label);
+            var widest_arrival_bytes: [Messages.capacity(.watch_arrival)]u8 = undefined;
+            const widest_arrival = frame_shell.messages.format(.watch_arrival, .{ .hours = @as(u32, 88), .minutes = "88" }, &widest_arrival_bytes);
             if (nextArrival(snapshot)) |arriving| {
                 const minutes = (arriving.estimated_eta -| snapshot.now) / std.time.s_per_min;
-                widgets.readout(ui, ids.@"watch.arrival", .{ .widest = "in 88 h 88", .overflow = "in 99+ h", .label = "Next arrival" }, "in {d} h {d:0>2}", .{ minutes / 60, minutes % 60 });
-            } else widgets.readout(ui, ids.@"watch.arrival", .{ .widest = "in 88 h 88", .label = "Next arrival" }, "{s}", .{"none due"});
+                var minutes_bytes: [2]u8 = undefined;
+                const arrival = frame_shell.message(.watch_arrival, .{ .hours = minutes / 60, .minutes = std.fmt.bufPrint(&minutes_bytes, "{d:0>2}", .{minutes % 60}) catch "00" });
+                widgets.readout(ui, ids.@"watch.arrival", .{ .widest = widest_arrival, .overflow = frame_shell.message(.watch_arrival_overflow, .{}), .label = arrival_label }, "{s}", .{arrival});
+            } else widgets.readout(ui, ids.@"watch.arrival", .{ .widest = widest_arrival, .label = arrival_label }, "{s}", .{frame_shell.message(.watch_none_due, .{})});
             ui.close();
-            if (nextArrival(snapshot)) |arriving| frame_shell.print(ui, .caption, "MV {f}", .{arriving.name});
+            if (nextArrival(snapshot)) |arriving| {
+                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                frame_shell.label(ui, .caption, frame_shell.message(.vessel_with_prefix, .{ .vessel = messages_module.textOf(arriving.name, &name_bytes) }));
+            }
 
-            watchRow(ui, frame_shell, "Grid");
-            widgets.readout(ui, ids.@"watch.grid", .{ .widest = "100", .unit = "%", .overflow = "999+", .label = "Grid load" }, "{d}", .{snapshot.gridPercent()});
+            watchRow(ui, frame_shell, frame_shell.message(.status_grid_load, .{}));
+            widgets.readout(ui, ids.@"watch.grid", .{ .widest = "100", .unit = "%", .overflow = "999+", .label = frame_shell.message(.status_grid_load, .{}) }, "{d}", .{snapshot.gridPercent()});
             ui.close();
 
             frame_shell.divider(ui);
             const frames = tour.watch_frames.total();
             ui.open(.{ .id = ids.@"watch.frames", .layout = .{ .child_gap = 4 } });
             defer ui.close();
-            frame_shell.print(ui, .tiny, "{d} {s} in the last minute · a 60 Hz loop would have drawn 3,600", .{ frames, if (frames == 1) "frame" else "frames" });
+            frame_shell.label(ui, .tiny, frame_shell.message(.watch_frames, .{ .count = frames, .loop = @as(u32, 3_600) }));
         }
 
         /// Opens a row of the watch with its name; declare the reading, then
@@ -1151,7 +1199,7 @@ pub fn Tour(comptime kit: type) type {
         /// where Sea state 9 starts.
         fn aboutDialog(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
-            const dialog = widgets.dialog(ui, ids.about, &tour.about_open, .{ .title = "About zui", .description = about_zui_paragraph, .initial_focus = ids.@"about.close" }) orelse return;
+            const dialog = widgets.dialog(ui, ids.about, &tour.about_open, .{ .title = frame_shell.message(.about_title, .{}), .description = frame_shell.message(.about_paragraph, .{}), .initial_focus = ids.@"about.close" }) orelse return;
             defer dialog.end(ui);
             frameLoop(ui, frame_shell);
             if (wave(ui, frame_shell)) {
@@ -1159,14 +1207,15 @@ pub fn Tour(comptime kit: type) type {
                 if (tour.wave_clicks >= wave_clicks_to_make_waves) tour.makeWaves();
             }
             dialog.actions(ui);
-            if (widgets.button(ui, ids.@"about.close", "Close", .{})) tour.about_open = false;
+            if (widgets.button(ui, ids.@"about.close", frame_shell.message(.close_button, .{}), .{})) tour.about_open = false;
             ui.close();
         }
 
         /// Declare, lay out, draw and sleep, each a step of the frame.
         fn frameLoop(ui: *Ui, frame_shell: *const Shell) void {
             const colors = frame_shell.colors;
-            ui.open(.{ .semantics = .{ .role = .image, .label = "A frame: declare, lay out, draw, then sleep until something changes" }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
+            const frame_steps = [_][]const u8{ frame_shell.message(.about_step_declare, .{}), frame_shell.message(.about_step_layout, .{}), frame_shell.message(.about_step_draw, .{}), frame_shell.message(.about_step_sleep, .{}) };
+            ui.open(.{ .semantics = .{ .role = .image, .label = frame_shell.message(.about_frame_label, .{}) }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
             defer ui.close();
             for (frame_steps, 0..) |step, index| {
                 if (index != 0) ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(frame_step_link_width), .height = .fixed(2) } }, .decoration = .{ .background = colors.get(.outline) } });
@@ -1188,7 +1237,7 @@ pub fn Tour(comptime kit: type) type {
                 .id = ids.@"about.wave",
                 .interactive = clickable,
                 .cursor = if (clickable) .pointer else null,
-                .semantics = .{ .role = .image, .label = "A wave" },
+                .semantics = .{ .role = .image, .label = frame_shell.message(.about_wave_label, .{}) },
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(wave_height) }, .child_gap = 2, .child_alignment = .{ .y = .end } },
             });
             defer ui.close();
@@ -1214,7 +1263,7 @@ pub fn Tour(comptime kit: type) type {
                 .interactive = true,
                 .focusable = true,
                 .cursor = .pointer,
-                .semantics = .{ .role = .button, .label = "Performance", .state = .{ .expanded = tour.performance_open } },
+                .semantics = .{ .role = .button, .label = frame_shell.message(.performance_label, .{}), .state = .{ .expanded = tour.performance_open } },
                 .layout = .{ .sizing = .{ .height = .grow }, .padding = .symmetric(8, 0), .child_gap = 12, .child_alignment = .{ .y = .center } },
                 .decoration = .{
                     .background = if (ui.hovered(ids.performance)) colors.get(.secondary_container) else null,
@@ -1226,10 +1275,11 @@ pub fn Tour(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
                 ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(loop_dot_side), .height = .fixed(loop_dot_side) } }, .decoration = .{ .background = loop.color(colors), .corner_radius = .all(loop_dot_side / 2) } });
-                widgets.readout(ui, ids.@"performance.loop", .{ .widest = widestOf(ui, widgets, &LoopState.words), .label = "Frame loop" }, "{s}", .{loop.word()});
+                const words = LoopState.wordsIn(frame_shell.messages);
+                widgets.readout(ui, ids.@"performance.loop", .{ .widest = widestOf(ui, widgets, &words), .label = frame_shell.message(.performance_loop_label, .{}) }, "{s}", .{words[@intFromEnum(loop)]});
             }
-            widgets.readout(ui, ids.@"performance.frame_time", .{ .widest = "999.99", .unit = "ms", .overflow = "999+", .label = "Last frame" }, "{d:.2}", .{perf.latest().totalMicroseconds() / std.time.us_per_ms});
-            widgets.readout(ui, ids.@"performance.frame_rate", .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = "Frames a second" }, "{d}", .{perf.frames_last_second});
+            widgets.readout(ui, ids.@"performance.frame_time", .{ .widest = "999.99", .unit = "ms", .overflow = "999+", .label = frame_shell.message(.performance_frame_time_label, .{}) }, "{d:.2}", .{perf.latest().totalMicroseconds() / std.time.us_per_ms});
+            widgets.readout(ui, ids.@"performance.frame_rate", .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = frame_shell.message(.performance_frame_rate_label, .{}) }, "{d}", .{perf.frames_last_second});
         }
 
         /// What the loop is doing: sleeping until input, waiting for a
@@ -1239,7 +1289,9 @@ pub fn Tour(comptime kit: type) type {
             wait,
             live,
 
-            const words = [_][]const u8{ "idle", "wait", "live" };
+            fn wordsIn(messages: *Messages) [3][]const u8 {
+                return .{ messages.text(.performance_loop_idle, .{}), messages.text(.performance_loop_wait, .{}), messages.text(.performance_loop_live, .{}) };
+            }
 
             fn of(next_frame: zui.NextFrame) LoopState {
                 return switch (next_frame) {
@@ -1247,10 +1299,6 @@ pub fn Tour(comptime kit: type) type {
                     .at => .wait,
                     .immediately, .next_display_frame => .live,
                 };
-            }
-
-            fn word(state: LoopState) []const u8 {
-                return words[@intFromEnum(state)];
             }
 
             fn color(state: LoopState, colors: kit.Colors) zui.Color {
@@ -1261,6 +1309,14 @@ pub fn Tour(comptime kit: type) type {
                 };
             }
         };
+
+        /// The widest a tide readout's text can be: the wider of the tide's
+        /// two words, then the widest height.
+        fn widestTide(ui: *Ui, frame_shell: *const Shell, buffer: *[tide_widest_capacity]u8) []const u8 {
+            const words = [_][]const u8{ frame_shell.message(.tide_flood, .{}), frame_shell.message(.tide_ebb, .{}) };
+            const widest_word = widestOf(ui, frame_shell.widgets, &words);
+            return std.fmt.bufPrint(buffer, "{s} 88.8", .{widest_word}) catch widest_word;
+        }
 
         /// The one of `candidates` that is widest in a readout's type.
         fn widestOf(ui: *Ui, widgets: kit.Widgets, candidates: []const []const u8) []const u8 {
@@ -1287,9 +1343,10 @@ pub fn Tour(comptime kit: type) type {
             const perf = &tour.perf;
             const look = widgets.style(ui, .popover, .idle);
             const anchor = if (tour.settings.performance_readout == .hidden) ids.status_bar else ids.performance;
-            const panel = widgets.popover(ui, ids.@"performance.panel", anchor, &tour.performance_open, .{ .label = "Performance", .placement = .above, .pinned = true }) orelse return;
+            const panel_label = frame_shell.message(.performance_label, .{});
+            const panel = widgets.popover(ui, ids.@"performance.panel", anchor, &tour.performance_open, .{ .label = panel_label, .placement = .above, .pinned = true }) orelse return;
             defer panel.end(ui);
-            widgets.labelWith(ui, "Performance", .{ .role = .title });
+            widgets.labelWith(ui, panel_label, .{ .role = .title });
             const area = widgets.scrollArea(ui, ids.@"performance.scroll", .{
                 .width = .fixed(look.size[0] - look.padding.left - look.padding.right),
                 .height = .fitBetween(0, performancePanelRoom(ui)),
@@ -1464,12 +1521,13 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
     };
     const shortcut = ShortcutOf(kit);
     return struct {
-        pub const items: [row_count]NavigationItem = rows.items;
         /// The screen each row shows; a heading's is the first of its section.
         pub const screens: [row_count]Screen = rows.screens;
+        /// Whether each row is its section's heading.
+        pub const headings: [row_count]bool = rows.headings;
 
         const rows = rows: {
-            var listed: struct { items: [row_count]NavigationItem, screens: [row_count]Screen } = undefined;
+            var listed: struct { screens: [row_count]Screen, headings: [row_count]bool, shortcuts: [row_count][]const u8 } = undefined;
             var count: usize = 0;
             for (sections) |section| {
                 var headed = false;
@@ -1477,13 +1535,15 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
                     const info = kit.info(screen);
                     if (info.section != section) continue;
                     if (!headed) {
-                        listed.items[count] = .{ .label = section.name(), .heading = true };
                         listed.screens[count] = screen;
+                        listed.headings[count] = true;
+                        listed.shortcuts[count] = "";
                         count += 1;
                         headed = true;
                     }
-                    listed.items[count] = .{ .label = info.title, .shortcut = shortcut.of(screen) };
                     listed.screens[count] = screen;
+                    listed.headings[count] = false;
+                    listed.shortcuts[count] = shortcut.of(screen);
                     count += 1;
                 }
             }
@@ -1491,18 +1551,29 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
             break :rows listed;
         };
 
+        /// The rows' items in the language `messages` shows: a heading for each
+        /// of the role's sections, then that section's screens with the keys
+        /// that reach them.
+        pub fn itemsIn(messages: *Messages) [row_count]NavigationItem {
+            var items: [row_count]NavigationItem = undefined;
+            for (&items, screens, headings, rows.shortcuts) |*item, screen, heading, keys| {
+                item.* = if (heading)
+                    .{ .label = messages_module.sectionNameOf(messages, kit.info(screen).section), .heading = true }
+                else
+                    .{ .label = messages_module.titleOf(messages, screen), .shortcut = keys };
+            }
+            return items;
+        }
+
         /// The row that shows `screen`.
         pub fn rowOf(screen: Screen) usize {
-            for (screens, items, 0..) |listed, item, row| {
-                if (listed == screen and !item.heading) return row;
-            }
-            unreachable;
+            return findRow(screen).?;
         }
 
         /// The row that shows `screen`, or null when this rail lists it not.
         pub fn findRow(screen: Screen) ?usize {
-            for (screens, items, 0..) |listed, item, row| {
-                if (listed == screen and !item.heading) return row;
+            for (screens, headings, 0..) |listed, heading, row| {
+                if (listed == screen and !heading) return row;
             }
             return null;
         }

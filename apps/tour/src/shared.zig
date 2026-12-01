@@ -53,8 +53,6 @@ pub const Screen = enum {
     clickable_chaos,
 
     pub const Info = struct {
-        title: []const u8,
-        tagline: []const u8,
         features: []const []const u8,
         section: Section,
     };
@@ -71,17 +69,6 @@ pub const Section = enum {
     captain,
     /// What no rail and no list of pages shows.
     easter_egg,
-
-    pub fn name(section: Section) []const u8 {
-        return switch (section) {
-            .operations => "Operations",
-            .cargo => "Cargo",
-            .systems => "Systems",
-            .more => "More",
-            .captain => "Captain portal",
-            .easter_egg => "Sea state",
-        };
-    }
 };
 
 /// What the Settings page sets that the tokens do not follow: the profile,
@@ -115,13 +102,6 @@ pub const Profile = struct {
 pub const Role = enum {
     harbourmaster,
     captain,
-
-    pub fn name(role: Role) []const u8 {
-        return switch (role) {
-            .harbourmaster => "Harbourmaster",
-            .captain => "Captain",
-        };
-    }
 };
 
 pub const Notifications = struct {

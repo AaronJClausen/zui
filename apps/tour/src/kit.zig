@@ -9,6 +9,7 @@ const zui_profile = @import("zui_profile");
 const zui_tracy = @import("zui_tracy");
 const shared = @import("shared.zig");
 const tour_designs = @import("designs.zig");
+const messages_module = @import("messages.zig");
 
 /// What a `Kit` is made for.
 pub const Spec = struct {
@@ -39,6 +40,7 @@ pub fn Kit(comptime spec: Spec) type {
         /// The model as the tour runs it, and what pages see of it.
         pub const port_feed = @import("port_feed.zig");
         pub const PortView = port_feed.PortView;
+        pub const Messages = messages_module.Messages;
         pub const Perf = shared.Perf;
         pub const Sources = shared.Sources;
         pub const Screen = shared.Screen;
@@ -67,7 +69,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const config = zui_app.contextConfig(Renderer, .{
             .Text = Text,
             .Sources = Sources,
-            .features = .{ .semantics = true, .chrome_regions = true, .Tracer = Tracer },
+            .features = .{ .semantics = true, .chrome_regions = true, .flex_wrap = true, .Tracer = Tracer },
             .limits = .{
                 .max_elements = 16384,
                 .max_depth = 128,
@@ -131,20 +133,20 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub fn info(screen: Screen) Screen.Info {
             return switch (screen) {
-                .dashboard => .{ .title = "Dashboard", .tagline = "What the shift needs to know right now", .section = .operations, .features = &.{ "card", "sparkline", "Task" } },
-                .schedule => .{ .title = "Schedule", .tagline = "Which ship comes in next, where and when, then watching it happen", .section = .operations, .features = &.{ "drag and drop", "dialog", "timeline" } },
-                .harbour_map => .{ .title = "Harbour", .tagline = "Seeing the port: where every vessel is, what the water is doing, what is moving", .section = .operations, .features = &.{ "Gestures", "Effects", "minimap" } },
-                .vessels => .{ .title = "Vessels", .tagline = "Looking a vessel up, and everything known about one", .section = .operations, .features = &.{ "table", "tabs", "KeyedLoads" } },
-                .manifests => .{ .title = "Manifests", .tagline = "What is on each ship, and what happens to it here", .section = .cargo, .features = &.{ "table", "tree", "propertyGrid" } },
-                .inspections => .{ .title = "Inspections", .tagline = "Clearing the containers customs or the gate flagged, from their photos", .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
-                .cargo_flow => .{ .title = "Cargo flow", .tagline = "Where cargo is moving right now, quay to yard to gate", .section = .cargo, .features = &.{ "nodeGraph", "drag", "Port commands" } },
-                .telemetry => .{ .title = "Telemetry", .tagline = "What the port's systems say, and the grid's balance", .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
-                .incidents => .{ .title = "Incidents", .tagline = "What happened, and what would have prevented it", .section = .systems, .features = &.{ "timeline", "replay", "determinism" } },
-                .settings => .{ .title = "Settings", .tagline = "Everything Berthline lets you set, in one place", .section = .more, .features = &.{ "navigationList", "groupBox", "labeledRowWith" } },
-                .handbook => .{ .title = "Handbook", .tagline = "The port's operating procedures, and how Berthline is built", .section = .more, .features = &.{ "tabs", "breadcrumbs", "card" } },
-                .clickable_chaos => .{ .title = "Sea state 9", .tagline = "Hundreds of cards in a wave, each hit where it is drawn. Escape returns to the port", .section = .easter_egg, .features = &.{ "Transform", "hit inversion" } },
-                .request_berth => .{ .title = "Request a berth", .tagline = "A master asks Saltmere for a berth, a tide window and her tugs", .section = .captain, .features = &.{ "datePicker", "numberStepper", "dropZone" } },
-                .voyage_plan => .{ .title = "Voyage plan", .tagline = "Her passage as the model sails it, and a delay reported", .section = .captain, .features = &.{ "calendar", "chart", "colorPicker" } },
+                .dashboard => .{ .section = .operations, .features = &.{ "card", "sparkline", "Task" } },
+                .schedule => .{ .section = .operations, .features = &.{ "drag and drop", "dialog", "timeline" } },
+                .harbour_map => .{ .section = .operations, .features = &.{ "Gestures", "Effects", "minimap" } },
+                .vessels => .{ .section = .operations, .features = &.{ "table", "tabs", "KeyedLoads" } },
+                .manifests => .{ .section = .cargo, .features = &.{ "table", "tree", "propertyGrid" } },
+                .inspections => .{ .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
+                .cargo_flow => .{ .section = .cargo, .features = &.{ "nodeGraph", "drag", "Port commands" } },
+                .telemetry => .{ .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
+                .incidents => .{ .section = .systems, .features = &.{ "timeline", "replay", "determinism" } },
+                .settings => .{ .section = .more, .features = &.{ "navigationList", "groupBox", "labeledRowWith" } },
+                .handbook => .{ .section = .more, .features = &.{ "tabs", "breadcrumbs", "card" } },
+                .clickable_chaos => .{ .section = .easter_egg, .features = &.{ "Transform", "hit inversion" } },
+                .request_berth => .{ .section = .captain, .features = &.{ "datePicker", "numberStepper", "dropZone" } },
+                .voyage_plan => .{ .section = .captain, .features = &.{ "calendar", "chart", "colorPicker" } },
             };
         }
 
@@ -291,9 +293,11 @@ pub fn Kit(comptime spec: Spec) type {
             requested_screen: *?Screen,
             /// What the page asks of the host's clipboard and file dialogs.
             host_services: *shared.host_services.HostServices,
+            /// The tour's messages, in the language this frame shows.
+            messages: *Messages,
 
             /// `appearance` has followed the preferences of this frame.
-            pub fn init(io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, system_environment: *const zui.Environment, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices) Shell {
+            pub fn init(messages: *Messages, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, system_environment: *const zui.Environment, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices) Shell {
                 const preferences = appearance.preferences orelse preferencesOf(system_environment, preference_choices.*);
                 return .{
                     .io = io,
@@ -316,7 +320,17 @@ pub fn Kit(comptime spec: Spec) type {
                     .environment_changes = environment_changes,
                     .requested_screen = requested_screen,
                     .host_services = host_services,
+                    .messages = messages,
                 };
+            }
+
+            /// The message `key` in the language this frame shows.
+            ///
+            /// ```zig
+            /// shell.label(ui, .caption, shell.message(.incidents_none_yet, .{}));
+            /// ```
+            pub fn message(self: *const Shell, comptime key: Messages.Key, arguments: anytype) []const u8 {
+                return self.messages.text(key, arguments);
             }
 
             pub fn font(self: *const Shell, typeface: Typeface) Ui.FontId {

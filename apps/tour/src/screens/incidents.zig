@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const messages_module = @import("../messages.zig");
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const scenarios = port.scenarios;
@@ -85,16 +86,6 @@ pub const MarkerKind = enum {
     tug_released,
     contact,
     alongside,
-
-    pub fn describe(kind: MarkerKind) []const u8 {
-        return switch (kind) {
-            .cleared => "cleared",
-            .tugs_fast => "tugs fast",
-            .tug_released => "tug cast off",
-            .contact => "contact",
-            .alongside => "alongside",
-        };
-    }
 };
 
 /// What happened at `at` in the port's time, first seen in the state at `tick`.
@@ -216,11 +207,11 @@ fn knots(tenths: u16) f32 {
     return @as(f32, @floatFromInt(tenths)) / 10;
 }
 
-fn kindName(kind: port.IncidentKind) []const u8 {
-    return switch (kind) {
-        .allision => "Allision",
-        .breaker_trip => "Breaker trip",
-    };
+/// A moment as the messages' `text` placeholders take it.
+const moment_bytes = 8;
+
+fn momentText(seconds: u32, buffer: *[moment_bytes]u8) []const u8 {
+    return messages_module.textOf(Moment{ .seconds = seconds }, buffer);
 }
 
 /// The page, declared through `kit`, the tour's `Kit`.
@@ -351,30 +342,30 @@ pub fn Using(comptime kit: type) type {
 
             fn incidentList(self: *Incidents, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
-                shell.openScrollingCard(ui, ids.@"incidents.list", "Incidents", .{ .width = .fixed(list_width), .height = .grow });
+                shell.openScrollingCard(ui, ids.@"incidents.list", shell.message(.incidents_title, .{}), .{ .width = .fixed(list_width), .height = .grow });
                 defer ui.close();
-                shell.label(ui, .caption, "RECORDED");
+                shell.label(ui, .caption, shell.message(.incidents_recorded_heading, .{}));
                 if (self.recording.incident) |incident| {
-                    var label_bytes: [96]u8 = undefined;
-                    if (widgets.button(ui, incidentRowId(0), incidentLabel(&label_bytes, incident), .{ .variant = if (self.selected == 0) .primary else .secondary, .width = .grow })) self.selected = 0;
-                    shell.print(ui, .caption, "{s}, as recorded", .{recorded_scenario.name});
+                    if (widgets.button(ui, incidentRowId(0), incidentLabel(shell, incident), .{ .variant = if (self.selected == 0) .primary else .secondary, .width = .grow })) self.selected = 0;
+                    shell.label(ui, .caption, shell.message(.incidents_scenario_recorded, .{ .scenario = recorded_scenario.name }));
                 }
                 shell.divider(ui);
-                shell.label(ui, .caption, "IN THIS RUN");
+                shell.label(ui, .caption, shell.message(.incidents_live_heading, .{}));
                 const live = self.liveIncidents();
-                if (live.len == 0) shell.label(ui, .body, "None yet.");
+                if (live.len == 0) shell.label(ui, .body, shell.message(.incidents_none_yet, .{}));
                 for (live, 1..) |incident, row| {
-                    var label_bytes: [96]u8 = undefined;
-                    if (widgets.button(ui, incidentRowId(row), incidentLabel(&label_bytes, incident), .{ .variant = if (self.selected == row) .primary else .secondary, .width = .grow })) self.selected = row;
+                    if (widgets.button(ui, incidentRowId(row), incidentLabel(shell, incident), .{ .variant = if (self.selected == row) .primary else .secondary, .width = .grow })) self.selected = row;
                 }
                 if (self.selected > live.len) self.selected = 0;
             }
 
-            fn incidentLabel(buffer: []u8, incident: port.Incident) []const u8 {
+            fn incidentLabel(shell: *const Shell, incident: port.Incident) []const u8 {
+                var moment_buffer: [moment_bytes]u8 = undefined;
+                const moment = momentText(incident.at, &moment_buffer);
                 return switch (incident.kind) {
-                    .allision => std.fmt.bufPrint(buffer, "Allision at B{d} · {f}", .{ incident.berth + 1, Moment{ .seconds = incident.at } }),
-                    .breaker_trip => std.fmt.bufPrint(buffer, "Breaker trip · {f}", .{Moment{ .seconds = incident.at }}),
-                } catch kindName(incident.kind);
+                    .allision => shell.message(.incidents_allision_label, .{ .berth = @as(u32, incident.berth) + 1, .moment = moment }),
+                    .breaker_trip => shell.message(.incidents_breaker_label, .{ .moment = moment }),
+                };
             }
 
             fn liveIncident(self: *const Incidents, ui: *Ui, shell: *const Shell) void {
@@ -382,27 +373,36 @@ pub fn Using(comptime kit: type) type {
                 const incident = self.live[self.selected - 1];
                 shell.openScrollingCard(ui, ids.@"incidents.detail", "", .{ .width = .grow, .height = .grow });
                 defer ui.close();
+                var moment_buffer: [moment_bytes]u8 = undefined;
+                const moment = momentText(incident.at, &moment_buffer);
                 switch (incident.kind) {
                     .allision => {
                         if (snapshot.vesselBySerial(incident.vessel)) |struck| {
-                            shell.print(ui, .heading, "Allision at B{d} · {f} · MV {f}", .{ incident.berth + 1, Moment{ .seconds = incident.at }, struck.name });
-                        } else shell.print(ui, .heading, "Allision at B{d} · {f}", .{ incident.berth + 1, Moment{ .seconds = incident.at } });
-                        shell.print(ui, .body, "She closed the quay at {d:.2} m/s in a {d:.1} kn gust.", .{ metresPerSecond(incident.impact_millimetres_per_second), knots(incident.wind) });
+                            var name_buffer: [messages_module.name_bytes]u8 = undefined;
+                            shell.label(ui, .heading, shell.message(.incidents_allision_vessel_heading, .{ .berth = @as(u32, incident.berth) + 1, .moment = moment, .vessel = messages_module.textOf(struck.name, &name_buffer) }));
+                        } else shell.label(ui, .heading, shell.message(.incidents_allision_label, .{ .berth = @as(u32, incident.berth) + 1, .moment = moment }));
+                        shell.label(ui, .body, shell.message(.incidents_allision_closing, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind) }));
                     },
                     .breaker_trip => {
-                        shell.print(ui, .heading, "Breaker trip · {f}", .{Moment{ .seconds = incident.at }});
-                        shell.label(ui, .body, "The quay's load passed the breaker's rating, and the cranes and reefers lost power.");
+                        shell.label(ui, .heading, shell.message(.incidents_breaker_label, .{ .moment = moment }));
+                        shell.label(ui, .body, shell.message(.incidents_breaker_cause, .{}));
                     },
                 }
-                shell.label(ui, .caption, "Your own commands made this run; the page replays the recorded scenario alone.");
+                shell.label(ui, .caption, shell.message(.incidents_live_note, .{}));
             }
 
             fn recordedIncident(self: *Incidents, ui: *Ui, shell: *const Shell) void {
                 shell.openScrollingCard(ui, ids.@"incidents.detail", "", .{ .width = .grow, .height = .grow });
                 defer ui.close();
                 if (self.recording.incident) |incident| {
-                    shell.print(ui, .heading, "{s} at B{d} · {f} · MV {f}", .{ kindName(incident.kind), incident.berth + 1, Moment{ .seconds = incident.at }, recorded_scenario.fleet[0].name });
-                    shell.print(ui, .caption, "She struck the quay at {d:.2} m/s in a {d:.1} kn gust, one tug fast of the two she was cleared with.", .{ metresPerSecond(incident.impact_millimetres_per_second), knots(incident.wind) });
+                    var moment_buffer: [moment_bytes]u8 = undefined;
+                    var name_buffer: [messages_module.name_bytes]u8 = undefined;
+                    const kind = switch (incident.kind) {
+                        .allision => shell.message(.incidents_kind_allision, .{}),
+                        .breaker_trip => shell.message(.incidents_kind_breaker_trip, .{}),
+                    };
+                    shell.label(ui, .heading, shell.message(.incidents_recorded_incident, .{ .kind = kind, .berth = @as(u32, incident.berth) + 1, .moment = momentText(incident.at, &moment_buffer), .vessel = messages_module.textOf(recorded_scenario.fleet[0].name, &name_buffer) }));
+                    shell.label(ui, .caption, shell.message(.incidents_recorded_struck, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind) }));
                 }
                 self.approach(ui, shell);
                 self.scrubber(ui, shell);
@@ -417,7 +417,7 @@ pub fn Using(comptime kit: type) type {
                 const recorded = self.recording.ticks[self.replay.tick];
                 ui.open(.{
                     .id = approach_id,
-                    .semantics = .{ .role = .image, .label = "Her approach to berth 4" },
+                    .semantics = .{ .role = .image, .label = shell.message(.incidents_approach_label, .{}) },
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(approach_height) } },
                     .decoration = .{ .background = colors.get(.surface_sunken), .corner_radius = .all(6) },
                 });
@@ -440,10 +440,10 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16 } });
                 defer ui.close();
-                shell.print(ui, .caption, "{d} m to the quay", .{recorded.metres_to_quay});
-                shell.print(ui, .caption, "closing {d:.2} m/s", .{metresPerSecond(recorded.closing_millimetres_per_second)});
-                shell.print(ui, .caption, "{d} tugs fast", .{recorded.tugs_fast});
-                shell.print(ui, .caption, "gust {d:.1} kn", .{knots(recorded.gust)});
+                shell.label(ui, .caption, shell.message(.incidents_metres_to_quay, .{ .metres = recorded.metres_to_quay }));
+                shell.label(ui, .caption, shell.message(.incidents_closing, .{ .speed = metresPerSecond(recorded.closing_millimetres_per_second) }));
+                shell.label(ui, .caption, shell.message(.incidents_tugs_fast, .{ .count = recorded.tugs_fast }));
+                shell.label(ui, .caption, shell.message(.incidents_gust, .{ .gust = knots(recorded.gust) }));
             }
 
             fn contactTick(self: *const Incidents) u32 {
@@ -467,18 +467,18 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    widgets.readout(ui, ids.@"incidents.time", .{ .widest = "88:88:88", .label = "Replay time" }, "{f}", .{Moment{ .seconds = instantOf(tick) }});
+                    widgets.readout(ui, ids.@"incidents.time", .{ .widest = "88:88:88", .label = shell.message(.incidents_replay_time_label, .{}) }, "{f}", .{Moment{ .seconds = instantOf(tick) }});
                     const before = self.markerBefore(tick);
                     const after = self.markerAfter(tick);
-                    if (widgets.button(ui, previous_id, "Previous", .{ .variant = .secondary, .size = .small, .disabled = before == null })) self.moveTo(before.?.tick);
-                    if (widgets.button(ui, play_id, if (self.playing) "Pause" else "Play", .{ .variant = .secondary, .size = .small })) {
+                    if (widgets.button(ui, previous_id, shell.message(.incidents_previous, .{}), .{ .variant = .secondary, .size = .small, .disabled = before == null })) self.moveTo(before.?.tick);
+                    if (widgets.button(ui, play_id, if (self.playing) shell.message(.incidents_pause, .{}) else shell.message(.incidents_play, .{}), .{ .variant = .secondary, .size = .small })) {
                         self.playing = !self.playing;
                         if (self.playing and self.playhead >= recording_seconds) self.moveTo(0);
                         ui.requestFrame();
                     }
-                    if (widgets.button(ui, next_id, "Next", .{ .variant = .secondary, .size = .small, .disabled = after == null })) self.moveTo(after.?.tick);
+                    if (widgets.button(ui, next_id, shell.message(.incidents_next, .{}), .{ .variant = .secondary, .size = .small, .disabled = after == null })) self.moveTo(after.?.tick);
                     var playhead = self.playhead;
-                    if (views_of(widgets).timeline(ui, timeline_id, &playhead, .{ .duration = recording_seconds, .markers = self.recording.marker_seconds[0..self.recording.marker_count], .step = port.tick_seconds, .label = "Replay" })) {
+                    if (views_of(widgets).timeline(ui, timeline_id, &playhead, .{ .duration = recording_seconds, .markers = self.recording.marker_seconds[0..self.recording.marker_count], .step = port.tick_seconds, .label = shell.message(.incidents_replay_label, .{}) })) {
                         self.playhead = playhead;
                         self.playing = false;
                         self.seek(self.playheadTick());
@@ -486,11 +486,22 @@ pub fn Using(comptime kit: type) type {
                 }
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
+                ui.wrapChildren();
                 for (self.recording.markerList(), 0..) |marker, index| {
-                    var label_bytes: [48]u8 = undefined;
-                    const label = std.fmt.bufPrint(&label_bytes, "{f} {s}", .{ Moment{ .seconds = marker.at }, marker.kind.describe() }) catch marker.kind.describe();
+                    var moment_buffer: [moment_bytes]u8 = undefined;
+                    const label = shell.message(.incidents_marker_label, .{ .moment = momentText(marker.at, &moment_buffer), .kind = markerName(shell, marker.kind) });
                     if (widgets.button(ui, markerId(index), label, .{ .variant = .tertiary, .size = .small })) self.moveTo(marker.tick);
                 }
+            }
+
+            fn markerName(shell: *const Shell, kind: MarkerKind) []const u8 {
+                return switch (kind) {
+                    .cleared => shell.message(.incidents_marker_cleared, .{}),
+                    .tugs_fast => shell.message(.incidents_marker_tugs_fast, .{}),
+                    .tug_released => shell.message(.incidents_marker_tug_released, .{}),
+                    .contact => shell.message(.incidents_marker_contact, .{}),
+                    .alongside => shell.message(.incidents_marker_alongside, .{}),
+                };
             }
 
             fn markerBefore(self: *const Incidents, tick: u32) ?Marker {
@@ -513,8 +524,12 @@ pub fn Using(comptime kit: type) type {
                 const matches = self.replayMatches();
                 ui.open(.{ .id = proof_id, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                shell.labelColored(ui, .body, if (matches) colors.get(.on_success_container) else colors.get(.on_danger_container), if (matches) "Replay matches the recorded run" else "Replay differs from the recorded run");
-                shell.print(ui, .caption, "checksum {x:0>16} at {f}, stepped again from {f}", .{ self.replay.checksum(), Moment{ .seconds = self.replay.now }, Moment{ .seconds = recorded_scenario.starts_at } });
+                shell.labelColored(ui, .body, if (matches) colors.get(.on_success_container) else colors.get(.on_danger_container), if (matches) shell.message(.incidents_replay_matches, .{}) else shell.message(.incidents_replay_differs, .{}));
+                var checksum_bytes: [16]u8 = undefined;
+                var now_bytes: [moment_bytes]u8 = undefined;
+                var start_bytes: [moment_bytes]u8 = undefined;
+                const checksum = std.fmt.bufPrint(&checksum_bytes, "{x:0>16}", .{self.replay.checksum()}) catch &checksum_bytes;
+                shell.label(ui, .caption, shell.message(.incidents_checksum, .{ .checksum = checksum, .now = momentText(self.replay.now, &now_bytes), .start = momentText(recorded_scenario.starts_at, &start_bytes) }));
             }
 
             /// A copy of the run from the scrubber's instant, with the
@@ -522,31 +537,35 @@ pub fn Using(comptime kit: type) type {
             fn whatIf(self: *Incidents, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const colors = shell.colors;
-                const group = widgets.groupBox(ui, ids.@"incidents.what_if", "What if", .{ .description = "From the scrubber's instant, keep this many tugs fast to the quay." });
+                const group = widgets.groupBox(ui, ids.@"incidents.what_if", shell.message(.incidents_what_if_title, .{}), .{ .description = shell.message(.incidents_what_if_description, .{}) });
                 defer group.end(ui);
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(12, 4), .child_gap = 12, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    shell.print(ui, .body, "from {f}", .{Moment{ .seconds = instantOf(self.playheadTick()) }});
-                    _ = widgets.numberStepper(ui, tugs_id, &self.tugs_kept, .{ .min = 1, .max = most_tugs_kept, .unit = "tugs", .label = "Tugs kept fast" });
-                    if (widgets.button(ui, run_id, "Run from here", .{ .size = .small })) {
+                    var from_bytes: [moment_bytes]u8 = undefined;
+                    shell.label(ui, .body, shell.message(.incidents_what_if_from, .{ .moment = momentText(instantOf(self.playheadTick()), &from_bytes) }));
+                    _ = widgets.numberStepper(ui, tugs_id, &self.tugs_kept, .{ .min = 1, .max = most_tugs_kept, .unit = shell.message(.incidents_tugs_unit, .{}), .label = shell.message(.incidents_tugs_kept_label, .{}) });
+                    if (widgets.button(ui, run_id, shell.message(.incidents_run, .{}), .{ .size = .small })) {
                         self.runBranch(self.playheadTick(), self.tugs_kept);
                         ui.requestFrame();
                     }
                 }
                 ui.open(.{ .id = outcome_id, .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(12, 4) } });
                 defer ui.close();
-                const outcome = self.outcome orelse return shell.label(ui, .caption, "Run a branch to see where it ends.");
-                const from: Moment = .{ .seconds = instantOf(outcome.from_tick) };
+                const outcome = self.outcome orelse return shell.label(ui, .caption, shell.message(.incidents_no_outcome, .{}));
+                var from_bytes: [moment_bytes]u8 = undefined;
+                var arrived_bytes: [moment_bytes]u8 = undefined;
+                const from = momentText(instantOf(outcome.from_tick), &from_bytes);
                 if (outcome.alongside_at) |alongside_at| {
-                    const arrived: Moment = .{ .seconds = alongside_at };
+                    const arrived = momentText(alongside_at, &arrived_bytes);
+                    const speed = metresPerSecond(outcome.impact_millimetres_per_second);
                     if (outcome.contact) {
-                        shell.printColored(ui, .body, colors.get(.on_danger_container), "From {f} with {d} tugs: contact at {f}, closing {d:.2} m/s", .{ from, outcome.tugs_kept, arrived, metresPerSecond(outcome.impact_millimetres_per_second) });
+                        shell.labelColored(ui, .body, colors.get(.on_danger_container), shell.message(.incidents_outcome_contact, .{ .from = from, .tugs = outcome.tugs_kept, .arrived = arrived, .speed = speed }));
                     } else {
-                        shell.printColored(ui, .body, colors.get(.on_success_container), "From {f} with {d} tugs: alongside at {f}, closing {d:.2} m/s, no contact", .{ from, outcome.tugs_kept, arrived, metresPerSecond(outcome.impact_millimetres_per_second) });
+                        shell.labelColored(ui, .body, colors.get(.on_success_container), shell.message(.incidents_outcome_alongside, .{ .from = from, .tugs = outcome.tugs_kept, .arrived = arrived, .speed = speed }));
                     }
                 } else {
-                    shell.print(ui, .body, "From {f} with {d} tugs: not yet alongside at {f}", .{ from, outcome.tugs_kept, Moment{ .seconds = instantOf(branch_most_ticks) } });
+                    shell.label(ui, .body, shell.message(.incidents_outcome_unfinished, .{ .from = from, .tugs = outcome.tugs_kept, .until = momentText(instantOf(branch_most_ticks), &arrived_bytes) }));
                 }
             }
 

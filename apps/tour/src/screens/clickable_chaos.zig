@@ -2,6 +2,8 @@ const std = @import("std");
 const zui = @import("zui");
 
 const wall_columns = 20;
+const controls_least_width = 300;
+const controls_most_width = 460;
 
 /// Effects the rest of the tour may declare beside the wall, such as the
 /// performance panel's shadow.
@@ -31,8 +33,8 @@ pub fn Using(comptime kit: type) type {
 
             /// The toggles the page header's View options offers while this screen is open.
             pub fn declareMenuToggles(self: *ClickableChaos, ui: *Ui, shell: *const Shell) void {
-                _ = shell.widgets.checkbox(ui, .of("menu.clickable_chaos.paused"), "Pause the wave", &self.paused, .{});
-                _ = shell.widgets.checkbox(ui, .of("menu.clickable_chaos.layout_boxes"), "Outline where layout put them", &self.show_layout_boxes, .{});
+                _ = shell.widgets.checkbox(ui, .of("menu.clickable_chaos.paused"), shell.message(.clickable_chaos_pause, .{}), &self.paused, .{});
+                _ = shell.widgets.checkbox(ui, .of("menu.clickable_chaos.layout_boxes"), shell.message(.clickable_chaos_outline_layout, .{}), &self.show_layout_boxes, .{});
             }
 
             pub fn declare(self: *ClickableChaos, ui: *Ui, shell: *const Shell) void {
@@ -65,29 +67,33 @@ pub fn Using(comptime kit: type) type {
             fn controls(self: *ClickableChaos, ui: *Ui, shell: *const Shell, hovered_card: ?usize) void {
                 const widgets = shell.widgets;
                 const colors = shell.colors;
-                shell.openScrollingCard(ui, .of("clickable_chaos.controls"), "", .{ .width = .fixed(300), .height = .grow });
+                shell.openScrollingCard(ui, .of("clickable_chaos.controls"), "", .{ .width = .fitBetween(controls_least_width, controls_most_width), .height = .grow });
                 defer ui.close();
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16 } });
                     defer ui.close();
-                    tally(ui, shell, "hits", "{d}", .{self.hits}, colors.get(.on_surface_accent));
-                    tally(ui, shell, "flipped", "{d}", .{std.mem.count(bool, &self.flipped, &.{true})}, colors.get(.on_surface_accent));
-                    if (hovered_card) |card| tally(ui, shell, "under the pointer", "#{d}", .{card + 1}, colors.get(.on_surface)) else tally(ui, shell, "under the pointer", "none", .{}, colors.get(.on_surface_muted));
+                    var hits_bytes: [kit.Messages.number_capacity]u8 = undefined;
+                    tally(ui, shell, shell.message(.clickable_chaos_hits, .{}), shell.messages.number(self.hits, 0, &hits_bytes), colors.get(.on_surface_accent));
+                    var flipped_bytes: [kit.Messages.number_capacity]u8 = undefined;
+                    tally(ui, shell, shell.message(.clickable_chaos_flipped, .{}), shell.messages.number(std.mem.count(bool, &self.flipped, &.{true}), 0, &flipped_bytes), colors.get(.on_surface_accent));
+                    if (hovered_card) |card| {
+                        tally(ui, shell, shell.message(.clickable_chaos_under_pointer, .{}), shell.message(.clickable_chaos_card_number, .{ .card = @as(u32, @intCast(card + 1)) }), colors.get(.on_surface));
+                    } else tally(ui, shell, shell.message(.clickable_chaos_under_pointer, .{}), shell.message(.clickable_chaos_no_card, .{}), colors.get(.on_surface_muted));
                 }
                 shell.divider(ui);
-                if (widgets.button(ui, .of("clickable_chaos.pause"), if (self.paused) "Resume the wave" else "Pause the wave", .{ .width = .grow })) self.paused = !self.paused;
-                shell.sliderRow(ui, .of("clickable_chaos.speed"), "speed", &self.speed, 0, 3, 0.05, "{d:.2}");
-                shell.sliderRow(ui, .of("clickable_chaos.swing"), "swing", &self.swing_degrees, 0, 90, 1, "{d:.0}");
-                _ = widgets.checkbox(ui, .of("clickable_chaos.layout_boxes"), "outline where layout put them", &self.show_layout_boxes, .{});
-                if (shell.reduced_motion) shell.label(ui, .caption, "Reduced motion is on, so the wall holds still.");
-                if (widgets.button(ui, .of("clickable_chaos.reset"), "Clear the hits", .{})) {
+                if (widgets.button(ui, .of("clickable_chaos.pause"), if (self.paused) shell.message(.clickable_chaos_resume, .{}) else shell.message(.clickable_chaos_pause, .{}), .{ .width = .grow })) self.paused = !self.paused;
+                shell.sliderRow(ui, .of("clickable_chaos.speed"), shell.message(.clickable_chaos_speed, .{}), &self.speed, 0, 3, 0.05, "{d:.2}");
+                shell.sliderRow(ui, .of("clickable_chaos.swing"), shell.message(.clickable_chaos_swing, .{}), &self.swing_degrees, 0, 90, 1, "{d:.0}");
+                _ = widgets.checkbox(ui, .of("clickable_chaos.layout_boxes"), shell.message(.clickable_chaos_outline_layout, .{}), &self.show_layout_boxes, .{});
+                if (shell.reduced_motion) shell.label(ui, .caption, shell.message(.clickable_chaos_reduced_motion, .{}));
+                if (widgets.button(ui, .of("clickable_chaos.reset"), shell.message(.clickable_chaos_clear, .{}), .{})) {
                     self.hits = 0;
                     self.flipped = @splat(false);
                 }
                 shell.divider(ui);
-                shell.print(ui, .caption, "{d} cards, each its own transform: {d} of the frame's {d} effects.", .{ card_count, card_count, Ui.limits.max_effects });
+                shell.label(ui, .caption, shell.message(.clickable_chaos_budget, .{ .cards = @as(u32, card_count), .effects = @as(u32, Ui.limits.max_effects) }));
                 shell.meter(ui, @as(f32, @floatFromInt(card_count)) / @as(f32, @floatFromInt(@max(1, Ui.limits.max_effects))), colors.get(.accent), 6);
-                shell.label(ui, .caption, "Layout never moves: each card is painted turned and scaled, and zui inverts the same transform to find which card the pointer is over, so a corner that swings into a neighbour's box still belongs to its own card.");
+                shell.label(ui, .caption, shell.message(.clickable_chaos_explanation, .{}));
             }
 
             fn wall(self: *const ClickableChaos, ui: *Ui, shell: *const Shell) void {
@@ -154,10 +160,10 @@ pub fn Using(comptime kit: type) type {
             return .indexed("clickable_chaos.card", card);
         }
 
-        fn tally(ui: *Ui, shell: *const Shell, name: []const u8, comptime format: []const u8, arguments: anytype, color: zui.Color) void {
+        fn tally(ui: *Ui, shell: *const Shell, name: []const u8, value: []const u8, color: zui.Color) void {
             ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = 2 } });
             defer ui.close();
-            shell.printColored(ui, .title, color, format, arguments);
+            shell.labelColored(ui, .title, color, value);
             shell.label(ui, .tiny, name);
         }
     };

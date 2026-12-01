@@ -111,7 +111,7 @@ test "What if: from before 03:08 two tugs kept fast bring Kestrel Ore alongside 
     try testing.expectEqual(@as(u8, 1), page.tugs_kept);
     try fixture.harness.click(F.parts.run_id);
     try testing.expect(page.outcome.?.contact);
-    try testing.expect(fixture.shows("From 03:04:00 with 1 tugs: contact at"));
+    try testing.expect(fixture.shows("From 03:04:00 with 1 tug: contact at"));
 
     try fixture.harness.click(F.parts.markerId(fixture.markerIndex(.cleared)));
     try fixture.harness.click(F.parts.tugs_id.child("increment"));

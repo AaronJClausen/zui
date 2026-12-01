@@ -21,7 +21,7 @@ after `init`.
 | `27-locale:01-localization-in-spec` Localization, in the spec | done |
 | `27-locale:02-catalogs` Message catalogs | done |
 | `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | done |
-| `27-locale:04-pseudo-locale` A pseudo-locale | in progress |
+| `27-locale:04-pseudo-locale` A pseudo-locale | in progress: slice 2 done |
 | `27-locale:05-every-script` The tour in every script | not started |
 
 ---
@@ -226,18 +226,71 @@ every screen in it.
 **Spec.** §19.13.
 
 **Status.** In progress: slice 1, the pseudo-locales in `zui_locale`,
-done; the tour's run in them waits on the tour adopting catalogs.
-`pseudo = true` declares `en-XA` and `ar-XB`, made at comptime in
-`core/zui_locale/pseudo.zig` from the base's encoded messages, so a
+and slice 2, the tour on a catalog, done; the other screens' strings
+remain. `pseudo = true` declares `en-XA` and `ar-XB`, made at comptime
+in `core/zui_locale/pseudo.zig` from the base's encoded messages, so a
 placeholder is left whole; they take the base's `LocaleData`, `ar-XB`'s
 direction right to left; `capacity` counts their bytes. A letter with no
 accented form in Latin-1 Supplement or Latin Extended-A stays, which
 SPEC.md §19.13.9 now says. A pseudo tag a catalog declares itself is a
 compile error with a case (`locale_pseudo_declared`, which replaces
 `locale_pseudo`). Ten tests in `core/zui_locale/tests.zig`, and
-`core/tests/instantiate.zig` instantiates `pseudo = true`. Remaining:
-the tour's strings in a catalog with `pseudo = true`, and its checks
-over every screen in both.
+`core/tests/instantiate.zig` instantiates `pseudo = true`.
+
+Slice 2: the tour's catalog is `apps/tour/src/locales/en.zon`, 174
+messages, made into `zui_tour.messages.Messages` with `pseudo = true`
+(`apps/tour/src/messages.zig`). Its memory, 14,234 bytes, is in the
+`Tour`, which has no allocator: `init` takes it from a buffer sized by
+the catalog's own `capacity` of each key, so `Tour.init` keeps its
+signature for the packages that call it. The tour follows
+`ui.environment().locale`; `--locale <tag>` (`en`, `en-XA`, `ar-XB`) is
+`Tour.chooseLanguage`, which selects at once and asks the environment
+for the same locale, so the host's own report does not override it. The
+root opens with `messages.mirrored()`, so `ar-XB` mirrors the shell.
+
+In the catalog: the shell's title bar, notifications, account menu,
+caption buttons, banner, page header, rail, role strip, status bar,
+command palette, dialogs and watch, with the rail's rows made in the
+language shown (`RailRowsFor.itemsIn`) and every page's name and tagline
+(`Screen.Info` no longer holds them, nor `Section` and `Role` a `name`);
+every string of Incidents, with placeholders for its times, berths and
+speeds, and a plural for its tugs; and every string of Sea state 9, with
+a plural for its cards. Left as literals: the wordmark "Berthline"; the
+port, scenario and speed names the model makes; compass points, unit
+symbols and readout overflow marks; the keys of the shortcuts dialog and
+the palette's typed "make waves"; the performance panel and its strip,
+which are instrumentation; and what `Shell.sliderRow` formats with a
+comptime format. Every other page's text, the Handbook's, Settings' and
+the rest, is still in its screen's code.
+
+The checks run in `en-XA` and `ar-XB`: "every screen fits beneath the
+shell" in both windows and all four renderers (pixels and cells, with
+and without optional commands), and "every screen audits clean" in the
+default design, in light and dark, after Tab. Every design is audited in
+English only. The layout needed these changes, each held by those
+checks: the rail is `fitBetween(236, 360)` wide; the status bar's
+telemetry note scrolls rather than widen the window past its minimum;
+Incidents' marker buttons wrap, which turns on `flex_wrap` in the Kit;
+Sea state 9's controls are `fitBetween(300, 460)` wide. A cell's width
+also needed shorter English: the title bar's search button says "Search
+Ctrl+K" and the note "Telemetry paused: off screen"; the other copy
+changes are the checkbox "Outline where layout put them" for its
+lowercase twin and "1 tug" for "1 tugs". The stage check now counts text
+past either edge of the stage but the rail's, which is on the other side
+in `ar-XB`, and a part of the shell may be 0.01 outside the window.
+
+`zig build test`: 167 to 173 tests, in 1 minute; the six new are the fit
+and the audit in the pseudo-locales, `--locale`, every offered language
+selecting itself, the environment's locale and the mirroring, and the
+brackets on a page. `zig build check` passes, for `wasm32-freestanding`
+too. `zig build tour -- --dump --every-screen` in `renderers/terminal/`
+passes in English. Its example takes no `--locale`, since
+`--every-screen` takes no other argument and the dump declares frames
+with no events; the dump passed in `en-XA` and `ar-XB`, every design and
+screen, with the language chosen in the example by hand, a change not
+committed. Remaining: the other pages' strings in the catalog, which
+make the pseudo-locale checks of those pages mean what `Done when` says,
+and `--locale` in the terminal's dump.
 
 ## 27-locale:05-every-script — The tour in every script
 

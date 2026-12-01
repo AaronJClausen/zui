@@ -162,11 +162,12 @@ pub fn Harness(comptime kit: type) type {
             return harness.frame(viewport);
         }
 
-        /// Lines of text that run past the right edge of the stage, the
-        /// area every screen lays out in. Text cut off by a clip deeper
+        /// Lines of text that run past an edge of the stage, the area every
+        /// screen lays out in, but the rail's, beside it. Text cut off by a clip deeper
         /// inside a screen, like the marquee's, is deliberate and not counted.
         pub fn textPastStage(frame_to_check: *const Ui.Frame) u32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
+            const rail = frame_to_check.rectOf(tour.rail_id).?;
             var clip_depth: usize = 0;
             var cut_off: u32 = 0;
             for (frame_to_check.commands()) |command| switch (command.payload) {
@@ -174,7 +175,11 @@ pub fn Harness(comptime kit: type) type {
                 .clip_end => clip_depth -= 1,
                 .text => {
                     const inside_stage_clip_only = clip_depth == 1;
-                    if (inside_stage_clip_only and command.bounds.x + command.bounds.width > stage.x + stage.width + 1) cut_off += 1;
+                    const left = command.bounds.x;
+                    const right = command.bounds.x + command.bounds.width;
+                    const in_rail = left >= rail.x - 1 and right <= rail.x + rail.width + 1;
+                    const past_an_edge = right > stage.x + stage.width + 1 or left < stage.x - 1;
+                    if (inside_stage_clip_only and !in_rail and past_an_edge) cut_off += 1;
                 },
                 else => {},
             };
@@ -305,31 +310,43 @@ pub fn Harness(comptime kit: type) type {
             }
         }
 
-        /// Every screen in the default window and a small one: the title
-        /// bar, the banner, the rail and the status bar lie inside the
-        /// window, nothing scrolls vertically, and in the default window
-        /// nothing scrolls or runs past the stage sideways either.
-        pub fn expectEveryScreenFitsBeneathTheShell() !void {
+        /// Shows the tour in the language `tag` names, which the next frame
+        /// follows.
+        pub fn chooseLanguage(harness: *Self, tag: []const u8) void {
+            harness.tour.chooseLanguage(tag);
+            harness.ui.release(harness.frame(default_window));
+            harness.ui.release(harness.frame(default_window));
+        }
+
+        /// Every screen in the default window and a small one, in the
+        /// language `tag` names: the title bar, the banner, the rail and the
+        /// status bar lie inside the window, nothing scrolls vertically, and
+        /// in the default window nothing scrolls or runs past the stage
+        /// sideways either.
+        pub fn expectEveryScreenFitsBeneathTheShell(tag: []const u8) !void {
             var harness: Self = .{};
             try harness.init();
             defer harness.deinit();
+            harness.chooseLanguage(tag);
+            try testing.expectEqualStrings(tag, harness.tour.messages.selected());
             for ([_][2]f32{ default_window, .{ 1100, 700 } }) |viewport| {
                 for (kit.offered_screens) |screen| {
                     _ = harness.tour.port_feed.advanceBy(ten_model_minutes);
                     const settled = harness.settledFrame(screen, viewport);
                     defer harness.ui.release(settled);
-                    try testing.expect(settled.diagnostics.ok());
+                    const shown: Shown = .{ .language = tag, .screen = screen, .viewport = viewport };
+                    try shown.expect(settled.diagnostics.ok(), "its frame's diagnostics are not ok");
                     const root = settled.rectOf(tour.root_id).?;
-                    try testing.expect(root.width <= viewport[0] and root.height <= viewport[1]);
+                    try shown.expect(root.width <= viewport[0] and root.height <= viewport[1], "the shell is larger than the window");
                     for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.scenario_dropdown_id, tour.rail_id, tour.status_bar_id, tour.stage_id }) |part| {
                         const placed = settled.rectOf(part).?;
-                        try testing.expect(placed.x >= 0 and placed.y >= 0 and placed.x + placed.width <= viewport[0] + 0.01 and placed.y + placed.height <= viewport[1] + 0.01);
+                        try shown.expect(placed.x >= -0.01 and placed.y >= -0.01 and placed.x + placed.width <= viewport[0] + 0.01 and placed.y + placed.height <= viewport[1] + 0.01, "a part of the shell is outside the window");
                     }
                     const overflow = stageOverflow(settled);
-                    try testing.expectEqual(@as(f32, 0), overflow[1]);
+                    try shown.expect(overflow[1] == 0, "the page scrolls vertically");
                     if (viewport[0] != default_window[0]) continue;
-                    try testing.expectEqual(@as(f32, 0), overflow[0]);
-                    try testing.expectEqual(@as(u32, 0), textPastStage(settled));
+                    try shown.expect(overflow[0] == 0, "the page scrolls sideways");
+                    try shown.expect(textPastStage(settled) == 0, "text runs past the stage");
                 }
             }
         }
@@ -348,7 +365,13 @@ test "every screen a renderer is offered declares within its limits, in the defa
 }
 
 test "every screen fits beneath the shell in the default window, and its height in a small one, in pixels and in cells" {
-    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenFitsBeneathTheShell();
+    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenFitsBeneathTheShell("en");
+}
+
+test "every screen fits beneath the shell in en-XA and ar-XB, in pixels and in cells" {
+    inline for (renderers) |Renderer| {
+        for (tour.messages.tags[1..]) |tag| try Harness(KitFor(Renderer)).expectEveryScreenFitsBeneathTheShell(tag);
+    }
 }
 
 pub fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_design.Finding) void {
@@ -372,38 +395,64 @@ test "the status bar's readout and Ctrl+I open the performance panel inside the 
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectThePerformancePanelFits();
 }
 
-test "every screen audits clean in every design, in light and dark, after Tab focuses a control, in pixels and in cells" {
-    inline for (renderers) |Renderer| {
-        const kit = KitFor(Renderer);
-        var harness: Harness(kit) = .{};
-        try harness.init();
-        defer harness.deinit();
-        const room = try testing.allocator.alloc(zui_design.Finding, 1024);
-        defer testing.allocator.free(room);
-        var finding_count: usize = 0;
-        for (kit.designs.all, 0..) |design, design_index| {
-            harness.tour.preference_choices.design = design_index;
-            for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
-                for (kit.offered_screens) |screen| {
-                    const audited = harness.frameToAudit(screen, theme);
-                    defer harness.ui.release(audited);
-                    try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
-                    try testing.expectEqual(design_index, harness.tour.appearance.design);
-                    try testing.expect(audited.diagnostics.ok());
-                    const tokens = &harness.tour.appearance.tokens;
-                    const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-                    try testing.expectEqual(0, findings.dropped);
-                    for (findings.slice()) |finding| {
-                        std.debug.print("{s}, {s}: ", .{ design.name, @typeName(Renderer) });
-                        printFinding(theme, screen, finding);
-                    }
-                    finding_count += findings.slice().len;
+/// Every offered screen of `kit`, in light and dark, in the language `tag`
+/// names, after Tab focuses a control, audits clean in the first
+/// `design_count` of `kit.designs`.
+fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design_count: usize) !void {
+    const kit = KitFor(Renderer);
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.chooseLanguage(tag);
+    try testing.expectEqualStrings(tag, harness.tour.messages.selected());
+    const room = try testing.allocator.alloc(zui_design.Finding, 1024);
+    defer testing.allocator.free(room);
+    var finding_count: usize = 0;
+    for (kit.designs.all[0..design_count], 0..) |design, design_index| {
+        harness.tour.preference_choices.design = design_index;
+        for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+            for (kit.offered_screens) |screen| {
+                const audited = harness.frameToAudit(screen, theme);
+                defer harness.ui.release(audited);
+                try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
+                try testing.expectEqual(design_index, harness.tour.appearance.design);
+                try testing.expect(audited.diagnostics.ok());
+                const tokens = &harness.tour.appearance.tokens;
+                const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
+                try testing.expectEqual(0, findings.dropped);
+                for (findings.slice()) |finding| {
+                    std.debug.print("{s}, {s}, {s}: ", .{ tag, design.name, @typeName(Renderer) });
+                    printFinding(theme, screen, finding);
                 }
+                finding_count += findings.slice().len;
             }
         }
-        try testing.expectEqual(0, finding_count);
+    }
+    try testing.expectEqual(0, finding_count);
+}
+
+test "every screen audits clean in every design, in light and dark, after Tab focuses a control, in pixels and in cells" {
+    inline for (renderers) |Renderer| try expectEveryScreenAuditsClean(Renderer, "en", KitFor(Renderer).designs.all.len);
+}
+
+test "every screen audits clean in en-XA and ar-XB, in the default design, in light and dark, after Tab focuses a control, in pixels and in cells" {
+    inline for (renderers) |Renderer| {
+        for (tour.messages.tags[1..]) |tag| try expectEveryScreenAuditsClean(Renderer, tag, 1);
     }
 }
+
+/// What a check of every screen was looking at, which it names when it fails.
+const Shown = struct {
+    language: []const u8,
+    screen: tour.Screen,
+    viewport: [2]f32,
+
+    fn expect(shown: Shown, condition: bool, comptime failure: []const u8) !void {
+        if (condition) return;
+        std.debug.print("{s}, {t}, {d} by {d}: " ++ failure ++ "\n", .{ shown.language, shown.screen, shown.viewport[0], shown.viewport[1] });
+        return error.TestUnexpectedResult;
+    }
+};
 
 /// The tour as `zui_testing.Driver` runs it, in the default window.
 pub fn Driven(comptime kit: type) type {
@@ -841,7 +890,7 @@ test "Ctrl+K and the search box open the command palette, and choosing a page sh
     try testing.expect(harness.tour.palette_open);
     const opened = harness.frame(default_window);
     try testing.expect(opened.rectOf(tour.palette_id.child("panel")) != null);
-    try testing.expect(textOf(opened, kit.info(kit.offered_screens[0]).title));
+    try testing.expect(textOf(opened, tour.messages.titleOf(&harness.tour.messages, kit.offered_screens[0])));
     harness.ui.release(opened);
     harness.pressKey(.down);
     harness.pressKey(.down);
@@ -1140,7 +1189,7 @@ test "the status bar says the port is connected, how many vessels it tracks and 
     try testing.expect(textOf(shown, "Connected") and textOf(shown, "vessels tracked"));
     try testing.expect(textOf(shown, try std.fmt.bufPrint(&count_bytes, "{d}", .{snapshot.vessel_count})));
     try testing.expect(textOf(shown, try std.fmt.bufPrint(&grid_bytes, "{d}", .{snapshot.gridPercent()})));
-    try testing.expect(textOf(shown, "· Telemetry paused: not on screen"));
+    try testing.expect(textOf(shown, "· Telemetry paused: off screen"));
     try testing.expect(!harness.tour.port_feed.telemetryDemanded());
 }
 
@@ -1192,33 +1241,34 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
 test "the rail lists Operations, Cargo, Systems and More in order, each with its screens, and Ctrl+digits, Ctrl+PgUp/PgDn, a click and Down follow it" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     const rail = tour.RailRows(kit);
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
     const captain_pages = 2;
     var headings: [4][]const u8 = undefined;
     var heading_count: usize = 0;
     var listed: usize = 0;
-    for (rail.items, rail.screens) |item, screen| {
+    const items = rail.itemsIn(&harness.tour.messages);
+    for (items, rail.screens) |item, screen| {
         if (item.heading) {
             headings[heading_count] = item.label;
             heading_count += 1;
             continue;
         }
         try testing.expectEqual(kit.offered_screens[listed], screen);
-        try testing.expectEqualStrings(kit.info(screen).section.name(), headings[heading_count - 1]);
-        try testing.expectEqualStrings(kit.info(screen).title, item.label);
+        try testing.expectEqualStrings(tour.messages.sectionNameOf(&harness.tour.messages, kit.info(screen).section), headings[heading_count - 1]);
+        try testing.expectEqualStrings(tour.messages.titleOf(&harness.tour.messages, screen), item.label);
         listed += 1;
     }
     const easter_eggs = 1;
     try testing.expectEqual(kit.offered_screens.len - captain_pages - easter_eggs, listed);
     try testing.expectEqualDeep([4][]const u8{ "Operations", "Cargo", "Systems", "More" }, headings);
-    try testing.expectEqualStrings("Ctrl+1", rail.items[rail.rowOf(kit.offered_screens[0])].shortcut);
-    try testing.expectEqualStrings("Ctrl+9", rail.items[rail.rowOf(kit.offered_screens[8])].shortcut);
-    try testing.expectEqualStrings("Ctrl+,", rail.items[rail.rowOf(.settings)].shortcut);
-    try testing.expectEqualStrings("F1", rail.items[rail.rowOf(.handbook)].shortcut);
+    try testing.expectEqualStrings("Ctrl+1", items[rail.rowOf(kit.offered_screens[0])].shortcut);
+    try testing.expectEqualStrings("Ctrl+9", items[rail.rowOf(kit.offered_screens[8])].shortcut);
+    try testing.expectEqualStrings("Ctrl+,", items[rail.rowOf(.settings)].shortcut);
+    try testing.expectEqualStrings("F1", items[rail.rowOf(.handbook)].shortcut);
     try testing.expectEqual(@as(?usize, null), rail.findRow(.clickable_chaos));
 
-    var harness: Harness(kit) = .{};
-    try harness.init();
-    defer harness.deinit();
     harness.ui.release(harness.frame(default_window));
     try testing.expectEqual(tour.Screen.dashboard, harness.tour.current);
     const control: zui.Modifiers = .{ .control = true };
@@ -1256,8 +1306,8 @@ test "the rail's rows are the xs tier apart at every density, and every one a ta
         const settings = settled.rectOf(tour.rail_screens_id.indexedChild("item", rail.rowOf(.settings))).?;
         const handbook = settled.rectOf(tour.rail_screens_id.indexedChild("item", rail.rowOf(.handbook))).?;
         try testing.expectApproxEqAbs(expected_gaps.get(density), handbook.y - (settings.y + settings.height), 0.01);
-        for (rail.items, 0..) |item, row| {
-            if (item.heading) continue;
+        for (rail.headings, 0..) |heading, row| {
+            if (heading) continue;
             const placed = settled.rectOf(tour.rail_screens_id.indexedChild("item", row)).?;
             try testing.expect(placed.height >= 24);
         }
@@ -1275,6 +1325,14 @@ pub fn textOf(frame: anytype, content: []const u8) bool {
 fn textStartingWith(frame: anytype, prefix: []const u8) ?[]const u8 {
     for (frame.commands()) |command| {
         if (command.payload == .text and std.mem.startsWith(u8, command.payload.text.content, prefix)) return command.payload.text.content;
+    }
+    return null;
+}
+
+/// The text of the first line in `frame` that ends with `suffix`.
+fn textEndingWith(frame: anytype, suffix: []const u8) ?[]const u8 {
+    for (frame.commands()) |command| {
+        if (command.payload == .text and std.mem.endsWith(u8, command.payload.text.content, suffix)) return command.payload.text.content;
     }
     return null;
 }
@@ -1540,6 +1598,82 @@ test "the options take the targets' flags" {
     try testing.expectEqual(@as(?u64, null), visiting.frame_limit);
     try testing.expectError(error.ConflictingArguments, tour.Options.parse(&.{ "tour", "--visit-every-screen", "30", "--frames", "600" }));
     try testing.expectError(error.ConflictingArguments, tour.Options.parse(&.{ "tour", "--cycle", "50", "--visit-every-screen", "30" }));
+}
+
+test "the option --locale takes the tour's languages, in any case, and no other" {
+    const pseudo: tour.Options = try .parse(&.{ "tour", "--locale", "en-XA" });
+    try testing.expectEqualStrings("en-XA", pseudo.locale.?);
+    const mirrored: tour.Options = try .parse(&.{ "tour", "--design", "default", "--locale", "ar-xb" });
+    try testing.expectEqualStrings("ar-xb", mirrored.locale.?);
+    try testing.expectEqual(@as(?[]const u8, null), (try tour.Options.parse(&.{"tour"})).locale);
+    try testing.expectError(error.UnknownLocale, tour.Options.parse(&.{ "tour", "--locale", "fr" }));
+    try testing.expectError(error.UnknownArgument, tour.Options.parse(&.{ "tour", "--locale" }));
+}
+
+test "every language the tour offers is a language its messages select" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    for (tour.messages.tags) |tag| {
+        harness.tour.messages.select(tag);
+        try testing.expectEqualStrings(tag, harness.tour.messages.selected());
+    }
+}
+
+test "the tour follows the environment's locale, and the right-to-left pseudo-locale mirrors the shell" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.ui.release(harness.settledFrame(.incidents, default_window));
+    const english = harness.tour.messages.text(.incidents_title, .{});
+    try testing.expectEqualStrings("Incidents", english);
+    try testing.expectEqualStrings("en", harness.tour.messages.selected());
+    {
+        const frame = harness.frame(default_window);
+        defer harness.ui.release(frame);
+        try testing.expect(textOf(frame, "Incidents"));
+        try testing.expect(frame.rectOf(tour.rail_id).?.x < frame.rectOf(tour.stage_id).?.x);
+    }
+
+    harness.ui.release(harness.frameWith(default_window, &.{.{ .environment = .{ .locale = try .parse("en-XA") } }}));
+    {
+        const frame = harness.frame(default_window);
+        defer harness.ui.release(frame);
+        try testing.expectEqualStrings("en-XA", harness.tour.messages.selected());
+        try testing.expect(!textOf(frame, "Incidents"));
+        try testing.expect(textOf(frame, harness.tour.messages.text(.incidents_title, .{})));
+        try testing.expect(std.mem.startsWith(u8, harness.tour.messages.text(.incidents_title, .{}), "["));
+        try testing.expect(frame.rectOf(tour.rail_id).?.x < frame.rectOf(tour.stage_id).?.x);
+    }
+
+    harness.ui.release(harness.frameWith(default_window, &.{.{ .environment = .{ .locale = try .parse("ar-XB") } }}));
+    {
+        const frame = harness.frame(default_window);
+        defer harness.ui.release(frame);
+        try testing.expectEqualStrings("ar-XB", harness.tour.messages.selected());
+        try testing.expect(frame.rectOf(tour.rail_id).?.x > frame.rectOf(tour.stage_id).?.x);
+        try testing.expect(frame.rectOf(tour.account_id).?.x < frame.rectOf(tour.search_id).?.x);
+    }
+
+    harness.tour.chooseLanguage("en");
+    harness.ui.release(harness.frame(default_window));
+    try testing.expectEqualStrings("en", harness.tour.messages.selected());
+}
+
+test "the pseudo-locales bracket every message of a screen, so text built by joining messages shows" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.chooseLanguage("en-XA");
+    const frame = harness.settledFrame(.incidents, default_window);
+    defer harness.ui.release(frame);
+    try testing.expect(textStartingWith(frame, "[") != null);
+    try testing.expect(textEndingWith(frame, "]") != null);
+    try testing.expect(textOf(frame, harness.tour.messages.text(.incidents_recorded_heading, .{})));
+    try testing.expect(textOf(frame, harness.tour.messages.text(.incidents_play, .{})));
 }
 
 test "the frames to visit every screen are each screen's frames, once for every screen" {

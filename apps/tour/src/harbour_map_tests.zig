@@ -315,7 +315,7 @@ test "with the Weather layer off the map stops reading the telemetry, and the st
     try testing.expect(!page.harness.tour.port_feed.telemetryDemanded());
     const shown = page.frame();
     defer page.harness.ui.release(shown);
-    try testing.expect(tests.textOf(shown, "· Telemetry paused: not on screen"));
+    try testing.expect(tests.textOf(shown, "· Telemetry paused: off screen"));
 }
 
 fn inCells(comptime Renderer: type) bool {

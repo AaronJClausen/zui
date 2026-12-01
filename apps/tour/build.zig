@@ -108,13 +108,13 @@ fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 }
 
 fn tourModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
-    const imports = b.allocator.alloc(std.Build.Module.Import, 15) catch @panic("out of memory");
-    for (imports[0..12], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_async", "zui_debug", "zui_tracy", "zui_profile", "zui_motion", "zui_design" }) |*import, name| {
+    const imports = b.allocator.alloc(std.Build.Module.Import, 16) catch @panic("out of memory");
+    for (imports[0..13], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_async", "zui_debug", "zui_tracy", "zui_profile", "zui_motion", "zui_design", "zui_locale" }) |*import, name| {
         import.* = .{ .name = name, .module = coreModule(b, target, optimize, core_options, name) };
     }
-    imports[12] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
-    imports[13] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
-    imports[14] = .{ .name = "zui_themes", .module = b.dependency("zui_themes", core_options.on(target, optimize)).module("zui_themes") };
+    imports[13] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
+    imports[14] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
+    imports[15] = .{ .name = "zui_themes", .module = b.dependency("zui_themes", core_options.on(target, optimize)).module("zui_themes") };
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 

@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
+const messages_module = @import("../messages.zig");
 
 /// The handbook's sections, each a tab.
 pub const Section = enum { start_here, berthing, cargo, weather, systems, for_developers };
@@ -319,7 +320,7 @@ pub fn Using(comptime kit: type) type {
                         const separated = std.fmt.bufPrint(feature_bytes[written..], "{s}{s}", .{ if (index == 0) "" else ", ", feature }) catch break;
                         written += separated.len;
                     }
-                    widgets.labeledRowWith(ui, info.title, .{ .divider_above = row != 0 });
+                    widgets.labeledRowWith(ui, messages_module.titleOf(shell.messages, screen), .{ .divider_above = row != 0 });
                     shell.label(ui, .caption, feature_bytes[0..written]);
                     ui.close();
                 }
