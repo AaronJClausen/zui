@@ -1,5 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
+const messages_module = @import("../messages.zig");
+
+const Key = messages_module.Messages.Key;
 
 const Density = enum { comfortable, compact };
 
@@ -7,7 +10,7 @@ const Density = enum { comfortable, compact };
 /// master might keep, which are not the harbourmaster's. A null theme or
 /// contrast follows the environment's.
 const View = struct {
-    name: []const u8,
+    name: Key,
     parameter: []const u8,
     theme: ?zui.Environment.Theme = null,
     contrast: ?zui.Environment.Contrast = null,
@@ -17,12 +20,12 @@ const View = struct {
 };
 
 const views = [_]View{
-    .{ .name = "Dark", .parameter = ".theme = .dark", .theme = .dark },
-    .{ .name = "Light", .parameter = ".theme = .light", .theme = .light },
-    .{ .name = "High contrast", .parameter = ".contrast = .high", .contrast = .high },
-    .{ .name = "150% text", .parameter = ".text_factor = 1.5", .text_factor = 1.5 },
-    .{ .name = "Right to left", .parameter = ".mirrored = true", .mirrored = true },
-    .{ .name = "Compact", .parameter = ".density = .compact", .density = .compact, .text_factor = 0.9 },
+    .{ .name = .dues_view_dark, .parameter = ".theme = .dark", .theme = .dark },
+    .{ .name = .dues_view_light, .parameter = ".theme = .light", .theme = .light },
+    .{ .name = .dues_view_high_contrast, .parameter = ".contrast = .high", .contrast = .high },
+    .{ .name = .dues_view_large_text, .parameter = ".text_factor = 1.5", .text_factor = 1.5 },
+    .{ .name = .dues_view_right_to_left, .parameter = ".mirrored = true", .mirrored = true },
+    .{ .name = .dues_view_compact, .parameter = ".density = .compact", .density = .compact, .text_factor = 0.9 },
 };
 
 /// The six views of one statement, as many as the master's settings
@@ -49,7 +52,7 @@ pub const Call = struct {
     reefer_units: u16,
 };
 
-const Charge = struct { name: []const u8, pence: u32 };
+const Charge = struct { name: Key, pence: u32 };
 const most_charges = 5;
 const port_dues_pence_per_metre = 3_450;
 const pilotage_pence = 68_000;
@@ -61,18 +64,18 @@ const reefer_power_pence_per_unit = 960;
 /// the reefers' shore power when she carries any.
 fn chargesOf(call: Call, room: *[most_charges]Charge) []const Charge {
     var count: usize = 0;
-    room[count] = .{ .name = "Port dues", .pence = @as(u32, call.length_metres) * port_dues_pence_per_metre };
+    room[count] = .{ .name = .dues_charge_port_dues, .pence = @as(u32, call.length_metres) * port_dues_pence_per_metre };
     count += 1;
-    room[count] = .{ .name = "Pilotage", .pence = pilotage_pence };
+    room[count] = .{ .name = .dues_charge_pilotage, .pence = pilotage_pence };
     count += 1;
     if (call.tugs != 0) {
-        room[count] = .{ .name = "Towage", .pence = @as(u32, call.tugs) * towage_pence_per_tug };
+        room[count] = .{ .name = .dues_charge_towage, .pence = @as(u32, call.tugs) * towage_pence_per_tug };
         count += 1;
     }
-    room[count] = .{ .name = "Berth hire", .pence = @as(u32, call.length_metres) * berth_hire_pence_per_metre };
+    room[count] = .{ .name = .dues_charge_berth_hire, .pence = @as(u32, call.length_metres) * berth_hire_pence_per_metre };
     count += 1;
     if (call.reefer_units != 0) {
-        room[count] = .{ .name = "Reefer power", .pence = @as(u32, call.reefer_units) * reefer_power_pence_per_unit };
+        room[count] = .{ .name = .dues_charge_reefer_power, .pence = @as(u32, call.reefer_units) * reefer_power_pence_per_unit };
         count += 1;
     }
     return room[0..count];
@@ -105,7 +108,7 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
                     defer ui.close();
-                    shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), "As the master sees it: each view is declared under her settings, as parameters of its subtree, while Berthline's stay as they are.");
+                    shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), shell.message(.dues_introduction, .{}));
                 }
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
@@ -126,7 +129,7 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    shell.label(ui, .body, view.name);
+                    shell.label(ui, .body, messages_module.plainText(shell.messages, view.name));
                     shell.spacer(ui);
                     ui.text(view.parameter, .{ .font = shell.fonts.mono, .size = 12 * shell.text_scale, .color = colors.get(.on_surface_muted), .wrap = .none });
                 }
@@ -138,11 +141,11 @@ pub fn Using(comptime kit: type) type {
                     .scroll = .{},
                 });
                 defer ui.close();
-                self.statement(ui, look, call, view_index);
+                self.statement(ui, shell, look, call, view_index);
             }
 
             /// The one declaration every view shares.
-            fn statement(self: *DuesStatement, ui: *Ui, look: Look, call: Call, view_index: usize) void {
+            fn statement(self: *DuesStatement, ui: *Ui, shell: *const Shell, look: Look, call: Call, view_index: usize) void {
                 const colors = look.colors;
                 var room: [most_charges]Charge = undefined;
                 const charges = chargesOf(call, &room);
@@ -155,15 +158,15 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = look.gap, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    look.label(ui, .heading, colors.get(.on_surface), "Port dues");
+                    look.label(ui, .heading, colors.get(.on_surface), shell.message(.dues_title, .{}));
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
-                    look.pill(ui, if (self.settled) "Settled" else "Due on sailing", if (self.settled) .success else .warning);
+                    look.pill(ui, if (self.settled) shell.message(.dues_settled, .{}) else shell.message(.dues_due_on_sailing, .{}), if (self.settled) .success else .warning);
                 }
                 look.label(ui, .caption, colors.get(.on_surface_muted), call.name);
                 for (charges) |charge| {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = look.gap } });
                     defer ui.close();
-                    look.label(ui, .caption, colors.get(.on_surface_muted), charge.name);
+                    look.label(ui, .caption, colors.get(.on_surface_muted), messages_module.plainText(shell.messages, charge.name));
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
                     look.amount(ui, .caption, colors.get(.on_surface), charge.pence);
                 }
@@ -171,7 +174,7 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = look.gap } });
                     defer ui.close();
-                    look.label(ui, .body, colors.get(.on_surface), "Total");
+                    look.label(ui, .body, colors.get(.on_surface), shell.message(.dues_total, .{}));
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
                     look.amount(ui, .body, colors.get(.on_surface), total);
                 }
@@ -179,12 +182,12 @@ pub fn Using(comptime kit: type) type {
                     const row_growth = look.toggleRowHeight() - look.toggleTrackHeight();
                     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = @max(0, look.gap - row_growth) } });
                     defer ui.close();
-                    look.toggle(ui, .indexed("dues.account", view_index), "From the line's account", &self.from_account);
-                    look.toggle(ui, .indexed("dues.agent", view_index), "A copy to the agent", &self.copy_to_agent);
+                    look.toggle(ui, .indexed("dues.account", view_index), shell.message(.dues_from_account, .{}), &self.from_account);
+                    look.toggle(ui, .indexed("dues.agent", view_index), shell.message(.dues_copy_to_agent, .{}), &self.copy_to_agent);
                 }
                 const widgets = look.widgets();
-                var buffer: [32]u8 = undefined;
-                const action = if (self.settled) "Undo the settlement" else std.fmt.bufPrint(&buffer, "Settle {f}", .{Money{ .pence = total }}) catch "Settle";
+                var amount_bytes: [32]u8 = undefined;
+                const action = if (self.settled) shell.message(.dues_undo_settlement, .{}) else shell.message(.dues_settle, .{ .amount = messages_module.textOf(Money{ .pence = total }, &amount_bytes) });
                 if (widgets.button(ui, settleId(view_index), action, .{ .width = .grow })) self.settled = !self.settled;
             }
         };

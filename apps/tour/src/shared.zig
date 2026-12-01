@@ -115,15 +115,6 @@ pub const NotificationCategory = enum {
     incidents,
     weather,
     eta_changes,
-
-    pub fn name(category: NotificationCategory) []const u8 {
-        return switch (category) {
-            .requests => "Requests",
-            .incidents => "Incidents",
-            .weather => "Weather",
-            .eta_changes => "ETA changes",
-        };
-    }
 };
 
 pub const Delivery = enum { in_app, desktop, both, none };
@@ -140,11 +131,6 @@ pub const Units = struct {
     /// Port time is UTC+1.
     pub const Clock = enum { port_time, utc };
     pub const Hours = enum { twenty_four, twelve };
-
-    pub const speed_labels = [_][]const u8{ "Knots", "km/h" };
-    pub const depth_labels = [_][]const u8{ "Metres", "Feet" };
-    pub const clock_labels = [_][]const u8{ "Port time", "UTC" };
-    pub const hours_labels = [_][]const u8{ "24-hour", "12-hour" };
 };
 
 /// Where the frame's performance shows.

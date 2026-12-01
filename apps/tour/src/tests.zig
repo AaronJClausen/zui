@@ -349,6 +349,7 @@ pub fn Harness(comptime kit: type) type {
                     try shown.expect(textPastStage(settled) == 0, "text runs past the stage");
                 }
             }
+            try harness.tour.messages.diagnostics().check();
         }
     };
 }
@@ -1674,6 +1675,32 @@ test "the pseudo-locales bracket every message of a screen, so text built by joi
     try testing.expect(textEndingWith(frame, "]") != null);
     try testing.expect(textOf(frame, harness.tour.messages.text(.incidents_recorded_heading, .{})));
     try testing.expect(textOf(frame, harness.tour.messages.text(.incidents_play, .{})));
+}
+
+test "the Handbook, Settings, Dashboard, Telemetry and Cargo flow show their text from the catalog, in brackets in en-XA" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.chooseLanguage("en-XA");
+    const probes = .{
+        .{ tour.Screen.handbook, .handbook_start_here_guide_1_title },
+        .{ tour.Screen.handbook, .handbook_view_procedures },
+        .{ tour.Screen.settings, .settings_profile_description },
+        .{ tour.Screen.dashboard, .dashboard_needs_you },
+        .{ tour.Screen.dashboard, .dashboard_activity },
+        .{ tour.Screen.telemetry, .telemetry_controls },
+        .{ tour.Screen.telemetry, .telemetry_following_newest },
+        .{ tour.Screen.cargo_flow, .cargo_flow_boxes_an_hour },
+        .{ tour.Screen.cargo_flow, .cargo_flow_port_cargo },
+    };
+    inline for (probes) |probe| {
+        const frame = harness.settledFrame(probe[0], default_window);
+        defer harness.ui.release(frame);
+        const message = harness.tour.messages.text(probe[1], .{});
+        try testing.expect(std.mem.startsWith(u8, message, "["));
+        try testing.expect(textOf(frame, message));
+    }
 }
 
 test "the frames to visit every screen are each screen's frames, once for every screen" {

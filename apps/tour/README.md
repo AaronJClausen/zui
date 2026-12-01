@@ -184,16 +184,18 @@ frame as an environment change, as an OS would report it. Every target
 takes `--design <name>` (`default`, `fluent`, `libadwaita` or `breeze`)
 to start in one design.
 
-The shell's words, and those of Incidents and Sea state 9, are messages
-of one `zui_locale` catalog, `src/locales/en.zon`, declared with
-`pseudo = true` (`src/messages.zig`). The tour follows the locale its
-environment reports, and every target takes `--locale <tag>` to show it
-in `en`, in `en-XA`, where each message is accented, 40% longer and
+The shell's words, and those of Incidents, Sea state 9, the Handbook,
+Settings, the Dashboard, Telemetry, Cargo flow and the dues statement,
+are messages of one `zui_locale` catalog, `src/locales/en.zon`, declared
+with `pseudo = true` (`src/messages.zig`). The tour follows the locale
+its environment reports, and every target takes `--locale <tag>` to show
+it in `en`, in `en-XA`, where each message is accented, 40% longer and
 bracketed so that text cut short or joined from pieces shows, or in
 `ar-XB`, the same text read right to left, which mirrors the layout. The
 catalog's memory is part of the `Tour`, made in its `init`. Everything
-else the pages say is still English, which `27-locale:04-pseudo-locale`
-moves screen by screen.
+else the pages say, and the labels of tabs and segmented controls, which
+`zui_widgets` makes from an enum's identifiers, is still English, which
+`27-locale:04-pseudo-locale` moves screen by screen.
 
 Ctrl+1 to Ctrl+0 show the first ten pages in the rail's order, Ctrl+PgDn
 and Ctrl+PgUp the next and previous, Ctrl+K opens the command palette,

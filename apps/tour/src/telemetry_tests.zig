@@ -201,7 +201,8 @@ test "a burst past the stream's capacity is refused and counted, and the status 
     try testing.expect(shown.rectOf(F.parts.drops_id) != null);
     var count_buffer: [16]u8 = undefined;
     var notice_buffer: [64]u8 = undefined;
-    const notice = try std.fmt.bufPrint(&notice_buffer, "dropped {s} lines during the {s} burst", .{ F.parts.groupedThousands(&count_buffer, dropped), F.parts.feedName(fixture.page().drops.loudest()) });
+    const feed_name = F.parts.feedName(&fixture.harness().tour.messages, fixture.page().drops.loudest());
+    const notice = try std.fmt.bufPrint(&notice_buffer, "dropped {s} lines during the {s} burst", .{ F.parts.groupedThousands(&count_buffer, dropped), feed_name });
     try testing.expect(textStartingWith(shown, notice) != null);
     try testing.expect(fixture.page().matchCount() >= tour.port_feed.telemetry_stream_capacity);
 }

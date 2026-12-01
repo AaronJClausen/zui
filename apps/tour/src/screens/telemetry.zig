@@ -4,6 +4,7 @@ const zui_async = @import("zui_async");
 const zui_glyphs = @import("zui_glyphs");
 const shared = @import("../shared.zig");
 const port_feed = @import("../port_feed.zig");
+const messages_module = @import("../messages.zig");
 const Clock = @import("dashboard.zig").Clock;
 const port = port_feed.port;
 const DemandedProducer = shared.DemandedProducer;
@@ -14,15 +15,15 @@ const telemetry_file = @This();
 pub const Feed = port.TelemetrySource;
 const feeds = std.enums.values(Feed);
 
-pub fn feedName(feed: Feed) []const u8 {
+pub fn feedName(messages: *messages_module.Messages, feed: Feed) []const u8 {
     return switch (feed) {
-        .ais => "AIS",
-        .weather => "Weather",
-        .crane => "Cranes",
-        .reefer => "Reefers",
-        .grid => "Grid",
-        .tide => "Tide",
-        .market => "Markets",
+        .ais => messages.text(.telemetry_feed_ais, .{}),
+        .weather => messages.text(.telemetry_feed_weather, .{}),
+        .crane => messages.text(.telemetry_feed_crane, .{}),
+        .reefer => messages.text(.telemetry_feed_reefer, .{}),
+        .grid => messages.text(.telemetry_feed_grid, .{}),
+        .tide => messages.text(.telemetry_feed_tide, .{}),
+        .market => messages.text(.telemetry_feed_market, .{}),
     };
 }
 
@@ -321,7 +322,7 @@ pub fn Using(comptime kit: type) type {
             /// The toggles the page header's View options offers while this page is open.
             pub fn declareMenuToggles(self: *Telemetry, ui: *Ui, shell: *const Shell) void {
                 var following = self.following;
-                if (shell.widgets.checkbox(ui, .of("menu.telemetry.follow"), "Follow the newest line", &following, .{})) {
+                if (shell.widgets.checkbox(ui, .of("menu.telemetry.follow"), shell.message(.telemetry_follow_newest, .{}), &following, .{})) {
                     if (following) self.follow() else self.hold();
                 }
             }
@@ -472,14 +473,15 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
+                ui.wrapChildren();
                 for (feeds) |feed| {
-                    if (widgets.chip(ui, feedChipId(feed), feedName(feed), .{ .selected = self.shown_feeds.getPtr(feed) }).toggled) self.matches_stale = true;
+                    if (widgets.chip(ui, feedChipId(feed), feedName(shell.messages, feed), .{ .selected = self.shown_feeds.getPtr(feed) }).toggled) self.matches_stale = true;
                 }
                 var filter_text: kit.zui_widgets.EditableText = .{ .buffer = &self.filter_bytes, .len = self.filter_len };
-                if (widgets.textField(ui, ids.@"telemetry.filter", &filter_text, .{ .placeholder = "Filter, e.g. Q2", .label = "Filter", .width = .fixed(200) }).changed) self.matches_stale = true;
+                if (widgets.textField(ui, ids.@"telemetry.filter", &filter_text, .{ .placeholder = shell.message(.telemetry_filter_placeholder, .{}), .label = shell.message(.telemetry_filter_label, .{}), .width = .fixed(200) }).changed) self.matches_stale = true;
                 self.filter_len = filter_text.len;
                 shell.spacer(ui);
-                if (widgets.button(ui, ids.@"telemetry.clear", "Clear", .{ .variant = .secondary })) self.clear();
+                if (widgets.button(ui, ids.@"telemetry.clear", shell.message(.telemetry_clear, .{}), .{ .variant = .secondary })) self.clear();
             }
 
             fn hold(self: *Telemetry) void {
@@ -545,7 +547,7 @@ pub fn Using(comptime kit: type) type {
                         .id = list_id,
                         .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
                         .scroll = .{},
-                        .semantics = .{ .role = .scroll_area, .label = "Telemetry" },
+                        .semantics = .{ .role = .scroll_area, .label = shell.message(.telemetry_title, .{}) },
                     });
                     defer ui.close();
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(first)) * row_height) } } });
@@ -553,7 +555,7 @@ pub fn Using(comptime kit: type) type {
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(self.match_count - last)) * row_height) } } });
                     if (self.match_count == 0) {
                         ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .all(16) } });
-                        shell.labelColored(ui, .body, colors.get(.on_surface_muted), if (self.kept_count == 0) "Waiting for the port's first reading..." else "No line matches the feeds and the filter.");
+                        shell.labelColored(ui, .body, colors.get(.on_surface_muted), if (self.kept_count == 0) shell.message(.telemetry_waiting, .{}) else shell.message(.telemetry_no_match, .{}));
                         ui.close();
                     }
                 }
@@ -592,15 +594,15 @@ pub fn Using(comptime kit: type) type {
                 });
                 defer ui.close();
                 if (self.following) {
-                    shell.labelColored(ui, .caption, colors.get(.on_success_container), "Following the newest line");
+                    shell.labelColored(ui, .caption, colors.get(.on_success_container), shell.message(.telemetry_following_newest, .{}));
                 } else {
-                    shell.printColored(ui, .caption, colors.get(.on_warning_container), "Held: {d} new lines below", .{self.arrived_while_held});
+                    shell.labelColored(ui, .caption, colors.get(.on_warning_container), shell.message(.telemetry_held, .{ .count = self.arrived_while_held }));
                 }
                 self.dropNotice(ui, shell);
                 shell.spacer(ui);
-                shell.printColored(ui, .caption, colors.get(.on_surface_muted), "{d}-{d} of {d}", .{ @min(first + 1, last), last, self.match_count });
-                if (!self.following and shell.widgets.button(ui, jump_id, "Jump to latest", .{ .size = .small })) self.follow();
-                if (shell.widgets.button(ui, follow_id, if (self.following) "Pause" else "Resume", .{ .variant = .secondary, .size = .small })) {
+                shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.telemetry_range, .{ .first = @as(u32, @intCast(@min(first + 1, last))), .last = @as(u32, @intCast(last)), .total = @as(u32, @intCast(self.match_count)) }));
+                if (!self.following and shell.widgets.button(ui, jump_id, shell.message(.telemetry_jump_to_latest, .{}), .{ .size = .small })) self.follow();
+                if (shell.widgets.button(ui, follow_id, if (self.following) shell.message(.telemetry_pause, .{}) else shell.message(.telemetry_resume, .{}), .{ .variant = .secondary, .size = .small })) {
                     if (self.following) self.hold() else self.follow();
                 }
             }
@@ -609,17 +611,18 @@ pub fn Using(comptime kit: type) type {
             fn dropNotice(self: *const Telemetry, ui: *Ui, shell: *const Shell) void {
                 const dropped = self.drops.total();
                 if (dropped == 0) return;
-                var count_buffer: [16]u8 = undefined;
+                var time_buffer: [16]u8 = undefined;
                 const clock: Clock = .of(self.drops.burst_started_at, shell.units);
                 ui.open(.{ .id = drops_id, .semantics = .{ .role = .status } });
                 defer ui.close();
-                shell.printColored(ui, .caption, shell.colors.get(.on_danger_container), "dropped {s} lines during the {s} burst at {f}: the stream was full", .{ groupedThousands(&count_buffer, dropped), feedName(self.drops.loudest()), clock });
+                shell.labelColored(ui, .caption, shell.colors.get(.on_danger_container), shell.message(.telemetry_dropped, .{ .count = dropped, .feed = feedName(shell.messages, self.drops.loudest()), .time = messages_module.textOf(clock, &time_buffer) }));
             }
 
             fn sidePanel(self: *Telemetry, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot) void {
                 ui.open(.{
                     .id = ids.@"telemetry.side",
                     .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(side_width), .height = .grow }, .child_gap = 12 },
+                    .scroll = .{},
                 });
                 defer ui.close();
                 self.gridCard(ui, shell, snapshot);
@@ -628,17 +631,17 @@ pub fn Using(comptime kit: type) type {
 
             fn controls(self: *Telemetry, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot) void {
                 const widgets = shell.widgets;
-                shell.openCard(ui, "Controls", .{ .width = .grow });
+                shell.openCard(ui, shell.message(.telemetry_controls, .{}), .{ .width = .grow });
                 defer ui.close();
                 {
                     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 8 } });
                     defer ui.close();
                     const paused = snapshot.crane_shift_paused;
-                    if (widgets.button(ui, pause_cranes_id, if (paused) "Resume crane shift" else "Pause crane shift", .{ .variant = .secondary, .size = .small })) {
+                    if (widgets.button(ui, pause_cranes_id, if (paused) shell.message(.telemetry_resume_crane_shift, .{}) else shell.message(.telemetry_pause_crane_shift, .{}), .{ .variant = .secondary, .size = .small })) {
                         _ = shell.port.submit(.{ .pause_crane_shift = .{ .paused = !paused } });
                     }
                     const reefers_first = snapshot.grid.reefers_first;
-                    if (widgets.button(ui, reefers_first_id, if (reefers_first) "Defer reefers again" else "Restore reefers", .{ .variant = .secondary, .size = .small })) {
+                    if (widgets.button(ui, reefers_first_id, if (reefers_first) shell.message(.telemetry_defer_reefers_again, .{}) else shell.message(.telemetry_restore_reefers, .{}), .{ .variant = .secondary, .size = .small })) {
                         _ = shell.port.submit(.{ .put_reefers_first = .{ .first = !reefers_first } });
                     }
                 }
@@ -650,55 +653,54 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    shell.label(ui, .caption, "Grid soft cap");
+                    shell.label(ui, .caption, shell.message(.telemetry_grid_soft_cap, .{}));
                     shell.spacer(ui);
-                    if (widgets.numberStepper(ui, grid_cap_id, &shown_cap, .{ .min = lowest_grid_cap_kilowatts, .max = highest_grid_cap_kilowatts, .step = grid_cap_step_kilowatts, .unit = "kW", .label = "Grid soft cap" })) {
+                    if (widgets.numberStepper(ui, grid_cap_id, &shown_cap, .{ .min = lowest_grid_cap_kilowatts, .max = highest_grid_cap_kilowatts, .step = grid_cap_step_kilowatts, .unit = "kW", .label = shell.message(.telemetry_grid_soft_cap, .{}) })) {
                         var rules = snapshot.rules;
                         rules.grid_soft_cap_kilowatts = shown_cap;
                         if (shell.port.submit(.{ .set_rules = rules })) self.requested_grid_cap = shown_cap;
                     }
                 }
-                var rating_buffer: [16]u8 = undefined;
-                const rating = groupedThousands(&rating_buffer, snapshot.rules.grid_rating_kilowatts);
-                if (shown_cap > snapshot.rules.grid_rating_kilowatts) {
-                    shell.printColored(ui, .caption, shell.colors.get(.on_danger_container), "Over the breaker's {s} kW: a peak trips it.", .{rating});
+                const rating = snapshot.rules.grid_rating_kilowatts;
+                if (shown_cap > rating) {
+                    shell.labelColored(ui, .caption, shell.colors.get(.on_danger_container), shell.message(.telemetry_over_breaker, .{ .rating = rating }));
                 } else {
-                    shell.print(ui, .caption, "The breaker is rated {s} kW.", .{rating});
+                    shell.label(ui, .caption, shell.message(.telemetry_breaker_rated, .{ .rating = rating }));
                 }
             }
 
-            fn gridState(snapshot: *const port_feed.Snapshot) struct { []const u8, kit.Emphasis } {
+            fn gridState(shell: *const Shell, snapshot: *const port_feed.Snapshot) struct { []const u8, kit.Emphasis } {
                 const grid = snapshot.grid;
-                if (grid.breaker_open_until > snapshot.now) return .{ "breaker open", .danger };
-                if (grid.shed_cranes != 0) return .{ "shedding cranes", .warning };
-                if (grid.cranes_throttled) return .{ "cranes slowed", .warning };
+                if (grid.breaker_open_until > snapshot.now) return .{ shell.message(.telemetry_grid_breaker_open, .{}), .danger };
+                if (grid.shed_cranes != 0) return .{ shell.message(.telemetry_grid_shedding_cranes, .{}), .warning };
+                if (grid.cranes_throttled) return .{ shell.message(.telemetry_grid_cranes_slowed, .{}), .warning };
                 for (snapshot.reefers) |stack| {
-                    if (stack.deferred_until > snapshot.now) return .{ "deferring reefers", .warning };
+                    if (stack.deferred_until > snapshot.now) return .{ shell.message(.telemetry_grid_deferring_reefers, .{}), .warning };
                 }
-                return .{ "balanced", .success };
+                return .{ shell.message(.telemetry_grid_balanced, .{}), .success };
             }
 
             fn gridCard(self: *Telemetry, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot) void {
                 const widgets = shell.widgets;
-                shell.openCard(ui, "Grid load", .{ .width = .grow, .height = .grow });
+                shell.openCard(ui, shell.message(.telemetry_grid_load, .{}), .{ .width = .grow, .height = .grow });
                 defer ui.close();
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    widgets.readout(ui, grid_load_id, .{ .widest = "88.88 / 88.88", .unit = "MW", .label = "Grid load and soft cap" }, "{d:.2} / {d:.2}", .{ @as(f32, @floatFromInt(snapshot.grid.load_kilowatts)) / 1000, @as(f32, @floatFromInt(snapshot.rules.grid_soft_cap_kilowatts)) / 1000 });
+                    widgets.readout(ui, grid_load_id, .{ .widest = "88.88 / 88.88", .unit = "MW", .label = shell.message(.telemetry_grid_load_and_cap, .{}) }, "{d:.2} / {d:.2}", .{ @as(f32, @floatFromInt(snapshot.grid.load_kilowatts)) / 1000, @as(f32, @floatFromInt(snapshot.rules.grid_soft_cap_kilowatts)) / 1000 });
                     shell.spacer(ui);
-                    const state, const emphasis = gridState(snapshot);
+                    const state, const emphasis = gridState(shell, snapshot);
                     shell.chip(ui, state, emphasis);
                 }
                 if (!self.shown_feeds.get(.grid)) {
-                    widgets.labelWith(ui, "The grid feed is off, so its producer has stopped and the chart waits.", .{ .role = .caption, .tone = .muted, .wrap = .words });
+                    widgets.labelWith(ui, shell.message(.telemetry_grid_feed_off, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
                     return;
                 }
                 const series = [_]kit.zui_widgets_views.Series{
-                    .{ .name = "Load, MW", .values = self.grid_load[0..self.grid_samples] },
-                    .{ .name = "Soft cap, MW", .values = self.grid_cap[0..self.grid_samples] },
+                    .{ .name = shell.message(.telemetry_series_load, .{}), .values = self.grid_load[0..self.grid_samples] },
+                    .{ .name = shell.message(.telemetry_series_soft_cap, .{}), .values = self.grid_cap[0..self.grid_samples] },
                 };
-                _ = views_of(widgets).chart(ui, grid_chart_id, &series, .{ .kind = .line, .label = "The grid's load against its soft cap, from the grid feed", .height = .grow });
+                _ = views_of(widgets).chart(ui, grid_chart_id, &series, .{ .kind = .line, .label = shell.message(.telemetry_grid_chart_label, .{}), .height = .grow });
             }
 
             /// Each feed's lines a second, from the rate sampler's `Latest`,
@@ -717,14 +719,15 @@ pub fn Using(comptime kit: type) type {
                     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .growWeighted(1) }, .child_gap = 2 } });
                     defer ui.close();
                     const history = self.rate_history.getPtrConst(feed);
+                    const feed_name = feedName(shell.messages, feed);
                     {
                         ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 4, .child_alignment = .{ .y = .center } } });
                         defer ui.close();
-                        shell.label(ui, .caption, feedName(feed));
+                        shell.label(ui, .caption, feed_name);
                         shell.spacer(ui);
-                        shell.widgets.readout(ui, rateReadoutId(feed), .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = feedName(feed) }, "{d:.0}", .{history[rate_history_length - 1]});
+                        shell.widgets.readout(ui, rateReadoutId(feed), .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = feed_name }, "{d:.0}", .{history[rate_history_length - 1]});
                     }
-                    views.sparkline(ui, rateSparklineId(feed), history, .{ .label = feedName(feed), .height = 18, .area = false, .width = .fixed(56) });
+                    views.sparkline(ui, rateSparklineId(feed), history, .{ .label = feed_name, .height = 18, .area = false, .width = .fixed(56) });
                 }
             }
 
@@ -732,7 +735,7 @@ pub fn Using(comptime kit: type) type {
                 const colors = shell.colors;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                shell.label(ui, .heading, "Lines a second");
+                shell.label(ui, .heading, shell.message(.telemetry_lines_a_second, .{}));
                 shell.spacer(ui);
                 var published: u32 = 0;
                 var dropped: u32 = 0;
@@ -740,11 +743,8 @@ pub fn Using(comptime kit: type) type {
                     published += counts.published.load(.monotonic);
                     dropped += counts.dropped.load(.monotonic);
                 }
-                var kept_buffer: [16]u8 = undefined;
-                var published_buffer: [16]u8 = undefined;
-                var dropped_buffer: [16]u8 = undefined;
-                shell.print(ui, .caption, "{s} kept of 4,096 · {s} published this run ·", .{ groupedThousands(&kept_buffer, @intCast(self.kept_count)), groupedThousands(&published_buffer, published) });
-                shell.printColored(ui, .caption, if (dropped == 0) colors.get(.on_success_container) else colors.get(.on_danger_container), "{s} dropped, the stream full", .{groupedThousands(&dropped_buffer, dropped)});
+                shell.label(ui, .caption, shell.message(.telemetry_stream_kept, .{ .kept = @as(u32, @intCast(self.kept_count)), .published = published }));
+                shell.labelColored(ui, .caption, if (dropped == 0) colors.get(.on_success_container) else colors.get(.on_danger_container), shell.message(.telemetry_stream_dropped, .{ .dropped = dropped }));
             }
 
             /// Starts the rate sampler while the page reads its rates, and

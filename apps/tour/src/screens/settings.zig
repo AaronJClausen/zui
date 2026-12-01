@@ -1,5 +1,6 @@
 const std = @import("std");
 const shared = @import("../shared.zig");
+const messages_module = @import("../messages.zig");
 
 const section_list_width = 220;
 const zoom_step_button_width = 28;
@@ -15,14 +16,12 @@ const open_harbour_map_id: shared.zui.Id = .of("settings.stress.open_map");
 const open_watch_id: shared.zui.Id = .of("settings.watch.open");
 const rules_reset_id: shared.zui.Id = .of("settings.rules.reset");
 const about_zui_id: shared.zui.Id = .of("settings.about.zui");
-const berthline_version = "Version 1.0, training environment";
 const scenario_id: shared.zui.Id = .of("settings.simulation.scenario");
 const speed_id: shared.zui.Id = .of("settings.simulation.speed");
 const weather_severity_id: shared.zui.Id = .of("settings.simulation.weather");
 const traffic_id: shared.zui.Id = .of("settings.simulation.traffic");
 const conditions_value_width = 56;
 const conditions_step_percent = 25;
-const speed_labels = [_][]const u8{ "Paused", "Real time", "10×", "30×", "120×" };
 
 /// The Port rules section's `propertyGrid` of the port's rules; a rule's
 /// row is `rules_id.child("<field of RulesForm>")`.
@@ -56,63 +55,56 @@ pub fn Using(comptime kit: type) type {
             developer,
             about,
 
-            pub fn title(section: Section) []const u8 {
+            pub fn title(section: Section, shell: *const Shell) []const u8 {
                 return switch (section) {
-                    .profile => "Profile",
-                    .appearance => "Appearance",
-                    .notifications => "Notifications",
-                    .units_and_time => "Units and time",
-                    .port_rules => "Port rules",
-                    .simulation => "Simulation",
-                    .performance => "Performance",
-                    .accessibility => "Accessibility",
-                    .developer => "Developer",
-                    .about => "About",
+                    .profile => shell.message(.settings_section_profile, .{}),
+                    .appearance => shell.message(.settings_section_appearance, .{}),
+                    .notifications => shell.message(.settings_section_notifications, .{}),
+                    .units_and_time => shell.message(.settings_section_units_and_time, .{}),
+                    .port_rules => shell.message(.settings_section_port_rules, .{}),
+                    .simulation => shell.message(.settings_section_simulation, .{}),
+                    .performance => shell.message(.settings_section_performance, .{}),
+                    .accessibility => shell.message(.settings_section_accessibility, .{}),
+                    .developer => shell.message(.settings_section_developer, .{}),
+                    .about => shell.message(.settings_section_about, .{}),
                 };
             }
         };
 
-        const section_items = items: {
-            const sections = std.enums.values(Section);
-            var listed: [sections.len]kit.zui_widgets.NavigationItem = undefined;
-            for (sections, &listed) |section, *item| item.* = .{ .label = section.title() };
-            break :items listed;
-        };
-
         fn Fixed(comptime T: type) type {
-            return struct { value: T, label: []const u8 };
+            return struct { value: T, label: messages_module.Messages.Key };
         }
 
-        const fixed_themes = [_]Fixed(zui.Environment.Theme){ .{ .value = .light, .label = "Light" }, .{ .value = .dark, .label = "Dark" } };
-        const fixed_contrasts = [_]Fixed(zui.Environment.Contrast){ .{ .value = .normal, .label = "Off" }, .{ .value = .high, .label = "On" } };
-        const color_adjustment_labels = labels: {
+        const fixed_themes = [_]Fixed(zui.Environment.Theme){ .{ .value = .light, .label = .settings_light }, .{ .value = .dark, .label = .settings_dark } };
+        const fixed_contrasts = [_]Fixed(zui.Environment.Contrast){ .{ .value = .normal, .label = .settings_off }, .{ .value = .high, .label = .settings_on } };
+        const fixed_switches = [_]Fixed(bool){ .{ .value = false, .label = .settings_off }, .{ .value = true, .label = .settings_on } };
+
+        fn colorAdjustmentLabels(shell: *const Shell) [std.enums.values(kit.zui_design.ColorAdjustment).len][]const u8 {
             var listed: [std.enums.values(kit.zui_design.ColorAdjustment).len][]const u8 = undefined;
             for (&listed, std.enums.values(kit.zui_design.ColorAdjustment)) |*label, adjustment| label.* = switch (adjustment) {
-                .off => "Off",
-                .red_green_protan => "Red–green (protan)",
-                .red_green_deutan => "Red–green (deutan)",
-                .blue_yellow => "Blue–yellow (tritan)",
-                .monochrome => "Monochrome",
+                .off => shell.message(.settings_off, .{}),
+                .red_green_protan => shell.message(.settings_color_adjustment_protan, .{}),
+                .red_green_deutan => shell.message(.settings_color_adjustment_deutan, .{}),
+                .blue_yellow => shell.message(.settings_color_adjustment_tritan, .{}),
+                .monochrome => shell.message(.settings_color_adjustment_monochrome, .{}),
             };
-            break :labels listed;
-        };
-        const fixed_switches = [_]Fixed(bool){ .{ .value = false, .label = "Off" }, .{ .value = true, .label = "On" } };
+            return listed;
+        }
 
         /// A dropdown whose first option, "System (<what the system
         /// says>)", sets `chosen` to null, and whose others fix it.
-        fn systemDropdown(ui: *Ui, widgets: kit.Widgets, id: zui.Id, comptime T: type, chosen: *?T, system: T, comptime fixed: []const Fixed(T), name: []const u8) bool {
+        fn systemDropdown(ui: *Ui, shell: *const Shell, id: zui.Id, comptime T: type, chosen: *?T, system: T, comptime fixed: []const Fixed(T), name: []const u8) bool {
             var labels: [fixed.len + 1][]const u8 = undefined;
-            var system_label_bytes: [32]u8 = undefined;
-            labels[0] = "System";
+            labels[0] = shell.message(.settings_system, .{});
             var selected: usize = 0;
             inline for (fixed, 1..) |option, index| {
-                labels[index] = option.label;
-                if (option.value == system) labels[0] = std.fmt.bufPrint(&system_label_bytes, "System ({s})", .{option.label}) catch "System";
+                labels[index] = shell.message(option.label, .{});
+                if (option.value == system) labels[0] = shell.message(.settings_system_with, .{ .choice = labels[index] });
                 if (chosen.*) |value| if (value == option.value) {
                     selected = index;
                 };
             }
-            if (!widgets.dropdown(ui, id, &selected, &labels, .{ .label = name })) return false;
+            if (!shell.widgets.dropdown(ui, id, &selected, &labels, .{ .label = name })) return false;
             chosen.* = if (selected == 0) null else fixed[selected - 1].value;
             return true;
         }
@@ -147,10 +139,12 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(section_list_width), .height = .grow } } });
                     defer ui.close();
+                    var section_items: [std.enums.values(Section).len]kit.zui_widgets.NavigationItem = undefined;
+                    for (std.enums.values(Section), &section_items) |section, *item| item.* = .{ .label = section.title(shell) };
                     var selected: usize = @intFromEnum(page.section);
-                    if (widgets.navigationList(ui, sections_id, &section_items, &selected, .{ .label = "Settings sections" })) page.section = @enumFromInt(selected);
+                    if (widgets.navigationList(ui, sections_id, &section_items, &selected, .{ .label = shell.message(.settings_sections_label, .{}) })) page.section = @enumFromInt(selected);
                 }
-                const area = widgets.scrollArea(ui, .of("settings.scroll"), .{ .child_gap = 12, .label = page.section.title() });
+                const area = widgets.scrollArea(ui, .of("settings.scroll"), .{ .child_gap = 12, .label = page.section.title(shell) });
                 defer area.end(ui);
                 const changed = switch (page.section) {
                     .profile => profile(ui, shell, &tour.settings.profile),
@@ -171,21 +165,21 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 const chosen = shell.preference_choices;
                 var changed = false;
-                const group = widgets.groupBox(ui, .of("settings.appearance"), "Appearance", .{ .description = "Every page follows these at once." });
+                const group = widgets.groupBox(ui, .of("settings.appearance"), shell.message(.settings_section_appearance, .{}), .{ .description = shell.message(.settings_appearance_description, .{}) });
 
-                widgets.labeledRowWith(ui, "Design", .{ .description = "zui's own, or the design language of a desktop." });
-                changed = widgets.dropdown(ui, design_id, &chosen.design, kit.designs.labels, .{ .label = "Design" }) or changed;
+                widgets.labeledRowWith(ui, shell.message(.settings_design, .{}), .{ .description = shell.message(.settings_design_description, .{}) });
+                changed = widgets.dropdown(ui, design_id, &chosen.design, kit.designs.labels, .{ .label = shell.message(.settings_design, .{}) }) or changed;
                 ui.close();
 
                 const system = shell.system_environment;
-                widgets.labeledRowWith(ui, "Theme", .{ .description = "Light or dark; System follows the system's.", .divider_above = true });
-                changed = systemDropdown(ui, widgets, .of("settings.theme"), zui.Environment.Theme, &chosen.theme, system.theme, &fixed_themes, "Theme") or changed;
+                widgets.labeledRowWith(ui, shell.message(.settings_theme, .{}), .{ .description = shell.message(.settings_theme_description, .{}), .divider_above = true });
+                changed = systemDropdown(ui, shell, .of("settings.theme"), zui.Environment.Theme, &chosen.theme, system.theme, &fixed_themes, shell.message(.settings_theme, .{})) or changed;
                 ui.close();
 
-                widgets.labeledRowWith(ui, "Accent", .{ .description = "The color of selections, links and the primary buttons.", .divider_above = true });
+                widgets.labeledRowWith(ui, shell.message(.settings_accent, .{}), .{ .description = shell.message(.settings_accent_description, .{}), .divider_above = true });
                 var hex_bytes: [8]u8 = undefined;
-                var system_accent_bytes: [24]u8 = undefined;
-                const system_accent_label = if (system.accent) |system_accent| std.fmt.bufPrint(&system_accent_bytes, "System (#{x:0>2}{x:0>2}{x:0>2})", .{ system_accent.r, system_accent.g, system_accent.b }) catch "System" else "System (none)";
+                var system_accent_bytes: [8]u8 = undefined;
+                const system_accent_label = if (system.accent) |system_accent| shell.message(.settings_system_with, .{ .choice = std.fmt.bufPrint(&system_accent_bytes, "#{x:0>2}{x:0>2}{x:0>2}", .{ system_accent.r, system_accent.g, system_accent.b }) catch "" }) else shell.message(.settings_system_none, .{});
                 if (widgets.button(ui, .of("settings.accent.reset"), system_accent_label, .{ .variant = .tertiary, .size = .small, .disabled = chosen.accent == null })) {
                     chosen.accent = null;
                     changed = true;
@@ -193,9 +187,9 @@ pub fn Using(comptime kit: type) type {
                 const accent = shell.colors.get(.accent);
                 const opening = ui.clicked(accent_id) and !page.accent_open;
                 if (opening) page.accent = accent;
-                _ = widgets.button(ui, accent_id, std.fmt.bufPrint(&hex_bytes, "#{x:0>2}{x:0>2}{x:0>2}", .{ accent.r, accent.g, accent.b }) catch "Accent", .{ .variant = .secondary, .size = .small });
-                if (widgets.popover(ui, accent_id.child("panel"), accent_id, &page.accent_open, .{ .label = "Accent" })) |panel| {
-                    if (kit.zui_widgets_data.of(widgets).colorPicker(ui, accent_picker_id, &page.accent, .{ .alpha = false, .label = "Accent" })) {
+                _ = widgets.button(ui, accent_id, std.fmt.bufPrint(&hex_bytes, "#{x:0>2}{x:0>2}{x:0>2}", .{ accent.r, accent.g, accent.b }) catch shell.message(.settings_accent, .{}), .{ .variant = .secondary, .size = .small });
+                if (widgets.popover(ui, accent_id.child("panel"), accent_id, &page.accent_open, .{ .label = shell.message(.settings_accent, .{}) })) |panel| {
+                    if (kit.zui_widgets_data.of(widgets).colorPicker(ui, accent_picker_id, &page.accent, .{ .alpha = false, .label = shell.message(.settings_accent, .{}) })) {
                         chosen.accent = page.accent;
                         changed = true;
                     }
@@ -204,25 +198,24 @@ pub fn Using(comptime kit: type) type {
                 }
                 ui.close();
 
-                widgets.labeledRowWith(ui, "High contrast", .{ .description = "System follows what the system reports.", .divider_above = true });
-                changed = systemDropdown(ui, widgets, .of("settings.contrast"), zui.Environment.Contrast, &chosen.contrast, system.contrast, &fixed_contrasts, "High contrast") or changed;
+                widgets.labeledRowWith(ui, shell.message(.settings_high_contrast, .{}), .{ .description = shell.message(.settings_high_contrast_description, .{}), .divider_above = true });
+                changed = systemDropdown(ui, shell, .of("settings.contrast"), zui.Environment.Contrast, &chosen.contrast, system.contrast, &fixed_contrasts, shell.message(.settings_high_contrast, .{})) or changed;
                 ui.close();
 
-                widgets.labeledRowWith(ui, "Density", .{ .description = "How tightly controls and rows are spaced.", .divider_above = true });
-                changed = widgets.segmented(ui, .of("settings.density"), &chosen.density, .{ .label = "Density" }) or changed;
+                widgets.labeledRowWith(ui, shell.message(.settings_density, .{}), .{ .description = shell.message(.settings_density_description, .{}), .divider_above = true });
+                changed = widgets.segmented(ui, .of("settings.density"), &chosen.density, .{ .label = shell.message(.settings_density, .{}) }) or changed;
                 ui.close();
 
                 var follows_system_text = chosen.text_scale == null;
-                widgets.labeledRowWith(ui, "Text size", .{ .description = "Every text, and the controls around it.", .divider_above = true });
-                var system_text_bytes: [24]u8 = undefined;
-                const system_text_label = std.fmt.bufPrint(&system_text_bytes, "System ({d:.0}%)", .{system.text_scale * 100}) catch "System";
+                widgets.labeledRowWith(ui, shell.message(.settings_text_size, .{}), .{ .description = shell.message(.settings_text_size_description, .{}), .divider_above = true });
+                const system_text_label = shell.message(.settings_system_text_size, .{ .percent = std.math.lossyCast(i32, @round(system.text_scale * 100)) });
                 if (widgets.checkbox(ui, .of("settings.system_text"), system_text_label, &follows_system_text, .{})) {
                     chosen.text_scale = if (follows_system_text) null else page.text_scale;
                     changed = true;
                 }
                 ui.close();
                 widgets.labeledRowWith(ui, "", .{});
-                if (widgets.slider(ui, .of("settings.text_scale"), &page.text_scale, .{ .min = kit.text_scale_range[0], .max = kit.text_scale_range[1], .step = 0.05, .disabled = follows_system_text, .label = "Text size" })) {
+                if (widgets.slider(ui, .of("settings.text_scale"), &page.text_scale, .{ .min = kit.text_scale_range[0], .max = kit.text_scale_range[1], .step = 0.05, .disabled = follows_system_text, .label = shell.message(.settings_text_size, .{}) })) {
                     chosen.text_scale = page.text_scale;
                     changed = true;
                 }
@@ -231,37 +224,38 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 ui.close();
 
-                widgets.labeledRowWith(ui, "Color adjustments", .{ .description = "Hold the colors that carry meaning apart, for the colors you tell apart least", .divider_above = true });
+                widgets.labeledRowWith(ui, shell.message(.settings_color_adjustments, .{}), .{ .description = shell.message(.settings_color_adjustments_description, .{}), .divider_above = true });
                 var adjustment_index: usize = @intFromEnum(chosen.color_adjustment);
-                if (widgets.dropdown(ui, .of("settings.color_adjustment"), &adjustment_index, &color_adjustment_labels, .{ .label = "Color adjustments" })) {
+                const adjustment_labels = colorAdjustmentLabels(shell);
+                if (widgets.dropdown(ui, .of("settings.color_adjustment"), &adjustment_index, &adjustment_labels, .{ .label = shell.message(.settings_color_adjustments, .{}) })) {
                     chosen.color_adjustment = @enumFromInt(adjustment_index);
                     changed = true;
                 }
                 ui.close();
 
                 var direction = ui.environment().direction;
-                widgets.labeledRowWith(ui, "Layout direction", .{ .description = "Right to left mirrors every page, as for Arabic or Hebrew.", .divider_above = true });
-                if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = "Layout direction" })) shell.changeEnvironment(.{ .direction = direction });
+                widgets.labeledRowWith(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}), .divider_above = true });
+                if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}) })) shell.changeEnvironment(.{ .direction = direction });
                 ui.close();
 
-                widgets.labeledRowWith(ui, "Map rendering", .{ .description = "Flat draws what a renderer without effects is given; Reduced leaves out frost and glows.", .divider_above = true });
-                changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = "Map rendering" }) or changed;
+                widgets.labeledRowWith(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
+                changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}) }) or changed;
                 ui.close();
 
-                widgets.labeledRowWith(ui, "Zoom", .{ .description = "Ctrl+= and Ctrl+- do the same.", .divider_above = true });
+                widgets.labeledRowWith(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
                 {
                     ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
                     const step_width: zui.Sizing = .fixed(zoom_step_button_width);
                     if (widgets.button(ui, .of("settings.zoom_out"), "-", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom - 0.1);
                     var zoom_bytes: [16]u8 = undefined;
-                    if (widgets.button(ui, .of("settings.zoom_reset"), std.fmt.bufPrint(&zoom_bytes, "{d:.0}%", .{tour.zoom * 100}) catch "Zoom", .{ .variant = .secondary, .size = .small })) tour.setZoom(1);
+                    if (widgets.button(ui, .of("settings.zoom_reset"), std.fmt.bufPrint(&zoom_bytes, "{d:.0}%", .{tour.zoom * 100}) catch shell.message(.settings_zoom, .{}), .{ .variant = .secondary, .size = .small })) tour.setZoom(1);
                     if (widgets.button(ui, .of("settings.zoom_in"), "+", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom + 0.1);
                 }
                 ui.close();
 
                 widgets.labeledRowWith(ui, "", .{ .divider_above = true });
-                if (widgets.button(ui, .of("settings.reset"), "Reset appearance", .{ .variant = .secondary, .size = .small, .disabled = std.meta.eql(chosen.*, kit.PreferenceChoices{}) })) {
+                if (widgets.button(ui, .of("settings.reset"), shell.message(.settings_reset_appearance, .{}), .{ .variant = .secondary, .size = .small, .disabled = std.meta.eql(chosen.*, kit.PreferenceChoices{}) })) {
                     const motion_was_fixed = chosen.reduced_motion != null;
                     chosen.* = .{};
                     if (motion_was_fixed) sendReducedMotion(shell);
@@ -294,12 +288,12 @@ pub fn Using(comptime kit: type) type {
             const shown_rules = if (page.sent_rules) |sent| sent.rules else snapshot.rules;
             const shown_reefers_first = if (page.sent_rules) |sent| sent.reefers_first else snapshot.grid.reefers_first;
 
-            const group = widgets.groupBox(ui, .of("settings.port_rules"), "Port rules", .{ .description = "The port follows these, so every page shows what they change: the Schedule's tide windows, the Harbour map's safe band, the captain portal's earliest arrival and the grid. A dot marks a rule changed from the port's default." });
+            const group = widgets.groupBox(ui, .of("settings.port_rules"), shell.message(.settings_section_port_rules, .{}), .{ .description = shell.message(.settings_port_rules_description, .{}) });
             var form: RulesForm = .of(shown_rules, shown_reefers_first);
             const changed = kit.zui_widgets_data.of(widgets).propertyGrid(ui, rules_id, &form);
             if (changed) send(page, shell, form.applyTo(shown_rules), form.grid_priority == .reefers_cold);
             widgets.labeledRowWith(ui, "", .{ .divider_above = true });
-            if (widgets.button(ui, rules_reset_id, "Back to the scenario's rules", .{ .variant = .secondary, .size = .small, .disabled = std.meta.eql(shown_rules, snapshot.scenario().rules) and !shown_reefers_first })) {
+            if (widgets.button(ui, rules_reset_id, shell.message(.settings_rules_reset, .{}), .{ .variant = .secondary, .size = .small, .disabled = std.meta.eql(shown_rules, snapshot.scenario().rules) and !shown_reefers_first })) {
                 send(page, shell, snapshot.scenario().rules, false);
             }
             ui.close();
@@ -307,7 +301,7 @@ pub fn Using(comptime kit: type) type {
             if (page.last_rules_change) |last| if (last.run == snapshot.run) {
                 const metres = @as(f32, @floatFromInt(last.under_keel_clearance_decimetres)) / 10;
                 const emphasis: kit.Emphasis = if (last.withdrawn > 0) .warning else .neutral;
-                shell.printColored(ui, .caption, emphasis.text(shell.colors), "Applied: under-keel clearance {d:.1} m, {d} tide {s} withdrawn.", .{ metres, last.withdrawn, if (last.withdrawn == 1) "window" else "windows" });
+                shell.labelColored(ui, .caption, emphasis.text(shell.colors), shell.message(.settings_rules_applied, .{ .metres = metres, .count = last.withdrawn }));
             };
             return changed;
         }
@@ -325,33 +319,34 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             const snapshot = shell.port.snapshot;
             var changed = false;
-            const shown = widgets.banner(ui, restart_banner_id, .{ .title = "A restart is the same every time", .message = "The port is a pure function of its scenario, its seed and the commands it is given, so the scenario runs again exactly as it did.", .action = "Restart scenario" });
+            const shown = widgets.banner(ui, restart_banner_id, .{ .title = shell.message(.settings_restart_title, .{}), .message = shell.message(.settings_restart_message, .{}), .action = shell.message(.settings_restart_action, .{}) });
             if (shown.acted) {
                 tour.restartPort(snapshot.scenario_index);
                 changed = true;
             }
-            const group = widgets.groupBox(ui, .of("settings.simulation"), "Simulation", .{ .description = "The training environment's world: what it runs, and how fast and how hard." });
-            widgets.labeledRowWith(ui, "Scenario", .{ .description = "Starts the port again on another day." });
+            const group = widgets.groupBox(ui, .of("settings.simulation"), shell.message(.settings_section_simulation, .{}), .{ .description = shell.message(.settings_simulation_description, .{}) });
+            widgets.labeledRowWith(ui, shell.message(.settings_scenario, .{}), .{ .description = shell.message(.settings_scenario_description, .{}) });
             var scenario: usize = snapshot.scenario_index;
-            if (widgets.dropdown(ui, scenario_id, &scenario, &scenario_names, .{ .label = "Scenario" })) {
+            if (widgets.dropdown(ui, scenario_id, &scenario, &scenario_names, .{ .label = shell.message(.settings_scenario, .{}) })) {
                 tour.restartPort(@intCast(scenario));
                 changed = true;
             }
             ui.close();
-            widgets.labeledRowWith(ui, "Speed", .{ .description = "Simulated time against the clock on the wall.", .divider_above = true });
+            widgets.labeledRowWith(ui, shell.message(.settings_speed, .{}), .{ .description = shell.message(.settings_speed_description, .{}), .divider_above = true });
             var speed: usize = @intFromEnum(snapshot.speed);
-            if (widgets.dropdown(ui, speed_id, &speed, &speed_labels, .{ .label = "Speed" })) {
+            const speed_labels = [_][]const u8{ shell.message(.settings_speed_paused, .{}), shell.message(.settings_speed_real_time, .{}), "10×", "30×", "120×" };
+            if (widgets.dropdown(ui, speed_id, &speed, &speed_labels, .{ .label = shell.message(.settings_speed, .{}) })) {
                 tour.port_feed.setSpeed(@enumFromInt(speed));
                 changed = true;
             }
             ui.close();
             var conditions = tour.port_feed.conditions;
-            widgets.labeledRowWith(ui, "Weather severity", .{ .description = "How hard the scenario's fronts blow, against the forecast as written.", .divider_above = true });
-            const weather_changed = widgets.slider(ui, weather_severity_id, &conditions.weather_severity_percent, .{ .min = 0, .max = kit.port.Conditions.most_weather_severity_percent, .step = conditions_step_percent, .label = "Weather severity" });
+            widgets.labeledRowWith(ui, shell.message(.settings_weather_severity, .{}), .{ .description = shell.message(.settings_weather_severity_description, .{}), .divider_above = true });
+            const weather_changed = widgets.slider(ui, weather_severity_id, &conditions.weather_severity_percent, .{ .min = 0, .max = kit.port.Conditions.most_weather_severity_percent, .step = conditions_step_percent, .label = shell.message(.settings_weather_severity, .{}) });
             percentValue(ui, shell, conditions.weather_severity_percent);
             ui.close();
-            widgets.labeledRowWith(ui, "Traffic volume", .{ .description = "How many ships the scenario sends a day, against its own.", .divider_above = true });
-            const traffic_changed = widgets.slider(ui, traffic_id, &conditions.traffic_percent, .{ .min = 0, .max = kit.port.Conditions.most_traffic_percent, .step = conditions_step_percent, .label = "Traffic volume" });
+            widgets.labeledRowWith(ui, shell.message(.settings_traffic_volume, .{}), .{ .description = shell.message(.settings_traffic_volume_description, .{}), .divider_above = true });
+            const traffic_changed = widgets.slider(ui, traffic_id, &conditions.traffic_percent, .{ .min = 0, .max = kit.port.Conditions.most_traffic_percent, .step = conditions_step_percent, .label = shell.message(.settings_traffic_volume, .{}) });
             percentValue(ui, shell, conditions.traffic_percent);
             ui.close();
             if (weather_changed or traffic_changed) {
@@ -455,16 +450,16 @@ pub fn Using(comptime kit: type) type {
         fn profile(ui: *Ui, shell: *const Shell, chosen: *shared.Profile) bool {
             const widgets = shell.widgets;
             var changed = false;
-            const group = widgets.groupBox(ui, .of("settings.profile"), "Profile", .{ .description = "Your name and initials show on the title bar." });
-            widgets.labeledRowWith(ui, "Name", .{});
-            changed = widgets.textField(ui, .of("settings.name"), &chosen.name, .{ .label = "Name" }).changed or changed;
+            const group = widgets.groupBox(ui, .of("settings.profile"), shell.message(.settings_section_profile, .{}), .{ .description = shell.message(.settings_profile_description, .{}) });
+            widgets.labeledRowWith(ui, shell.message(.settings_name, .{}), .{});
+            changed = widgets.textField(ui, .of("settings.name"), &chosen.name, .{ .label = shell.message(.settings_name, .{}) }).changed or changed;
             widgets.avatar(ui, .of("settings.avatar"), .{ .name = chosen.name.slice(), .size = .small });
             ui.close();
-            widgets.labeledRowWith(ui, "Email", .{ .divider_above = true });
-            changed = widgets.textField(ui, .of("settings.email"), &chosen.email, .{ .label = "Email" }).changed or changed;
+            widgets.labeledRowWith(ui, shell.message(.settings_email, .{}), .{ .divider_above = true });
+            changed = widgets.textField(ui, .of("settings.email"), &chosen.email, .{ .label = shell.message(.settings_email, .{}) }).changed or changed;
             ui.close();
-            widgets.labeledRowWith(ui, "Role", .{ .description = "The captain portal is the ship's master's view of the port.", .divider_above = true });
-            changed = widgets.segmented(ui, .of("settings.role"), &chosen.role, .{ .label = "Role" }) or changed;
+            widgets.labeledRowWith(ui, shell.message(.settings_role, .{}), .{ .description = shell.message(.settings_role_description, .{}), .divider_above = true });
+            changed = widgets.segmented(ui, .of("settings.role"), &chosen.role, .{ .label = shell.message(.settings_role, .{}) }) or changed;
             ui.close();
             group.end(ui);
             return changed;
@@ -474,20 +469,26 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             const data = kit.zui_widgets_data.of(widgets);
             var changed = false;
-            const group = widgets.groupBox(ui, .of("settings.notifications"), "Notifications", .{ .description = "In app shows a toast and the bell's count; on the desktop, the system's notification." });
+            const group = widgets.groupBox(ui, .of("settings.notifications"), shell.message(.settings_section_notifications, .{}), .{ .description = shell.message(.settings_notifications_description, .{}) });
+            const delivery_labels = [_][]const u8{ shell.message(.settings_delivery_in_app, .{}), shell.message(.settings_delivery_desktop, .{}), shell.message(.settings_delivery_both, .{}), shell.message(.settings_delivery_none, .{}) };
             for (std.enums.values(shared.NotificationCategory), 0..) |category, index| {
-                widgets.labeledRowWith(ui, category.name(), .{ .divider_above = index != 0 });
-                changed = widgets.dropdownEnum(ui, zui.Id.of("settings.delivery").indexedChild("category", index), chosen.delivery.getPtr(category), .{ .label = category.name() }) or changed;
+                const category_name = categoryName(shell, category);
+                widgets.labeledRowWith(ui, category_name, .{ .divider_above = index != 0 });
+                var delivery: usize = @intFromEnum(chosen.delivery.get(category));
+                if (widgets.dropdown(ui, zui.Id.of("settings.delivery").indexedChild("category", index), &delivery, &delivery_labels, .{ .label = category_name })) {
+                    chosen.delivery.set(category, @enumFromInt(delivery));
+                    changed = true;
+                }
                 ui.close();
             }
-            widgets.labeledRowWith(ui, "Quiet hours", .{ .description = "Nothing but incidents reaches the desktop between these.", .divider_above = true });
-            changed = data.timePicker(ui, .of("settings.quiet_from"), &chosen.quiet_from, .{ .label = "Quiet from" }) or changed;
-            shell.label(ui, .caption, "to");
-            changed = data.timePicker(ui, .of("settings.quiet_until"), &chosen.quiet_until, .{ .label = "Quiet until" }) or changed;
+            widgets.labeledRowWith(ui, shell.message(.settings_quiet_hours, .{}), .{ .description = shell.message(.settings_quiet_hours_description, .{}), .divider_above = true });
+            changed = data.timePicker(ui, .of("settings.quiet_from"), &chosen.quiet_from, .{ .label = shell.message(.settings_quiet_from, .{}) }) or changed;
+            shell.label(ui, .caption, shell.message(.settings_quiet_to, .{}));
+            changed = data.timePicker(ui, .of("settings.quiet_until"), &chosen.quiet_until, .{ .label = shell.message(.settings_quiet_until, .{}) }) or changed;
             ui.close();
             widgets.labeledRowWith(ui, "", .{ .divider_above = true });
-            if (widgets.button(ui, .of("settings.send_test"), "Send test", .{ .variant = .secondary, .size = .small })) {
-                _ = toasts.push(.{ .message = "A test notification from Berthline" });
+            if (widgets.button(ui, .of("settings.send_test"), shell.message(.settings_send_test, .{}), .{ .variant = .secondary, .size = .small })) {
+                _ = toasts.push(.{ .message = shell.message(.settings_test_notification, .{}) });
                 changed = true;
             }
             ui.close();
@@ -495,23 +496,36 @@ pub fn Using(comptime kit: type) type {
             return changed;
         }
 
+        fn categoryName(shell: *const Shell, category: shared.NotificationCategory) []const u8 {
+            return switch (category) {
+                .requests => shell.message(.settings_category_requests, .{}),
+                .incidents => shell.message(.settings_category_incidents, .{}),
+                .weather => shell.message(.settings_category_weather, .{}),
+                .eta_changes => shell.message(.settings_category_eta_changes, .{}),
+            };
+        }
+
         fn unitsAndTime(ui: *Ui, shell: *const Shell, chosen: *Units) bool {
             const widgets = shell.widgets;
             var changed = false;
-            const group = widgets.groupBox(ui, .of("settings.units"), "Units and time", .{ .description = "The title bar's clock, tide and wind follow these." });
-            changed = unitRow(ui, widgets, "Speed", "Wind and vessel speeds.", false, &chosen.speed, &Units.speed_labels) or changed;
-            changed = unitRow(ui, widgets, "Depth", "Tide heights and drafts.", true, &chosen.depth, &Units.depth_labels) or changed;
-            changed = unitRow(ui, widgets, "Clock", "Port time is UTC+1.", true, &chosen.clock, &Units.clock_labels) or changed;
-            changed = unitRow(ui, widgets, "Hours", "A 24-hour clock or AM and PM.", true, &chosen.hours, &Units.hours_labels) or changed;
+            const group = widgets.groupBox(ui, .of("settings.units"), shell.message(.settings_section_units_and_time, .{}), .{ .description = shell.message(.settings_units_description, .{}) });
+            const speed_labels = [_][]const u8{ shell.message(.settings_unit_knots, .{}), shell.message(.settings_unit_kilometres_per_hour, .{}) };
+            const depth_labels = [_][]const u8{ shell.message(.settings_unit_metres, .{}), shell.message(.settings_unit_feet, .{}) };
+            const clock_labels = [_][]const u8{ shell.message(.settings_unit_port_time, .{}), shell.message(.settings_unit_utc, .{}) };
+            const hours_labels = [_][]const u8{ shell.message(.settings_unit_twenty_four_hour, .{}), shell.message(.settings_unit_twelve_hour, .{}) };
+            changed = unitRow(ui, widgets, "Speed", shell.message(.settings_speed, .{}), shell.message(.settings_units_speed_description, .{}), false, &chosen.speed, &speed_labels) or changed;
+            changed = unitRow(ui, widgets, "Depth", shell.message(.settings_depth, .{}), shell.message(.settings_units_depth_description, .{}), true, &chosen.depth, &depth_labels) or changed;
+            changed = unitRow(ui, widgets, "Clock", shell.message(.settings_clock, .{}), shell.message(.settings_units_clock_description, .{}), true, &chosen.clock, &clock_labels) or changed;
+            changed = unitRow(ui, widgets, "Hours", shell.message(.settings_hours, .{}), shell.message(.settings_units_hours_description, .{}), true, &chosen.hours, &hours_labels) or changed;
             group.end(ui);
             return changed;
         }
 
-        fn unitRow(ui: *Ui, widgets: kit.Widgets, comptime name: []const u8, description: []const u8, divider_above: bool, value: anytype, labels: []const []const u8) bool {
+        fn unitRow(ui: *Ui, widgets: kit.Widgets, comptime id_name: []const u8, name: []const u8, description: []const u8, divider_above: bool, value: anytype, labels: []const []const u8) bool {
             widgets.labeledRowWith(ui, name, .{ .description = description, .divider_above = divider_above });
             defer ui.close();
             var selected: usize = @intFromEnum(value.*);
-            if (!widgets.dropdown(ui, .of("settings.units." ++ name), &selected, labels, .{ .label = name })) return false;
+            if (!widgets.dropdown(ui, .of("settings.units." ++ id_name), &selected, labels, .{ .label = name })) return false;
             value.* = @enumFromInt(selected);
             return true;
         }
@@ -519,18 +533,18 @@ pub fn Using(comptime kit: type) type {
         fn performance(ui: *Ui, shell: *const Shell, tour: anytype) bool {
             const widgets = shell.widgets;
             var changed = false;
-            const group = widgets.groupBox(ui, .of("settings.performance"), "Performance", .{ .description = "Ctrl+I opens the performance panel, and Ctrl+L turns live mode on and off." });
-            widgets.labeledRowWith(ui, "Readout", .{ .description = "The status bar's readout of each frame, and the strip of the last frames above it." });
-            changed = widgets.segmented(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = "Readout" }) or changed;
+            const group = widgets.groupBox(ui, .of("settings.performance"), shell.message(.settings_section_performance, .{}), .{ .description = shell.message(.settings_performance_description, .{}) });
+            widgets.labeledRowWith(ui, shell.message(.settings_readout, .{}), .{ .description = shell.message(.settings_readout_description, .{}) });
+            changed = widgets.segmented(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}) }) or changed;
             ui.close();
-            widgets.labeledRowWith(ui, "Live mode", .{ .description = "Declares a frame at every display refresh, to watch the costs.", .divider_above = true });
-            changed = widgets.toggle(ui, .of("settings.live"), "", &tour.live, .{ .label = "Live mode" }) or changed;
+            widgets.labeledRowWith(ui, shell.message(.live_mode, .{}), .{ .description = shell.message(.settings_live_mode_description, .{}), .divider_above = true });
+            changed = widgets.toggle(ui, .of("settings.live"), "", &tour.live, .{ .label = shell.message(.live_mode, .{}) }) or changed;
             ui.close();
-            widgets.labeledRowWith(ui, "Refresh once a second", .{ .description = "Keeps the readouts moving while nothing else asks for a frame.", .divider_above = true });
-            changed = widgets.toggle(ui, .of("settings.heartbeat"), "", &tour.heartbeat, .{ .label = "Refresh once a second" }) or changed;
+            widgets.labeledRowWith(ui, shell.message(.settings_refresh_each_second, .{}), .{ .description = shell.message(.settings_refresh_each_second_description, .{}), .divider_above = true });
+            changed = widgets.toggle(ui, .of("settings.heartbeat"), "", &tour.heartbeat, .{ .label = shell.message(.settings_refresh_each_second, .{}) }) or changed;
             ui.close();
             widgets.labeledRowWith(ui, "", .{ .divider_above = true });
-            if (widgets.button(ui, .of("settings.open_performance"), "Open performance panel", .{ .variant = .secondary, .size = .small })) {
+            if (widgets.button(ui, .of("settings.open_performance"), shell.message(.settings_open_performance, .{}), .{ .variant = .secondary, .size = .small })) {
                 tour.performance_open = true;
                 changed = true;
             }
@@ -543,26 +557,26 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             const chosen = shell.preference_choices;
             var changed = false;
-            const group = widgets.groupBox(ui, .of("settings.accessibility"), "Accessibility", .{});
+            const group = widgets.groupBox(ui, .of("settings.accessibility"), shell.message(.settings_section_accessibility, .{}), .{});
             const system = shell.system_environment;
-            widgets.labeledRowWith(ui, "Reduce motion", .{ .description = "Animations land at once, and nothing moves on its own." });
-            if (systemDropdown(ui, widgets, .of("settings.reduced_motion"), bool, &chosen.reduced_motion, system.reduced_motion, &fixed_switches, "Reduce motion")) {
+            widgets.labeledRowWith(ui, shell.message(.settings_reduce_motion, .{}), .{ .description = shell.message(.settings_reduce_motion_description, .{}) });
+            if (systemDropdown(ui, shell, .of("settings.reduced_motion"), bool, &chosen.reduced_motion, system.reduced_motion, &fixed_switches, shell.message(.settings_reduce_motion, .{}))) {
                 sendReducedMotion(shell);
                 changed = true;
             }
             ui.close();
-            widgets.labeledRowWith(ui, "Reduce transparency", .{ .description = "Translucent surfaces become nearly opaque.", .divider_above = true });
-            changed = systemDropdown(ui, widgets, .of("settings.reduced_transparency"), bool, &chosen.reduced_transparency, system.reduced_transparency, &fixed_switches, "Reduce transparency") or changed;
+            widgets.labeledRowWith(ui, shell.message(.settings_reduce_transparency, .{}), .{ .description = shell.message(.settings_reduce_transparency_description, .{}), .divider_above = true });
+            changed = systemDropdown(ui, shell, .of("settings.reduced_transparency"), bool, &chosen.reduced_transparency, system.reduced_transparency, &fixed_switches, shell.message(.settings_reduce_transparency, .{})) or changed;
             ui.close();
             var larger_targets = chosen.pointer == .touch;
-            widgets.labeledRowWith(ui, "Larger targets", .{ .description = "Every control as large as a finger needs.", .divider_above = true });
-            if (widgets.toggle(ui, .of("settings.larger_targets"), "", &larger_targets, .{ .label = "Larger targets" })) {
+            widgets.labeledRowWith(ui, shell.message(.settings_larger_targets, .{}), .{ .description = shell.message(.settings_larger_targets_description, .{}), .divider_above = true });
+            if (widgets.toggle(ui, .of("settings.larger_targets"), "", &larger_targets, .{ .label = shell.message(.settings_larger_targets, .{}) })) {
                 chosen.pointer = if (larger_targets) .touch else .pointer;
                 changed = true;
             }
             ui.close();
-            widgets.labeledRowWith(ui, "Corners", .{ .description = "Sharper or rounder than the design draws them.", .divider_above = true });
-            changed = widgets.segmented(ui, .of("settings.corners"), &chosen.corners, .{ .label = "Corners" }) or changed;
+            widgets.labeledRowWith(ui, shell.message(.settings_corners, .{}), .{ .description = shell.message(.settings_corners_description, .{}), .divider_above = true });
+            changed = widgets.segmented(ui, .of("settings.corners"), &chosen.corners, .{ .label = shell.message(.settings_corners, .{}) }) or changed;
             ui.close();
             group.end(ui);
             return changed;
@@ -572,16 +586,16 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             var changed = false;
             if (kit.Inspector != void) {
-                const tools = widgets.groupBox(ui, .of("settings.developer"), "Developer", .{ .description = "For those who build on zui." });
-                widgets.labeledRowWith(ui, "zui_debug panel", .{ .description = "Each frame's elements, timings and limits over the page; F12 does the same." });
-                changed = widgets.toggle(ui, .of("settings.zui_debug"), "", &tour.zui_debug_open, .{ .label = "zui_debug panel" }) or changed;
+                const tools = widgets.groupBox(ui, .of("settings.developer"), shell.message(.settings_section_developer, .{}), .{ .description = shell.message(.settings_developer_description, .{}) });
+                widgets.labeledRowWith(ui, shell.message(.settings_zui_debug_panel, .{}), .{ .description = shell.message(.settings_zui_debug_panel_description, .{}) });
+                changed = widgets.toggle(ui, .of("settings.zui_debug"), "", &tour.zui_debug_open, .{ .label = shell.message(.settings_zui_debug_panel, .{}) }) or changed;
                 ui.close();
                 tools.end(ui);
             }
 
-            const watch = widgets.groupBox(ui, .of("settings.watch"), "Watch", .{ .description = "The port clock, the tide, the wind, the next arrival and the grid, in a panel pinned above the status bar on every page. Each updates only when its value changes." });
-            widgets.labeledRowWith(ui, "Watch window", .{ .description = "Its foot counts the frames of the last minute against a 60 Hz loop's." });
-            if (widgets.button(ui, open_watch_id, "Watch", .{ .variant = .secondary, .size = .small, .disabled = tour.watch_open })) {
+            const watch = widgets.groupBox(ui, .of("settings.watch"), shell.message(.watch_title, .{}), .{ .description = shell.message(.settings_watch_description, .{}) });
+            widgets.labeledRowWith(ui, shell.message(.settings_watch_window, .{}), .{ .description = shell.message(.settings_watch_window_description, .{}) });
+            if (widgets.button(ui, open_watch_id, shell.message(.watch_title, .{}), .{ .variant = .secondary, .size = .small, .disabled = tour.watch_open })) {
                 tour.openWatch();
                 changed = true;
             }
@@ -589,22 +603,22 @@ pub fn Using(comptime kit: type) type {
             watch.end(ui);
 
             const stress = &tour.settings.stress;
-            const group = widgets.groupBox(ui, .of("settings.stress"), "Stress scenarios", .{ .description = "Loads the Harbour map past what it draws and what a frame holds. The map draws what fits and says what it left out; the status bar's Diagnostics say what the frame dropped. Nothing else is touched." });
-            widgets.labeledRowWith(ui, "Extra vessels tracked", .{ .description = "AIS targets around the port; the map draws 4,096 at most." });
-            changed = widgets.slider(ui, extra_vessels_id, &stress.extra_vessels, .{ .min = 0, .max = shared.Stress.most_extra_vessels, .step = extra_vessels_step, .label = "Extra vessels tracked" }) or changed;
+            const group = widgets.groupBox(ui, .of("settings.stress"), shell.message(.settings_stress_title, .{}), .{ .description = shell.message(.settings_stress_description, .{}) });
+            widgets.labeledRowWith(ui, shell.message(.settings_extra_vessels, .{}), .{ .description = shell.message(.settings_extra_vessels_description, .{}) });
+            changed = widgets.slider(ui, extra_vessels_id, &stress.extra_vessels, .{ .min = 0, .max = shared.Stress.most_extra_vessels, .step = extra_vessels_step, .label = shell.message(.settings_extra_vessels, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
             shell.print(ui, .caption, "{d}", .{stress.extra_vessels});
             ui.close();
             ui.close();
-            widgets.labeledRowWith(ui, "Range rings on the map", .{ .description = "Declared after the rest of the frame, past its element limit.", .divider_above = true });
-            changed = widgets.slider(ui, stress_rings_id, &stress.overlays, .{ .min = 0, .max = shared.Stress.most_overlays, .step = stress_rings_step, .label = "Range rings on the map" }) or changed;
+            widgets.labeledRowWith(ui, shell.message(.settings_range_rings, .{}), .{ .description = shell.message(.settings_range_rings_description, .{}), .divider_above = true });
+            changed = widgets.slider(ui, stress_rings_id, &stress.overlays, .{ .min = 0, .max = shared.Stress.most_overlays, .step = stress_rings_step, .label = shell.message(.settings_range_rings, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
             shell.print(ui, .caption, "{d}", .{stress.overlays});
             ui.close();
             ui.close();
             widgets.labeledRowWith(ui, "", .{ .divider_above = true });
-            if (widgets.button(ui, open_harbour_map_id, "Open the Harbour map", .{ .variant = .secondary, .size = .small })) shell.requestScreen(.harbour_map);
-            if (widgets.button(ui, stress_reset_id, "Back to normal", .{ .variant = .secondary, .size = .small, .disabled = !stress.active() })) {
+            if (widgets.button(ui, open_harbour_map_id, shell.message(.settings_open_harbour_map, .{}), .{ .variant = .secondary, .size = .small })) shell.requestScreen(.harbour_map);
+            if (widgets.button(ui, stress_reset_id, shell.message(.settings_back_to_normal, .{}), .{ .variant = .secondary, .size = .small, .disabled = !stress.active() })) {
                 stress.* = .{};
                 changed = true;
             }
@@ -615,31 +629,41 @@ pub fn Using(comptime kit: type) type {
 
         fn about(ui: *Ui, shell: *const Shell, tour: anytype) bool {
             const widgets = shell.widgets;
-            const group = widgets.groupBox(ui, .of("settings.about"), "About", .{ .description = "Berthline is the Port of Saltmere's operations platform, here in its training environment." });
+            const group = widgets.groupBox(ui, .of("settings.about"), shell.message(.settings_section_about, .{}), .{ .description = shell.message(.settings_about_description, .{}) });
             defer group.end(ui);
-            widgets.labeledRowWith(ui, "Berthline", .{ .description = "The training environment's simulator and every page of the platform." });
-            shell.label(ui, .body, berthline_version);
+            widgets.labeledRowWith(ui, "Berthline", .{ .description = shell.message(.settings_berthline_description, .{}) });
+            shell.label(ui, .body, shell.message(.settings_version, .{}));
             ui.close();
-            widgets.labeledRowWith(ui, "zui", .{ .description = "The UI engine Berthline is built with.", .divider_above = true });
-            const opened = widgets.button(ui, about_zui_id, "About zui", .{ .variant = .secondary, .size = .small });
+            widgets.labeledRowWith(ui, "zui", .{ .description = shell.message(.settings_zui_description, .{}), .divider_above = true });
+            const opened = widgets.button(ui, about_zui_id, shell.message(.about_title, .{}), .{ .variant = .secondary, .size = .small });
             if (opened) tour.openAbout();
             ui.close();
             return opened;
         }
 
+        fn emphasisName(shell: *const Shell, emphasis: shared.Emphasis) []const u8 {
+            return switch (emphasis) {
+                .accent => shell.message(.settings_emphasis_accent, .{}),
+                .success => shell.message(.settings_emphasis_success, .{}),
+                .warning => shell.message(.settings_emphasis_warning, .{}),
+                .danger => shell.message(.settings_emphasis_danger, .{}),
+                else => @tagName(emphasis),
+            };
+        }
+
         /// A card, a button and status chips in the tokens just resolved.
         fn preview(ui: *Ui, shell: *const Shell) void {
             const widgets = shell.widgets;
-            const group = widgets.groupBox(ui, .of("settings.preview"), "Preview", .{});
+            const group = widgets.groupBox(ui, .of("settings.preview"), shell.message(.settings_preview_title, .{}), .{});
             defer group.end(ui);
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = .all(12), .child_gap = 12, .child_alignment = .{ .y = .center } } });
             defer ui.close();
             _ = widgets.card(ui, .of("settings.preview.card"), .{ .width = .fixed(220) });
-            widgets.cardTitle(ui, "Berth 3 · Kestrel Ore");
-            widgets.cardBody(ui, "Discharging, 62% done");
+            widgets.cardTitle(ui, shell.message(.settings_preview_card_title, .{ .berth = 3, .vessel = "Kestrel Ore" }));
+            widgets.cardBody(ui, shell.message(.settings_preview_card_body, .{ .percent = 62 }));
             ui.close();
-            _ = widgets.button(ui, .of("settings.preview.button"), "Accept request", .{});
-            for (preview_emphases) |emphasis| shell.chip(ui, @tagName(emphasis), emphasis);
+            _ = widgets.button(ui, .of("settings.preview.button"), shell.message(.settings_preview_accept, .{}), .{});
+            for (preview_emphases) |emphasis| shell.chip(ui, emphasisName(shell, emphasis), emphasis);
         }
     };
 }

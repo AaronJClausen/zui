@@ -2,6 +2,8 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_widgets_views = @import("zui_widgets_views");
 const port_feed = @import("../port_feed.zig");
+const messages_module = @import("../messages.zig");
+const Messages = messages_module.Messages;
 const port = port_feed.port;
 const Clock = @import("dashboard.zig").Clock;
 const cargo_flow_file = @This();
@@ -71,21 +73,13 @@ pub fn edgeLabelId(index: usize) zui.Id {
     return .indexed("cargo_flow.edge", index);
 }
 
-const berth_titles = titles: {
-    var titles: [port.berth_count][]const u8 = undefined;
-    for (&titles, port.berth_plans) |*title, plan| title.* = "Berth " ++ plan.name;
-    break :titles titles;
-};
-const crane_titles = titles: {
-    var titles: [port.crane_count][]const u8 = undefined;
-    for (&titles, 0..) |*title, index| title.* = std.fmt.comptimePrint("Crane {d}", .{index + 1});
-    break :titles titles;
-};
-const yard_titles = titles: {
-    var titles: [port.yard_block_count][]const u8 = undefined;
-    for (&titles, port.yard_block_names) |*title, name| title.* = "Yard " ++ name;
-    break :titles titles;
-};
+const berth_title_capacity = Messages.capacity(.cargo_flow_berth_title);
+const crane_title_capacity = Messages.capacity(.cargo_flow_crane_title);
+const yard_title_capacity = Messages.capacity(.cargo_flow_yard_title);
+const title_capacity = @max(berth_title_capacity, @max(crane_title_capacity, yard_title_capacity));
+
+/// The labels of the graph's ports, in the order the nodes take slices of them.
+const PortLabels = [9][]const u8;
 const berth_names = names: {
     var names: [port.berth_count][]const u8 = undefined;
     for (&names, port.berth_plans) |*name, plan| name.* = plan.name;
@@ -94,7 +88,7 @@ const berth_names = names: {
 
 fn homeOf(index: usize) [2]f32 {
     if (index < port.berth_count) return .{ 0, 10 + @as(f32, @floatFromInt(index)) * 104 };
-    if (index < yardNode(0)) return .{ 220, 10 + @as(f32, @floatFromInt(index - port.berth_count)) * 78 };
+    if (index < yardNode(0)) return .{ 200, 10 + @as(f32, @floatFromInt(index - port.berth_count)) * 78 };
     if (index < reefer_node) return .{ 450, 10 + @as(f32, @floatFromInt(index - yardNode(0))) * 120 };
     return switch (index) {
         reefer_node => .{ 450, 500 },
@@ -104,22 +98,15 @@ fn homeOf(index: usize) [2]f32 {
     };
 }
 
+fn nodeWidth(index: usize) f32 {
+    if (index < port.berth_count or (index >= yardNode(0) and index <= gate_node)) return 140;
+    if (index < yardNode(0)) return 190;
+    return 130;
+}
+
 fn initialNodes() [node_count]zui_widgets_views.GraphNode {
     var nodes: [node_count]zui_widgets_views.GraphNode = undefined;
-    for (&nodes, 0..) |*node, index| {
-        node.* = if (index < port.berth_count)
-            .{ .title = berth_titles[index], .position = homeOf(index), .outputs = &.{"Cargo"}, .width = 140 }
-        else if (index < yardNode(0))
-            .{ .title = crane_titles[index - port.berth_count], .position = homeOf(index), .inputs = &.{"Ship"}, .outputs = &.{"Boxes"}, .width = 130 }
-        else if (index < reefer_node)
-            .{ .title = yard_titles[index - yardNode(0)], .position = homeOf(index), .inputs = &.{"Quay"}, .outputs = &.{ "Gate", "Rail" }, .width = 140 }
-        else switch (index) {
-            reefer_node => .{ .title = "Reefer stack", .position = homeOf(index), .inputs = &.{"Quay"}, .outputs = &.{"Gate"}, .width = 140 },
-            gate_node => .{ .title = "Gate", .position = homeOf(index), .inputs = &.{ "Yard", "Reefers" }, .outputs = &.{"Out"}, .width = 140 },
-            rail_node => .{ .title = "Rail", .position = homeOf(index), .inputs = &.{"Yard"}, .width = 130 },
-            else => .{ .title = "Trucks", .position = homeOf(index), .inputs = &.{"Gate"}, .width = 130 },
-        };
-    }
+    for (&nodes, 0..) |*node, index| node.* = .{ .title = "", .position = homeOf(index), .width = nodeWidth(index) };
     return nodes;
 }
 
@@ -181,6 +168,35 @@ const FlowHistory = struct {
     }
 };
 
+/// Why a node is jammed.
+pub const Jam = enum {
+    gate_shut,
+    berth_closed,
+    held_by_customs,
+    waiting_for_release,
+    shift_paused,
+    breaker_open,
+    shed_by_grid,
+    slowed_by_grid,
+    deferred_by_grid,
+    warming,
+
+    fn message(jam: Jam, messages: *Messages) []const u8 {
+        return switch (jam) {
+            .gate_shut => messages.text(.cargo_flow_jam_gate_shut, .{}),
+            .berth_closed => messages.text(.cargo_flow_jam_berth_closed, .{}),
+            .held_by_customs => messages.text(.cargo_flow_jam_held_by_customs, .{}),
+            .waiting_for_release => messages.text(.cargo_flow_jam_waiting_for_release, .{}),
+            .shift_paused => messages.text(.cargo_flow_jam_shift_paused, .{}),
+            .breaker_open => messages.text(.cargo_flow_jam_breaker_open, .{}),
+            .shed_by_grid => messages.text(.cargo_flow_jam_shed_by_grid, .{}),
+            .slowed_by_grid => messages.text(.cargo_flow_jam_slowed_by_grid, .{}),
+            .deferred_by_grid => messages.text(.cargo_flow_jam_deferred_by_grid, .{}),
+            .warming => messages.text(.cargo_flow_jam_warming, .{}),
+        };
+    }
+};
+
 /// What flows where, in boxes an hour, and what is jammed, from the
 /// port's cranes, berths and yard over the last half hour.
 pub const Flows = struct {
@@ -196,7 +212,7 @@ pub const Flows = struct {
     road: u32 = 0,
     rail: u32 = 0,
     quay: u32 = 0,
-    jams: [node_count]?[]const u8 = @splat(null),
+    jams: [node_count]?Jam = @splat(null),
 
     fn of(snapshot: *const port_feed.Snapshot, history: *const FlowHistory) Flows {
         const rates = history.perHour();
@@ -225,33 +241,33 @@ pub const Flows = struct {
         flows.jams[reefer_node] = reeferJam(snapshot);
         var into_yard: u32 = flows.reefer_in;
         for (flows.yard_in) |inflow| into_yard += inflow;
-        if (!flows.gate_open and into_yard != 0) flows.jams[gate_node] = "shut outside its hours; the yard fills";
+        if (!flows.gate_open and into_yard != 0) flows.jams[gate_node] = .gate_shut;
         return flows;
     }
 
-    fn berthJam(snapshot: *const port_feed.Snapshot, berth: usize) ?[]const u8 {
-        if (snapshot.berths[berth].closed_until > snapshot.now) return "closed after an allision";
+    fn berthJam(snapshot: *const port_feed.Snapshot, berth: usize) ?Jam {
+        if (snapshot.berths[berth].closed_until > snapshot.now) return .berth_closed;
         const vessel = snapshot.vesselBySerial(snapshot.berths[berth].occupant) orelse return null;
         if (vessel.phase != .working) return null;
-        if (vessel.discharged >= vessel.moves) return if (vessel.customs_holds != 0) "held by customs" else null;
-        if (vessel.discharged >= vessel.released) return "waiting for cargo released for discharge";
+        if (vessel.discharged >= vessel.moves) return if (vessel.customs_holds != 0) .held_by_customs else null;
+        if (vessel.discharged >= vessel.released) return .waiting_for_release;
         return null;
     }
 
-    fn craneJam(snapshot: *const port_feed.Snapshot, crane: usize, berth: u8) ?[]const u8 {
+    fn craneJam(snapshot: *const port_feed.Snapshot, crane: usize, berth: u8) ?Jam {
         const vessel = snapshot.vesselBySerial(snapshot.berths[berth].occupant) orelse return null;
         if (vessel.phase != .working or vessel.discharged >= vessel.released) return null;
-        if (snapshot.crane_shift_paused) return "shift paused";
-        if (snapshot.grid.breaker_open_until > snapshot.now) return "breaker open";
-        if (snapshot.grid.craneShed(crane)) return "shed by the grid";
-        if (snapshot.grid.cranes_throttled) return "slowed by the grid";
+        if (snapshot.crane_shift_paused) return .shift_paused;
+        if (snapshot.grid.breaker_open_until > snapshot.now) return .breaker_open;
+        if (snapshot.grid.craneShed(crane)) return .shed_by_grid;
+        if (snapshot.grid.cranes_throttled) return .slowed_by_grid;
         return null;
     }
 
-    fn reeferJam(snapshot: *const port_feed.Snapshot) ?[]const u8 {
+    fn reeferJam(snapshot: *const port_feed.Snapshot) ?Jam {
         for (snapshot.reefers) |stack| {
-            if (stack.deferred_until > snapshot.now) return "deferred by the grid";
-            if (stack.temperature_decidegrees > stack.set_point_decidegrees + @divTrunc(snapshot.rules.reefer_allowance_decidegrees, 2)) return "warming past its set point";
+            if (stack.deferred_until > snapshot.now) return .deferred_by_grid;
+            if (stack.temperature_decidegrees > stack.set_point_decidegrees + @divTrunc(snapshot.rules.reefer_allowance_decidegrees, 2)) return .warming;
         }
         return null;
     }
@@ -276,6 +292,8 @@ pub fn Using(comptime kit: type) type {
             pub const parts = cargo_flow_file;
 
             nodes: [node_count]zui_widgets_views.GraphNode = initialNodes(),
+            title_bytes: [node_count][title_capacity]u8 = undefined,
+            port_labels: PortLabels = undefined,
             view: zui_widgets_views.GraphView = .{},
             fitted_canvas: [2]f32 = .{ 0, 0 },
             /// The crane a pointer is dragging, to reassign where it drops.
@@ -290,6 +308,7 @@ pub fn Using(comptime kit: type) type {
             }
 
             pub fn declare(page: *CargoFlow, ui: *Ui, shell: *const Shell) void {
+                page.relabelNodes(shell.messages);
                 const snapshot = shell.port.snapshot;
                 page.history.sample(snapshot);
                 const flows: Flows = .of(snapshot, &page.history);
@@ -309,6 +328,54 @@ pub fn Using(comptime kit: type) type {
                 page.history.sample(shell.port.snapshot);
             }
 
+            fn relabelNodes(page: *CargoFlow, messages: *Messages) void {
+                page.port_labels = .{
+                    messages.text(.cargo_flow_port_cargo, .{}),
+                    messages.text(.cargo_flow_port_ship, .{}),
+                    messages.text(.cargo_flow_port_boxes, .{}),
+                    messages.text(.cargo_flow_port_quay, .{}),
+                    messages.text(.cargo_flow_port_gate, .{}),
+                    messages.text(.cargo_flow_port_rail, .{}),
+                    messages.text(.cargo_flow_port_yard, .{}),
+                    messages.text(.cargo_flow_port_reefers, .{}),
+                    messages.text(.cargo_flow_port_out, .{}),
+                };
+                const labels = &page.port_labels;
+                for (&page.nodes, &page.title_bytes, 0..) |*node, *title_bytes, index| {
+                    if (index < port.berth_count) {
+                        node.title = messages.format(.cargo_flow_berth_title, .{ .berth = berth_names[index] }, title_bytes[0..berth_title_capacity]);
+                        node.outputs = labels[0..1];
+                    } else if (index < yardNode(0)) {
+                        node.title = messages.format(.cargo_flow_crane_title, .{ .number = @as(u32, @intCast(index - port.berth_count + 1)) }, title_bytes[0..crane_title_capacity]);
+                        node.inputs = labels[1..2];
+                        node.outputs = labels[2..3];
+                    } else if (index < reefer_node) {
+                        node.title = messages.format(.cargo_flow_yard_title, .{ .block = port.yard_block_names[index - yardNode(0)] }, title_bytes[0..yard_title_capacity]);
+                        node.inputs = labels[3..4];
+                        node.outputs = labels[4..6];
+                    } else switch (index) {
+                        reefer_node => {
+                            node.title = messages.text(.cargo_flow_node_reefer_stack, .{});
+                            node.inputs = labels[3..4];
+                            node.outputs = labels[4..5];
+                        },
+                        gate_node => {
+                            node.title = messages.text(.cargo_flow_node_gate, .{});
+                            node.inputs = labels[6..8];
+                            node.outputs = labels[8..9];
+                        },
+                        rail_node => {
+                            node.title = messages.text(.cargo_flow_node_rail, .{});
+                            node.inputs = labels[6..7];
+                        },
+                        else => {
+                            node.title = messages.text(.cargo_flow_node_trucks, .{});
+                            node.inputs = labels[4..5];
+                        },
+                    }
+                }
+            }
+
             fn dropDraggedCrane(page: *CargoFlow, ui: *Ui, shell: *const Shell) void {
                 const crane = page.dragging_crane orelse return;
                 if (ui.pressed(nodeId(craneNode(crane)))) return;
@@ -325,12 +392,11 @@ pub fn Using(comptime kit: type) type {
 
             fn assign(page: *CargoFlow, shell: *const Shell, crane: usize, berth: usize) void {
                 if (shell.port.snapshot.crane_berths[crane] == berth) return;
-                var message_bytes: [120]u8 = undefined;
                 if (!shell.port.submit(.{ .assign_crane = .{ .crane = @intCast(crane), .berth = @intCast(berth) } })) {
-                    _ = page.toasts.push(.{ .tone = .danger, .message = "The port is busy and did not take the crane; try again." });
+                    _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.cargo_flow_port_busy, .{}) });
                     return;
                 }
-                _ = page.toasts.push(.{ .tone = .success, .message = std.fmt.bufPrint(&message_bytes, "{s} goes to berth {s}.", .{ crane_titles[crane], berth_names[berth] }) catch "Reassigned." });
+                _ = page.toasts.push(.{ .tone = .success, .message = shell.message(.cargo_flow_crane_assigned, .{ .crane = page.nodes[craneNode(crane)].title, .berth = berth_names[berth] }) });
             }
 
             fn canvas(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
@@ -341,7 +407,7 @@ pub fn Using(comptime kit: type) type {
                     page.view.fit(extent);
                     page.fitted_canvas = page.view.canvas;
                 }
-                _ = views.nodeGraph(ui, graph_id, .{ .nodes = &page.nodes }, &page.view, .{ .label = "Cargo flow" });
+                _ = views.nodeGraph(ui, graph_id, .{ .nodes = &page.nodes }, &page.view, .{ .label = shell.message(.cargo_flow_title, .{}) });
                 for (0..port.crane_count) |crane| {
                     if (ui.pressed(nodeId(craneNode(crane)))) page.dragging_crane = crane;
                 }
@@ -414,32 +480,32 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .id = ids.@"cargo_flow.side", .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(side_width), .height = .grow }, .child_gap = 10 }, .scroll = .{} });
                 defer ui.close();
                 {
-                    shell.openCard(ui, "Boxes an hour", .{ .width = .grow });
+                    shell.openCard(ui, shell.message(.cargo_flow_boxes_an_hour, .{}), .{ .width = .grow });
                     defer ui.close();
-                    flowRow(ui, shell, flow_readout_ids[0], "Off the quay", flows.quay);
-                    flowRow(ui, shell, flow_readout_ids[1], if (flows.gate_open) "Out by road" else "Out by road (gate shut)", flows.road);
-                    flowRow(ui, shell, flow_readout_ids[2], "Out by rail", flows.rail);
+                    flowRow(ui, shell, flow_readout_ids[0], shell.message(.cargo_flow_off_the_quay, .{}), flows.quay);
+                    flowRow(ui, shell, flow_readout_ids[1], if (flows.gate_open) shell.message(.cargo_flow_out_by_road, .{}) else shell.message(.cargo_flow_out_by_road_gate_shut, .{}), flows.road);
+                    flowRow(ui, shell, flow_readout_ids[2], shell.message(.cargo_flow_out_by_rail, .{}), flows.rail);
                 }
                 {
                     shell.openCard(ui, "", .{ .width = .grow });
                     defer ui.close();
                     page.selectedNode(ui, shell, snapshot, flows);
                 }
-                shell.label(ui, .heading, "Jammed");
+                shell.label(ui, .heading, shell.message(.cargo_flow_jammed, .{}));
                 var jammed: usize = 0;
                 for (flows.jams, 0..) |jam, index| {
                     const reason = jam orelse continue;
-                    shell.printColored(ui, .caption, colors.get(.on_warning_container), "{s}: {s}", .{ page.nodes[index].title, reason });
+                    shell.labelColored(ui, .caption, colors.get(.on_warning_container), shell.message(.cargo_flow_jam_line, .{ .node = page.nodes[index].title, .reason = reason.message(shell.messages) }));
                     jammed += 1;
                 }
-                if (jammed == 0) shell.labelColored(ui, .caption, colors.get(.on_surface_muted), "Nothing; cargo moves freely.");
-                widgets.labelWith(ui, "An edge is as thick as its boxes an hour; a jammed node glows amber. Drag a crane onto a berth to send it there.", .{ .role = .caption, .tone = .muted, .wrap = .words });
+                if (jammed == 0) shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.cargo_flow_nothing_jammed, .{}));
+                widgets.labelWith(ui, shell.message(.cargo_flow_legend, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
             }
 
             fn selectedNode(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
                 const widgets = shell.widgets;
                 const selected = page.view.selected orelse {
-                    widgets.labelWith(ui, "Select a node to see what it is doing.", .{ .role = .caption, .tone = .muted, .wrap = .words });
+                    widgets.labelWith(ui, shell.message(.cargo_flow_select_a_node, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
                     return;
                 };
                 shell.label(ui, .heading, page.nodes[selected].title);
@@ -447,28 +513,32 @@ pub fn Using(comptime kit: type) type {
                     const crane = selected - craneNode(0);
                     const berth = snapshot.crane_berths[crane];
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
-                    widgets.readout(ui, ids.@"cargo_flow.rate", .{ .widest = "888", .unit = "/h", .label = "Moves an hour" }, "{d}", .{flows.crane_rates[crane]});
-                    shell.label(ui, .caption, "moves an hour");
+                    widgets.readout(ui, ids.@"cargo_flow.rate", .{ .widest = "888", .unit = "/h", .label = shell.message(.cargo_flow_moves_an_hour_label, .{}) }, "{d}", .{flows.crane_rates[crane]});
+                    shell.label(ui, .caption, shell.message(.cargo_flow_moves_an_hour, .{}));
                     ui.close();
-                    widgets.labeledRow(ui, "Berth");
+                    widgets.labeledRow(ui, shell.message(.cargo_flow_berth, .{}));
                     page.assign_choice = berth;
-                    if (widgets.dropdown(ui, assign_id, &page.assign_choice, &berth_names, .{ .label = "Assign to berth" })) page.assign(shell, crane, page.assign_choice);
+                    if (widgets.dropdown(ui, assign_id, &page.assign_choice, &berth_names, .{ .label = shell.message(.cargo_flow_assign_to_berth, .{}) })) page.assign(shell, crane, page.assign_choice);
                     ui.close();
                     return;
                 }
                 if (selected < port.berth_count) {
                     if (snapshot.vesselBySerial(snapshot.berths[selected].occupant)) |vessel| {
-                        shell.print(ui, .caption, "MV {f}: {d} of {d} moves", .{ vessel.name, vessel.discharged, vessel.moves });
-                    } else shell.label(ui, .caption, "Free");
+                        var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                        shell.label(ui, .caption, shell.message(.cargo_flow_vessel_moves, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes), .discharged = vessel.discharged, .moves = vessel.moves }));
+                    } else shell.label(ui, .caption, shell.message(.cargo_flow_berth_free, .{}));
                 } else if (selected >= yardNode(0) and selected < reefer_node) {
-                    shell.print(ui, .caption, "{d} boxes stacked", .{snapshot.yard[selected - yardNode(0)].boxes});
+                    shell.label(ui, .caption, shell.message(.cargo_flow_boxes_stacked, .{ .count = snapshot.yard[selected - yardNode(0)].boxes }));
                 } else if (selected == reefer_node) {
-                    shell.print(ui, .caption, "{d} boxes plugged in, waiting for the gate", .{snapshot.yard[port.reefer_rows].boxes});
+                    shell.label(ui, .caption, shell.message(.cargo_flow_boxes_plugged_in, .{ .count = snapshot.yard[port.reefer_rows].boxes }));
                 } else if (selected == gate_node) {
                     const rules = snapshot.rules;
-                    shell.print(ui, .caption, "{s}; trucks leave from {f} to {f}", .{ if (flows.gate_open) "Open" else "Shut", Clock.of(rules.gate_opens_at, shell.units), Clock.of(rules.gate_closes_at, shell.units) });
+                    var opens_bytes: [16]u8 = undefined;
+                    var closes_bytes: [16]u8 = undefined;
+                    const hours = .{ .opens = messages_module.textOf(Clock.of(rules.gate_opens_at, shell.units), &opens_bytes), .closes = messages_module.textOf(Clock.of(rules.gate_closes_at, shell.units), &closes_bytes) };
+                    shell.label(ui, .caption, if (flows.gate_open) shell.message(.cargo_flow_gate_open, hours) else shell.message(.cargo_flow_gate_shut, hours));
                 }
-                if (flows.jams[selected]) |reason| shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), reason);
+                if (flows.jams[selected]) |reason| shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), reason.message(shell.messages));
             }
 
             fn flowRow(ui: *Ui, shell: *const Shell, id: zui.Id, name: []const u8, rate: u32) void {

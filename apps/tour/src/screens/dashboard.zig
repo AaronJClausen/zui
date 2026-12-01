@@ -4,6 +4,8 @@ const zui_glyphs = @import("zui_glyphs");
 const zui_async = @import("zui_async");
 const zui_widgets = @import("zui_widgets");
 const port_feed = @import("../port_feed.zig");
+const messages_module = @import("../messages.zig");
+const Messages = messages_module.Messages;
 const port = port_feed.port;
 const Units = @import("../shared.zig").Units;
 const host_services = @import("../host_services.zig");
@@ -43,7 +45,7 @@ const gale_tenths_of_a_knot = 340;
 const export_seconds = 1.5;
 const export_frame_seconds = 1.0 / 30.0;
 const export_progress_width = 160;
-const report_capacity = 1024;
+const report_capacity = 2048;
 const report_toast_tag = 1;
 
 const ids = zui.ids(.{
@@ -121,13 +123,13 @@ pub const Kpi = enum {
     crane_moves,
     grid,
 
-    pub fn title(kpi: Kpi) []const u8 {
+    pub fn title(kpi: Kpi, messages: *Messages) []const u8 {
         return switch (kpi) {
-            .in_port => "In port",
-            .waiting => "Waiting",
-            .berth_use => "Berth use",
-            .crane_moves => "Crane moves",
-            .grid => "Grid",
+            .in_port => messages.text(.dashboard_kpi_in_port, .{}),
+            .waiting => messages.text(.dashboard_kpi_waiting, .{}),
+            .berth_use => messages.text(.dashboard_kpi_berth_use, .{}),
+            .crane_moves => messages.text(.dashboard_kpi_crane_moves, .{}),
+            .grid => messages.text(.dashboard_kpi_grid, .{}),
         };
     }
 };
@@ -279,91 +281,91 @@ pub const Clock = struct {
     }
 };
 
-const Shift = struct { name: []const u8, starts: u32, ends: u32 };
+const Greeting = enum { morning, afternoon, evening };
 
-fn shiftOf(hour: u32) Shift {
-    if (hour >= 6 and hour < 14) return .{ .name = "Morning", .starts = 6, .ends = 14 };
-    if (hour >= 14 and hour < 22) return .{ .name = "Afternoon", .starts = 14, .ends = 22 };
-    return .{ .name = "Night", .starts = 22, .ends = 6 };
+fn greetingOf(hour: u32) Greeting {
+    if (hour < 5) return .evening;
+    if (hour < 12) return .morning;
+    if (hour < 18) return .afternoon;
+    return .evening;
 }
 
-fn greetingOf(hour: u32) []const u8 {
-    if (hour < 5) return "Good evening";
-    if (hour < 12) return "Good morning";
-    if (hour < 18) return "Good afternoon";
-    return "Good evening";
+fn shiftMessage(messages: *Messages, hour: u32) []const u8 {
+    if (hour >= 6 and hour < 14) return messages.text(.dashboard_shift_morning, .{});
+    if (hour >= 14 and hour < 22) return messages.text(.dashboard_shift_afternoon, .{});
+    return messages.text(.dashboard_shift_night, .{});
 }
 
-fn describeRefusal(refusal: port.Refusal) []const u8 {
+fn describeRefusal(messages: *Messages, refusal: port.Refusal) []const u8 {
     return switch (refusal) {
-        .no_such_vessel => "no such vessel",
-        .wrong_phase => "not in that phase",
-        .berth_too_small => "berth too small",
-        .berth_taken => "berth taken",
-        .berth_closed => "berth closed",
-        .too_few_tugs => "too few tugs",
-        .not_enough_tugs_in_port => "no tugs free",
-        .wind_over_limit => "wind over the limit",
-        .no_such_crane => "no such crane",
-        .no_such_reefer_stack => "no such reefer stack",
-        .set_point_out_of_range => "set point out of range",
-        .log_full => "command log full",
+        .no_such_vessel => messages.text(.dashboard_refusal_no_such_vessel, .{}),
+        .wrong_phase => messages.text(.dashboard_refusal_wrong_phase, .{}),
+        .berth_too_small => messages.text(.dashboard_refusal_berth_too_small, .{}),
+        .berth_taken => messages.text(.dashboard_refusal_berth_taken, .{}),
+        .berth_closed => messages.text(.dashboard_refusal_berth_closed, .{}),
+        .too_few_tugs => messages.text(.dashboard_refusal_too_few_tugs, .{}),
+        .not_enough_tugs_in_port => messages.text(.dashboard_refusal_no_tugs_free, .{}),
+        .wind_over_limit => messages.text(.dashboard_refusal_wind_over_limit, .{}),
+        .no_such_crane => messages.text(.dashboard_refusal_no_such_crane, .{}),
+        .no_such_reefer_stack => messages.text(.dashboard_refusal_no_such_reefer_stack, .{}),
+        .set_point_out_of_range => messages.text(.dashboard_refusal_set_point_out_of_range, .{}),
+        .log_full => messages.text(.dashboard_refusal_log_full, .{}),
     };
 }
 
-fn describeSetPointChange(buffer: []u8, change: port.SetPointChange) ?[]const u8 {
+fn describeSetPointChange(messages: *Messages, change: port.SetPointChange) []const u8 {
     const stack_name = port.reefer_stack_names[@min(change.stack, port.reefer_stack_names.len - 1)];
-    return std.fmt.bufPrint(buffer, "reefer stack {s} set to {d:.1} °C", .{ stack_name, @as(f32, @floatFromInt(change.set_point_decidegrees)) / 10 }) catch null;
+    return messages.text(.dashboard_event_reefer_set_point, .{ .stack = stack_name, .set_point = @as(f32, @floatFromInt(change.set_point_decidegrees)) / 10 });
 }
 
-/// What an event says in the feed; null for a ship's report not worth a
-/// line of its own.
-pub fn describe(buffer: []u8, kind: port.EventKind, value: i32, units: Units) ?[]const u8 {
+/// What an event says in the feed, `buffer` holding the clock a warning
+/// quotes; null for a ship's report not worth a line of its own.
+pub fn describe(messages: *Messages, buffer: []u8, kind: port.EventKind, value: i32, units: Units) ?[]const u8 {
     return switch (kind) {
         .eta_changed => null,
-        .vessel_announced => "announced by AIS",
-        .request_filed => "filed a berth request",
-        .accepted => "accepted, inbound",
-        .queued => std.fmt.bufPrint(buffer, "queued for {s}", .{port.berth_plans[@intCast(std.math.clamp(value, 0, port.berth_count - 1))].name}) catch null,
-        .cleared => "cleared to approach",
-        .held => "held at anchor",
-        .pilot_aboard => "pilot aboard",
-        .waiting_for_water => "waiting for water",
-        .tugs_fast => "tugs fast",
-        .tug_released => "tug released",
-        .alongside => "alongside",
-        .discharge_complete => "discharge complete",
-        .customs_holds_changed => std.fmt.bufPrint(buffer, "customs holds now {d}", .{value}) catch null,
-        .departing => "departing",
-        .departed => "departed",
-        .delay_reported => std.fmt.bufPrint(buffer, "reported a delay of {d} min", .{@divTrunc(value, 60)}) catch null,
-        .weather_warning => std.fmt.bufPrint(buffer, "weather warning: front from {f}", .{Clock.of(@as(u32, @intCast(@max(0, value))) % seconds_per_day, units)}) catch null,
-        .weather_cleared => "the front has passed",
-        .reefers_deferred => "reefer stack deferred",
-        .reefers_restored => "reefer stack restored",
-        .cranes_throttled => "cranes throttled by the grid",
-        .cranes_restored => "cranes back to full speed",
-        .crane_shift_changed => if (value != 0) "crane shift paused" else "crane shift resumed",
-        .reefer_priority_changed => if (value != 0) "reefers put before the cranes" else "reefers deferred again when the grid is full",
-        .cranes_shed => if (value == 0) "every crane back on the grid" else std.fmt.bufPrint(buffer, "{d} cranes shed by the grid", .{value}) catch null,
-        .reefer_set_point_changed => describeSetPointChange(buffer, .fromValue(value)),
-        .damage_claim_raised => "damage claim raised",
-        .gate_changed => if (value != 0) "the gate opened" else "the gate closed for the night",
-        .breaker_tripped => "grid breaker tripped",
-        .allision => "allision at the berth",
-        .rules_changed => "port rules changed",
-        .command_refused => std.fmt.bufPrint(buffer, "command refused: {s}", .{describeRefusal(@enumFromInt(@as(u8, @intCast(std.math.clamp(value, 0, @typeInfo(port.Refusal).@"enum".fields.len - 1)))))}) catch null,
-        .vessel_refused => "turned away: no room to track her",
+        .vessel_announced => messages.text(.dashboard_event_announced, .{}),
+        .request_filed => messages.text(.dashboard_event_request_filed, .{}),
+        .accepted => messages.text(.dashboard_event_accepted, .{}),
+        .queued => messages.text(.dashboard_event_queued, .{ .berth = port.berth_plans[@intCast(std.math.clamp(value, 0, port.berth_count - 1))].name }),
+        .cleared => messages.text(.dashboard_event_cleared, .{}),
+        .held => messages.text(.dashboard_event_held, .{}),
+        .pilot_aboard => messages.text(.dashboard_event_pilot_aboard, .{}),
+        .waiting_for_water => messages.text(.dashboard_event_waiting_for_water, .{}),
+        .tugs_fast => messages.text(.dashboard_event_tugs_fast, .{}),
+        .tug_released => messages.text(.dashboard_event_tug_released, .{}),
+        .alongside => messages.text(.dashboard_event_alongside, .{}),
+        .discharge_complete => messages.text(.dashboard_event_discharge_complete, .{}),
+        .customs_holds_changed => messages.text(.dashboard_event_customs_holds, .{ .count = value }),
+        .departing => messages.text(.dashboard_event_departing, .{}),
+        .departed => messages.text(.dashboard_event_departed, .{}),
+        .delay_reported => messages.text(.dashboard_event_delay_reported, .{ .minutes = @divTrunc(value, 60) }),
+        .weather_warning => messages.text(.dashboard_event_weather_warning, .{ .time = messages_module.textOf(Clock.of(@as(u32, @intCast(@max(0, value))) % seconds_per_day, units), buffer) }),
+        .weather_cleared => messages.text(.dashboard_event_weather_cleared, .{}),
+        .reefers_deferred => messages.text(.dashboard_event_reefers_deferred, .{}),
+        .reefers_restored => messages.text(.dashboard_event_reefers_restored, .{}),
+        .cranes_throttled => messages.text(.dashboard_event_cranes_throttled, .{}),
+        .cranes_restored => messages.text(.dashboard_event_cranes_restored, .{}),
+        .crane_shift_changed => if (value != 0) messages.text(.dashboard_event_crane_shift_paused, .{}) else messages.text(.dashboard_event_crane_shift_resumed, .{}),
+        .reefer_priority_changed => if (value != 0) messages.text(.dashboard_event_reefers_first, .{}) else messages.text(.dashboard_event_reefers_deferred_again, .{}),
+        .cranes_shed => if (value == 0) messages.text(.dashboard_event_cranes_back_on_grid, .{}) else messages.text(.dashboard_event_cranes_shed, .{ .count = value }),
+        .reefer_set_point_changed => describeSetPointChange(messages, .fromValue(value)),
+        .damage_claim_raised => messages.text(.dashboard_event_damage_claim, .{}),
+        .gate_changed => if (value != 0) messages.text(.dashboard_event_gate_opened, .{}) else messages.text(.dashboard_event_gate_closed, .{}),
+        .breaker_tripped => messages.text(.dashboard_event_breaker_tripped, .{}),
+        .allision => messages.text(.dashboard_event_allision, .{}),
+        .rules_changed => messages.text(.dashboard_event_rules_changed, .{}),
+        .command_refused => messages.text(.dashboard_event_command_refused, .{ .reason = describeRefusal(messages, @enumFromInt(@as(u8, @intCast(std.math.clamp(value, 0, @typeInfo(port.Refusal).@"enum".fields.len - 1))))) }),
+        .vessel_refused => messages.text(.dashboard_event_vessel_refused, .{}),
     };
 }
 
-fn phaseWord(vessel: *const port.Vessel) []const u8 {
+fn phaseWord(messages: *Messages, vessel: *const port.Vessel) []const u8 {
     return switch (vessel.phase) {
-        .cleared => "approaching",
-        .berthing => "berthing",
-        .working => "working",
-        .departing => "departing",
-        else => "reserved",
+        .cleared => messages.text(.dashboard_phase_approaching, .{}),
+        .berthing => messages.text(.dashboard_phase_berthing, .{}),
+        .working => messages.text(.dashboard_phase_working, .{}),
+        .departing => messages.text(.dashboard_phase_departing, .{}),
+        else => messages.text(.dashboard_phase_reserved, .{}),
     };
 }
 
@@ -432,7 +434,7 @@ pub fn Using(comptime kit: type) type {
                 page.history.sample(snapshot);
                 const needs: Needs = .of(snapshot);
 
-                const area = shell.widgets.scrollArea(ui, content_id, .{ .child_gap = section_gap, .label = "Dashboard" });
+                const area = shell.widgets.scrollArea(ui, content_id, .{ .child_gap = section_gap, .label = shell.message(.dashboard_title, .{}) });
                 greeting(ui, shell, tour, needs);
                 page.kpiRow(ui, shell);
                 {
@@ -483,7 +485,7 @@ pub fn Using(comptime kit: type) type {
                 var buffer: [96]u8 = undefined;
                 var added: usize = 0;
                 for (shell.port.events) |event| {
-                    if (describe(&buffer, event.kind, event.value, shell.units) == null) continue;
+                    if (describe(shell.messages, &buffer, event.kind, event.value, shell.units) == null) continue;
                     const vessel: ?port.VesselName = if (event.vessel == 0) null else if (shell.port.snapshot.vesselBySerial(event.vessel)) |known| known.name else null;
                     page.activity_newest = (page.activity_newest + 1) % activity_capacity;
                     page.activity[page.activity_newest] = .{ .at = event.at, .kind = event.kind, .value = event.value, .vessel = vessel };
@@ -503,17 +505,21 @@ pub fn Using(comptime kit: type) type {
 
             fn greeting(ui: *Ui, shell: *const Shell, tour: anytype, needs: Needs) void {
                 const clock = Clock.of(shell.port.snapshot.timeOfDay(), .{});
-                const shift = shiftOf(clock.hour);
                 const name = tour.settings.profile.name.slice();
                 const first_name = name[0 .. std.mem.indexOfScalar(u8, name, ' ') orelse name.len];
                 const count = needs.count();
                 ui.open(.{ .id = greeting_id, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                if (first_name.len == 0) shell.label(ui, .heading, greetingOf(clock.hour)) else shell.print(ui, .heading, "{s}, {s}", .{ greetingOf(clock.hour), first_name });
-                shell.print(ui, .body, "· {s} shift {d:0>2}:00–{d:0>2}:00 ·", .{ shift.name, shift.starts, shift.ends });
+                const greeted = switch (greetingOf(clock.hour)) {
+                    .morning => if (first_name.len == 0) shell.message(.dashboard_good_morning, .{}) else shell.message(.dashboard_good_morning_named, .{ .name = first_name }),
+                    .afternoon => if (first_name.len == 0) shell.message(.dashboard_good_afternoon, .{}) else shell.message(.dashboard_good_afternoon_named, .{ .name = first_name }),
+                    .evening => if (first_name.len == 0) shell.message(.dashboard_good_evening, .{}) else shell.message(.dashboard_good_evening_named, .{ .name = first_name }),
+                };
+                shell.label(ui, .heading, greeted);
+                shell.label(ui, .body, shiftMessage(shell.messages, clock.hour));
                 if (count == 0) {
-                    shell.label(ui, .body, "nothing needs you");
-                } else shell.print(ui, .body, "{d} {s} you", .{ count, if (count == 1) "thing needs" else "things need" });
+                    shell.label(ui, .body, shell.message(.dashboard_nothing_needs_you, .{}));
+                } else shell.label(ui, .body, shell.message(.dashboard_things_need_you, .{ .count = count }));
             }
 
             fn kpiRow(page: *const Dashboard, ui: *Ui, shell: *const Shell) void {
@@ -525,18 +531,19 @@ pub fn Using(comptime kit: type) type {
                 for (std.enums.values(Kpi)) |kpi| {
                     _ = widgets.card(ui, kpiId(kpi), .{ .width = .fixed(kpi_card_width) });
                     defer ui.close();
-                    shell.label(ui, .caption, kpi.title());
-                    const count: kit.Widgets.ReadoutOptions = .{ .widest = "99", .overflow = "99+", .label = kpi.title() };
-                    const percent: kit.Widgets.ReadoutOptions = .{ .widest = "100", .unit = "%", .overflow = "999+", .label = kpi.title() };
+                    const kpi_title = kpi.title(shell.messages);
+                    shell.label(ui, .caption, kpi_title);
+                    const count: kit.Widgets.ReadoutOptions = .{ .widest = "99", .overflow = "99+", .label = kpi_title };
+                    const percent: kit.Widgets.ReadoutOptions = .{ .widest = "100", .unit = "%", .overflow = "999+", .label = kpi_title };
                     switch (kpi) {
                         .in_port => widgets.readout(ui, kpiValueId(kpi), count, "{d}", .{counts.in_port}),
                         .waiting => widgets.readout(ui, kpiValueId(kpi), count, "{d}", .{counts.waiting}),
                         .berth_use => widgets.readout(ui, kpiValueId(kpi), percent, "{d}", .{counts.berth_use_percent}),
-                        .crane_moves => widgets.readout(ui, kpiValueId(kpi), .{ .widest = "9999", .unit = "/h", .overflow = "9999+", .label = "Crane moves per hour" }, "{d}", .{page.history.craneMovesPerHour(snapshot.now, counts.crane_moves_total)}),
+                        .crane_moves => widgets.readout(ui, kpiValueId(kpi), .{ .widest = "9999", .unit = "/h", .overflow = "9999+", .label = shell.message(.dashboard_crane_moves_per_hour, .{}) }, "{d}", .{page.history.craneMovesPerHour(snapshot.now, counts.crane_moves_total)}),
                         .grid => widgets.readout(ui, kpiValueId(kpi), percent, "{d}", .{counts.grid_percent}),
                     }
                     const series = page.history.series(kpi);
-                    views_of(widgets).sparkline(ui, kpiTrendId(kpi), if (series.len < 2) &.{} else series, .{ .label = kpi.title(), .height = trend_height });
+                    views_of(widgets).sparkline(ui, kpiTrendId(kpi), if (series.len < 2) &.{} else series, .{ .label = kpi_title, .height = trend_height });
                     page.trendTooltip(ui, shell, kpi, series);
                 }
             }
@@ -567,12 +574,12 @@ pub fn Using(comptime kit: type) type {
             fn needsPanel(ui: *Ui, shell: *const Shell, tour: anytype, needs: Needs) void {
                 const widgets = shell.widgets;
                 const snapshot = shell.port.snapshot;
-                openPanel(ui, shell, needs_id, "Needs you", .grow);
+                openPanel(ui, shell, needs_id, shell.message(.dashboard_needs_you, .{}), .grow);
                 defer ui.close();
                 if (needs.front) |front| {
-                    var message_bytes: [128]u8 = undefined;
-                    const message = std.fmt.bufPrint(&message_bytes, "A front from {f}, the wind rising to {d} kn; berthing stops above {d} kn.", .{ Clock.of(front.starts_at % seconds_per_day, shell.units), needs.front_peak / 10, snapshot.rules.berthing_wind_limit / 10 }) catch "A front is coming.";
-                    const shown = widgets.banner(ui, front_banner_id, .{ .tone = .warning, .title = if (needs.front_peak >= gale_tenths_of_a_knot) "Gale warning" else "Wind warning", .message = message, .action = "Review" });
+                    var time_bytes: [16]u8 = undefined;
+                    const message = shell.message(.dashboard_front_message, .{ .time = messages_module.textOf(Clock.of(front.starts_at % seconds_per_day, shell.units), &time_bytes), .peak = needs.front_peak / 10, .limit = snapshot.rules.berthing_wind_limit / 10 });
+                    const shown = widgets.banner(ui, front_banner_id, .{ .tone = .warning, .title = if (needs.front_peak >= gale_tenths_of_a_knot) shell.message(.dashboard_gale_warning, .{}) else shell.message(.dashboard_wind_warning, .{}), .message = message, .action = shell.message(.dashboard_review, .{}) });
                     if (shown.acted) {
                         tour.screens.schedule.tab = .timeline;
                         shell.requestScreen(.schedule);
@@ -581,9 +588,9 @@ pub fn Using(comptime kit: type) type {
                 if (needs.requests != 0) {
                     openNeedRow(ui);
                     defer ui.close();
-                    shell.print(ui, .body, "{d} berth {s} waiting", .{ needs.requests, if (needs.requests == 1) "request" else "requests" });
+                    shell.label(ui, .body, shell.message(.dashboard_requests_waiting, .{ .count = needs.requests }));
                     shell.spacer(ui);
-                    if (widgets.button(ui, open_requests_id, "Open", .{ .variant = .secondary, .size = .small })) {
+                    if (widgets.button(ui, open_requests_id, shell.message(.dashboard_open, .{}), .{ .variant = .secondary, .size = .small })) {
                         tour.screens.schedule.tab = .board;
                         tour.screens.schedule.focus_serial = needs.first_request;
                         shell.requestScreen(.schedule);
@@ -592,14 +599,15 @@ pub fn Using(comptime kit: type) type {
                 if (needs.late) |late| {
                     openNeedRow(ui);
                     defer ui.close();
-                    shell.print(ui, .body, "MV {f} {d} min behind", .{ late.name, late.minutesLate() });
+                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    shell.label(ui, .body, shell.message(.dashboard_vessel_behind, .{ .vessel = messages_module.textOf(late.name, &name_bytes), .minutes = late.minutesLate() }));
                     shell.spacer(ui);
-                    if (widgets.button(ui, open_late_vessel_id, "View", .{ .variant = .secondary, .size = .small })) {
+                    if (widgets.button(ui, open_late_vessel_id, shell.message(.dashboard_view, .{}), .{ .variant = .secondary, .size = .small })) {
                         tour.screens.vessels.openLive(late.serial);
                         shell.requestScreen(.vessels);
                     }
                 }
-                if (needs.count() == 0) shell.labelColored(ui, .body, shell.colors.get(.on_surface_muted), "Nothing needs a decision right now.");
+                if (needs.count() == 0) shell.labelColored(ui, .body, shell.colors.get(.on_surface_muted), shell.message(.dashboard_nothing_to_decide, .{}));
             }
 
             fn openNeedRow(ui: *Ui) void {
@@ -618,12 +626,12 @@ pub fn Using(comptime kit: type) type {
                     needed.* = @max(0, needed_metres) * to_unit;
                 }
                 const series = [_]kit.zui_widgets_views.Series{
-                    .{ .name = "Tide", .values = &page.tide_heights },
-                    .{ .name = "Water a 13 m draft needs", .values = &page.tide_needed },
+                    .{ .name = shell.message(.tide_label, .{}), .values = &page.tide_heights },
+                    .{ .name = shell.message(.dashboard_water_needed, .{}), .values = &page.tide_needed },
                 };
-                openPanel(ui, shell, ids.@"dashboard.tide", "Tide today", .fixed(activity_width + 60));
+                openPanel(ui, shell, ids.@"dashboard.tide", shell.message(.dashboard_tide_today, .{}), .fixed(activity_width + 60));
                 defer ui.close();
-                _ = views_of(shell.widgets).chart(ui, tide_chart_id, &series, .{ .kind = .line, .x_labels = &hour_labels, .label = if (units.depth == .metres) "Tide today, in metres" else "Tide today, in feet", .legend = false, .height = .fixed(96) });
+                _ = views_of(shell.widgets).chart(ui, tide_chart_id, &series, .{ .kind = .line, .x_labels = &hour_labels, .label = if (units.depth == .metres) shell.message(.dashboard_tide_in_metres, .{}) else shell.message(.dashboard_tide_in_feet, .{}), .legend = false, .height = .fixed(96) });
 
                 var windows: [most_windows_shown]port_feed.TideWindow = undefined;
                 var window_count: usize = 0;
@@ -636,7 +644,7 @@ pub fn Using(comptime kit: type) type {
                     from = window.closes;
                 }
                 const now_cell = snapshot.timeOfDay() / band_cell_seconds;
-                ui.open(.{ .id = tide_band_id, .semantics = .{ .role = .image, .label = "Tide windows for a 13 m draft, and now" }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(band_height) }, .child_gap = 1 } });
+                ui.open(.{ .id = tide_band_id, .semantics = .{ .role = .image, .label = shell.message(.dashboard_tide_band_label, .{}) }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(band_height) }, .child_gap = 1 } });
                 for (0..band_cells) |cell| {
                     const starts = day_starts + @as(u32, @intCast(cell)) * band_cell_seconds;
                     const open = for (windows[0..window_count]) |window| {
@@ -646,18 +654,18 @@ pub fn Using(comptime kit: type) type {
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow_equal, .height = .grow } }, .decoration = .{ .background = color } });
                 }
                 ui.close();
-                var caption_bytes: [160]u8 = undefined;
-                var caption: std.Io.Writer = .fixed(&caption_bytes);
-                caption.writeAll(if (window_count == 0) "No window today for a 13 m draft" else "Windows for a 13 m draft:") catch {};
+                var windows_bytes: [128]u8 = undefined;
+                var listed: std.Io.Writer = .fixed(&windows_bytes);
                 for (windows[0..window_count], 0..) |window, index| {
-                    caption.print("{s} {f}–{f}", .{ if (index == 0) "" else ",", Clock.of(window.opens % seconds_per_day, units), Clock.of(window.closes % seconds_per_day, units) }) catch break;
+                    listed.print("{s}{f}–{f}", .{ if (index == 0) "" else ", ", Clock.of(window.opens % seconds_per_day, units), Clock.of(window.closes % seconds_per_day, units) }) catch break;
                 }
-                shell.labelColored(ui, .caption, colors.get(.on_surface_muted), caption.buffered());
+                const caption = if (window_count == 0) shell.message(.dashboard_no_tide_window, .{}) else shell.message(.dashboard_tide_windows, .{ .windows = listed.buffered() });
+                shell.labelColored(ui, .caption, colors.get(.on_surface_muted), caption);
             }
 
             fn berthsPanel(ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const snapshot = shell.port.snapshot;
-                openPanel(ui, shell, berths_id, "Berths", .grow);
+                openPanel(ui, shell, berths_id, shell.message(.dashboard_berths, .{}), .grow);
                 defer ui.close();
                 for (snapshot.berths, 0..) |berth, index| {
                     const occupant = if (berth.occupant == 0) null else snapshot.vesselBySerial(berth.occupant);
@@ -674,8 +682,8 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 const row_id = berthRowId(index);
                 const focus_shown = occupant != null and ui.focused(row_id) and ui.focusVisible();
-                var label_bytes: [64]u8 = undefined;
-                const label = if (occupant) |vessel| std.fmt.bufPrint(&label_bytes, "{s}: MV {f}, {s}", .{ port.berth_plans[index].name, vessel.name, phaseWord(vessel) }) catch port.berth_plans[index].name else port.berth_plans[index].name;
+                var vessel_label_bytes: [messages_module.name_bytes]u8 = undefined;
+                const label = if (occupant) |vessel| shell.message(.dashboard_berth_row_label, .{ .berth = port.berth_plans[index].name, .vessel = messages_module.textOf(vessel.name, &vessel_label_bytes), .phase = phaseWord(shell.messages, vessel) }) else port.berth_plans[index].name;
                 ui.open(.{
                     .id = row_id,
                     .interactive = occupant != null,
@@ -698,10 +706,12 @@ pub fn Using(comptime kit: type) type {
                         if (candidate.phase == .queued and candidate.berth == @as(u8, @intCast(index))) break candidate;
                     } else null;
                     if (next) |queued| {
-                        shell.print(ui, .caption, "free · next MV {f}", .{queued.name});
+                        var queued_bytes: [messages_module.name_bytes]u8 = undefined;
+                        shell.label(ui, .caption, shell.message(.dashboard_berth_free_next, .{ .vessel = messages_module.textOf(queued.name, &queued_bytes) }));
                     } else if (snapshot.berths[index].closed_until > snapshot.now) {
-                        shell.print(ui, .caption, "closed until {f}", .{Clock.of(snapshot.berths[index].closed_until % seconds_per_day, shell.units)});
-                    } else shell.labelColored(ui, .caption, colors.get(.on_surface_muted), "free");
+                        var time_bytes: [16]u8 = undefined;
+                        shell.label(ui, .caption, shell.message(.dashboard_berth_closed_until, .{ .time = messages_module.textOf(Clock.of(snapshot.berths[index].closed_until % seconds_per_day, shell.units), &time_bytes) }));
+                    } else shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.dashboard_berth_free, .{}));
                     return;
                 };
                 openSlot(ui, vessel_name_width);
@@ -713,9 +723,9 @@ pub fn Using(comptime kit: type) type {
                 const discharged: f32 = if (vessel.moves == 0) 0 else @as(f32, @floatFromInt(vessel.discharged)) / @as(f32, @floatFromInt(vessel.moves));
                 shell.meter(ui, discharged, colors.get(.accent), 8);
                 openSlot(ui, phase_width);
-                shell.label(ui, .caption, phaseWord(vessel));
+                shell.label(ui, .caption, phaseWord(shell.messages, vessel));
                 ui.close();
-                shell.widgets.readout(ui, berthRowId(index).child("discharged"), .{ .widest = "100", .unit = "%", .label = "Discharged" }, "{d:.0}", .{discharged * 100});
+                shell.widgets.readout(ui, berthRowId(index).child("discharged"), .{ .widest = "100", .unit = "%", .label = shell.message(.dashboard_discharged, .{}) }, "{d:.0}", .{discharged * 100});
             }
 
             fn openSlot(ui: *Ui, width: f32) void {
@@ -724,7 +734,7 @@ pub fn Using(comptime kit: type) type {
 
             fn activityPanel(page: *Dashboard, ui: *Ui, shell: *const Shell) void {
                 const colors = shell.colors;
-                openPanel(ui, shell, activity_id, "Activity", .fixed(activity_width));
+                openPanel(ui, shell, activity_id, shell.message(.dashboard_activity, .{}), .fixed(activity_width));
                 defer ui.close();
                 var time_style = shell.style(.caption, colors.get(.on_surface_muted));
                 time_style.wrap = .none;
@@ -735,13 +745,13 @@ pub fn Using(comptime kit: type) type {
 
                 ui.open(.{
                     .id = activity_list_id,
-                    .semantics = .{ .role = .group, .label = "Activity, newest first" },
+                    .semantics = .{ .role = .group, .label = shell.message(.dashboard_activity_newest_first, .{}) },
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
                     .scroll = .{},
                 });
                 defer ui.close();
                 if (page.activity_count == 0) {
-                    shell.labelColored(ui, .caption, colors.get(.on_surface_muted), "Nothing yet this shift.");
+                    shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.dashboard_activity_none, .{}));
                     return;
                 }
                 const offset = ui.scrollOffset(activity_list_id)[1];
@@ -755,9 +765,9 @@ pub fn Using(comptime kit: type) type {
                     defer ui.close();
                     var time_bytes: [16]u8 = undefined;
                     ui.text(std.fmt.bufPrint(&time_bytes, "{f}", .{Clock.of(entry.at % seconds_per_day, shell.units)}) catch "", time_style);
-                    var said_bytes: [96]u8 = undefined;
+                    var said_bytes: [16]u8 = undefined;
                     var line_bytes: [128]u8 = undefined;
-                    const said = describe(&said_bytes, entry.kind, entry.value, shell.units) orelse "";
+                    const said = describe(shell.messages, &said_bytes, entry.kind, entry.value, shell.units) orelse "";
                     const line = if (entry.vessel) |name| std.fmt.bufPrint(&line_bytes, "{f} {s}", .{ name, said }) catch said else said;
                     ui.text(line, line_style);
                 }
@@ -768,14 +778,14 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                if (widgets.button(ui, watch_id, "Watch", .{ .variant = .secondary })) tour.openWatch();
+                if (widgets.button(ui, watch_id, shell.message(.watch_title, .{}), .{ .variant = .secondary })) tour.openWatch();
                 shell.spacer(ui);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(export_progress_width) }, .child_alignment = .{ .y = .center } } });
                 switch (page.export_phase) {
                     .requested => ui.requestFrameAt(ui.now().addSeconds(export_frame_seconds)),
                     .running => switch (ui.source(.shift_report).status()) {
                         .running => |fraction| {
-                            widgets.progressBar(ui, export_progress_id, fraction, .{ .label = "Exporting the shift report" });
+                            widgets.progressBar(ui, export_progress_id, fraction, .{ .label = shell.message(.dashboard_exporting, .{}) });
                             ui.requestFrameAt(ui.now().addSeconds(export_frame_seconds));
                         },
                         .ready => page.announceReport(shell),
@@ -784,8 +794,8 @@ pub fn Using(comptime kit: type) type {
                     .idle, .announced => {},
                 }
                 ui.close();
-                if (widgets.button(ui, export_id, "Export shift report", .{ .variant = .secondary, .disabled = page.export_phase != .idle })) page.export_phase = .requested;
-                if (widgets.button(ui, copy_id, "Copy summary", .{ .variant = .secondary })) page.copySummary(shell);
+                if (widgets.button(ui, export_id, shell.message(.dashboard_export, .{}), .{ .variant = .secondary, .disabled = page.export_phase != .idle })) page.export_phase = .requested;
+                if (widgets.button(ui, copy_id, shell.message(.dashboard_copy_summary, .{}), .{ .variant = .secondary })) page.copySummary(shell);
             }
 
             /// Asks the host where to save the finished report, or keeps it
@@ -793,55 +803,51 @@ pub fn Using(comptime kit: type) type {
             fn announceReport(page: *Dashboard, shell: *const Shell) void {
                 page.export_phase = .announced;
                 if (shell.host_services.showDialog(.save_report)) return;
-                page.keepReportForCopy("This host offers Berthline no file dialog, so it is kept for Copy.");
+                page.keepReportForCopy(shell.messages, shell.messages.text(.dashboard_report_no_dialog, .{}));
             }
 
-            fn keepReportForCopy(page: *Dashboard, why: []const u8) void {
-                var message_bytes: [200]u8 = undefined;
-                const message = std.fmt.bufPrint(&message_bytes, "Shift report ready, {d} lines. {s}", .{ page.report_lines, why }) catch "Shift report ready.";
-                _ = page.toasts.push(.{ .message = message, .action = "Copy", .tone = .success, .tag = report_toast_tag });
+            fn keepReportForCopy(page: *Dashboard, messages: *Messages, why: []const u8) void {
+                const message = messages.text(.dashboard_report_ready, .{ .lines = page.report_lines, .why = why });
+                _ = page.toasts.push(.{ .message = message, .action = messages.text(.dashboard_copy, .{}), .tone = .success, .tag = report_toast_tag });
             }
 
             fn copyReport(page: *Dashboard, shell: *const Shell) void {
-                var message_bytes: [96]u8 = undefined;
                 const message = if (shell.host_services.copy(.copy_report, page.report()))
-                    std.fmt.bufPrint(&message_bytes, "Copied the shift report, {d} lines.", .{page.report_lines}) catch "Copied."
+                    shell.message(.dashboard_report_copied, .{ .lines = page.report_lines })
                 else
-                    "This host gives Berthline no clipboard; the report stays on the Dashboard.";
+                    shell.message(.dashboard_report_no_clipboard, .{});
                 _ = page.toasts.push(.{ .message = message });
             }
 
             fn copySummary(page: *Dashboard, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 const counts: Counts = .of(snapshot);
-                var summary_bytes: [160]u8 = undefined;
-                const summary = std.fmt.bufPrint(&summary_bytes, "{d} in port, {d} waiting, berths {d}% used", .{ counts.in_port, counts.waiting, counts.berth_use_percent }) catch "";
-                var copied_bytes: [200]u8 = undefined;
-                const copied = std.fmt.bufPrint(&copied_bytes, "Saltmere at {f}: {s}.", .{ Clock.of(snapshot.timeOfDay(), shell.units), summary }) catch summary;
-                var message_bytes: [200]u8 = undefined;
+                const summary = shell.message(.dashboard_summary, .{ .in_port = counts.in_port, .waiting = counts.waiting, .berths = counts.berth_use_percent });
+                var time_bytes: [16]u8 = undefined;
+                const copied = shell.message(.dashboard_summary_copied, .{ .time = messages_module.textOf(Clock.of(snapshot.timeOfDay(), shell.units), &time_bytes), .summary = summary });
                 const message = if (shell.host_services.copy(.copy_summary, copied))
-                    std.fmt.bufPrint(&message_bytes, "Copied the summary: {s}.", .{summary}) catch "Copied."
+                    shell.message(.dashboard_summary_toast_copied, .{ .summary = summary })
                 else
-                    std.fmt.bufPrint(&message_bytes, "Summary: {s}. This host gives Berthline no clipboard.", .{summary}) catch "Summary kept.";
+                    shell.message(.dashboard_summary_toast_no_clipboard, .{ .summary = summary });
                 _ = page.toasts.push(.{ .message = message });
             }
 
             /// The host's answer to a copy or to the report's save dialog.
-            pub fn receiveHostReply(page: *Dashboard, request: host_services.Request, reply: *const host_services.Reply) void {
+            pub fn receiveHostReply(page: *Dashboard, messages: *Messages, request: host_services.Request, reply: *const host_services.Reply) void {
                 if (request != .save_report) {
-                    if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = "The host's clipboard did not take it." });
+                    if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = messages.text(.dashboard_clipboard_failed, .{}) });
                     return;
                 }
                 switch (reply.kind) {
                     .files_chosen => {
                         var paths = reply.paths();
-                        const path = paths.next() orelse return page.keepReportForCopy("It is kept for Copy.");
+                        const path = paths.next() orelse return page.keepReportForCopy(messages, messages.text(.dashboard_report_kept, .{}));
                         @memcpy(page.save_path_bytes[0..path.len], path);
                         page.save_path_len = path.len;
                         page.save_pending = true;
                     },
-                    .canceled => page.keepReportForCopy("It is kept for Copy."),
-                    .failed => page.keepReportForCopy("The host could not open a save dialog, so it is kept for Copy."),
+                    .canceled => page.keepReportForCopy(messages, messages.text(.dashboard_report_kept, .{})),
+                    .failed => page.keepReportForCopy(messages, messages.text(.dashboard_report_dialog_failed, .{})),
                     else => {},
                 }
             }
@@ -850,14 +856,11 @@ pub fn Using(comptime kit: type) type {
                 page.save_pending = false;
                 const path = page.save_path_bytes[0..page.save_path_len];
                 const name = path[if (std.mem.lastIndexOfAny(u8, path, "/\\")) |slash| slash + 1 else 0..];
-                var message_bytes: [200]u8 = undefined;
-                const files = shell.host_services.files orelse return page.keepReportForCopy("This host writes no files for Berthline, so it is kept for Copy.");
+                const files = shell.host_services.files orelse return page.keepReportForCopy(shell.messages, shell.messages.text(.dashboard_report_no_files, .{}));
                 files.write(path, page.report()) catch |err| {
-                    const why = std.fmt.bufPrint(&message_bytes, "Saving {s} failed ({t}), so it is kept for Copy.", .{ name, err }) catch "Saving it failed, so it is kept for Copy.";
-                    return page.keepReportForCopy(why);
+                    return page.keepReportForCopy(shell.messages, shell.messages.text(.dashboard_report_save_failed, .{ .name = name, .reason = @errorName(err) }));
                 };
-                const message = std.fmt.bufPrint(&message_bytes, "Saved the shift report, {d} lines, as {s}.", .{ page.report_lines, name }) catch "Saved the shift report.";
-                _ = page.toasts.push(.{ .tone = .success, .message = message });
+                _ = page.toasts.push(.{ .tone = .success, .message = shell.message(.dashboard_report_saved, .{ .lines = page.report_lines, .name = name }) });
             }
 
             fn stepExport(page: *Dashboard, ui: *const Ui, shell: *const Shell) void {
@@ -897,14 +900,16 @@ pub fn Using(comptime kit: type) type {
                     page.report_len = written.buffered().len;
                     page.report_lines = lines;
                 }
-                written.print("Berthline shift report, {s}, {f}\n", .{ snapshot.scenario().name, Clock.of(snapshot.timeOfDay(), shell.units) }) catch return;
+                var time_bytes: [16]u8 = undefined;
+                written.print("{s}\n", .{shell.message(.dashboard_report_title, .{ .scenario = snapshot.scenario().name, .time = messages_module.textOf(Clock.of(snapshot.timeOfDay(), shell.units), &time_bytes) })}) catch return;
                 lines += 1;
-                written.print("In port {d} · waiting {d} · berths {d}% used · crane moves {d}/h · grid {d}%\n", .{ counts.in_port, counts.waiting, counts.berth_use_percent, page.history.craneMovesPerHour(snapshot.now, counts.crane_moves_total), counts.grid_percent }) catch return;
+                written.print("{s}\n", .{shell.message(.dashboard_report_counts, .{ .in_port = counts.in_port, .waiting = counts.waiting, .berths = counts.berth_use_percent, .crane_moves = page.history.craneMovesPerHour(snapshot.now, counts.crane_moves_total), .grid = counts.grid_percent })}) catch return;
                 lines += 1;
                 for (snapshot.berths, port.berth_plans) |berth, plan| {
                     if (snapshot.vesselBySerial(berth.occupant)) |vessel| {
-                        written.print("{s} MV {f}, {s}, {d} of {d} moves\n", .{ plan.name, vessel.name, phaseWord(vessel), vessel.discharged, vessel.moves }) catch return;
-                    } else written.print("{s} free\n", .{plan.name}) catch return;
+                        var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                        written.print("{s}\n", .{shell.message(.dashboard_report_berth_vessel, .{ .berth = plan.name, .vessel = messages_module.textOf(vessel.name, &name_bytes), .phase = phaseWord(shell.messages, vessel), .discharged = vessel.discharged, .moves = vessel.moves })}) catch return;
+                    } else written.print("{s}\n", .{shell.message(.dashboard_report_berth_free, .{ .berth = plan.name })}) catch return;
                     lines += 1;
                 }
             }

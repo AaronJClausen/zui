@@ -8,82 +8,76 @@ pub const Section = enum { start_here, berthing, cargo, weather, systems, for_de
 /// What a section shows, each a tab in the groove below the sections.
 const View = enum { procedures, example, settings };
 
-const Guide = struct { title: []const u8, summary: []const u8 };
-const Example = struct { title: []const u8, body: []const u8, note: []const u8 };
+const Key = messages_module.Messages.Key;
+
+const Guide = struct { title: Key, summary: Key };
+const Example = struct { title: Key, body: Key, note: Key };
 
 const Contents = struct {
-    title: []const u8,
+    title: Key,
     guides: []const Guide,
     example: Example,
-    follow: []const u8,
 };
 
-/// Each section's procedures, its worked example and the update it can be
-/// followed for.
+/// Each section's procedures and its worked example.
 const contents = std.EnumArray(Section, Contents).init(.{
     .start_here = .{
-        .title = "Start here",
+        .title = .handbook_start_here_title,
         .guides = &.{
-            .{ .title = "Your shift", .summary = "The Dashboard says what the shift needs to know: the arrivals, the berths, the grid and the weather." },
-            .{ .title = "Finding a vessel", .summary = "Ctrl+K searches the pages and commands; the Vessels register holds every ship the regional AIS knows." },
-            .{ .title = "The training environment", .summary = "Everything here is simulated, and a scenario restarts the same each time, from Settings' Simulation." },
+            .{ .title = .handbook_start_here_guide_1_title, .summary = .handbook_start_here_guide_1_summary },
+            .{ .title = .handbook_start_here_guide_2_title, .summary = .handbook_start_here_guide_2_summary },
+            .{ .title = .handbook_start_here_guide_3_title, .summary = .handbook_start_here_guide_3_summary },
         },
-        .example = .{ .title = "A morning at Saltmere", .body = "Spring tides: four vessels in, Aster Meridian due at the afternoon's high water and a front from 11:00.", .note = "The banner's Scenario starts another day." },
-        .follow = "Email me when Start here changes",
+        .example = .{ .title = .handbook_start_here_example_title, .body = .handbook_start_here_example_body, .note = .handbook_start_here_example_note },
     },
     .berthing = .{
-        .title = "Berthing",
+        .title = .handbook_berthing_title,
         .guides = &.{
-            .{ .title = "Clear to approach", .summary = "Drag a card to the Approach queue; the dialog checks the berth, the tide window, the tugs and the pilot." },
-            .{ .title = "Tide windows", .summary = "A deep-draft vessel crosses the bar near high water alone, with the under-keel clearance the rules ask." },
-            .{ .title = "Tugs and wind", .summary = "In high wind every vessel takes the tugs the rules ask, and over the berthing limit none berths." },
-            .{ .title = "Holding a vessel", .summary = "Until her pilot boards, Hold on the Harbour map keeps a cleared vessel at anchor." },
+            .{ .title = .handbook_berthing_guide_1_title, .summary = .handbook_berthing_guide_1_summary },
+            .{ .title = .handbook_berthing_guide_2_title, .summary = .handbook_berthing_guide_2_summary },
+            .{ .title = .handbook_berthing_guide_3_title, .summary = .handbook_berthing_guide_3_summary },
+            .{ .title = .handbook_berthing_guide_4_title, .summary = .handbook_berthing_guide_4_summary },
         },
-        .example = .{ .title = "Hollis Bay on a falling tide", .body = "Her 13.9 m draft and the 0.8 m clearance need 14.7 m of water: the channel's 11 m and 3.7 m of tide.", .note = "Raise the clearance in Settings' Port rules and her window closes on every page." },
-        .follow = "Email me when Berthing changes",
+        .example = .{ .title = .handbook_berthing_example_title, .body = .handbook_berthing_example_body, .note = .handbook_berthing_example_note },
     },
     .cargo = .{
-        .title = "Cargo",
+        .title = .handbook_cargo_title,
         .guides = &.{
-            .{ .title = "Manifests", .summary = "Every box on each ship, with its papers in a property grid and its customs holds." },
-            .{ .title = "Inspections", .summary = "The gate's cameras flag boxes; judge each from its photos, by keyboard alone if you like." },
-            .{ .title = "Reefers", .summary = "A reefer box plugs into one of the yard's four stacks, whose set point the controller holds." },
-            .{ .title = "Cargo flow", .summary = "Quay to yard, then gate and rail, each edge's rate from the port's own counts." },
+            .{ .title = .handbook_cargo_guide_1_title, .summary = .handbook_cargo_guide_1_summary },
+            .{ .title = .handbook_cargo_guide_2_title, .summary = .handbook_cargo_guide_2_summary },
+            .{ .title = .handbook_cargo_guide_3_title, .summary = .handbook_cargo_guide_3_summary },
+            .{ .title = .handbook_cargo_guide_4_title, .summary = .handbook_cargo_guide_4_summary },
         },
-        .example = .{ .title = "A damaged box", .body = "Judged Damage in Inspections, the claim reaches her History on the Vessels page.", .note = "The gate shuts at 22:00; trains run all night." },
-        .follow = "Email me when Cargo changes",
+        .example = .{ .title = .handbook_cargo_example_title, .body = .handbook_cargo_example_body, .note = .handbook_cargo_example_note },
     },
     .weather = .{
-        .title = "Weather",
+        .title = .handbook_weather_title,
         .guides = &.{
-            .{ .title = "Fronts", .summary = "A front's wind rises, holds and eases; the port warns three hours before it arrives." },
-            .{ .title = "Wind limits", .summary = "The Schedule refuses a clearance whose window the forecast wind would close." },
-            .{ .title = "The tide", .summary = "Two high waters a day, 12 h 25 min apart; the Harbour map's safe band narrows as it falls." },
+            .{ .title = .handbook_weather_guide_1_title, .summary = .handbook_weather_guide_1_summary },
+            .{ .title = .handbook_weather_guide_2_title, .summary = .handbook_weather_guide_2_summary },
+            .{ .title = .handbook_weather_guide_3_title, .summary = .handbook_weather_guide_3_summary },
         },
-        .example = .{ .title = "Night gale", .body = "Kestrel Ore struck berth 4 at 03:15 with one of her two tugs cast off; the Incidents page replays it.", .note = "Branch the replay with both tugs kept fast and she comes alongside." },
-        .follow = "Email me when Weather changes",
+        .example = .{ .title = .handbook_weather_example_title, .body = .handbook_weather_example_body, .note = .handbook_weather_example_note },
     },
     .systems = .{
-        .title = "Systems",
+        .title = .handbook_systems_title,
         .guides = &.{
-            .{ .title = "Telemetry", .summary = "Every feed the port's systems publish, in the waves the tide and the grid make; a feed nobody reads stops." },
-            .{ .title = "The grid", .summary = "Cranes and reefers share the shore-power grid; over its soft cap the controller sheds one or defers the other." },
-            .{ .title = "Incidents", .summary = "An incident replays exactly as it happened, because the port is deterministic." },
-            .{ .title = "Diagnostics", .summary = "The status bar turns amber when a frame dropped something, and its panel says what." },
+            .{ .title = .handbook_systems_guide_1_title, .summary = .handbook_systems_guide_1_summary },
+            .{ .title = .handbook_systems_guide_2_title, .summary = .handbook_systems_guide_2_summary },
+            .{ .title = .handbook_systems_guide_3_title, .summary = .handbook_systems_guide_3_summary },
+            .{ .title = .handbook_systems_guide_4_title, .summary = .handbook_systems_guide_4_summary },
         },
-        .example = .{ .title = "A pause on the quay", .body = "Pause the crane shift on Telemetry: the grid's load falls and discharge stops.", .note = "Restore reefers puts them before the cranes." },
-        .follow = "Email me when Systems changes",
+        .example = .{ .title = .handbook_systems_example_title, .body = .handbook_systems_example_body, .note = .handbook_systems_example_note },
     },
     .for_developers = .{
-        .title = "For developers",
+        .title = .handbook_for_developers_title,
         .guides = &.{
-            .{ .title = "How Berthline is built", .summary = "One zui application, generic over host, renderer and font system, that declares its whole interface every frame." },
-            .{ .title = "The port model", .summary = "Pure Zig with no zui in it, stepped on a producer task; the pages read its snapshot and send it commands." },
-            .{ .title = "Sleeping", .summary = "A frame comes only when input, a timer or a source wakes it; the status bar's readout says which." },
-            .{ .title = "The inspector", .summary = "F12 opens zui_debug's panel: each frame's elements, timings and limits." },
+            .{ .title = .handbook_for_developers_guide_1_title, .summary = .handbook_for_developers_guide_1_summary },
+            .{ .title = .handbook_for_developers_guide_2_title, .summary = .handbook_for_developers_guide_2_summary },
+            .{ .title = .handbook_for_developers_guide_3_title, .summary = .handbook_for_developers_guide_3_summary },
+            .{ .title = .handbook_for_developers_guide_4_title, .summary = .handbook_for_developers_guide_4_summary },
         },
-        .example = .{ .title = "This page", .body = "Its sections are tabs, its views a groove, and the trail above it follows both.", .note = "Below its procedures: what each page leans on, and a log of the gestures made on its pad." },
-        .follow = "Email me when For developers changes",
+        .example = .{ .title = .handbook_for_developers_example_title, .body = .handbook_for_developers_example_body, .note = .handbook_for_developers_example_note },
     },
 });
 
@@ -141,13 +135,13 @@ const Gesture = union(enum) {
         return std.meta.activeTag(gesture) == std.meta.activeTag(other);
     }
 
-    fn describe(gesture: Gesture, buffer: []u8) []const u8 {
+    fn describe(gesture: Gesture, messages: *messages_module.Messages) []const u8 {
         return switch (gesture) {
-            .tap => "tap",
-            .double_tap => "double tap",
-            .context => "long press, or a right click",
-            .drag => |moved| std.fmt.bufPrint(buffer, "drag by {d:.0}, {d:.0}", .{ moved[0], moved[1] }) catch "drag",
-            .pinch => |scale| std.fmt.bufPrint(buffer, "pinch to {d:.2}×", .{scale}) catch "pinch",
+            .tap => messages.text(.handbook_gesture_tap, .{}),
+            .double_tap => messages.text(.handbook_gesture_double_tap, .{}),
+            .context => messages.text(.handbook_gesture_context, .{}),
+            .drag => |moved| messages.text(.handbook_gesture_drag, .{ .across = std.math.lossyCast(i32, @round(moved[0])), .down = std.math.lossyCast(i32, @round(moved[1])) }),
+            .pinch => |scale| messages.text(.handbook_gesture_pinch, .{ .scale = scale }),
         };
     }
 };
@@ -179,8 +173,8 @@ pub fn Using(comptime kit: type) type {
 
             /// The toggles the page header's View options offers while this page is open.
             pub fn declareMenuToggles(self: *Handbook, ui: *Ui, shell: *const Shell) void {
-                _ = shell.widgets.checkbox(ui, .of("menu.handbook.compact"), "Compact cards", &self.compact, .{});
-                _ = shell.widgets.checkbox(ui, .of("menu.handbook.counts"), "Show how many procedures a section holds", &self.show_counts, .{});
+                _ = shell.widgets.checkbox(ui, .of("menu.handbook.compact"), shell.message(.handbook_compact_cards, .{}), &self.compact, .{});
+                _ = shell.widgets.checkbox(ui, .of("menu.handbook.counts"), shell.message(.handbook_show_counts, .{}), &self.show_counts, .{});
             }
 
             pub fn declare(self: *Handbook, ui: *Ui, shell: *const Shell) void {
@@ -189,14 +183,14 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
                 self.trail(ui, shell);
-                if (widgets.tabs(ui, ids.@"handbook.sections", &self.section, .{ .label = "Sections" })) self.opened = null;
+                if (widgets.tabs(ui, ids.@"handbook.sections", &self.section, .{ .label = shell.message(.handbook_sections_label, .{}) })) self.opened = null;
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
                     const guide_count = contents.get(self.section).guides.len;
-                    if (self.show_counts) shell.printColored(ui, .caption, shell.colors.get(.on_surface_muted), "{d} {s} in {s}", .{ guide_count, if (guide_count == 1) "procedure" else "procedures", contents.get(self.section).title });
+                    if (self.show_counts) shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), shell.message(.handbook_procedure_count, .{ .count = @as(u32, @intCast(guide_count)), .section = messages_module.plainText(shell.messages, contents.get(self.section).title) }));
                     shell.spacer(ui);
-                    _ = widgets.tabs(ui, ids.@"handbook.views", &self.view, .{ .style = .pill, .label = "View" });
+                    _ = widgets.tabs(ui, ids.@"handbook.views", &self.view, .{ .style = .pill, .label = shell.message(.handbook_views_label, .{}) });
                     self.display(ui, shell);
                     self.more(ui, shell);
                 }
@@ -210,29 +204,29 @@ pub fn Using(comptime kit: type) type {
 
             fn display(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
-                _ = widgets.button(ui, ids.@"handbook.display", "Display", .{ .variant = .secondary, .size = .small });
-                const panel = widgets.popover(ui, ids.@"handbook.display.panel", ids.@"handbook.display", &self.display_open, .{ .label = "Display" }) orelse return;
+                _ = widgets.button(ui, ids.@"handbook.display", shell.message(.handbook_display, .{}), .{ .variant = .secondary, .size = .small });
+                const panel = widgets.popover(ui, ids.@"handbook.display.panel", ids.@"handbook.display", &self.display_open, .{ .label = shell.message(.handbook_display, .{}) }) orelse return;
                 defer panel.end(ui);
-                widgets.labelWith(ui, "Display", .{ .role = .title });
-                _ = widgets.checkbox(ui, ids.@"handbook.display.compact", "Compact cards", &self.compact, .{});
-                _ = widgets.checkbox(ui, ids.@"handbook.display.counts", "Show how many procedures a section holds", &self.show_counts, .{});
+                widgets.labelWith(ui, shell.message(.handbook_display, .{}), .{ .role = .title });
+                _ = widgets.checkbox(ui, ids.@"handbook.display.compact", shell.message(.handbook_compact_cards, .{}), &self.compact, .{});
+                _ = widgets.checkbox(ui, ids.@"handbook.display.counts", shell.message(.handbook_show_counts, .{}), &self.show_counts, .{});
             }
 
             fn more(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
-                _ = widgets.button(ui, ids.@"handbook.more", "More", .{ .variant = .tertiary, .size = .small });
-                const actions = widgets.menu(ui, ids.@"handbook.more.menu", ids.@"handbook.more", &self.more_open, .{ .label = "Section actions", .placement = .below }) orelse return;
+                _ = widgets.button(ui, ids.@"handbook.more", shell.message(.handbook_more, .{}), .{ .variant = .tertiary, .size = .small });
+                const actions = widgets.menu(ui, ids.@"handbook.more.menu", ids.@"handbook.more", &self.more_open, .{ .label = shell.message(.handbook_section_actions_label, .{}), .placement = .below }) orelse return;
                 defer actions.end(ui);
-                actions.section(ui, contents.get(self.section).title);
-                if (actions.item(ui, "Copy a link to this section", .{})) self.notify("Link copied.");
+                actions.section(ui, messages_module.plainText(shell.messages, contents.get(self.section).title));
+                if (actions.item(ui, shell.message(.handbook_copy_section_link, .{}), .{})) self.notify(shell.message(.handbook_link_copied, .{}));
                 const following = self.following.getPtr(self.section);
-                if (actions.item(ui, "Follow this section", .{ .checked = following.* })) {
+                if (actions.item(ui, shell.message(.handbook_follow_section, .{}), .{ .checked = following.* })) {
                     following.* = !following.*;
-                    self.notify(if (following.*) "Following this section." else "No longer following this section.");
+                    self.notify(if (following.*) shell.message(.handbook_now_following, .{}) else shell.message(.handbook_no_longer_following, .{}));
                 }
-                _ = actions.item(ui, "Print", .{ .shortcut = "Ctrl+P", .disabled = true });
+                _ = actions.item(ui, shell.message(.handbook_print, .{}), .{ .shortcut = "Ctrl+P", .disabled = true });
                 actions.separator(ui);
-                if (actions.item(ui, "Back to the start", .{ .danger = true })) {
+                if (actions.item(ui, shell.message(.handbook_back_to_start, .{}), .{ .danger = true })) {
                     self.section = .start_here;
                     self.view = .procedures;
                     self.opened = null;
@@ -244,31 +238,31 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn trail(self: *Handbook, ui: *Ui, shell: *const Shell) void {
-                const crumbs = [_][]const u8{ "Help", "Handbook", contents.get(self.section).title, viewTitle(self.view) };
-                const chosen = shell.widgets.breadcrumbs(ui, ids.@"handbook.path", &crumbs, .{ .label = "Location" }) orelse return;
+                const crumbs = [_][]const u8{ shell.message(.handbook_help, .{}), messages_module.titleOf(shell.messages, .handbook), messages_module.plainText(shell.messages, contents.get(self.section).title), viewTitle(shell, self.view) };
+                const chosen = shell.widgets.breadcrumbs(ui, ids.@"handbook.path", &crumbs, .{ .label = shell.message(.handbook_location_label, .{}) }) orelse return;
                 if (chosen < 2) self.section = .start_here;
                 self.view = .procedures;
                 self.opened = null;
             }
 
-            fn viewTitle(view: View) []const u8 {
+            fn viewTitle(shell: *const Shell, view: View) []const u8 {
                 return switch (view) {
-                    .procedures => "Procedures",
-                    .example => "Example",
-                    .settings => "Settings",
+                    .procedures => shell.message(.handbook_view_procedures, .{}),
+                    .example => shell.message(.handbook_view_example, .{}),
+                    .settings => shell.message(.handbook_view_settings, .{}),
                 };
             }
 
             fn procedures(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const guides = contents.get(self.section).guides;
-                const area = widgets.scrollArea(ui, ids.@"handbook.guides", .{ .child_gap = 12, .label = "Procedures" });
+                const area = widgets.scrollArea(ui, ids.@"handbook.guides", .{ .child_gap = 12, .label = shell.message(.handbook_view_procedures, .{}) });
                 defer area.end(ui);
                 if (self.opened) |index| {
                     ui.open(.{ .layout = .{ .child_gap = 6 } });
                     defer ui.close();
-                    shell.labelColored(ui, .body, shell.colors.get(.on_surface_muted), "Opened:");
-                    shell.label(ui, .body, guides[index].title);
+                    shell.labelColored(ui, .body, shell.colors.get(.on_surface_muted), shell.message(.handbook_opened, .{}));
+                    shell.label(ui, .body, messages_module.plainText(shell.messages, guides[index].title));
                 }
                 var index: usize = 0;
                 while (index < guides.len) : (index += 2) {
@@ -276,11 +270,12 @@ pub fn Using(comptime kit: type) type {
                     defer ui.close();
                     for (guides[index..@min(index + 2, guides.len)], index..) |guide, guide_index| {
                         const card_id = guideId(guide_index);
-                        if (widgets.card(ui, card_id, .{ .interactive = true, .label = guide.title, .width = .grow_equal })) self.opened = guide_index;
-                        widgets.cardTitle(ui, guide.title);
-                        if (!self.compact) widgets.cardBody(ui, guide.summary);
+                        const guide_title = messages_module.plainText(shell.messages, guide.title);
+                        if (widgets.card(ui, card_id, .{ .interactive = true, .label = guide_title, .width = .grow_equal })) self.opened = guide_index;
+                        widgets.cardTitle(ui, guide_title);
+                        if (!self.compact) widgets.cardBody(ui, messages_module.plainText(shell.messages, guide.summary));
                         ui.close();
-                        self.guideMenu(ui, shell, card_id, guide_index, guide.title);
+                        self.guideMenu(ui, shell, card_id, guide_index, guide_title);
                     }
                     if (index + 1 == guides.len) ui.box(.{ .layout = .{ .sizing = .{ .width = .grow_equal } } });
                 }
@@ -288,7 +283,7 @@ pub fn Using(comptime kit: type) type {
                     self.gesturePad(ui, shell);
                     pagesAndFeatures(ui, shell);
                 }
-                widgets.divider(ui, .{ .label = "end of the section" });
+                widgets.divider(ui, .{ .label = shell.message(.handbook_end_of_section, .{}) });
             }
 
             /// A right click on a procedure, or the menu key while it is
@@ -297,19 +292,19 @@ pub fn Using(comptime kit: type) type {
                 if (guide_index >= most_guides) return;
                 const guide = shell.widgets.contextMenu(ui, card_id.child("menu"), card_id, &self.guide_menus_open[guide_index], .{ .label = title }) orelse return;
                 defer guide.end(ui);
-                if (guide.item(ui, "Open", .{ .shortcut = "Enter" })) self.opened = guide_index;
-                if (guide.item(ui, "Copy a link to this procedure", .{})) self.notify("Link copied.");
+                if (guide.item(ui, shell.message(.handbook_open, .{}), .{ .shortcut = "Enter" })) self.opened = guide_index;
+                if (guide.item(ui, shell.message(.handbook_copy_procedure_link, .{}), .{})) self.notify(shell.message(.handbook_link_copied, .{}));
                 const following = self.following.getPtr(self.section);
-                if (guide.item(ui, "Follow this section", .{ .checked = following.* })) {
+                if (guide.item(ui, shell.message(.handbook_follow_section, .{}), .{ .checked = following.* })) {
                     following.* = !following.*;
-                    self.notify(if (following.*) "Following this section." else "No longer following this section.");
+                    self.notify(if (following.*) shell.message(.handbook_now_following, .{}) else shell.message(.handbook_no_longer_following, .{}));
                 }
             }
 
             /// Every page and the zui features it leans on most.
             fn pagesAndFeatures(ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
-                const group = widgets.groupBox(ui, ids.@"handbook.pages", "What each page leans on", .{ .description = "The zui features each of Berthline's pages is built on, as this renderer is offered them." });
+                const group = widgets.groupBox(ui, ids.@"handbook.pages", shell.message(.handbook_pages_title, .{}), .{ .description = shell.message(.handbook_pages_description, .{}) });
                 defer group.end(ui);
                 for (kit.offered_screens, 0..) |screen, row| {
                     const info = kit.info(screen);
@@ -336,19 +331,18 @@ pub fn Using(comptime kit: type) type {
                     .interactive = true,
                     .gestures = .{ .pan = .both, .zoom = true, .double_tap = true, .long_press = true },
                     .cursor = .grab,
-                    .semantics = .{ .role = .group, .label = "Gesture pad" },
+                    .semantics = .{ .role = .group, .label = shell.message(.handbook_gesture_pad_label, .{}) },
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(gesture_pad_height) }, .padding = .all(12), .child_alignment = .{ .x = .center, .y = .center } },
                     .decoration = .{ .background = colors.get(.surface_sunken), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = kit.panel_corner_shape },
                 });
-                shell.label(ui, .body, "Tap, drag, pinch or hold here");
+                shell.label(ui, .body, shell.message(.handbook_gesture_pad_hint, .{}));
                 ui.close();
-                ui.open(.{ .id = gesture_log_id, .semantics = .{ .role = .group, .label = "Gesture log" }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 2 } });
+                ui.open(.{ .id = gesture_log_id, .semantics = .{ .role = .group, .label = shell.message(.handbook_gesture_log_label, .{}) }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 2 } });
                 defer ui.close();
-                shell.label(ui, .caption, "GESTURE LOG");
-                if (self.gesture_count == 0) return shell.label(ui, .caption, "Nothing yet.");
+                shell.label(ui, .caption, shell.message(.handbook_gesture_log_heading, .{}));
+                if (self.gesture_count == 0) return shell.label(ui, .caption, shell.message(.handbook_gesture_log_empty, .{}));
                 for (0..self.gesture_count) |age| {
-                    var bytes: [48]u8 = undefined;
-                    shell.label(ui, .body, self.gestures[self.gesture_count - 1 - age].describe(&bytes));
+                    shell.label(ui, .body, self.gestures[self.gesture_count - 1 - age].describe(shell.messages));
                 }
             }
 
@@ -389,29 +383,30 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 const shown = contents.get(self.section).example;
                 _ = widgets.card(ui, example_id, .{});
-                widgets.cardTitle(ui, shown.title);
-                widgets.cardBody(ui, shown.body);
+                widgets.cardTitle(ui, messages_module.plainText(shell.messages, shown.title));
+                widgets.cardBody(ui, messages_module.plainText(shell.messages, shown.body));
                 widgets.divider(ui, .{ .inset = .both });
-                widgets.cardBody(ui, shown.note);
+                widgets.cardBody(ui, messages_module.plainText(shell.messages, shown.note));
                 ui.close();
             }
 
             fn settings(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
-                const area = widgets.scrollArea(ui, ids.@"handbook.settings", .{ .child_gap = 16, .label = "Settings" });
+                const area = widgets.scrollArea(ui, ids.@"handbook.settings", .{ .child_gap = 16, .label = shell.message(.handbook_view_settings, .{}) });
                 defer area.end(ui);
                 {
-                    const reading = widgets.groupBox(ui, .of("handbook.reading"), "Reading", .{ .description = "Compact cards show their titles alone." });
+                    const reading = widgets.groupBox(ui, .of("handbook.reading"), shell.message(.handbook_reading_title, .{}), .{ .description = shell.message(.handbook_reading_description, .{}) });
                     defer reading.end(ui);
-                    _ = widgets.checkbox(ui, ids.@"handbook.compact", "Compact cards", &self.compact, .{});
+                    _ = widgets.checkbox(ui, ids.@"handbook.compact", shell.message(.handbook_compact_cards, .{}), &self.compact, .{});
                     widgets.divider(ui, .{});
-                    _ = widgets.checkbox(ui, ids.@"handbook.counts", "Show how many procedures a section holds", &self.show_counts, .{});
+                    _ = widgets.checkbox(ui, ids.@"handbook.counts", shell.message(.handbook_show_counts, .{}), &self.show_counts, .{});
                 }
                 {
-                    const updates = widgets.groupBox(ui, .of("handbook.updates"), "Updates", .{ .description = "A weekly digest, for the sections you follow." });
+                    const updates = widgets.groupBox(ui, .of("handbook.updates"), shell.message(.handbook_updates_title, .{}), .{ .description = shell.message(.handbook_updates_description, .{}) });
                     defer updates.end(ui);
                     const section = self.section;
-                    _ = widgets.checkbox(ui, .indexed("handbook.follow", @intFromEnum(section)), contents.get(section).follow, self.following.getPtr(section), .{});
+                    const follow_label = shell.message(.handbook_follow_updates, .{ .section = messages_module.plainText(shell.messages, contents.get(section).title) });
+                    _ = widgets.checkbox(ui, .indexed("handbook.follow", @intFromEnum(section)), follow_label, self.following.getPtr(section), .{});
                 }
             }
         };

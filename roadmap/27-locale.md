@@ -21,7 +21,7 @@ after `init`.
 | `27-locale:01-localization-in-spec` Localization, in the spec | done |
 | `27-locale:02-catalogs` Message catalogs | done |
 | `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | done |
-| `27-locale:04-pseudo-locale` A pseudo-locale | in progress: slice 2 done |
+| `27-locale:04-pseudo-locale` A pseudo-locale | in progress: slices 1 to 3 done; six pages and `--locale` in the terminal remain |
 | `27-locale:05-every-script` The tour in every script | not started |
 
 ---
@@ -226,16 +226,18 @@ every screen in it.
 **Spec.** §19.13.
 
 **Status.** In progress: slice 1, the pseudo-locales in `zui_locale`,
-and slice 2, the tour on a catalog, done; the other screens' strings
-remain. `pseudo = true` declares `en-XA` and `ar-XB`, made at comptime
-in `core/zui_locale/pseudo.zig` from the base's encoded messages, so a
-placeholder is left whole; they take the base's `LocaleData`, `ar-XB`'s
-direction right to left; `capacity` counts their bytes. A letter with no
-accented form in Latin-1 Supplement or Latin Extended-A stays, which
-SPEC.md §19.13.9 now says. A pseudo tag a catalog declares itself is a
-compile error with a case (`locale_pseudo_declared`, which replaces
-`locale_pseudo`). Ten tests in `core/zui_locale/tests.zig`, and
-`core/tests/instantiate.zig` instantiates `pseudo = true`.
+slice 2, the tour on a catalog, and slice 3, the Handbook, Settings,
+Dashboard, Telemetry, Cargo flow and Dues statement in it, done; the
+other screens' strings remain. `pseudo = true` declares `en-XA` and
+`ar-XB`, made at comptime in `core/zui_locale/pseudo.zig` from the
+base's encoded messages, so a placeholder is left whole; they take the
+base's `LocaleData`, `ar-XB`'s direction right to left; `capacity`
+counts their bytes. A letter with no accented form in Latin-1 Supplement
+or Latin Extended-A stays, which SPEC.md §19.13.9 now says. A pseudo tag
+a catalog declares itself is a compile error with a case
+(`locale_pseudo_declared`, which replaces `locale_pseudo`). Ten tests in
+`core/zui_locale/tests.zig`, and `core/tests/instantiate.zig`
+instantiates `pseudo = true`.
 
 Slice 2: the tour's catalog is `apps/tour/src/locales/en.zon`, 174
 messages, made into `zui_tour.messages.Messages` with `pseudo = true`
@@ -291,6 +293,58 @@ screen, with the language chosen in the example by hand, a change not
 committed. Remaining: the other pages' strings in the catalog, which
 make the pseudo-locale checks of those pages mean what `Done when` says,
 and `--locale` in the terminal's dump.
+
+Slice 3: the Handbook, Settings, Dashboard, Telemetry, Cargo flow and
+the dues statement are in the catalog, which goes from 174 to 652
+messages and the `Tour`'s memory for it from 14,234 to 56,161 bytes. A
+table of text a screen keeps, the Handbook's procedures and examples and
+the dues statement's views and charges, holds the message's key, which
+`messages.plainText` reads for a key known only at run time. Cargo
+flow's nodes take their titles and port labels from the language each
+frame, the titles formatted into buffers of the page; its jams are an
+enum, and the Dashboard's `describe`, `Kpi.title` and the Telemetry's
+`feedName` take the messages. The Settings dropdowns that took their
+options from `labelFromIdentifier` (a notification's delivery) and from
+tables in `shared.zig` (the units, a notification's category) take them
+from the catalog, and those tables are gone. The Dashboard's shift
+report and its toasts are messages; its report buffer grew from 1,024 to
+2,048 bytes, since `en-XA` lengthens it past the first. Plurals the
+English copy lacked are made: a crane, a box, a line held or dropped,
+and "1 thing needs you". The layout needed these changes, each held by
+the checks of the pseudo-locales: Telemetry's feed chips and filter wrap
+(`wrapChildren`) and its side panel scrolls, which keeps a window of
+1100×700 whole once the chips take a second row; Cargo flow's crane
+nodes are 190 wide, in a column 20 further left, for their two port
+labels in cells. A check now fails a run in which a message's text
+argument was cut or a number out of range (`Diagnostics.check` after
+every screen), which found Incidents' `kind` placeholders of 24 bytes
+too short for `en-XA`; they take 64. No English copy changed but those
+plurals. One new test shows each page's text from the catalog in
+brackets; `zig build test`: 173 to 174 tests, in 2 minutes.
+`zig build check`, the terminal's `--dump --every-screen` and `smoke`
+there and in `hosts/native/` pass.
+
+Left as literals in these pages: the wordmark "Berthline" and "zui" in
+Settings' About rows; names the model makes (scenarios, ports, vessels,
+berths, yard blocks, reefer stacks, the speeds "10×", "30×" and "120×");
+unit symbols, number formats and a readout's overflow marks (`%`, `/h`,
+`/s`, `kW`, `MW`, `kn`, `°C`, "99+"), money as `£12,345.00`, and the
+clock's `UTC`, `AM` and `PM`; the shortcuts' keys; the code a Dues view
+shows beside its name (`.theme = .dark`); the zui feature names the
+Handbook lists for each page; Settings' Port rules grid, whose labels
+are `zui_inspector` declarations read at comptime; and Telemetry's log:
+each line is made when a reading arrives, kept in the ring and matched
+by the filter, in the words of the system that sent it, with its `INFO`
+and `WARN` tags. Three more are the words of `zui_widgets`, not the
+tour's: the Handbook's section and view tabs and Settings' Density,
+Layout direction, Map rendering, Role, Readout and Corners segments are
+labeled from the enum's identifiers, in English, since `tabs`,
+`segmented` and `dropdownEnum` take no labels.
+
+Remaining: the Vessels, Schedule, Manifests, Inspections, Captain portal
+and Harbour map pages' strings in the catalog, `--locale` in the
+terminal's dump, and a way to give `tabs` and `segmented` their labels,
+which belongs to `zui_widgets`.
 
 ## 27-locale:05-every-script — The tour in every script
 

@@ -1017,7 +1017,7 @@ pub fn Using(comptime kit: type) type {
                     const said = if (event.kind == .damage_claim_raised)
                         std.fmt.bufPrint(&said_bytes, "damage claim raised on {f}", .{Container{ .serial = entry.serial, .index = @intCast(@max(0, event.value)), .kind = entry.kind }}) catch continue
                     else
-                        dashboard.describe(&said_bytes, event.kind, event.value, shell.units) orelse continue;
+                        dashboard.describe(shell.messages, &said_bytes, event.kind, event.value, shell.units) orelse continue;
                     shell.print(ui, .body, "{f}  {s}", .{ Clock.of(event.at % seconds_per_day, shell.units), said });
                     shown += 1;
                 }

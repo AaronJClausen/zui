@@ -52,6 +52,13 @@ pub fn textOf(value: anytype, buffer: []u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{f}", .{value}) catch buffer;
 }
 
+/// The message `key` in the language shown, for a `key` known only at run
+/// time. It names a message with no placeholders; one with placeholders
+/// comes back as its template.
+pub fn plainText(messages: *const Messages, key: Messages.Key) []const u8 {
+    return messages.strings[@intFromEnum(key)];
+}
+
 /// The name of `screen` in the language shown.
 pub fn titleOf(messages: *Messages, screen: shared.Screen) []const u8 {
     return switch (screen) {
