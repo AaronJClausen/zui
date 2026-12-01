@@ -457,7 +457,7 @@ pub fn App(comptime config: Config) type {
             const previous = app.previous_params orelse return .first;
             if (record.events().len != 0) return .input;
             const params = record.params;
-            if (!std.meta.eql(params.viewport, previous.viewport) or params.scale != previous.scale or params.zoom != previous.zoom) return .resize;
+            if (!std.meta.eql(params.viewport, previous.viewport) or !std.meta.eql(params.scale, previous.scale) or params.zoom != previous.zoom) return .resize;
             if (sourcesPending(app.sources)) return .source;
             return switch (app.next) {
                 .immediately, .next_display_frame => .requested,

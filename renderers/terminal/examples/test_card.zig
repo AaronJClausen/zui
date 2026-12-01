@@ -67,18 +67,18 @@ const ScriptThroughDecoder = struct {
     pub fn deliver(_: *ScriptThroughDecoder, host: *dump.Host, delivery: zui_test_card.script.Delivery) void {
         const input = delivery.input orelse return;
         var buffer: [64]u8 = undefined;
-        host.decoder.feed(terminalBytes(&buffer, input, delivery.primary_down, host.decoder.cell_size), host.terminal.now());
+        host.decoder.feed(terminalBytes(&buffer, input, delivery.primary_down), host.terminal.now());
     }
 };
 
 /// What a terminal sends for `input`: an SGR mouse report at the cell
 /// under its position, or the key's or the text's bytes.
-fn terminalBytes(buffer: []u8, input: zui_test_card.script.Input, primary_down: bool, cell_size: [2]f32) []const u8 {
+fn terminalBytes(buffer: []u8, input: zui_test_card.script.Input, primary_down: bool) []const u8 {
     const report = "\x1b[<{d};{d};{d}{c}";
     return switch (input) {
-        .pointer_move => |position| mouseReport(buffer, report, if (primary_down) motion_with_primary else motion_without_button, position, 'M', cell_size),
-        .press => |position| mouseReport(buffer, report, primary_button, position, 'M', cell_size),
-        .release => |position| mouseReport(buffer, report, primary_button, position, 'm', cell_size),
+        .pointer_move => |position| mouseReport(buffer, report, if (primary_down) motion_with_primary else motion_without_button, position, 'M'),
+        .press => |position| mouseReport(buffer, report, primary_button, position, 'M'),
+        .release => |position| mouseReport(buffer, report, primary_button, position, 'm'),
         .key => |key| switch (key) {
             .tab => "\t",
             .enter => "\r",
@@ -94,9 +94,9 @@ const primary_button = 0;
 const motion_without_button = 35;
 const motion_with_primary = 32;
 
-fn mouseReport(buffer: []u8, comptime format: []const u8, button_code: u32, position: [2]f32, final_byte: u8, cell_size: [2]f32) []const u8 {
-    const column: u32 = @intFromFloat(@floor(position[0] / cell_size[0]) + 1);
-    const row: u32 = @intFromFloat(@floor(position[1] / cell_size[1]) + 1);
+fn mouseReport(buffer: []u8, comptime format: []const u8, button_code: u32, position: [2]f32, final_byte: u8) []const u8 {
+    const column: u32 = @intFromFloat(@floor(position[0] * zui_terminal.scale[0]) + 1);
+    const row: u32 = @intFromFloat(@floor(position[1] * zui_terminal.scale[1]) + 1);
     return std.fmt.bufPrint(buffer, format, .{ button_code, column, row, final_byte }) catch unreachable;
 }
 
@@ -115,6 +115,7 @@ fn runScriptWithoutTerminal(init: std.process.Init) !void {
     App.CardOnUi.resolveTokens(&tokens, text.fonts);
     var card: App.CardOnUi = undefined;
     card.init(&tokens, dumpIdentity(text));
+    card.scale_without_host = zui_terminal.scale;
     const script_run = try App.ScriptRun.create(gpa, init.io, text, &card);
     defer script_run.destroy(gpa);
     var cells: dump.Cells = try .init(gpa, .{ columns, rows });
@@ -122,7 +123,7 @@ fn runScriptWithoutTerminal(init: std.process.Init) !void {
     var events: [64]zui.Event = undefined;
     var text_bytes: [256]u8 = undefined;
     var builder: zui.RecordBuilder = .init(&events, &text_bytes);
-    var decoder: zui_terminal.InputDecoder = .{ .cell_size = cells.cell_size };
+    var decoder: zui_terminal.InputDecoder = .{};
 
     var diagnostics_ok = true;
     var frame_count: usize = 0;
@@ -131,11 +132,11 @@ fn runScriptWithoutTerminal(init: std.process.Init) !void {
         defer ui.release(frame);
         frame_count += 1;
         diagnostics_ok = diagnostics_ok and frame.diagnostics.ok();
-        cells.draw(card.background(), frame.commands());
+        cells.draw(card.background(), frame);
         const delivery = script_run.afterFrame(&card, &ui, frame) orelse break;
         const input = delivery.input orelse continue;
         var buffer: [64]u8 = undefined;
-        decoder.feed(terminalBytes(&buffer, input, delivery.primary_down, decoder.cell_size), .zero);
+        decoder.feed(terminalBytes(&buffer, input, delivery.primary_down), .zero);
     }
     try cells.print(init.io);
     std.log.info("drew {d} frames, diagnostics ok: {}", .{ frame_count, diagnostics_ok });
@@ -163,6 +164,7 @@ fn dumpScenes(init: std.process.Init, options: zui_test_card.Options) !void {
     App.CardOnUi.resolveTokens(&tokens, text.fonts);
     var card: App.CardOnUi = undefined;
     card.init(&tokens, dumpIdentity(text));
+    card.scale_without_host = zui_terminal.scale;
     var cells: dump.Cells = try .init(gpa, .{ columns, rows });
     defer cells.deinit(gpa);
     var events: [64]zui.Event = undefined;
@@ -176,7 +178,7 @@ fn dumpScenes(init: std.process.Init, options: zui_test_card.Options) !void {
         const frame = card.declareWithoutHost(&ui, &builder, scene, next);
         defer ui.release(frame);
         diagnostics_ok = diagnostics_ok and frame.diagnostics.ok();
-        cells.draw(card.background(), frame.commands());
+        cells.draw(card.background(), frame);
         if (index + 1 == frame_count or next != scene) {
             std.log.info("{t}:", .{scene});
             try cells.print(init.io);
@@ -272,6 +274,7 @@ pub fn drawSettledScene(init: std.process.Init, text: *App.Text, scene: zui_test
     App.CardOnUi.resolveTokens(&tokens, text.fonts);
     var card: App.CardOnUi = undefined;
     card.init(&tokens, dumpIdentity(text));
+    card.scale_without_host = zui_terminal.scale;
     var events: [64]zui.Event = undefined;
     var text_bytes: [256]u8 = undefined;
     var builder: zui.RecordBuilder = .init(&events, &text_bytes);
@@ -284,7 +287,7 @@ pub fn drawSettledScene(init: std.process.Init, text: *App.Text, scene: zui_test
     }
     const frame = card.declareWithoutHost(&ui, &builder, scene, scene);
     defer ui.release(frame);
-    cells.draw(card.background(), frame.commands());
+    cells.draw(card.background(), frame);
     for (regions, std.enums.values(zui_test_card.Region)) |*region, card_region| {
         region.* = .{ .name = @tagName(card_region), .rect = frame.rectOf(card_region.id()) orelse .{} };
     }
@@ -321,7 +324,7 @@ pub fn matchesApprovedSnapshot(
     };
     var differences: std.Io.Writer.Allocating = .init(gpa);
     defer differences.deinit();
-    const differing = try zui_terminal.writeSnapshotDifferences(&differences.writer, approved, &drawn.buffer, drawn.cell_size, regions, shown_differences);
+    const differing = try zui_terminal.writeSnapshotDifferences(&differences.writer, approved, &drawn.buffer, zui_terminal.scale, regions, shown_differences);
     if (differing == 0) return true;
     try writer.print("{t}: {d} cells differ from {s}:\n{s}", .{ scene, differing, name, differences.written() });
     return false;

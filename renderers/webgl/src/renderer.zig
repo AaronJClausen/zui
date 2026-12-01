@@ -449,7 +449,7 @@ test "a frame is built and handed to the canvas its surface names, the atlas onl
         .{ .bounds = .{ .x = 0, .y = 0, .width = 10, .height = 10 }, .id = 1, .payload = .{ .rectangle = .{ .color = .rgb(0x102030), .corner_radius = .zero } } },
         .{ .bounds = .{ .x = 0, .y = 0, .width = 40, .height = 10 }, .id = 2, .payload = .{ .text = .{ .content = "Hi", .style = .{ .size = 10, .color = .white }, .line = 0 } } },
     };
-    const frame: ListedFrame = .{ .params = .{ .now = .zero, .viewport = .{ 40, 20 }, .scale = 2 }, .list = &square };
+    const frame: ListedFrame = .{ .params = .{ .now = .zero, .viewport = .{ 40, 20 }, .scale = @splat(2) }, .list = &square };
 
     try renderer.zuiSubmit(.{ .web = .{ .canvas = 3 } }, &frame);
     try std.testing.expectEqual(1, renderer.page.draws);
@@ -509,7 +509,7 @@ test "a backdrop blur runs before a batch of its own, its tint, with taps that s
         .{ .bounds = .{ .x = 0, .y = 0, .width = 30, .height = 30 }, .id = 1, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
         .{ .bounds = .{ .x = 10.5, .y = 20, .width = 30, .height = 40 }, .id = 2, .payload = .{ .backdrop_blur = .{ .radius = 5, .tint = .rgba(0xffffff33), .corner_radius = .all(4) } } },
     };
-    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 100, 100 }, .scale = 2 }, .list = &blurred });
+    try renderer.zuiSubmit(.{ .web = .{ .canvas = 0 } }, &ListedFrame{ .params = .{ .now = .zero, .viewport = .{ 100, 100 }, .scale = @splat(2) }, .list = &blurred });
     const drawn = renderer.page.frame;
     try std.testing.expectEqual(1, drawn.backdrop_blur_count);
     try std.testing.expectEqual(DrawnBatch{ .first_primitive = 1, .primitive_count = 1, .backdrop_blur = 0 }, drawn.batches[1]);

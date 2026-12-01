@@ -30,19 +30,20 @@ const ScreenHarness = struct {
         return &self.text_contract;
     }
 
+    pub const scale = zui_terminal.scale;
+
     pub fn beginDraw(self: *ScreenHarness, size: [2]u32) zui.Surface {
-        const cell_size = self.drawn.cell_size;
         return .{ .terminal = .{
-            .columns = @intFromFloat(@as(f32, @floatFromInt(size[0])) / cell_size[0]),
-            .rows = @intFromFloat(@as(f32, @floatFromInt(size[1])) / cell_size[1]),
+            .columns = @intFromFloat(@as(f32, @floatFromInt(size[0])) * scale[0]),
+            .rows = @intFromFloat(@as(f32, @floatFromInt(size[1])) * scale[1]),
             .output = &self.discarded.writer,
         } };
     }
 
+    /// The cell that covers the pixel, a layout unit at the suite's size.
     pub fn pixel(self: *ScreenHarness, x: u32, y: u32) zui.Color {
-        const cell_size = self.drawn.cell_size;
-        const column: i32 = @intFromFloat(@as(f32, @floatFromInt(x)) / cell_size[0]);
-        const row: i32 = @intFromFloat(@as(f32, @floatFromInt(y)) / cell_size[1]);
+        const column: i32 = @intFromFloat(@as(f32, @floatFromInt(x)) * scale[0]);
+        const row: i32 = @intFromFloat(@as(f32, @floatFromInt(y)) * scale[1]);
         const cell = self.drawn.screen.back.at(column, row);
         return if (cell.codepoint == ' ') cell.background else cell.foreground;
     }

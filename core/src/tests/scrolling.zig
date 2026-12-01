@@ -53,7 +53,7 @@ fn expectVirtualTableFitsViewport(viewport: [2]f32, scale: f32) !void {
         harness.ui.setScrollOffset(ids.body, .{ 0, scroll_offset });
         for (0..2) |_| {
             harness.now = harness.now.addNanoseconds(support.frame_interval_ns);
-            harness.ui.beginFrame(&.{ .params = .{ .now = harness.now, .viewport = viewport, .scale = scale } });
+            harness.ui.beginFrame(&.{ .params = .{ .now = harness.now, .viewport = viewport, .scale = @splat(scale) } });
             declareVirtualTablePage(&harness.ui);
             const frame = try harness.end();
             try testing.expectEqual(null, frame.sweep());

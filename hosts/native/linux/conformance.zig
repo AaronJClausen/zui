@@ -194,7 +194,7 @@ test "the first poll reports focus, and a viewport in layout units" {
     polled.init();
     polled.builder.params.zoom = 1.25;
     try testing.expect(polled.poll(window.host()));
-    try testing.expectEqual(@as(f32, 2), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(2)), polled.builder.params.scale);
     try testing.expectEqual([2]f32{ 320 / 2.5, 240 / 2.5 }, polled.builder.params.viewport);
     try testing.expectEqual(false, polled.find(.environment).?.window_focused);
 }
@@ -210,7 +210,7 @@ test "a new buffer scale moves the scale, and the window keeps its size in layou
 
     mainOf(window.host()).onPreferredBufferScale(2);
     _ = polled.poll(window.host());
-    try testing.expectEqual(@as(f32, 2), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(2)), polled.builder.params.scale);
     try testing.expectEqual(viewport, polled.builder.params.viewport);
 }
 
@@ -764,10 +764,10 @@ test "a fractional scale of 1.25 or 1.5 is the record's scale, and the viewport 
         mainOf(window_host).onPreferredBufferScale(2);
         _ = polled.poll(window_host);
         const params = polled.builder.params;
-        try testing.expectEqual(step[1], params.scale);
+        try testing.expectEqual(@as([2]f32, @splat(step[1])), params.scale);
         try testing.expectEqual([2]f32{ 320, 240 }, params.viewport);
         try testing.expectEqual(@as(i32, 1), mainOf(window_host).buffer_scale);
-        const buffer_width = @round(params.viewport[0] * params.scale * params.zoom);
+        const buffer_width = @round(params.viewport[0] * params.scale[0] * params.zoom);
         try testing.expectEqual(@round(320 * step[1]), buffer_width);
 
         polled.builder.params.zoom = 2;
@@ -786,7 +786,7 @@ test "a forced scale still wins over a fractional one, and the buffer still take
     polled.init();
     mainOf(window.host()).onPreferredFractionalScale(150);
     _ = polled.poll(window.host());
-    try testing.expectEqual(@as(f32, 1), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(1)), polled.builder.params.scale);
     try testing.expectApproxEqAbs(@as(f32, 400), polled.builder.params.viewport[0], 1e-3);
     try testing.expectApproxEqAbs(@as(f32, 300), polled.builder.params.viewport[1], 1e-3);
 }
@@ -1223,7 +1223,7 @@ test "at a fractional scale and a zoom, the caret's rectangle is in surface coor
     mainOf(window_host).onPreferredFractionalScale(180);
     polled.builder.params.zoom = 1.25;
     _ = polled.poll(window_host);
-    try testing.expectEqual(@as(f32, 1.5), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(1.5)), polled.builder.params.scale);
 
     window_host.onTextInputEnter(mainOf(window_host).surface);
     window_host.zuiApply(.main, askingForTextInputAt(.{ .x = 10, .y = 20, .width = 2, .height = 16 }));
@@ -1691,7 +1691,7 @@ test "the regions are kept in surface coordinates at a scale of 2, and at a frac
     mainOf(fractional.host()).onPreferredFractionalScale(180);
     fractional.polled.builder.params.zoom = 1.25;
     _ = fractional.polled.poll(fractional.host());
-    try testing.expectEqual(@as(f32, 1.5), fractional.polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(1.5)), fractional.polled.builder.params.scale);
     fractional.handRegions();
     try testing.expectEqual(@as(f32, 1.25), mainOf(fractional.host()).surface_coordinates_per_unit);
     const close_point = fractional.pointIn(.close);
@@ -1907,21 +1907,21 @@ test "a buffer scale or a fractional scale the compositor prefers for one window
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window_host);
-    const main_scale = polled.builder.params.scale;
+    const main_scale = polled.builder.params.scale[0];
     _ = polled.pollWindow(window_host, second);
-    const second_scale = polled.builder.params.scale;
+    const second_scale = polled.builder.params.scale[0];
 
     window_host.windowById(second).?.onPreferredBufferScale(@as(i32, @intFromFloat(second_scale)) + 1);
     _ = polled.pollWindow(window_host, second);
-    try testing.expectEqual(second_scale + 1, polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(second_scale + 1)), polled.builder.params.scale);
     _ = polled.poll(window_host);
-    try testing.expectEqual(main_scale, polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(main_scale)), polled.builder.params.scale);
 
     window.main().onPreferredFractionalScale(150);
     _ = polled.poll(window_host);
-    try testing.expectEqual(@as(f32, 1.25), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(1.25)), polled.builder.params.scale);
     _ = polled.pollWindow(window_host, second);
-    try testing.expectEqual(second_scale + 1, polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(second_scale + 1)), polled.builder.params.scale);
 }
 
 test "each window keeps its own chrome regions, and a press on one window's title bar moves that window alone" {

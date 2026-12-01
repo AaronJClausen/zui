@@ -556,7 +556,7 @@ pub fn Client(comptime Ui: type) type {
         pub fn send(self: *Self) void {
             const params = self.builder.params;
             const measured: zui.RecordBuilder.HostParams = .{ .now = params.now, .viewport = params.viewport, .scale = params.scale };
-            const resized = if (self.last_sent) |last| !std.meta.eql(last.viewport, measured.viewport) or last.scale != measured.scale else true;
+            const resized = if (self.last_sent) |last| !std.meta.eql(last.viewport, measured.viewport) or !std.meta.eql(last.scale, measured.scale) else true;
             if (!resized and self.builder.event_count == 0) return;
             const record: Ui.FrameRecord = .{ .params = params, .events = self.builder.events() };
             const writer = &self.stream_writer.interface;

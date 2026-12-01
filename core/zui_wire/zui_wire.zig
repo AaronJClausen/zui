@@ -31,7 +31,7 @@ pub const Renderer = remote.Renderer;
 pub const Client = remote.Client;
 
 /// Written in every header; a reader rejects a stream of any other version.
-pub const version: u16 = 1;
+pub const version: u16 = 2;
 const magic = "zuiw";
 
 pub const WriteError = std.Io.Writer.Error;
@@ -448,7 +448,7 @@ fn readParams(reader: *std.Io.Reader, last: ?zui.FrameParams) ReadError!zui.Fram
     return .{
         .now = if (changed.now_absolute) .fromNanoseconds(elapsed) else previous.now.addNanoseconds(elapsed),
         .viewport = if (changed.viewport) try decodeValue([2]f32, reader, undefined) else previous.viewport,
-        .scale = if (changed.scale) try decodeValue(f32, reader, undefined) else previous.scale,
+        .scale = if (changed.scale) try decodeValue([2]f32, reader, undefined) else previous.scale,
         .zoom = if (changed.zoom) try decodeValue(f32, reader, undefined) else previous.zoom,
         .predicted = if (changed.predicted) .fromNanoseconds(try readUleb(reader, u64)) else null,
     };

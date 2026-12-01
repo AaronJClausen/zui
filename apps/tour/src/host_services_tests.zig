@@ -69,7 +69,7 @@ const ServicesHost = struct {
         if (self.closed) return false;
         self.polls += 1;
         const now: zui.Instant = .fromNanoseconds(self.polls * std.time.ns_per_s / 60);
-        record.begin(.{ .now = now, .viewport = window, .scale = 1 });
+        record.begin(.{ .now = now, .viewport = window, .scale = @splat(1) });
         if (self.click_at) |position| {
             self.click_at = null;
             const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = now };

@@ -10,7 +10,7 @@ const fractional_origins = [_][2]f32{ .{ 20, 10 }, .{ 20.3, 10.6 }, .{ 20.5, 10.
 const fractional_sizes = [_][2]f32{ .{ 100, 40 }, .{ 100.4, 39.7 }, .{ 77.55, 31.2 } };
 
 fn recordAt(scale: f32) zui.FrameRecord {
-    return .{ .params = .{ .now = .zero, .viewport = .{ 800, 600 }, .scale = scale } };
+    return .{ .params = .{ .now = .zero, .viewport = .{ 800, 600 }, .scale = @splat(scale) } };
 }
 
 const PixelRect = struct {

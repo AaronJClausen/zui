@@ -3,6 +3,8 @@ const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 
 const cells = @import("cells.zig");
+pub const scale = cells.scale;
+pub const units_per_cell = cells.units_per_cell;
 pub const Cell = cells.Cell;
 pub const CellBuffer = cells.CellBuffer;
 pub const CellRect = cells.CellRect;
@@ -26,10 +28,6 @@ pub const Host = @import("host.zig").Host;
 pub const HostWith = @import("host.zig").HostWith;
 pub const HostOptions = @import("host.zig").HostOptions;
 
-/// Layout units per terminal cell. Layout stays in pixel-like units so that
-/// UIs written for pixel renderers lay out sensibly in a terminal too.
-pub const default_cell_size: [2]f32 = .{ 8, 16 };
-
 /// A `zui.Config` for `Renderer`: text measured in cells, and only the
 /// base commands, which are all a terminal draws. Override any other field:
 /// `zui.Context(zui_terminal.config(.{ .limits = .{ .max_elements = 8192 } }))`.
@@ -47,8 +45,10 @@ pub fn config(overrides: zui.Config) zui.Config {
 /// The renderer contract for a terminal: paints each frame into its
 /// screen's cells and writes what changed to the surface's output. Its
 /// surface is `.terminal`, which carries the terminal's size in cells and
-/// that writer. `zui_app` calls `init`; on a loop of your own, call it too,
-/// or set `cell_size` and let the first frame size the screen:
+/// that writer. It paints in the cells the frame's record declares: its
+/// scale times its zoom is cells per layout unit, and emission has snapped
+/// every edge to them. `zui_app` calls `init`; on a loop of your own, call
+/// it too, or let the first frame size the screen:
 ///
 /// ```zig
 /// var renderer: zui_terminal.Renderer = .{ .gpa = gpa };
@@ -60,26 +60,24 @@ pub fn config(overrides: zui.Config) zui.Config {
 pub const Renderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.terminal);
     /// Every glyph one cell, whatever its font: text laid out in
-    /// `zui_glyphs`' cells of `cell_size` is drawn where it was measured.
-    pub const glyph_placement: zui_glyphs.Placement = .{ .cells = default_cell_size };
+    /// `zui_glyphs`' cells of `units_per_cell` is drawn where it was
+    /// measured.
+    pub const glyph_placement: zui_glyphs.Placement = .{ .cells = units_per_cell };
 
     /// Holds the screen's cells, which grow when the terminal does.
     gpa: std.mem.Allocator = std.heap.page_allocator,
     screen: Screen = .{},
-    /// `Text.cell_size`.
-    cell_size: [2]f32 = default_cell_size,
     /// The color of cells no command paints.
     background: zui.Color = .black,
 
     /// Sizes the screen to `surface`, so frames at that size allocate
-    /// nothing, and paints in the cells `text` measures: its `cell_size`,
-    /// or `default_cell_size`, the cells `glyph_placement` lays text out in.
+    /// nothing.
     pub fn init(self: *Renderer, surface: zui.Surface, text: anytype) !void {
+        _ = text;
         const terminal = switch (surface) {
             .terminal => |terminal| terminal,
             else => return error.UnsupportedSurface,
         };
-        self.cell_size = if (@hasField(@TypeOf(text.*), "cell_size")) text.cell_size else default_cell_size;
         _ = try self.screen.begin(self.gpa, .{ terminal.columns, terminal.rows }, self.background);
     }
 
@@ -92,19 +90,22 @@ pub const Renderer = struct {
             .terminal => |terminal| terminal,
             else => return error.UnsupportedSurface,
         };
-        render(try self.screen.begin(self.gpa, .{ terminal.columns, terminal.rows }, self.background), self.cell_size, frame.commands());
+        render(try self.screen.begin(self.gpa, .{ terminal.columns, terminal.rows }, self.background), cellsPerUnit(frame.params), frame.commands());
         try self.screen.present(terminal.output);
     }
 };
+
+/// Cells per layout unit on each axis in a frame drawn from `params`.
+pub fn cellsPerUnit(params: zui.FrameParams) [2]f32 {
+    return .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
+}
 
 /// The text contract of a terminal, which has one font at one size: text
 /// laid out in `zui_glyphs`' cells, every code point one cell wide, plus the
 /// letter spacing after it, and one cell tall.
 pub const Text = struct {
-    cell_size: [2]f32 = default_cell_size,
-
-    pub fn zuiMeasure(self: *Text, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
-        return zui_glyphs.measure({}, run, key, .{ .cells = self.cell_size }).?;
+    pub fn zuiMeasure(_: *Text, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
+        return zui_glyphs.measure({}, run, key, Renderer.glyph_placement).?;
     }
 };
 
@@ -127,7 +128,7 @@ test "the renderer draws the base commands only, into a terminal" {
     var text: Text = .{};
     var ui = try Ui.init(std.testing.allocator, std.testing.io, &text);
     defer ui.deinit(std.testing.allocator);
-    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 32, 16 } } });
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 32, 16 }, .scale = scale } });
     ui.text("zui", .{ .color = .white });
     const frame = ui.endFrame();
     defer ui.release(frame);
@@ -141,15 +142,19 @@ test "the renderer draws the base commands only, into a terminal" {
     try std.testing.expect(std.mem.indexOf(u8, output.buffered(), "zui") != null);
 }
 
-test "init sizes the screen to the surface and paints in the text's cells" {
+test "init sizes the screen to the surface" {
     var discarding: std.Io.Writer.Discarding = .init(&.{});
     var renderer: Renderer = .{ .gpa = std.testing.allocator };
     defer renderer.deinit();
-    const text: Text = .{ .cell_size = .{ 10, 20 } };
+    const text: Text = .{};
     try std.testing.expectError(error.UnsupportedSurface, renderer.init(.{ .offscreen = .{ .size = .{ 1, 1 } } }, &text));
     try renderer.init(.{ .terminal = .{ .columns = 6, .rows = 2, .output = &discarding.writer } }, &text);
-    try std.testing.expectEqual([2]f32{ 10, 20 }, renderer.cell_size);
     try std.testing.expectEqual(@as(usize, 12), renderer.screen.back.cells.len);
+}
+
+test "the renderer paints the cells the record declares, its zoom included" {
+    try std.testing.expectEqual([2]f32{ 1.0 / 8.0, 1.0 / 16.0 }, cellsPerUnit(.{ .now = .zero, .viewport = .{ 640, 384 }, .scale = scale }));
+    try std.testing.expectEqual([2]f32{ 1.0 / 4.0, 1.0 / 8.0 }, cellsPerUnit(.{ .now = .zero, .viewport = .{ 320, 192 }, .scale = scale, .zoom = 2 }));
 }
 
 test "letter spacing follows every code point, so measurement stays additive" {

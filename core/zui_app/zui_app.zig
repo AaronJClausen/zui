@@ -1003,7 +1003,7 @@ pub fn Session(comptime App: type) type {
             const last = drawn orelse return true;
             const params = builder.params;
             if (builder.events().len != 0) return true;
-            if (!std.meta.eql(params.viewport, last.params.viewport) or params.scale != last.params.scale or params.zoom != last.params.zoom) return true;
+            if (!std.meta.eql(params.viewport, last.params.viewport) or !std.meta.eql(params.scale, last.params.scale) or params.zoom != last.params.zoom) return true;
             if (format != last.format) return true;
             return switch (self.nextFrameOf(ui, window)) {
                 .immediately, .next_display_frame => true,
@@ -1347,7 +1347,7 @@ pub fn Session(comptime App: type) type {
         /// declared.
         fn presentedFrame(drawn: *const Ui.Frame) zui.PresentedFrame {
             const params = drawn.params;
-            return .{ .frame = drawn.number, .pixel_size = .{ pixelsOf(params.viewport[0], params.scale), pixelsOf(params.viewport[1], params.scale) } };
+            return .{ .frame = drawn.number, .pixel_size = .{ pixelsOf(params.viewport[0], params.scale[0]), pixelsOf(params.viewport[1], params.scale[1]) } };
         }
 
         fn pixelsOf(units: f32, scale: f32) u32 {

@@ -59,7 +59,7 @@ fn Drawing(comptime RenderCommand: type, comptime format: zui.OutputFormat) type
         }
 
         fn draw(self: *Self, commands: []const RenderCommand, viewport: [2]f32, scale: f32, clear_color: anytype) !void {
-            self.builder.build(commands, .{ .now = .zero, .viewport = viewport, .scale = scale }, &fonts, .{ .extended_range = format == .scrgb_fp16, .materials = false });
+            self.builder.build(commands, .{ .now = .zero, .viewport = viewport, .scale = @splat(scale) }, &fonts, .{ .extended_range = format == .scrgb_fp16, .materials = false });
             const scene = self.builder.scene();
             try scene.diagnostics.check();
             try zui_draw.testing.expectGuarantees(scene);

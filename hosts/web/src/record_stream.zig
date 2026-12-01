@@ -75,10 +75,11 @@ pub fn RecordStream(comptime Ui: type) type {
             gpa.free(self.builder.event_buffer);
         }
 
-        /// The canvas's size in layout units, and physical pixels per unit.
+        /// The canvas's size in layout units, and physical pixels per unit,
+        /// the same on both axes.
         pub fn measure(self: *Self, viewport: [2]f32, scale: f32) void {
             self.builder.params.viewport = viewport;
-            self.builder.params.scale = scale;
+            self.builder.params.scale = @splat(scale);
         }
 
         /// The bytes to send, valid until the next `take`: the stream's
@@ -90,7 +91,7 @@ pub fn RecordStream(comptime Ui: type) type {
             self.builder.params.now = now;
             const params = self.builder.params;
             const measured: zui.RecordBuilder.HostParams = .{ .now = params.now, .viewport = params.viewport, .scale = params.scale };
-            const resized = if (self.last_sent) |last| !std.meta.eql(last.viewport, measured.viewport) or last.scale != measured.scale else true;
+            const resized = if (self.last_sent) |last| !std.meta.eql(last.viewport, measured.viewport) or !std.meta.eql(last.scale, measured.scale) else true;
             if (!resized and self.builder.event_count == 0) return null;
 
             const record: Ui.FrameRecord = .{ .params = params, .events = self.builder.events() };

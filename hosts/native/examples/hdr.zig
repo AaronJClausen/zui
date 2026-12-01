@@ -112,7 +112,7 @@ pub fn main(init: std.process.Init) !void {
 /// Prints each box's color as the desktop shows it; fails when the window
 /// is in scRGB and twice SDR white does not show brighter than SDR white.
 fn report(host: *Host, frame: anytype, format: zui.OutputFormat, headroom: f32) !void {
-    const pixels_per_unit = frame.params.scale * frame.params.zoom;
+    const pixels_per_unit = frame.params.scale[0] * frame.params.zoom;
     var centers: [swatches.len][2]i32 = undefined;
     for (swatches, &centers) |swatch, *center| {
         const rect = frame.rectOf(swatch.id) orelse return error.SwatchNotLaidOut;

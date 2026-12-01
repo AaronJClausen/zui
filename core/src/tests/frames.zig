@@ -60,7 +60,7 @@ test "commands snap to physical pixels at scale times zoom" {
     defer harness.deinit();
 
     for ([_]f32{ 1, 2 }) |scale| {
-        harness.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 10 }, .scale = scale } });
+        harness.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 10 }, .scale = @splat(scale) } });
         harness.ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(10) } } });
         for (0..3) |_| harness.ui.box(.{ .decoration = .{ .background = .white }, .layout = .{ .sizing = .{ .width = .grow, .height = .grow } } });
         harness.ui.close();
@@ -72,6 +72,55 @@ test "commands snap to physical pixels at scale times zoom" {
         try testing.expectEqual(expected, widths);
         try testing.expectEqual(@as(f32, 100), frame.commands()[2].bounds.x + frame.commands()[2].bounds.width);
     }
+}
+
+const terminal_cell_scale: [2]f32 = .{ 1.0 / 8.0, 1.0 / 16.0 };
+
+test "at a terminal's scale, edges snap to whole cells on each axis" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    harness.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 80, 48 }, .scale = terminal_cell_scale } });
+    harness.ui.open(.{ .layout = .{ .padding = .{ .left = 3, .top = 5 } } });
+    harness.ui.box(.{ .decoration = .{ .background = .white }, .layout = .{ .sizing = .{ .width = .fixed(18), .height = .fixed(20) } } });
+    harness.ui.close();
+    const frame = try harness.end();
+
+    try testing.expectEqual(zui.Rect{ .x = 0, .y = 0, .width = 24, .height = 32 }, frame.commands()[0].bounds);
+}
+
+/// The one-unit divider between two children of a box laid out in
+/// `direction` inside a one-unit border, as emitted at `scale`.
+fn oneUnitDividerAt(harness: *support.Harness, scale: [2]f32, direction: zui.Direction) !zui.Rect {
+    harness.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 160, 96 }, .scale = scale } });
+    harness.ui.open(.{
+        .layout = .{ .direction = direction, .sizing = .{ .width = .fixed(160), .height = .fixed(96) }, .padding = .all(1), .child_gap = 16 },
+        .decoration = .{ .border = .{ .color = .white, .widths = .all(1), .between_children = 1 } },
+    });
+    for (0..2) |_| harness.ui.box(.{ .layout = .{ .sizing = .grow_both } });
+    harness.ui.close();
+    const frame = try harness.end();
+    for (frame.commands()) |command| if (command.payload == .rectangle) return command.bounds;
+    return error.NoDivider;
+}
+
+test "a one-unit divider is one whole cell thick at a terminal's scale, on each axis" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    try testing.expectEqual(zui.Rect{ .x = 80, .y = 16, .width = 8, .height = 64 }, try oneUnitDividerAt(&harness, terminal_cell_scale, .left_to_right));
+    try testing.expectEqual(zui.Rect{ .x = 8, .y = 48, .width = 144, .height = 16 }, try oneUnitDividerAt(&harness, terminal_cell_scale, .top_to_bottom));
+}
+
+test "a one-unit divider stays one unit thick at a pixel scale" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    try testing.expectEqual(zui.Rect{ .x = 80, .y = 1, .width = 1, .height = 94 }, try oneUnitDividerAt(&harness, .{ 1, 1 }, .left_to_right));
+    try testing.expectEqual(zui.Rect{ .x = 1, .y = 47.5, .width = 158, .height = 1 }, try oneUnitDividerAt(&harness, .{ 2, 2 }, .top_to_bottom));
 }
 
 test "zoom measures text at the zoomed size and keeps layout in layout units" {

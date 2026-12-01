@@ -4157,7 +4157,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const axes = scrolledAxes(area.options.axis);
                 for ([_]zui.Axis{ .x, .y }) |axis| {
                     if (!axes[@intFromEnum(axis)]) continue;
-                    area.widgets.scrollbar(ui, area.id, contentId(area.id), axis, area.options.layer);
+                    area.widgets.scrollbar(ui, area.id, contentId(area.id), axis, .{ .layer = area.options.layer });
                     area.widgets.edgeFades(ui, area.id, axis, area.options);
                 }
                 ui.close();
@@ -4252,6 +4252,25 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             dragging: bool,
         };
 
+        /// How a `scrollbar` is declared.
+        pub const ScrollbarOptions = struct {
+            /// The `z` it takes in the stacking context around its
+            /// container: at 0 it paints in place, over the content.
+            layer: i16 = 0,
+            /// Whether it fades once scrolling stops, or stays.
+            shown: ScrollbarShown = .while_scrolling,
+        };
+
+        pub const ScrollbarShown = enum {
+            /// While scrolling, and for a moment after, or while the
+            /// pointer is over its track, it is dragged, or its container
+            /// has focus.
+            while_scrolling,
+            /// Whenever the content does not fit, as a card that is a pure
+            /// function of its state draws it.
+            always,
+        };
+
         /// The scrollbar along `axis` of `scroll_id`, a scroll container
         /// whose one child, `content_id`, holds what it scrolls over.
         /// Declare it inside the container, after the content; it draws
@@ -4264,10 +4283,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// ui.open(.{ .id = table_id.child("rows"), .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
         /// declareRows(ui);
         /// ui.close();
-        /// widgets.scrollbar(ui, table_id, table_id.child("rows"), .y, 0);
+        /// widgets.scrollbar(ui, table_id, table_id.child("rows"), .y, .{});
         /// ui.close();
         /// ```
-        pub fn scrollbar(self: Self, ui: *Ui, scroll_id: zui.Id, content_id: zui.Id, axis: zui.Axis, layer: i16) void {
+        pub fn scrollbar(self: Self, ui: *Ui, scroll_id: zui.Id, content_id: zui.Id, axis: zui.Axis, options: ScrollbarOptions) void {
+            const layer = options.layer;
             const along = @intFromEnum(axis);
             const vertical = axis == .y;
             const view = ui.rectOf(scroll_id) orelse return;
@@ -4284,7 +4304,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const over_track = ui.hovered(track_id);
             const thumb = self.style(ui, .scroll_thumb, if (dragging) .pressed else if (over_track) .hovered else .idle);
             const track = self.style(ui, .scroll_track, if (dragging or over_track) .hovered else .idle);
-            const inset = wholePixels(ui, thumb.padding.top);
+            const inset = wholeSteps(ui, thumb.padding.top, along);
+            const inset_across = wholeSteps(ui, thumb.padding.top, 1 - along);
             const track_length = @max(view_length - 2 * inset, 0);
             const thumb_length = std.math.clamp(track_length * view_length / content_length, @min(thumb.size[1], track_length), track_length);
             const travel = track_length - thumb_length;
@@ -4315,12 +4336,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 motion.last_offset = offset[along];
                 motion.scrolled_at = now;
             }
-            const fades_at = motion.scrolled_at.addSeconds(scrollbar_idle_seconds);
-            const recently_scrolled = now.isBefore(fades_at);
-            if (recently_scrolled) ui.requestFrameAt(fades_at);
-            const shown = recently_scrolled or over_track or dragging or ui.focused(scroll_id);
+            const shown = switch (options.shown) {
+                .always => true,
+                .while_scrolling => shown: {
+                    const fades_at = motion.scrolled_at.addSeconds(scrollbar_idle_seconds);
+                    const recently_scrolled = now.isBefore(fades_at);
+                    if (recently_scrolled) ui.requestFrameAt(fades_at);
+                    break :shown recently_scrolled or over_track or dragging or ui.focused(scroll_id);
+                },
+            };
             const opacity = animate(ui, thumb_id.child("opacity"), f32, if (shown) 1 else 0, thumb.motion);
-            const thickness = wholePixels(ui, animate(ui, thumb_id.child("thickness"), f32, thumb.size[0], thumb.motion));
+            const thickness = wholeSteps(ui, animate(ui, thumb_id.child("thickness"), f32, thumb.size[0], thumb.motion), 1 - along);
             const thumb_start = inset + travel * offset[along] / overflow;
 
             const corner: zui.AnchorPoint = if (vertical) .top_right else .bottom_left;
@@ -4344,7 +4370,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .gestures = .{ .pan = if (vertical) .vertical else .horizontal },
                 .layout = .{
                     .sizing = if (vertical) .{ .width = .grow, .height = .fixed(thumb_length) } else .{ .width = .fixed(thumb_length), .height = .grow },
-                    .padding = if (vertical) .{ .right = inset } else .{ .bottom = inset },
+                    .padding = if (vertical) .{ .right = inset_across } else .{ .bottom = inset_across },
                     .child_alignment = if (vertical) .{ .x = .end } else .{ .y = .end },
                 },
             });
@@ -6929,12 +6955,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return if (own == .idle and outer == .focused) outer else own;
         }
 
-        /// A length one box is inset in another by, rounded to whole
-        /// pixels, so the inset is as wide on every side wherever the
-        /// boxes land.
-        fn wholePixels(ui: *const Ui, units: f32) f32 {
-            const pixels_per_unit = ui.pixelsPerUnit();
-            return @round(units * pixels_per_unit) / pixels_per_unit;
+        /// A length along `axis` one box is inset in another by, rounded to
+        /// whole device steps, pixels or cells, so the inset is as wide on
+        /// both sides wherever the boxes land.
+        fn wholeSteps(ui: *const Ui, units: f32, axis: usize) f32 {
+            const steps_per_unit = ui.pixelsPerUnit()[axis];
+            return @round(units * steps_per_unit) / steps_per_unit;
         }
 
         fn singleLine(text_style: TextStyle) TextStyle {

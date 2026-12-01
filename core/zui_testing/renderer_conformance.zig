@@ -149,6 +149,10 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 ///   commands and payload types); the suite sets the limits, `Sources`,
 ///   `Color`, `extended_color` and `corner_shapes`;
 /// - `fn renderer(self) *Renderer`;
+/// - optionally `pub const scale: [2]f32`, the scale its records declare
+///   at the suite's scale of 1, for a device whose steps are not pixels,
+///   such as a terminal's cells; `pixel` still reads the target's pixels
+///   of `size`, a unit each;
 /// - `fn text(self) *config.Text`, when `config.Text` is not `void`;
 /// - `fn beginDraw(self, size: [2]u32) zui.Surface`: prepare a target of
 ///   `size` pixels and return the surface to submit into; with a
@@ -269,7 +273,7 @@ pub fn findRendererViolation(comptime Renderer: type, harness: anytype, conforma
             ui.beginFrame(&.{ .params = .{
                 .now = .fromNanoseconds(frame_number * std.time.ns_per_s / 60),
                 .viewport = .{ @floatFromInt(renderer_viewport[0]), @floatFromInt(renderer_viewport[1]) },
-                .scale = scale,
+                .scale = if (@hasDecl(Harness, "scale")) Harness.scale else @splat(scale),
             } });
             switch (scene) {
                 .reference => declareReference(&ui, config, payloads),

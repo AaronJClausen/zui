@@ -185,7 +185,7 @@ test "on X11 the first poll reports focus and the environment, and a viewport in
     polled.init();
     polled.builder.params.zoom = 1.25;
     try testing.expect(polled.poll(window.host()));
-    try testing.expectEqual(@as(f32, 2), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(2)), polled.builder.params.scale);
     try testing.expectEqual([2]f32{ 320 / 1.25, 240 / 1.25 }, polled.builder.params.viewport);
     try testing.expectEqual(false, polled.find(.environment).?.window_focused);
     try testing.expectEqual(@as(usize, 13), countOf(&polled, .environment));
@@ -347,17 +347,17 @@ test "on X11 Xft.dpi in the resource manager is the scale, 96 being 1, and witho
     polled.init();
     window_host.onResourceManager("Xft.dpi:\t96\n");
     _ = polled.poll(window_host);
-    try testing.expectEqual(@as(f32, 1), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(1)), polled.builder.params.scale);
     const pixels = polled.builder.params.viewport;
 
     window_host.onResourceManager("Xcursor.size:\t24\nXft.dpi:\t144\n");
     _ = polled.poll(window_host);
-    try testing.expectEqual(@as(f32, 1.5), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(1.5)), polled.builder.params.scale);
     try testing.expectEqual([2]f32{ pixels[0] / 1.5, pixels[1] / 1.5 }, polled.builder.params.viewport);
 
     window_host.onResourceManager("Xcursor.size:\t24\n");
     _ = polled.poll(window_host);
-    try testing.expectEqual(@as(f32, 1), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(1)), polled.builder.params.scale);
 }
 
 fn focusEvent(code: u8, window: x11.Window, mode: u8) x11.GenericEvent {

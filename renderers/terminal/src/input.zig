@@ -1,21 +1,23 @@
 const std = @import("std");
 const zui = @import("zui");
+const units_per_cell = @import("cells.zig").units_per_cell;
 
 /// Turns the bytes a terminal sends (UTF-8 text, VT key sequences, SGR
 /// mouse reports, focus reports and bracketed pastes) into a frame record's
 /// events, in the order they arrived. A press and release read together
 /// stay in order, so zui sees a click. Ctrl+C is a key and a
-/// `.terminate_requested` lifecycle event; Ctrl+Q is a key.
+/// `.terminate_requested` lifecycle event; Ctrl+Q is a key. A pointer is
+/// at the center of the cell reported, in layout units at
+/// `zui_terminal.scale` and a zoom of 1.
 ///
 /// ```zig
 /// decoder.feed(terminal.readAvailable(&read_buffer), terminal.now());
-/// ui.beginFrame(&.{ .params = .{ .now = now, .viewport = viewport }, .events = decoder.take() });
+/// ui.beginFrame(&.{ .params = .{ .now = now, .viewport = viewport, .scale = zui_terminal.scale }, .events = decoder.take() });
 /// ```
 pub const InputDecoder = struct {
     pub const event_capacity = 512;
     pub const text_capacity = 1024;
 
-    cell_size: [2]f32 = .{ 8, 16 },
     /// Layout units scrolled per wheel notch.
     wheel_step: f32 = 48,
 
@@ -221,8 +223,8 @@ pub const InputDecoder = struct {
         if (parseParameters(parameters, &numbers) < 3) return;
         const button_code = numbers[0];
         const position: [2]f32 = .{
-            (@as(f32, @floatFromInt(numbers[1] -| 1)) + 0.5) * self.cell_size[0],
-            (@as(f32, @floatFromInt(numbers[2] -| 1)) + 0.5) * self.cell_size[1],
+            (@as(f32, @floatFromInt(numbers[1] -| 1)) + 0.5) * units_per_cell[0],
+            (@as(f32, @floatFromInt(numbers[2] -| 1)) + 0.5) * units_per_cell[1],
         };
         const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = self.arrived_at };
 

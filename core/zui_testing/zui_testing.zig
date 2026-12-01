@@ -107,8 +107,8 @@ pub fn Driver(comptime Ui: type) type {
         ui: *Ui,
         sources: SourcesPointer = if (Ui.has_sources) null else {},
         viewport: [2]f32 = .{ 800, 600 },
-        /// Physical pixels per layout unit, the record's `scale`.
-        scale: f32 = 1,
+        /// Device steps per layout unit on each axis, the record's `scale`.
+        scale: [2]f32 = .{ 1, 1 },
         now: zui.Instant = .zero,
         frame_interval_ns: u64 = std.time.ns_per_s / 60,
         /// Held for every key the driver presses.

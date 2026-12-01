@@ -337,8 +337,8 @@ fn presentFrame(host: anytype, harness: anytype, window: zui.WindowId, frame: zu
 
 fn pixelSize(params: zui.FrameParams) [2]u32 {
     return .{
-        @intFromFloat(@round(params.viewport[0] * params.scale)),
-        @intFromFloat(@round(params.viewport[1] * params.scale)),
+        @intFromFloat(@round(params.viewport[0] * params.scale[0])),
+        @intFromFloat(@round(params.viewport[1] * params.scale[1])),
     };
 }
 
@@ -926,7 +926,7 @@ fn QueueHost(comptime flaw: QueueHostFlaw) type {
         pub fn zuiPoll(self: *Self, window: zui.WindowId, record: *zui.RecordBuilder) bool {
             std.debug.assert(window == .main);
             if (!self.window_open) return false;
-            record.begin(.{ .now = now(self.io), .viewport = .{ 800, 600 }, .scale = 2 });
+            record.begin(.{ .now = now(self.io), .viewport = .{ 800, 600 }, .scale = @splat(2) });
             self.queued.drainInto(record);
             return true;
         }
@@ -1087,7 +1087,7 @@ fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
 
         pub fn zuiPoll(self: *Self, id: zui.WindowId, record: *zui.RecordBuilder) bool {
             const window = self.find(id) orelse return false;
-            record.begin(.{ .now = now(self.io), .viewport = .{ 800, 600 }, .scale = 2 });
+            record.begin(.{ .now = now(self.io), .viewport = .{ 800, 600 }, .scale = @splat(2) });
             window.queued.drainInto(record);
             self.input_arrived = false;
             return true;

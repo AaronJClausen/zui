@@ -77,7 +77,7 @@ test "a frame snapshot heads its commands with its viewport, placement, fonts an
     var text: zui_testing.FixedMetricsText(u16) = .{};
     var ui: SnapshotUi = try .init(testing.allocator, testing.io, &text);
     defer ui.deinit(testing.allocator);
-    var driver: zui_testing.Driver(SnapshotUi) = .{ .ui = &ui, .viewport = .{ 640, 384 }, .scale = 2 };
+    var driver: zui_testing.Driver(SnapshotUi) = .{ .ui = &ui, .viewport = .{ 640, 384 }, .scale = @splat(2) };
     var toolbar: Toolbar = .{};
     const frame = try driver.frame(&toolbar, Toolbar.declare, &.{});
 

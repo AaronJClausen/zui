@@ -23,7 +23,7 @@ const ExtendedBuilder = zui_draw.SceneBuilder(Extended.RenderCommand);
 
 const fonts: BoxFonts = .{};
 const viewport: [2]f32 = .{ 400, 300 };
-const params: zui.FrameParams = .{ .now = .zero, .viewport = viewport, .scale = 2 };
+const params: zui.FrameParams = .{ .now = .zero, .viewport = viewport, .scale = @splat(2) };
 
 fn rect(x: f32, y: f32, width: f32, height: f32) zui.Rect {
     return .{ .x = x, .y = y, .width = width, .height = height };

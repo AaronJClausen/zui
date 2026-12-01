@@ -1456,7 +1456,7 @@ const ScriptedHost = struct {
     pub fn zuiPoll(self: *ScriptedHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
         if (self.closed) return false;
         self.polls += 1;
-        record.begin(.{ .now = .fromNanoseconds(self.polls * std.time.ns_per_s / 60), .viewport = default_window, .scale = 1 });
+        record.begin(.{ .now = .fromNanoseconds(self.polls * std.time.ns_per_s / 60), .viewport = default_window, .scale = @splat(1) });
         return true;
     }
 

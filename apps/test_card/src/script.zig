@@ -270,6 +270,7 @@ pub fn Run(comptime Ui: type) type {
 
         fn matchesScene(run: *Self, scene: Scene, expected: Expected, frame: *const Ui.Frame) bool {
             const reference = &run.reference;
+            reference.card.scale_without_host = frame.params.scale;
             for (1..card_file.settling_frames) |_| {
                 reference.card.values = expected.values;
                 reference.card.field.set(expected.field);

@@ -33,8 +33,8 @@ check fail:
 | `identity` | 0,0, 640×32 | the scene, the renderer, the host, the viewport, the placement and the fonts' fingerprint |
 | `swatches` | 0,32, 640×64 | each color role of the default design as a labelled tile, and a ramp of 16 greys |
 | `text` | 0,96, 320×208 | a line per type role, `Hxgjpqy WMW 0123456789`, and a line cut short by its clip |
-| `geometry` | 0,304, 320×80 | borders 1, 2 and 3 wide, corners at radii 0, 4 and 12, a box at a half-unit offset, and hairlines |
-| `clip_and_scroll` | 320,96, 320×96 | a scroll box already scrolled, its rows crossing the clip, one with a bar wider than it |
+| `geometry` | 0,304, 320×80 | borders 1, 2 and 3 wide, corners at radii 0, 4 and 12, a box at a half-unit offset, and one-unit hairlines, each a divider between children, so a terminal draws each one cell thick |
+| `clip_and_scroll` | 320,96, 320×96 | a scroll box already scrolled, its rows crossing the clip, one with a bar wider than it, and `zui_widgets`' thin scrollbar, shown whenever the rows do not fit |
 | `layers` | 320,192, 320×96 | the anchor of a tooltip over the page, and the modal dialog the `dialog` scene opens over it, which the anchor opens in a scripted run |
 | `controls` | 320,288, 320×96 | a button, checkbox, slider and text field, each with its value printed beside it |
 
@@ -68,14 +68,17 @@ A **scene** is the card in one state, `zui_test_card.Scene`:
 | `scrolled` | the scroll box scrolled further |
 
 Each scene is a pure function of its state: drawn after any other scene,
-or held, its frame is the same. The card has no clock and no motion: it
-replaces the host's measurements and input with its own in `zuiRecord`
-(its size, a clock of 60 frames a second, an environment with reduced
-motion, and the pointer, the press and the Tab its scene is in), keeping
-only lifecycle events, and clears the focus as it leaves a scene.
-`zui_test_card.Card` is the card alone, for a driver that begins and
-ends its frames itself, as the terminal's `--dump` and the tests do,
-through `declareWithoutHost`.
+or held, its frame is the same. Only a context's very first frame
+differs: its scrollbar is placed from the frame before, so it shows from
+the second. The card has no clock and no motion: it replaces the host's
+measurements and input with its own in `zuiRecord` (its size, a clock of
+60 frames a second, an environment with reduced motion, and the pointer,
+the press and the Tab its scene is in), keeping only lifecycle events,
+and clears the focus as it leaves a scene. `zui_test_card.Card` is the
+card alone, for a driver that begins and ends its frames itself, as the
+terminal's `--dump` and the tests do, through `declareWithoutHost`, at
+the scale its `scale_without_host` names: a pixel a unit unless a dump
+into a terminal's cells sets the terminal's.
 
 Its flags:
 

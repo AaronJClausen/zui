@@ -717,7 +717,7 @@ pub const X11Host = struct {
         record.begin(.{
             .now = self.now(),
             .viewport = .{ @as(f32, @floatFromInt(window.size[0])) / surface_coordinates_per_unit, @as(f32, @floatFromInt(window.size[1])) / surface_coordinates_per_unit },
-            .scale = scale,
+            .scale = @splat(scale),
         });
         if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
         window.input_arrived = false;

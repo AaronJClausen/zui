@@ -212,7 +212,12 @@ pub const FrameSnapshotHeader = struct {
 /// ```
 pub fn writeFrameSnapshot(writer: *std.Io.Writer, frame: anytype, names: anytype, header: FrameSnapshotHeader) std.Io.Writer.Error!void {
     const params = frame.params;
-    try writer.print("viewport {d}x{d}, {d} pixels a unit\n", .{ units(params.viewport[0]), units(params.viewport[1]), units(params.scale * params.zoom) });
+    const steps_per_unit: [2]f32 = .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
+    if (steps_per_unit[0] == steps_per_unit[1]) {
+        try writer.print("viewport {d}x{d}, {d} pixels a unit\n", .{ units(params.viewport[0]), units(params.viewport[1]), units(steps_per_unit[0]) });
+    } else {
+        try writer.print("viewport {d}x{d}, {d}x{d} steps a unit\n", .{ units(params.viewport[0]), units(params.viewport[1]), units(steps_per_unit[0]), units(steps_per_unit[1]) });
+    }
     switch (header.placement) {
         .pixel_grid => try writer.writeAll("placement pixel_grid\n"),
         .cells => |cell_size| try writer.print("placement cells {d}x{d}\n", .{ units(cell_size[0]), units(cell_size[1]) }),

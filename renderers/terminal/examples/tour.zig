@@ -95,13 +95,13 @@ fn dumpScreen(init: std.process.Init, screen: zui_tour.Screen, design: usize) !u
 
     var lines_cut_short: usize = 0;
     for (0..settling_frames) |frame_index| {
-        ui.beginFrame(&.{ .params = .{ .now = .fromNanoseconds(frame_index * std.time.ns_per_s / 60), .viewport = cells.viewport() } }, &tour.sources);
+        ui.beginFrame(&.{ .params = .{ .now = .fromNanoseconds(frame_index * std.time.ns_per_s / 60), .viewport = cells.viewport(), .scale = zui_terminal.scale } }, &tour.sources);
         tour.declare(&ui);
         const frame = ui.endFrame();
         defer ui.release(frame);
         tour.observe(&ui, frame);
         tour.afterFrame(&ui);
-        cells.draw(tour.background(), frame.commands());
+        cells.draw(tour.background(), frame);
         lines_cut_short = cells.countTextLinesCutShort(frame);
     }
     try cells.print(init.io);

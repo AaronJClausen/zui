@@ -56,7 +56,7 @@ const HostHarness = struct {
     }
 
     fn send(self: *HostHarness, events: []const zui.Event) !void {
-        const record: Ui.FrameRecord = .{ .params = .{ .now = awakeNow(self.io), .viewport = .{ 800, 600 }, .scale = 2 }, .events = events };
+        const record: Ui.FrameRecord = .{ .params = .{ .now = awakeNow(self.io), .viewport = .{ 800, 600 }, .scale = @splat(2) }, .events = events };
         try self.encoder.writeRecord(&self.client_writer.interface, &record);
         try self.client_writer.interface.flush();
     }

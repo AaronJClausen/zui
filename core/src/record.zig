@@ -43,8 +43,11 @@ pub const FrameParams = struct {
     now: Instant,
     /// Width and height, in layout units.
     viewport: [2]f32,
-    /// Physical pixels per layout unit, from the display.
-    scale: f32 = 1,
+    /// Device steps per layout unit on each axis: physical pixels, the same
+    /// on both axes, from a display, or cells from a terminal, whose cell of
+    /// 8 × 16 units is a scale of `.{ 1.0 / 8.0, 1.0 / 16.0 }`. Emission
+    /// snaps to these steps.
+    scale: [2]f32 = .{ 1, 1 },
     /// The application's zoom, multiplied into layout.
     zoom: f32 = 1,
     /// When the host expects this frame on screen, from the surface's frame
@@ -128,7 +131,8 @@ pub const RecordBuilder = struct {
     pub const HostParams = struct {
         now: Instant,
         viewport: [2]f32,
-        scale: f32 = 1,
+        /// Device steps per layout unit on each axis, as `FrameParams.scale`.
+        scale: [2]f32 = .{ 1, 1 },
         /// When the frame is expected on screen, from a host that keeps a
         /// frame clock.
         predicted: ?Instant = null,

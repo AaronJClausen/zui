@@ -63,7 +63,7 @@ pub fn Frames(comptime Scenario: type) type {
         pub fn nextFrame(self: *Self) *const Ui.Frame {
             const index = self.frame_index;
             self.frame_index += 1;
-            self.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = Scenario.viewport, .scale = Scenario.scale }, .events = scenes.eventsOf(&self.scene, index) });
+            self.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = Scenario.viewport, .scale = @splat(Scenario.scale) }, .events = scenes.eventsOf(&self.scene, index) });
             self.scene.declare(&self.ui, index);
             return self.ui.endFrame();
         }

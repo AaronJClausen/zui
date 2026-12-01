@@ -97,6 +97,8 @@ fn SceneChecks(comptime Renderer: type) type {
             var in_turn: Harness = .{};
             try in_turn.init(testing.allocator, io);
             defer in_turn.deinit();
+            // A context's first frame has no layout before it to place a scrollbar from, so the first scene follows the last.
+            in_turn.ui.release(in_turn.frame(.inTurn(test_card.Scene.count - 1), .inTurn(0)));
             for (0..test_card.Scene.count) |index| {
                 const scene: test_card.Scene = .inTurn(index);
                 var held: Harness = .{};

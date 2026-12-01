@@ -2344,7 +2344,8 @@ fn library(app: *App, ui: *Ui) void {
 A card closes with `ui.close()`; a scroll area and a group box close
 with `end` on what they return, which draws the scrollbar or the
 description after the content. A table of your own reuses the scrollbar
-with `widgets.scrollbar(ui, table_id, rows_id, .y, 0)`.
+with `widgets.scrollbar(ui, table_id, rows_id, .y, .{})`, and
+`.{ .shown = .always }` keeps it shown while the content does not fit.
 
 <a id="widget-inputs"></a>
 
@@ -3829,7 +3830,7 @@ pub const Host = struct {
         if (self.window.shouldClose()) return false;
 
         const now = self.clock.now();
-        record.begin(.{ .now = now, .viewport = self.window.logicalSize(), .scale = self.window.contentScale() });
+        record.begin(.{ .now = now, .viewport = self.window.logicalSize(), .scale = @splat(self.window.contentScale()) });
         const sample: zui.InputSampler.Sample = .{
             .pointer = self.window.cursorPosition(),
             .buttons = self.window.pressedButtons(),

@@ -236,10 +236,10 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             }
             if (last != count) spacer(ui, heightOf(count - last, row_height));
             ui.close();
-            self.widgets.scrollbar(ui, body_id, rows_id, .y, 0);
+            self.widgets.scrollbar(ui, body_id, rows_id, .y, .{});
             ui.close();
             ui.close();
-            self.widgets.scrollbar(ui, id, columns_id, .x, 0);
+            self.widgets.scrollbar(ui, id, columns_id, .x, .{});
             ui.close();
             return result;
         }

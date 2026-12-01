@@ -49,7 +49,7 @@ const TestHost = struct {
 
     pub fn zuiPoll(self: *TestHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
         if (self.polls == self.closes_after_polls) return false;
-        record.begin(.{ .now = self.now(), .viewport = .{ 400, 300 }, .scale = self.scale });
+        record.begin(.{ .now = self.now(), .viewport = .{ 400, 300 }, .scale = @splat(self.scale) });
         if (self.polls < self.script.len) for (self.script[self.polls]) |event| switch (event) {
             .text => |text| record.appendText(text),
             else => record.append(event),
@@ -1245,7 +1245,7 @@ const WindowsHost = struct {
     pub fn zuiPoll(self: *WindowsHost, id: zui.WindowId, record: *zui.RecordBuilder) bool {
         const window = &self.windows[@intFromEnum(id)];
         if (!window.open or self.turn >= window.closes_at_turn) return false;
-        record.begin(.{ .now = self.now(), .viewport = .{ 400, 300 }, .scale = 1 });
+        record.begin(.{ .now = self.now(), .viewport = .{ 400, 300 }, .scale = @splat(1) });
         if (self.turn < window.script.len) for (window.script[self.turn]) |event| record.append(event);
         return true;
     }
@@ -1669,7 +1669,7 @@ fn PushHost(comptime callbacks: []const Callback, comptime owns_io: bool) type {
 
         pub fn zuiPoll(self: *Self, _: zui.WindowId, record: *zui.RecordBuilder) bool {
             if (self.closing) return false;
-            record.begin(.{ .now = .fromNanoseconds(@as(u64, self.display_frames) * frame_interval_ns), .viewport = .{ 400, 300 }, .scale = 1 });
+            record.begin(.{ .now = .fromNanoseconds(@as(u64, self.display_frames) * frame_interval_ns), .viewport = .{ 400, 300 }, .scale = @splat(1) });
             for (self.pending_events) |event| record.append(event);
             self.pending_events = &.{};
             return true;

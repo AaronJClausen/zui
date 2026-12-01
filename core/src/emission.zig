@@ -134,8 +134,8 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .frame = frame,
         .results = results,
         .space_effects = &ui.emit_space_effects,
-        .pixels_per_unit = frame.pixels_per_unit,
-        .units_per_pixel = 1 / frame.pixels_per_unit,
+        .steps_per_unit = frame.pixels_per_unit,
+        .units_per_step = .{ 1 / frame.pixels_per_unit[0], 1 / frame.pixels_per_unit[1] },
         .ghosts = if (Ui.keeps_exit_ghosts) &ui.memory.exit_ghosts else {},
         .now = if (Ui.keeps_exit_ghosts) ui.now() else {},
         .drawn_corner_radii = if (Ui.nests_corners) &ui.memory.drawn_corner_radii else {},
@@ -347,10 +347,12 @@ fn Emitter(comptime Ui: type) type {
         frame: *Ui.Frame,
         results: *Ui.Results,
         space_effects: *[Ui.max_spaces]u32,
-        pixels_per_unit: f32,
-        /// Multiplied rather than dividing by `pixels_per_unit`: snapping
+        /// Device steps per layout unit on each axis: physical pixels, or a
+        /// terminal's cells.
+        steps_per_unit: [2]f32,
+        /// Multiplied rather than dividing by `steps_per_unit`: snapping
         /// runs for every command, and a division costs several multiplies.
-        units_per_pixel: f32,
+        units_per_step: [2]f32,
         /// Reported as `needed.render_commands` once emission ends.
         attempted_commands: u32 = 0,
         /// The floating elements each open stacking context moves when it
@@ -381,6 +383,8 @@ fn Emitter(comptime Ui: type) type {
 
         const max_blocks = 64;
         const no_element = std.math.maxInt(u32);
+        const x = 0;
+        const y = 1;
 
         const MovingBlock = struct {
             start: u32,
@@ -406,36 +410,37 @@ fn Emitter(comptime Ui: type) type {
             };
         }
 
-        /// To whole physical pixels.
+        /// To whole device steps on each axis.
         fn snap(self: *const Self, rect: style.Rect) style.Rect {
-            const scale = self.pixels_per_unit;
-            const inverse = self.units_per_pixel;
-            const left = @round(rect.x * scale) * inverse;
-            const top = @round(rect.y * scale) * inverse;
-            const right = @round((rect.x + rect.width) * scale) * inverse;
-            const bottom = @round((rect.y + rect.height) * scale) * inverse;
+            const steps = self.steps_per_unit;
+            const units = self.units_per_step;
+            const left = @round(rect.x * steps[x]) * units[x];
+            const top = @round(rect.y * steps[y]) * units[y];
+            const right = @round((rect.x + rect.width) * steps[x]) * units[x];
+            const bottom = @round((rect.y + rect.height) * steps[y]) * units[y];
             return .{ .x = left, .y = top, .width = right - left, .height = bottom - top };
         }
 
-        /// A length that grows or shrinks a snapped rectangle, rounded to
-        /// whole physical pixels, so every side moves by the same amount.
-        inline fn wholePixels(self: *const Self, units: f32) f32 {
-            return @round(units * self.pixels_per_unit) * self.units_per_pixel;
+        /// A length along `axis` that grows or shrinks a snapped rectangle,
+        /// rounded to whole steps, so both sides on that axis move alike.
+        inline fn wholeSteps(self: *const Self, units: f32, axis: usize) f32 {
+            return @round(units * self.steps_per_unit[axis]) * self.units_per_step[axis];
         }
 
-        /// A line's width in whole physical pixels, never thinner than one
-        /// unless it is 0, so a hairline at a fractional scale still shows.
-        inline fn lineWidthInWholePixels(self: *const Self, units: f32) f32 {
+        /// A line's width across `axis` in whole steps, never thinner than
+        /// one unless it is 0, so a hairline at a fractional scale, or a
+        /// one-unit divider in a terminal, still shows.
+        inline fn lineWidthInWholeSteps(self: *const Self, units: f32, axis: usize) f32 {
             if (units == 0) return 0;
-            return @max(@round(units * self.pixels_per_unit), 1) * self.units_per_pixel;
+            return @max(@round(units * self.steps_per_unit[axis]), 1) * self.units_per_step[axis];
         }
 
-        fn lineWidthsInWholePixels(self: *const Self, widths: style.Edges) style.Edges {
+        fn lineWidthsInWholeSteps(self: *const Self, widths: style.Edges) style.Edges {
             return .{
-                .left = self.lineWidthInWholePixels(widths.left),
-                .right = self.lineWidthInWholePixels(widths.right),
-                .top = self.lineWidthInWholePixels(widths.top),
-                .bottom = self.lineWidthInWholePixels(widths.bottom),
+                .left = self.lineWidthInWholeSteps(widths.left, x),
+                .right = self.lineWidthInWholeSteps(widths.right, x),
+                .top = self.lineWidthInWholeSteps(widths.top, y),
+                .bottom = self.lineWidthInWholeSteps(widths.bottom, y),
             };
         }
 
@@ -1002,9 +1007,9 @@ fn Emitter(comptime Ui: type) type {
             const corners = self.decorationCornersIn(snapped, element);
             self.push(.{ .bounds = snapped, .id = self.frame.element_id[element], .z = z, .payload = .{ .shadow = .{
                 .color = self.commandColor(shadow.color),
-                .offset = .{ self.wholePixels(shadow.offset[0]), self.wholePixels(shadow.offset[1]) },
+                .offset = .{ self.wholeSteps(shadow.offset[0], x), self.wholeSteps(shadow.offset[1], y) },
                 .blur = shadow.blur,
-                .spread = self.wholePixels(shadow.spread),
+                .spread = self.wholeSteps(shadow.spread, x),
                 .corner_radius = corners.radius,
                 .corner_shape = corners.shape,
             } } });
@@ -1204,7 +1209,7 @@ fn Emitter(comptime Ui: type) type {
         /// floating element's target's clip cuts them off with the rest of
         /// it. A border with an offset lies outside the box, and that clip
         /// cuts it off too. The element is snapped before the border grows
-        /// from it by whole pixels, so the gap beside its fill is even.
+        /// from it by whole steps, so the gap beside its fill is even.
         inline fn closeSubtree(self: *Self, level: *const Level) void {
             const frame = self.frame;
             const element = level.element;
@@ -1218,9 +1223,9 @@ fn Emitter(comptime Ui: type) type {
         fn emitBorder(self: *Self, level: *const Level, found: *const Ui.Decoration, border: *const Ui.Border) void {
             const frame = self.frame;
             const element = level.element;
-            const offset = self.wholePixels(border.offset);
-            const offsets_border = offset != 0;
-            const widths = if (offsets_border) self.lineWidthsInWholePixels(border.widths) else border.widths;
+            const offset: [2]f32 = .{ self.wholeSteps(border.offset, x), self.wholeSteps(border.offset, y) };
+            const offsets_border = offset[x] != 0 or offset[y] != 0;
+            const widths = if (offsets_border) self.lineWidthsInWholeSteps(border.widths) else border.widths;
             const element_bounds = self.snap(self.rectOf(element));
             const growth = ringGrowth(widths, offset);
             const snapped = if (offsets_border) grownBy(element_bounds, growth) else element_bounds;
@@ -1263,9 +1268,9 @@ fn Emitter(comptime Ui: type) type {
         /// How far each side of a ring lies from its element's edge. Outside,
         /// the gap and then the width; inside, its outer edge is the offset
         /// in from the element's, and its width lies further in.
-        fn ringGrowth(widths: style.Edges, offset: f32) style.Edges {
-            if (offset < 0) return .all(offset);
-            return .{ .left = offset + widths.left, .right = offset + widths.right, .top = offset + widths.top, .bottom = offset + widths.bottom };
+        fn ringGrowth(widths: style.Edges, offset: [2]f32) style.Edges {
+            if (offset[x] < 0 or offset[y] < 0) return .{ .left = offset[x], .right = offset[x], .top = offset[y], .bottom = offset[y] };
+            return .{ .left = offset[x] + widths.left, .right = offset[x] + widths.right, .top = offset[y] + widths.top, .bottom = offset[y] + widths.bottom };
         }
 
         fn grownBy(bounds: style.Rect, growth: style.Edges) style.Rect {
@@ -1331,8 +1336,8 @@ fn Emitter(comptime Ui: type) type {
             const along: usize = @intFromEnum(frame.layoutOf(element).direction.axis());
             const across = 1 - along;
             const bounds = self.snap(self.rectOf(element));
-            const widths = self.lineWidthsInWholePixels(border.widths);
-            const thickness = self.lineWidthInWholePixels(border.between_children);
+            const widths = self.lineWidthsInWholeSteps(border.widths);
+            const thickness = self.lineWidthInWholeSteps(border.between_children, along);
             const across_start = if (across == 0) bounds.x + widths.left else bounds.y + widths.top;
             const across_length = if (across == 0) bounds.width - widths.left - widths.right else bounds.height - widths.top - widths.bottom;
 
@@ -1344,7 +1349,7 @@ fn Emitter(comptime Ui: type) type {
                 if (previous) |previous_extent| {
                     var origin: [2]f32 = undefined;
                     var size: [2]f32 = undefined;
-                    origin[along] = self.wholePixels(dividerStart(previous_extent, extent, thickness));
+                    origin[along] = self.wholeSteps(dividerStart(previous_extent, extent, thickness), along);
                     size[along] = thickness;
                     origin[across] = across_start;
                     size[across] = across_length;
@@ -1359,8 +1364,9 @@ fn Emitter(comptime Ui: type) type {
         fn emitLineDividers(self: *Self, element: Ui.Index, border: *const Ui.Border, level: *const Level) void {
             const frame = self.frame;
             const bounds = self.snap(self.rectOf(element));
-            const widths = self.lineWidthsInWholePixels(border.widths);
-            const thickness = self.lineWidthInWholePixels(border.between_children);
+            const widths = self.lineWidthsInWholeSteps(border.widths);
+            const thickness_between_lines = self.lineWidthInWholeSteps(border.between_children, y);
+            const thickness_within_a_line = self.lineWidthInWholeSteps(border.between_children, x);
             var previous_line: ?[2]f32 = null;
             var lines = layout.Lines(Ui).init(frame, element);
             while (lines.next()) |line| {
@@ -1372,18 +1378,18 @@ fn Emitter(comptime Ui: type) type {
                 }
                 if (previous_line) |previous_extent| self.pushDivider(element, border, level, .{
                     .x = bounds.x + widths.left,
-                    .y = self.wholePixels(dividerStart(previous_extent, line_extent, thickness)),
+                    .y = self.wholeSteps(dividerStart(previous_extent, line_extent, thickness_between_lines), y),
                     .width = bounds.width - widths.left - widths.right,
-                    .height = thickness,
+                    .height = thickness_between_lines,
                 });
                 var previous_child: ?[2]f32 = null;
                 children = line;
                 while (children.next()) |child| {
                     const extent: [2]f32 = .{ frame.position[child][0], frame.position[child][0] + frame.size[child][0] };
                     if (previous_child) |previous_extent| self.pushDivider(element, border, level, .{
-                        .x = self.wholePixels(dividerStart(previous_extent, extent, thickness)),
+                        .x = self.wholeSteps(dividerStart(previous_extent, extent, thickness_within_a_line), x),
                         .y = line_extent[0],
-                        .width = thickness,
+                        .width = thickness_within_a_line,
                         .height = line_extent[1] - line_extent[0],
                     });
                     previous_child = extent;

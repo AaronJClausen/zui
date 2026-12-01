@@ -65,7 +65,7 @@ while (running) {
         running = false; // Ctrl+C; finish this frame first
     };
     const surface = terminal.surface(stdout); // .terminal: the size in cells and the writer
-    ui.beginFrame(&.{ .params = .{ .now = terminal.now(), .viewport = viewportFor(surface) }, .events = events });
+    ui.beginFrame(&.{ .params = .{ .now = terminal.now(), .viewport = viewportFor(surface), .scale = zui_terminal.scale }, .events = events });
     // ... declare your UI ...
     const frame = ui.endFrame();
     try renderer.zuiSubmit(surface, frame); // paints the cells and writes what changed
@@ -79,7 +79,7 @@ while (running) {
 declarations: it declares no optional commands and no payload types, so
 its `switch` over the commands names only the five base commands. To
 paint into a `CellBuffer` of your own, call `zui_terminal.render`
-instead.
+instead, with the frame's `zui_terminal.cellsPerUnit(frame.params)`.
 
 `terminal.wait`, and the host's `zuiWait`, sleep as `nextFrame` says:
 not at all, until a requested instant, or until input, a resize or a
@@ -91,10 +91,17 @@ macOS a resize's SIGWINCH writes to the same pipe, so it ends the wait
 at once and the next frame is drawn at the new size; an idle wait never
 wakes on its own.
 
-Layout stays in pixel-like units: a cell is `Text.cell_size` units (8×16
-by default), so a UI written for a pixel renderer still lays out
-sensibly. A cell is painted when its center lies inside a command's
-bounds.
+Layout stays in pixel-like units: a cell is 8×16 units, so a UI written
+for a pixel renderer still lays out sensibly. The cell has one source,
+`zui_terminal.scale`, `.{ 1.0 / 8.0, 1.0 / 16.0 }`: the host declares it
+as its records' scale, the device step zui snaps to, as it snaps to a
+display's pixels. Every edge of a frame drawn at that scale lies on a
+cell's, so the renderer paints whole cells, reading cells per unit from
+the frame's scale and zoom, with no mapping of its own; a one-unit
+divider or a thin scrollbar is one cell, never none. At a zoom, the
+host's viewport and the pointer shrink by it, over the same cells.
+`Renderer.glyph_placement` and `Text` lay text out in cells of
+`zui_terminal.units_per_cell`.
 
 | zui | terminal |
 |---|---|

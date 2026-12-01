@@ -10,11 +10,11 @@ const BaseRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
     painted: [5]u32 = @splat(0),
-    pixels_per_unit: f32 = 0,
+    pixels_per_unit: [2]f32 = .{ 0, 0 },
 
     pub fn zuiSubmit(self: *BaseRenderer, surface: zui.Surface, frame: anytype) !void {
         if (surface != .offscreen) return error.UnsupportedSurface;
-        self.pixels_per_unit = frame.params.scale * frame.params.zoom;
+        self.pixels_per_unit = .{ frame.params.scale[0] * frame.params.zoom, frame.params.scale[1] * frame.params.zoom };
         for (frame.commands()) |command| {
             const slot: usize = switch (command.payload) {
                 .rectangle => 0,
@@ -46,7 +46,7 @@ test "a renderer that declares nothing optional draws a frame with a switch over
     var renderer: BaseRenderer = .{};
     try renderer.zuiSubmit(.{ .offscreen = .{ .size = .{ 800, 600 } } }, frame);
     try testing.expectEqual([5]u32{ 1, 1, 1, 1, 1 }, renderer.painted);
-    try testing.expectEqual(@as(f32, 1), renderer.pixels_per_unit);
+    try testing.expectEqual([2]f32{ 1, 1 }, renderer.pixels_per_unit);
     try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.{ .web = .{ .canvas = 1 } }, frame));
 }
 

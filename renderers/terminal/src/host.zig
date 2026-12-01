@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const Terminal = @import("terminal.zig").Terminal;
 const InputDecoder = @import("input.zig").InputDecoder;
+const cell_scale = @import("cells.zig").scale;
 
 /// What a `HostWith` host does beyond the contract.
 pub const HostOptions = struct {
@@ -18,7 +19,9 @@ pub const Host = HostWith(.{});
 /// the alternate screen, input decoded from the bytes the terminal sends,
 /// waits until input, a resize, a wake or the instant `nextFrame` names.
 /// Its surface is `.terminal`: the window's size in cells and a writer on
-/// stdout, which `zui_terminal.Renderer` draws through. Ctrl+C reaches the
+/// stdout, which `zui_terminal.Renderer` draws through. Its records declare
+/// the cell as their scale, `zui_terminal.scale`, and a viewport of the
+/// cells at that scale and the record's zoom. Ctrl+C reaches the
 /// application as a key and a `.terminate_requested` lifecycle event, and
 /// the run ends after the record that carries it; so it does after one of
 /// `options.closing_chords` and after `close`. The window's title, size
@@ -41,8 +44,6 @@ pub fn HostWith(comptime options: HostOptions) type {
 
         io: std.Io,
         terminal: Terminal,
-        /// Its `cell_size`, the layout units of a cell, must be `Text.cell_size`:
-        /// set it from the application's `init` when that is not the default.
         decoder: InputDecoder = .{},
         output: std.Io.File.Writer,
         output_buffer: [64 * 1024]u8 = undefined,
@@ -97,21 +98,32 @@ pub fn HostWith(comptime options: HostOptions) type {
 
         fn recordDecoded(self: *Self, at: zui.Instant, size_in_cells: [2]u16, record: *zui.RecordBuilder) bool {
             if (self.closed) return false;
-            const cell_size = self.decoder.cell_size;
-            record.begin(.{ .now = at, .viewport = .{
-                @as(f32, @floatFromInt(size_in_cells[0])) * cell_size[0],
-                @as(f32, @floatFromInt(size_in_cells[1])) * cell_size[1],
+            const zoom = record.params.zoom;
+            record.begin(.{ .now = at, .scale = cell_scale, .viewport = .{
+                @as(f32, @floatFromInt(size_in_cells[0])) / (cell_scale[0] * zoom),
+                @as(f32, @floatFromInt(size_in_cells[1])) / (cell_scale[1] * zoom),
             } });
             record.dropped_events +|= self.decoder.dropped_events;
             record.dropped_text_bytes +|= self.decoder.dropped_text_bytes;
             for (self.decoder.take()) |event| {
                 switch (event) {
                     .text => |text| record.appendText(text),
-                    else => record.append(event),
+                    else => record.append(zoomedOut(event, zoom)),
                 }
                 if (endsTheRun(event)) self.closed = true;
             }
             return true;
+        }
+
+        fn zoomedOut(decoded: zui.Event, zoom: f32) zui.Event {
+            var event = decoded;
+            switch (event) {
+                .pointer_down, .pointer_up => |*press| press.pointer.position = .{ press.pointer.position[0] / zoom, press.pointer.position[1] / zoom },
+                .pointer_move => |*move| move.pointer.position = .{ move.pointer.position[0] / zoom, move.pointer.position[1] / zoom },
+                .wheel => |*wheel| wheel.position = .{ wheel.position[0] / zoom, wheel.position[1] / zoom },
+                else => {},
+            }
+            return event;
         }
 
         fn endsTheRun(event: zui.Event) bool {
@@ -138,6 +150,7 @@ test "a poll records what was typed in a viewport of whole cells" {
     host.decoder.feed("hé", .zero);
     try std.testing.expect(host.recordDecoded(.fromNanoseconds(5), .{ 10, 3 }, &builder));
     try std.testing.expectEqual([2]f32{ 80, 48 }, builder.params.viewport);
+    try std.testing.expectEqual([2]f32{ 1.0 / 8.0, 1.0 / 16.0 }, builder.params.scale);
     try std.testing.expectEqual(zui.Instant.fromNanoseconds(5), builder.params.now);
     const recorded = builder.events();
     try std.testing.expectEqual(zui.Key.h, recorded[0].key_down.key);
@@ -195,4 +208,16 @@ test "text the decoder could not hold is counted in the record" {
     host.decoder.feed("\x1b[201~", .zero);
     try std.testing.expect(host.recordDecoded(.zero, .{ 10, 3 }, &builder));
     try std.testing.expectEqual(@as(u32, 5 + InputDecoder.text_capacity - text.len), builder.dropped_text_bytes);
+}
+
+test "at a zoom, the viewport and the pointer shrink by it, over the same cells" {
+    var host = testHost(.{});
+    var events: [8]zui.Event = undefined;
+    var text: [8]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+    builder.params.zoom = 2;
+    host.decoder.feed("\x1b[<35;3;2M", .zero);
+    try std.testing.expect(host.recordDecoded(.zero, .{ 10, 3 }, &builder));
+    try std.testing.expectEqual([2]f32{ 40, 24 }, builder.params.viewport);
+    try std.testing.expectEqual([2]f32{ 10, 12 }, builder.events()[0].pointer_move.pointer.position);
 }

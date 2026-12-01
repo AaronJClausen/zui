@@ -80,10 +80,10 @@ test "every kind of event round-trips, with each record's parameters written as 
     }
 
     const records = [_]EventsUi.FrameRecord{
-        .{ .params = .{ .now = at(16), .viewport = .{ 800, 600 }, .scale = 1.5, .zoom = 1.25, .predicted = at(24) }, .events = &every_event },
-        .{ .params = .{ .now = at(32), .viewport = .{ 800, 600 }, .scale = 1.5, .zoom = 1.25 } },
-        .{ .params = .{ .now = at(48), .viewport = .{ 640, 480 }, .scale = 2, .zoom = 1 }, .events = every_event[8..9] },
-        .{ .params = .{ .now = at(1), .viewport = .{ 640, 480 }, .scale = 2, .zoom = 1 } },
+        .{ .params = .{ .now = at(16), .viewport = .{ 800, 600 }, .scale = @splat(1.5), .zoom = 1.25, .predicted = at(24) }, .events = &every_event },
+        .{ .params = .{ .now = at(32), .viewport = .{ 800, 600 }, .scale = @splat(1.5), .zoom = 1.25 } },
+        .{ .params = .{ .now = at(48), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 }, .events = every_event[8..9] },
+        .{ .params = .{ .now = at(1), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 } },
     };
     var stream: Stream = .init();
     defer stream.deinit();
@@ -383,13 +383,13 @@ fn expectCommandsRoundTrip(comptime Ui: type) !void {
         } else return error.CommandKindNotCovered;
     }
 
-    const params: zui.FrameParams = .{ .now = at(16), .viewport = .{ 100, 50 }, .scale = 2 };
+    const params: zui.FrameParams = .{ .now = at(16), .viewport = .{ 100, 50 }, .scale = @splat(2) };
     const typing: zui.HostRequests = .{ .cursor = .text, .text_input = .{ .caret = .{ .x = 4, .y = 8, .width = 1, .height = 14 } } };
     const frames = [_]ListedFrame(fixtures.RenderCommand){
         .{ .number = 10, .params = params, .list = &fixtures.every },
         .{ .number = 11, .params = params, .list = fixtures.changed, .host_requests = typing },
         .{ .number = 12, .params = params, .list = fixtures.changed, .host_requests = typing },
-        .{ .number = 14, .params = .{ .now = at(48), .viewport = .{ 120, 50 }, .scale = 2 }, .list = &fixtures.every },
+        .{ .number = 14, .params = .{ .now = at(48), .viewport = .{ 120, 50 }, .scale = @splat(2) }, .list = &fixtures.every },
         .{ .number = 15, .params = params, .list = &.{} },
         .{ .number = 3, .params = params, .list = fixtures.every[0..3] },
     };

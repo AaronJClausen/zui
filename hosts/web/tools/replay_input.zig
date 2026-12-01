@@ -24,7 +24,7 @@ const rail_entry_id: zui.Id = kit.rail_screens_id.indexedChild("item", kit.rail.
 /// and what the tour must have done with it.
 const ExpectedRecord = struct {
     viewport: [2]f32 = .{ 1280, 800 },
-    scale: f32 = 1.25,
+    scale: [2]f32 = @splat(1.25),
     events: []const zui.Event = &.{},
     screen_after: ?Screen = null,
     cursor_after: ?zui.Cursor = null,
@@ -62,7 +62,7 @@ const expected_records = [_]ExpectedRecord{
     .{ .events = &.{.{ .text = "日本語" }} },
     .{ .events = &.{.{ .wheel = .{ .position = wheeled_at, .delta = .{ 0, 120 }, .at = .zero } }} },
     .{ .events = &.{ .{ .pointer_down = .{ .pointer = touch(tapped_at, 1) } }, .{ .pointer_up = .{ .pointer = touch(tapped_at, 0) } } } },
-    .{ .viewport = .{ 1024, 768 }, .scale = 2 },
+    .{ .viewport = .{ 1024, 768 }, .scale = @splat(2) },
 };
 
 /// A touch lifted has no pressure.
@@ -151,8 +151,8 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn expectRecord(index: usize, expected: *const ExpectedRecord, sent: *const Ui.FrameRecord) !void {
-    if (!std.meta.eql(sent.params.viewport, expected.viewport) or sent.params.scale != expected.scale) {
-        return fail("record {d}: a viewport of {any} at a scale of {d}, not {any} at {d}", .{ index, sent.params.viewport, sent.params.scale, expected.viewport, expected.scale });
+    if (!std.meta.eql(sent.params.viewport, expected.viewport) or !std.meta.eql(sent.params.scale, expected.scale)) {
+        return fail("record {d}: a viewport of {any} at a scale of {any}, not {any} at {any}", .{ index, sent.params.viewport, sent.params.scale, expected.viewport, expected.scale });
     }
     const matches = matches: {
         if (sent.events.len != expected.events.len) break :matches false;

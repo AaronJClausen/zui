@@ -131,7 +131,7 @@ test "a frame drawn at a scale of 2 makes the same primitives as at 1, twice as 
     const settled = harness.settledFrame(.dashboard, .{ 1440, 900 });
     defer harness.ui.release(settled);
     var doubled = settled.params;
-    doubled.scale = 2;
+    doubled.scale = @splat(2);
     builder.build(settled.commands(), doubled, &harness.text, .{});
     const scene = builder.scene();
     try testing.expectEqual([2]u32{ 2880, 1800 }, scene.target_size);

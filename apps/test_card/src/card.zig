@@ -52,7 +52,7 @@ pub const Region = enum {
 
 /// The card's elements its scenes and checks reach by id, besides its
 /// regions.
-pub const ids = zui.ids(.{ "card", "scroll_box", "tooltip_anchor", "dialog", "dialog_cancel", "dialog_confirm", "button", "checkbox", "slider", "text_field" });
+pub const ids = zui.ids(.{ "card", "scroll_box", "scroll_rows", "tooltip_anchor", "dialog", "dialog_cancel", "dialog_confirm", "button", "checkbox", "slider", "text_field" });
 
 /// The preferences the card's tokens are resolved for: zui's default
 /// design, light and compact, whatever the environment reports.
@@ -132,6 +132,10 @@ pub fn Card(comptime Ui: type) type {
         button_ignores_press: bool = false,
         dialog_open: bool = false,
 
+        /// The scale a frame declared without a host is at: a display's
+        /// pixels, unless a dump into a terminal's cells, or a script's
+        /// reference for a scripted card on a terminal, sets the cells'.
+        scale_without_host: [2]f32 = .{ 1, 1 },
         frames_recorded: u64 = 0,
         environment_pinned: bool = false,
         pointer_position: ?[2]f32 = null,
@@ -299,7 +303,7 @@ pub fn Card(comptime Ui: type) type {
         /// one, with `next` the scene of the frame after it. The caller
         /// releases it.
         pub fn declareWithoutHost(card: *Self, ui: *Ui, builder: *zui.RecordBuilder, scene: Scene, next: Scene) *const Ui.Frame {
-            builder.begin(.{ .now = .zero, .viewport = size });
+            builder.begin(.{ .now = .zero, .viewport = size, .scale = card.scale_without_host });
             card.prepareRecord(scene, builder);
             ui.beginFrame(&builder.record());
             card.declare(ui, scene, next != scene);
@@ -312,7 +316,7 @@ pub fn Card(comptime Ui: type) type {
         /// as a host's record would carry them. The caller releases it.
         pub fn declareScriptedWithoutHost(card: *Self, ui: *Ui, builder: *zui.RecordBuilder, events: []const zui.Event) *const Ui.Frame {
             std.debug.assert(card.scripted);
-            builder.begin(.{ .now = .zero, .viewport = size });
+            builder.begin(.{ .now = .zero, .viewport = size, .scale = card.scale_without_host });
             for (events) |event| switch (event) {
                 .text => |typed| builder.appendText(typed),
                 else => builder.append(event),
@@ -437,10 +441,21 @@ pub fn Card(comptime Ui: type) type {
                 ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(31), .height = .fixed(31) } }, .decoration = .{ .background = card.color(.on_surface_muted) } });
                 ui.close();
             }
-            ui.open(.{ .layout = .{ .sizing = .{ .height = .fixed(16) }, .child_gap = 3, .child_alignment = .{ .y = .center } } });
+            ui.open(.{ .layout = .{ .sizing = .{ .height = .fixed(16) }, .child_gap = 3 } });
             defer ui.close();
-            ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(120), .height = .fixed(1) } }, .decoration = .{ .background = ink } });
-            for (0..8) |_| ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(1), .height = .fixed(16) } }, .decoration = .{ .background = ink } });
+            const hairline: Ui.Border = .{ .color = ink, .between_children = 1 };
+            {
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(120), .height = .grow }, .child_gap = 1 }, .decoration = .{ .border = hairline } });
+                defer ui.close();
+                for (0..2) |_| ui.box(.{ .layout = .{ .sizing = .grow_both } });
+            }
+            ui.open(.{ .layout = .{ .sizing = .{ .height = .grow }, .child_gap = 1 }, .decoration = .{ .border = hairline } });
+            defer ui.close();
+            const upright_hairlines = 8;
+            for (0..upright_hairlines + 1) |index| {
+                const outermost = index == 0 or index == upright_hairlines;
+                ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(if (outermost) 0 else 3), .height = .grow } } });
+            }
         }
 
         const scroll_rows = 10;
@@ -462,15 +477,20 @@ pub fn Card(comptime Ui: type) type {
                 .decoration = .{ .background = card.color(.surface) },
             });
             defer ui.close();
-            for (0..scroll_rows) |row| {
-                ui.open(.{
-                    .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(8, 0), .child_gap = 8, .child_alignment = .{ .y = .center } },
-                    .decoration = .{ .background = card.color(if (row % 2 == 0) .surface else .surface_sunken) },
-                });
+            {
+                ui.open(.{ .id = ids.scroll_rows, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size[0] / 2 - 16) } } });
                 defer ui.close();
-                card.print(ui, .body, .on_surface, "row {d}", .{row + 1});
-                if (row + 1 == wide_row) ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(400), .height = .fixed(8) } }, .decoration = .{ .background = card.color(.accent) } });
+                for (0..scroll_rows) |row| {
+                    ui.open(.{
+                        .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(8, 0), .child_gap = 8, .child_alignment = .{ .y = .center } },
+                        .decoration = .{ .background = card.color(if (row % 2 == 0) .surface else .surface_sunken) },
+                    });
+                    defer ui.close();
+                    card.print(ui, .body, .on_surface, "row {d}", .{row + 1});
+                    if (row + 1 == wide_row) ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(400), .height = .fixed(8) } }, .decoration = .{ .background = card.color(.accent) } });
+                }
             }
+            card.widgets.scrollbar(ui, ids.scroll_box, ids.scroll_rows, .y, .{ .shown = .always });
         }
 
         fn declareLayers(card: *Self, ui: *Ui) void {

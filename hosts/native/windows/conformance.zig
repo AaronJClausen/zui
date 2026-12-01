@@ -173,7 +173,7 @@ test "the first poll reports the environment, and a viewport in layout units" {
     polled.init();
     polled.builder.params.zoom = 1.25;
     try testing.expect(polled.poll(&window.window_host));
-    try testing.expectEqual(@as(f32, 2), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(2)), polled.builder.params.scale);
     var client: win32.RECT = .{};
     _ = win32.GetClientRect(window.window_host.hwnd, &client);
     try testing.expectEqual([2]f32{ @as(f32, @floatFromInt(client.right)) / 2.5, @as(f32, @floatFromInt(client.bottom)) / 2.5 }, polled.builder.params.viewport);
@@ -218,7 +218,7 @@ test "a DPI change moves the scale, and the window keeps its size in layout unit
     window.send(win32.WM_DPICHANGED, 2 * win32.USER_DEFAULT_SCREEN_DPI * 0x10001, @bitCast(@intFromPtr(&suggested)));
 
     _ = polled.poll(&window.window_host);
-    try testing.expectEqual(@as(f32, 2), polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(2)), polled.builder.params.scale);
     try testing.expectApproxEqAbs(viewport[0], polled.builder.params.viewport[0], 1);
     try testing.expectApproxEqAbs(viewport[1], polled.builder.params.viewport[1], 1);
 }
@@ -1775,7 +1775,7 @@ test "a DPI change in one window moves that window's scale alone" {
     _ = win32.SendMessageW(hwnd, win32.WM_DPICHANGED, doubled_dpi * 0x10001, @bitCast(@intFromPtr(&frame)));
 
     try testing.expect(polled.pollWindow(host, second));
-    try testing.expectEqual(@as(f32, @floatFromInt(doubled_dpi)) / win32.USER_DEFAULT_SCREEN_DPI, polled.builder.params.scale);
+    try testing.expectEqual(@as([2]f32, @splat(@as(f32, @floatFromInt(doubled_dpi)) / win32.USER_DEFAULT_SCREEN_DPI)), polled.builder.params.scale);
     try testing.expect(polled.poll(host));
     try testing.expectEqual(main_scale, polled.builder.params.scale);
 }

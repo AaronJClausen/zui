@@ -985,7 +985,7 @@ pub const Host = struct {
         record.begin(.{
             .now = self.now(),
             .viewport = .{ @as(f32, @floatFromInt(inbox.client_size[0])) / pixels_per_unit, @as(f32, @floatFromInt(inbox.client_size[1])) / pixels_per_unit },
-            .scale = scale,
+            .scale = @splat(scale),
         });
         if (inbox.drainInto(record, pixels_per_unit)) {
             window.terminate_delivered = true;

@@ -389,8 +389,7 @@ fn blurRadius(command: anytype) f32 {
 
 /// The frame's viewport in physical pixels.
 fn physicalSize(params: zui.FrameParams) [2]i32 {
-    const pixels_per_unit = params.scale * params.zoom;
-    return .{ @intFromFloat(@round(params.viewport[0] * pixels_per_unit)), @intFromFloat(@round(params.viewport[1] * pixels_per_unit)) };
+    return .{ @intFromFloat(@round(params.viewport[0] * params.scale[0] * params.zoom)), @intFromFloat(@round(params.viewport[1] * params.scale[1] * params.zoom)) };
 }
 
 /// An `.scrgb_fp16` target is cleared in linear light.

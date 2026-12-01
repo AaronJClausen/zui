@@ -174,7 +174,6 @@ last package has landed.
 | `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
-| `19-present:06-units-for-cells` | `core/src/`, `renderers/terminal/` | `19-present:01-contract` | |
 | `18-gpu:06-vulkan` | `gpu/vulkan/` | `18-gpu:03-direct3d`, `19-present:02-the-app-loop` | |
 | `20-input:02-core-and-modules-adopt` | `core/` | `20-input:01-contract` | |
 | `20-input:03-requests-in-the-frame` | `core/src/`, `core/zui_app/` | `20-input:02-core-and-modules-adopt` | |

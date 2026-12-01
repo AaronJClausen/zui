@@ -886,7 +886,7 @@ pub const WaylandHost = struct {
         record.begin(.{
             .now = self.now(),
             .viewport = .{ @as(f32, @floatFromInt(window.surface_size[0])) / surface_coordinates_per_unit, @as(f32, @floatFromInt(window.surface_size[1])) / surface_coordinates_per_unit },
-            .scale = scale,
+            .scale = @splat(scale),
         });
         if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
         if (self.display_error != null) window.terminate_delivered = true;

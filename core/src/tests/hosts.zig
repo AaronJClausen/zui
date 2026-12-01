@@ -27,7 +27,7 @@ const TestHost = struct {
     pub fn zuiPoll(self: *TestHost, window: zui.WindowId, record: *zui.RecordBuilder) bool {
         std.debug.assert(window == .main);
         if (!self.window_open) return false;
-        record.begin(.{ .now = self.now(), .viewport = .{ 800, 600 }, .scale = 2 });
+        record.begin(.{ .now = self.now(), .viewport = .{ 800, 600 }, .scale = @splat(2) });
         for (self.queued[0..self.queued_count]) |event| record.append(event);
         if (self.queued_text.len != 0) record.appendText(self.queued_text);
         self.queued_count = 0;
@@ -142,7 +142,7 @@ test "the loop runs on a host: its record in, its surface drawn, its requests ap
         typed_len += text.len;
         ui.box(.{ .id = save, .interactive = true, .cursor = .pointer, .decoration = .{ .background = .black }, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
         const frame = ui.endFrame();
-        try testing.expectEqual(@as(f32, 2), frame.params.scale);
+        try testing.expectEqual([2]f32{ 2, 2 }, frame.params.scale);
         try testing.expectEqual(@as(f32, 1.5), frame.params.zoom);
         try renderer.zuiSubmit(host.zuiSurface(.main), frame);
         host.zuiApply(.main, frame.requests());
@@ -298,7 +298,7 @@ test "a record builder keeps events in order and drops the newest that do not fi
     var text_buffer: [4]u8 = undefined;
     var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
     builder.params.zoom = 2;
-    builder.begin(.{ .now = .fromNanoseconds(7), .viewport = .{ 320, 240 }, .scale = 1.25 });
+    builder.begin(.{ .now = .fromNanoseconds(7), .viewport = .{ 320, 240 }, .scale = @splat(1.25) });
     builder.append(.{ .pointer_leave = .mouse });
     builder.append(.{ .pointer_cancel = .mouse });
     builder.append(.{ .pointer_leave = @enumFromInt(1) });
@@ -310,7 +310,7 @@ test "a record builder keeps events in order and drops the newest that do not fi
     try testing.expectEqual(zui.PointerId.mouse, record.events[1].pointer_cancel);
     try testing.expectEqual(@as(u32, 2), builder.dropped_events);
     try testing.expectEqual(@as(u32, 4), builder.dropped_text_bytes);
-    try testing.expectEqual(zui.FrameParams{ .now = .fromNanoseconds(7), .viewport = .{ 320, 240 }, .scale = 1.25, .zoom = 2 }, record.params);
+    try testing.expectEqual(zui.FrameParams{ .now = .fromNanoseconds(7), .viewport = .{ 320, 240 }, .scale = @splat(1.25), .zoom = 2 }, record.params);
 
     builder.begin(.{ .now = .fromNanoseconds(8), .viewport = .{ 320, 240 } });
     try testing.expectEqual(@as(usize, 0), builder.events().len);

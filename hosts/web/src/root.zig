@@ -240,7 +240,7 @@ test "a record goes back only with events, or when the canvas's size or scale ch
 
     records.measure(.{ 1280, 800 }, 1.5);
     const first = try reader.read((try records.take(at(10))).?);
-    try testing.expectEqualDeep(zui.FrameParams{ .now = at(10), .viewport = .{ 1280, 800 }, .scale = 1.5 }, first.params);
+    try testing.expectEqualDeep(zui.FrameParams{ .now = at(10), .viewport = .{ 1280, 800 }, .scale = @splat(1.5) }, first.params);
     try testing.expectEqual(0, first.events.len);
     try testing.expectEqual(null, try records.take(at(26)));
 
@@ -254,7 +254,7 @@ test "a record goes back only with events, or when the canvas's size or scale ch
 
     records.measure(.{ 1280, 800 }, 2);
     const rescaled = try reader.read((try records.take(at(74))).?);
-    try testing.expectEqualDeep(zui.FrameParams{ .now = at(74), .viewport = .{ 1280, 800 }, .scale = 2 }, rescaled.params);
+    try testing.expectEqualDeep(zui.FrameParams{ .now = at(74), .viewport = .{ 1280, 800 }, .scale = @splat(2) }, rescaled.params);
     records.measure(.{ 1024, 768 }, 2);
     const resized = try reader.read((try records.take(at(90))).?);
     try testing.expectEqualDeep([2]f32{ 1024, 768 }, resized.params.viewport);
@@ -356,7 +356,7 @@ test "every cursor has a CSS name of its own" {
 }
 
 const DemoCommand = DemoUi.RenderCommand;
-const demo_params: zui.FrameParams = .{ .now = .zero, .viewport = .{ 200, 100 }, .scale = 2 };
+const demo_params: zui.FrameParams = .{ .now = .zero, .viewport = .{ 200, 100 }, .scale = @splat(2) };
 
 /// A page that keeps the last frame it was handed.
 const KeptPage = struct {
@@ -417,7 +417,7 @@ test "TrueType text is a glyph primitive for each inked glyph, where the layout 
     while (layout.next()) |glyph| {
         if (glyph.codepoint == ' ') continue;
         try testing.expectEqual(zui_draw.Kind.glyph, glyphs[index].kind());
-        const pen = @round((10 + glyph.x) * demo_params.scale);
+        const pen = @round((10 + glyph.x) * demo_params.scale[0]);
         try testing.expect(@abs(glyphs[index].glyph.bounds[0] - pen) < 4);
         index += 1;
     }

@@ -2,6 +2,16 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 
+/// The scale a terminal's record declares: cells per layout unit on each
+/// axis, a cell being 8 × 16 units, so that UIs written for pixel renderers
+/// lay out sensibly in a terminal too. Emission snaps to these cells as it
+/// snaps to a display's pixels. The one source of a terminal's cell size.
+pub const scale: [2]f32 = .{ 1.0 / 8.0, 1.0 / 16.0 };
+
+/// Layout units per cell on each axis at `scale`: where text laid out in
+/// `zui_glyphs`' cells places each glyph.
+pub const units_per_cell: [2]f32 = .{ 1 / scale[0], 1 / scale[1] };
+
 pub const Cell = struct {
     codepoint: u21 = ' ',
     foreground: zui.Color = .white,
@@ -23,13 +33,15 @@ pub const CellRect = struct {
     right: i32 = 0,
     bottom: i32 = 0,
 
-    /// A cell is covered when its center lies inside `rect`.
-    pub fn fromLayout(rect: zui.Rect, cell_size: [2]f32) CellRect {
+    /// The cells `rect` covers at `cells_per_unit`. Emission snaps every
+    /// edge to a cell's, so each lands on a whole cell; an edge between
+    /// two rounds to the nearer.
+    pub fn fromLayout(rect: zui.Rect, cells_per_unit: [2]f32) CellRect {
         return .{
-            .left = roundToCell(rect.x / cell_size[0]),
-            .top = roundToCell(rect.y / cell_size[1]),
-            .right = roundToCell((rect.x + rect.width) / cell_size[0]),
-            .bottom = roundToCell((rect.y + rect.height) / cell_size[1]),
+            .left = roundToCell(rect.x * cells_per_unit[0]),
+            .top = roundToCell(rect.y * cells_per_unit[1]),
+            .right = roundToCell((rect.x + rect.width) * cells_per_unit[0]),
+            .bottom = roundToCell((rect.y + rect.height) * cells_per_unit[1]),
         };
     }
 
@@ -102,18 +114,19 @@ pub const CellBuffer = struct {
     }
 };
 
-/// Paints one frame's commands into `buffer`, in order. Present the buffer
-/// with `Screen.present`. A terminal draws only the base commands, so this
-/// `switch` names those five and nothing else.
-pub fn render(buffer: *CellBuffer, cell_size: [2]f32, commands: anytype) void {
+/// Paints one frame's commands into `buffer`, in order, at
+/// `cells_per_unit`, the frame's `zui_terminal.cellsPerUnit`. Present the
+/// buffer with `Screen.present`. A terminal draws only the base commands,
+/// so this `switch` names those five and nothing else.
+pub fn render(buffer: *CellBuffer, cells_per_unit: [2]f32, commands: anytype) void {
     var clips: ClipStack = .{ .whole_buffer = buffer.bounds() };
     for (commands) |command| {
-        const area = CellRect.fromLayout(command.bounds, cell_size);
+        const area = CellRect.fromLayout(command.bounds, cells_per_unit);
         switch (command.payload) {
             .rectangle => |rectangle| fillRectangle(buffer, area.intersect(clips.current()), rectangle.color),
             .border => |border| drawBorder(buffer, area, clips.current(), border.color, border.widths, border.corner_radius),
-            .text => |text| drawText(buffer, area, clips.current(), cell_size, text.content, text.style),
-            .clip_begin => |clip| clips.push(CellRect.fromLayout(clip, cell_size)),
+            .text => |text| drawText(buffer, area, clips.current(), cells_per_unit, text.content, text.style),
+            .clip_begin => |clip| clips.push(CellRect.fromLayout(clip, cells_per_unit)),
             .clip_end => clips.pop(),
         }
     }
@@ -202,11 +215,11 @@ fn putBorderGlyph(buffer: *CellBuffer, clip: CellRect, column: i32, row: i32, gl
 /// at its bounds and never needs wrapping here. Each glyph is drawn in the
 /// cell nearest where the cell placement puts it, so letter spacing spreads
 /// glyphs over the cells it covers.
-fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cell_size: [2]f32, content: []const u8, style: anytype) void {
+fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit: [2]f32, content: []const u8, style: anytype) void {
     const row = area.top;
-    var glyphs = zui_glyphs.layOut({}, content, style, .{ .cells = cell_size }).?;
+    var glyphs = zui_glyphs.layOut({}, content, style, .{ .cells = units_per_cell }).?;
     while (glyphs.next()) |glyph| {
-        const column = area.left + roundToCell(glyph.x / cell_size[0]);
+        const column = area.left + roundToCell(glyph.x * cells_per_unit[0]);
         if (column >= clip.right) return;
         if (!clip.contains(column, row)) continue;
         const cell = buffer.at(column, row);
@@ -225,7 +238,8 @@ fn isControl(codepoint: u21) bool {
 /// edge of their clip, on a row that clip shows. Text scrolled out of view
 /// is not cut short: a line past its clip's top or bottom, or inside an
 /// element that scrolls sideways, is not counted.
-pub fn countTextLinesCutShort(whole_buffer: CellRect, cell_size: [2]f32, frame: anytype) usize {
+pub fn countTextLinesCutShort(whole_buffer: CellRect, frame: anytype) usize {
+    const cells_per_unit: [2]f32 = .{ frame.params.scale[0] * frame.params.zoom, frame.params.scale[1] * frame.params.zoom };
     var clips: ClipStack = .{ .whole_buffer = whole_buffer };
     var depths_scrolling_sideways: std.StaticBitSet(ClipStack.capacity) = .initEmpty();
     var lines_cut_short: usize = 0;
@@ -235,11 +249,11 @@ pub fn countTextLinesCutShort(whole_buffer: CellRect, cell_size: [2]f32, frame: 
                 const inside_sideways_scroll = clips.depth > 0 and depths_scrolling_sideways.findFirstSet() != null;
                 if (inside_sideways_scroll) continue;
                 const clip = clips.current();
-                const area = CellRect.fromLayout(command.bounds, cell_size);
+                const area = CellRect.fromLayout(command.bounds, cells_per_unit);
                 if (area.top < clip.top or area.top >= clip.bottom) continue;
-                var glyphs = zui_glyphs.layOut({}, text.content, text.style, .{ .cells = cell_size }).?;
+                var glyphs = zui_glyphs.layOut({}, text.content, text.style, .{ .cells = units_per_cell }).?;
                 while (glyphs.next()) |glyph| {
-                    const column = area.left + roundToCell(glyph.x / cell_size[0]);
+                    const column = area.left + roundToCell(glyph.x * cells_per_unit[0]);
                     if (column < clip.left or column >= clip.right) {
                         lines_cut_short += 1;
                         break;
@@ -248,7 +262,7 @@ pub fn countTextLinesCutShort(whole_buffer: CellRect, cell_size: [2]f32, frame: 
             },
             .clip_begin => |clip| {
                 const fits = clips.depth < ClipStack.capacity;
-                clips.push(CellRect.fromLayout(clip, cell_size));
+                clips.push(CellRect.fromLayout(clip, cells_per_unit));
                 if (fits) depths_scrolling_sideways.setValue(clips.depth - 1, scrollsSideways(frame, command.id));
             },
             .clip_end => {
@@ -318,8 +332,8 @@ fn rowText(buffer: *CellBuffer, row: i32, output: []u8) []const u8 {
     return output[0..length];
 }
 
-test "a cell is covered when its center is inside the rect" {
-    const area = CellRect.fromLayout(.{ .x = 3, .y = 9, .width = 18, .height = 30 }, .{ 8, 16 });
+test "an edge between two cells rounds to the nearer" {
+    const area = CellRect.fromLayout(.{ .x = 3, .y = 9, .width = 18, .height = 30 }, scale);
     try testing.expectEqual(CellRect{ .left = 0, .top = 1, .right = 3, .bottom = 2 }, area);
 }
 
@@ -332,7 +346,7 @@ test "text is clipped and borders do not overwrite it" {
         .{ .bounds = .{}, .id = 0, .z = 0, .payload = .clip_end },
         .{ .bounds = .{ .x = 0, .y = 0, .width = 80, .height = 48 }, .id = 0, .z = 0, .payload = .{ .border = .{ .color = .white, .widths = .all(1), .corner_radius = .zero } } },
     };
-    render(&buffer, .{ 8, 16 }, &commands);
+    render(&buffer, scale, &commands);
     var output: [64]u8 = undefined;
     try testing.expectEqualStrings("┌────────┐", rowText(&buffer, 0, &output));
     try testing.expectEqualStrings("│clipp   │", rowText(&buffer, 1, &output));
@@ -345,7 +359,7 @@ test "control characters are painted as spaces, C1 among them" {
     const commands = [_]TestCommand{
         .{ .bounds = .{ .x = 0, .y = 0, .width = 48, .height = 16 }, .id = 0, .z = 0, .payload = .{ .text = .{ .content = "a\x1b\x7f\u{9b}\u{85}\u{a0}", .style = .{}, .line = 0 } } },
     };
-    render(&buffer, .{ 8, 16 }, &commands);
+    render(&buffer, scale, &commands);
     const codepoints = [_]u21{ 'a', ' ', ' ', ' ', ' ', 0xA0 };
     for (codepoints, 0..) |codepoint, column| try testing.expectEqual(codepoint, buffer.at(@intCast(column), 0).codepoint);
 }
@@ -354,7 +368,7 @@ test "a line past its clip's side is cut short, and one scrolled out of view is 
     var text: @import("zui_testing").FixedMetricsText(u16) = .{};
     var ui: TestUi = try .init(testing.allocator, testing.io, &text);
     defer ui.deinit(testing.allocator);
-    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 80, 48 } } });
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 80, 48 }, .scale = scale } });
     ui.open(.{ .id = .of("narrow"), .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(16) } }, .clip = .both });
     ui.text("cut short here", .{ .wrap = .none });
     ui.close();
@@ -363,7 +377,7 @@ test "a line past its clip's side is cut short, and one scrolled out of view is 
     ui.close();
     const frame = ui.endFrame();
     defer ui.release(frame);
-    try testing.expectEqual(@as(usize, 1), countTextLinesCutShort(.{ .right = 10, .bottom = 3 }, .{ 8, 16 }, frame));
+    try testing.expectEqual(@as(usize, 1), countTextLinesCutShort(.{ .right = 10, .bottom = 3 }, frame));
 }
 
 test "a one-row border becomes brackets" {
@@ -372,7 +386,7 @@ test "a one-row border becomes brackets" {
     const commands = [_]TestCommand{
         .{ .bounds = .{ .width = 32, .height = 16 }, .id = 0, .z = 0, .payload = .{ .border = .{ .color = .white, .widths = .all(1), .corner_radius = .zero } } },
     };
-    render(&buffer, .{ 8, 16 }, &commands);
+    render(&buffer, scale, &commands);
     var output: [16]u8 = undefined;
     try testing.expectEqualStrings("[  ]", rowText(&buffer, 0, &output));
 }
@@ -384,7 +398,7 @@ test "translucent rectangles blend over what is below" {
         .{ .bounds = .{ .width = 16, .height = 16 }, .id = 0, .z = 0, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
         .{ .bounds = .{ .width = 8, .height = 16 }, .id = 0, .z = 0, .payload = .{ .rectangle = .{ .color = .rgba(0x00000080), .corner_radius = .zero } } },
     };
-    render(&buffer, .{ 8, 16 }, &commands);
+    render(&buffer, scale, &commands);
     try testing.expect(buffer.at(0, 0).background.r < 200);
     try testing.expectEqual(@as(u8, 255), buffer.at(1, 0).background.r);
 }
@@ -395,7 +409,7 @@ test "letter spacing spreads glyphs over the cells it covers" {
     const commands = [_]TestCommand{
         .{ .bounds = .{ .width = 48, .height = 16 }, .id = 0, .z = 0, .payload = .{ .text = .{ .content = "abc", .style = .{ .letter_spacing = 8 }, .line = 0 } } },
     };
-    render(&buffer, .{ 8, 16 }, &commands);
+    render(&buffer, scale, &commands);
     var output: [16]u8 = undefined;
     try testing.expectEqualStrings("a b c ", rowText(&buffer, 0, &output));
 }

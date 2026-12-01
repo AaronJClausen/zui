@@ -140,7 +140,7 @@ test "a relayed session is the records applied, with each source's delivery, and
     var typed: [session.len][16]u8 = undefined;
     for (session, 0..) |events, index| {
         if (index == 2) sources.counter.published = 7;
-        ui.beginFrame(&.{ .params = .{ .now = atFrame(index), .viewport = .{ 400, 300 }, .scale = 2, .zoom = 1.5 }, .events = events }, &sources);
+        ui.beginFrame(&.{ .params = .{ .now = atFrame(index), .viewport = .{ 400, 300 }, .scale = @splat(2), .zoom = 1.5 }, .events = events }, &sources);
         @memcpy(typed[index][0..ui.typedText().len], ui.typedText());
         declare(&ui, &clicks);
         const frame = ui.endFrame();

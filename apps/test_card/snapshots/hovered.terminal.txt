@@ -32,8 +32,8 @@ backgrounds
 04 0-0 #ffffff 1-2 #ffefdb 3-7 #ffffff 8-9 #624000 10-14 #ffffff 15-16 #00823a 17-28 #ffffff 29-30 #def8e2 31-35 #ffffff 36-37 #005423 38-42 #ffffff 43-44 #c5ddff 45-49 #ffffff 50-51 #14161a 52-56 #ffffff 57-58 #83868b 59-63 #ffffff 64-65 #dce0e5 66-70 #ffffff 71-72 #2a71d6 73-79 #ffffff
 05 0-0 #ffffff 1-2 #99999b 3-7 #ffffff 8-9 #0b0d11 10-14 #ffffff 15-16 #eeeeee 17-26 #ffffff 27-28 #000000 29-30 #111111 31-32 #222222 33-34 #333333 35-36 #444444 37-38 #555555 39-40 #666666 41-42 #777777 43-44 #888888 45-46 #999999 47-48 #aaaaaa 49-50 #bbbbbb 51-52 #cccccc 53-54 #dddddd 55-56 #eeeeee 57-79 #ffffff
 06 0-39 #eef1f7 40-79 #f5f8fe
-07 0-39 #eef1f7 40-40 #f5f8fe 41-78 #eef1f7 79-79 #f5f8fe
-08 0-39 #eef1f7 40-40 #f5f8fe 41-78 #eef1f7 79-79 #f5f8fe
+07 0-39 #eef1f7 40-40 #f5f8fe 41-77 #eef1f7 78-78 #b2b5bb 79-79 #f5f8fe
+08 0-39 #eef1f7 40-40 #f5f8fe 41-77 #eef1f7 78-78 #b2b5bb 79-79 #f5f8fe
 09 0-39 #eef1f7 40-40 #f5f8fe 41-47 #ffffff 48-78 #2269cd 79-79 #f5f8fe
 10 0-39 #eef1f7 40-40 #f5f8fe 41-78 #eef1f7 79-79 #f5f8fe
 11 0-39 #eef1f7 40-79 #f5f8fe
@@ -48,7 +48,7 @@ backgrounds
 20 0-15 #f5f8fe 16-19 #2269cd 20-20 #f5f8fe 21-24 #2269cd 25-25 #f5f8fe 26-29 #2269cd 30-30 #f5f8fe 31-34 #53555a 35-40 #f5f8fe 41-49 #2c6fd0 50-79 #f5f8fe
 21 0-15 #f5f8fe 16-19 #2269cd 20-20 #f5f8fe 21-24 #2269cd 25-25 #f5f8fe 26-29 #2269cd 30-30 #f5f8fe 31-34 #53555a 35-58 #f5f8fe 59-72 #eef1f7 73-79 #f5f8fe
 22 0-45 #f5f8fe 46-47 #ffffff 48-58 #f5f8fe 59-72 #eef1f7 73-79 #f5f8fe
-23 0-15 #f5f8fe 16-19 #181b1e 20-79 #f5f8fe
+23 0-0 #f5f8fe 1-19 #181b1e 20-79 #f5f8fe
 foregrounds
 00 1-73 #f2f5fb
 01 1-67 #f2f5fb

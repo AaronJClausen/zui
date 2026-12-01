@@ -608,8 +608,9 @@ pub fn Context(comptime config: Config) type {
             /// parent that declares `mirrored` or `right_to_left`: only
             /// then does it work out which elements are mirrored.
             may_mirror: bool,
-            /// Physical pixels per layout unit: the record's scale times its zoom.
-            pixels_per_unit: f32,
+            /// Device steps per layout unit on each axis, pixels or cells:
+            /// the record's scale times its zoom.
+            pixels_per_unit: [2]f32,
             held: std.atomic.Value(bool),
 
             pub fn commands(self: *const Frame) []const RenderCommand {
@@ -816,7 +817,7 @@ pub fn Context(comptime config: Config) type {
                 if (keeps_exit_ghosts) self.mutableFrameSlot().exit_list.count = 0;
                 self.diagnostics = .{};
                 self.host_requests = .{};
-                self.pixels_per_unit = params.scale * params.zoom;
+                self.pixels_per_unit = .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
                 @memset(&self.id_table, none_index);
             }
         };
@@ -1303,15 +1304,17 @@ pub fn Context(comptime config: Config) type {
             return frame.params.viewport;
         }
 
-        /// The current frame's physical pixels per layout unit: its
-        /// record's scale times its zoom. A control that insets one box in
-        /// another rounds the inset to whole pixels with it, so the inset
-        /// is as wide on every side wherever the box lands:
+        /// The current frame's device steps per layout unit on each axis,
+        /// physical pixels or a terminal's cells: its record's scale times
+        /// its zoom. A control that insets one box in another rounds the
+        /// inset to whole steps with it, so the inset is as wide on every
+        /// side wherever the box lands:
         ///
         /// ```zig
-        /// const inset = @round(2 * ui.pixelsPerUnit()) / ui.pixelsPerUnit();
+        /// const steps_per_unit = ui.pixelsPerUnit();
+        /// const inset_x = @round(2 * steps_per_unit[0]) / steps_per_unit[0];
         /// ```
-        pub fn pixelsPerUnit(self: *const Self) f32 {
+        pub fn pixelsPerUnit(self: *const Self) [2]f32 {
             const frame = self.current orelse @panic("zui: pixelsPerUnit() is only known between beginFrame() and endFrame()");
             return frame.pixels_per_unit;
         }

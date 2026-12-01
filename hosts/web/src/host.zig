@@ -552,7 +552,7 @@ pub fn HostOn(comptime Platform: type) type {
             record.begin(.{
                 .now = self.platform.now(),
                 .viewport = .{ self.canvas_css_size[0] / css_pixels_per_unit, self.canvas_css_size[1] / css_pixels_per_unit },
-                .scale = self.device_pixel_ratio,
+                .scale = @splat(self.device_pixel_ratio),
             });
             self.reportEnvironment(record);
             for (self.inbox.events[0..self.inbox.event_count]) |queued| {
@@ -946,7 +946,7 @@ test "an input batch becomes the next record's events in layout units at the pag
 
     const record = driver.builder.?.record();
     try testing.expectEqualDeep([2]f32{ 400, 200 }, record.params.viewport);
-    try testing.expectEqual(2, record.params.scale);
+    try testing.expectEqual([2]f32{ 2, 2 }, record.params.scale);
     try testing.expectEqual(at(1000), record.params.now);
     const events = driver.events();
     try testing.expectEqual(5, events.len);
@@ -974,7 +974,7 @@ test "a resize changes the viewport and scale, and asks for a turn" {
     try testing.expectEqual(Schedule.animation_frame, host.platform.scheduled);
     try host.turns().take();
     try testing.expectEqualDeep([2]f32{ 1000, 500 }, driver.builder.?.params.viewport);
-    try testing.expectEqual(1.25, driver.builder.?.params.scale);
+    try testing.expectEqual([2]f32{ 1.25, 1.25 }, driver.builder.?.params.scale);
 }
 
 test "the cursor is shown once for each change" {

@@ -57,7 +57,7 @@ pub const TourSession = struct {
     records_header_read: bool = false,
     /// The canvas as the newest record measured it; no frame is declared
     /// before the first record.
-    measured: ?struct { viewport: [2]f32, scale: f32 } = null,
+    measured: ?struct { viewport: [2]f32, scale: [2]f32 } = null,
     frame_bytes: []u8,
     /// What the renderer wrote this step, if it declared a frame.
     written: ?[]const u8 = null,

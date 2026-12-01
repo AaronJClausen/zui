@@ -191,7 +191,7 @@ pub fn cellsLookAlike(expected: Cell, actual: Cell) bool {
 
 /// Writes each of the first `shown_limit` cells that look different in
 /// `expected` and `actual`, buffers of one size, with the region of
-/// `regions` that holds its center, `cell_size` units a cell, and how many
+/// `regions` that holds its center at `cells_per_unit`, and how many
 /// differ in all, which it returns. Writes nothing when none differ:
 ///
 /// ```text
@@ -202,7 +202,7 @@ pub fn writeSnapshotDifferences(
     writer: *std.Io.Writer,
     expected: *const CellBuffer,
     actual: *const CellBuffer,
-    cell_size: [2]f32,
+    cells_per_unit: [2]f32,
     regions: []const SnapshotRegion,
     shown_limit: usize,
 ) std.Io.Writer.Error!usize {
@@ -215,7 +215,7 @@ pub fn writeSnapshotDifferences(
         const column = index % expected.columns;
         const row = index / expected.columns;
         try writer.print("  column {d}, row {d}, in ", .{ column, row });
-        if (regionHolding(regions, cell_size, column, row)) |region| {
+        if (regionHolding(regions, cells_per_unit, column, row)) |region| {
             try writer.print("`{s}`", .{region.name});
         } else {
             try writer.writeAll("no region");
@@ -230,9 +230,9 @@ pub fn writeSnapshotDifferences(
     return differing;
 }
 
-fn regionHolding(regions: []const SnapshotRegion, cell_size: [2]f32, column: usize, row: usize) ?SnapshotRegion {
-    const center_x = (@as(f32, @floatFromInt(column)) + 0.5) * cell_size[0];
-    const center_y = (@as(f32, @floatFromInt(row)) + 0.5) * cell_size[1];
+fn regionHolding(regions: []const SnapshotRegion, cells_per_unit: [2]f32, column: usize, row: usize) ?SnapshotRegion {
+    const center_x = (@as(f32, @floatFromInt(column)) + 0.5) / cells_per_unit[0];
+    const center_y = (@as(f32, @floatFromInt(row)) + 0.5) / cells_per_unit[1];
     for (regions) |region| {
         const rect = region.rect;
         if (center_x >= rect.x and center_x < rect.x + rect.width and center_y >= rect.y and center_y < rect.y + rect.height) return region;
@@ -334,7 +334,7 @@ test "a cell that looks different is named with its region, and a blank's foregr
     };
     var written: [512]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&written);
-    try testing.expectEqual(@as(usize, 2), try writeSnapshotDifferences(&writer, &expected, &actual, .{ 8, 16 }, &regions, 1));
+    try testing.expectEqual(@as(usize, 2), try writeSnapshotDifferences(&writer, &expected, &actual, cells.scale, &regions, 1));
     try testing.expectEqualStrings(
         \\  column 1, row 0, in `top`: expected 'x' #ffffff on #102030, actual 'x' #000000 on #102030
         \\  ...and 1 more
@@ -342,6 +342,6 @@ test "a cell that looks different is named with its region, and a blank's foregr
     , writer.buffered());
 
     writer = .fixed(&written);
-    _ = try writeSnapshotDifferences(&writer, &expected, &actual, .{ 8, 16 }, regions[0..0], 2);
+    _ = try writeSnapshotDifferences(&writer, &expected, &actual, cells.scale, regions[0..0], 2);
     try testing.expect(std.mem.endsWith(u8, writer.buffered(), "  column 3, row 1, in no region: expected ' ' on #102030, actual ' ' on #ffffff\n"));
 }

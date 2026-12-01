@@ -469,7 +469,7 @@ pub const FrameRecord = struct {   // a Context's is `Ui.FrameRecord`; `zui.Fram
 pub const FrameParams = struct {
     now: Instant,              // the host's monotonic clock, read when the record was polled
     viewport: [2]f32,          // width and height, in layout units
-    scale: f32 = 1,            // physical pixels per layout unit, from the display
+    scale: [2]f32 = .{ 1, 1 }, // device steps per layout unit on each axis: a display's pixels, or a terminal's cells
     zoom: f32 = 1,             // the application's zoom, multiplied into layout
     predicted: ?Instant = null,   // when the host expects this frame on screen, from the surface's frame clock (§16.3)
     pub fn expectedOnScreen(self: FrameParams) Instant   // predicted, or now from a host that keeps no frame clock
@@ -491,6 +491,11 @@ pub const FrameParams = struct {
 - **Scale and zoom are parameters,** not callbacks, so a recorded frame
   carries everything its pixels depended on. Layout is in logical units;
   text is measured at `size × zoom`; snapping uses `scale × zoom`.
+- **The scale is a step on each axis.** A display's pixels are square,
+  so its host gives both axes the same scale. A terminal's step is its
+  cell: its host declares `.{ 1.0 / 8.0, 1.0 / 16.0 }`, a cell of 8 × 16
+  units, so emission snaps to cells as it snaps to pixels, and the cell
+  size has that one source.
 - **The record is borrowed.** zui copies what it keeps (at most
   `max_events_per_frame` events and `max_text_input_bytes` of text);
   overflow is dropped and reported (§17.2).
@@ -1929,7 +1934,7 @@ pub fn streamInput(self: *const Self, id: Id) StreamInput       // a content str
 pub fn dt(self: *const Self) f32                                // seconds between this record's expectedOnScreen() and the last's
 pub fn now(self: *const Self) Instant
 pub fn viewport(self: *const Self) [2]f32
-pub fn pixelsPerUnit(self: *const Self) f32                     // the record's scale × zoom, to round an inset to whole pixels
+pub fn pixelsPerUnit(self: *const Self) [2]f32                  // the record's scale × zoom on each axis, to round an inset to whole steps
 pub fn measureText(self: *Self, content: []const u8, style: TextStyle) [2]f32   // through the caches
 ```
 
@@ -2200,12 +2205,14 @@ after the rest of its stacking context's own commands, with the clip and
 transforms it was declared in begun again around it, so a later
 sibling's hover never covers it and a context the ring's encloses at a
 higher `z` still does: one kept command a frame. Bounds snap to whole
-physical pixels using the frame's `scale × zoom`, each edge rounded on
-its own. A length that grows or shrinks a snapped rectangle is rounded
-instead, so it moves every side alike: a ring's offset and widths, a
+device steps using the frame's `scale × zoom` on each axis, each edge
+rounded on its own: physical pixels on a display, cells in a terminal. A
+length that grows or shrinks a snapped rectangle is rounded instead, so
+it moves both sides on its axis alike: a ring's offset and widths, a
 divider's thickness and the border widths it spans inside, and a
-shadow's offset and spread. A line's width is at least one pixel, so a
-hairline at a fractional scale still shows. `Ui.pixelsPerUnit()` lets a
+shadow's offset and spread. A line's width is at least one step across
+its axis, so a hairline at a fractional scale still shows, and a
+one-unit divider in a terminal is one cell. `Ui.pixelsPerUnit()` lets a
 widget do the same, as the scrollbar rounds its thumb's thickness and
 inset.
 
@@ -5282,9 +5289,10 @@ declares what follows the content: the scroll area's scrollbars and edge
 fades, the group box's description. The scrollbar is thin at rest, wider
 while the pointer is over its track, and fades once scrolling stops; it
 is a function of its own, `scrollbar`, for any scroll container that
-holds its content in one child. Tabs and the navigation list keep only
-the selected tab or row in the Tab order, and the arrow keys move the
-selection and the focus with it. A navigation list's row
+holds its content in one child, which may keep it shown whenever the
+content does not fit (`.shown = .always`). Tabs and the navigation list
+keep only the selected tab or row in the Tab order, and the arrow keys
+move the selection and the focus with it. A navigation list's row
 (`zui_widgets.NavigationItem`) may end in a count and a shortcut, and
 its rows stand the skin's `navigation_list` gap apart, in `DesignSkin`
 the `xs` spacing tier, so the gap follows the density. Each container

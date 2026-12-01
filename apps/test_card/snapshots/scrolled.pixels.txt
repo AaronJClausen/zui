@@ -148,6 +148,9 @@ rectangle x=328 y=132 w=304 h=24 color=#eef1f7
 text x=336 y=132 w=31 h=24 size=16 color=#181b1e "row 4"
 rectangle x=328 y=156 w=304 h=24 color=#ffffff
 text x=336 y=156 w=31 h=24 size=16 color=#181b1e "row 5"
+clip_begin x=328 y=112 w=304 h=64
+rectangle x=624 y=122 w=6 h=32 color=#181b1e47 shape=continuous radius=3
+clip_end
 clip_end id=scroll_box
 clip_end id=clip_and_scroll
 rectangle id=layers x=320 y=192 w=320 h=96 color=#ffffff

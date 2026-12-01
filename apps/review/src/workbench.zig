@@ -148,7 +148,7 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
             if (self.drawing[lane]) |*drawn| drawn.await(self.io);
             self.drawing[lane] = null;
             var params = frame.params;
-            params.scale = self.grid.scale;
+            params.scale = @splat(self.grid.scale);
             params.zoom = 1;
             params.viewport = stage_size;
             const builder = &self.builders[lane];

@@ -230,13 +230,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
         /// Replaces the scene with `commands`, a frame's, drawn into a
         /// target of `params.viewport` units at `params.scale ×
-        /// params.zoom` pixels each, its text in the fonts of `text`: the
+        /// params.zoom` pixels each, the same on both axes, its text in the fonts of `text`: the
         /// text contract the frame was measured with, or anything
         /// `zui_glyphs.Fonts.of` erases. The atlas gains the glyphs the
         /// frame needs.
         pub fn build(self: *Self, commands: []const RenderCommand, params: zui.FrameParams, text: anytype, device: Device) void {
             const fonts = zui_glyphs.Fonts.of(text);
-            const pixels_per_unit = params.scale * params.zoom;
+            const pixels_per_unit = params.scale[0] * params.zoom;
             self.reset(params.viewport, pixels_per_unit);
             self.addFrameGlyphs(fonts, commands);
             var pass: Pass = .{ .builder = self, .fonts = fonts, .device = device, .pixels_per_unit = pixels_per_unit, .clip_box = self.clip_storage[0] };

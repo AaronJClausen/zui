@@ -341,7 +341,7 @@ test "the thumb is as thick and as far from the edge wherever the area lands, in
         var fixture: Fixture(Ui) = .{};
         try fixture.init();
         defer fixture.deinit();
-        fixture.driver.scale = scale;
+        fixture.driver.scale = @splat(scale);
         var app: Inbox = .{ .left = left };
         _ = try fixture.driver.frame(&app, Inbox.declare, &.{});
         const frame = try fixture.driver.frame(&app, Inbox.declare, &.{});
@@ -449,6 +449,34 @@ test "the thumb fades once scrolling has stopped for its idle time, unless the p
     driver.now = driver.now.addSeconds(2);
     for (0..20) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
     try testing.expect(try thumbAlpha(frame, Inbox.area) > 0);
+}
+
+const AlwaysShownList = struct {
+    const list: zui.Id = .of("list");
+    const rows = list.child("rows");
+
+    fn declare(_: *AlwaysShownList, ui: *Ui) void {
+        ui.open(.{ .id = list, .scroll = .{}, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(300), .height = .fixed(200) } } });
+        ui.open(.{ .id = rows, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
+        for (0..40) |index| ui.box(.{ .id = .indexed("row", index), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(20) } } });
+        ui.close();
+        widgets.scrollbar(ui, list, rows, .y, .{ .shown = .always });
+        ui.close();
+    }
+};
+
+test "a scrollbar shown always stays once scrolling has stopped, and asks for no frame to fade" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: AlwaysShownList = .{};
+    const driver = &fixture.driver;
+    _ = try driver.frame(&app, AlwaysShownList.declare, &.{});
+    driver.now = driver.now.addSeconds(1);
+    var frame = try driver.frame(&app, AlwaysShownList.declare, &.{});
+    for (0..20) |_| frame = try driver.frame(&app, AlwaysShownList.declare, &.{});
+    try testing.expect(try thumbAlpha(frame, AlwaysShownList.list) > 0);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 }
 
 test "content that fits draws no scrollbar and takes no Tab stop" {

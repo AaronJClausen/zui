@@ -227,7 +227,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             if (last != count) spacer(ui, heightOf(count - last, line_height));
             ui.close();
             ui.close();
-            self.widgets.scrollbar(ui, body_id, content_id, .y, 0);
+            self.widgets.scrollbar(ui, body_id, content_id, .y, .{});
             ui.close();
             if (!following and options.follow_tail != null and offset < end_offset - scrolled_away) {
                 ui.open(.{ .floating = .{
