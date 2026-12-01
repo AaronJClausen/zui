@@ -25,7 +25,7 @@ slices it then.
 | Item | Status |
 |---|---|
 | `19-present:01-contract` The present contract | done |
-| `19-present:02-the-app-loop` The application loop | not started |
+| `19-present:02-the-app-loop` The application loop | in progress |
 | `19-present:03-hosts-keep-time` Every host keeps time | not started |
 | `19-present:04-loss-and-resize` Loss and resize | not started |
 | `19-present:05-damage` Damage | not started |
@@ -182,11 +182,11 @@ display frame, not at once.
 
 **Done when.**
 
-- [ ] `zui_app`'s tests cover a frame clock for each window, on a
+- [x] `zui_app`'s tests cover a frame clock for each window, on a
   scripted host
 - [ ] with a render thread, the host learns of a frame after it is
   presented
-- [ ] a renderer that fails a frame is restarted and the application
+- [x] a renderer that fails a frame is restarted and the application
   lives on
 - [ ] no wait on the render thread is unbounded
 
@@ -194,7 +194,35 @@ display frame, not at once.
 
 **Spec.** §6.1, §19.5.
 
-**Status.** Not started.
+**Status.** In progress. Slice 1, inside `core/zui_app/`, is done.
+`zui_app` reads each window's frame clock after the wait, on a host that
+declares `zuiFrameClock`: a window whose clock is not `ready` is neither
+polled nor declared, and the turn waits for `.next_display_frame`.
+`zuiPresenting` is called on the thread that submits, just before
+`zuiSubmit`, with the frame's number and its pixel size, the record's
+viewport at its scale, since `zui.Surface` carries no size yet.
+Attaching and detaching a surface and stopping wait for the render
+thread at most `Options.render_thread_answer_ns`, by default two seconds
+(`default_render_thread_answer_ns`): a slow driver's swap or a GPU's
+reset takes well under it. A surface change that is not answered lives
+in the session, not on the stack, so a late answer corrupts nothing: an
+attach fails with `error.RenderThreadUnanswered`, a closing window keeps
+its context until a later turn finds the detach done, and `stop` frees
+nothing and may be called again. A failed frame detaches the window's
+surface after its queued frames, which are released undrawn, attaches it
+on the next turn and draws the window again, notifying `.frame_failed`
+once; after `max_frame_retries` (3) failures in a row, or at once for
+`error.OutOfMemory`, `step()` returns the error. Four tests in
+`core/zui_app/tests.zig` cover two windows' clocks with and without a
+render thread, a failed frame redrawn, a renderer that always fails
+ending after four attempts, and a hung detach whose detaches and stop
+return within 20 ms bounds; the render-thread tests pass under
+ThreadSanitizer. `zui_app`'s tests rose from 36 to 39. Remains: in a
+pulled loop `beginFrame` still waits for a frame the render thread holds
+without a bound, inside the core, so the last *Done when* stays open;
+telling the host of a frame after it is presented; the renderer's `init`
+with an allocator, `Io` and preferences; `zui.Surface` as the spec's
+struct; `.redraw`; `ui.dt()` on `expectedOnScreen()`; content streams.
 
 ## 19-present:03-hosts-keep-time — Every host keeps time
 

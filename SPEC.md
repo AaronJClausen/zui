@@ -5924,14 +5924,43 @@ const App = struct {
   frame in flight, frames go through a queue of `frames_in_flight`
   entries to a task on the application's `Io` that submits and releases
   them; the UI thread applies host requests before handing a frame over.
-  An error there is returned by a later `step()`.
+  Attaching and detaching a surface and stopping wait for the render
+  thread at most `Options.render_thread_answer_ns`, by default
+  `zui_app.default_render_thread_answer_ns`, two seconds, longer than a
+  slow driver's swap or a GPU's reset. When it does not answer, an
+  attach fails with `error.RenderThreadUnanswered`, a closing window
+  keeps its context until a later turn finds the detach done, and `stop`
+  frees and closes nothing, leaving the thread running and the session
+  in place, and tries again when called again; `run` leaves such a
+  session allocated. A detach after a failed frame that is not answered
+  ends the run with `error.RenderThreadUnanswered`.
+
+- **A frame the renderer fails** is drawn again, on the UI thread or the
+  render thread alike. The turn that finds the failure detaches the
+  window's surface after the frames queued for it, which are released
+  undrawn, and the next attaches it again and declares the window.
+  `Options.notify` is told once. A window retries at most
+  `zui_app.max_frame_retries`, 3, failures in a row, of a frame or of
+  attaching again; at the next, `step()` returns the error and the run
+  ends, and `error.OutOfMemory` ends it at once.
+
+- **The frame clock.** On a host that declares `zuiFrameClock` and
+  `zuiPresenting` (§16.3), each turn reads each window's clock after the
+  wait: a window whose clock is not `ready` is neither polled nor
+  declared, so its input stays with the host, and waits for
+  `.next_display_frame`. `zuiPresenting` is called on the thread that
+  submits, just before `zuiSubmit`, with the frame's number and its size
+  in pixels, the record's viewport at its scale. A host without a clock
+  is treated as always ready.
 
 - **What it reports,** once each, through `Options.notify` (by default
   `std.log`): at start, the host, its capabilities, where frames are
   submitted and why, the optional commands lowered and the services the
   host lacks; then the first time input is dropped by the record
   builder, each limit is exceeded, a source refuses, ids repeat or the
-  tree is unbalanced.
+  tree is unbalanced, the renderer fails a frame (`.frame_failed`), or
+  the render thread does not answer in time
+  (`.render_thread_unanswered`).
 
 - **The host's services** are reached through `ServicesOf(App.Host)`,
   with the host `init` was given (`start.host`), from `zuiLoader` or
@@ -5995,7 +6024,8 @@ const App = struct {
   `zuiWait` both are compile errors:
   `` "zui_app: demo.Host declares no `zuiWait`, so zui_app cannot wait on it; the loop that calls step waits as the zui.NextFrame it returns says" ``.
   `stop()` frees what `start` made, the application first, and closes
-  the window. Each mistake in `App` is a compile error naming it:
+  the window, unless the render thread does not finish in time (*The
+  render thread*). Each mistake in `App` is a compile error naming it:
   `` "zui_app: demo.App declares unknown `zuiLoder`" ``.
 
 - **Surface loss.** `suspendSurfaces()` (`Driver.suspendSurfaces`) is
