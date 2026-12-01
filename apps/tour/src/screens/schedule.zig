@@ -477,7 +477,7 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                _ = shell.widgets.tabs(ui, tabs_id, &page.tab, .{ .label = shell.message(.schedule_views, .{}) });
+                _ = shell.widgets.tabs(ui, tabs_id, &page.tab, .{ .label = shell.message(.schedule_views, .{}), .labels = shell.tagLabels(Tab, "schedule_tab_", "") });
                 shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), if (snapshot.rules.automatic_planning) shell.message(.schedule_automatic_planning, .{}) else shell.message(.schedule_manual_planning, .{}));
                 shell.spacer(ui);
                 frontWarning(ui, shell);

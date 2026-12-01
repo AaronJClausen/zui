@@ -607,7 +607,7 @@ pub fn Using(comptime kit: type) type {
                 if (problems.arrival_past) fieldError(ui, shell, shell.message(.captain_arrival_passed, .{}));
 
                 widgets.labeledRow(ui, shell.message(.captain_cargo, .{}));
-                _ = widgets.segmented(ui, cargo_id, &form.cargo, .{ .label = shell.message(.captain_cargo, .{}) });
+                _ = widgets.segmented(ui, cargo_id, &form.cargo, .{ .label = shell.message(.captain_cargo, .{}), .labels = shell.tagLabels(Cargo, "captain_cargo_kind_", "") });
                 ui.close();
 
                 widgets.labeledRow(ui, shell.message(.captain_services, .{}));
@@ -848,7 +848,7 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 widgets.labelWith(ui, shell.message(.captain_report_delay_title, .{}), .{ .role = .title });
                 widgets.labeledRow(ui, shell.message(.captain_reason, .{}));
-                _ = widgets.dropdownEnum(ui, delay_reason_id, &portal.delay_reason, .{ .label = shell.message(.captain_reason, .{}) });
+                _ = widgets.dropdownEnum(ui, delay_reason_id, &portal.delay_reason, .{ .label = shell.message(.captain_reason, .{}), .labels = shell.tagLabels(DelayReason, "captain_delay_reason_", "") });
                 ui.close();
                 const today = dateOf(snapshot.now);
                 widgets.labeledRow(ui, shell.message(.captain_new_eta, .{}));

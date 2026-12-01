@@ -134,6 +134,28 @@ fn Pages(comptime Renderer: type) type {
             try pages.expectFits(.voyage_plan, "a delay the port refused");
         }
 
+        fn settings(pages: *Self) !void {
+            const page = &pages.harness.tour.screens.settings;
+            for (std.enums.values(@TypeOf(page.section))) |section| {
+                page.section = section;
+                try pages.expectFits(.settings, @tagName(section));
+            }
+            page.section = .profile;
+        }
+
+        fn handbook(pages: *Self) !void {
+            const page = &pages.harness.tour.screens.handbook;
+            for (std.enums.values(@TypeOf(page.section))) |section| {
+                for (std.enums.values(@TypeOf(page.view))) |view| {
+                    page.section = section;
+                    page.view = view;
+                    try pages.expectFits(.handbook, @tagName(view));
+                }
+            }
+            page.section = .start_here;
+            page.view = .procedures;
+        }
+
         fn harbourMap(pages: *Self) !void {
             const page = &pages.harness.tour.screens.harbour_map;
             const vessels_listed = pages.harness.tour.port_snapshot.vesselList();
@@ -164,6 +186,8 @@ test "the pages' other states fit and audit clean in en-XA and ar-XB, in pixels 
             try pages.inspections();
             try pages.captainPortal();
             try pages.harbourMap();
+            try pages.settings();
+            try pages.handbook();
         }
     }
 }

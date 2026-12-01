@@ -203,7 +203,7 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
 
                 widgets.labeledRowWith(ui, shell.message(.settings_density, .{}), .{ .description = shell.message(.settings_density_description, .{}), .divider_above = true });
-                changed = widgets.segmented(ui, .of("settings.density"), &chosen.density, .{ .label = shell.message(.settings_density, .{}) }) or changed;
+                changed = widgets.segmented(ui, .of("settings.density"), &chosen.density, .{ .label = shell.message(.settings_density, .{}), .labels = shell.tagLabels(@TypeOf(chosen.density), "settings_density_", "") }) or changed;
                 ui.close();
 
                 var follows_system_text = chosen.text_scale == null;
@@ -235,11 +235,11 @@ pub fn Using(comptime kit: type) type {
 
                 var direction = ui.environment().direction;
                 widgets.labeledRowWith(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}), .divider_above = true });
-                if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}) })) shell.changeEnvironment(.{ .direction = direction });
+                if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) shell.changeEnvironment(.{ .direction = direction });
                 ui.close();
 
                 widgets.labeledRowWith(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
-                changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}) }) or changed;
+                changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", "") }) or changed;
                 ui.close();
 
                 widgets.labeledRowWith(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
@@ -459,7 +459,7 @@ pub fn Using(comptime kit: type) type {
             changed = widgets.textField(ui, .of("settings.email"), &chosen.email, .{ .label = shell.message(.settings_email, .{}) }).changed or changed;
             ui.close();
             widgets.labeledRowWith(ui, shell.message(.settings_role, .{}), .{ .description = shell.message(.settings_role_description, .{}), .divider_above = true });
-            changed = widgets.segmented(ui, .of("settings.role"), &chosen.role, .{ .label = shell.message(.settings_role, .{}) }) or changed;
+            changed = widgets.segmented(ui, .of("settings.role"), &chosen.role, .{ .label = shell.message(.settings_role, .{}), .labels = shell.tagLabels(@TypeOf(chosen.role), "role_", "") }) or changed;
             ui.close();
             group.end(ui);
             return changed;
@@ -535,7 +535,7 @@ pub fn Using(comptime kit: type) type {
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.performance"), shell.message(.settings_section_performance, .{}), .{ .description = shell.message(.settings_performance_description, .{}) });
             widgets.labeledRowWith(ui, shell.message(.settings_readout, .{}), .{ .description = shell.message(.settings_readout_description, .{}) });
-            changed = widgets.segmented(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}) }) or changed;
+            changed = widgets.segmented(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", "") }) or changed;
             ui.close();
             widgets.labeledRowWith(ui, shell.message(.live_mode, .{}), .{ .description = shell.message(.settings_live_mode_description, .{}), .divider_above = true });
             changed = widgets.toggle(ui, .of("settings.live"), "", &tour.live, .{ .label = shell.message(.live_mode, .{}) }) or changed;
@@ -576,7 +576,7 @@ pub fn Using(comptime kit: type) type {
             }
             ui.close();
             widgets.labeledRowWith(ui, shell.message(.settings_corners, .{}), .{ .description = shell.message(.settings_corners_description, .{}), .divider_above = true });
-            changed = widgets.segmented(ui, .of("settings.corners"), &chosen.corners, .{ .label = shell.message(.settings_corners, .{}) }) or changed;
+            changed = widgets.segmented(ui, .of("settings.corners"), &chosen.corners, .{ .label = shell.message(.settings_corners, .{}), .labels = shell.tagLabels(@TypeOf(chosen.corners), "settings_corners_", "") }) or changed;
             ui.close();
             group.end(ui);
             return changed;
@@ -658,6 +658,7 @@ pub fn Using(comptime kit: type) type {
             defer group.end(ui);
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = .all(12), .child_gap = 12, .child_alignment = .{ .y = .center } } });
             defer ui.close();
+            ui.wrapChildren();
             _ = widgets.card(ui, .of("settings.preview.card"), .{ .width = .fixed(220) });
             widgets.cardTitle(ui, shell.message(.settings_preview_card_title, .{ .berth = 3, .vessel = "Kestrel Ore" }));
             widgets.cardBody(ui, shell.message(.settings_preview_card_body, .{ .percent = 62 }));

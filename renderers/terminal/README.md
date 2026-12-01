@@ -236,8 +236,8 @@ out one glyph per cell:
 | `zig build conformance` | run zui's renderer suite alone |
 | `zig build check` | compile the renderer and the targets without producing output |
 | `zig build tour` | run the tour in this terminal, every screen whose commands a terminal draws; Ctrl+C or Ctrl+Q quits, and `-- --frames <count>` quits after that many frames |
-| `zig build tour -- --dump --screen harbor` | render a screen offscreen at 180×56 and print its glyphs |
-| `zig build tour -- --dump --every-screen` | print every screen a terminal is offered, in every design, the same way, failing when one cuts a line of text short at the side of its clip (a line in an element that scrolls sideways is scrolled, not cut short) |
+| `zig build tour -- --dump --screen harbor` | render a screen offscreen at 180×56 and print its glyphs; `--design <name>` shows it in one of `zui_themes`' designs, and `--locale <tag>` in one of the tour's languages, `en`, `en-XA` or `ar-XB` |
+| `zig build tour -- --dump --every-screen` | print every screen a terminal is offered, in every design, the same way, failing when one cuts a line of text short at the side of its clip (a line in an element that scrolls sideways is scrolled, not cut short); `--locale <tag>` does so in that language |
 | `zig build test-card` | run the test card in this terminal, at rest; `-- --scene <name>` holds one scene |
 | `zig build test-card -- --dump --frames 6` | print every scene of the test card once, in turn, at 80×24, and whether every frame's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build test-card -- --dump --check` | compare every scene's cells, each drawn from a card of its own once it settles, with `apps/test_card/snapshots/<scene>.terminal.txt`, failing with the cells that differ and their region; `--scene <name>` checks one |

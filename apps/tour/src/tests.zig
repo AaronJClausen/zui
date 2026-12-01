@@ -1707,6 +1707,12 @@ test "every page shows its text from the catalog, in brackets in en-XA" {
         .{ tour.Screen.voyage_plan, .captain_route },
         .{ tour.Screen.harbour_map, .harbour_map_legend_title },
         .{ tour.Screen.harbour_map, .harbour_map_none_selected },
+        .{ tour.Screen.handbook, .handbook_for_developers_title },
+        .{ tour.Screen.settings, .role_captain },
+        .{ tour.Screen.schedule, .schedule_tab_timeline },
+        .{ tour.Screen.inspections, .inspections_filter_flagged },
+        .{ tour.Screen.request_berth, .captain_cargo_kind_ro_ro },
+        .{ tour.Screen.voyage_plan, .captain_delay_reason_weather },
     };
     inline for (probes) |probe| {
         const frame = harness.settledFrame(probe[0], default_window);
@@ -1716,6 +1722,10 @@ test "every page shows its text from the catalog, in brackets in en-XA" {
         if (!textOf(frame, message)) std.debug.print("{t} does not show {s}\n", .{ probe[0], message });
         try testing.expect(textOf(frame, message));
     }
+    harness.tour.screens.vessels.openLive(harness.tour.port_snapshot.vesselList()[0].serial);
+    const open_vessel = harness.settledFrame(.vessels, default_window);
+    defer harness.ui.release(open_vessel);
+    try testing.expect(textOf(open_vessel, harness.tour.messages.text(.vessels_tab_ship_link, .{})));
 }
 
 test "the frames to visit every screen are each screen's frames, once for every screen" {

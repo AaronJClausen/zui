@@ -12,7 +12,7 @@ missing or mismatched message is a compile error with an exact message;
 plurals, numbers and dates follow the locale; and nothing is allocated
 after `init`.
 
-**Status.** In progress: 01 done, 02 done, 03 done, 04 in progress.
+**Status.** In progress: 01 done, 02 done, 03 done, 04 done.
 
 ## Items
 
@@ -21,7 +21,7 @@ after `init`.
 | `27-locale:01-localization-in-spec` Localization, in the spec | done |
 | `27-locale:02-catalogs` Message catalogs | done |
 | `27-locale:03-plurals-and-formatting` Plurals, numbers and dates | done |
-| `27-locale:04-pseudo-locale` A pseudo-locale | in progress: slices 1 to 4 done, every page is in the catalog; `--locale` in the terminal's dump and `tabs` and `segmented` labels remain |
+| `27-locale:04-pseudo-locale` A pseudo-locale | done |
 | `27-locale:05-every-script` The tour in every script | not started |
 
 ---
@@ -218,28 +218,31 @@ every screen in it.
 
 **Done when.**
 
-- [ ] every screen of the tour passes its checks in the pseudo-locale
+- [x] every screen of the tour passes its checks in the pseudo-locale
   and its right-to-left variant, in pixels and in cells
 
 **Waits for** `27-locale:02-catalogs`.
 
 **Spec.** §19.13.
 
-**Status.** In progress: slice 1, the pseudo-locales in `zui_locale`,
-slice 2, the tour on a catalog, slice 3, the Handbook, Settings,
-Dashboard, Telemetry, Cargo flow and Dues statement in it, and slice 4,
-the Vessels, Schedule, Manifests, Inspections, Captain portal and
-Harbour map pages in it, done; `--locale` in the terminal's dump and the
-labels of `tabs` and `segmented` remain. `pseudo = true` declares
-`en-XA` and `ar-XB`, made at comptime in `core/zui_locale/pseudo.zig`
-from the base's encoded messages, so a placeholder is left whole; they
-take the base's `LocaleData`, `ar-XB`'s direction right to left;
-`capacity` counts their bytes. A letter with no accented form in Latin-1
-Supplement or Latin Extended-A stays, which SPEC.md §19.13.9 now says. A
-pseudo tag a catalog declares itself is a compile error with a case
-(`locale_pseudo_declared`, which replaces `locale_pseudo`). Ten tests in
-`core/zui_locale/tests.zig`, and `core/tests/instantiate.zig`
-instantiates `pseudo = true`.
+**Status.** Done, in five slices: slice 1, the pseudo-locales in
+`zui_locale`; slice 2, the tour on a catalog; slice 3, the Handbook,
+Settings, Dashboard, Telemetry, Cargo flow and Dues statement in it;
+slice 4, the Vessels, Schedule, Manifests, Inspections, Captain portal
+and Harbour map pages in it; and slice 5, the labels of `tabs`,
+`segmented`, `radioGroup` and `dropdownEnum` given by the application,
+the tour's from its catalog, and `--locale` in the terminal's dump.
+Every screen of the tour, and every state of a page its checks set,
+passes them in `en-XA` and `ar-XB`, in pixels and in cells.
+`pseudo = true` declares `en-XA` and `ar-XB`, made at comptime in
+`core/zui_locale/pseudo.zig` from the base's encoded messages, so a
+placeholder is left whole; they take the base's `LocaleData`, `ar-XB`'s
+direction right to left; `capacity` counts their bytes. A letter with no
+accented form in Latin-1 Supplement or Latin Extended-A stays, which
+SPEC.md §19.13.9 now says. A pseudo tag a catalog declares itself is a
+compile error with a case (`locale_pseudo_declared`, which replaces
+`locale_pseudo`). Ten tests in `core/zui_locale/tests.zig`, and
+`core/tests/instantiate.zig` instantiates `pseudo = true`.
 
 Slice 2: the tour's catalog is `apps/tour/src/locales/en.zon`, 174
 messages, made into `zui_tour.messages.Messages` with `pseudo = true`
@@ -405,8 +408,52 @@ and `dropdownEnum` make from identifiers: a vessel's tabs, the
 Schedule's views, the Inspections' *Show*, the request's cargo, the
 delay's reasons and the map's style.
 
-Remaining: `--locale` in the terminal's dump, and a way to give `tabs`
-and `segmented` their labels, which belongs to `zui_widgets`.
+Remaining after slice 4: `--locale` in the terminal's dump, and a way to
+give `tabs` and `segmented` their labels, which belongs to
+`zui_widgets`.
+
+Slice 5: `tabs`, `segmented`, `radioGroup` and `dropdownEnum`, the four
+widgets that label an enum's tags with `labelFromIdentifier`, take
+`labels`, a `zui_widgets.TagLabels(Enum)`: a struct with a `[]const u8`
+field for each tag and no defaults, null by default, which keeps the
+labels made from the identifiers. Their options are made for the enum
+(`TabsOptions(Enum)`, `SegmentedOptions(Enum)`,
+`RadioGroupOptions(Enum)`, `DropdownEnumOptions(Enum)`), so a tag left
+out is a compile error, "missing struct field", pinned by
+`widgets_tag_labels_missing_tag`, and a tag added to the enum later
+fails every call that labels it; a slice of labels would have been
+checked only at run time, and `Diagnostics` has no field to report a
+wrong count. A call that gives none reads the same labels from comptime
+as before. One new test in `core/zui_widgets/tests.zig` shows the given
+labels and names each option by them, and `core/tests/instantiate.zig`
+gives labels to all four; core's `test-unit-2` went from 406 to 407
+tests and its compile-error cases from 242 to 243.
+
+The tour labels its every such control from its catalog through
+`Shell.tagLabels(Enum, prefix, suffix)`, a message for each tag: the
+Handbook's section and view tabs, a vessel's tabs, the Schedule's views,
+Settings' Density, Layout direction, Map rendering, Role, Readout and
+Corners, the Inspections' *Show*, the request's cargo, the delay's
+reasons and the map's style. The catalog goes from 1,206 to 1,239
+messages and the `Tour`'s memory for it from 101,558 to 102,750 bytes;
+no English copy changed. The layout needed these changes, each held by
+the checks of the pseudo-locales: the Inspections' intro row wraps,
+since its *Show* segments in `en-XA` made it wider than the stage, and
+so does Settings' preview row, whose chips in `en-XA` made the
+Appearance section scroll sideways in cells before this slice, a state
+no check had set. "The pages' other states fit and audit clean" now also
+sets each section of Settings and each view of each of the Handbook's
+sections, and the test of the catalog's text probes a label of each of
+these controls. `zig build test` keeps 175 tests.
+
+`zig build tour -- --dump` in `renderers/terminal/` takes
+`--locale <tag>`, with `--screen` or with `--every-screen`, choosing the
+language with `Tour.chooseLanguage` and passing the environment change
+it asks for to the next frame. `--dump --every-screen` passes in `en`,
+`en-XA` and `ar-XB`, every design and screen, 247 dumps in each. Left in
+English, as slices 3 and 4 say: the performance panel, the log lines,
+the names and numbers the model makes, and the grids `zui_inspector`
+labels at comptime.
 
 ## 27-locale:05-every-script — The tour in every script
 

@@ -183,14 +183,14 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
                 self.trail(ui, shell);
-                if (widgets.tabs(ui, ids.@"handbook.sections", &self.section, .{ .label = shell.message(.handbook_sections_label, .{}) })) self.opened = null;
+                if (widgets.tabs(ui, ids.@"handbook.sections", &self.section, .{ .label = shell.message(.handbook_sections_label, .{}), .labels = shell.tagLabels(Section, "handbook_", "_title") })) self.opened = null;
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
                     const guide_count = contents.get(self.section).guides.len;
                     if (self.show_counts) shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), shell.message(.handbook_procedure_count, .{ .count = @as(u32, @intCast(guide_count)), .section = messages_module.plainText(shell.messages, contents.get(self.section).title) }));
                     shell.spacer(ui);
-                    _ = widgets.tabs(ui, ids.@"handbook.views", &self.view, .{ .style = .pill, .label = shell.message(.handbook_views_label, .{}) });
+                    _ = widgets.tabs(ui, ids.@"handbook.views", &self.view, .{ .style = .pill, .label = shell.message(.handbook_views_label, .{}), .labels = shell.tagLabels(View, "handbook_view_", "") });
                     self.display(ui, shell);
                     self.more(ui, shell);
                 }

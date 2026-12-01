@@ -832,7 +832,7 @@ pub fn Using(comptime kit: type) type {
                     }
                     if (widgets.button(ui, copy_imo_id, shell.message(.vessels_copy_imo, .{}), .{ .variant = .secondary, .size = .small })) page.copyImo(shell, entry.imo);
                 }
-                _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .label = shell.message(.vessels_vessel, .{}) });
+                _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .label = shell.message(.vessels_vessel, .{}), .labels = shell.tagLabels(Tab, "vessels_tab_", "") });
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 10 } });
                 defer ui.close();
                 switch (page.tab) {

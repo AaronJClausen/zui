@@ -333,6 +333,30 @@ pub fn Kit(comptime spec: Spec) type {
                 return self.messages.text(key, arguments);
             }
 
+            /// The labels of `Enum`'s tags for `tabs`, `segmented`,
+            /// `radioGroup` and `dropdownEnum` in the language this frame
+            /// shows: each the message `prefix`, the tag's name with `-`
+            /// as `_`, and `suffix`.
+            ///
+            /// ```zig
+            /// _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .labels = shell.tagLabels(Tab, "schedule_tab_", "") });
+            /// ```
+            pub fn tagLabels(self: *const Shell, comptime Enum: type, comptime prefix: []const u8, comptime suffix: []const u8) zui_widgets.TagLabels(Enum) {
+                var labels: zui_widgets.TagLabels(Enum) = undefined;
+                inline for (@typeInfo(Enum).@"enum".fields) |tag| {
+                    const key = @field(Messages.Key, prefix ++ underscored(tag.name) ++ suffix);
+                    @field(labels, tag.name) = messages_module.plainText(self.messages, key);
+                }
+                return labels;
+            }
+
+            fn underscored(comptime name: []const u8) []const u8 {
+                var bytes: [name.len]u8 = name[0..name.len].*;
+                std.mem.replaceScalar(u8, &bytes, '-', '_');
+                const result = bytes;
+                return &result;
+            }
+
             pub fn font(self: *const Shell, typeface: Typeface) Ui.FontId {
                 return switch (typeface) {
                     inline else => |named| @field(self.fonts, @tagName(named)),

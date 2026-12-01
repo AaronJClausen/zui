@@ -644,7 +644,7 @@ pub fn Using(comptime kit: type) type {
                 }
                 if (kit.draws_material_patterns and self.rendering != .flat) {
                     shell.label(ui, .caption, shell.message(.harbour_map_map, .{}));
-                    _ = widgets.segmented(ui, map_style_id, &self.map_style, .{ .label = shell.message(.harbour_map_map, .{}) });
+                    _ = widgets.segmented(ui, map_style_id, &self.map_style, .{ .label = shell.message(.harbour_map_map, .{}), .labels = shell.tagLabels(MapStyle, "harbour_map_style_", "") });
                 }
                 _ = widgets.chip(ui, lasso_tool_id, shell.message(.harbour_map_lasso, .{}), .{ .selected = &self.lasso_by_mouse, .label = shell.message(.harbour_map_lasso_label, .{}) });
                 _ = widgets.button(ui, fit_id, shell.message(.harbour_map_fit, .{}), .{ .variant = .secondary, .size = .small });

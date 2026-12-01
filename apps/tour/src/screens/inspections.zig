@@ -448,6 +448,7 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
+                ui.wrapChildren();
                 widgets.readout(ui, ids.@"inspections.captures", .{ .widest = "8,888", .label = shell.message(.inspections_captures_label, .{}) }, "{f}", .{manifests.Thousands{ .value = @as(u64, gate_capture_count) + page.ledger.count }});
                 shell.label(ui, .body, shell.message(.inspections_captures, .{}));
                 widgets.readout(ui, ids.@"inspections.flagged", .{ .widest = "888", .label = shell.message(.inspections_flagged_label, .{}) }, "{d}", .{flagged_gate_captures.len + page.ledger.count});
@@ -458,7 +459,7 @@ pub fn Using(comptime kit: type) type {
                 shell.label(ui, .body, shell.message(.inspections_held, .{}));
                 shell.spacer(ui);
                 shell.label(ui, .caption, shell.message(.inspections_keys, .{}));
-                if (widgets.segmented(ui, filter_id, &page.filter, .{ .label = shell.message(.inspections_show, .{}) })) {
+                if (widgets.segmented(ui, filter_id, &page.filter, .{ .label = shell.message(.inspections_show, .{}), .labels = shell.tagLabels(Filter, "inspections_filter_", "") })) {
                     page.selected = 0;
                     ui.setScrollOffset(grid_id, .{ 0, 0 });
                 }
