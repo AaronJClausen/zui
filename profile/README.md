@@ -240,7 +240,9 @@ its reasons.
 
 - `report` reads symbols only from DWARF beside an ELF; on Windows it
   compiles and says the PDB is not read yet, and every address stays
-  unnamed.
+  unnamed. Its reports there name the trace's zones, but no function,
+  call site or global variable, and the tests that need a function's
+  name skip there.
 - The frame interval is the default 16.667 ms, since the trace does not
   record `Config.frame_interval_ns`.
 - A global variable is named from the ELF's symbol table; a

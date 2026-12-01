@@ -68,7 +68,7 @@ slices it then.
 | `16-defects:29-sampled-loads-under-load` core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
 | `16-defects:30-windows-test-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:31-gate-on-windows` The gate runs on Windows | waiting on Windows |
-| `16-defects:32-profile-tests-on-windows` profile's tests that name functions fail on Windows | not started |
+| `16-defects:32-profile-tests-on-windows` profile's tests that name functions fail on Windows | waiting on Windows: `zig build test` in `profile/` passes there, the tests that need symbols skipped |
 | `16-defects:33-render-thread-tests-under-load` zui_app's and zui_testing's timing tests fail on a loaded machine | done: 800 runs in 800 of each under load, from 78, 41 and 9 failures |
 
 ---
@@ -1878,13 +1878,19 @@ tests of counters and sampling skip, and say so in the README's
 
 - [ ] `zig build test` in `profile/` passes on Windows, every test that
   cannot run there skipped with its reason
-- [ ] `profile/README.md`'s *Limits* says what Windows' reports name
+- [x] `profile/README.md`'s *Limits* says what Windows' reports name
 
 **Waits for** nothing.
 
 **Spec.** The profiler's section of §19.
 
-**Status.** Opened 2026-12-01 from the hand-run gate on Windows.
+**Status.** Opened 2026-12-01 from the hand-run gate on Windows. The
+owner chose to skip, not to read the PDB. The three tests that failed
+and the test of a function no zone marks skip where `symbols.supported`
+is false, which is also what makes `report` refuse with "the PDB is not
+read yet"; the README's *Limits* says what Windows' reports name.
+Linux's count of passing tests is unchanged. What remains is a run of
+`zig build test` in `profile/` on Windows.
 
 ## 16-defects:33-render-thread-tests-under-load — zui_app's and zui_testing's timing tests fail on a loaded machine
 
