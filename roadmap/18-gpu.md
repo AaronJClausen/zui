@@ -170,7 +170,9 @@ a content stream's hole draws with (SPEC.md §13.6.5, §16.9.7).
 mathematics, the default (`roadmap/decisions.md`). GLSL 3.30 core, GLSL
 ES 3.00 and Vulkan's GLSL share one source per stage, each given its
 dialect's preamble at comptime; the Vulkan GLSL is compiled to SPIR-V
-offline by `zig build shaders` in `gpu/`, and the SPIR-V committed.
+offline by `zig build shaders` in `gpu/`, and the SPIR-V committed. HLSL
+is Shader Model 5.1, one source per stage beside the GLSL, compiled to
+DXBC by fxc in the same step and committed.
 
 **Waits for** `18-gpu:01-contract`, `17-draw:03-cpu-reference`.
 
@@ -210,8 +212,31 @@ GLSL ES stages and 11 SPIR-V files; `zig build shaders` from an empty
 cache writes the same bytes twice; `gpu`'s tests go from 22 to 27. No
 pixel has been drawn by these shaders yet: `18-gpu:04-opengl` and
 `18-gpu:06-vulkan` check them against the CPU reference, which has no
-blur, material or present of its own yet. Next: HLSL, WGSL and MSL, then
-sokol-shdc removed with `18-gpu:08-retire-sokol`.
+blur, material or present of its own yet. Slice 3 is done: every stage
+of the set in HLSL, Shader Model 5.1 for Direct3D 12, written by hand
+beside the GLSL, line for line, in the same shared parts, assembled per
+variant at comptime with the same defines; the GLSL's assembled text is
+unchanged, byte for byte. fxc in `zig build shaders-dxbc` compiles the
+11 stages into DXBC, committed in `gpu/src/shaders/dxbc/` and embedded
+as each description's `hlsl`, its debug and private data stripped and
+its reflection kept; two runs from empty caches write the same bytes.
+`shaders-check-hlsl` compiles all 11 with `/WX`. Where SM 5.1's fxc
+warns of what the GLSL does, the HLSL is restructured without changing
+a result: early returns as `if`/`else`, table indices as `uint`, an
+`abs` on a base that is never negative, and an `edgeCoverage` branch
+that tests `b == 0` before dividing by it. `shaders` and `shaders-check`
+now run both halves, each also a step of its own (`shaders-spirv`,
+`shaders-check-glsl`), since CI's runner has no fxc. The register
+mapping (`t<n>`, `b<n>`, `s0`, space 0) and the instance attributes'
+semantic, `ZUI_ATTRIBUTE` at index `location`, are written down once in
+`pipelines.direct3d_registers`; an application's material compiles
+`materialHlslSource` offline and passes the DXBC as
+`MaterialOptions.hlsl_fragment`, as with SPIR-V. `gpu`'s tests go from
+27 to 30, reading each DXBC container's header and the vertex stage's
+input signature against `instanceAttributes`. No pixel has been drawn
+by the HLSL yet: `18-gpu:03-direct3d` checks it against the CPU
+reference. Next: WGSL and MSL, then sokol-shdc removed with
+`18-gpu:08-retire-sokol`.
 
 ## 18-gpu:03-direct3d — Direct3D
 

@@ -1,7 +1,8 @@
 //! Imports nothing, so the build can assemble the same sources to validate
 //! and compile them.
 
-/// The GLSL each shader is written in, and what its text starts with.
+/// The language, or GLSL's dialect, each shader is written in, and what
+/// its text starts with.
 pub const Dialect = enum {
     /// OpenGL 3.3 core.
     glsl,
@@ -9,12 +10,23 @@ pub const Dialect = enum {
     glsl_es,
     /// Vulkan's, compiled offline to SPIR-V.
     vulkan,
+    /// Shader Model 5.1 for Direct3D 12, compiled offline to DXBC.
+    hlsl,
 
     pub fn preamble(dialect: Dialect) []const u8 {
         return switch (dialect) {
             .glsl => "#version 330 core\n" ++ opengl_macros,
             .glsl_es => "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n" ++ opengl_macros,
             .vulkan => "#version 450\n" ++ vulkan_macros,
+            .hlsl => "SamplerState zui_sampler : register(s0);\n",
+        };
+    }
+
+    /// The extension of its files in `src/shaders/`.
+    pub fn extension(dialect: Dialect) []const u8 {
+        return switch (dialect) {
+            .glsl, .glsl_es, .vulkan => ".glsl",
+            .hlsl => ".hlsl",
         };
     }
 
@@ -51,6 +63,14 @@ pub const Stage = enum {
             .fragment => "frag",
         };
     }
+
+    /// fxc's target profile for the stage.
+    pub fn fxcProfile(stage: Stage) []const u8 {
+        return switch (stage) {
+            .vertex => "vs_5_1",
+            .fragment => "ps_5_1",
+        };
+    }
 };
 
 /// The color type a primitive record carries: `zui.Color`, 8 bits a
@@ -65,26 +85,35 @@ pub const Blending = enum { premultiplied_over, replace };
 /// or decoded into linear scRGB.
 pub const Presenting = enum { sdr, scrgb_fp16 };
 
-const parts = struct {
-    const draw_uniforms = @embedFile("shaders/draw_uniforms.glsl");
-    const primitive_interface = @embedFile("shaders/primitive_interface.glsl");
-    const fragment = @embedFile("shaders/fragment.glsl");
-    const primitive_coverage = @embedFile("shaders/primitive_coverage.glsl");
-    const blur = @embedFile("shaders/blur.glsl");
+/// A material's `zuiMaterialColor`, in each language it is given in.
+pub const ColorFunction = struct {
+    glsl: []const u8 = "",
+    hlsl: []const u8 = "",
+
+    fn of(color_function: ColorFunction, dialect: Dialect) []const u8 {
+        return switch (dialect) {
+            .glsl, .glsl_es, .vulkan => color_function.glsl,
+            .hlsl => color_function.hlsl,
+        };
+    }
 };
 
-/// One stage's code: the text each GLSL dialect reads, and the SPIR-V
-/// file compiled from the Vulkan dialect's.
+/// One stage's code: the text each dialect reads, and the SPIR-V and DXBC
+/// files compiled from the Vulkan dialect's and the HLSL.
 pub const Variant = struct {
     stage: Stage,
-    /// `primitive_color.vert`: the SPIR-V file's name, before `.spv`.
+    /// `primitive_color.vert`: the compiled files' name, before `.spv` or
+    /// `.dxbc`.
     name: []const u8,
     /// Each defined, empty, after the preamble.
     defines: []const []const u8 = &.{},
-    /// The GLSL after the defines, in order.
-    body: []const []const u8,
+    /// The files of `src/shaders/` after the defines, in order, each
+    /// named without its dialect's extension.
+    parts: []const []const u8,
+    /// A material's, after the parts.
+    color_function: ?ColorFunction = null,
 
-    /// Every stage whose SPIR-V is committed.
+    /// Every stage whose SPIR-V and DXBC are committed.
     pub const all = [_]Variant{
         .primitiveVertex(.color),
         .primitiveVertex(.extended_color),
@@ -104,60 +133,64 @@ pub const Variant = struct {
             .stage = .vertex,
             .name = "primitive_" ++ @tagName(colors) ++ ".vert",
             .defines = if (colors == .extended_color) &.{"ZUI_EXTENDED_COLOR"} else &.{},
-            .body = &.{ parts.draw_uniforms, parts.primitive_interface, @embedFile("shaders/primitive.vert.glsl") },
+            .parts = &.{ "draw_uniforms", "primitive_interface", "primitive.vert" },
         };
     }
 
     /// Replacing writes only coverage, so one fragment stage serves both
     /// color types.
     pub fn primitiveFragment(comptime colors: Colors, comptime blending: Blending) Variant {
-        const body: []const []const u8 = &.{ parts.draw_uniforms, parts.primitive_interface, parts.fragment, parts.primitive_coverage, @embedFile("shaders/primitive.frag.glsl") };
+        const parts: []const []const u8 = &.{ "draw_uniforms", "primitive_interface", "fragment", "primitive_coverage", "primitive.frag" };
         return switch (blending) {
             .premultiplied_over => .{
                 .stage = .fragment,
                 .name = "primitive_" ++ @tagName(colors) ++ ".frag",
                 .defines = if (colors == .extended_color) &.{"ZUI_EXTENDED_COLOR"} else &.{},
-                .body = body,
+                .parts = parts,
             },
-            .replace => .{ .stage = .fragment, .name = "primitive_replace.frag", .defines = &.{"ZUI_REPLACE"}, .body = body },
+            .replace => .{ .stage = .fragment, .name = "primitive_replace.frag", .defines = &.{"ZUI_REPLACE"}, .parts = parts },
         };
     }
 
     /// A strip of four vertices over the whole target, for a pass with no
     /// instances.
-    pub const cover_vertex: Variant = .{ .stage = .vertex, .name = "cover.vert", .body = &.{@embedFile("shaders/cover.vert.glsl")} };
+    pub const cover_vertex: Variant = .{ .stage = .vertex, .name = "cover.vert", .parts = &.{"cover.vert"} };
 
     pub const blur_horizontally_fragment: Variant = .{
         .stage = .fragment,
         .name = "blur_horizontally.frag",
-        .body = &.{ parts.draw_uniforms, parts.fragment, parts.blur, @embedFile("shaders/blur_horizontally.frag.glsl") },
+        .parts = &.{ "draw_uniforms", "fragment", "blur", "blur_horizontally.frag" },
     };
 
     pub const blurred_backdrop_fragment: Variant = .{
         .stage = .fragment,
         .name = "blurred_backdrop.frag",
-        .body = &.{ parts.draw_uniforms, parts.primitive_interface, parts.fragment, parts.primitive_coverage, parts.blur, @embedFile("shaders/blurred_backdrop.frag.glsl") },
+        .parts = &.{ "draw_uniforms", "primitive_interface", "fragment", "primitive_coverage", "blur", "blurred_backdrop.frag" },
     };
 
     /// `color_function` defines `zuiMaterialColor`, and is the stage's
     /// last text.
-    pub fn materialFragment(comptime material_name: []const u8, comptime color_function: []const u8) Variant {
+    pub fn materialFragment(comptime material_name: []const u8, comptime color_function: ColorFunction) Variant {
         return .{
             .stage = .fragment,
             .name = "material_" ++ material_name ++ ".frag",
-            .body = &.{ parts.draw_uniforms, parts.primitive_interface, parts.fragment, parts.primitive_coverage, @embedFile("shaders/material.frag.glsl"), color_function },
+            .parts = &.{ "draw_uniforms", "primitive_interface", "fragment", "primitive_coverage", "material.frag" },
+            .color_function = color_function,
         };
     }
 
     /// A band of a second color sweeping across the fallback.
-    pub const sheen_material_fragment: Variant = .materialFragment("sheen", @embedFile("shaders/sheen.material.glsl"));
+    pub const sheen_material_fragment: Variant = .materialFragment("sheen", .{
+        .glsl = @embedFile("shaders/sheen.material.glsl"),
+        .hlsl = @embedFile("shaders/sheen.material.hlsl"),
+    });
 
     pub fn presentFragment(comptime presenting: Presenting) Variant {
         return .{
             .stage = .fragment,
             .name = "present_" ++ @tagName(presenting) ++ ".frag",
             .defines = if (presenting == .scrgb_fp16) &.{"ZUI_PRESENT_SCRGB"} else &.{},
-            .body = &.{ parts.draw_uniforms, parts.fragment, @embedFile("shaders/present.frag.glsl") },
+            .parts = &.{ "draw_uniforms", "fragment", "present.frag" },
         };
     }
 
@@ -165,11 +198,14 @@ pub const Variant = struct {
         comptime {
             var text: []const u8 = dialect.preamble();
             for (variant.defines) |define| text = text ++ "#define " ++ define ++ "\n";
-            text = text ++ switch (variant.stage) {
+            if (dialect != .hlsl) text = text ++ switch (variant.stage) {
                 .vertex => "#define ZUI_VARYING out\n",
                 .fragment => "#define ZUI_VARYING in\n",
             };
-            for (variant.body, 0..) |part, index| text = text ++ (if (index == 0) "" else "\n") ++ part;
+            for (variant.parts, 0..) |part, index| {
+                text = text ++ (if (index == 0) "" else "\n") ++ @embedFile("shaders/" ++ part ++ dialect.extension());
+            }
+            if (variant.color_function) |color_function| text = text ++ "\n" ++ color_function.of(dialect);
             return text;
         }
     }
@@ -184,5 +220,17 @@ pub const Variant = struct {
     /// Where `zig build shaders` writes its SPIR-V, from the package.
     pub fn spirvPath(comptime variant: Variant) []const u8 {
         return "src/shaders/spirv/" ++ variant.name ++ ".spv";
+    }
+
+    /// Its DXBC container, compiled by `zig build shaders`.
+    pub fn dxbc(comptime variant: Variant) []const u8 {
+        return &struct {
+            const bytes align(4) = @embedFile("shaders/dxbc/" ++ variant.name ++ ".dxbc").*;
+        }.bytes;
+    }
+
+    /// Where `zig build shaders` writes its DXBC, from the package.
+    pub fn dxbcPath(comptime variant: Variant) []const u8 {
+        return "src/shaders/dxbc/" ++ variant.name ++ ".dxbc";
     }
 };

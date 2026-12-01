@@ -159,6 +159,9 @@ pub const MaterialOptions = struct {
     /// 4 bytes. Without it the material has no SPIR-V, and a Vulkan
     /// backend draws its fallback.
     spirv_fragment: ?[]const u8 = null,
+    /// The DXBC compiled from `materialHlslSource`. Without it the
+    /// material has no HLSL, and a Direct3D backend draws its fallback.
+    hlsl_fragment: ?[]const u8 = null,
 };
 
 /// The material hook: the pipeline a material's batch is drawn with in
@@ -174,18 +177,20 @@ pub const MaterialOptions = struct {
 ///     .name = "aurora",
 ///     .color_function = @embedFile("aurora.glsl"),
 ///     .spirv_fragment = &aurora_spirv,
+///     .hlsl_fragment = @embedFile("aurora.dxbc"),
 /// });
 /// try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
 /// ```
 pub fn material(comptime options: MaterialOptions) gpu.MaterialDescription {
     const vertex: Variant = comptime .primitiveVertex(options.colors);
-    const fragment: Variant = comptime .materialFragment(options.name, options.color_function);
+    const fragment: Variant = comptime .materialFragment(options.name, .{ .glsl = options.color_function });
     return .{
         .name = options.name,
         .shaders = .{
             .glsl = comptime glslCode(vertex, fragment, .glsl),
             .glsl_es = comptime glslCode(vertex, fragment, .glsl_es),
             .spirv = if (options.spirv_fragment) |spirv_fragment| .{ .vertex = .{ .code = comptime vertex.spirv() }, .fragment = .{ .code = spirv_fragment } } else null,
+            .hlsl = if (options.hlsl_fragment) |hlsl_fragment| .{ .vertex = .{ .code = comptime vertex.dxbc() }, .fragment = .{ .code = hlsl_fragment } } else null,
         },
     };
 }
@@ -193,7 +198,22 @@ pub fn material(comptime options: MaterialOptions) gpu.MaterialDescription {
 /// The Vulkan GLSL of a material's fragment stage, which
 /// `glslangValidator -V -S frag` compiles into its `spirv_fragment`.
 pub fn materialVulkanSource(comptime material_name: []const u8, comptime color_function: []const u8) []const u8 {
-    return comptime Variant.materialFragment(material_name, color_function).source(.vulkan);
+    return comptime Variant.materialFragment(material_name, .{ .glsl = color_function }).source(.vulkan);
+}
+
+/// The HLSL of a material's fragment stage, Shader Model 5.1, which the
+/// Windows SDK's fxc compiles into its `hlsl_fragment`.
+/// `color_function` is HLSL defining `float4 zuiMaterialColor(float2
+/// position, float2 size, float4 fallback)`, as `MaterialOptions`
+/// describes it in GLSL; `point` is a keyword in HLSL.
+///
+/// ```zig
+/// const aurora_hlsl = zui_gpu.pipelines.materialHlslSource("aurora", @embedFile("aurora.hlsl"));
+/// // Written to aurora.frag.hlsl, then compiled once and committed:
+/// // fxc /nologo /WX /T ps_5_1 /E main /Qstrip_debug /Qstrip_priv /Fo aurora.dxbc aurora.frag.hlsl
+/// ```
+pub fn materialHlslSource(comptime material_name: []const u8, comptime color_function: []const u8) []const u8 {
+    return comptime Variant.materialFragment(material_name, .{ .hlsl = color_function }).source(.hlsl);
 }
 
 /// zui's own material: a soft band of a second color, the working color
@@ -246,6 +266,7 @@ fn shadersOf(comptime vertex: Variant, comptime fragment: Variant) contract.Shad
         .glsl = glslCode(vertex, fragment, .glsl),
         .glsl_es = glslCode(vertex, fragment, .glsl_es),
         .spirv = .{ .vertex = .{ .code = vertex.spirv() }, .fragment = .{ .code = fragment.spirv() } },
+        .hlsl = .{ .vertex = .{ .code = vertex.dxbc() }, .fragment = .{ .code = fragment.dxbc() } },
     };
 }
 
@@ -378,6 +399,20 @@ pub const vulkan_bindings = struct {
     pub const uniform_set = 1;
 };
 
+/// The registers of every pipeline's one root signature on Direct3D 12,
+/// Shader Model 5.1: texture slot `n` is the shader resource view `t<n>`
+/// and uniform range `n` the constant buffer `b<n>`, each block laid out
+/// as std140 lays it.
+pub const direct3d_registers = struct {
+    /// The register space of every texture, uniform range and the sampler.
+    pub const space = 0;
+    /// The one sampler, bilinear and clamped to the edge, is `s<sampler>`.
+    pub const sampler = 0;
+    /// The instance attribute at `location` n is the per-instance input of
+    /// this semantic name, at semantic index n.
+    pub const instance_semantic = "ZUI_ATTRIBUTE";
+};
+
 comptime {
     std.debug.assert(@sizeOf(DrawUniforms) == 48);
     std.debug.assert(@offsetOf(DrawUniforms, "scene_texture_in_slot") == 16);
@@ -395,4 +430,12 @@ comptime {
         std.fmt.comptimePrint("layout(set = {d}, binding = slot) uniform texture2D", .{vulkan_bindings.texture_set}),
         std.fmt.comptimePrint("layout(std140, set = {d}, binding = range)", .{vulkan_bindings.uniform_set}),
     }) |declaration| std.debug.assert(std.mem.indexOf(u8, vulkan_preamble, declaration) != null);
+    const hlsl_sampler = std.fmt.comptimePrint("register(s{d})", .{direct3d_registers.sampler});
+    std.debug.assert(std.mem.indexOf(u8, shader_sources.Dialect.hlsl.preamble(), hlsl_sampler) != null);
+    const hlsl_vertex = Variant.primitiveVertex(.color).source(.hlsl);
+    for (0..instanceAttributes(.color).len) |location| {
+        const semantic = std.fmt.comptimePrint(": {s}{d},", .{ direct3d_registers.instance_semantic, location });
+        const last_semantic = std.fmt.comptimePrint(": {s}{d})", .{ direct3d_registers.instance_semantic, location });
+        std.debug.assert(std.mem.indexOf(u8, hlsl_vertex, semantic) != null or std.mem.indexOf(u8, hlsl_vertex, last_semantic) != null);
+    }
 }

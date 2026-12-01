@@ -308,13 +308,13 @@ const every_primitive_pipeline = pipelines: {
     break :pipelines descriptions[0..].*;
 };
 
-test "the primitive pipelines have code in GLSL, GLSL ES and SPIR-V, and in no other language yet" {
+test "the primitive pipelines have code in GLSL, GLSL ES, SPIR-V and HLSL, and none yet in MSL or WGSL" {
     try testing.expectEqual(8, every_primitive_pipeline.len);
     for (&every_primitive_pipeline) |*description| {
         for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
             const expected = switch (language) {
-                .glsl, .glsl_es, .spirv => true,
-                .hlsl, .msl, .wgsl => false,
+                .glsl, .glsl_es, .spirv, .hlsl => true,
+                .msl, .wgsl => false,
             };
             try testing.expectEqual(expected, description.codeFor(language) != null);
         }
@@ -350,12 +350,12 @@ fn pipelineOfMaterial(material: zui_gpu.MaterialDescription, format: zui_gpu.Tex
     return .{ .name = material.name, .shaders = material.shaders, .target_format = format, .instance_stride = instance_stride };
 }
 
-test "the blur's passes, the sheen material and the present have code in GLSL, GLSL ES and SPIR-V, and in no other language yet" {
+test "the blur's passes, the sheen material and the present have code in GLSL, GLSL ES, SPIR-V and HLSL, and none yet in MSL or WGSL" {
     for (every_drawing_pipeline[every_primitive_pipeline.len..]) |description| {
         for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
             const expected = switch (language) {
-                .glsl, .glsl_es, .spirv => true,
-                .hlsl, .msl, .wgsl => false,
+                .glsl, .glsl_es, .spirv, .hlsl => true,
+                .msl, .wgsl => false,
             };
             try testing.expectEqual(expected, description.codeFor(language) != null);
         }
@@ -374,6 +374,9 @@ test "a pass with no instances covers its target, and a pass over a primitive re
     const primitive_vertex = zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders.spirv.?.vertex.code;
     try testing.expectEqual(primitive_vertex, zui_gpu.pipelines.blurredBackdrop(.{ .colors = .extended_color }).shaders.spirv.?.vertex.code);
     try testing.expectEqual(primitive_vertex, zui_gpu.pipelines.sheenMaterial(.extended_color).shaders.spirv.?.vertex.code);
+    const primitive_hlsl_vertex = zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders.hlsl.?.vertex.code;
+    try testing.expectEqual(primitive_hlsl_vertex, zui_gpu.pipelines.blurredBackdrop(.{ .colors = .extended_color }).shaders.hlsl.?.vertex.code);
+    try testing.expectEqual(primitive_hlsl_vertex, zui_gpu.pipelines.sheenMaterial(.extended_color).shaders.hlsl.?.vertex.code);
     try testing.expectEqual(zui_gpu.TextureFormat.rgba8_unorm, zui_gpu.pipelines.present(.{}).target_format);
     try testing.expectEqual(zui_gpu.TextureFormat.rgba16_float, zui_gpu.pipelines.present(.{ .output = .scrgb_fp16 }).target_format);
 }
@@ -407,14 +410,32 @@ test "a blur's uniforms hold its region and two taps to an element" {
 
 test "an application's material is the hook's fragment stage around its color function" {
     const color_function = "vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback) { return fallback; }\n";
-    const without_spirv = zui_gpu.pipelines.material(.{ .name = "plain", .color_function = color_function });
-    try testing.expectEqual(null, without_spirv.shaders.spirv);
-    try testing.expect(std.mem.endsWith(u8, without_spirv.shaders.glsl.?.fragment.code, color_function));
+    const glsl_only = zui_gpu.pipelines.material(.{ .name = "plain", .color_function = color_function });
+    try testing.expectEqual(null, glsl_only.shaders.spirv);
+    try testing.expectEqual(null, glsl_only.shaders.hlsl);
+    try testing.expect(std.mem.endsWith(u8, glsl_only.shaders.glsl.?.fragment.code, color_function));
     try testing.expectStringStartsWith(zui_gpu.pipelines.materialVulkanSource("plain", color_function), "#version 450\n");
-    const sheen_spirv = comptime zui_gpu.pipelines.sheenMaterial(.color).shaders.spirv.?.fragment.code;
-    const with_spirv = zui_gpu.pipelines.material(.{ .name = "plain", .colors = .extended_color, .color_function = color_function, .spirv_fragment = sheen_spirv });
-    try testing.expectEqual(sheen_spirv, with_spirv.shaders.spirv.?.fragment.code);
-    try testing.expectEqual(zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders.spirv.?.vertex.code, with_spirv.shaders.spirv.?.vertex.code);
+    const sheen_shaders = comptime zui_gpu.pipelines.sheenMaterial(.color).shaders;
+    const precompiled = zui_gpu.pipelines.material(.{
+        .name = "plain",
+        .colors = .extended_color,
+        .color_function = color_function,
+        .spirv_fragment = sheen_shaders.spirv.?.fragment.code,
+        .hlsl_fragment = sheen_shaders.hlsl.?.fragment.code,
+    });
+    const primitive_shaders = zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders;
+    try testing.expectEqual(sheen_shaders.spirv.?.fragment.code, precompiled.shaders.spirv.?.fragment.code);
+    try testing.expectEqual(primitive_shaders.spirv.?.vertex.code, precompiled.shaders.spirv.?.vertex.code);
+    try testing.expectEqual(sheen_shaders.hlsl.?.fragment.code, precompiled.shaders.hlsl.?.fragment.code);
+    try testing.expectEqual(primitive_shaders.hlsl.?.vertex.code, precompiled.shaders.hlsl.?.vertex.code);
+}
+
+test "an application's HLSL material is the hook's fragment stage around its color function" {
+    const color_function = "float4 zuiMaterialColor(float2 position, float2 size, float4 fallback) { return fallback; }\n";
+    const source = zui_gpu.pipelines.materialHlslSource("plain", color_function);
+    try testing.expect(std.mem.endsWith(u8, source, color_function));
+    try testing.expect(std.mem.indexOf(u8, source, "float4 main(Varyings varyings) : SV_Target") != null);
+    try testing.expect(std.mem.indexOf(u8, source, "cbuffer zui_uniforms_1 : register(b1)") != null);
 }
 
 test "each SPIR-V stage is whole words, aligned, starting with SPIR-V's magic number" {
@@ -425,6 +446,66 @@ test "each SPIR-V stage is whole words, aligned, starting with SPIR-V's magic nu
             try testing.expectEqual(0, code.len % 4);
             try testing.expectEqual(0, @intFromPtr(code.ptr) % 4);
             try testing.expectEqual(0x07230203, std.mem.readInt(u32, code[0..4], .little));
+        }
+    }
+}
+
+test "each HLSL stage is a whole DXBC container, aligned, its size what its header says" {
+    for (&every_drawing_pipeline) |*description| {
+        const hlsl = description.shaders.hlsl.?;
+        for ([_][]const u8{ hlsl.vertex.code, hlsl.fragment.code }) |code| {
+            try testing.expect(code.len > 32);
+            try testing.expectEqual(0, @intFromPtr(code.ptr) % 4);
+            try testing.expectEqualStrings("DXBC", code[0..4]);
+            try testing.expectEqual(1, std.mem.readInt(u32, code[20..24], .little));
+            try testing.expectEqual(code.len, std.mem.readInt(u32, code[24..28], .little));
+            try testing.expect(std.mem.readInt(u32, code[28..32], .little) > 0);
+        }
+    }
+}
+
+const DxbcInput = struct { semantic: []const u8, index: u32, component_type: enum(u32) { uint = 1, float = 3, _ } };
+
+/// The entries of a DXBC container's input signature, its `ISGN` chunk.
+fn dxbcInputs(code: []const u8, inputs: []DxbcInput) ![]DxbcInput {
+    const chunk_count = std.mem.readInt(u32, code[28..32], .little);
+    for (0..chunk_count) |chunk| {
+        const offset = std.mem.readInt(u32, code[32 + 4 * chunk ..][0..4], .little);
+        if (!std.mem.eql(u8, code[offset..][0..4], "ISGN")) continue;
+        const signature = code[offset + 8 ..];
+        const count = std.mem.readInt(u32, signature[0..4], .little);
+        for (inputs[0..count], 0..) |*input, entry| {
+            const fields = signature[8 + 24 * entry ..];
+            const name_offset = std.mem.readInt(u32, fields[0..4], .little);
+            input.* = .{
+                .semantic = std.mem.sliceTo(signature[name_offset..], 0),
+                .index = std.mem.readInt(u32, fields[4..8], .little),
+                .component_type = @enumFromInt(std.mem.readInt(u32, fields[12..16], .little)),
+            };
+        }
+        return inputs[0..count];
+    }
+    return error.NoInputSignature;
+}
+
+test "the HLSL vertex stage reads each instance attribute at its semantic index, as its format arrives" {
+    const semantic = zui_gpu.pipelines.direct3d_registers.instance_semantic;
+    for (std.enums.values(zui_gpu.pipelines.Colors)) |colors| {
+        const vertex = switch (colors) {
+            inline else => |tag| zui_gpu.pipelines.primitives(.{ .colors = tag }).shaders.hlsl.?.vertex.code,
+        };
+        var storage: [16]DxbcInput = undefined;
+        const inputs = try dxbcInputs(vertex, &storage);
+        try testing.expectEqualStrings("SV_VertexID", inputs[0].semantic);
+        const attributes = zui_gpu.pipelines.instanceAttributes(colors);
+        try testing.expectEqual(attributes.len + 1, inputs.len);
+        for (attributes, inputs[1..]) |attribute, input| {
+            try testing.expectEqualStrings(semantic, input.semantic);
+            try testing.expectEqual(attribute.location, input.index);
+            try testing.expectEqual(@as(@TypeOf(input.component_type), switch (attribute.format) {
+                .uint8x4, .uint16x2, .uint16x4 => .uint,
+                .unorm8x4, .float16x4, .float32x4 => .float,
+            }), input.component_type);
         }
     }
 }

@@ -8,3 +8,4 @@
 *.otf binary
 *.wasm binary
 *.spv binary
+*.dxbc binary

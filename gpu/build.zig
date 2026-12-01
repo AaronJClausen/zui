@@ -34,15 +34,26 @@ pub fn build(b: *std.Build) void {
     addShaderSteps(b);
 }
 
-/// Neither step is part of `test` or `check`: each needs the Khronos tools
-/// on the path, and the build reads only the SPIR-V committed beside the
-/// sources.
+/// None of these steps is part of `test` or `check`: each needs the
+/// Khronos tools or the Windows SDK's fxc on the path, and the build reads
+/// only the SPIR-V and DXBC committed beside the sources.
 fn addShaderSteps(b: *std.Build) void {
-    const check_shaders = b.step("shaders-check", "Validate each GLSL and GLSL ES stage with glslangValidator and each committed SPIR-V file with spirv-val");
-    const regenerate_shaders = b.step("shaders", "Compile each stage's Vulkan GLSL into its committed SPIR-V file with glslangValidator");
+    const check_glsl = b.step("shaders-check-glsl", "Validate each GLSL and GLSL ES stage with glslangValidator and each committed SPIR-V file with spirv-val");
+    const check_hlsl = b.step("shaders-check-hlsl", "Compile each HLSL stage with fxc, warnings as errors");
+    const regenerate_spirv = b.step("shaders-spirv", "Compile each stage's Vulkan GLSL into its committed SPIR-V file with glslangValidator");
+    const regenerate_dxbc = b.step("shaders-dxbc", "Compile each stage's HLSL into its committed DXBC file with fxc");
+    const check_shaders = b.step("shaders-check", "Run shaders-check-glsl and shaders-check-hlsl");
+    const regenerate_shaders = b.step("shaders", "Run shaders-spirv and shaders-dxbc");
+    check_shaders.dependOn(check_glsl);
+    check_shaders.dependOn(check_hlsl);
+    regenerate_shaders.dependOn(regenerate_spirv);
+    regenerate_shaders.dependOn(regenerate_dxbc);
+
     const sources = b.addWriteFiles();
-    const update_sources = b.addUpdateSourceFiles();
-    regenerate_shaders.dependOn(&update_sources.step);
+    const update_spirv = b.addUpdateSourceFiles();
+    const update_dxbc = b.addUpdateSourceFiles();
+    regenerate_spirv.dependOn(&update_spirv.step);
+    regenerate_dxbc.dependOn(&update_dxbc.step);
     inline for (shader_sources.Variant.all) |variant| {
         const stage = comptime variant.stage.glslangName();
         const name = comptime variant.name;
@@ -50,19 +61,28 @@ fn addShaderSteps(b: *std.Build) void {
             const source = sources.add(@tagName(dialect) ++ "/" ++ name ++ ".glsl", comptime variant.source(dialect));
             const validate = glslang(b, "glslangValidator " ++ @tagName(dialect) ++ " " ++ name, &.{ "-S", stage });
             validate.addFileArg(source);
-            check_shaders.dependOn(&validate.step);
+            check_glsl.dependOn(&validate.step);
         }
         const validate_spirv = b.addSystemCommand(&.{ "spirv-val", "--target-env", "vulkan1.0" });
         validate_spirv.setName("spirv-val " ++ name);
         validate_spirv.addFileArg(b.path(comptime variant.spirvPath()));
         validate_spirv.stdio = .inherit;
-        check_shaders.dependOn(&validate_spirv.step);
+        check_glsl.dependOn(&validate_spirv.step);
 
         const vulkan_source = sources.add("vulkan/" ++ name ++ ".glsl", comptime variant.source(.vulkan));
-        const compile = glslang(b, "glslangValidator -V " ++ name, &.{ "-V", "-g0", "-S", stage, "-o" });
-        const spirv = compile.addOutputFileArg(name ++ ".spv");
-        compile.addFileArg(vulkan_source);
-        update_sources.addCopyFileToSource(spirv, comptime variant.spirvPath());
+        const compile_spirv = glslang(b, "glslangValidator -V " ++ name, &.{ "-V", "-g0", "-S", stage, "-o" });
+        const spirv = compile_spirv.addOutputFileArg(name ++ ".spv");
+        compile_spirv.addFileArg(vulkan_source);
+        update_spirv.addCopyFileToSource(spirv, comptime variant.spirvPath());
+
+        const hlsl_source = sources.add("hlsl/" ++ name ++ ".hlsl", comptime variant.source(.hlsl));
+        const compile_dxbc = b.addSystemCommand(&.{ "fxc", "/nologo", "/WX", "/T", comptime variant.stage.fxcProfile(), "/E", "main", "/Qstrip_debug", "/Qstrip_priv" });
+        compile_dxbc.setName("fxc " ++ name);
+        const dxbc = compile_dxbc.addPrefixedOutputFileArg("/Fo", name ++ ".dxbc");
+        compile_dxbc.addFileArg(hlsl_source);
+        compile_dxbc.stdio = .inherit;
+        check_hlsl.dependOn(&compile_dxbc.step);
+        update_dxbc.addCopyFileToSource(dxbc, comptime variant.dxbcPath());
     }
 }
 
