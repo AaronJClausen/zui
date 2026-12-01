@@ -32,7 +32,7 @@ slices it then.
 | `17-draw:02-scene-builder` The scene builder | done: the text wall in 102 µs and the box tree in 12.6 µs, in benchmarking mode |
 | `17-draw:03-cpu-reference` The CPU reference renderer | done |
 | `17-draw:04-conformance-on-the-reference` Conformance against the reference | done |
-| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | in progress: slices 1 to 3, raylib removed and the sokol and WebGL renderers on `zui_draw` (the tour on sokol from 165 draws and 978 KB a frame to 1.6 and 167 KB, on the page from 1.35 MB a frame to 79 KB) |
+| `17-draw:05-renderers-on-zui-draw` The renderers on the drawing stage | in progress: slices 1 to 4, raylib removed and the sokol and WebGL renderers on `zui_draw` (the tour on sokol from 165 draws and 978 KB a frame to 1.6 and 167 KB, on the page from 1.35 MB a frame to 79 KB), sokol run on Windows; Direct3D's pixels against the reference wait on `18-gpu:03-direct3d` |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:08-stacking-contexts` Stacking contexts | built; dialogs take the frame; counts within 2%; `bench-compare` deferred by the owner |
@@ -449,9 +449,10 @@ running.
 
 **Spec.** §3.2, §16.2.
 
-**Status.** In progress: slices 1 to 3, raylib removed and the sokol
-renderer and the page's drawer on `zui_draw`'s primitives. Whether the
-tour and the test card run on Windows waits on CI. The outline tracers
+**Status.** In progress: slices 1 to 4, raylib removed, the sokol
+renderer and the page's drawer on `zui_draw`'s primitives, and the sokol
+renderer run on Windows. Direct3D's pixels against the reference wait on
+`18-gpu:03-direct3d`. The outline tracers
 and the taps' copies are gone; each shape's coverage is the CPU
 reference's and a GLSL port of it in each renderer, until
 `18-gpu:02-shaders` writes the one shader set.
@@ -546,6 +547,28 @@ indications only):
 | after, one sample, text | 78,959 | 144,976 | 91.9 | 183 |
 | before, four samples, no text | 1,013,938 | 5,334,560 | 9.0 | 18 |
 | after, four samples, no text | 15,372 | 81,040 | 44.5 | 119 |
+
+Slice 4 ran the sokol renderer on Windows 11. `zig build test` and
+`zig build conformance` in `renderers/sokol/` pass: the suite and the
+comparison with the CPU reference at scales of 1, 1.25, 1.5 and 2, with
+one sample and four, through the sokol renderer on OpenGL (WGL), since
+sokol_gfx cannot read a frame back from Direct3D 11; Direct3D's pixels
+against the reference wait on `18-gpu:03-direct3d`. On Direct3D 11,
+`hosts/native/`'s `conformance` passes 61 of 61, the tour's
+`--frames 300 --cycle 30` in Debug and in ReleaseSafe and its
+`--visit-every-screen 30` (420 frames), the test card's `--frames 6` in
+both modes and the review's `--frames 30` end with 0 layer overflows, 0
+glyph atlas overflows and their diagnostics ok. `smoke`'s theme check
+crashed reading the text scale, a fault of the host's fixed by
+`16-defects:02` (`Host.setFieldsToDefaults`). The tour reports no draws
+or bytes uploaded, so none were counted on Windows. Three warnings every
+window logged are gone: the device asked for feature level 11_0 alone,
+and asks for 11_1 before 11_0; Direct3D's compiler warned of a division
+by zero in `edgeCoverage`, whose divisions by `b` run only when `b` is
+at least 1/4096, so dividing by `max(b, 1/4096)` changes no coverage;
+and, that warning gone, of an uninitialized result in `deviceEdge`,
+which now calls `edgeCoverage` once, last, with the same arguments as
+before. The shaders were regenerated.
 
 ## 17-draw:06-effects — Effects on the new pipeline
 

@@ -171,17 +171,26 @@ float edgeCoverage(float d, vec2 n) {
     if (d <= -outer) return 1.0;
     if (d >= outer) return 0.0;
     if (abs(d) <= inner) return 0.5 - d / a;
-    if (d < 0.0) return 1.0 - (d + outer) * (d + outer) / (2.0 * a * b);
-    return (outer - d) * (outer - d) / (2.0 * a * b);
+    // With `b` zero, `inner` is `outer` and these lines are unreachable;
+    // the `max` keeps Direct3D's compiler from warning of a division by
+    // zero on them.
+    float corner_area = 2.0 * a * max(b, 1.0 / 4096.0);
+    if (d < 0.0) return 1.0 - (d + outer) * (d + outer) / corner_area;
+    return (outer - d) * (outer - d) / corner_area;
 }
 
 float deviceEdge(float d, vec2 n) {
-    if (!hasTransform()) return edgeCoverage(d, n);
-    vec4 m = to_local_linear;
-    vec2 g = vec2(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
-    float len = sqrt(g.x * g.x + g.y * g.y);
-    if (len < 1.0 / 1048576.0) return d <= 0.0 ? 1.0 : 0.0;
-    return edgeCoverage(d / len, g / len);
+    // One call of `edgeCoverage`, last, keeps Direct3D's compiler from
+    // warning of an uninitialized result where it inlines two.
+    if (hasTransform()) {
+        vec4 m = to_local_linear;
+        vec2 g = vec2(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
+        float len = sqrt(g.x * g.x + g.y * g.y);
+        if (len < 1.0 / 1048576.0) return d <= 0.0 ? 1.0 : 0.0;
+        d = d / len;
+        n = g / len;
+    }
+    return edgeCoverage(d, n);
 }
 
 vec3 cornerDistance(uint corner_shape, vec2 q, float r) {

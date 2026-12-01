@@ -156,14 +156,14 @@ HRESULT zui_sokol_composition_create(HWND hwnd, UINT width, UINT height, void *s
     IDXGIDevice *dxgi_device = NULL;
     IDXGIAdapter *adapter = NULL;
     IDXGIFactory2 *factory = NULL;
-    D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
     HRESULT result = S_OK;
     if (shared_device) {
         self->device = (ID3D11Device *)shared_device;
         ID3D11Device_AddRef(self->device);
         ID3D11Device_GetImmediateContext(self->device, &self->context);
     } else {
-        result = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT, &level, 1, D3D11_SDK_VERSION, &self->device, NULL, &self->context);
+        result = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, sizeof(levels) / sizeof(levels[0]), D3D11_SDK_VERSION, &self->device, NULL, &self->context);
     }
     if (SUCCEEDED(result)) self->sample_count = supported_sample_count(self->device);
     if (SUCCEEDED(result)) result = ID3D11Device_QueryInterface(self->device, &iid_dxgi_device, (void **)&dxgi_device);
