@@ -12,6 +12,8 @@ pub const Dialect = enum {
     vulkan,
     /// Shader Model 5.1 for Direct3D 12, compiled offline to DXBC.
     hlsl,
+    /// WebGPU's, handed to its implementation as text.
+    wgsl,
 
     pub fn preamble(dialect: Dialect) []const u8 {
         return switch (dialect) {
@@ -19,6 +21,7 @@ pub const Dialect = enum {
             .glsl_es => "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n" ++ opengl_macros,
             .vulkan => "#version 450\n" ++ vulkan_macros,
             .hlsl => "SamplerState zui_sampler : register(s0);\n",
+            .wgsl => "@group(0) @binding(16) var zui_sampler: sampler;\n",
         };
     }
 
@@ -27,6 +30,7 @@ pub const Dialect = enum {
         return switch (dialect) {
             .glsl, .glsl_es, .vulkan => ".glsl",
             .hlsl => ".hlsl",
+            .wgsl => ".wgsl",
         };
     }
 
@@ -89,12 +93,50 @@ pub const Presenting = enum { sdr, scrgb_fp16 };
 pub const ColorFunction = struct {
     glsl: []const u8 = "",
     hlsl: []const u8 = "",
+    wgsl: []const u8 = "",
 
     fn of(color_function: ColorFunction, dialect: Dialect) []const u8 {
         return switch (dialect) {
             .glsl, .glsl_es, .vulkan => color_function.glsl,
             .hlsl => color_function.hlsl,
+            .wgsl => color_function.wgsl,
         };
+    }
+};
+
+/// What sets a variant's text apart, each field `ZUI_<FIELD>` in the
+/// shared parts: defined or not in GLSL and HLSL, and in WGSL, which has
+/// no preprocessor, a `bool` constant every variant declares.
+pub const Defines = struct {
+    extended_color: bool = false,
+    replace: bool = false,
+    present_scrgb: bool = false,
+
+    fn text(comptime defines: Defines, comptime dialect: Dialect) []const u8 {
+        comptime {
+            @setEvalBranchQuota(10_000);
+            var all: []const u8 = "";
+            for (@typeInfo(Defines).@"struct".fields) |field| {
+                const name = "ZUI_" ++ upperCase(field.name);
+                const defined = @field(defines, field.name);
+                all = all ++ switch (dialect) {
+                    .glsl, .glsl_es, .vulkan, .hlsl => if (defined) "#define " ++ name ++ "\n" else "",
+                    .wgsl => "const " ++ name ++ " = " ++ (if (defined) "true" else "false") ++ ";\n",
+                };
+            }
+            return all;
+        }
+    }
+
+    fn upperCase(comptime snake_case: []const u8) []const u8 {
+        comptime {
+            var upper: [snake_case.len]u8 = undefined;
+            for (snake_case, &upper) |letter, *upper_letter| {
+                upper_letter.* = if (letter >= 'a' and letter <= 'z') letter - ('a' - 'A') else letter;
+            }
+            const result = upper;
+            return &result;
+        }
     }
 };
 
@@ -105,8 +147,8 @@ pub const Variant = struct {
     /// `primitive_color.vert`: the compiled files' name, before `.spv` or
     /// `.dxbc`.
     name: []const u8,
-    /// Each defined, empty, after the preamble.
-    defines: []const []const u8 = &.{},
+    /// After the preamble.
+    defines: Defines = .{},
     /// The files of `src/shaders/` after the defines, in order, each
     /// named without its dialect's extension.
     parts: []const []const u8,
@@ -132,7 +174,7 @@ pub const Variant = struct {
         return .{
             .stage = .vertex,
             .name = "primitive_" ++ @tagName(colors) ++ ".vert",
-            .defines = if (colors == .extended_color) &.{"ZUI_EXTENDED_COLOR"} else &.{},
+            .defines = .{ .extended_color = colors == .extended_color },
             .parts = &.{ "draw_uniforms", "primitive_interface", "primitive.vert" },
         };
     }
@@ -145,10 +187,10 @@ pub const Variant = struct {
             .premultiplied_over => .{
                 .stage = .fragment,
                 .name = "primitive_" ++ @tagName(colors) ++ ".frag",
-                .defines = if (colors == .extended_color) &.{"ZUI_EXTENDED_COLOR"} else &.{},
+                .defines = .{ .extended_color = colors == .extended_color },
                 .parts = parts,
             },
-            .replace => .{ .stage = .fragment, .name = "primitive_replace.frag", .defines = &.{"ZUI_REPLACE"}, .parts = parts },
+            .replace => .{ .stage = .fragment, .name = "primitive_replace.frag", .defines = .{ .replace = true }, .parts = parts },
         };
     }
 
@@ -183,25 +225,28 @@ pub const Variant = struct {
     pub const sheen_material_fragment: Variant = .materialFragment("sheen", .{
         .glsl = @embedFile("shaders/sheen.material.glsl"),
         .hlsl = @embedFile("shaders/sheen.material.hlsl"),
+        .wgsl = @embedFile("shaders/sheen.material.wgsl"),
     });
 
     pub fn presentFragment(comptime presenting: Presenting) Variant {
         return .{
             .stage = .fragment,
             .name = "present_" ++ @tagName(presenting) ++ ".frag",
-            .defines = if (presenting == .scrgb_fp16) &.{"ZUI_PRESENT_SCRGB"} else &.{},
+            .defines = .{ .present_scrgb = presenting == .scrgb_fp16 },
             .parts = &.{ "draw_uniforms", "fragment", "present.frag" },
         };
     }
 
     pub fn source(comptime variant: Variant, comptime dialect: Dialect) []const u8 {
         comptime {
-            var text: []const u8 = dialect.preamble();
-            for (variant.defines) |define| text = text ++ "#define " ++ define ++ "\n";
-            if (dialect != .hlsl) text = text ++ switch (variant.stage) {
-                .vertex => "#define ZUI_VARYING out\n",
-                .fragment => "#define ZUI_VARYING in\n",
-            };
+            var text: []const u8 = dialect.preamble() ++ variant.defines.text(dialect);
+            switch (dialect) {
+                .glsl, .glsl_es, .vulkan => text = text ++ switch (variant.stage) {
+                    .vertex => "#define ZUI_VARYING out\n",
+                    .fragment => "#define ZUI_VARYING in\n",
+                },
+                .hlsl, .wgsl => {},
+            }
             for (variant.parts, 0..) |part, index| {
                 text = text ++ (if (index == 0) "" else "\n") ++ @embedFile("shaders/" ++ part ++ dialect.extension());
             }

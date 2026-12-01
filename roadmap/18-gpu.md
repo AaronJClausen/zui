@@ -172,7 +172,9 @@ ES 3.00 and Vulkan's GLSL share one source per stage, each given its
 dialect's preamble at comptime; the Vulkan GLSL is compiled to SPIR-V
 offline by `zig build shaders` in `gpu/`, and the SPIR-V committed. HLSL
 is Shader Model 5.1, one source per stage beside the GLSL, compiled to
-DXBC by fxc in the same step and committed.
+DXBC by fxc in the same step and committed. WGSL is one source per stage
+beside them too, a variant's defines given as `bool` constants, and
+embedded as text, since WebGPU compiles it.
 
 **Waits for** `18-gpu:01-contract`, `17-draw:03-cpu-reference`.
 
@@ -235,7 +237,43 @@ semantic, `ZUI_ATTRIBUTE` at index `location`, are written down once in
 27 to 30, reading each DXBC container's header and the vertex stage's
 input signature against `instanceAttributes`. No pixel has been drawn by
 the HLSL yet: `18-gpu:03-direct3d` checks it against the CPU reference.
-Next: WGSL and MSL, then sokol-shdc removed with
+Slice 4 is done: every stage of the set in WGSL for WebGPU, written by
+hand beside the GLSL and HLSL, line for line, in the same shared parts.
+WGSL has no preprocessor, so a variant's defines are now a struct of
+flags, `shader_sources.Defines`, which the GLSL and HLSL still receive
+as `#define`s and the WGSL as a `bool` constant each, branched on with
+`if`; the assembled GLSL, GLSL ES, Vulkan GLSL and HLSL of all 11
+variants hash the same as at `021fa51`, and `zig build shaders-spirv`
+leaves the committed SPIR-V unchanged. Each description's `wgsl` is the
+assembled text, entry point `main` in each stage; nothing is compiled or
+committed from it. `shaders-check-wgsl` validates all 11 stages with
+naga 30.0.2 and is part of `shaders-check`; CI calls the per-language
+steps and has no naga, so it runs no WGSL job yet. Where WGSL's rules
+differ from the GLSL's, the WGSL is restructured without changing a
+result: `#ifdef` alternatives become one function branching on its
+constant (`workingColor`, `gradientColorAt`, the present, and the
+`replace` fragment as `coverageAlone`); `touched.zw = …` builds
+`touched` from its two halves, since WGSL assigns no multi-component
+swizzle; a ternary is `select` only where both sides are pure, and an
+`if` where a side may discard or is costly (the rectangle's choice of
+gradient or solid fill, and its border's coverage); uniform members are
+read through their block's variable (`draw_uniforms.target_size`);
+`from` and `unorm`, which WGSL reserves, are renamed; and, as in HLSL,
+the vertex stage flips y for WebGPU's clip space. Every texture is read
+by `textureLoad` and no derivative is taken, so WGSL's uniformity
+analysis has nothing to reject. The binding layout is written down once
+in `pipelines.webgpu_bindings`: texture slot `n` at
+`@group(0) @binding(n)`, the sampler at `@group(0) @binding(16)`,
+uniform range `n` at `@group(1) @binding(n)`, and instance attribute `n`
+at `@location(n)`. An application's material gives
+`MaterialOptions.wgsl_color_function`, and `materialWgslSource` is its
+stage to validate; `sheenMaterial` ships `sheen.material.wgsl`. `gpu`'s
+tests go from 30 to 35: every description's entry points, every
+`@group`/`@binding` against `webgpu_bindings`, the vertex stage's
+`@location`s against `instanceAttributes`, each uniform block's WGSL
+layout member by member against its Zig struct, and the WGSL material.
+No pixel has been drawn by the WGSL yet: `18-gpu:07-webgpu` checks it
+against the CPU reference. Next: MSL, then sokol-shdc removed with
 `18-gpu:08-retire-sokol`.
 
 ## 18-gpu:03-direct3d — Direct3D

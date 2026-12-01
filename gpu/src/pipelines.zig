@@ -162,6 +162,12 @@ pub const MaterialOptions = struct {
     /// The DXBC compiled from `materialHlslSource`. Without it the
     /// material has no HLSL, and a Direct3D backend draws its fallback.
     hlsl_fragment: ?[]const u8 = null,
+    /// WGSL defining `fn zuiMaterialColor(point: vec2<f32>, size:
+    /// vec2<f32>, fallback: vec4<f32>) -> vec4<f32>`, as `color_function`
+    /// in GLSL, the parameters being
+    /// `material_uniforms.material_parameters[0]` and `[1]`. Without it
+    /// the material has no WGSL, and a WebGPU backend draws its fallback.
+    wgsl_color_function: ?[]const u8 = null,
 };
 
 /// The material hook: the pipeline a material's batch is drawn with in
@@ -178,6 +184,7 @@ pub const MaterialOptions = struct {
 ///     .color_function = @embedFile("aurora.glsl"),
 ///     .spirv_fragment = &aurora_spirv,
 ///     .hlsl_fragment = @embedFile("aurora.dxbc"),
+///     .wgsl_color_function = @embedFile("aurora.wgsl"),
 /// });
 /// try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
 /// ```
@@ -187,10 +194,14 @@ pub fn material(comptime options: MaterialOptions) gpu.MaterialDescription {
     return .{
         .name = options.name,
         .shaders = .{
-            .glsl = comptime glslCode(vertex, fragment, .glsl),
-            .glsl_es = comptime glslCode(vertex, fragment, .glsl_es),
+            .glsl = comptime assembledCode(vertex, fragment, .glsl),
+            .glsl_es = comptime assembledCode(vertex, fragment, .glsl_es),
             .spirv = if (options.spirv_fragment) |spirv_fragment| .{ .vertex = .{ .code = comptime vertex.spirv() }, .fragment = .{ .code = spirv_fragment } } else null,
             .hlsl = if (options.hlsl_fragment) |hlsl_fragment| .{ .vertex = .{ .code = comptime vertex.dxbc() }, .fragment = .{ .code = hlsl_fragment } } else null,
+            .wgsl = if (options.wgsl_color_function) |wgsl_color_function| .{
+                .vertex = .{ .code = comptime vertex.source(.wgsl) },
+                .fragment = .{ .code = comptime materialWgslSource(options.name, wgsl_color_function) },
+            } else null,
         },
     };
 }
@@ -214,6 +225,20 @@ pub fn materialVulkanSource(comptime material_name: []const u8, comptime color_f
 /// ```
 pub fn materialHlslSource(comptime material_name: []const u8, comptime color_function: []const u8) []const u8 {
     return comptime Variant.materialFragment(material_name, .{ .hlsl = color_function }).source(.hlsl);
+}
+
+/// The WGSL of a material's fragment stage, which `material` makes
+/// itself from `MaterialOptions.wgsl_color_function`, since WebGPU takes
+/// its shaders as text. Validating it while writing the material catches
+/// what a WebGPU backend would otherwise reject when it starts:
+///
+/// ```zig
+/// const aurora_wgsl = zui_gpu.pipelines.materialWgslSource("aurora", @embedFile("aurora.wgsl"));
+/// // Written to aurora.frag.wgsl, then:
+/// // naga aurora.frag.wgsl
+/// ```
+pub fn materialWgslSource(comptime material_name: []const u8, comptime color_function: []const u8) []const u8 {
+    return comptime Variant.materialFragment(material_name, .{ .wgsl = color_function }).source(.wgsl);
 }
 
 /// zui's own material: a soft band of a second color, the working color
@@ -263,14 +288,15 @@ pub const PresentUniforms = extern struct {
 
 fn shadersOf(comptime vertex: Variant, comptime fragment: Variant) contract.Shaders {
     return .{
-        .glsl = glslCode(vertex, fragment, .glsl),
-        .glsl_es = glslCode(vertex, fragment, .glsl_es),
+        .glsl = assembledCode(vertex, fragment, .glsl),
+        .glsl_es = assembledCode(vertex, fragment, .glsl_es),
         .spirv = .{ .vertex = .{ .code = vertex.spirv() }, .fragment = .{ .code = fragment.spirv() } },
         .hlsl = .{ .vertex = .{ .code = vertex.dxbc() }, .fragment = .{ .code = fragment.dxbc() } },
+        .wgsl = assembledCode(vertex, fragment, .wgsl),
     };
 }
 
-fn glslCode(comptime vertex: Variant, comptime fragment: Variant, comptime dialect: shader_sources.Dialect) contract.ShaderCode {
+fn assembledCode(comptime vertex: Variant, comptime fragment: Variant, comptime dialect: shader_sources.Dialect) contract.ShaderCode {
     return .{ .vertex = .{ .code = vertex.source(dialect) }, .fragment = .{ .code = fragment.source(dialect) } };
 }
 
@@ -413,6 +439,22 @@ pub const direct3d_registers = struct {
     pub const instance_semantic = "ZUI_ATTRIBUTE";
 };
 
+/// The bind groups of every pipeline's one layout on WebGPU, numbered as
+/// Vulkan's sets are. Texture slot `n` is a `texture_2d<f32>` at
+/// `@binding(n)` of `texture_group`, read only by `textureLoad`, so the
+/// tables' `rgba32_float` bind as unfilterable floats. Uniform range `n`
+/// is a uniform buffer at `@binding(n)` of `uniform_group`, each block's
+/// WGSL layout the same bytes as its std140 one. The instance attribute
+/// at `location` n is the vertex stage's `@location(n)`. Each stage's
+/// entry point is `main`, in a module of its own.
+pub const webgpu_bindings = struct {
+    pub const texture_group = 0;
+    /// The one sampler, bilinear and clamped to the edge, in
+    /// `texture_group`.
+    pub const sampler_binding = contract.max_texture_bindings;
+    pub const uniform_group = 1;
+};
+
 comptime {
     std.debug.assert(@sizeOf(DrawUniforms) == 48);
     std.debug.assert(@offsetOf(DrawUniforms, "scene_texture_in_slot") == 16);
@@ -432,6 +474,8 @@ comptime {
     }) |declaration| std.debug.assert(std.mem.indexOf(u8, vulkan_preamble, declaration) != null);
     const hlsl_sampler = std.fmt.comptimePrint("register(s{d})", .{direct3d_registers.sampler});
     std.debug.assert(std.mem.indexOf(u8, shader_sources.Dialect.hlsl.preamble(), hlsl_sampler) != null);
+    const wgsl_sampler = std.fmt.comptimePrint("@group({d}) @binding({d}) var zui_sampler: sampler;", .{ webgpu_bindings.texture_group, webgpu_bindings.sampler_binding });
+    std.debug.assert(std.mem.eql(u8, shader_sources.Dialect.wgsl.preamble(), wgsl_sampler ++ "\n"));
     const hlsl_vertex = Variant.primitiveVertex(.color).source(.hlsl);
     for (0..instanceAttributes(.color).len) |location| {
         const semantic = std.fmt.comptimePrint(": {s}{d},", .{ direct3d_registers.instance_semantic, location });

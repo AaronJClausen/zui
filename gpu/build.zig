@@ -35,19 +35,23 @@ pub fn build(b: *std.Build) void {
 }
 
 /// None of these steps is part of `test` or `check`: each needs the
-/// Khronos tools or the Windows SDK's fxc on the path, and the build reads
-/// only the SPIR-V and DXBC committed beside the sources.
+/// Khronos tools, the Windows SDK's fxc or naga on the path, and the build
+/// reads only the SPIR-V and DXBC committed beside the sources and the
+/// WGSL it assembles itself.
 fn addShaderSteps(b: *std.Build) void {
     const check_glsl = b.step("shaders-check-glsl", "Validate each GLSL and GLSL ES stage with glslangValidator and each committed SPIR-V file with spirv-val");
     const check_hlsl = b.step("shaders-check-hlsl", "Compile each HLSL stage with fxc, warnings as errors");
+    const check_wgsl = b.step("shaders-check-wgsl", "Validate each WGSL stage with naga");
     const regenerate_spirv = b.step("shaders-spirv", "Compile each stage's Vulkan GLSL into its committed SPIR-V file with glslangValidator");
     const regenerate_dxbc = b.step("shaders-dxbc", "Compile each stage's HLSL into its committed DXBC file with fxc");
-    const check_shaders = b.step("shaders-check", "Run shaders-check-glsl and shaders-check-hlsl");
+    const check_shaders = b.step("shaders-check", "Run shaders-check-glsl, shaders-check-hlsl and shaders-check-wgsl");
     const regenerate_shaders = b.step("shaders", "Run shaders-spirv and shaders-dxbc");
     check_shaders.dependOn(check_glsl);
     check_shaders.dependOn(check_hlsl);
+    check_shaders.dependOn(check_wgsl);
     regenerate_shaders.dependOn(regenerate_spirv);
     regenerate_shaders.dependOn(regenerate_dxbc);
+    const naga = nagaProgram(b);
 
     const sources = b.addWriteFiles();
     const update_spirv = b.addUpdateSourceFiles();
@@ -83,7 +87,28 @@ fn addShaderSteps(b: *std.Build) void {
         compile_dxbc.stdio = .inherit;
         check_hlsl.dependOn(&compile_dxbc.step);
         update_dxbc.addCopyFileToSource(dxbc, comptime variant.dxbcPath());
+
+        const wgsl_source = sources.add("wgsl/" ++ name ++ ".wgsl", comptime variant.source(.wgsl));
+        if (naga) |naga_path| {
+            const validate_wgsl = b.addSystemCommand(&.{naga_path});
+            validate_wgsl.setName("naga " ++ name);
+            validate_wgsl.addFileArg(wgsl_source);
+            validate_wgsl.stdio = .inherit;
+            check_wgsl.dependOn(&validate_wgsl.step);
+        }
     }
+    if (naga == null) check_wgsl.dependOn(&b.addFail("naga is neither on the path nor in cargo's bin directory; install it with `cargo install naga-cli --locked`").step);
+}
+
+/// cargo installs into `~/.cargo/bin`, which is often not on the path.
+fn nagaProgram(b: *std.Build) ?[]const u8 {
+    const cargo_bin = if (b.graph.environ_map.get("CARGO_HOME")) |cargo_home|
+        b.pathJoin(&.{ cargo_home, "bin" })
+    else if (b.graph.environ_map.get("HOME")) |home|
+        b.pathJoin(&.{ home, ".cargo", "bin" })
+    else
+        return b.findProgram(&.{"naga"}, &.{}) catch null;
+    return b.findProgram(&.{"naga"}, &.{cargo_bin}) catch null;
 }
 
 /// Its output is shown as it prints it, the name of each file it read

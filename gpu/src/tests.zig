@@ -308,13 +308,13 @@ const every_primitive_pipeline = pipelines: {
     break :pipelines descriptions[0..].*;
 };
 
-test "the primitive pipelines have code in GLSL, GLSL ES, SPIR-V and HLSL, and none yet in MSL or WGSL" {
+test "the primitive pipelines have code in GLSL, GLSL ES, SPIR-V, HLSL and WGSL, and none yet in MSL" {
     try testing.expectEqual(8, every_primitive_pipeline.len);
     for (&every_primitive_pipeline) |*description| {
         for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
             const expected = switch (language) {
-                .glsl, .glsl_es, .spirv, .hlsl => true,
-                .msl, .wgsl => false,
+                .glsl, .glsl_es, .spirv, .hlsl, .wgsl => true,
+                .msl => false,
             };
             try testing.expectEqual(expected, description.codeFor(language) != null);
         }
@@ -350,12 +350,12 @@ fn pipelineOfMaterial(material: zui_gpu.MaterialDescription, format: zui_gpu.Tex
     return .{ .name = material.name, .shaders = material.shaders, .target_format = format, .instance_stride = instance_stride };
 }
 
-test "the blur's passes, the sheen material and the present have code in GLSL, GLSL ES, SPIR-V and HLSL, and none yet in MSL or WGSL" {
+test "the blur's passes, the sheen material and the present have code in GLSL, GLSL ES, SPIR-V, HLSL and WGSL, and none yet in MSL" {
     for (every_drawing_pipeline[every_primitive_pipeline.len..]) |description| {
         for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
             const expected = switch (language) {
-                .glsl, .glsl_es, .spirv, .hlsl => true,
-                .msl, .wgsl => false,
+                .glsl, .glsl_es, .spirv, .hlsl, .wgsl => true,
+                .msl => false,
             };
             try testing.expectEqual(expected, description.codeFor(language) != null);
         }
@@ -413,6 +413,7 @@ test "an application's material is the hook's fragment stage around its color fu
     const glsl_only = zui_gpu.pipelines.material(.{ .name = "plain", .color_function = color_function });
     try testing.expectEqual(null, glsl_only.shaders.spirv);
     try testing.expectEqual(null, glsl_only.shaders.hlsl);
+    try testing.expectEqual(null, glsl_only.shaders.wgsl);
     try testing.expect(std.mem.endsWith(u8, glsl_only.shaders.glsl.?.fragment.code, color_function));
     try testing.expectStringStartsWith(zui_gpu.pipelines.materialVulkanSource("plain", color_function), "#version 450\n");
     const sheen_shaders = comptime zui_gpu.pipelines.sheenMaterial(.color).shaders;
@@ -436,6 +437,179 @@ test "an application's HLSL material is the hook's fragment stage around its col
     try testing.expect(std.mem.endsWith(u8, source, color_function));
     try testing.expect(std.mem.indexOf(u8, source, "float4 main(Varyings varyings) : SV_Target") != null);
     try testing.expect(std.mem.indexOf(u8, source, "cbuffer zui_uniforms_1 : register(b1)") != null);
+}
+
+test "an application's WGSL material is the hook's fragment stage around its color function" {
+    const color_function = "fn zuiMaterialColor(point: vec2<f32>, size: vec2<f32>, fallback: vec4<f32>) -> vec4<f32> { return fallback; }\n";
+    const source = zui_gpu.pipelines.materialWgslSource("plain", color_function);
+    try testing.expect(std.mem.endsWith(u8, source, color_function));
+    try testing.expect(std.mem.indexOf(u8, source, "@group(1) @binding(1) var<uniform> material_uniforms: MaterialUniforms;") != null);
+    const with_wgsl = zui_gpu.pipelines.material(.{
+        .name = "plain",
+        .colors = .extended_color,
+        .color_function = "vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback) { return fallback; }\n",
+        .wgsl_color_function = color_function,
+    });
+    try testing.expectEqualStrings(source, with_wgsl.shaders.wgsl.?.fragment.code);
+    try testing.expectEqualStrings(zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders.wgsl.?.vertex.code, with_wgsl.shaders.wgsl.?.vertex.code);
+}
+
+test "each WGSL stage is one entry point, named as its description names it" {
+    for (&every_drawing_pipeline) |*description| {
+        const wgsl = description.shaders.wgsl.?;
+        for ([_]struct { zui_gpu.ShaderStage, []const u8, []const u8 }{
+            .{ wgsl.vertex, "@vertex\nfn ", "@fragment" },
+            .{ wgsl.fragment, "@fragment\nfn ", "@vertex" },
+        }) |stage_and_attributes| {
+            const stage, const attribute, const other_attribute = stage_and_attributes;
+            try testing.expectEqual(1, std.mem.count(u8, stage.code, attribute));
+            try testing.expectEqual(0, std.mem.count(u8, stage.code, other_attribute));
+            const entry_at = std.mem.indexOf(u8, stage.code, attribute).? + attribute.len;
+            try testing.expectStringStartsWith(stage.code[entry_at..], stage.entry);
+            try testing.expectEqual('(', stage.code[entry_at + stage.entry.len]);
+        }
+    }
+}
+
+test "the WGSL binds each texture, the sampler and each uniform block where webgpu_bindings says" {
+    const bindings = zui_gpu.pipelines.webgpu_bindings;
+    var texture_slots_seen: std.StaticBitSet(zui_gpu.max_texture_bindings) = .initEmpty();
+    var declarations: usize = 0;
+    for (&every_drawing_pipeline) |*description| {
+        const wgsl = description.shaders.wgsl.?;
+        for ([_][]const u8{ wgsl.vertex.code, wgsl.fragment.code }) |code| {
+            var rest = code;
+            while (std.mem.indexOf(u8, rest, "@group(")) |at| {
+                rest = rest[at..];
+                const line = rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len];
+                var numbers = std.mem.tokenizeAny(u8, line, "@group() binding");
+                const group = try std.fmt.parseInt(u32, numbers.next().?, 10);
+                const binding = try std.fmt.parseInt(u32, numbers.next().?, 10);
+                const declared = line[std.mem.indexOf(u8, line, " var").? + " var".len ..];
+                const name = std.mem.trimStart(u8, declared[0..std.mem.indexOfScalar(u8, declared, ':').?], "<uniform> ");
+                if (std.mem.startsWith(u8, declared, "<uniform> ")) {
+                    try testing.expectEqual(bindings.uniform_group, group);
+                    const range: u32 = if (std.mem.eql(u8, name, "draw_uniforms")) zui_gpu.pipelines.uniform_ranges.draw else zui_gpu.pipelines.uniform_ranges.pass;
+                    try testing.expectEqual(range, binding);
+                } else if (std.mem.eql(u8, name, "zui_sampler")) {
+                    try testing.expectEqual(bindings.texture_group, group);
+                    try testing.expectEqual(bindings.sampler_binding, binding);
+                } else {
+                    try testing.expectEqual(bindings.texture_group, group);
+                    try testing.expectEqual(binding, try std.fmt.parseInt(u32, name["zui_texture_".len..], 10));
+                    try testing.expectStringEndsWith(line, ": texture_2d<f32>;");
+                    texture_slots_seen.set(binding);
+                }
+                declarations += 1;
+                rest = rest[line.len..];
+            }
+        }
+    }
+    try testing.expect(declarations > 2 * every_drawing_pipeline.len);
+    try testing.expectEqual(zui_gpu.pipelines.texture_slots.source + 1, texture_slots_seen.count());
+    try testing.expect(texture_slots_seen.isSet(zui_gpu.pipelines.texture_slots.source));
+}
+
+test "the WGSL vertex stage reads each instance attribute at its location, as its format arrives" {
+    for (std.enums.values(zui_gpu.pipelines.Colors)) |colors| {
+        const vertex = switch (colors) {
+            inline else => |tag| zui_gpu.pipelines.primitives(.{ .colors = tag }).shaders.wgsl.?.vertex.code,
+        };
+        const attributes = zui_gpu.pipelines.instanceAttributes(colors);
+        var rest = vertex[std.mem.indexOf(u8, vertex, "@vertex").?..];
+        for (attributes) |attribute| {
+            const at = std.mem.indexOf(u8, rest, "@location(").?;
+            rest = rest[at + "@location(".len ..];
+            const line = rest[0..std.mem.indexOfScalar(u8, rest, '\n').?];
+            try testing.expectEqual(attribute.location, try std.fmt.parseInt(u32, line[0..std.mem.indexOfScalar(u8, line, ')').?], 10));
+            try testing.expectStringStartsWith(line[std.mem.indexOfScalar(u8, line, ' ').? + 1 ..], "instance_");
+            const scalar = switch (attribute.format) {
+                .uint8x4, .uint16x2, .uint16x4 => "<u32>,",
+                .unorm8x4, .float16x4, .float32x4 => "<f32>,",
+            };
+            try testing.expectStringEndsWith(line, scalar);
+        }
+        try testing.expectEqual(null, std.mem.indexOf(u8, rest, "@location("));
+    }
+}
+
+const WgslLayout = struct {
+    alignment: u32,
+    size: u32,
+
+    /// Each type's alignment and size in WGSL's uniform address space.
+    fn ofType(type_name: []const u8) !WgslLayout {
+        if (std.mem.eql(u8, type_name, "f32") or std.mem.eql(u8, type_name, "u32") or std.mem.eql(u8, type_name, "i32")) return .{ .alignment = 4, .size = 4 };
+        if (std.mem.startsWith(u8, type_name, "vec")) {
+            const components = type_name[3] - '0';
+            return .{ .alignment = if (components == 2) 8 else 16, .size = 4 * components };
+        }
+        if (std.mem.startsWith(u8, type_name, "array<")) {
+            const inside = type_name["array<".len .. type_name.len - 1];
+            const comma = std.mem.lastIndexOfScalar(u8, inside, ',').?;
+            const element = try ofType(inside[0..comma]);
+            const count = try std.fmt.parseInt(u32, std.mem.trim(u8, inside[comma + 1 ..], " "), 10);
+            const stride = std.mem.alignForward(u32, element.size, element.alignment);
+            try testing.expectEqual(0, stride % 16);
+            return .{ .alignment = std.mem.alignForward(u32, element.alignment, 16), .size = count * stride };
+        }
+        return error.UnknownWgslType;
+    }
+};
+
+/// Fails unless each member of the WGSL struct `struct_name` in `code`
+/// lies at the offset, with the size, of the field of `Zig` it is paired
+/// with, and the struct fits in `Zig`'s bytes.
+fn expectWgslStructMatches(comptime Zig: type, code: []const u8, struct_name: []const u8, wgsl_to_zig: []const [2][]const u8) !void {
+    const header = try std.mem.concat(testing.allocator, u8, &.{ "struct ", struct_name, " {\n" });
+    defer testing.allocator.free(header);
+    const body_at = std.mem.indexOf(u8, code, header).? + header.len;
+    const body = code[body_at .. body_at + std.mem.indexOf(u8, code[body_at..], "};").?];
+    var offset: u32 = 0;
+    var largest_alignment: u32 = 1;
+    var members = std.mem.tokenizeScalar(u8, body, '\n');
+    var paired: usize = 0;
+    while (members.next()) |line| {
+        const member = std.mem.trim(u8, line, " ,");
+        const colon = std.mem.indexOf(u8, member, ": ").?;
+        const layout = try WgslLayout.ofType(member[colon + 2 ..]);
+        offset = std.mem.alignForward(u32, offset, layout.alignment);
+        largest_alignment = @max(largest_alignment, layout.alignment);
+        const zig_name = for (wgsl_to_zig) |pair| {
+            if (std.mem.eql(u8, pair[0], member[0..colon])) break pair[1];
+        } else return error.UnpairedWgslMember;
+        inline for (@typeInfo(Zig).@"struct".fields) |field| {
+            if (std.mem.eql(u8, field.name, zig_name)) {
+                try testing.expectEqual(@as(u32, @offsetOf(Zig, field.name)), offset);
+                try testing.expectEqual(@as(u32, @sizeOf(field.type)), layout.size);
+                paired += 1;
+            }
+        }
+        offset += layout.size;
+    }
+    try testing.expectEqual(wgsl_to_zig.len, paired);
+    try testing.expect(std.mem.alignForward(u32, offset, largest_alignment) <= @sizeOf(Zig));
+}
+
+test "each WGSL uniform block lays out the bytes of its Zig struct" {
+    const pipelines = zui_gpu.pipelines;
+    try expectWgslStructMatches(pipelines.DrawUniforms, pipelines.primitives(.{}).shaders.wgsl.?.vertex.code, "DrawUniforms", &.{
+        .{ "target_size", "target_size" },
+        .{ "rows_count_up", "rows_count_up" },
+        .{ "reserved_frame_word", "reserved" },
+        .{ "scene_texture_in_slot", "scene_texture_in_slot" },
+    });
+    try expectWgslStructMatches(pipelines.BlurUniforms, pipelines.blurHorizontally(.{}).shaders.wgsl.?.fragment.code, "BlurUniforms", &.{
+        .{ "blur_region", "region" },
+        .{ "blur_tap_count", "tap_count" },
+        .{ "blur_taps", "taps" },
+    });
+    try expectWgslStructMatches(extern struct { parameters: zui_gpu.MaterialParameters }, pipelines.sheenMaterial(.color).shaders.wgsl.?.fragment.code, "MaterialUniforms", &.{
+        .{ "material_parameters", "parameters" },
+    });
+    try expectWgslStructMatches(pipelines.PresentUniforms, pipelines.present(.{ .output = .scrgb_fp16 }).shaders.wgsl.?.fragment.code, "PresentUniforms", &.{
+        .{ "sdr_white", "sdr_white" },
+    });
 }
 
 test "each SPIR-V stage is whole words, aligned, starting with SPIR-V's magic number" {
