@@ -50,6 +50,7 @@ const TourOnHost = struct {
     pub const Host = Tour.Host;
     pub const Renderer = Tour.Renderer;
     pub const Text = Tour.Text;
+    pub const profile = Tour.profile;
 
     tour: Tour,
     sources: *zui_tour.Sources,

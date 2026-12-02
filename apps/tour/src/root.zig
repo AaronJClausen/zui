@@ -231,6 +231,9 @@ pub fn App(comptime config: Config) type {
         });
         pub const Text = kit.Text;
         pub const Ui = kit.Ui;
+        /// Each of the tour's sources may sleep on a thread of its own at
+        /// once, beside the UI thread and the collector's writer.
+        pub const profile: zui_profile.Config = .{ .max_threads = 96 };
 
         const counts_layer_overflows = @hasField(Renderer, "layer_overflows");
         const counts_glyph_overflows = @hasDecl(Renderer, "glyphOverflows");

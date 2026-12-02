@@ -70,7 +70,9 @@ ReleaseFast, the tour built with `-Dzui-profile=true`), before at
   Records dropped past `max_threads` went from 248 to 288: this run
   starts some 30 tasks that sleep at once on a pool of about as many
   threads, more than 16 rings can hold at once whatever is given back,
-  and the `collector_dropped` finding says so.
+  and the `collector_dropped` finding says so. The tour now declares
+  `max_threads = 96` in its `profile`: its `--visit-every-screen 20` run
+  reached 53 rings at once and dropped nothing.
 - the name and commit read "zui-host-tour (the executable's name),
   commit b9dc79b24978-dirty (git, at build time)", before "unnamed,
   commit unknown".
