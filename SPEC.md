@@ -194,7 +194,7 @@ does not exist yet; the stage that adds it is named.
 | `renderers/` | renderers, one package each: today `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: one for each output family, the GPU renderer and the CPU renderer beside the terminal's; `sokol/` leaves with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
 | `profile/` *(planned: stage 26)* | `zui-profile`, the profiler's analyzer, a native program; the collector it reads is the module `zui_profile`, in `core/zui_profile/` (§19.12) |
 | `agent/` *(planned: stage 29)* | `zui-agent`, the agents' program, which starts and attaches to applications, sends them requests, runs and exports scripts, audits and serves MCP tools, and the headless targets of zui's apps; the side inside the application is the module `zui_agent`, in `core/zui_agent/` (§19.14) |
-| `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-on-its-own-wire`, `21-windowing:05-x11-on-its-own-wire`), and the mobile hosts join it (stage 24) |
+| `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-wire`, `21-windowing:05-x11-wire`), and the mobile hosts join it (stage 24) |
 
 ### 3.3 The module boundary
 
@@ -667,7 +667,7 @@ pub fn Relay(comptime Record: type) type {   // as `Waker`: the listener's point
 
 *The vocabulary of the second breaking change (`20-input:01-contract`).
 The core, the modules and the wire adopt it in
-`20-input:02-core-and-modules-adopt`, the hosts in
+`20-input:02-core-modules-adopt`, the hosts in
 `20-input:04-hosts-adopt`, and the settings in
 `20-input:05-system-settings`; ARCHITECTURE.md §7 lists what the code
 does not carry yet.* Each part names the facility it maps to on Windows,
@@ -1110,8 +1110,7 @@ pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest 
   `zuiApply`, so declaration does no work, and two calls of one kind
   have answers of their own. An answer the source refuses is reported as
   any refusal is (§14.7). A replay carries none out: the answers arrive
-  as the recorded deliveries. *(Planned:
-  `20-input:03-requests-in-the-frame`.)*
+  as the recorded deliveries. *(Planned: `20-input:03-frame-requests`.)*
 
 | Request | Windows | Wayland | X11 | The web | Android | iOS |
 |---|---|---|---|---|---|---|
@@ -1266,7 +1265,7 @@ pub fn inputOrigins(self: *const Self, id: Id) EventOrigins    // the origins of
 ### 7.6 Moving to it
 
 The second breaking change lands in one release
-(`20-input:02-core-and-modules-adopt`, with the wire's version 2). An
+(`20-input:02-core-modules-adopt`, with the wire's version 2). An
 application changes:
 
 - `ui.requestTextInput(editable, caret)` to
@@ -3873,7 +3872,7 @@ graphics API: it starts a device, keeps the textures, buffers,
 swapchains and pipelines it is told to make, and runs passes of draws.
 It holds no drawing of its own: the scene builder has already made the
 primitives, and the shaders (`18-gpu:02-shaders`) compute their pixels.
-The GPU renderer (`17-draw:05-renderers-on-zui-draw`) drives a set of
+The GPU renderer (`17-draw:05-renderers-on-draw`) drives a set of
 backends through `zui_gpu.Gpu`, below. Nothing is here that the drawing
 stage does not need.
 
@@ -6521,7 +6520,7 @@ A versioned, little-endian encoding of both sides of the frame boundary:
 records in, frames out, as deltas from the previous frame. Its version
 is 2, the second breaking change's (§7), and changes with nothing else:
 a stream of version 1 is refused with `error.UnsupportedVersion`.
-*(Version 2 is planned: `20-input:02-core-and-modules-adopt`.)*
+*(Version 2 is planned: `20-input:02-core-modules-adopt`.)*
 
 ```zig
 pub fn writeHeader(writer: *std.Io.Writer, fingerprint: ?u64) !void   // fingerprintOf(&fonts)
@@ -8503,19 +8502,19 @@ ran out; raise it in zui_agent.Config".
 #### 19.14.10 Origin
 
 *(Stated with the record in §7.5; planned:
-`20-input:02-core-and-modules-adopt`.)* Every event in the record
-carries its origin: `host`, what the host's poll reported;
-`application`, what the application appended in `zuiRecord`; or `agent`,
-what `zui_agent` appended. The record builder sets it, as `zui_app`
-hands the builder to each in turn, so no host or application can append
-an event of another origin. Relay, replay, the wire's records and a
-session's recording keep it, so a replayed session knows whose input
-each event was. The core applies an event the same whatever its origin,
-except where a layer takes input of one origin alone, as `zui_assist`'s
-person-only pages take only the host's (§19.15.4); what `zui_assist`
-appends for an agent is of the `agent` origin too; and an interaction
-query says which origin answered it, `ui.inputOrigins(id)` and
-`Click.origin`. §7.5 states it with the record.
+`20-input:02-core-modules-adopt`.)* Every event in the record carries
+its origin: `host`, what the host's poll reported; `application`, what
+the application appended in `zuiRecord`; or `agent`, what `zui_agent`
+appended. The record builder sets it, as `zui_app` hands the builder to
+each in turn, so no host or application can append an event of another
+origin. Relay, replay, the wire's records and a session's recording keep
+it, so a replayed session knows whose input each event was. The core
+applies an event the same whatever its origin, except where a layer
+takes input of one origin alone, as `zui_assist`'s person-only pages
+take only the host's (§19.15.4); what `zui_assist` appends for an agent
+is of the `agent` origin too; and an interaction query says which origin
+answered it, `ui.inputOrigins(id)` and `Click.origin`. §7.5 states it
+with the record.
 
 #### 19.14.11 `zui-agent`
 
@@ -9588,9 +9587,9 @@ the second, which must end `.cancelled`.
 
 #### 19.15.10 A user's own agent
 
-*(planned: `30-assist:10-bring-your-own-agent`)*. An agent of the user's
-own reaches the application once the person pairs it, and only through
-its grants.
+*(planned: `30-assist:10-users-own-agent`)*. An agent of the user's own
+reaches the application once the person pairs it, and only through its
+grants.
 
 - **The channel** is `zui_agent`'s protocol (§19.14.2) on a Unix socket
   of the user's, `$XDG_RUNTIME_DIR/zui-assist/<application>.sock`, or
@@ -9843,9 +9842,9 @@ and their difference, item by item, once.
   sample a pixel and with four, and compares each pixel with the CPU
   reference's within the tolerance of the kinds that drew it; a full
   draw list or glyph atlas fails it. Until
-  `17-draw:05-renderers-on-zui-draw` puts the page on `zui_draw`, it
-  fails only at a rectangle's interior, and reports every other kind's
-  largest difference and pixels beyond its tolerance, temporarily.
+  `17-draw:05-renderers-on-draw` puts the page on `zui_draw`, it fails
+  only at a rectangle's interior, and reports every other kind's largest
+  difference and pixels beyond its tolerance, temporarily.
 - **Compile-error tests** for every message in this document.
 - **Sources under ThreadSanitizer,** with many producers against a
   reader that swaps at random intervals, and on a single-threaded `Io`
@@ -10032,7 +10031,7 @@ Three rules hold throughout:
 ## 22. Open questions
 
 A question that would change this document is listed here until it is
-settled, and its outcome is recorded in `roadmap/decisions.md`.
+settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
 
 1. **A catalog over the base language.** §19.13.1 lets a catalog leave a
    message out when a catalog *between it and the base* has it, so
@@ -10041,7 +10040,7 @@ settled, and its outcome is recorded in `roadmap/decisions.md`.
    out a message that an earlier catalog of its own language in its
    chain has, which frees `en-GB` and still makes `fr` complete, so
    French never falls back to English unnoticed. The other option keeps
-   the rule as written (`roadmap/decisions.md`, *Open*).
+   the rule as written (`docs/roadmap/decisions.md`, *Open*).
 
 2. **The bounds of a character, for accessibility.** A platform's text
    pattern asks for the rectangle of any range of a field's text (UI
@@ -10055,7 +10054,7 @@ settled, and its outcome is recorded in `roadmap/decisions.md`.
    The other option adds each line's box and byte range to a text node,
    which a host divides further, at a cost in every frame with the
    feature on, and is taken by `23-accessibility:01-semantics` if a
-   screen reader's checks need it (`roadmap/decisions.md`, *Open*).
+   screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
 
 3. **A frame for a stream's new frame alone.** A producer that finishes
    a frame wakes the host, and zui declares, lays out and draws a whole
@@ -10066,4 +10065,4 @@ settled, and its outcome is recorded in `roadmap/decisions.md`.
    other option has the renderer draw its last scene again with the
    stream's newer frame, declaring nothing, which saves the declaration
    but makes a frame that no record made and that a replay cannot
-   reproduce (`roadmap/decisions.md`, *Open*).
+   reproduce (`docs/roadmap/decisions.md`, *Open*).

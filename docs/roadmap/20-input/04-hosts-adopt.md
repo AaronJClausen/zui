@@ -1,0 +1,56 @@
+## 20-input:04-hosts-adopt — The hosts report it
+
+Each existing host sends everything of the new vocabulary its platform
+already gives it.
+
+**Grounding** (at `dbdf313`, the audit's findings,
+`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §5).
+
+- **F-15: IME composition is specified and absent.** SPEC.md §7.1 lists
+  a `composition` event and an `os_gesture` event, and §11.1 a
+  `ui.composition()` query. `core/src/input.zig:224`'s `Event` has
+  neither, and ARCHITECTURE.md §7 does not list the difference. The
+  Linux host keeps the preedit text and cannot report it, though it
+  tells IBus that the client draws it
+  (`hosts/native/linux/text_input.zig:10`,
+  `hosts/native/linux/ibus.zig:25`). The Windows host handles no
+  `WM_IME_*` message. The web host sends only committed text
+  (`hosts/web/web/page_text_field.mjs:28`). No host is told the text
+  around the caret or what a field is for.
+- **F-16: Pointer, wheel and key events carry too little.** A pointer
+  event has no modifiers and three buttons (`core/src/input.zig:14`,
+  `:27`), so a table cannot add to a selection with a click
+  (ARCHITECTURE.md §7). `Wheel` is a position and a delta: no unit, no
+  phase, no modifiers (`:94`), though SPEC.md §7.1 says "precise or in
+  lines". A key is a logical key and an opaque scancode (`:203`), with
+  no keypad, media or keys past F12; physical keys are open question 1
+  (SPEC.md §22). There are no gamepad events, no relative pointer motion
+  and no pointer lock.
+- **F-19: Lifecycle and environment stop short of mobile.** `Lifecycle`
+  is sleep, wake, a terminate request and low memory
+  (`core/src/input.zig:267`). The environment has no safe-area insets,
+  no keyboard occlusion, and no word for whether the pointer is coarse
+  or can hover. A renderer's `init` needs a surface, so an application
+  cannot start before its first surface exists
+  (`core/src/host.zig:202`). Dialogs, drops and file watching speak
+  paths, not grants (`core/src/services.zig:57`). The Windows host never
+  reports `text_scale`, `locale` or `direction`.
+
+**Plan.** Modifiers, buttons, the wheel's unit and phase, physical keys,
+composition and the text-input session, on Windows, Wayland, X11, the
+web and the terminal. What needs a new protocol or device, touch and
+gamepads, is `21-windowing`'s. It takes IME composition on Linux from
+`10-reach:01-linux-host`'s remainder.
+
+**Done when.**
+
+- [ ] each host's conformance checks every event it can report
+- [ ] text composed in an IME is shown at the caret on Windows, Wayland,
+  X11 and the web
+- [ ] `11-polish:06-text-editing` can resume
+
+**Waits for** `20-input:02-core-modules-adopt`.
+
+**Spec.** §7, §16.3, as `20-input:01-contract` writes them.
+
+**Status.** Not started.

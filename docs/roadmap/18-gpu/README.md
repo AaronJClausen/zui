@@ -1,0 +1,33 @@
+# 18-gpu: The GPU
+
+Stage 18 of SPEC.md §21, in waves 2 and 3 of the platform plan
+(`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.6): `zui_gpu`: the contract,
+one set of shaders in every language a backend needs, and zui's own
+backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU;
+sokol retired. The contract is only as wide as the drawing stage needs.
+Each backend is small because the stage has already done the work.
+
+**Done when:** each backend passes the suite against the reference; a
+renderer built with two backends starts the second when the first fails;
+no sokol anywhere in the repository.
+
+**Status.** In progress: `18-gpu:01-contract` is done; the shaders are
+in GLSL, GLSL ES, SPIR-V, HLSL (DXBC), WGSL and MSL, and OpenGL 3.3
+draws them offscreen (`18-gpu:04-opengl`, slice 1); the other backends
+are next.
+
+Each item's Grounding is the audit's, at `dbdf313`; the session that
+takes an item confirms it, as CLAUDE.md says, and researches, plans and
+slices it then.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `18-gpu:02-shaders` The shaders | in progress, waiting on CI |
+| `18-gpu:03-direct3d` Direct3D | not started |
+| `18-gpu:04-opengl` OpenGL and OpenGL ES | in progress |
+| `18-gpu:05-webgl2` WebGL 2 | not started |
+| `18-gpu:06-vulkan` Vulkan | not started |
+| `18-gpu:07-webgpu` WebGPU | not started |
+| `18-gpu:08-retire-sokol` sokol, retired | not started |

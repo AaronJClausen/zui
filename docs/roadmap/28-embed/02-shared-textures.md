@@ -1,0 +1,42 @@
+## 28-embed:02-shared-textures — Textures shared on one device
+
+A producer on zui's GPU device, on any thread, draws into a stream's
+textures, and zui shows the newest without waiting.
+
+**Grounding** (at `9647de6`). As `28-embed:01-embedding-in-spec`'s.
+
+**Plan.** `zui_gpu`'s ring of textures and fences for a stream, on every
+backend: the producer acquires a texture, draws, and releases it with a
+fence; the renderer samples the newest whose fence has passed, never one
+the producer holds. A CPU producer writes pixels into the ring, which
+the backend uploads. The conformance suite checks the ring's order on
+the recording backend and on each real one. It also builds what SPEC.md
+§16.9 puts in the core and the drawing stage, since this is the first
+path to show a stream: `Config.stream_paths`, `Limits.max_streams`,
+`ui.stream` and its `stream` command, `ui.streamInput`, the renderer
+contract's stream calls in `checkRenderer` with the compile-error cases
+of §16.9.8, the renderer publishing each stream's placement to its
+producer from the frame's `stream` command, the scene builder's image of
+a stream's texture entry and its hole with `replace` blending on the CPU
+reference, `zui_draw.Diagnostics.streams`, and, on the GPU contract,
+`zuiNativeDevice`, `zuiNativeTexture` and a `TextureRing` that never
+lends a texture a frame in flight samples. The placements in
+`HostRequests.streams` and `Environment.stream_layers` change the
+record, so they wait for `20-input:02-core-modules-adopt`, which adopts
+the record's new shape, and are filled by
+`28-embed:04-compositor-layers`, the first item that needs a host to
+read them.
+
+**Done when.**
+
+- [ ] on every backend, a producer that stalls for a second leaves the
+  UI's frame times unchanged, and the element shows its last frame
+- [ ] the reference renderer and each backend draw a stream with a clip,
+  a rounded corner and a transform as they draw an image
+
+**Waits for** `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`,
+`18-gpu:04-opengl`.
+
+**Spec.** The content stream's section, §16.
+
+**Status.** Not started.

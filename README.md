@@ -48,7 +48,8 @@ highlighting; open it in a browser, or read
 Next, in the order of SPEC.md §21: the charter and standing defects,
 then the drawing stage and its CPU reference, while stage 11's
 components continue. [ROADMAP.md](ROADMAP.md) keeps the queue of work in
-order, with each item's plan in [`roadmap/`](roadmap/), and
+order, with each item's plan in [`docs/roadmap/`](docs/roadmap/), what
+is finished in [`docs/progress/`](docs/progress/PROGRESS.md), and
 [ARCHITECTURE.md](ARCHITECTURE.md) shows how the pieces connect.
 
 The loop by hand, which `zui_app.run` runs for you (SPEC.md §6.1):

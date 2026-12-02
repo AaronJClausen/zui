@@ -2,7 +2,8 @@
 
 Why zui's benchmarks were rebuilt after stage 7, and the research behind
 it. The plan's steps, B1 to B8, are now items in
-`roadmap/01-measure.md`, where their measurements are recorded:
+`docs/progress/01-measure/README.md`, where their measurements are
+recorded:
 
 | Step | Item | What it became |
 |---|---|---|

@@ -1,0 +1,43 @@
+# 16-defects: Defects
+
+Stage 16 of SPEC.md §21, in wave 0 of the platform plan
+(`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.4): the limits the core does
+not yet keep; the Windows, Linux and terminal hosts' lost, stranded and
+doubled events and settings; the glyph atlas until stage 12 replaces it.
+Wrong today whatever else is decided. None depends on anything, and each
+is small enough for one sitting.
+
+**Done when:** a frame past `max_render_commands` sweeps clean; a pinch
+on a custom recognizer zooms once it declines; the terminal is restored
+after a signal or a panic; one oversize glyph costs only itself; core's
+unit tests compile and run in under 45 seconds after an edit.
+
+**Status.** In progress: `16-defects:01-core-limits`,
+`16-defects:03-linux-host`, `16-defects:04-terminal-host` and
+`16-defects:05-glyph-atlas` are done, and so is
+`16-defects:06-environment-on-linux-and-web`, added on 2026-11-27;
+`16-defects:07-warm-glyphs` to `16-defects:12-scripted-text-on-wayland`,
+added on 2026-11-28 and 2026-11-29, are done;
+`16-defects:02-windows-host` is done, its tests run on Windows;
+`16-defects:13-test-compile-time`, added on 2026-11-28, and
+`16-defects:14-builder-glyph-path`, added on 2026-11-28, are done;
+`16-defects:17-dashboard-layers`, added on 2026-11-29, is not started;
+and `16-defects:15-node-graph-focus-ring-on-an-edge`,
+`16-defects:16-wire-payload-check-quota` and
+`16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
+done; `16-defects:19-cells-audit`, added on 2026-11-29, is done; and
+`16-defects:20-pipeline-in-stages`, added on 2026-11-29 from an audit of
+the testing and CI pipeline, is planned and not started.
+
+Each item's Grounding is the audit's, at `dbdf313`; the session that
+takes an item confirms it, as CLAUDE.md says, and researches, plans and
+slices it then.
+
+## Items
+
+| Item | Status |
+|---|---|
+| `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
+| `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
+| `16-defects:31-gate-on-windows` The gate runs on Windows | waiting on Windows |
+| `16-defects:32-windows-profile-tests` profile's tests that name functions fail on Windows | waiting on Windows: `zig build test` in `profile/` passes there, the tests that need symbols skipped |

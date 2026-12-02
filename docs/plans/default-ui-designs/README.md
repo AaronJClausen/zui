@@ -5,10 +5,11 @@ spacing, shape, elevation and motion, and the built-in components it
 styles, as the owner approved them from the showcase at
 <https://claude.ai/artifact/TR8QmQsFoHdqBdu58p7ryP>. This plan said how
 it lands in zui, step by step. Every step is now an item of
-`roadmap/11-polish.md`, in the queue of `ROADMAP.md`, and each item's
-entry is where its plan, its Done when and its status are kept; this
-file is the record of how they were made, and `exports/` stays the
-reference the components are built from and the tests compare against.
+`docs/roadmap/11-polish/README.md`, in the queue of `ROADMAP.md`, and
+each item's entry is where its plan, its Done when and its status are
+kept; this file is the record of how they were made, and `exports/`
+stays the reference the components are built from and the tests compare
+against.
 
 | Step | Item |
 |---|---|
@@ -19,7 +20,7 @@ reference the components are built from and the tests compare against.
 | D5 | `11-polish:28-containers-and-navigation` |
 | D6 | `11-polish:29-overlays` |
 | D7 | `11-polish:30-feedback-and-media`, with the progress bar, the async image and a categorical palette |
-| D8 | `11-polish:31-rich-text-and-reordering` |
+| D8 | `11-polish:31-rich-text-reordering` |
 | D9 | `11-polish:32-zui-widgets-data` |
 | D10 | `11-polish:33-pickers` |
 | D11 | `11-polish:34-zui-widgets-views` |
@@ -140,7 +141,8 @@ At `6aeed25`:
 Each step is a roadmap item, one commit or a few slices, every check
 green after each. D1 to D3 are `11-polish:19-default-design`, which
 exists and waits for nothing that is not done; the rest are new items,
-numbered from 27, the next free number in `roadmap/11-polish.md`.
+numbered from 27, the next free number in
+`docs/roadmap/11-polish/README.md`.
 
 | Step | Item | What it builds | Where | Waits for |
 |---|---|---|---|---|
@@ -151,7 +153,7 @@ numbered from 27, the next free number in `roadmap/11-polish.md`.
 | D5 | `11-polish:28-containers-and-navigation` | card, divider, scroll area, group box, tabs, sidebar list, breadcrumbs | `core/zui_widgets/` | D2 |
 | D6 | `11-polish:29-overlays` | tooltip, menu and context menu, popover, dialog, toast | `core/zui_widgets/` | D5 |
 | D7 | `11-polish:30-feedback-and-media` | banner, badge, spinner, skeleton, empty state, avatar | `core/zui_widgets/` | D2, `11-polish:07-zui-icons` |
-| D8 | `11-polish:31-rich-text-and-reordering` | rich text and Markdown, the reorderable list | `core/zui_widgets/` | D5, `11-polish:06-text-editing` for selection in rich text |
+| D8 | `11-polish:31-rich-text-reordering` | rich text and Markdown, the reorderable list | `core/zui_widgets/` | D5, `11-polish:06-text-editing` for selection in rich text |
 | D9 | `11-polish:32-zui-widgets-data` | the module, with table, tree, split pane, toolbar, status bar, command palette and property grid | `core/zui_widgets_data/` | D6 |
 | D10 | `11-polish:33-pickers` | color picker, calendar, date picker, time picker, drop zone | `core/zui_widgets_data/` | D9 |
 | D11 | `11-polish:34-zui-widgets-views` | the module, with code and log view, sparkline, chart, timeline, node graph, minimap | `core/zui_widgets_views/` | D2 |
@@ -239,7 +241,7 @@ take a `Widgets` value as `anytype` rather than importing `zui_widgets`.
 
 The six questions the design left open are settled, with the queue's
 order, the home of the motion tokens and the tour's colors, under *Made*
-in `roadmap/decisions.md`: muted text keeps Lc 75; rows hover in
+in `docs/roadmap/decisions.md`: muted text keeps Lc 75; rows hover in
 `secondary_container`; tones stay the resolver's; one shadow per
 element; italics are bundled (`11-polish:35-italics`), so rich text's
 emphasis is italic, not `body_strong` in `on_surface_accent`;
@@ -252,13 +254,14 @@ In each step's commit, besides CLAUDE.md's checklist:
 - **`ROADMAP.md`, the queue.** Items 27 to 36 are in the queue after
   `11-polish:19-default-design`, in this plan's order, each with its
   *Where* and *Waits for*. A row leaves the queue when its item is done.
-- **`roadmap/11-polish.md`.** Each new item gets its row in *Items* and
-  its entry under *The design system*, with Grounding, Plan, Done when,
-  Waits for and Spec from this plan, and a **Status** as it lands.
-  `11-polish:19-default-design`'s Plan takes D1 to D3 as its slices.
-  `11-polish:08-zui-themes` notes the personalities here as reference.
-- **`roadmap/decisions.md`.** Each decision above, once the owner makes
-  it, under *Made*.
+- **`docs/roadmap/11-polish/README.md`.** Each new item gets its row in
+  *Items* and its entry under *The design system*, with Grounding, Plan,
+  Done when, Waits for and Spec from this plan, and a **Status** as it
+  lands. `11-polish:19-default-design`'s Plan takes D1 to D3 as its
+  slices. `11-polish:08-zui-themes` notes the personalities here as
+  reference.
+- **`docs/roadmap/decisions.md`.** Each decision above, once the owner
+  makes it, under *Made*.
 - **`SPEC.md`.** D1: §18.1's `ColorRole` and `TypeRole`, §18.4's roles
   and their pairs, §18.5's control heights and icon sizes, §18.6's
   `label_strong` and bold headings, §18.7's elevation levels and rim,

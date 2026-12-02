@@ -3,7 +3,7 @@
 A storyboard for rebuilding the tour as one working application, agreed
 with the owner on 2026-11-27. Its build order (§10) is
 `11-polish:52-port-model` to `11-polish:60-rules-that-spread` in
-`roadmap/11-polish.md`, and its decisions are in §11.
+`docs/roadmap/11-polish/README.md`, and its decisions are in §11.
 
 ## 1. The premise
 
@@ -895,7 +895,8 @@ widgets.readout(ui, .of("clock"), .{ .widest = "23:59:59" }, "{d:0>2}:{d:0>2}:{d
 ## 10. Build order
 
 Each is a slice that leaves every check green, the tour runnable, and
-the documents current. Proposed as items of `roadmap/11-polish.md`:
+the documents current. Proposed as items of
+`docs/roadmap/11-polish/README.md`:
 
 1. **The port model** (`apps/tour/src/port/`): tide, vessels, berths,
    rules, grid; deterministic; tested headlessly with no zui. Its

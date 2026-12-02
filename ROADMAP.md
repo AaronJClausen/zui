@@ -6,34 +6,38 @@ items, what is known about each, and what decides that it is done.
 ARCHITECTURE.md maps where each part lives.
 
 This file holds what every session reads: where the work stands, the
-queue, and how items are labelled and judged. Everything else is in
-`roadmap/`, one file per group of items:
+queue, and how items are labelled and judged. What remains is in
+`docs/roadmap/`, a directory per group of items, holding the group's
+`README.md` and a file per item not yet finished; what is finished is in
+`docs/progress/`, the same way, with
+[`docs/progress/PROGRESS.md`](docs/progress/PROGRESS.md) its hub:
 
 | File | Holds |
 |---|---|
-| [`roadmap/01-measure.md`](roadmap/01-measure.md) to [`roadmap/11-polish.md`](roadmap/11-polish.md) | one stage of SPEC.md §21 each: what it delivers, when it is done, and every item planned for it, finished or not |
-| [`roadmap/12-font-system.md`](roadmap/12-font-system.md) | stage 12, text: zui's own face, the text contract that shapes once, runs and a new atlas, shaping, bidirectional and complex scripts, fallback |
-| [`roadmap/13-later.md`](roadmap/13-later.md) | what is built only with a measured win or a demonstrated need, and what is not taken from Clay |
-| [`roadmap/14-macos.md`](roadmap/14-macos.md) | macOS, set aside until the owner takes it up, and stage 14, its Metal backend |
-| [`roadmap/15-charter.md`](roadmap/15-charter.md) | stage 15, the charter: the platform plan's scope in the spec, its items in the roadmap, and the module graph |
-| [`roadmap/16-defects.md`](roadmap/16-defects.md) | stage 16, standing defects: the core's limits, the Windows, Linux and terminal hosts, the glyph atlas |
-| [`roadmap/17-draw.md`](roadmap/17-draw.md) | stage 17, drawing: `zui_draw`, the CPU reference, conformance against it, the renderers on it, effects, a larger vocabulary, a color filter over everything drawn, and paths after research into them |
-| [`roadmap/18-gpu.md`](roadmap/18-gpu.md) | stage 18, the GPU: `zui_gpu`, its shaders, and zui's own Direct3D, OpenGL, WebGL 2, Vulkan and WebGPU backends; sokol retired |
-| [`roadmap/19-present.md`](roadmap/19-present.md) | stage 19, presentation: the present contract, the loop by the frame clock, hosts that keep time, loss and resize, damage, cells as units |
-| [`roadmap/20-input.md`](roadmap/20-input.md) | stage 20, input: the second breaking change, designed once and adopted by the core, the modules, the wire and the hosts |
-| [`roadmap/21-windowing.md`](roadmap/21-windowing.md) | stage 21, windowing: window operations, popups, touch and pen, game input, Wayland and X11 on zui's own wire, the terminal's cells, data transfer |
-| [`roadmap/22-web.md`](roadmap/22-web.md) | stage 22, the web: one way to run, single-threaded, text and keys, an address and a document |
-| [`roadmap/23-accessibility.md`](roadmap/23-accessibility.md) | stage 23, accessibility: semantics that say enough, and bridges on Linux, the web and Windows |
-| [`roadmap/24-mobile.md`](roadmap/24-mobile.md) | stage 24, mobile: Android and iOS hosts |
-| [`roadmap/25-audio.md`](roadmap/25-audio.md) | stage 25, audio: an audio contract and its backends |
-| [`roadmap/26-profile.md`](roadmap/26-profile.md) | stage 26, profiling: `zui_profile`'s collector, I/O and waits, counters and sampling, the analyzer's reports, a steady machine, the viewer, startup and closing, scripted and guided runs |
-| [`roadmap/27-locale.md`](roadmap/27-locale.md) | stage 27, localization: `zui_locale`'s catalogs, plurals, numbers and dates, a pseudo-locale, the tour in every script |
-| [`roadmap/28-embed.md`](roadmap/28-embed.md) | stage 28, content drawn elsewhere: an element another thread, process or GPU queue draws, by a shared texture, shared GPU memory or a layer the system composites |
-| [`roadmap/29-agents.md`](roadmap/29-agents.md) | stage 29, agents in development: `zui_agent` and `zui-agent`, through which a coding agent runs, sees, drives, debugs and audits an application, and scripts what it found |
-| [`roadmap/30-assist.md`](roadmap/30-assist.md) | stage 30, agents for an application's users: `zui_assist`'s grants, plans approved and run as scripts, confirmations an agent cannot reach, the journal and its retention, models and an application's own actions |
-| [`roadmap/31-compute.md`](roadmap/31-compute.md) | stage 31, sharing the GPU with a program's compute: a device the program made, no wait on work not zui's, zui's GPU time and each frame's budget, drawing into the program's frame, streams a compute kernel writes |
-| [`roadmap/decisions.md`](roadmap/decisions.md) | the decisions made, and those still open |
-| [`roadmap/former-ids.md`](roadmap/former-ids.md) | the letter IDs items had before, for commit messages and older reports |
+| [`docs/progress/01-measure/`](docs/progress/01-measure/README.md) to [`docs/roadmap/11-polish/`](docs/roadmap/11-polish/README.md) | one stage of SPEC.md §21 each: what it delivers, when it is done, and its items |
+| [`docs/roadmap/12-font-system/`](docs/roadmap/12-font-system/README.md) | stage 12, text: zui's own face, the text contract that shapes once, runs and a new atlas, shaping, bidirectional and complex scripts, fallback |
+| [`docs/roadmap/13-later/`](docs/roadmap/13-later/README.md) | what is built only with a measured win or a demonstrated need, and what is not taken from Clay |
+| [`docs/roadmap/14-macos/`](docs/roadmap/14-macos/README.md) | macOS, set aside until the owner takes it up, and stage 14, its Metal backend |
+| [`docs/progress/15-charter/`](docs/progress/15-charter/README.md) | stage 15, the charter: the platform plan's scope in the spec, its items in the roadmap, and the module graph |
+| [`docs/roadmap/16-defects/`](docs/roadmap/16-defects/README.md) | stage 16, standing defects: the core's limits, the Windows, Linux and terminal hosts, the glyph atlas |
+| [`docs/roadmap/17-draw/`](docs/roadmap/17-draw/README.md) | stage 17, drawing: `zui_draw`, the CPU reference, conformance against it, the renderers on it, effects, a larger vocabulary, a color filter over everything drawn, and paths after research into them |
+| [`docs/roadmap/18-gpu/`](docs/roadmap/18-gpu/README.md) | stage 18, the GPU: `zui_gpu`, its shaders, and zui's own Direct3D, OpenGL, WebGL 2, Vulkan and WebGPU backends; sokol retired |
+| [`docs/roadmap/19-present/`](docs/roadmap/19-present/README.md) | stage 19, presentation: the present contract, the loop by the frame clock, hosts that keep time, loss and resize, damage, cells as units |
+| [`docs/roadmap/20-input/`](docs/roadmap/20-input/README.md) | stage 20, input: the second breaking change, designed once and adopted by the core, the modules, the wire and the hosts |
+| [`docs/roadmap/21-windowing/`](docs/roadmap/21-windowing/README.md) | stage 21, windowing: window operations, popups, touch and pen, game input, Wayland and X11 on zui's own wire, the terminal's cells, data transfer |
+| [`docs/roadmap/22-web/`](docs/roadmap/22-web/README.md) | stage 22, the web: one way to run, single-threaded, text and keys, an address and a document |
+| [`docs/roadmap/23-accessibility/`](docs/roadmap/23-accessibility/README.md) | stage 23, accessibility: semantics that say enough, and bridges on Linux, the web and Windows |
+| [`docs/roadmap/24-mobile/`](docs/roadmap/24-mobile/README.md) | stage 24, mobile: Android and iOS hosts |
+| [`docs/roadmap/25-audio/`](docs/roadmap/25-audio/README.md) | stage 25, audio: an audio contract and its backends |
+| [`docs/roadmap/26-profile/`](docs/roadmap/26-profile/README.md) | stage 26, profiling: `zui_profile`'s collector, I/O and waits, counters and sampling, the analyzer's reports, a steady machine, the viewer, startup and closing, scripted and guided runs |
+| [`docs/roadmap/27-locale/`](docs/roadmap/27-locale/README.md) | stage 27, localization: `zui_locale`'s catalogs, plurals, numbers and dates, a pseudo-locale, the tour in every script |
+| [`docs/roadmap/28-embed/`](docs/roadmap/28-embed/README.md) | stage 28, content drawn elsewhere: an element another thread, process or GPU queue draws, by a shared texture, shared GPU memory or a layer the system composites |
+| [`docs/roadmap/29-agents/`](docs/roadmap/29-agents/README.md) | stage 29, agents in development: `zui_agent` and `zui-agent`, through which a coding agent runs, sees, drives, debugs and audits an application, and scripts what it found |
+| [`docs/roadmap/30-assist/`](docs/roadmap/30-assist/README.md) | stage 30, agents for an application's users: `zui_assist`'s grants, plans approved and run as scripts, confirmations an agent cannot reach, the journal and its retention, models and an application's own actions |
+| [`docs/roadmap/31-compute/`](docs/roadmap/31-compute/README.md) | stage 31, sharing the GPU with a program's compute: a device the program made, no wait on work not zui's, zui's GPU time and each frame's budget, drawing into the program's frame, streams a compute kernel writes |
+| [`docs/roadmap/decisions.md`](docs/roadmap/decisions.md) | the decisions made, and those still open |
+| [`docs/progress/PROGRESS.md`](docs/progress/PROGRESS.md) | every item done or retired, by group |
+| [`docs/progress/former-ids.md`](docs/progress/former-ids.md) | the letter IDs items had before, and labels since renamed, for commit messages and older reports |
 
 Each item says:
 
@@ -61,16 +65,20 @@ An item is named `{group}:{item}`, each part a number and a name:
   of the plan's waves, so their numbers are not their order;
   `26-profile` to `31-compute`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
-  aside. Its items live in `roadmap/<group>.md`.
+  aside. Its items live in `docs/roadmap/<group>/` until they are
+  finished, then in `docs/progress/<group>/`.
 - **The item's number** is its place in the group's planned order when
-  it was written down; its name says what it builds. An item's heading
-  is `## <label> — <title>`, so `grep -rn '^## 10-reach:04' roadmap/`
-  finds it.
+  it was written down; its name says what it builds. Each name, the
+  group's and the item's, is one to three words in lower kebab case. An
+  item is the file `<item>.md` in its group's directory, under the
+  heading `## <label> — <title>`, so
+  `grep -rn '^## 10-reach:04' docs/roadmap/ docs/progress/` finds it.
 - **Labels are stable.** Commit messages and other documents cite them,
   so a label is never renamed or renumbered, even when the queue is
   reordered. A new item takes the next number in its group, and numbers
   are never reused, so a gap is an item that was merged. A retired item
-  keeps its label and says why it was retired.
+  keeps its label and says why it was retired. A label that was renamed
+  is listed in `docs/progress/former-ids.md`.
 - A label is written in backticks wherever it is cited, in full, so that
   a search for it finds every mention.
 
@@ -85,21 +93,21 @@ An item is named `{group}:{item}`, each part a number and a name:
 | 0.5 | layout performance, parallel measurement, benchmarks | shipped |
 | after 0.5 | declaration work: −42% to −56% | on `main` |
 | 0.6, in part | `bench-compare`, startup benchmarks, task completions at `beginFrame`, the async design | done; the rest of 0.6 became stage 1 |
-| [1, measure](roadmap/01-measure.md) | instruction counts in CI, the tracer contract and `zui_tracy`; after stage 7, benchmarks that can be trusted | done; a commit compared with itself over three code layouts calls nothing, its intervals 0.52% wide on average, and a change that only moves code is not called |
-| [2, the frame record](roadmap/02-frame-record.md) | the code brought to the spec's shape: `Context(config)`, the record's parameters, input as events, `endFrame` that always returns a frame, `TaskPool` deleted, `nextFrame`; letter spacing; the environment and host requests; sources in the core; `zui_async`; the backends on the new API, the demo's thumbnails on `KeyedLoads` | done; the demo idles at 0% CPU |
-| [3, the contracts](roadmap/03-contracts.md) | the renderer contract and the generated commands; the host contract and `RecordBuilder`; the conformance suites; `Features`; `zui_app`; the raylib adapter host | done; the backends are renderers and pass the renderer suite in CI, raylib's host passes the host suite, and the demo runs through `zui_app`, presenting its first frame 288 ms after the process starts; lowering comes with stage 8's commands |
-| [4, a native host](roadmap/04-native-host.md) | the Windows host, with dropped files and lifecycle events in the record; the system material; `zui_app` with the application's own text contract | done; the sokol renderer's tour runs on it unchanged, through `zui_app`, and idles at 0% CPU, and the same code shows Mica or a solid background |
-| [5, the wire](roadmap/05-wire.md) | relay; `zui_wire`; replay in `zui_testing`; the wire host, renderer and client; file watching as a source | done; editing a theme file restyles a running window on the Windows host within 4 ms; a recorded session of the sokol renderer's tour replays to identical commands without starting any work, the sokol renderer's tour goes over the wire at a hundredth of its frames' whole size, but for the screen that moves every box, and it runs in one process and draws in another on the Windows host, its keys going back |
-| [6, text and layout](roadmap/06-text-and-layout.md) | the single-line fast path, the whole-string cache, static styles, the box tree's layout, emission and declaration, line-break segmentation, the grow basis, aspect ratio and natural sizes, dividers and decorated images, floating options, right-to-left layout, wrap; the backends drawing images' tint and corner radius; after stage 7, the data-oriented design audit's findings | done; the box tree's and warm text's budgets met, as they were then judged with Turbo Boost on: the box tree declares in 48.9 µs and lays out and emits in 89.2 µs, warm text in 90.5 µs; a box tree of static styles declares in 28.0 µs; the raylib and sokol renderers draw tinted, rounded images and pass the renderer suite that checks them. The audit: a tooltip declared before a 3,000-cell grid lays out in 79 µs, not 671 µs; warm text −43%; `init` from 138 µs to 92 µs; the budgets judged in benchmarking mode |
-| [7, gestures](roadmap/07-gestures.md) | arbitration by motion component, zoom, long press, double tap, momentum, the intents and custom recognizers; drag and drop between elements | done: a carousel in a list, a pinch starting on a list inside a map, a lasso module against a map's pan, and `zui_testing.Driver.drag` moving an item between two lists, out of one that scrolls by dragging |
-| [8, effects](roadmap/08-effects.md) | gradients, shadows and glow; backdrop blur; effects in the corners of a decoration that draws nothing; transforms with hit inversion; materials; HDR and wide gamut | done: the sokol renderer draws gradients, shadows, backdrop blurs, transforms and materials through a shader of its own and passes the renderer suite, its effects rounded by a decoration that draws nothing, a pointer hits a turned button where it is drawn, and a frame without effects runs no more instructions than before; `zui.ExtendedColor` is clamped for a renderer that draws only `Color`, and on a monitor in HDR the Windows host opens the window in scRGB and reports its headroom, and the sokol renderer shows twice SDR white at 2.00× and four times it at 4.00×, measured off the desktop |
-| [9, seeing the UI](roadmap/09-seeing-the-ui.md) | `zui_debug`; semantics and accessibility actions; safety sweeps; the demo in a browser | done: every `zui_widgets` control lists its semantics, and the Windows host bridges them to UI Automation with each control's pattern, its state and changes, and every action, so a client out of process toggles, sets, expands, selects, scrolls and invokes the native hosts' accessibility example; the sokol renderer's tour runs in a browser at the display's frame rate, from the published page, in a Web Worker behind a page that draws its frames over `zui_wire` and sleeps between the frames the tour needs; `Frame.inspect` and the inspector's diagnostics, fallbacks, zone times from its `ZoneTimer` tracer, element tree and hovered element's configs, and its theme reloaded from a watched file; the raylib renderer's tour opens it with F12 through `zui_app`'s `zuiObserve`, and draws every screen with it open within its limits |
-| [10, reach](roadmap/10-reach.md) | Linux and web hosts; services; window decorations; many windows; hosts whose platform owns the loop | done: the Linux host passes the conformance suites on Wayland and X11, the tour runs on it unchanged and idles at 0% CPU, and the theme example restyles on a file change; the web host, services, window decorations, many windows and the platform-owned loop are done |
-| [11, polish](roadmap/11-polish.md) | `zui_motion` and exit ghosts; the design system (SPEC.md §18); text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples, the template and a profiling guide | in progress: `zui_motion`, exit animations, `zui_color`, the skin contract, the profiling guide, the design system's resolver, `zui_design`, the default design, motion in the core, the focus ring outside its control, the tour's 24-unit targets and italics, fifteen designs from tokens, and every preference following the system or fixed by the user are done, and the tour is rebuilt as Berthline (`11-polish:52-port-model` to `11-polish:60-rules-that-spread`) |
-| [the platform plan](PLATFORM-AUDIT-2026-11-27-dbdf313.md), stages 12 and 14 to 25 | zui owning its windowing, GPU backends, drawing and text, in seven waves: [15, the charter](roadmap/15-charter.md) and [16, defects](roadmap/16-defects.md) (wave 0); [17, drawing](roadmap/17-draw.md), [18, the GPU](roadmap/18-gpu.md), [19, presentation](roadmap/19-present.md), [20, input](roadmap/20-input.md), [21, windowing](roadmap/21-windowing.md), [12, text](roadmap/12-font-system.md), [22, the web](roadmap/22-web.md), [23, accessibility](roadmap/23-accessibility.md), [24, mobile](roadmap/24-mobile.md), [25, audio](roadmap/25-audio.md) and [14, Metal](roadmap/14-macos.md) | in progress, wave 0: the scope is in the spec (`15-charter:01-scope-in-spec`), the plan in the roadmap (`15-charter:02-enter-the-roadmap`), and modules build on the modules beneath them in a graph the build checks (`15-charter:03-module-graph`); the Linux and web hosts report the environment (`16-defects:06-environment-on-linux-and-web`); `zui_truetype` reads and rasterizes fonts in Zig (`12-font-system:02-own-face`); the scene builder builds the warm text wall in 102 µs and the box tree in 12.6 µs (`17-draw:02-scene-builder`); the CPU reference draws the test card (`17-draw:03-cpu-reference`) and the renderer suite compares pixels with it (`17-draw:04-conformance-on-the-reference`); the GPU contract and its recording backend are in (`18-gpu:01-contract`); floating elements order in stacking contexts, the box tree's declaration 2.6% slower for it (`17-draw:08-stacking-contexts`); the present contract is in the spec and the host contract, with present paths, a frame clock and pacing checks no host passes yet (`19-present:01-contract`); the second breaking change's input, environment, requests and semantics are in the spec, not yet in code (`20-input:01-contract`) |
-| [26, profiling](roadmap/26-profile.md), [27, localization](roadmap/27-locale.md), [28, content drawn elsewhere](roadmap/28-embed.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | in progress: the profiler, localization and content streams are in the spec; `zui_locale`'s catalogs, plurals, numbers and dates are done; `zui_profile`'s I/O and waits, counters and sampling are done, `zui-profile setup` and `restore` leave Linux and Windows as they found them, and its collector, `report` and `query` are built |
-| [29, agents in development](roadmap/29-agents.md), [30, agents for users](roadmap/30-assist.md) | added at the owner's request of 2026-11-29: a coding agent runs, sees, drives, debugs and audits an application on zui by default in development, with feedback made for it and scripts made from what it did; an application's users bring their own agent or use the application's own actions, through grants, plans approved and run unchanged, confirmations only a person answers, and a journal that undoes any run for days | in progress: `zui_agent` and `zui-agent` (SPEC.md §19.14) and `zui_assist` (§19.15) are in the spec |
-| [31, sharing the GPU with a program's compute](roadmap/31-compute.md) | added at the owner's request of 2026-12-01: zui on a device the program made, beside a compute library that places a game's simulations across every device, waiting on nothing that is not its own, reporting its GPU time, memory and each frame's budget, drawing into the program's frame, and showing streams a compute kernel writes | in progress: sharing the GPU is in the spec (SPEC.md §16.10, `31-compute:01-in-spec`) |
+| [1, measure](docs/progress/01-measure/README.md) | instruction counts in CI, the tracer contract and `zui_tracy`; after stage 7, benchmarks that can be trusted | done; a commit compared with itself over three code layouts calls nothing, its intervals 0.52% wide on average, and a change that only moves code is not called |
+| [2, the frame record](docs/progress/02-frame-record/README.md) | the code brought to the spec's shape: `Context(config)`, the record's parameters, input as events, `endFrame` that always returns a frame, `TaskPool` deleted, `nextFrame`; letter spacing; the environment and host requests; sources in the core; `zui_async`; the backends on the new API, the demo's thumbnails on `KeyedLoads` | done; the demo idles at 0% CPU |
+| [3, the contracts](docs/progress/03-contracts/README.md) | the renderer contract and the generated commands; the host contract and `RecordBuilder`; the conformance suites; `Features`; `zui_app`; the raylib adapter host | done; the backends are renderers and pass the renderer suite in CI, raylib's host passes the host suite, and the demo runs through `zui_app`, presenting its first frame 288 ms after the process starts; lowering comes with stage 8's commands |
+| [4, a native host](docs/progress/04-native-host/README.md) | the Windows host, with dropped files and lifecycle events in the record; the system material; `zui_app` with the application's own text contract | done; the sokol renderer's tour runs on it unchanged, through `zui_app`, and idles at 0% CPU, and the same code shows Mica or a solid background |
+| [5, the wire](docs/progress/05-wire/README.md) | relay; `zui_wire`; replay in `zui_testing`; the wire host, renderer and client; file watching as a source | done; editing a theme file restyles a running window on the Windows host within 4 ms; a recorded session of the sokol renderer's tour replays to identical commands without starting any work, the sokol renderer's tour goes over the wire at a hundredth of its frames' whole size, but for the screen that moves every box, and it runs in one process and draws in another on the Windows host, its keys going back |
+| [6, text and layout](docs/progress/06-text-and-layout/README.md) | the single-line fast path, the whole-string cache, static styles, the box tree's layout, emission and declaration, line-break segmentation, the grow basis, aspect ratio and natural sizes, dividers and decorated images, floating options, right-to-left layout, wrap; the backends drawing images' tint and corner radius; after stage 7, the data-oriented design audit's findings | done; the box tree's and warm text's budgets met, as they were then judged with Turbo Boost on: the box tree declares in 48.9 µs and lays out and emits in 89.2 µs, warm text in 90.5 µs; a box tree of static styles declares in 28.0 µs; the raylib and sokol renderers draw tinted, rounded images and pass the renderer suite that checks them. The audit: a tooltip declared before a 3,000-cell grid lays out in 79 µs, not 671 µs; warm text −43%; `init` from 138 µs to 92 µs; the budgets judged in benchmarking mode |
+| [7, gestures](docs/progress/07-gestures/README.md) | arbitration by motion component, zoom, long press, double tap, momentum, the intents and custom recognizers; drag and drop between elements | done: a carousel in a list, a pinch starting on a list inside a map, a lasso module against a map's pan, and `zui_testing.Driver.drag` moving an item between two lists, out of one that scrolls by dragging |
+| [8, effects](docs/progress/08-effects/README.md) | gradients, shadows and glow; backdrop blur; effects in the corners of a decoration that draws nothing; transforms with hit inversion; materials; HDR and wide gamut | done: the sokol renderer draws gradients, shadows, backdrop blurs, transforms and materials through a shader of its own and passes the renderer suite, its effects rounded by a decoration that draws nothing, a pointer hits a turned button where it is drawn, and a frame without effects runs no more instructions than before; `zui.ExtendedColor` is clamped for a renderer that draws only `Color`, and on a monitor in HDR the Windows host opens the window in scRGB and reports its headroom, and the sokol renderer shows twice SDR white at 2.00× and four times it at 4.00×, measured off the desktop |
+| [9, seeing the UI](docs/progress/09-seeing-the-ui/README.md) | `zui_debug`; semantics and accessibility actions; safety sweeps; the demo in a browser | done: every `zui_widgets` control lists its semantics, and the Windows host bridges them to UI Automation with each control's pattern, its state and changes, and every action, so a client out of process toggles, sets, expands, selects, scrolls and invokes the native hosts' accessibility example; the sokol renderer's tour runs in a browser at the display's frame rate, from the published page, in a Web Worker behind a page that draws its frames over `zui_wire` and sleeps between the frames the tour needs; `Frame.inspect` and the inspector's diagnostics, fallbacks, zone times from its `ZoneTimer` tracer, element tree and hovered element's configs, and its theme reloaded from a watched file; the raylib renderer's tour opens it with F12 through `zui_app`'s `zuiObserve`, and draws every screen with it open within its limits |
+| [10, reach](docs/progress/10-reach/README.md) | Linux and web hosts; services; window decorations; many windows; hosts whose platform owns the loop | done: the Linux host passes the conformance suites on Wayland and X11, the tour runs on it unchanged and idles at 0% CPU, and the theme example restyles on a file change; the web host, services, window decorations, many windows and the platform-owned loop are done |
+| [11, polish](docs/roadmap/11-polish/README.md) | `zui_motion` and exit ghosts; the design system (SPEC.md §18); text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples, the template and a profiling guide | in progress: `zui_motion`, exit animations, `zui_color`, the skin contract, the profiling guide, the design system's resolver, `zui_design`, the default design, motion in the core, the focus ring outside its control, the tour's 24-unit targets and italics, fifteen designs from tokens, and every preference following the system or fixed by the user are done, and the tour is rebuilt as Berthline (`11-polish:52-port-model` to `11-polish:60-rules-that-spread`) |
+| [the platform plan](PLATFORM-AUDIT-2026-11-27-dbdf313.md), stages 12 and 14 to 25 | zui owning its windowing, GPU backends, drawing and text, in seven waves: [15, the charter](docs/progress/15-charter/README.md) and [16, defects](docs/roadmap/16-defects/README.md) (wave 0); [17, drawing](docs/roadmap/17-draw/README.md), [18, the GPU](docs/roadmap/18-gpu/README.md), [19, presentation](docs/roadmap/19-present/README.md), [20, input](docs/roadmap/20-input/README.md), [21, windowing](docs/roadmap/21-windowing/README.md), [12, text](docs/roadmap/12-font-system/README.md), [22, the web](docs/roadmap/22-web/README.md), [23, accessibility](docs/roadmap/23-accessibility/README.md), [24, mobile](docs/roadmap/24-mobile/README.md), [25, audio](docs/roadmap/25-audio/README.md) and [14, Metal](docs/roadmap/14-macos/README.md) | in progress, wave 0: the scope is in the spec (`15-charter:01-scope-in-spec`), the plan in the roadmap (`15-charter:02-enter-the-roadmap`), and modules build on the modules beneath them in a graph the build checks (`15-charter:03-module-graph`); the Linux and web hosts report the environment (`16-defects:06-environment-on-linux-and-web`); `zui_truetype` reads and rasterizes fonts in Zig (`12-font-system:02-own-face`); the scene builder builds the warm text wall in 102 µs and the box tree in 12.6 µs (`17-draw:02-scene-builder`); the CPU reference draws the test card (`17-draw:03-cpu-reference`) and the renderer suite compares pixels with it (`17-draw:04-conformance-on-the-reference`); the GPU contract and its recording backend are in (`18-gpu:01-contract`); floating elements order in stacking contexts, the box tree's declaration 2.6% slower for it (`17-draw:08-stacking-contexts`); the present contract is in the spec and the host contract, with present paths, a frame clock and pacing checks no host passes yet (`19-present:01-contract`); the second breaking change's input, environment, requests and semantics are in the spec, not yet in code (`20-input:01-contract`) |
+| [26, profiling](docs/roadmap/26-profile/README.md), [27, localization](docs/roadmap/27-locale/README.md), [28, content drawn elsewhere](docs/roadmap/28-embed/README.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | in progress: the profiler, localization and content streams are in the spec; `zui_locale`'s catalogs, plurals, numbers and dates are done; `zui_profile`'s I/O and waits, counters and sampling are done, `zui-profile setup` and `restore` leave Linux and Windows as they found them, and its collector, `report` and `query` are built |
+| [29, agents in development](docs/roadmap/29-agents/README.md), [30, agents for users](docs/roadmap/30-assist/README.md) | added at the owner's request of 2026-11-29: a coding agent runs, sees, drives, debugs and audits an application on zui by default in development, with feedback made for it and scripts made from what it did; an application's users bring their own agent or use the application's own actions, through grants, plans approved and run unchanged, confirmations only a person answers, and a journal that undoes any run for days | in progress: `zui_agent` and `zui-agent` (SPEC.md §19.14) and `zui_assist` (§19.15) are in the spec |
+| [31, sharing the GPU with a program's compute](docs/roadmap/31-compute/README.md) | added at the owner's request of 2026-12-01: zui on a device the program made, beside a compute library that places a game's simulations across every device, waiting on nothing that is not its own, reporting its GPU time, memory and each frame's budget, drawing into the program's frame, and showing streams a compute kernel writes | in progress: sharing the GPU is in the spec (SPEC.md §16.10, `31-compute:01-in-spec`) |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -135,7 +143,7 @@ Work is taken from the top. The first row whose status is not `waiting`
 is the next item, and CLAUDE.md says how to take it on. An item too
 large for one sitting lands in slices, each a commit, the session's last
 leaving every check green, and its **Status** line says which slice is
-next. An item's entry is in the file its group names.
+next. An item's entry is its file in `docs/roadmap/<group>/`.
 
 `16-defects:20-pipeline-in-stages` heads the queue at the owner's
 request of 2026-11-29: the next orchestrated run works it first and
@@ -147,30 +155,30 @@ last package has landed.
 | Item | Where | Waits for | Status |
 |---|---|---|---|
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
-| `16-defects:30-windows-test-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
+| `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
 | `16-defects:31-gate-on-windows` | `tools/ci/` | | waiting on Windows: zig build gate runs to its end and a second waits; zig build ci -- --list runs |
-| `16-defects:32-profile-tests-on-windows` | `profile/` | | waiting on Windows: `zig build test` in `profile/` passes there, the tests that need symbols skipped |
-| `17-draw:05-renderers-on-zui-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | in progress: raylib removed; the sokol renderer and the WebGL renderer on zui_draw; runs clean on Windows (Direct3D 11), its suite passing there on OpenGL; Direct3D pixels against the reference wait on `18-gpu:03-direct3d` |
-| `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-zui-draw` | |
-| `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-zui-draw` | waiting on `17-draw:05-renderers-on-zui-draw` |
+| `16-defects:32-windows-profile-tests` | `profile/` | | waiting on Windows: `zig build test` in `profile/` passes there, the tests that need symbols skipped |
+| `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | in progress: raylib removed; the sokol renderer and the WebGL renderer on zui_draw; runs clean on Windows (Direct3D 11), its suite passing there on OpenGL; Direct3D pixels against the reference wait on `18-gpu:03-direct3d` |
+| `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-draw` | |
+| `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-draw` | waiting on `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `26-profile:07-viewer` | `apps/profile/` | `26-profile:05-analyzer`, `11-polish:34-zui-widgets-views` | |
 | `18-gpu:02-shaders` | `gpu/` | `18-gpu:01-contract`, `17-draw:03-cpu-reference` | in progress: the primitives, the blur's passes, the material hook and the present in GLSL, GLSL ES, SPIR-V, HLSL (DXBC) and WGSL and MSL; waiting on CI: the first `gpu-shaders-msl` run compiling all 11 stages; next sokol-shdc removed with `18-gpu:08-retire-sokol` |
 | `18-gpu:03-direct3d` | `gpu/direct3d/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | |
 | `18-gpu:04-opengl` | `gpu/gl/`, `renderers/` | `18-gpu:02-shaders`, `17-draw:04-conformance-on-the-reference` | in progress: OpenGL 3.3 and OpenGL ES 3 through EGL loaded at run time, offscreen and in Wayland and X11 windows, passing the contract's suite and drawing the test card's scenes within the reference's tolerance in each; next a machine without EGL starting the CPU renderer, and content streams |
-| `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-zui-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
+| `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `18-gpu:05-webgl2` | `gpu/`, `renderers/webgl/`, `hosts/web/`, `apps/test_card/` | `18-gpu:04-opengl` | |
 | `18-gpu:08-retire-sokol` | `renderers/sokol/`, `core/src/surface.zig`, `.github/` | `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2`, `19-present:01-contract` | |
 | `11-polish:10-samples` | `examples/` | `11-polish:09-template-project`, `18-gpu:08-retire-sokol` | waiting on `18-gpu:08-retire-sokol` |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | waiting on `18-gpu:08-retire-sokol` |
 | `19-present:02-the-app-loop` | `core/zui_app/` | `19-present:01-contract` | in progress: a frame clock for each window, every wait on the render thread bounded, the host told of a frame only as it is presented, failed frames retried, the `.redraw` event, requested frames at the next display frame, `ui.dt()` and motion on `expectedOnScreen()`, `zui.Surface` as the spec's struct, and a renderer started with an allocator, an `Io` and preferences; next hosts appending `.redraw` and content streams |
 | `28-embed:02-shared-textures` | `core/src/`, `draw/`, `gpu/`, `renderers/` | `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
-| `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-zui-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
+| `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:11-paths-in-spec` | `SPEC.md` | `17-draw:10-vector-research` | |
-| `17-draw:12-paths-in-the-reference` | `core/src/`, `draw/`, `core/bench/`, `apps/test_card/` | `17-draw:11-paths-in-spec` | |
-| `17-draw:13-paths-on-the-gpu` | `gpu/` | `17-draw:12-paths-in-the-reference`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
-| `17-draw:14-views-on-paths` | `core/zui_widgets_views/`, `renderers/terminal/` | `17-draw:13-paths-on-the-gpu` | |
+| `17-draw:12-reference-paths` | `core/src/`, `draw/`, `core/bench/`, `apps/test_card/` | `17-draw:11-paths-in-spec` | |
+| `17-draw:13-gpu-paths` | `gpu/` | `17-draw:12-reference-paths`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
+| `17-draw:14-views-on-paths` | `core/zui_widgets_views/`, `renderers/terminal/` | `17-draw:13-gpu-paths` | |
 | `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
@@ -179,11 +187,11 @@ last package has landed.
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:07-threads` | `core/zui_app/` | `31-compute:01-in-spec`, `19-present:02-the-app-loop` | |
-| `20-input:02-core-and-modules-adopt` | `core/` | `20-input:01-contract` | |
-| `20-input:03-requests-in-the-frame` | `core/src/`, `core/zui_app/` | `20-input:02-core-and-modules-adopt` | |
-| `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-and-modules-adopt` | |
+| `20-input:02-core-modules-adopt` | `core/` | `20-input:01-contract` | |
+| `20-input:03-frame-requests` | `core/src/`, `core/zui_app/` | `20-input:02-core-modules-adopt` | |
+| `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-modules-adopt` | |
 | `20-input:05-system-settings` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
-| `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-and-modules-adopt` | |
+| `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
 | `18-gpu:07-webgpu` | `gpu/webgpu/`, `hosts/web/` | `18-gpu:05-webgl2` | |
 | `19-present:05-damage` | `draw/`, `gpu/` | `19-present:03-hosts-keep-time` | |
@@ -191,8 +199,8 @@ last package has landed.
 | `31-compute:06-compute-streams` | `gpu/`, `renderers/` | `31-compute:02-adopt-a-device`, `28-embed:02-shared-textures` | |
 | `31-compute:08-adopted-loss` | `gpu/`, `core/zui_app/` | `31-compute:02-adopt-a-device`, `19-present:04-loss-and-resize` | |
 | `28-embed:03-across-processes` | `gpu/`, `renderers/` | `28-embed:02-shared-textures`, `18-gpu:06-vulkan` | |
-| `23-accessibility:01-semantics` | `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/` | `20-input:02-core-and-modules-adopt` | |
-| `29-agents:02-attach-and-outline` | `core/zui_agent/`, `core/zui_app/`, `agent/` | `29-agents:01-agents-in-spec`, `20-input:02-core-and-modules-adopt` | |
+| `23-accessibility:01-semantics` | `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/` | `20-input:02-core-modules-adopt` | |
+| `29-agents:02-attach-and-outline` | `core/zui_agent/`, `core/zui_app/`, `agent/` | `29-agents:01-agents-in-spec`, `20-input:02-core-modules-adopt` | |
 | `29-agents:03-changes-and-problems` | `core/zui_agent/` | `29-agents:02-attach-and-outline` | |
 | `29-agents:04-time` | `core/zui_agent/`, `core/zui_app/` | `29-agents:02-attach-and-outline`, `19-present:02-the-app-loop` | |
 | `29-agents:05-every-input` | `core/zui_agent/`, `hosts/` | `29-agents:04-time`, `20-input:04-hosts-adopt` | |
@@ -204,64 +212,65 @@ last package has landed.
 | `29-agents:12-time-travel` | `core/zui_agent/`, `agent/` | `29-agents:06-scripts` | |
 | `21-windowing:01-window-operations` | `core/src/`, `hosts/native/` | `20-input:04-hosts-adopt` | |
 | `21-windowing:02-popup-surfaces` | `core/src/`, `hosts/native/` | `21-windowing:01-window-operations`, `19-present:03-hosts-keep-time` | |
-| `21-windowing:03-native-touch-and-pen` | `hosts/native/` | `20-input:04-hosts-adopt` | |
+| `21-windowing:03-touch-and-pen` | `hosts/native/` | `20-input:04-hosts-adopt` | |
 | `21-windowing:09-games-input` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
 | `12-font-system:01-contract` | `SPEC.md`, `core/src/`, `text/glyphs/` | `17-draw:02-scene-builder`, `20-input:01-contract` | |
-| `12-font-system:03-runs-and-atlas` | `core/src/`, `text/`, `draw/` | `12-font-system:01-contract`, `12-font-system:02-own-face`, `17-draw:05-renderers-on-zui-draw` | |
+| `12-font-system:03-runs-and-atlas` | `core/src/`, `text/`, `draw/` | `12-font-system:01-contract`, `12-font-system:02-own-face`, `17-draw:05-renderers-on-draw` | |
 | `12-font-system:04-shaping` | `text/` | `12-font-system:03-runs-and-atlas` | |
 | `12-font-system:05-bidirectional-and-complex` | `text/` | `12-font-system:04-shaping` | |
-| `12-font-system:06-fallback-and-system-fonts` | `text/`, `hosts/` | `12-font-system:03-runs-and-atlas` | |
-| `27-locale:05-every-script` | `apps/tour/`, `core/zui_locale/` | `27-locale:04-pseudo-locale`, `12-font-system:05-bidirectional-and-complex`, `12-font-system:06-fallback-and-system-fonts` | |
+| `12-font-system:06-system-font-fallback` | `text/`, `hosts/` | `12-font-system:03-runs-and-atlas` | |
+| `27-locale:05-every-script` | `apps/tour/`, `core/zui_locale/` | `27-locale:04-pseudo-locale`, `12-font-system:05-bidirectional-and-complex`, `12-font-system:06-system-font-fallback` | |
 | `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` | waiting on `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` |
-| `11-polish:31-rich-text-and-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |
-| `30-assist:02-grants` | `core/zui_assist/`, `core/src/` | `30-assist:01-assist-in-spec`, `29-agents:03-changes-and-problems`, `20-input:02-core-and-modules-adopt` | |
+| `11-polish:31-rich-text-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |
+| `30-assist:02-grants` | `core/zui_assist/`, `core/src/` | `30-assist:01-assist-in-spec`, `29-agents:03-changes-and-problems`, `20-input:02-core-modules-adopt` | |
 | `30-assist:03-a-person-first` | `core/zui_assist/`, `core/src/` | `30-assist:02-grants` | |
 | `30-assist:04-plans` | `core/zui_assist/` | `30-assist:03-a-person-first`, `29-agents:06-scripts` | |
 | `30-assist:06-retention` | `core/zui_assist/`, `core/src/services.zig`, `hosts/` | `30-assist:05-journal` | |
 | `30-assist:07-history` | `core/zui_assist/` | `30-assist:06-retention` | |
 | `30-assist:09-actions` | `core/zui_assist/` | `30-assist:04-plans`, `30-assist:08-models`, `29-agents:08-probes` | |
-| `30-assist:10-bring-your-own-agent` | `core/zui_assist/`, `agent/` | `30-assist:04-plans`, `29-agents:10-mcp-and-skill` | |
-| `30-assist:11-sample` | `examples/samples/` | `30-assist:07-history`, `30-assist:09-actions`, `30-assist:10-bring-your-own-agent`, `11-polish:10-samples` | |
-| `17-draw:07-vocabulary` | `core/src/`, `draw/`, `gpu/` | `17-draw:06-effects`, `18-gpu:08-retire-sokol`, `17-draw:08-stacking-contexts`, `17-draw:13-paths-on-the-gpu` | |
+| `30-assist:10-users-own-agent` | `core/zui_assist/`, `agent/` | `30-assist:04-plans`, `29-agents:10-mcp-and-skill` | |
+| `30-assist:11-sample` | `examples/samples/` | `30-assist:07-history`, `30-assist:09-actions`, `30-assist:10-users-own-agent`, `11-polish:10-samples` | |
+| `17-draw:07-vocabulary` | `core/src/`, `draw/`, `gpu/` | `17-draw:06-effects`, `18-gpu:08-retire-sokol`, `17-draw:08-stacking-contexts`, `17-draw:13-gpu-paths` | |
 | `11-polish:50-decorated-designs` | `core/src/`, `draw/`, `themes/`, `text/fonts/` | `11-polish:49-more-designs-from-tokens`, `17-draw:07-vocabulary` | |
-| `21-windowing:04-wayland-on-its-own-wire` | `hosts/native/linux/` | `17-draw:03-cpu-reference`, `19-present:03-hosts-keep-time`, `18-gpu:06-vulkan` | |
-| `28-embed:04-compositor-layers` | `hosts/`, `gpu/` | `28-embed:01-embedding-in-spec`, `21-windowing:02-popup-surfaces`, `21-windowing:04-wayland-on-its-own-wire`, `18-gpu:03-direct3d` | |
+| `21-windowing:04-wayland-wire` | `hosts/native/linux/` | `17-draw:03-cpu-reference`, `19-present:03-hosts-keep-time`, `18-gpu:06-vulkan` | |
+| `28-embed:04-compositor-layers` | `hosts/`, `gpu/` | `28-embed:01-embedding-in-spec`, `21-windowing:02-popup-surfaces`, `21-windowing:04-wayland-wire`, `18-gpu:03-direct3d` | |
 | `31-compute:09-sample` | `examples/samples/` | `31-compute:04-frame-budget`, `31-compute:05-record-into`, `31-compute:06-compute-streams`, `31-compute:07-threads`, `31-compute:08-adopted-loss`, `11-polish:10-samples` | |
 | `28-embed:05-minimap-sample` | `examples/samples/` | `28-embed:03-across-processes`, `28-embed:04-compositor-layers`, `11-polish:10-samples` | |
-| `21-windowing:05-x11-on-its-own-wire` | `hosts/native/linux/` | `21-windowing:04-wayland-on-its-own-wire` | |
-| `21-windowing:06-link-nothing` | `hosts/native/build.zig`, `gpu/` | `21-windowing:05-x11-on-its-own-wire`, `18-gpu:04-opengl`, `18-gpu:06-vulkan` | |
+| `21-windowing:05-x11-wire` | `hosts/native/linux/` | `21-windowing:04-wayland-wire` | |
+| `21-windowing:06-link-nothing` | `hosts/native/build.zig`, `gpu/` | `21-windowing:05-x11-wire`, `18-gpu:04-opengl`, `18-gpu:06-vulkan` | |
 | `21-windowing:07-terminal-cells` | `renderers/terminal/`, `text/` | `19-present:06-units-for-cells`, `12-font-system:04-shaping`, `16-defects:04-terminal-host` | |
-| `21-windowing:08-data-transfer` | `core/src/`, `hosts/` | `20-input:03-requests-in-the-frame` | |
-| `22-web:01-one-way-to-run` | `hosts/web/`, `examples/template/` | `18-gpu:05-webgl2`, `20-input:04-hosts-adopt` | |
-| `22-web:02-single-threaded` | `hosts/web/` | `22-web:01-one-way-to-run` | |
-| `22-web:03-text-and-keys` | `hosts/web/` | `22-web:01-one-way-to-run` | |
-| `29-agents:11-the-web` | `core/zui_agent/`, `hosts/web/` | `29-agents:06-scripts`, `22-web:01-one-way-to-run` | |
+| `21-windowing:08-data-transfer` | `core/src/`, `hosts/` | `20-input:03-frame-requests` | |
+| `22-web:01-one-run-path` | `hosts/web/`, `examples/template/` | `18-gpu:05-webgl2`, `20-input:04-hosts-adopt` | |
+| `22-web:02-single-threaded` | `hosts/web/` | `22-web:01-one-run-path` | |
+| `22-web:03-text-and-keys` | `hosts/web/` | `22-web:01-one-run-path` | |
+| `29-agents:11-the-web` | `core/zui_agent/`, `hosts/web/` | `29-agents:06-scripts`, `22-web:01-one-run-path` | |
 | `23-accessibility:02-linux` | `hosts/native/linux/` | `23-accessibility:01-semantics` | |
-| `23-accessibility:03-web` | `hosts/web/` | `23-accessibility:01-semantics`, `22-web:01-one-way-to-run` | |
+| `23-accessibility:03-web` | `hosts/web/` | `23-accessibility:01-semantics`, `22-web:01-one-run-path` | |
 | `23-accessibility:04-windows` | `hosts/native/windows/` | `23-accessibility:01-semantics` | |
-| `22-web:04-location-and-documents` | `hosts/web/`, `core/src/` | `22-web:01-one-way-to-run`, `23-accessibility:03-web` | |
-| `24-mobile:01-android` | `hosts/` | `18-gpu:06-vulkan`, `19-present:04-loss-and-resize`, `21-windowing:03-native-touch-and-pen` | |
+| `22-web:04-location-and-documents` | `hosts/web/`, `core/src/` | `22-web:01-one-run-path`, `23-accessibility:03-web` | |
+| `24-mobile:01-android` | `hosts/` | `18-gpu:06-vulkan`, `19-present:04-loss-and-resize`, `21-windowing:03-touch-and-pen` | |
 | `25-audio:01-audio` | `SPEC.md`, a package the item names | `15-charter:01-scope-in-spec` | |
 | `14-macos:05-metal` | `gpu/metal/` | `18-gpu:02-shaders`, `14-macos:01-macos-host` | waiting on `14-macos:01-macos-host`, set aside |
-| `24-mobile:02-ios` | `hosts/` | `14-macos:05-metal`, `21-windowing:03-native-touch-and-pen` | waiting on `14-macos:05-metal` |
+| `24-mobile:02-ios` | `hosts/` | `14-macos:05-metal`, `21-windowing:03-touch-and-pen` | waiting on `14-macos:05-metal` |
 
 The queue is in the platform plan's waves
 (`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.1), as
 `15-charter:02-enter-the-roadmap` ordered it, with the audit's §8
-applied to stage 11's rows, D-16 under *Made* in `roadmap/decisions.md`.
-On 2026-11-29 the owner had the queue audited and reordered within what
-each row waits for, "The queue, audited" under *Made*:
+applied to stage 11's rows, D-16 under *Made* in
+`docs/roadmap/decisions.md`. On 2026-11-29 the owner had the queue
+audited and reordered within what each row waits for, "The queue,
+audited" under *Made*:
 
 - **What is small and waits for nothing, first:** stage 11's open row,
   `26-profile:02-collector`, whose last check is the tour's run, and
   `27-locale:04-pseudo-locale`, which needs only the catalogs.
-- **Wave 1, the oracle:** `17-draw:05-renderers-on-zui-draw`, then
+- **Wave 1, the oracle:** `17-draw:05-renderers-on-draw`, then
   `11-polish:41-pixel-hashes` and `11-polish:43-test-card-review`,
   redone on the reference, so that wave 2's backends are written under
   them. `11-polish:44-test-card-on-the-web` is retired into
   `18-gpu:05-webgl2`. `17-draw:10-vector-research` follows
-  `17-draw:05-renderers-on-zui-draw` at once, so that what paths need of
-  a backend is known before the backends are written, and
+  `17-draw:05-renderers-on-draw` at once, so that what paths need of a
+  backend is known before the backends are written, and
   `17-draw:08-stacking-contexts` comes between them, where the owner
   placed it on choosing contexts, since the research and
   `17-draw:09-color-filter` build on its rule.
@@ -304,7 +313,7 @@ each row waits for, "The queue, audited" under *Made*:
 - **The rest of wave 4,** `21-windowing`'s operations, popups, touch,
   pen and game input; then **wave 5, text,** after which
   `27-locale:05-every-script`, `11-polish:06-text-editing` and
-  `11-polish:31-rich-text-and-reordering` follow.
+  `11-polish:31-rich-text-reordering` follow.
 - **`30-assist`,** added with `29-agents`, after text: a feature for an
   application's users, behind what every application needs first.
 - **Wave 6, the wire and the reach:** `17-draw:07-vocabulary` and
@@ -320,8 +329,9 @@ file gives every item its Grounding, Plan and Done when from the audit,
 whose line numbers are as of `dbdf313` and are confirmed when the item
 is taken.
 
-macOS is set aside in [`roadmap/14-macos.md`](roadmap/14-macos.md), and
-none of it is built until the owner chooses to take up macOS, but for
+macOS is set aside in
+[`docs/roadmap/14-macos/`](docs/roadmap/14-macos/README.md), and none of
+it is built until the owner chooses to take up macOS, but for
 `14-macos:05-metal`, whose shaders CI compiles from `18-gpu:02-shaders`
 on; its row, and `24-mobile:02-ios`'s, wait at the end of the queue.
 Until then, a progress report leaves them out.
@@ -329,10 +339,10 @@ Until then, a progress report leaves them out.
 Statuses: `next` (the first open row), `in progress` (a slice has
 landed), `waiting on <what>` (blocked by something the next session
 cannot do: a decision, CI, a push), or empty (not started). A finished
-item's row is removed, and its group's *Items* table and its own
-**Status** say it is done. An item whose remaining work is waiting on CI
-or a person counts as done for the rows that wait for it, as long as
-what they need from it has landed.
+item's row is removed, its own **Status** says it is done, and it moves
+to `docs/progress/` as CLAUDE.md says. An item whose remaining work is
+waiting on CI or a person counts as done for the rows that wait for it,
+as long as what they need from it has landed.
 
 Things to know:
 

@@ -15,7 +15,7 @@ own, with no window yet. zui's own backends for Direct3D 12, OpenGL and
 OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal come with
 `18-gpu:03-direct3d` to `18-gpu:07-webgpu` and `14-macos:05-metal`, each
 in a directory of its own here, and the GPU renderer that drives them
-with `17-draw:05-renderers-on-zui-draw`.
+with `17-draw:05-renderers-on-draw`.
 
 ```zig
 const zui_gpu = @import("zui_gpu");

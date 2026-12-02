@@ -5,7 +5,7 @@ checks that run it: the picture a station broadcasts so every receiver
 can be compared against it and its faults show. It replaces the
 showcase, removed in `069ab16`, whose targets proved only that 60 frames
 drew with clean diagnostics. The plan's steps, T1 to T7, are now items
-in `roadmap/11-polish.md`, where their progress is recorded:
+in `docs/roadmap/11-polish/README.md`, where their progress is recorded:
 
 | Step | Item | What it builds |
 |---|---|---|

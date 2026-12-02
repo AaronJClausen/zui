@@ -6,7 +6,7 @@ it, and each has one job:
 | Document | Its job | Changes when |
 |---|---|---|
 | `SPEC.md` | the contract: what zui is, every API, every budget | the implementation proves it wrong, or an open question (§22) is settled |
-| `ROADMAP.md` and `roadmap/` | **the queue** of work and where it stands (`ROADMAP.md`); each item's plan, test and status, in its group's file (`roadmap/<group>.md`); the decisions (`roadmap/decisions.md`) | every item, every slice of an item |
+| `ROADMAP.md`, `docs/roadmap/` and `docs/progress/` | **the queue** of work and where it stands (`ROADMAP.md`); each unfinished item's plan, test and status, in its own file in its group's directory (`docs/roadmap/<group>/<item>.md`); the decisions (`docs/roadmap/decisions.md`); every finished item, moved to `docs/progress/<group>/`, with `docs/progress/PROGRESS.md` its hub | every item, every slice of an item |
 | `ARCHITECTURE.md` | the map: which layer and package holds each part, and how today's code still differs from the spec (§7) | a difference closes or opens, or a feature moves layer or stage |
 | `README.md`, each package's `README.md`, and `docs/development.md` and `docs/benchmarking.md` | what a user sees: in `README.md`, the status in one line per stage, the core API, the packages and the common build commands; in a package's `README.md` (`renderers/<name>/`, `hosts/native/`, `hosts/web/`, `apps/tour/`, `text/`), its API, what it draws or reports, its limits and its build steps; in `docs/development.md`, every root step, CI and the conformance recipe; in `docs/benchmarking.md`, profiling and measuring | a stage or a user-visible API ships, or a build step changes |
 
@@ -21,12 +21,13 @@ and leaves another stale is not done.
    Work set aside is parked on a branch that the item's **Status**
    names; read it before starting, and build on `main` unless the Status
    says to rebase.
-2. **Read it.** Read the item's entry in its group's file, the part of
-   its label before the colon (`10-reach:01-linux-host` is in
-   `roadmap/10-reach.md`): its Grounding, Plan and Done when, then every
-   SPEC.md section it names, and the files in its *Where* column. Check
-   the *Waits for* column; if a prerequisite is not done, mark the row
-   `waiting on <item>` and take the next row.
+2. **Read it.** Read the item's file in its group's directory, named by
+   its label (`17-draw:06-effects` is
+   `docs/roadmap/17-draw/06-effects.md`, and the group's own text
+   `docs/roadmap/17-draw/README.md`): its Grounding, Plan and Done when,
+   then every SPEC.md section it names, and the files in its *Where*
+   column. Check the *Waits for* column; if a prerequisite is not done,
+   mark the row `waiting on <item>` and take the next row.
 3. **Check the ground.** The Grounding cites `file:line`; confirm it
    still holds before building on it. If it does not, fix the Grounding
    in the same commit.
@@ -48,7 +49,7 @@ and leaves another stale is not done.
 Stop and ask the user instead of guessing when:
 
 - the item needs a decision listed under *Open* in
-  `roadmap/decisions.md` that has not been made;
+  `docs/roadmap/decisions.md` that has not been made;
 - the work would change a budget in SPEC.md §20.2, retire an item, or
   reorder the queue beyond moving a blocked row down;
 - the *Done when* can only be met by CI or another machine. Commit what
@@ -72,7 +73,7 @@ Stop and ask the user instead of guessing when:
 | a conformance suite (`expect*Conforms`) | `core/zui_testing/zui_testing.zig`, or `core/zui_testing/<contract>_conformance.zig` exported from it |
 | a conformance harness | `src/conformance.zig` in a renderer's package, `<os>/conformance.zig` in `hosts/native/`, run by the package's `conformance` step. It keeps only its window, its renderer or host, and its read-back; a part two harnesses would repeat goes in `core/zui_testing/harness.zig` (`ReadBack`, `PolledRecord`), generic over the renderer and its text, with its tests in `core/zui_testing/tests.zig` |
 | a benchmark scenario | `core/bench/bench.zig`; its budget, if any, comes from SPEC.md §20.2 |
-| a new group of the roadmap | `roadmap/<group>.md`, the group named by its stage's number in SPEC.md §21: its stage, *Done when* and **Status**, an *Items* table, and an entry per item, `## <label> — <title>`, with its Grounding, Plan, Done when, Waits for, Spec and Status; a row in ROADMAP.md's table of files, and the group in its *Labels* |
+| a new group of the roadmap | `docs/roadmap/<group>/`, the group named by its stage's number in SPEC.md §21: a `README.md` with its stage, *Done when* and **Status** and an *Items* table, and a file per item, `<item>.md` under the heading `## <label> — <title>`, with its Grounding, Plan, Done when, Waits for, Spec and Status; a row in ROADMAP.md's table of files, and the group in its *Labels* |
 | the Markdown formatter | `.mdformat.toml`, and `tools/mdformat/`: mdformat's pinned versions and the plugin that keeps the documents' style, run by `zig build fmt-md` through uv |
 | a git hook | `.githooks/<hook>`, a POSIX `sh` script, which `zig build hooks` turns on; what it checks is listed in `docs/development.md` |
 | a tool that measures the build, such as `tools/time_report.py` | `tools/<name>.py`, a Python script of the standard library alone, described in `docs/benchmarking.md` |
@@ -98,7 +99,7 @@ Stop and ask the user instead of guessing when:
 | the CPU reference renderer *(planned: `17-draw:03-cpu-reference`)* | `draw/`, beside the scene builder, executing its primitives into pixels that are the same on every machine and in every optimize mode; its drawing of the test card's scenes is their approved image, which every other renderer is compared with |
 | the GPU contract *(planned: `18-gpu:01-contract`)* | `gpu/`, the `zui_gpu` module: the contract's types, its conformance suite and a recording backend that passes it with no GPU; its check, `zui.checkGpu`, in `core/src/contracts.zig` with every contract's, each message pinned by a compile-error case |
 | a GPU backend *(planned: `18-gpu:03-direct3d` to `18-gpu:07-webgpu`, `14-macos:05-metal`)* | `gpu/<api>/`: `direct3d/`, `gl/`, `vulkan/`, `webgpu/` or `metal/`, with its shaders in its own language (`18-gpu:02-shaders`), checked against the CPU reference's pixels; it links nothing but the system's, and what a driver lacks is loaded at run time |
-| a renderer for an output family *(planned: `17-draw:05-renderers-on-zui-draw`)* | `renderers/<family>/`, a package each: the GPU renderer, `zui_draw` on a comptime set of `zui_gpu` backends, the first that starts at run time used; the CPU renderer, the reference drawing into a surface; the terminal's cells. None tessellates or lays text out itself; `sokol/` leaves with `18-gpu:08-retire-sokol` |
+| a renderer for an output family *(planned: `17-draw:05-renderers-on-draw`)* | `renderers/<family>/`, a package each: the GPU renderer, `zui_draw` on a comptime set of `zui_gpu` backends, the first that starts at run time used; the CPU renderer, the reference drawing into a surface; the terminal's cells. None tessellates or lays text out itself; `sokol/` leaves with `18-gpu:08-retire-sokol` |
 | the profiler *(planned: `26-profile:02-collector`)* | `core/zui_profile/`, the `zui_profile` module, a tracer of the tracer contract and a wrapping `Io`, collecting into buffers fixed at `init`; its analyzer `zui-profile` in `profile/`, a package of its own; its viewer `apps/profile/`, an app like the tour |
 | localization *(planned: `27-locale:02-catalogs`)* | `core/zui_locale/`, the `zui_locale` module on the public API: catalogs, plurals, number and date formats, the pseudo-locale |
 | content drawn elsewhere *(planned: `28-embed:01-embedding-in-spec`)* | the element and its placement report in the core; the stream's ring and fences in `gpu/` and each backend; layers as child surfaces in each host |
@@ -121,6 +122,31 @@ threads or OS calls there.
 Each stage's features and their layer are listed in `ARCHITECTURE.md`
 §6. If an item puts something in a different layer, change §6 too.
 
+## The roadmap and its progress
+
+- **Names.** A group is `{group-number}-{group-title}` and an item
+  `{item-number}-{item-title}`, each title one to three words in lower
+  kebab case; a label is
+  `{group-number}-{group-title}:{item-number}-{item-title}`, such as
+  `17-draw:06-effects`.
+- **The roadmap is what remains.** `docs/roadmap/<group>/` holds the
+  group's `README.md` and a file for each item not yet finished, and
+  nothing else.
+- **Progress is what is finished.** When an item is done (or retired),
+  its row in its group's *Items* table moves to
+  `docs/progress/PROGRESS.md`, under its group, and its file moves from
+  `docs/roadmap/<group>/` to `docs/progress/<group>/` with `git mv`,
+  never rewritten in its new place. When a group's last item moves, its
+  `README.md` moves with it.
+- **A finished item is the plan as it was.** Its file is not edited but
+  for its **Status**, and a section added at its end, `**Changes.**`,
+  saying how the plan changed and what was built instead, only when what
+  was built differs from the plan beyond a reasonable margin. Built as
+  planned, it gets no such section.
+- **Who moves it.** The agent that finishes an item moves it, unless an
+  orchestrator supervises it; then the orchestrator moves it, once it
+  has inspected the work and adopted its changes.
+
 ## Keeping the documents current
 
 In every item's commit:
@@ -128,12 +154,13 @@ In every item's commit:
 - [ ] **ROADMAP.md, the queue:** the row's status. When the item is
   done, remove its row. When five or fewer open rows remain, add the
   next items from the next stage of SPEC.md §21, in dependency order,
-  each labelled and entered in its group's file.
-- [ ] **roadmap/<group>.md, the item:** a **Status** line saying what is
-  done and what remains, and its row in the group's *Items* table. When
-  it is done, the Status says so with what it measured, as
+  each labelled and entered in its group's directory.
+- [ ] **docs/roadmap/<group>/, the item:** a **Status** line saying what
+  is done and what remains, and its row in the group's *Items* table.
+  When it is done, the Status says so with what it measured, as
   `01-measure:01-bench-compare` and `01-measure:02-startup-benchmarks`
-  are written, and the item stays where it is.
+  are written, and the item moves to `docs/progress/`, as *The roadmap
+  and its progress* says.
 - [ ] **ROADMAP.md, *Where we are*:** when a stage finishes, or a budget
   measurement changes.
 - [ ] **ARCHITECTURE.md §7:** remove a row the item closed; add one for
@@ -141,7 +168,7 @@ In every item's commit:
 - [ ] **SPEC.md:** if the implementation shows the spec is wrong, fix
   the spec in the same commit and give the reason in the commit message.
   When an open question in §22 is settled, remove it there and record
-  the outcome under *Made* in `roadmap/decisions.md`.
+  the outcome under *Made* in `docs/roadmap/decisions.md`.
 - [ ] **README.md:** the status list's line for the stage when a stage
   ships; the API example whenever the API it shows changes; the
   *Packages* table when a package is added. A package's feature, API,

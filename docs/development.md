@@ -110,7 +110,7 @@ commands, which refuses `--no-verify`, `git commit -n` and any change to
   `zig build check` on the working tree, 2 to 4 s. It warns, without
   failing, when a `pub` declaration in `core/src/` changes with no
   Markdown staged, and when `ROADMAP.md` changes with nothing in
-  `roadmap/`.
+  `docs/roadmap/` or `docs/progress/`.
 - **`commit-msg`**: fails on a Conventional Commits prefix (`feat:`), a
   subject over 72 characters or ending in a period, and a body that does
   not start after a blank line; it warns on a subject that starts with a

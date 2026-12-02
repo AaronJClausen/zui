@@ -1,0 +1,373 @@
+# Progress
+
+What is finished. When an item is done or retired, its row moves here
+from its group's *Items* table in `docs/roadmap/<group>/README.md`, and
+its file moves from `docs/roadmap/<group>/` to `docs/progress/<group>/`
+unchanged, but for a closing **Changes** section when what was built
+differs from its plan. A group whose last item closes moves its
+`README.md` here too. What remains is in
+[`ROADMAP.md`](../../ROADMAP.md). The letter IDs items once had, and
+labels later renamed, are in [`former-ids.md`](former-ids.md).
+
+## 01-measure: Measure
+
+Done: [the group](01-measure/README.md).
+
+| Item | Status |
+|---|---|
+| [`01-measure:01-bench-compare`](01-measure/01-bench-compare.md) `zig build bench-compare -- <ref>` | done |
+| [`01-measure:02-startup-benchmarks`](01-measure/02-startup-benchmarks.md) Startup benchmarks | done |
+| [`01-measure:03-instruction-counts-in-ci`](01-measure/03-instruction-counts-in-ci.md) Instruction counts in CI | done |
+| [`01-measure:04-tracer-contract`](01-measure/04-tracer-contract.md) The tracer contract | done |
+| [`01-measure:05-pinned-runs`](01-measure/05-pinned-runs.md) Pinned runs, with the machine's state recorded | done |
+| [`01-measure:06-confidence-intervals`](01-measure/06-confidence-intervals.md) Confidence intervals and a measured noise floor | done |
+| [`01-measure:07-shuffled-scenarios`](01-measure/07-shuffled-scenarios.md) Each scenario on its own, in a shuffled order | done |
+| [`01-measure:08-hardware-counters`](01-measure/08-hardware-counters.md) Hardware counters per phase | done |
+| [`01-measure:09-layout-as-random-factor`](01-measure/09-layout-as-random-factor.md) Code and memory layout as a random factor | done |
+| [`01-measure:10-simulated-misses`](01-measure/10-simulated-misses.md) Simulated cache and branch misses in `counts` | done |
+| [`01-measure:11-across-systems-and-hardware`](01-measure/11-across-systems-and-hardware.md) Measuring across operating systems and hardware | done |
+
+## 02-frame-record: The frame record
+
+Done: [the group](02-frame-record/README.md).
+
+| Item | Status |
+|---|---|
+| [`02-frame-record:01-async-audit`](02-frame-record/01-async-audit.md) The async and parallel audit | done |
+| [`02-frame-record:02-completions-at-begin-frame`](02-frame-record/02-completions-at-begin-frame.md) Task completions at `beginFrame` | done |
+| [`02-frame-record:03-context-config`](02-frame-record/03-context-config.md) `Context(config)` and the text contract | done |
+| [`02-frame-record:04-record-parameters`](02-frame-record/04-record-parameters.md) The frame record's parameters: time, scale and zoom | done |
+| [`02-frame-record:05-input-event-log`](02-frame-record/05-input-event-log.md) Input as an ordered event log | done |
+| [`02-frame-record:06-end-frame-always-returns`](02-frame-record/06-end-frame-always-returns.md) `endFrame` always returns a frame | done |
+| [`02-frame-record:07-delete-task-pool`](02-frame-record/07-delete-task-pool.md) Delete `TaskPool` | done |
+| [`02-frame-record:08-next-frame`](02-frame-record/08-next-frame.md) `nextFrame()` | done |
+| [`02-frame-record:09-letter-spacing`](02-frame-record/09-letter-spacing.md) Letter spacing, through a measurement key | done |
+| [`02-frame-record:10-environment-and-host-requests`](02-frame-record/10-environment-and-host-requests.md) The environment and host requests | done |
+| [`02-frame-record:11-sources-in-core`](02-frame-record/11-sources-in-core.md) Sources in the core | done |
+| [`02-frame-record:12-zui-async`](02-frame-record/12-zui-async.md) `zui_async` | done |
+| [`02-frame-record:13-backends-on-stage-2-api`](02-frame-record/13-backends-on-stage-2-api.md) The backends on the stage-2 API | done |
+
+## 03-contracts: The contracts
+
+Done: [the group](03-contracts/README.md).
+
+| Item | Status |
+|---|---|
+| [`03-contracts:01-renderer-contract`](03-contracts/01-renderer-contract.md) The renderer contract and the generated commands | done |
+| [`03-contracts:02-host-contract`](03-contracts/02-host-contract.md) The host contract | done |
+| [`03-contracts:03-conformance-suites`](03-contracts/03-conformance-suites.md) Conformance suites | done |
+| [`03-contracts:04-features`](03-contracts/04-features.md) `Features` | done |
+| [`03-contracts:05-zui-app`](03-contracts/05-zui-app.md) `zui_app` | done |
+| [`03-contracts:06-raylib-adapter-host`](03-contracts/06-raylib-adapter-host.md) The raylib adapter host | done |
+
+## 04-native-host: A native host
+
+Done: [the group](04-native-host/README.md).
+
+| Item | Status |
+|---|---|
+| [`04-native-host:01-windows-host`](04-native-host/01-windows-host.md) The Windows host | done |
+| [`04-native-host:02-system-material`](04-native-host/02-system-material.md) The desktop showing through the window | done |
+| [`04-native-host:03-app-text-contract`](04-native-host/03-app-text-contract.md) `zui_app` with a separate text contract | done |
+
+## 05-wire: The wire
+
+Done: [the group](05-wire/README.md).
+
+| Item | Status |
+|---|---|
+| [`05-wire:01-relay`](05-wire/01-relay.md) Relay | done |
+| [`05-wire:02-zui-wire`](05-wire/02-zui-wire.md) `zui_wire` | done |
+| [`05-wire:03-replay-in-testing`](05-wire/03-replay-in-testing.md) Replay in `zui_testing` | done |
+| [`05-wire:04-rendering-elsewhere`](05-wire/04-rendering-elsewhere.md) Rendering somewhere else | done |
+| [`05-wire:05-watching-files`](05-wire/05-watching-files.md) Watching files | done |
+| [`05-wire:06-wire-payload-types`](05-wire/06-wire-payload-types.md) The wire's renderer declares its context's payload types | done |
+
+## 06-text-and-layout: Text and layout
+
+Done: [the group](06-text-and-layout/README.md).
+
+| Item | Status |
+|---|---|
+| [`06-text-and-layout:01-single-line-fast-path`](06-text-and-layout/01-single-line-fast-path.md) The single-line fast path | done |
+| [`06-text-and-layout:02-whole-string-cache`](06-text-and-layout/02-whole-string-cache.md) The whole-string cache | done |
+| [`06-text-and-layout:03-static-styles`](06-text-and-layout/03-static-styles.md) Static styles | done |
+| [`06-text-and-layout:04-box-tree-layout-budget`](06-text-and-layout/04-box-tree-layout-budget.md) The box tree's layout and emission within budget | done |
+| [`06-text-and-layout:05-box-tree-declaration-budget`](06-text-and-layout/05-box-tree-declaration-budget.md) The box tree's declaration within budget | done |
+| [`06-text-and-layout:06-line-break-segmentation`](06-text-and-layout/06-line-break-segmentation.md) Line-break segmentation | done |
+| [`06-text-and-layout:07-grow-basis`](06-text-and-layout/07-grow-basis.md) A grow basis | done |
+| [`06-text-and-layout:08-aspect-ratio-and-natural-sizes`](06-text-and-layout/08-aspect-ratio-and-natural-sizes.md) Aspect ratio and natural sizes | done |
+| [`06-text-and-layout:09-dividers-and-decorated-images`](06-text-and-layout/09-dividers-and-decorated-images.md) Dividers and decorated images | done |
+| [`06-text-and-layout:10-floating-options`](06-text-and-layout/10-floating-options.md) Floating options | done |
+| [`06-text-and-layout:11-right-to-left`](06-text-and-layout/11-right-to-left.md) Right-to-left layout | done |
+| [`06-text-and-layout:12-wrap`](06-text-and-layout/12-wrap.md) Wrap | done |
+| [`06-text-and-layout:13-image-tint-and-corners`](06-text-and-layout/13-image-tint-and-corners.md) The backends draw images' tint and corner radius | done |
+| [`06-text-and-layout:14-layer-sort`](06-text-and-layout/14-layer-sort.md) The layer sort | done |
+| [`06-text-and-layout:15-id-rect-table`](06-text-and-layout/15-id-rect-table.md) A narrow id → rect table | done |
+| [`06-text-and-layout:16-one-hit-test-per-press`](06-text-and-layout/16-one-hit-test-per-press.md) One hit test per press | done |
+| [`06-text-and-layout:17-wrapped-lines-cached`](06-text-and-layout/17-wrapped-lines-cached.md) Wrapped lines kept with the string cache | done |
+| [`06-text-and-layout:18-string-cache-keys-apart`](06-text-and-layout/18-string-cache-keys-apart.md) The string cache's keys apart from its values | done |
+| [`06-text-and-layout:19-flat-child-lists`](06-text-and-layout/19-flat-child-lists.md) Flat child lists | retired |
+| [`06-text-and-layout:20-text-commands-point-at-style`](06-text-and-layout/20-text-commands-point-at-style.md) Text commands that point at their style | retired |
+
+## 07-gestures: Gestures
+
+Done: [the group](07-gestures/README.md).
+
+| Item | Status |
+|---|---|
+| [`07-gestures:01-gesture-arbitration`](07-gestures/01-gesture-arbitration.md) Gestures: arbitration, intents, momentum, custom recognizers | done |
+| [`07-gestures:02-drag-and-drop`](07-gestures/02-drag-and-drop.md) Drag and drop between elements | done |
+
+## 08-effects: Effects
+
+Done: [the group](08-effects/README.md).
+
+| Item | Status |
+|---|---|
+| [`08-effects:01-gradients-shadows-glow`](08-effects/01-gradients-shadows-glow.md) Gradients, shadows and glow | done |
+| [`08-effects:02-backdrop-blur`](08-effects/02-backdrop-blur.md) Backdrop blur | done |
+| [`08-effects:03-corners-of-undrawn-decoration`](08-effects/03-corners-of-undrawn-decoration.md) Effects in the corners of a decoration that draws nothing | done |
+| [`08-effects:04-transforms`](08-effects/04-transforms.md) Transforms | done |
+| [`08-effects:05-materials`](08-effects/05-materials.md) Materials | done |
+| [`08-effects:06-hdr-and-wide-gamut`](08-effects/06-hdr-and-wide-gamut.md) HDR and wide gamut | done |
+
+## 09-seeing-the-ui: Seeing the UI
+
+Done: [the group](09-seeing-the-ui/README.md).
+
+| Item | Status |
+|---|---|
+| [`09-seeing-the-ui:01-zui-debug`](09-seeing-the-ui/01-zui-debug.md) `zui_debug` | done |
+| [`09-seeing-the-ui:02-semantics-and-accessibility`](09-seeing-the-ui/02-semantics-and-accessibility.md) Semantics and accessibility actions | done |
+| [`09-seeing-the-ui:03-safety-sweeps`](09-seeing-the-ui/03-safety-sweeps.md) Safety sweeps | done |
+| [`09-seeing-the-ui:04-demo-in-browser`](09-seeing-the-ui/04-demo-in-browser.md) The demo in a browser | done |
+
+## 10-reach: Reach
+
+Done: [the group](10-reach/README.md).
+
+| Item | Status |
+|---|---|
+| [`10-reach:01-linux-host`](10-reach/01-linux-host.md) Linux | done |
+| [`10-reach:02-web-host`](10-reach/02-web-host.md) Web | done |
+| [`10-reach:03-services`](10-reach/03-services.md) Services | done |
+| [`10-reach:04-window-decorations`](10-reach/04-window-decorations.md) Window decorations | done |
+| [`10-reach:05-many-windows`](10-reach/05-many-windows.md) Many windows | done |
+| [`10-reach:06-platform-owned-loop`](10-reach/06-platform-owned-loop.md) Hosts whose platform owns the loop | done |
+| [`10-reach:07-x11-ibus`](10-reach/07-x11-ibus.md) The input method on X11 over IBus's D-Bus protocol | done |
+| [`10-reach:08-ring-edges-agree`](10-reach/08-ring-edges-agree.md) WebGL and sokol agree on a ring's inner edge | done |
+| [`10-reach:09-turned-edges-agree`](10-reach/09-turned-edges-agree.md) WebGL and sokol agree on a turned box's edges | done |
+| [`10-reach:10-light-lab-on-llvmpipe`](10-reach/10-light-lab-on-llvmpipe.md) Break It's line blocks within llvmpipe's tolerance | done |
+| [`10-reach:11-terminate-while-hidden`](10-reach/11-terminate-while-hidden.md) A Linux window on a hidden workspace ends on SIGTERM | done |
+
+## 11-polish: Polish
+
+In progress: [the group](../roadmap/11-polish/README.md).
+
+| Item | Status |
+|---|---|
+| [`11-polish:01-zui-motion`](11-polish/01-zui-motion.md) `zui_motion` | done |
+| [`11-polish:02-exit-animations`](11-polish/02-exit-animations.md) Exit animations | done |
+| [`11-polish:03-zui-color`](11-polish/03-zui-color.md) `zui_color` | done |
+| [`11-polish:04-skin-contract`](11-polish/04-skin-contract.md) The skin contract | done |
+| [`11-polish:05-default-skin`](11-polish/05-default-skin.md) The default skin | retired: merged into `11-polish:19-default-design` |
+| [`11-polish:07-zui-icons`](11-polish/07-zui-icons.md) `zui_icons` | done |
+| [`11-polish:08-zui-themes`](11-polish/08-zui-themes.md) `zui_themes` | done |
+| [`11-polish:09-template-project`](11-polish/09-template-project.md) The template project | done |
+| [`11-polish:11-profiling-guide`](11-polish/11-profiling-guide.md) A profiling guide | done |
+| [`11-polish:13-design-vocabulary`](11-polish/13-design-vocabulary.md) The design vocabulary and the appearance contract | done |
+| [`11-polish:14-zui-design`](11-polish/14-zui-design.md) `zui_design`: tokens from seeds and preferences | done |
+| [`11-polish:15-type-scale`](11-polish/15-type-scale.md) The type scale | done |
+| [`11-polish:16-corner-shapes`](11-polish/16-corner-shapes.md) Corner shapes | done |
+| [`11-polish:17-nested-corners`](11-polish/17-nested-corners.md) Nested corners | done |
+| [`11-polish:18-system-accent`](11-polish/18-system-accent.md) The system's accent color | done |
+| [`11-polish:19-default-design`](11-polish/19-default-design.md) The default design | done |
+| [`11-polish:20-appearance-audit`](11-polish/20-appearance-audit.md) The appearance audit | done |
+| [`11-polish:21-permutations`](11-polish/21-permutations.md) Every permutation of a component | done |
+| [`11-polish:22-appearance-review`](11-polish/22-appearance-review.md) The appearance review | done |
+| [`11-polish:23-design-workbench`](11-polish/23-design-workbench.md) The design workbench | done |
+| [`11-polish:24-the-tour`](11-polish/24-the-tour.md) The tour, redone | done |
+| [`11-polish:25-focus-ring-on-fills`](11-polish/25-focus-ring-on-fills.md) A focus ring that shows on a filled control | done |
+| [`11-polish:26-small-targets`](11-polish/26-small-targets.md) Targets of at least 24 units in the tour | done |
+| [`11-polish:27-essential-inputs`](11-polish/27-essential-inputs.md) Essential inputs | done |
+| [`11-polish:28-containers-and-navigation`](11-polish/28-containers-and-navigation.md) Containers and navigation | done |
+| [`11-polish:29-overlays`](11-polish/29-overlays.md) Overlays | done |
+| [`11-polish:30-feedback-and-media`](11-polish/30-feedback-and-media.md) Feedback and media | done |
+| [`11-polish:32-zui-widgets-data`](11-polish/32-zui-widgets-data.md) `zui_widgets_data` | done |
+| [`11-polish:33-pickers`](11-polish/33-pickers.md) Pickers | done |
+| [`11-polish:34-zui-widgets-views`](11-polish/34-zui-widgets-views.md) `zui_widgets_views` | done |
+| [`11-polish:35-italics`](11-polish/35-italics.md) Italics | done |
+| [`11-polish:36-motion-in-core`](11-polish/36-motion-in-core.md) Motion in the core | done |
+| [`11-polish:37-tour-preferences-menu`](11-polish/37-tour-preferences-menu.md) The tour's preferences in a menu on the top bar | done |
+| [`11-polish:38-test-card`](11-polish/38-test-card.md) The test card | done |
+| [`11-polish:39-frame-snapshots`](11-polish/39-frame-snapshots.md) Frame snapshots | done |
+| [`11-polish:40-terminal-snapshots`](11-polish/40-terminal-snapshots.md) Terminal snapshots | done |
+| [`11-polish:42-scripted-input`](11-polish/42-scripted-input.md) Scripted input on the test card | done |
+| [`11-polish:44-test-card-on-the-web`](11-polish/44-test-card-on-the-web.md) The test card in the web checks | retired: folded into `18-gpu:05-webgl2` |
+| [`11-polish:45-focus-ring-done-right`](11-polish/45-focus-ring-done-right.md) A focus ring that sits evenly, above its neighbours, only for navigation without a pointer | done |
+| [`11-polish:46-dropdown-above-its-overlay`](11-polish/46-dropdown-above-its-overlay.md) A dropdown's list above the overlay it opens in | done |
+| [`11-polish:47-design-switcher`](11-polish/47-design-switcher.md) The tour switches between designs | done: every screen in every design, audited in pixels and cells, and dumped in cells |
+| [`11-polish:48-designs-for-kinds-of-application`](11-polish/48-designs-for-kinds-of-application.md) Six designs from tokens | done: six designs, each in the tour and clean in the review, with the Table, Link and NumberStepper fixed |
+| [`11-polish:49-more-designs-from-tokens`](11-polish/49-more-designs-from-tokens.md) More designs from tokens | done: nine designs, none moved to `11-polish:50-decorated-designs` |
+| [`11-polish:51-follow-the-system`](11-polish/51-follow-the-system.md) Every preference can follow the system | done |
+| [`11-polish:52-port-model`](11-polish/52-port-model.md) The port the tour simulates | done |
+| [`11-polish:53-readouts`](11-polish/53-readouts.md) Readouts that keep their width, and the status bar | done |
+| [`11-polish:54-tour-shell`](11-polish/54-tour-shell.md) Berthline's shell and its settings | done |
+| [`11-polish:55-schedule-and-harbour`](11-polish/55-schedule-and-harbour.md) The schedule and the harbour map on the port | done |
+| [`11-polish:56-captain-portal`](11-polish/56-captain-portal.md) The captain portal | done |
+| [`11-polish:57-operations-pages`](11-polish/57-operations-pages.md) Dashboard, vessels, manifests, inspections and cargo flow | done |
+| [`11-polish:58-telemetry`](11-polish/58-telemetry.md) Telemetry and the grid's balance | done |
+| [`11-polish:59-incidents-and-stress`](11-polish/59-incidents-and-stress.md) Incidents, stress scenarios and the watch window | done |
+| [`11-polish:60-rules-that-spread`](11-polish/60-rules-that-spread.md) Port rules that spread, the handbook, About zui and the easter egg | done |
+| [`11-polish:61-tour-host-services`](11-polish/61-tour-host-services.md) Copy, Export and Import through the host | done |
+| [`11-polish:62-port-model-gaps`](11-polish/62-port-model-gaps.md) Damage claims, reefer set points and the yard's flows in the port model | done |
+| [`11-polish:63-color-adjustments-and-high-contrast`](11-polish/63-color-adjustments-and-high-contrast.md) Color adjustments and high contrast, named as choices | done |
+
+## 12-font-system: The font system
+
+In progress: [the group](../roadmap/12-font-system/README.md).
+
+| Item | Status |
+|---|---|
+| [`12-font-system:02-own-face`](12-font-system/02-own-face.md) zui's own face | done |
+
+## 15-charter: Charter
+
+Done: [the group](15-charter/README.md).
+
+| Item | Status |
+|---|---|
+| [`15-charter:01-scope-in-spec`](15-charter/01-scope-in-spec.md) The new scope, in the spec | done |
+| [`15-charter:02-enter-the-roadmap`](15-charter/02-enter-the-roadmap.md) This plan, in the roadmap | done |
+| [`15-charter:03-module-graph`](15-charter/03-module-graph.md) Modules that may build on modules | done |
+
+## 16-defects: Defects
+
+In progress: [the group](../roadmap/16-defects/README.md).
+
+| Item | Status |
+|---|---|
+| [`16-defects:01-core-limits`](16-defects/01-core-limits.md) The limits the core does not yet keep | done |
+| [`16-defects:02-windows-host`](16-defects/02-windows-host.md) The Windows host | done: 94 tests pass on Windows in Debug and ReleaseSafe; the tour's 300 frames clean |
+| [`16-defects:03-linux-host`](16-defects/03-linux-host.md) The Linux host | done |
+| [`16-defects:04-terminal-host`](16-defects/04-terminal-host.md) The terminal host | done |
+| [`16-defects:05-glyph-atlas`](16-defects/05-glyph-atlas.md) The glyph atlas, until it is replaced | done |
+| [`16-defects:06-environment-on-linux-and-web`](16-defects/06-environment-on-linux-and-web.md) The environment the Linux and web hosts leave out | done |
+| [`16-defects:07-warm-glyphs`](16-defects/07-warm-glyphs.md) A warm text's glyphs laid out once, not every frame | done; its budget moved to `16-defects:14-builder-glyph-path` |
+| [`16-defects:08-flat-sparkline`](16-defects/08-flat-sparkline.md) A flat sparkline above about 8 draws NaN geometry | done |
+| [`16-defects:09-tree-row-ids-on-32-bit`](16-defects/09-tree-row-ids-on-32-bit.md) A tree row's id is the same on 32-bit and 64-bit targets | done |
+| [`16-defects:10-tall-scroll-content`](16-defects/10-tall-scroll-content.md) A scrolling element's content height is not its preferred height | done |
+| [`16-defects:11-node-graph-label-contrast`](16-defects/11-node-graph-label-contrast.md) A selected node's port labels pass the contrast audit | done |
+| [`16-defects:12-scripted-text-on-wayland`](16-defects/12-scripted-text-on-wayland.md) Text the test card's script types reaches its field on Wayland | done |
+| [`16-defects:13-test-compile-time`](16-defects/13-test-compile-time.md) The tests that take minutes to compile | done |
+| [`16-defects:14-builder-glyph-path`](16-defects/14-builder-glyph-path.md) A warm glyph built into a primitive in a few dozen instructions | done: the text wall in 102 µs, the box tree in 12.6 µs, in benchmarking mode |
+| [`16-defects:15-node-graph-focus-ring-on-an-edge`](16-defects/15-node-graph-focus-ring-on-an-edge.md) A node's focus ring stands out from a selected edge beneath it | done: 36 audits of the selected preview, none with a finding |
+| [`16-defects:16-wire-payload-check-quota`](16-defects/16-wire-payload-check-quota.md) The wire's payload check takes a source of any size | done: a source of 300 fields, and of 2,000 measured once |
+| [`16-defects:17-dashboard-layers`](16-defects/17-dashboard-layers.md) The Dashboard draws within the sokol renderer's layers once its trends fill | done: 46 layers at 1440×900 and above, from 1,248 |
+| [`16-defects:18-idle-check-and-the-minute-wake`](16-defects/18-idle-check-and-the-minute-wake.md) The web page's idle check holds while the port's clock turns | done: `test-site` and `test-host` pass 10 runs in 10 |
+| [`16-defects:19-cells-audit`](16-defects/19-cells-audit.md) Dashboard and Harbour map audit clean in cells | done: 0 findings in 19 designs, light and dark, in cells |
+| [`16-defects:21-profile-tests-under-load`](16-defects/21-profile-tests-under-load.md) profile's tests judge timings of their own, not the machine's | done: the tests pass 3 runs in 3 with every core busy, and `test-all` runs side by side |
+| [`16-defects:22-x11-incr-clipboard-race`](16-defects/22-x11-incr-clipboard-race.md) On X11 the INCR clipboard test answers only the host | done: 60 runs in 60 under load, from 3 failures in 60 |
+| [`16-defects:23-review-run-by-exit-code`](16-defects/23-review-run-by-exit-code.md) The review's run fails by its exit code | done: a `--frames` run of the review exits with an error when a frame was not clean; CI's step no longer greps |
+| [`16-defects:24-raylib-smoke`](16-defects/24-raylib-smoke.md) raylib's runs are one smoke step | done: `zig build smoke` in `renderers/raylib/` runs the tour, the test card and the review, and CI calls it |
+| [`16-defects:25-local-ci-cross-check-of-packages`](16-defects/25-local-ci-cross-check-of-packages.md) Local CI checks the snapshot packages for Windows and macOS | done: `check-all -Dpackages=apps/test_card,apps/review` passes for both targets |
+| [`16-defects:26-affected-packages-matrix-option`](16-defects/26-affected-packages-matrix-option.md) The script that picks the jobs has no option without a user | done: `--matrix` is gone, 18 tests pass |
+| [`16-defects:27-lint-job-name`](16-defects/27-lint-job-name.md) The lint job is named for what it runs | done: the name lists the scripts' tests |
+| [`16-defects:28-gate-caches`](16-defects/28-gate-caches.md) The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
+| [`16-defects:29-sampled-loads-under-load`](16-defects/29-sampled-loads-under-load.md) core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
+| [`16-defects:33-render-thread-tests-under-load`](16-defects/33-render-thread-tests-under-load.md) zui_app's and zui_testing's timing tests fail on a loaded machine | done: 800 runs in 800 of each under load, from 78, 41 and 9 failures |
+
+## 17-draw: Drawing
+
+In progress: [the group](../roadmap/17-draw/README.md).
+
+| Item | Status |
+|---|---|
+| [`17-draw:01-primitives-in-spec`](17-draw/01-primitives-in-spec.md) The primitives and their mathematics, in the spec | done |
+| [`17-draw:02-scene-builder`](17-draw/02-scene-builder.md) The scene builder | done: the text wall in 102 µs and the box tree in 12.6 µs, in benchmarking mode |
+| [`17-draw:03-cpu-reference`](17-draw/03-cpu-reference.md) The CPU reference renderer | done |
+| [`17-draw:04-conformance-on-the-reference`](17-draw/04-conformance-on-the-reference.md) Conformance against the reference | done |
+| [`17-draw:08-stacking-contexts`](17-draw/08-stacking-contexts.md) Stacking contexts | done: counts within 2%; the box tree's declaration +2.6% and the documents view +3.0%, accepted by the owner |
+
+## 18-gpu: The GPU
+
+In progress: [the group](../roadmap/18-gpu/README.md).
+
+| Item | Status |
+|---|---|
+| [`18-gpu:01-contract`](18-gpu/01-contract.md) The GPU contract | done |
+
+## 19-present: Presentation
+
+In progress: [the group](../roadmap/19-present/README.md).
+
+| Item | Status |
+|---|---|
+| [`19-present:01-contract`](19-present/01-contract.md) The present contract | done |
+| [`19-present:06-units-for-cells`](19-present/06-units-for-cells.md) Units a terminal can snap to | done |
+
+## 20-input: Input
+
+In progress: [the group](../roadmap/20-input/README.md).
+
+| Item | Status |
+|---|---|
+| [`20-input:01-contract`](20-input/01-contract.md) The larger vocabulary, in the spec | done |
+
+## 26-profile: Profiling
+
+In progress: [the group](../roadmap/26-profile/README.md).
+
+| Item | Status |
+|---|---|
+| [`26-profile:01-profiler-in-spec`](26-profile/01-profiler-in-spec.md) The profiler, in the spec | done |
+| [`26-profile:02-collector`](26-profile/02-collector.md) The collector and the raw trace | done |
+| [`26-profile:03-io-and-waits`](26-profile/03-io-and-waits.md) I/O and waits | done |
+| [`26-profile:04-counters-and-sampling`](26-profile/04-counters-and-sampling.md) Hardware counters, sampling and hot paths | done |
+| [`26-profile:06-machine-setup`](26-profile/06-machine-setup.md) A steady machine, and back | done: Linux and Windows restored as they were |
+
+## 27-locale: Localization
+
+In progress: [the group](../roadmap/27-locale/README.md).
+
+| Item | Status |
+|---|---|
+| [`27-locale:01-localization-in-spec`](27-locale/01-localization-in-spec.md) Localization, in the spec | done |
+| [`27-locale:02-catalogs`](27-locale/02-catalogs.md) Message catalogs | done |
+| [`27-locale:03-plurals-and-formatting`](27-locale/03-plurals-and-formatting.md) Plurals, numbers and dates | done |
+| [`27-locale:04-pseudo-locale`](27-locale/04-pseudo-locale.md) A pseudo-locale | done |
+
+## 28-embed: Content drawn elsewhere
+
+In progress: [the group](../roadmap/28-embed/README.md).
+
+| Item | Status |
+|---|---|
+| [`28-embed:01-embedding-in-spec`](28-embed/01-embedding-in-spec.md) Content drawn elsewhere, in the spec | done |
+
+## 29-agents: Agents in development
+
+In progress: [the group](../roadmap/29-agents/README.md).
+
+| Item | Status |
+|---|---|
+| [`29-agents:01-agents-in-spec`](29-agents/01-agents-in-spec.md) Agents in development, in the spec | done |
+
+## 30-assist: Agents for an application's users
+
+In progress: [the group](../roadmap/30-assist/README.md).
+
+| Item | Status |
+|---|---|
+| [`30-assist:01-assist-in-spec`](30-assist/01-assist-in-spec.md) Agents for users, in the spec | done |
+| [`30-assist:05-journal`](30-assist/05-journal.md) The journal: undoing a run and taking a piece back | done, but for the grant half of its third fact, with `30-assist:02-grants` |
+| [`30-assist:08-models`](30-assist/08-models.md) The model contract | done |
+
+## 31-compute: Sharing the GPU with a program's compute
+
+In progress: [the group](../roadmap/31-compute/README.md).
+
+| Item | Status |
+|---|---|
+| [`31-compute:01-in-spec`](31-compute/01-in-spec.md) Sharing the GPU, in the spec | done |

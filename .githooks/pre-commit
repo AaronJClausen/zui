@@ -132,6 +132,6 @@ fi
 if git diff --cached -U0 -- core/src | grep -qE '^[+-][[:space:]]*pub ' && ! any_staged_matching '\.md$'; then
     warn "a pub declaration in core/src/ changed, but no document is staged"
 fi
-if is_staged ROADMAP.md && ! any_staged_matching '^roadmap/.+\.md$'; then
-    warn "ROADMAP.md changed, but no item in roadmap/ did"
+if is_staged ROADMAP.md && ! any_staged_matching '^docs/(roadmap|progress)/.+\.md$'; then
+    warn "ROADMAP.md changed, but no item in docs/roadmap/ or docs/progress/ did"
 fi
