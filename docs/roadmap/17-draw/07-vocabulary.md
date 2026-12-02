@@ -19,8 +19,8 @@ The commands can express what the components' approved designs draw.
 lowering, so no renderer breaks: opacity and blending for a group; clips
 with rounded corners and under rotation; gradients with more stops and
 radial ones; a source rectangle and a fit for images; and an icon drawn
-from the paths of `17-draw:10-vector-research` to
-`17-draw:13-gpu-paths`, so an icon need not be a font glyph.
+from an outline by `17-draw:15-outline-icons`, so an icon need not be a
+font glyph.
 
 **Done when.**
 
@@ -31,7 +31,7 @@ from the paths of `17-draw:10-vector-research` to
 - [ ] an icon is drawn from a path with no icon font loaded
 
 **Waits for** `17-draw:06-effects`, `18-gpu:08-retire-sokol`,
-`17-draw:08-stacking-contexts`, `17-draw:13-gpu-paths`.
+`17-draw:08-stacking-contexts`, `17-draw:15-outline-icons`.
 
 **Spec.** §13.1, §13.3.
 

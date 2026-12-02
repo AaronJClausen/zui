@@ -10066,3 +10066,23 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    stream's newer frame, declaring nothing, which saves the declaration
    but makes a frame that no record made and that a replay cannot
    reproduce (`docs/roadmap/decisions.md`, *Open*).
+
+4. **Joins and caps of a stroke.** A stroke is joined segments, each
+   drawing only the pixels it is nearest to, so its joins are round
+   (`VECTOR-RESEARCH-2026-12-02-ed96987.md` §8). Planned: round joins
+   only, and butt, round and square caps. The other option adds mitre
+   and bevel joins, each segment's band clipped at the bisector, at the
+   cost of a seam where two clipped pieces meet
+   (`docs/roadmap/decisions.md`, *Open*).
+
+5. **Where a shape between elements is painted.** A shape anchored to
+   elements is resolved by the core at emission, once layout is known.
+   Planned: it is painted in its declaring element's stacking context,
+   at its place in it. The other option paints it above the higher of
+   its two anchors (`docs/roadmap/decisions.md`, *Open*).
+
+6. **The curves zui takes.** Planned: lines, quadratic and cubic
+   Béziers, conics and arcs, with Catmull-Rom, Hermite and B-splines
+   converted to cubics by a module's helpers, and no NURBS. The other
+   option adds NURBS, split at their knots into rational cubics that the
+   scene builder flattens (`docs/roadmap/decisions.md`, *Open*).

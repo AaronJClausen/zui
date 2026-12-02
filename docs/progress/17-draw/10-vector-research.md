@@ -79,9 +79,9 @@ when the research is done.
 
 **Done when.**
 
-- [ ] the report answers the six questions with its measurements, and
+- [x] the report answers the six questions with its measurements, and
   recommends a technique, a set of primitives, an API and budgets
-- [ ] `17-draw:11-paths-in-spec` to `17-draw:14-views-on-paths` are
+- [x] `17-draw:11-paths-in-spec` to `17-draw:14-views-on-paths` are
   rewritten from it, items added or retired as it finds, and what needs
   the owner's choice is under *Open* in `docs/roadmap/decisions.md` and
   in SPEC.md §22
@@ -90,4 +90,24 @@ when the research is done.
 
 **Spec.** §13.6, §17.2, §19.2.2, §20.2.
 
-**Status.** Not started.
+**Status.** Done: `VECTOR-RESEARCH-2026-12-02-ed96987.md` recommends
+strokes as joined segments flattened within a quarter of a device pixel,
+fills as winding in the shader over bands 8 pixels wide, and an outline
+unchanged between frames as a glyph from the atlas. On this machine's
+RTX 2060 SUPER, with Turbo Boost on, the chart of 16 series of 2,000
+points is 31,984 segments built in 88 µs and drawn in 0.082 ms at a
+scale of 1 and 0.099 ms at 2; 500 node-graph edges in 0.084 and 0.226
+ms, against 0.304 and 1.063 ms as quadratics; 200 sparklines' areas in
+bands in 0.140 ms, against 1.31 ms unbanded; 300 icons from the atlas in
+0.004 ms, against 0.045 ms by winding. `zig build bench-vector` in
+`draw/` builds the six scenes in today's boxes: the node graph is 31,995
+rectangles, built in 240 µs. `17-draw:11-paths-in-spec` to
+`17-draw:14-views-on-paths` were rewritten from it,
+`17-draw:15-outline-icons` and `17-draw:16-anchored-shapes` added, and
+three choices put to the owner.
+
+**Changes.** The six scenes are in `draw/bench/`, run by
+`zig build bench-vector`, not in `core/bench/bench.zig`: they measure
+building `zui_draw`'s primitives and drawing them, not the core's
+layout. Two items were added, for icons from outlines and for shapes
+between elements.

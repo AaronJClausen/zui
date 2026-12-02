@@ -1,26 +1,58 @@
 ## 17-draw:11-paths-in-spec — Paths and their mathematics, in the spec
 
-SPEC.md defines what `17-draw:10-vector-research` recommends: the
-commands and primitives for paths, their coverage, their API, their
-limits and their budgets.
+SPEC.md defines what `17-draw:10-vector-research` recommends: the path
+commands, the `segment` and `fill` primitives and the frame's edge
+table, the coverage of each, the API, the limits and the budgets.
 
-**Grounding.** `17-draw:10-vector-research`'s report.
+**Grounding** (at `ed96987`, `VECTOR-RESEARCH-2026-12-02-ed96987.md`).
 
-**Plan.** As `17-draw:01-primitives-in-spec` did for rectangles: the
-path commands and what each lowers to (§13.1, §13.3); the primitives and
-the coverage of each as code, with its tolerance (§13.6.2, §13.6.4); the
-API in the declaration; `Config`'s limits and what happens past them;
-budgets proposed for the owner in §20.2.
+- **The technique** (§8 of the report): strokes as joined segments,
+  flattened by the scene builder within a quarter of a device pixel by
+  Wang's formula; fills as winding in the shader over bands 8 pixels
+  wide; an outline unchanged between frames accumulated into the glyph
+  atlas. Measured on this machine: the chart's 31,984 segments built in
+  88 µs and drawn by the GPU in 0.082 ms; the sparklines' areas in bands
+  in 0.140 ms, against 1.31 ms unbanded.
+- **What the spec says today.** §13.6.2 has four kinds, `rectangle`,
+  `glyph`, `image` and `shadow` (`SPEC.md:2451`); §13.6.1 says nothing
+  is tessellated or multisampled (`SPEC.md:2426`), which the
+  recommendation keeps. §19.2.2 has the views draw lines in boxes.
+- **What needs the owner,** under *Open* in `docs/roadmap/decisions.md`
+  and in SPEC.md §22: joins and caps, the stacking context of a shape
+  between elements, and whether NURBS are taken.
+
+**Plan.** As `17-draw:01-primitives-in-spec` did for rectangles:
+
+1. The commands (§13.1, §13.3): `path`, holding where its points, verbs
+   and, for a trail, its widths and colors start in the frame's columns,
+   its stroke (width or widths, colors, caps, dashes) or fill (rule,
+   color); its lowering into rectangles for a renderer that declares no
+   path.
+2. The primitives and the edge table (§13.6.2): `segment` and `fill`,
+   their fields and offsets, what the builder guarantees of each; the
+   edges, 24 bytes each, beside clips and transforms.
+3. The coverage of each as code (§13.6.4): the flattening and its
+   tolerance; a segment's distance, its neighbours' and `edgeCoverage`;
+   a band's winding by non-zero and even-odd; the touched pixels of
+   each.
+4. The declaration (§10): `ui.path` with a slice, `ui.beginPath` and its
+   builder, arcs as conics, `.hit = .stroke(reach)`; a path as content
+   of an element, in its units.
+5. The limits (§4, §17.2): `Limits.max_path_points` and the verbs beside
+   it, `zui_draw.Capacities.edges`, and a path that does not fit left
+   out whole and counted.
+6. The budgets of the report's §8, proposed in §20.2 for the owner.
 
 **Done when.**
 
-- [ ] SPEC.md states each, and the owner has approved the budgets
+- [ ] SPEC.md states each, and the owner has approved the budgets and
+  settled the three questions of §22 the research added
 - [ ] every new public API is exercised in `core/tests/instantiate.zig`,
   and each configuration mistake's message pinned by a compile-error
   case, as stubs where the code is not yet written
 
 **Waits for** `17-draw:10-vector-research`.
 
-**Spec.** §13.1, §13.3, §13.6, §17.2, §20.2.
+**Spec.** §4, §10, §13.1, §13.3, §13.6, §17.2, §20.2, §22.
 
 **Status.** Not started.

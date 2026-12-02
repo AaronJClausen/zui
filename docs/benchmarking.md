@@ -359,6 +359,17 @@ primitives and its fastest and median of five frames (`-- --frames <n>`
 sets how many), and fails on any allocation after `init`. The reference
 is written for exactness, not speed, and has no budget.
 
+`zig build bench-vector`, from `draw/`, builds the six scenes of lines,
+curves, shapes and trails the vector research measured
+(`VECTOR-RESEARCH-2026-12-02-ed96987.md`): a chart of 16 series of 2,000
+points, 200 sparklines, 500 node-graph edges, 300 icons, a trail of
+1,000 points and 100 shapes between elements, declared as the views draw
+lines today, in boxes. At scales of 1, 1.25, 1.5 and 2 it prints each
+scene's points, commands, primitives and their bytes, its fastest and
+median build of 50 (`-- --frames <n>` sets how many), the CPU reference
+drawing it, and the builder's memory fixed at `init`, and fails on any
+allocation after `init`. It has no budget until paths are built.
+
 ## What a build spends its time on
 
 A test binary or an application that is slow to compile is measured with

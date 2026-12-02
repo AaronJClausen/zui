@@ -246,3 +246,29 @@ the spec.
    scene again with the newer frame, declaring nothing, which a replay
    cannot reproduce. `28-embed:02-shared-textures` measures it and takes
    the planned option unless the cost of a declaration says otherwise.
+
+5. **Joins and caps of a stroke** (SPEC.md §22). A stroke is drawn as
+   segments, each drawing only the pixels it is nearest to, so its joins
+   are round (found by `17-draw:10-vector-research`). Planned: round
+   joins only, and butt, round and square caps. The other option adds
+   mitre and bevel joins, each segment's band clipped at the bisector,
+   at the cost of a seam where two clipped pieces meet.
+   `17-draw:11-paths-in-spec` asks the owner, and takes the planned
+   option unless the owner chooses the other.
+
+6. **Where a shape between elements is painted** (SPEC.md §22). A shape
+   anchored to elements is resolved by the core at emission, once layout
+   is known (found by `17-draw:10-vector-research`). Planned: it is
+   painted in its declaring element's stacking context, at its place in
+   it. The other option paints it above the higher of its two anchors.
+   `17-draw:16-anchored-shapes` takes the planned option unless the
+   owner chooses the other.
+
+7. **The curves zui takes** (SPEC.md §22). The research found that
+   lines, quadratic and cubic Béziers and conics draw every view and
+   design, with Catmull-Rom, Hermite and B-splines converted to cubics
+   exactly (found by `17-draw:10-vector-research`). Planned: those, the
+   splines through a module's helpers, and no NURBS. The other option
+   adds NURBS, split at their knots into rational cubics that the
+   builder flattens. `17-draw:11-paths-in-spec` takes the planned option
+   unless the owner chooses the other.

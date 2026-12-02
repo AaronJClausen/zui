@@ -107,6 +107,12 @@ pub fn build(b: *std.Build) void {
     b.step("approve", "Write each scene of the test card, drawn by the reference, into apps/test_card/snapshots/ as <scene>.reference.png, where its pixels changed").dependOn(&write_images.step);
     check_step.dependOn(&approve_images.step);
 
+    const vector_bench = b.addExecutable(.{ .name = "zui-draw-vector-bench", .root_module = benchModule(b, "bench/vector.zig", target, core_options) });
+    const run_vector_bench = b.addRunArtifact(vector_bench);
+    if (b.args) |arguments| run_vector_bench.addArgs(arguments);
+    b.step("bench-vector", "Time building the six scenes of lines, curves, shapes and trails in today's boxes, and the CPU reference drawing them, at scales of 1 to 2, in ReleaseFast: -- [--frames <count>]").dependOn(&run_vector_bench.step);
+    check_step.dependOn(&vector_bench.step);
+
     const release_truetype = b.dependency("zui_truetype", core_options.on(target, .ReleaseFast));
     const reference_bench = b.addExecutable(.{ .name = "zui-draw-reference-bench", .root_module = referenceBenchModule(b, target, core_options, release_truetype) });
     const run_reference_bench = b.addRunArtifact(reference_bench);

@@ -1,19 +1,35 @@
 ## 17-draw:13-gpu-paths — Paths in every backend
 
-Every GPU backend draws paths, matching the reference.
+Every GPU backend draws segments and bands, matching the reference.
 
-**Grounding.** `17-draw:12-reference-paths`.
+**Grounding** (at `ed96987`, `VECTOR-RESEARCH-2026-12-02-ed96987.md`).
 
-**Plan.** The shaders and pipelines the research chose, in every
-language `18-gpu:02-shaders` writes, for Direct3D, OpenGL and WebGL 2; a
-backend added later (`18-gpu:06-vulkan`, `18-gpu:07-webgpu`,
-`14-macos:05-metal`) passes the same suite, so draws them too.
+- **What the prototypes drew** on OpenGL 3.3 through `gpu/gl/`'s EGL
+  loader, offscreen on the RTX 2060 SUPER: joined segments as instanced
+  quads, the chart's 31,984 in 0.082 ms at a scale of 1 and 0.099 ms at
+  2; fills by winding over bands, read from an `RGBA32F` texture by
+  `texelFetch`, the sparklines' areas in 0.140 and 0.241 ms. Both are in
+  the primitives' own pipeline, needing nothing OpenGL ES 3.0 and WebGL
+  2 lack.
+- **What each backend needs:** the edge table bound beside the
+  primitives (a float texture on OpenGL and WebGL 2, a buffer on
+  Direct3D, Vulkan, Metal and WebGPU), and a loop in the fragment
+  shader.
+
+**Plan.** The two kinds in the primitives' shaders, in every language
+`18-gpu:02-shaders` writes, and the edge table in each backend of
+Direct3D, OpenGL and WebGL 2; a backend added later (`18-gpu:06-vulkan`,
+`18-gpu:07-webgpu`, `14-macos:05-metal`) passes the same suite, so draws
+them too.
 
 **Done when.**
 
 - [ ] each backend passes the renderer suite's scene of paths against
   the reference at its four scales
-- [ ] the research's GPU times are met on this machine
+- [ ] on this machine's RTX 2060 SUPER at a scale of 2, the chart draws
+  in under 0.25 ms, the sparklines under 0.6 ms, the node graph under
+  0.5 ms, and the icons, the trail and the shapes between elements each
+  under 0.1 ms
 
 **Waits for** `17-draw:12-reference-paths`, `18-gpu:03-direct3d`,
 `18-gpu:04-opengl`, `18-gpu:05-webgl2`.

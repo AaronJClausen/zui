@@ -1,0 +1,35 @@
+## 17-draw:15-outline-icons — Icons from outlines
+
+An icon is an outline the application declares, drawn as a glyph from
+the atlas, so no icon font is needed.
+
+**Grounding** (at `ed96987`, `VECTOR-RESEARCH-2026-12-02-ed96987.md`
+§3.2).
+
+- **Every icon is a font glyph today** (`17-draw:07-vocabulary`'s F-06).
+- **The atlas already holds coverage** the CPU computed: a glyph is
+  rasterized by `zui_truetype`'s signed-area accumulation
+  (`text/truetype/src/raster.zig:28`) and kept by `text_store`. The
+  research's four icon outlines, 42 quadratics, were accumulated into
+  masks in 6.2 µs at a scale of 1 and 14.1 µs at 2; 300 icons drawn from
+  the atlas took the GPU 0.004 ms, a tenth of winding in the shader.
+
+**Plan.** An outline is a path the application declares once, as a
+constant; `ui.icon(outline, size, color)` places it. The scene builder
+finds its mask in the glyph atlas by a hash of the outline, its device
+size and its fill rule, accumulates it there on a miss, and emits a
+`glyph`, so no renderer changes. An outline that does not fit the atlas
+is left out and counted, as a glyph is.
+
+**Done when.**
+
+- [ ] the test card's scene of paths draws icons from outlines, approved
+  from the reference, with no icon font loaded
+- [ ] the icon scene of `zig build bench-vector` meets its §20.2 budget
+  with a warm atlas, and allocates nothing after `init`
+
+**Waits for** `17-draw:12-reference-paths`.
+
+**Spec.** §9.4, §13.6.
+
+**Status.** Not started.

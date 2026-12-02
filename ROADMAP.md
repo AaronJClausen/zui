@@ -159,7 +159,6 @@ last package has landed.
 | `16-defects:31-gate-on-windows` | `tools/ci/` | | waiting on Windows: zig build gate runs to its end and a second waits; zig build ci -- --list runs |
 | `16-defects:32-windows-profile-tests` | `profile/` | | waiting on Windows: `zig build test` in `profile/` passes there, the tests that need symbols skipped |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | in progress: raylib removed; the sokol renderer and the WebGL renderer on zui_draw; runs clean on Windows (Direct3D 11), its suite passing there on OpenGL; Direct3D pixels against the reference wait on `18-gpu:03-direct3d` |
-| `17-draw:10-vector-research` | the repository's root, `core/bench/` | `17-draw:05-renderers-on-draw` | |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-draw` | waiting on `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
@@ -175,9 +174,11 @@ last package has landed.
 | `28-embed:02-shared-textures` | `core/src/`, `draw/`, `gpu/`, `renderers/` | `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:11-paths-in-spec` | `SPEC.md` | `17-draw:10-vector-research` | |
-| `17-draw:12-reference-paths` | `core/src/`, `draw/`, `core/bench/`, `apps/test_card/` | `17-draw:11-paths-in-spec` | |
+| `17-draw:12-reference-paths` | `core/src/`, `draw/`, `apps/test_card/` | `17-draw:11-paths-in-spec` | |
+| `17-draw:15-outline-icons` | `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths` | |
 | `17-draw:13-gpu-paths` | `gpu/` | `17-draw:12-reference-paths`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:14-views-on-paths` | `core/zui_widgets_views/`, `renderers/terminal/` | `17-draw:13-gpu-paths` | |
+| `17-draw:16-anchored-shapes` | `SPEC.md`, `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths`, `17-draw:08-stacking-contexts` | |
 | `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
@@ -229,7 +230,7 @@ last package has landed.
 | `30-assist:09-actions` | `core/zui_assist/` | `30-assist:04-plans`, `30-assist:08-models`, `29-agents:08-probes` | |
 | `30-assist:10-users-own-agent` | `core/zui_assist/`, `agent/` | `30-assist:04-plans`, `29-agents:10-mcp-and-skill` | |
 | `30-assist:11-sample` | `examples/samples/` | `30-assist:07-history`, `30-assist:09-actions`, `30-assist:10-users-own-agent`, `11-polish:10-samples` | |
-| `17-draw:07-vocabulary` | `core/src/`, `draw/`, `gpu/` | `17-draw:06-effects`, `18-gpu:08-retire-sokol`, `17-draw:08-stacking-contexts`, `17-draw:13-gpu-paths` | |
+| `17-draw:07-vocabulary` | `core/src/`, `draw/`, `gpu/` | `17-draw:06-effects`, `18-gpu:08-retire-sokol`, `17-draw:08-stacking-contexts`, `17-draw:15-outline-icons` | |
 | `11-polish:50-decorated-designs` | `core/src/`, `draw/`, `themes/`, `text/fonts/` | `11-polish:49-more-designs-from-tokens`, `17-draw:07-vocabulary` | |
 | `21-windowing:04-wayland-wire` | `hosts/native/linux/` | `17-draw:03-cpu-reference`, `19-present:03-hosts-keep-time`, `18-gpu:06-vulkan` | |
 | `28-embed:04-compositor-layers` | `hosts/`, `gpu/` | `28-embed:01-embedding-in-spec`, `21-windowing:02-popup-surfaces`, `21-windowing:04-wayland-wire`, `18-gpu:03-direct3d` | |

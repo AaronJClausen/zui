@@ -289,6 +289,7 @@ In progress: [the group](../roadmap/17-draw/README.md).
 | [`17-draw:03-cpu-reference`](17-draw/03-cpu-reference.md) The CPU reference renderer | done |
 | [`17-draw:04-conformance-on-the-reference`](17-draw/04-conformance-on-the-reference.md) Conformance against the reference | done |
 | [`17-draw:08-stacking-contexts`](17-draw/08-stacking-contexts.md) Stacking contexts | done: counts within 2%; the box tree's declaration +2.6% and the documents view +3.0%, accepted by the owner |
+| [`17-draw:10-vector-research`](17-draw/10-vector-research.md) Research: lines, curves, shapes and trails | done: joined segments and fills in bands recommended; the chart's 31,984 segments drawn in 0.082 ms, 500 node-graph edges in 0.084 ms, on the RTX 2060 SUPER |
 
 ## 18-gpu: The GPU
 
