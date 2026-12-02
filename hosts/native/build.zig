@@ -195,8 +195,10 @@ fn addProfileViewer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
         }),
     });
     linkThroughLlvmOnLinux(viewer);
-    b.installArtifact(viewer);
+    const install_viewer = b.addInstallArtifact(viewer, .{});
+    b.getInstallStep().dependOn(&install_viewer.step);
     const run_viewer = b.addRunArtifact(viewer);
+    run_viewer.step.dependOn(&install_viewer.step);
     if (b.args) |arguments| run_viewer.addArgs(arguments);
     b.step("profile-viewer", "Run zui's profile viewer on a trace and its report (`-- <trace> [<report.json>]`; `-- <trace> --visit-every-screen 30` shows every screen and quits)").dependOn(&run_viewer.step);
     check_step.dependOn(&viewer.step);
