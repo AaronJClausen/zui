@@ -286,7 +286,8 @@ audited" under *Made*:
   behind it, so that a sample names the renderers and hosts that will
   remain; and the application loop. The drawing added on 2026-11-29,
   `17-draw:09-color-filter` and the paths of `17-draw:11-paths-in-spec`
-  to `17-draw:14-views-on-paths`, comes after sokol has left, so that no
+  to `17-draw:16-anchored-shapes` (15 and 16 added by
+  `17-draw:10-vector-research`), comes after sokol has left, so that no
   renderer about to leave is taught it.
 - **`31-compute`,** added on 2026-12-01 at the owner's request:
   `31-compute:01-in-spec` ahead of `18-gpu:03-direct3d`, so the Direct3D
