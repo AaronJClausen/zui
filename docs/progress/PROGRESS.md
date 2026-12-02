@@ -305,6 +305,7 @@ In progress: [the group](../roadmap/19-present/README.md).
 | Item | Status |
 |---|---|
 | [`19-present:01-contract`](19-present/01-contract.md) The present contract | done |
+| [`19-present:02-the-app-loop`](19-present/02-the-app-loop.md) The application loop | done |
 | [`19-present:06-units-for-cells`](19-present/06-units-for-cells.md) Units a terminal can snap to | done |
 
 ## 20-input: Input

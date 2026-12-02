@@ -25,7 +25,14 @@ lends a texture a frame in flight samples. The placements in
 record, so they wait for `20-input:02-core-modules-adopt`, which adopts
 the record's new shape, and are filled by
 `28-embed:04-compositor-layers`, the first item that needs a host to
-read them.
+read them. The content-stream part of the application loop (moved from
+`19-present:02-the-app-loop`, which is done and stays satisfied in
+*Waits for*) is built here: a renderer's streams are made and destroyed
+on the thread that submits, through the session when that is a render
+thread; each layer `zuiApply` placed or removed is handed from the
+host's `zuiStreamSurface` to the renderer's before the frame that shows
+it is submitted; and a wake from a stream's finished frame draws at the
+next display frame, not at once.
 
 **Done when.**
 
@@ -33,6 +40,9 @@ read them.
   UI's frame times unchanged, and the element shows its last frame
 - [ ] the reference renderer and each backend draw a stream with a clip,
   a rounded corner and a transform as they draw an image
+- [ ] `zui_app` makes and destroys a renderer's streams on the thread
+  that submits, hands each placed layer to the renderer before the frame
+  that shows it, and draws a stream's wake at the next display frame
 
 **Waits for** `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`,
 `18-gpu:04-opengl`.

@@ -191,4 +191,6 @@ pixel beyond its tolerance and none off the background. `check` passes
 for Linux, x86-64 Windows and aarch64 macOS.
 
 Next: a machine without EGL starting the CPU renderer and saying so;
-and, with stage 28, content streams.
+and, with stage 28, content streams. The fallback waits for the CPU
+renderer of `17-draw:05-renderers-on-draw`: the owner chose on
+2026-12-02 to leave it there rather than build that renderer here.

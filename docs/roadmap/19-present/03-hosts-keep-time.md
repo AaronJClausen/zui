@@ -33,7 +33,8 @@ owns its commit.
 swapchain; Wayland from frame callbacks and presentation feedback, for
 each surface; X11 from the Present extension; the web from the animation
 frame's timestamp; the terminal at a fixed rate inside synchronized
-output.
+output. Each host appends `.redraw` to the record when its platform asks
+for a redraw (moved from `19-present:02-the-app-loop`).
 
 **Done when.**
 
@@ -45,6 +46,7 @@ output.
   still uses no CPU
 - [ ] the jitter of an animation's frames is measured on each host,
   before and after
+- [ ] each host appends `.redraw` when its platform asks for a redraw
 
 **Waits for** `19-present:02-the-app-loop`, `18-gpu:03-direct3d`,
 `18-gpu:04-opengl`.
