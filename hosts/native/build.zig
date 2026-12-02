@@ -57,7 +57,8 @@ pub fn build(b: *std.Build) void {
     const test_card = if (has_host) addTestCard(b, target, optimize, host_module, core, check_step, core_options) else null;
     const review = if (has_host) addReview(b, target, optimize, host_module, core, check_step, core_options) else null;
     const theme = if (has_host) addTheme(b, target, optimize, host_module, core, check_step, core_options) else null;
-    addSmoke(b, linux, theme, tour, test_card, review);
+    const profile_viewer = if (has_host) addProfileViewer(b, target, optimize, host_module, core, check_step, core_options) else null;
+    addSmoke(b, linux, theme, tour, test_card, review, profile_viewer);
     if (has_host) addServicesExample(b, target, optimize, host_module, core, check_step, core_options);
     if (has_host) addTitleBarExample(b, target, optimize, host_module, core, check_step, core_options);
     if (has_host) addManyWindowsExample(b, target, optimize, host_module, core, check_step, core_options);
@@ -171,6 +172,45 @@ fn addReview(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
     return review;
 }
 
+/// zui's profile viewer on this host, drawn by the sokol renderer as the
+/// tour is, on a trace and its `report.json`.
+fn addProfileViewer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?ProfileViewer {
+    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
+    const viewer_dependency = b.dependency("zui_profile_viewer", core_options.on(target, optimize));
+    const viewer = b.addExecutable(.{
+        .name = "zui-profile-viewer",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/profile_viewer.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "zui_host", .module = host_module },
+                .{ .name = "zui", .module = core.module("zui") },
+                .{ .name = "zui_app", .module = core.module("zui_app") },
+                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
+                .{ .name = "zui_profile_viewer", .module = viewer_dependency.module("zui_profile_viewer") },
+            },
+        }),
+    });
+    linkThroughLlvmOnLinux(viewer);
+    b.installArtifact(viewer);
+    const run_viewer = b.addRunArtifact(viewer);
+    if (b.args) |arguments| run_viewer.addArgs(arguments);
+    b.step("profile-viewer", "Run zui's profile viewer on a trace and its report (`-- <trace> [<report.json>]`; `-- <trace> --visit-every-screen 30` shows every screen and quits)").dependOn(&run_viewer.step);
+    check_step.dependOn(&viewer.step);
+    return .{ .executable = viewer, .fixture_trace = viewer_dependency.path("tests/fixture.trace"), .fixture_report = viewer_dependency.path("tests/fixture.report.json") };
+}
+
+/// The profile viewer and the trace its tests read, which the smoke run
+/// opens.
+const ProfileViewer = struct {
+    executable: *std.Build.Step.Compile,
+    fixture_trace: std.Build.LazyPath,
+    fixture_report: std.Build.LazyPath,
+};
+
 /// A window styled by a ZON file that the host's file watch reloads, on
 /// either host.
 fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
@@ -203,8 +243,8 @@ fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
 
 /// Runs the windowed checks one after another, each rerun every time
 /// because what it checks depends on the display.
-fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile, review: ?*std.Build.Step.Compile) void {
-    const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen, the test card's scenes and script and the review, each in a window (needs a display)");
+fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile, review: ?*std.Build.Step.Compile, profile_viewer: ?ProfileViewer) void {
+    const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen, the test card's scenes and script, the review and the profile viewer through every screen, each in a window (needs a display)");
     const Run = struct { executable: ?*std.Build.Step.Compile, arguments: []const []const u8, linux_only: bool };
     const runs = [_]Run{
         .{ .executable = theme, .arguments = &.{"--check"}, .linux_only = false },
@@ -219,6 +259,15 @@ fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?
         if (run.linux_only and !linux) continue;
         const run_step = b.addRunArtifact(executable);
         run_step.addArgs(run.arguments);
+        run_step.has_side_effects = true;
+        if (previous_run) |previous| run_step.step.dependOn(&previous.step);
+        previous_run = run_step;
+    }
+    if (profile_viewer) |viewer| {
+        const run_step = b.addRunArtifact(viewer.executable);
+        run_step.addFileArg(viewer.fixture_trace);
+        run_step.addFileArg(viewer.fixture_report);
+        run_step.addArgs(&.{ "--visit-every-screen", "10" });
         run_step.has_side_effects = true;
         if (previous_run) |previous| run_step.step.dependOn(&previous.step);
         previous_run = run_step;

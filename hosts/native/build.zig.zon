@@ -10,6 +10,7 @@
         .zui_tour = .{ .path = "../../apps/tour" },
         .zui_test_card = .{ .path = "../../apps/test_card" },
         .zui_review = .{ .path = "../../apps/review" },
+        .zui_profile_viewer = .{ .path = "../../apps/profile" },
         .zui_draw = .{ .path = "../../draw" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "zui_host.zig", "windows", "linux", "examples" },

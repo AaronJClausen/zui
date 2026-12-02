@@ -32,8 +32,8 @@ It never runs inside the measured application.
 
 **Spec.** The profiler's section of §19.
 
-**Status.** In progress: slice 1 done, `apps/profile/` with every part,
-its model read from the trace and `report.json`, and its headless test
-on the injected fixture's trace; next, slice 2: the native target
-`profile-viewer`, `zui-profile view` and `zui_profile.deinit` starting
-it.
+**Status.** In progress: slices 1 and 2 done, `apps/profile/` with every
+part and its headless test, the native target `profile-viewer`, which
+`smoke` runs through every screen, `zui-profile view`, and
+`zui_profile.deinit` starting it; next, slice 3: the measurements of
+*Done when*.

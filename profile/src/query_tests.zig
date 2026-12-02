@@ -41,7 +41,9 @@ const Traced = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(arena, &.{ fixture.injected_path, "--trace", path, "--data", traced.directory });
         try argv.appendSlice(arena, arguments);
-        const result = try std.process.run(arena, testing.io, .{ .argv = argv.items, .stdout_limit = .limited(1 << 16), .stderr_limit = .limited(1 << 16) });
+        // Without a PATH, the fixture's deinit finds no zui-profile to open a viewer with.
+        var environment: std.process.Environ.Map = .init(arena);
+        const result = try std.process.run(arena, testing.io, .{ .argv = argv.items, .environ_map = &environment, .stdout_limit = .limited(1 << 16), .stderr_limit = .limited(1 << 16) });
         if (result.term != .exited or result.term.exited != 0) {
             std.debug.print("the fixture failed: {any}\n{s}\n", .{ result.term, result.stderr });
             return error.FixtureFailed;

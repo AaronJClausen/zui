@@ -10,6 +10,7 @@ const report_command = @import("report_command.zig");
 const restore = @import("restore.zig");
 const restore_file = @import("restore_file.zig");
 const setup = @import("setup.zig");
+const view = @import("view.zig");
 
 /// One of zui-profile's commands. Each runs on the arguments after its
 /// name and returns the process's exit status.
@@ -25,7 +26,7 @@ pub const commands = [_]Command{
     .{ .name = "query", .usage = query.usage, .summary = "answers one query over the trace, as text or as JSON: --top, --zone, --frames, --explain-frame or --compare", .run = query.run },
     .{ .name = "setup", .usage = "setup", .summary = "reads the machine's state, says what it would change, and changes it on confirmation", .run = setup.run },
     .{ .name = "restore", .usage = "restore", .summary = "puts back what setup changed", .run = restore.run },
-    .{ .name = "view", .usage = "view <trace>", .summary = "opens the viewer on a trace and its analysis (planned: 26-profile:07-viewer)", .run = planned.viewer },
+    .{ .name = "view", .usage = view.usage, .summary = "writes the trace's reports beside it and opens the viewer on the trace and its analysis", .run = view.run },
     .{ .name = "record", .usage = "record --out <session> -- <program> [<argument>...]", .summary = "runs the program with the profiler on and saves its session (planned: 26-profile:09-scripted-runs)", .run = planned.scriptedRuns },
     .{ .name = "run", .usage = "run --script <session> -- <program> [<argument>...]", .summary = "replays a session through the program with the profiler on (planned: 26-profile:09-scripted-runs)", .run = planned.scriptedRuns },
 };
@@ -80,6 +81,7 @@ pub fn main(init: std.process.Init) !void {
         .out = out,
         .process_watch = .fromSeconds(1),
         .own_pid = if (builtin.os.tag == .linux) @intCast(std.os.linux.getpid()) else null,
+        .viewer = try view.locateViewer(io, arena),
     };
     const status = command.run(&context, command_arguments) catch |err| {
         try out.print("zui-profile: {s} failed: {t}\n", .{ command.name, err });

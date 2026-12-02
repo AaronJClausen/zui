@@ -25,7 +25,7 @@ findings.
 | Item | Status |
 |---|---|
 | `26-profile:05-analyzer` The analyzer and its two reports | built; the slow close waiting on `26-profile:08-startup-and-close` |
-| `26-profile:07-viewer` The viewer | in progress: the app built; next its native target and `zui-profile view` |
+| `26-profile:07-viewer` The viewer | in progress: the app, its native target and `zui-profile view` built; next the measurements |
 | `26-profile:08-startup-and-close` Startup and closing | not started |
 | `26-profile:09-scripted-runs` Scripted runs | not started |
 | `26-profile:10-guided-runs` Guided runs | not started |

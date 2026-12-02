@@ -8,14 +8,15 @@ state where measurements repeat and back.
 ```sh
 zui-profile report zui-profile.trace   # write report.md and report.json beside the trace
 zui-profile query zui-profile.trace --explain-frame slowest   # what the slowest frame did, in order
+zui-profile view zui-profile.trace     # write both reports and open the viewer on the trace
 zui-profile setup                      # say what it would change, and change it once you say yes
 zui-profile restore                    # put back what setup changed
 ```
 
 A command it does not know prints the list of commands and exits with
-status 2. `view`, `record` and `run` are listed and not built yet: each
-names the item that builds it (`26-profile:07-viewer`,
-`26-profile:09-scripted-runs`) and exits with status 2.
+status 2. `record` and `run` are listed and not built yet: each names
+the item that builds it (`26-profile:09-scripted-runs`) and exits with
+status 2.
 
 ## `report`
 
@@ -170,6 +171,21 @@ zui-profile: unknown query --slowest; the queries are --top, --zone, --frames, -
 
 and a trace it cannot read, with the messages of `report` and exit
 status 1, as is a frame or a zone the trace does not have.
+
+## `view`
+
+`zui-profile view <trace>` writes `report.md` and `report.json` beside
+the trace, as `report` does, then starts
+`zui-profile-viewer <trace> <report.json>`, the
+[profile viewer](../apps/profile/README.md) on the native host, and
+exits with its status once it closes. It looks for the viewer beside its
+own executable first, then on the `PATH`. Without it, it says so, with
+the command to run once it is built (`zig build profile-viewer` in
+`hosts/native/`), and exits with status 1.
+
+An application built with `-Dzui-profile=true` starts `zui-profile view`
+on its trace from `zui_profile.deinit` without waiting for it, when
+`zui-profile` is on the `PATH`; otherwise it prints the command.
 
 ## `setup`
 

@@ -400,12 +400,26 @@ pub fn Collector(comptime enabled: bool) type {
         /// Ends the run: turns recording off, stops the writer, copies what
         /// the rings hold, writes the closing sections and frees what
         /// `init` allocated. Call it once the other threads that record
-        /// have stopped.
+        /// have stopped. A trace written to a file is then opened with
+        /// `zui-profile view`, which writes its reports and starts the
+        /// viewer, without waiting for it; without `zui-profile` on the
+        /// `PATH`, the command is printed instead.
         pub fn deinit() void {
             if (!enabled) return;
             if (!started.load(.acquire)) return;
             stop();
             started.store(false, .release);
+            if (run.output_path) |path| {
+                if (!run.output_failed) startViewer(run.io, path);
+            }
+        }
+
+        fn startViewer(io: std.Io, trace_path: []const u8) void {
+            if (comptime builtin.is_test or !std.process.can_spawn) return;
+            const argv = [_][]const u8{ "zui-profile", "view", trace_path };
+            _ = std.process.spawn(io, .{ .argv = &argv }) catch {
+                std.debug.print("zui-profile is not on the PATH; to see the run, build it with zig build in profile/ and run: zui-profile view {s}\n", .{trace_path});
+            };
         }
 
         /// Copies the rings to the trace on the calling thread, for an `Io`
@@ -616,6 +630,9 @@ pub fn Collector(comptime enabled: bool) type {
             output_file: ?std.Io.File,
             file_writer: std.Io.File.Writer,
             output_buffer: []u8,
+            /// The file the trace went to, which `deinit` opens the viewer
+            /// on; null for a writer.
+            output_path: ?[]const u8,
             output_failed: bool,
             output_mutex: std.Io.Mutex,
             writer_task: ?std.Io.Future(void),
@@ -877,6 +894,10 @@ pub fn Collector(comptime enabled: bool) type {
                 .output_file = null,
                 .file_writer = undefined,
                 .output_buffer = &.{},
+                .output_path = switch (output) {
+                    .path => |path| path,
+                    .writer => null,
+                },
                 .output_failed = false,
                 .output_mutex = .init,
                 .writer_task = null,

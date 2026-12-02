@@ -18,6 +18,8 @@ pub const Context = struct {
     process_watch: Io.Duration,
     /// zui-profile's own process, which the watch leaves out.
     own_pid: ?u32,
+    /// The viewer `view` starts: a path, or a name the `PATH` finds.
+    viewer: []const u8 = "zui-profile-viewer",
 
     /// Asks a yes-or-no question; anything but yes, the end of input
     /// included, is no.

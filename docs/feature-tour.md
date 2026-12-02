@@ -4471,6 +4471,13 @@ slowest frame did, in order, and `--top`, `--zone`, `--frames` and
 shapes; `--compare` judges a change between two runs by
 `bench-compare`'s statistics.
 
+`zui-profile view harbor.trace` writes both reports and opens the viewer
+on the run: the findings, each linking to its source and its frames; a
+timeline of every thread, with zones nested as a flame chart, I/O, waits
+and marks; a frame explained; the frame times against the display frame;
+the zones and functions, sortable; and the limits' high-water marks. A
+run ends by starting it itself when `zui-profile` is on the `PATH`.
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet
@@ -4594,10 +4601,9 @@ These names compile, but they don't do anything yet. This list is from
   _ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_light } }, .{});
   ```
 
-- **The profiler's viewer and its later parts**: `zui-profile view`,
-  `record` and `run`, and the reports' startup and closing, are to come;
-  `zui-profile` names addresses only from DWARF, and on Windows nothing
-  is sampled yet.
+- **The profiler's later parts**: `zui-profile record` and `run`, and
+  the reports' startup and closing, are to come; `zui-profile` names
+  addresses only from DWARF, and on Windows nothing is sampled yet.
 
 - **Still to come**: Multi-line text editing, the inspector over the
   wire, and more hosts (Linux and web; macOS later).

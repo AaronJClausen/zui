@@ -12,6 +12,7 @@ const report_command = @import("report_command.zig");
 const schema = @import("schema.zig");
 const symbols = @import("symbols.zig");
 const test_clock = @import("test_clock.zig");
+const view = @import("view.zig");
 
 /// A run of the injected fixture under the profiler, and both reports on
 /// its trace, on the clock the run read or on one the test sets.
@@ -52,7 +53,9 @@ const InjectedRun = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(arena, &.{ fixture.injected_path, "--trace", run.trace_path, "--data", run.directory, "--inject", injection });
         try argv.appendSlice(arena, extra);
-        const result = try std.process.run(arena, testing.io, .{ .argv = argv.items, .stdout_limit = .limited(1 << 16), .stderr_limit = .limited(1 << 16) });
+        // Without a PATH, the fixture's deinit finds no zui-profile to open a viewer with.
+        var environment: std.process.Environ.Map = .init(arena);
+        const result = try std.process.run(arena, testing.io, .{ .argv = argv.items, .environ_map = &environment, .stdout_limit = .limited(1 << 16), .stderr_limit = .limited(1 << 16) });
         if (result.term != .exited or result.term.exited != 0) {
             std.debug.print("the fixture failed: {any}\n{s}\n", .{ result.term, result.stderr });
             return error.FixtureFailed;
@@ -442,12 +445,39 @@ test "report refuses a file that is not a trace, and a trace of a format version
     }
 }
 
+test "view writes the reports, then starts the viewer on the trace and report.json and exits as it does" {
+    var run: InjectedRun = undefined;
+    try run.start("slow_function", &.{});
+    defer run.deinit();
+    const arena = run.arena_state.allocator();
+    var answers: Io.Reader = .fixed("");
+    const report_path = try std.fs.path.join(arena, &.{ run.directory, "report.json" });
+
+    var missing_out: Io.Writer.Allocating = .init(arena);
+    var missing = commandContext(arena, &missing_out.writer, &answers);
+    missing.viewer = try std.fs.path.join(arena, &.{ run.directory, "no-viewer-here" });
+    try testing.expectEqual(@as(u8, 1), try view.run(&missing, &.{run.trace_path}));
+    try testing.expect(std.mem.indexOf(u8, missing_out.written(), "zig build profile-viewer") != null);
+    try testing.expect(std.mem.indexOf(u8, missing_out.written(), try std.mem.concat(arena, u8, &.{ view.viewer_name, " ", run.trace_path, " ", report_path, "\n" })) != null);
+    const written = try Io.Dir.cwd().readFileAlloc(testing.io, report_path, arena, .limited(1 << 24));
+    try testing.expect(std.mem.indexOf(u8, written, "\"schema\": 1") != null);
+
+    if (builtin.os.tag == .windows) return;
+    var found_out: Io.Writer.Allocating = .init(arena);
+    var found = commandContext(arena, &found_out.writer, &answers);
+    found.viewer = "true";
+    try testing.expectEqual(@as(u8, 0), try view.run(&found, &.{run.trace_path}));
+    found.viewer = "false";
+    try testing.expectEqual(@as(u8, 1), try view.run(&found, &.{run.trace_path}));
+    try testing.expectEqual(@as(u8, 2), try view.run(&found, &.{}));
+}
+
 test "the planned commands each name the item that builds them and exit with status 2" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var answers: Io.Reader = .fixed("");
-    for ([_][2][]const u8{ .{ "view", "26-profile:07-viewer" }, .{ "record", "26-profile:09-scripted-runs" }, .{ "run", "26-profile:09-scripted-runs" } }) |case| {
+    for ([_][2][]const u8{ .{ "record", "26-profile:09-scripted-runs" }, .{ "run", "26-profile:09-scripted-runs" } }) |case| {
         var out: Io.Writer.Allocating = .init(arena);
         const context = commandContext(arena, &out.writer, &answers);
         const command = for (main.commands) |command| {

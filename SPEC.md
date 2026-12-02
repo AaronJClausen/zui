@@ -6720,10 +6720,9 @@ zones arrive through it beside the application's own. `zui-profile`, a
 native program in `profile/`, reads the trace after the run, writes a
 report for a person and one for an agent, answers queries over the
 trace, and puts the machine into a steady state and back. The viewer,
-`apps/profile/`, is an application on zui like the tour *(planned:
-`26-profile:07-viewer`)*. `zui_profile` imports only `zui` and its own
-build options, `zui_profile_options`; `zui_debug` names it in the module
-graph (§3.3), to read its zone times.
+`apps/profile/`, is an application on zui like the tour. `zui_profile`
+imports only `zui` and its own build options, `zui_profile_options`;
+`zui_debug` names it in the module graph (§3.3), to read its zone times.
 
 #### 19.12.1 Turning it on
 
@@ -6791,11 +6790,11 @@ pub fn main(init: std.process.Init) !void {
   `error.OutputUnavailable`. Off, it returns at once.
 - **`deinit`** turns recording off, stops the writer, copies what the
   rings still hold, writes the closing sections, frees what `init`
-  allocated and, once the viewer exists, starts `zui-profile report` and
-  `zui-profile view` on the trace through the `Io` when `zui-profile` is
-  on the `PATH`, printing the command otherwise *(planned:
-  `26-profile:07-viewer`)*. A zone before `init` or after `deinit`
-  records nothing.
+  allocated and, for a trace written to a file, starts
+  `zui-profile view` on it through the `Io`, which writes its reports
+  and opens the viewer, when `zui-profile` is on the `PATH`, printing
+  the command otherwise. A zone before `init` or after `deinit` records
+  nothing.
 - **`flush`** copies full rings to the trace on the calling thread, for
   an `Io` with no concurrency (§19.12.3). It is recorded as the zone
   `profile_flush`, which the analyzer leaves out of the application's
@@ -7084,7 +7083,7 @@ entry with its count of calls.
 | `zui-profile query <trace> <query> [--json]` | answers one query, as text or as JSON |
 | `zui-profile setup` | reads the machine's state, says what it would change, and changes it on confirmation (§19.12.9) |
 | `zui-profile restore` | puts back what `setup` changed |
-| `zui-profile view <trace>` | opens the viewer on a trace and its analysis *(planned: `26-profile:07-viewer`)* |
+| `zui-profile view <trace>` | writes the trace's reports beside it and opens the viewer on the trace and its analysis |
 | `zui-profile record --out <session> -- <program> [<argument>…]` | runs the program with the profiler on and saves its session *(planned: `26-profile:09-scripted-runs`)* |
 | `zui-profile run --script <session> -- <program> [<argument>…]` | replays a session through the program's real host and renderer, at its recorded times or `--fast`, with the profiler on *(planned: `26-profile:09-scripted-runs`)* |
 

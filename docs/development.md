@@ -182,14 +182,14 @@ minutes:
   alone: on Linux, in three jobs from the root, `apps/tour/`; the test
   card, the review and `draw/`; and the small packages, `text/glyphs/`,
   `text/fonts/`, `text/truetype/`, `gpu/`, `themes/`, `examples/`,
-  `renderers/webgl/` and `profile/`. Each job takes the packages of its
-  list that the change reaches, from `changes`' `--list`, and runs
-  `test-all` and `check-all` with `-Dpackages` naming them, then
-  `check-all` for x86-64 Windows and for ARM64 macOS.
-  `apps/test_card/`'s tests, which compare its scenes' committed
-  snapshots exactly, and `apps/review/`'s, which compare a scripted
-  review's verdicts and report with its snapshots exactly, also run on
-  Windows and macOS, as `test-all` with `-Dpackages`;
+  `renderers/webgl/`, `profile/` and `apps/profile/`, the profile
+  viewer. Each job takes the packages of its list that the change
+  reaches, from `changes`' `--list`, and runs `test-all` and `check-all`
+  with `-Dpackages` naming them, then `check-all` for x86-64 Windows and
+  for ARM64 macOS. `apps/test_card/`'s tests, which compare its scenes'
+  committed snapshots exactly, and `apps/review/`'s, which compare a
+  scripted review's verdicts and report with its snapshots exactly, also
+  run on Windows and macOS, as `test-all` with `-Dpackages`;
 - `gpu/`'s shaders, when `gpu/` changes, in a job from `gpu/` with the
   Khronos tools installed: `shaders-check-glsl`, which validates each
   GLSL and GLSL ES stage and each committed SPIR-V file, then
