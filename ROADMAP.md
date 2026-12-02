@@ -158,6 +158,7 @@ last package has landed.
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
 | `16-defects:31-gate-on-windows` | `tools/ci/` | | waiting on Windows: zig build gate runs to its end and a second waits; zig build ci -- --list runs |
 | `16-defects:32-windows-profile-tests` | `profile/` | | waiting on Windows: `zig build test` in `profile/` passes there, the tests that need symbols skipped |
+| `16-defects:34-input-outruns-display` | `hosts/native/`, `core/zui_app/`, `SPEC.md` | | |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | in progress: raylib removed; the sokol renderer and the WebGL renderer on zui_draw; runs clean on Windows (Direct3D 11), its suite passing there on OpenGL; Direct3D pixels against the reference wait on `18-gpu:03-direct3d` |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-draw` | waiting on `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |

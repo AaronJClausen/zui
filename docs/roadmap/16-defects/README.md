@@ -27,7 +27,9 @@ and `16-defects:15-node-graph-focus-ring-on-an-edge`,
 `16-defects:18-idle-check-and-the-minute-wake`, added on 2026-11-29, are
 done; `16-defects:19-cells-audit`, added on 2026-11-29, is done; and
 `16-defects:20-pipeline-in-stages`, added on 2026-11-29 from an audit of
-the testing and CI pipeline, is planned and not started.
+the testing and CI pipeline, is planned and not started;
+`16-defects:34-input-outruns-display`, added on 2026-12-02 from a
+profiled run of the tour, is not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -41,3 +43,4 @@ slices it then.
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:31-gate-on-windows` The gate runs on Windows | waiting on Windows |
 | `16-defects:32-windows-profile-tests` profile's tests that name functions fail on Windows | waiting on Windows: `zig build test` in `profile/` passes there, the tests that need symbols skipped |
+| `16-defects:34-input-outruns-display` Input draws frames faster than the display shows them | not started |
