@@ -150,13 +150,12 @@ pub fn build(b: *std.Build) void {
 }
 
 /// Runs mdformat with the plugin and pinned versions in `tools/mdformat/`,
-/// over every Markdown file `.mdformat.toml` does not exclude.
+/// over every Markdown file git knows that `.mdformat.toml` does not exclude.
 fn markdownFormatter(b: *std.Build, mode: enum { format, check }) *std.Build.Step.Run {
     const run = b.addSystemCommand(&.{ "uvx", "--quiet", "--from" });
     run.addDirectoryArg(b.path("tools/mdformat"));
     run.addArg("mdformat-zui");
     if (mode == .check) run.addArg("--check");
-    run.addArg(".");
     run.setCwd(b.path("."));
     run.has_side_effects = true;
     return run;

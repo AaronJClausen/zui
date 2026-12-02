@@ -63,17 +63,17 @@ Run these from the root:
 
 ## Markdown
 
-`zig build fmt-md` runs mdformat over every Markdown file, with the
-settings in `.mdformat.toml`, the plugin in `tools/mdformat/` and every
-Python package pinned there; uv fetches them the first time. It wraps
-paragraphs at 72 columns, fitting as many words on each line as will
-fit, and writes tables without padding, so a long cell does not widen
-every row. The plugin keeps the documents' own style where mdformat's
-differs: an ordered list numbered from its first item, each item's text
-indented to its own marker, a thematic break as `---`, and a table's
-delimiter row as `|---|---|`. mdformat refuses to write a file that
-would render differently, so formatting never changes what a document
-says.
+`zig build fmt-md` runs mdformat over every Markdown file git tracks or
+would track, a process per core, with the settings in `.mdformat.toml`,
+the plugin in `tools/mdformat/` and every Python package pinned there;
+uv fetches them the first time. It wraps paragraphs at 72 columns,
+fitting as many words on each line as will fit, and writes tables
+without padding, so a long cell does not widen every row. The plugin
+keeps the documents' own style where mdformat's differs: an ordered list
+numbered from its first item, each item's text indented to its own
+marker, a thematic break as `---`, and a table's delimiter row as
+`|---|---|`. mdformat refuses to write a file that would render
+differently, so formatting never changes what a document says.
 
 Two things it shows rather than hides:
 

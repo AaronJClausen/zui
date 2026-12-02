@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-mdformat-zui = "mdformat.__main__:run"
+mdformat-zui = "mdformat_zui.parallel:main"
 
 [project.entry-points."mdformat.parser_extension"]
 zui = "mdformat_zui"
