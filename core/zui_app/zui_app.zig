@@ -964,7 +964,9 @@ pub fn Session(comptime App: type) type {
             if (comptime loop != .pulled) {
                 @compileError("zui_app: " ++ @typeName(Host) ++ " declares no `zuiWait`, so zui_app cannot wait on it; the loop that calls step waits as the zui.NextFrame it returns says");
             }
+            const waiting = zui_profile.waitForEvents();
             self.host.zuiWait(next);
+            waiting.end();
             if (!windowed) self.host_waited = true;
         }
 

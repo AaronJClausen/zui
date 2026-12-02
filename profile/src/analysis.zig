@@ -258,8 +258,15 @@ pub fn analyze(arena: std.mem.Allocator, io: std.Io, trace: *const Trace) !Analy
         var boundary: Boundary = .none;
         var region_start: ?u64 = null;
         var last_ticks: u64 = 0;
+        var handovers_passed: usize = 0;
 
-        for (ring.records.items) |record| {
+        for (ring.records.items, 0..) |record, record_index| {
+            while (handovers_passed < ring.handovers.items.len and ring.handovers.items[handovers_passed] == record_index) : (handovers_passed += 1) {
+                while (open_zones.items.len > 0) closeZone(zones.items, &open_zones, last_ticks, true);
+                open_ios.clearRetainingCapacity();
+                open_awaits.clearRetainingCapacity();
+                boundary = .none;
+            }
             const is_address = record.kind == .address or record.kind == .region;
             switch (record.kind) {
                 .begin => {

@@ -186,8 +186,9 @@ const KeyLayout = enum { with_values, apart };
 
 /// An open-addressed table keyed by 64-bit hashes, 0 marking an empty
 /// entry. It outlives frames; a full probe window gives up its least
-/// recently used entry.
-fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout: KeyLayout) type {
+/// recently used entry. With `counts_entries`, it counts the entries in
+/// use, for a tracer.
+fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout: KeyLayout, comptime counts_entries: bool) type {
     return struct {
         const Self = @This();
         const probe_window = 8;
@@ -202,6 +203,7 @@ fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout
         keys: if (key_layout == .apart) [entry_count]u64 else void,
         ages: if (key_layout == .apart) [entry_count]u32 else void,
         values: if (key_layout == .apart) [entry_count]Value else void,
+        entries_used: if (counts_entries) u32 else void,
 
         inline fn keyAt(self: *Self, index: usize) *u64 {
             return if (key_layout == .apart) &self.keys[index] else &self.entries[index].key;
@@ -217,6 +219,7 @@ fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout
 
         fn clear(self: *Self) void {
             for (0..entry_count) |index| self.keyAt(index).* = 0;
+            if (counts_entries) self.entries_used = 0;
         }
 
         /// Marks a hit as used in `generation`, so it is evicted last.
@@ -249,6 +252,7 @@ fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout
                 }
                 if (found_key == 0) {
                     replace_index = index;
+                    if (counts_entries) self.entries_used += 1;
                     break;
                 }
                 const age = generation -% self.lastUsedAt(index).*;
@@ -272,6 +276,7 @@ fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout
                 const index = (@as(usize, @truncate(key)) +% step) & (entry_count - 1);
                 if (self.keyAt(index).* == 0) {
                     replace_index = index;
+                    if (counts_entries) self.entries_used += 1;
                     break;
                 }
                 const age = generation -% self.lastUsedAt(index).*;
@@ -326,13 +331,15 @@ pub const WrappedLines = struct {
 /// - segments: what the text contract measured for one word or paragraph;
 /// - strings: a whole text's metrics and run widths, so a warm text costs
 ///   one probe instead of one per word.
-pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, comptime string_entries: u32, comptime Text: type) type {
+/// With `counts_entries`, each table counts the entries it holds, which
+/// `entriesUsed` reads.
+pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, comptime string_entries: u32, comptime Text: type, comptime counts_entries: bool) type {
     return struct {
         const Self = @This();
         pub const Key = style.MeasureKey(FontId);
 
-        segments: LruTable([2]f32, segment_entries, .with_values),
-        strings: LruTable(CachedString, string_entries, .apart),
+        segments: LruTable([2]f32, segment_entries, .with_values, counts_entries),
+        strings: LruTable(CachedString, string_entries, .apart, counts_entries),
         /// By the index of the string's entry in `strings`.
         wrapped: [string_entries]WrappedLines,
         generation: u32,
@@ -350,6 +357,13 @@ pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, compti
             self.strings.clear();
             self.generation = 1;
             self.measure_calls = 0;
+        }
+
+        pub const EntriesUsed = struct { segments: u32, strings: u32 };
+
+        pub fn entriesUsed(self: *const Self) EntriesUsed {
+            if (!counts_entries) @compileError("zui: entriesUsed needs a MeasureCache that counts its entries");
+            return .{ .segments = self.segments.entries_used, .strings = self.strings.entries_used };
         }
 
         pub fn measure(self: *Self, text_contract: *Text, text: []const u8, key: Key) [2]f32 {
@@ -390,7 +404,7 @@ pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, compti
         }
 
         /// The string's entry, or one claimed for it, which the caller fills.
-        pub fn findString(self: *Self, key: u64) LruTable(CachedString, string_entries, .apart).Found {
+        pub fn findString(self: *Self, key: u64) LruTable(CachedString, string_entries, .apart, counts_entries).Found {
             return self.strings.lookupOrClaim(key, self.generation);
         }
 
@@ -860,7 +874,7 @@ const FixedMetricsText = struct {
     }
 };
 
-const TestCache = MeasureCache(u16, 64, 16, FixedMetricsText);
+const TestCache = MeasureCache(u16, 64, 16, FixedMetricsText, false);
 
 fn testCache() TestCache {
     var cache: TestCache = undefined;
@@ -989,7 +1003,7 @@ test "a contract breaking after every space wraps as the spaces alone do" {
     var prng: std.Random.DefaultPrng = .init(0x5e9);
     const random = prng.random();
     var cache = testCache();
-    var spaces_cache: MeasureCache(u16, 64, 16, SpaceBreakingText) = undefined;
+    var spaces_cache: MeasureCache(u16, 64, 16, SpaceBreakingText, false) = undefined;
     spaces_cache.reset();
     var text_contract: FixedMetricsText = .{};
     var segmenting_contract: SpaceBreakingText = .{};

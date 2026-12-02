@@ -68,6 +68,12 @@ pub const zone = active.zone;
 pub const mark = active.mark;
 /// Labels a range of memory: `region("thumbnail cache", cache.bytes())`.
 pub const region = active.region;
+/// The host's wait begun by `waitForEvents`. Zero-sized when not enabled.
+pub const EventWait = active.EventWait;
+/// Records the host's wait for events, which no `Io` sees, so the
+/// analyzer leaves it out of the frame's work; `zui_app` calls it around
+/// `zuiWait`.
+pub const waitForEvents = active.waitForEvents;
 /// Keeps each limit's high-water mark: `observe(Ui, &frame.diagnostics)`.
 pub const observe = active.observe;
 /// Starts the run, one per process.

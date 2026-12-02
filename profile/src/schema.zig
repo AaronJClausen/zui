@@ -1,4 +1,4 @@
-pub const version = 1;
+pub const version = 2;
 
 pub const SourceLocation = struct {
     function: []const u8,
@@ -30,7 +30,11 @@ pub const Run = struct {
     trace: []const u8,
     trace_format: u16,
     application: []const u8,
+    /// Where `application` came from, or, when it is empty, why.
+    application_source: ?[]const u8,
     commit: ?[]const u8,
+    /// Where `commit` came from, or, when it is null, why.
+    commit_source: ?[]const u8,
     build_mode: ?[]const u8,
     target: []const u8,
     os: []const u8,

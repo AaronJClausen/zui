@@ -159,6 +159,49 @@ test "a run with nothing injected has none of the injected problems on the test'
     try testing.expect(std.mem.indexOf(u8, run.markdown, "## 1. Findings") != null);
 }
 
+test "a run that waits for events between frames leaves the waits out of its frames, which neither miss nor lead to a finding" {
+    const waited_ms = 100;
+    const charges = test_clock.fixture_charges ++ [_]test_clock.Charge{.{ .name = "wait_for_events", .nanoseconds = waited_ms * std.time.ns_per_ms }};
+    var run: InjectedRun = undefined;
+    try run.startOnClock("idle", &.{}, .{ .charges = &charges });
+    defer run.deinit();
+    const frames = run.analyzed.report.frames;
+    try testing.expectEqual(@as(u32, 60), frames.count);
+    try testing.expectEqual(@as(u32, 0), frames.missed);
+    try testing.expect(frames.max_ms.? < 2);
+    try testing.expect(frames.p99_ms.? < 2);
+    for (run.analyzed.report.findings) |finding| {
+        if (finding.cost.frames_missed > 0 or finding.kind == .slow_zone) {
+            std.debug.print("an idle run found {s}\n", .{finding.id});
+            return error.TestUnexpectedFinding;
+        }
+    }
+    const waits = for (run.analyzed.report.io.operations) |operation| {
+        if (std.mem.eql(u8, operation.kind, "wait_for_events")) break operation;
+    } else return error.TestExpectedWaitForEvents;
+    try testing.expectEqual(@as(u64, 6), waits.count);
+    try testing.expectEqual(@as(f64, 6 * waited_ms), waits.total_ms);
+}
+
+test "threads of an Io's pool that come and go, many more than the rings, all record, and nothing is dropped" {
+    var run: InjectedRun = undefined;
+    try run.start("pool_threads", &.{});
+    defer run.deinit();
+    const report_of_run = run.analyzed.report;
+    try testing.expectEqual(@as(u64, 0), report_of_run.collector.dropped.threads);
+    try testing.expectEqual(null, run.findingOf(.collector_dropped));
+    const tug = run.analyzed.trace.zoneNamed("moorTug").?;
+    try testing.expectEqual(@as(u64, 40), tug.calls);
+    var moorings_begun: usize = 0;
+    var handovers: usize = 0;
+    for (run.analyzed.trace.rings) |ring| {
+        handovers += ring.handovers.items.len;
+        for (ring.records.items) |record| moorings_begun += @intFromBool(record.kind == .begin and record.zone == tug.id);
+    }
+    try testing.expectEqual(@as(usize, 40), moorings_begun);
+    try testing.expect(handovers > 0);
+}
+
 test "an injected slow function leads both reports with its source location" {
     var run: InjectedRun = undefined;
     try run.startOnClock("slow_function", &.{}, .{});
@@ -304,6 +347,10 @@ test "both reports state the collector's cost, the capabilities missing and the 
         try testing.expect(std.mem.indexOf(u8, run.markdown, missing.reason) != null);
     }
     try testing.expectEqual(written.run.steady, std.mem.indexOf(u8, run.markdown, "**Not steady:**") == null);
+    try testing.expect(std.mem.indexOf(u8, run.markdown, "**Application:** injected (Config.name), commit fixture (Config.commit), ") != null);
+    const json_run = run.json.object.get("run").?.object;
+    try testing.expectEqualStrings("Config.name", json_run.get("application_source").?.string);
+    try testing.expectEqualStrings("Config.commit", json_run.get("commit_source").?.string);
     if (builtin.os.tag == .linux) try testing.expect(run.has(.timestamp_counter) or run.analyzed.trace.run.clock == .monotonic);
 }
 
@@ -412,7 +459,7 @@ test "report writes report.md and report.json beside the trace, or in --out, and
     const beside = try run.tmp.dir.readFileAlloc(testing.io, "report.md", arena, .limited(1 << 20));
     try testing.expect(std.mem.startsWith(u8, beside, "# zui-profile report: injected"));
     const json = try run.tmp.dir.readFileAlloc(testing.io, "report.json", arena, .limited(1 << 20));
-    try testing.expect(std.mem.indexOf(u8, json, "\"schema\": 1") != null);
+    try testing.expect(std.mem.indexOf(u8, json, "\"schema\": 2") != null);
     try run.tmp.dir.access(testing.io, "injected.trace", .{});
 
     const elsewhere = try std.fs.path.join(arena, &.{ run.directory, "reports" });
@@ -460,7 +507,7 @@ test "view writes the reports, then starts the viewer on the trace and report.js
     try testing.expect(std.mem.indexOf(u8, missing_out.written(), "zig build profile-viewer") != null);
     try testing.expect(std.mem.indexOf(u8, missing_out.written(), try std.mem.concat(arena, u8, &.{ view.viewer_name, " ", run.trace_path, " ", report_path, "\n" })) != null);
     const written = try Io.Dir.cwd().readFileAlloc(testing.io, report_path, arena, .limited(1 << 24));
-    try testing.expect(std.mem.indexOf(u8, written, "\"schema\": 1") != null);
+    try testing.expect(std.mem.indexOf(u8, written, "\"schema\": 2") != null);
 
     if (builtin.os.tag == .windows) return;
     var found_out: Io.Writer.Allocating = .init(arena);

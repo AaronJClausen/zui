@@ -6747,8 +6747,8 @@ pub fn flush() void
 pub fn frameTimes() std.EnumArray(zui.TraceZone, u64)
 
 pub const Config = struct {
-    name: []const u8 = "",                  // the application's name, in the trace and both reports
-    commit: []const u8 = "",                // the application's commit; empty is reported as unknown
+    name: []const u8 = "",                  // the application's name, in the trace and both reports; empty takes the executable's
+    commit: []const u8 = "",                // the application's commit; empty takes the one git gave the build, or is reported as unknown
     max_threads: u16 = 16,                  // threads that may record; 1 to 1024
     records_per_ring: u32 = 1 << 16,        // 16-byte records in each thread's ring; a power of two, 64 to 1 << 24
     chunk_records: u32 = 1 << 12,           // records the writer copies at once; a power of two, at most records_per_ring
@@ -6851,7 +6851,11 @@ static entry like a zone. `region("thumbnail cache", cache.bytes())`
 labels a range of memory, so the analyzer names it when a sampled load
 falls in it (§19.12.6). `observe(Ui, &frame.diagnostics)` keeps, for
 each `zui.Limit`, the most a frame has needed (`Diagnostics.needed`)
-beside its value in `Ui.limits`, and the frame it was reached in.
+beside its value in `Ui.limits`, and the frame it was reached in. A
+context whose `Tracer` is not `void` sets `needed` for `state_slots`,
+`measure_cache_entries` and `string_cache_entries` to what each holds at
+the frame's end, so their high-water marks are read in every run; one
+without a tracer sets them only when they overflow, and pays nothing.
 
 ```zig
 fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
@@ -6870,8 +6874,15 @@ fn openSettings(app: *App) void {
 
 Each thread records into a ring of its own, made at `init`. A thread
 claims a ring on its first record, by one atomic increment; a thread
-beyond `max_threads` records nothing, and its records are counted. A
-record is 16 bytes, little-endian in the trace:
+that claims it inside a task of a wrapped `Io` gives it back when that
+task ends, and takes it back on its next record if no other thread has
+taken it over. A thread that finds every ring claimed takes over one
+given back, whose records the writer copies first, and the writer writes
+the ring's `THRD` again for its new thread; with none given back, it
+records nothing and its records are counted, and it tries again at its
+next record. So `max_threads` bounds the threads recording at once, not
+the threads a run ever had. A record is 16 bytes, little-endian in the
+trace:
 
 | Bytes | Field | Holds |
 |---|---|---|
@@ -6961,13 +6972,13 @@ the payload and zeros to the next multiple of 8 bytes.
 
 | Section | Written | Payload |
 |---|---|---|
-| `RUN ` | once, first, at `init` | the wall-clock time `init` ran, `i64` ns since the Unix epoch, 0 unknown; the process's id, `u32`, and the instant it was created, `u64` ns of the monotonic clock, 0 unknown; the build mode, `u8` (0 Debug, 1 ReleaseSafe, 2 ReleaseFast, 3 ReleaseSmall); the clock, `u8` (0 `rdtsc`, 1 `cntvct_el0`, 2 the monotonic clock); the `Config`'s capacities, each `u32`, in the order of the table of §19.12.10; then strings: the name, the commit, the target triple, the OS and its version, the executable's path |
+| `RUN ` | once, first, at `init` | the wall-clock time `init` ran, `i64` ns since the Unix epoch, 0 unknown; the process's id, `u32`, and the instant it was created, `u64` ns of the monotonic clock, 0 unknown; the build mode, `u8` (0 Debug, 1 ReleaseSafe, 2 ReleaseFast, 3 ReleaseSmall); the clock, `u8` (0 `rdtsc`, 1 `cntvct_el0`, 2 the monotonic clock); the `Config`'s capacities, each `u32`, in the order of the table of §19.12.10; then strings: the name, the commit, the target triple, the OS and its version, the executable's path, where the name came from (`Config.name`, the executable's name) or why there is none, and where the commit came from (`Config.commit`, git at build time) or why there is none |
 | `MACH` | once, at `init` | the CPU's model, a string; logical and physical cores, `u16` each, 0 unknown; the cache line and the L1 data, L2 and last-level caches' sizes, `u32` bytes each, 0 unknown; the machine's state: Turbo Boost, `u8` (0 off, 1 on, 2 unknown); the governor, a string, one name when every core agrees and `mixed` otherwise, empty unknown; the power plan, a string, empty unknown; the processor's cap, `u8` percent, 255 unknown; the boost mode, `u8`, 255 unknown; the power source, `u8` (0 mains, 1 battery, 2 unknown); thermal throttling events so far, `u64`, `maxInt` unknown |
 | `CAPS` | at `init`, and again before `END ` when the run lacked what `init` found: precise loads whose events ran and counted no load; a reader takes the last | the capabilities the run had, a `u32` set (below); how the counters are read, `u8` (0 not at all, 1 `rdpmc`, 2 a read of the group); then for each it lacks, its bit, `u8`, and the reason, a string |
 | `CAL0` | once, at `init` | the clock's reading and the monotonic clock's, `u64` each |
 | `COST` | once, at `init` | batches, `u16`, 10; zones in a batch, `u16`, 100; each batch's ticks, `u64`; the same for zones with counters, or a count of 0 |
 | `MODS` | at `init` and `deinit` | for each executable and library loaded: its base address and size, `u64` each; its build id, a `u8` length and bytes; its path, a string |
-| `THRD` | when the writer first sees a ring claimed | the ring's index, `u16`; the OS's id for the thread, `u64` |
+| `THRD` | when the writer first sees a ring claimed, and again when another thread takes it over, after the records of the thread before | the ring's index, `u16`; the OS's id for the thread, `u64` |
 | `CHNK` | as the writer copies | the ring's index, `u16`; zeros, `u16`; the records' count, `u32`; that many 16-byte records |
 | `SAMP` | as the writer copies | the ring's index, `u16`; zeros, `u16`; the samples' count, `u32`; each sample: its ticks, `u64`; its kind, `u8` (0 cycles, 1 a switch off the processor, 2 a switch back, 3 a load); its stack's depth, `u8`; zeros, `u16`; its weight, `u32`, a load's latency in cycles; the address it read, `u64`, 0 for none; its data source, `u64`, 0 for none; that many return addresses, `u64` each, the first the sampled instruction |
 | `ZONE` | once, at `deinit` | the zone table: its count, `u16`; each entry: its id, `u16`; its kind, `u8` (0 the core's, 1 the collector's, 2 an `Io` operation, 3 the application's zone, 4 a mark, 5 a region, 6 a limit); zeros, `u8`; its line and column, `u32` each; its calls, `u64`; its value, `u64`, a limit's in `Config.limits`, 0 otherwise; strings: its name, its file, its module |
@@ -7069,11 +7080,13 @@ fixed stride is named a candidate for SIMD.
 A record's `zone` is an id in one table: first the core's
 `zui.TraceZone`s by their value; then the collector's own,
 `profile_calibration`, `profile_writer` and `profile_flush`; then each
-field of `std.Io.VTable`, and `task`; then each `zui.Limit`; then the
-application's zones, marks and regions in the order of their first call,
-up to `max_zones`. A call site beyond `max_zones` records nothing, and
-its records are counted as dropped. `deinit` writes the table, each
-entry with its count of calls.
+field of `std.Io.VTable`, `task`, and `wait_for_events`, the host's wait
+for its next event, which `zui_app` records around `zuiWait` as an
+operation no `Io` sees; then each `zui.Limit`; then the application's
+zones, marks and regions in the order of their first call, up to
+`max_zones`. A call site beyond `max_zones` records nothing, and its
+records are counted as dropped. `deinit` writes the table, each entry
+with its count of calls.
 
 #### 19.12.8 The analyzer, `zui-profile`
 
@@ -7100,11 +7113,11 @@ was missing, with each reason. Then, in order:
 2. **Frame times** as a distribution: the median, the 95th and 99th
    percentiles, the slowest, and the frames that missed their display
    frame. A frame's work is the UI thread's time from its `begin_frame`
-   to the next, less its waits in `wait_for_frame` and, with the `Io`
-   wrapped, in the `Io`; it missed when its work exceeds the display's
-   frame interval, from the frame clock once hosts keep time
-   (`19-present:03-hosts-keep-time`), and `Config.frame_interval_ns`
-   until then.
+   to the next, less its waits in `wait_for_frame`, in `wait_for_events`
+   and, with the `Io` wrapped, in the `Io`; it missed when its work
+   exceeds the display's frame interval, from the frame clock once hosts
+   keep time (`19-present:03-hosts-keep-time`), and
+   `Config.frame_interval_ns` until then.
 3. **Zones and functions** by total time and by count, each with its
    time of its own, and with counters, its instructions per cycle and
    misses per thousand instructions.
@@ -7132,10 +7145,10 @@ says otherwise, and a value the run could not measure is `null`:
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "run": {
-    "trace": "harbor.trace", "trace_format": 1, "application": "harbor",
-    "commit": "d2450e6", "build_mode": "ReleaseFast", "target": "x86_64-linux-gnu",
+    "trace": "harbor.trace", "trace_format": 1, "application": "harbor", "application_source": "Config.name",
+    "commit": "d2450e6", "commit_source": "git, at build time", "build_mode": "ReleaseFast", "target": "x86_64-linux-gnu",
     "os": "Linux 7.2.15", "started": "2026-11-28T06:00:00Z", "duration_ms": 61234.5,
     "machine": { "cpu": "Intel(R) Core(TM) i9-10900K CPU @ 3.70GHz", "logical_cores": 20, "physical_cores": 10,
                  "cache_line_bytes": 64, "l1d_bytes": 32768, "l2_bytes": 262144, "llc_bytes": 20971520 },
@@ -7278,7 +7291,7 @@ finding.
 
 | Row | Capacity | Default | Past it |
 |---|---|---|---|
-| 0 | `max_threads` | 16 | the thread records nothing; its records are counted |
+| 0 | `max_threads` | 16 | the thread records nothing until a ring is given back; its records are counted. Its high-water mark is the most threads that held a ring at once, one more when a thread found none |
 | 1 | `records_per_ring` | 65,536 | records are counted, not written, until the ring is half empty, then a `gap` (§19.12.3) |
 | 2 | `max_zones` | 4,096 | the call site records nothing; its records are counted, its calls are not kept |
 | 3 | `max_wrapped_ios` | 4 | `Io(inner)` returns `inner`, unrecorded, and is counted |

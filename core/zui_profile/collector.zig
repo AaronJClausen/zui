@@ -9,6 +9,7 @@ const checks = @import("checks.zig");
 const wrapped_io = @import("wrapped_io.zig");
 const perf_events = @import("perf_events.zig");
 const modules = @import("modules.zig");
+const build_options = @import("zui_profile_options");
 
 const Config = configuration.Config;
 const Output = configuration.Output;
@@ -19,10 +20,12 @@ const Record = format.Record;
 pub const CollectorZone = enum { profile_calibration, profile_writer, profile_flush };
 
 /// Where each kind of zone starts in the zone table: the core's, the
-/// collector's, each field of `std.Io.VTable` and `task`, each
-/// `zui.Limit`, then the application's in the order of their first call.
+/// collector's, each field of `std.Io.VTable`, `task` and
+/// `wait_for_events`, each `zui.Limit`, then the application's in the
+/// order of their first call.
 pub const zone_ids = struct {
-    pub const io_names = std.meta.fieldNames(std.Io.VTable).* ++ [_][:0]const u8{"task"};
+    const operations_of_no_vtable_field = [_][:0]const u8{ "task", "wait_for_events" };
+    pub const io_names = std.meta.fieldNames(std.Io.VTable).* ++ operations_of_no_vtable_field;
     pub const first_collector = std.meta.fields(zui.TraceZone).len;
     pub const first_io = first_collector + std.meta.fields(CollectorZone).len;
     pub const first_limit = first_io + io_names.len;
@@ -40,9 +43,12 @@ pub const zone_ids = struct {
         return @intCast(first_limit + @intFromEnum(of));
     }
 
-    /// The id of the `std.Io.VTable` field `field`, or of `task`.
+    /// The id of the `std.Io.VTable` field `field`, of `task` or of
+    /// `wait_for_events`.
     pub fn io(comptime field: []const u8) u16 {
-        const index = if (std.mem.eql(u8, field, "task")) io_names.len - 1 else std.meta.fieldIndex(std.Io.VTable, field).?;
+        const index = comptime for (io_names, 0..) |name, index| {
+            if (std.mem.eql(u8, name, field)) break index;
+        } else @compileError("zui_profile: no operation of the zone table is named " ++ field);
         return @intCast(first_io + index);
     }
 };
@@ -128,6 +134,35 @@ pub fn Collector(comptime enabled: bool) type {
             if (!enabled) return;
             const Static = SiteOf(.{ .kind = .region, .name = label });
             recordRegion(&Static.site, bytes);
+        }
+
+        /// The host's wait begun by `waitForEvents`; `end` ends it.
+        /// Zero-sized when not enabled.
+        pub const EventWait = if (enabled) RecordedEventWait else EmptyEventWait;
+
+        const RecordedEventWait = struct {
+            pub inline fn end(_: RecordedEventWait) void {
+                IoRecorder.endOperation(zone_ids.io("wait_for_events"), .done, 0);
+            }
+        };
+
+        const EmptyEventWait = struct {
+            pub inline fn end(_: EmptyEventWait) void {}
+        };
+
+        /// Begins the host's wait for events, a system call of its own that
+        /// no `Io` sees, recorded as the operation `wait_for_events`, so the
+        /// analyzer leaves it out of the frame's work.
+        ///
+        /// ```zig
+        /// const waiting = zui_profile.waitForEvents();
+        /// host.zuiWait(next);
+        /// waiting.end();
+        /// ```
+        pub inline fn waitForEvents() EventWait {
+            if (!enabled) return .{};
+            IoRecorder.beginOperation(zone_ids.io("wait_for_events"));
+            return .{};
         }
 
         /// Keeps, for each `zui.Limit`, the most a frame of a `Ui` has
@@ -300,6 +335,7 @@ pub fn Collector(comptime enabled: bool) type {
             pub fn endTask(task: u32, previous: u32) void {
                 _ = record(zone_ids.io("task"), .task_end, 0, task, false);
                 current_task = previous;
+                if (previous == 0) giveBackRingTakenInTask();
             }
 
             pub fn taskUnfollowed() void {
@@ -486,6 +522,8 @@ pub fn Collector(comptime enabled: bool) type {
         const Ring = struct {
             records: []Record,
             mask: u32,
+            /// Who records into it, in `Lease`'s bits.
+            lease: std.atomic.Value(u32) = .init(Lease.unclaimed),
             /// Whether each zone's boundaries read the thread's counters.
             counting: bool = false,
             /// The calls of each id in the zone table on this ring's thread,
@@ -513,7 +551,6 @@ pub fn Collector(comptime enabled: bool) type {
                 high_water: u32 = 0,
                 dropped: std.atomic.Value(usize) = .init(0),
                 thread_id: u64 = 0,
-                claimed: std.atomic.Value(bool) = .init(false),
                 /// Each recorded counter's high half as last written.
                 counter_highs: [perf_events.max_counters]u64 = @splat(unknown_high),
             };
@@ -612,6 +649,26 @@ pub fn Collector(comptime enabled: bool) type {
             }
         };
 
+        /// A ring's state in its low two bits, and above them how many times
+        /// another thread has taken it over, so a thread taking back the ring
+        /// it gave back finds whether it is still the one it left.
+        const Lease = struct {
+            const State = enum(u2) { unclaimed, recording, given_back, _ };
+            const unclaimed: u32 = 0;
+
+            fn of(state: State, takeovers: u32) u32 {
+                return takeovers << 2 | @intFromEnum(state);
+            }
+
+            fn stateOf(lease: u32) State {
+                return @enumFromInt(@as(u2, @truncate(lease)));
+            }
+
+            fn takeoversOf(lease: u32) u32 {
+                return lease >> 2;
+            }
+        };
+
         const Run = struct {
             gpa: std.mem.Allocator,
             io: std.Io,
@@ -621,7 +678,13 @@ pub fn Collector(comptime enabled: bool) type {
             cost_batches: [cost_batches]u64,
             record_storage: []Record,
             rings: []Ring,
+            /// Rings a thread has claimed at least once, from the first.
             rings_claimed: std.atomic.Value(u32),
+            rings_given_back: std.atomic.Value(u32),
+            threads_holding_rings: std.atomic.Value(u32),
+            most_threads_holding_rings: std.atomic.Value(u32),
+            /// The loads of the threads whose rings others took over.
+            loads_of_threads_gone: perf_events.LoadsTally,
             sites: []*Site,
             sites_assigned: std.atomic.Value(u32),
             call_storage: []u64,
@@ -691,8 +754,18 @@ pub fn Collector(comptime enabled: bool) type {
         };
 
         const ThisThread = struct {
+            /// The run `ring` is of; while it is not the running run's, the
+            /// next record claims a ring.
             generation: u32 = 0,
             ring: ?*Ring = null,
+            /// Whether the thread claimed `ring` inside a task, and gives
+            /// it back when its outermost task ends.
+            gives_ring_back: bool = false,
+            /// The ring the thread gave back, under the lease it left, of
+            /// the run `given_back_in`: the first it tries to take back.
+            given_back: ?*Ring = null,
+            given_back_lease: u32 = 0,
+            given_back_in: u32 = 0,
             frame_ticks: [core_zone_count]u64 = @splat(0),
         };
 
@@ -729,18 +802,101 @@ pub fn Collector(comptime enabled: bool) type {
             return calls;
         }
 
+        /// Takes back the ring the thread gave back, or claims one no thread
+        /// has, or takes over one another thread gave back; with none, the
+        /// thread records nothing and tries again at its next record.
         noinline fn claimRing(generation: u32) void {
-            this_thread = .{ .generation = generation };
-            const index = run.rings_claimed.fetchAdd(1, .monotonic);
-            if (index >= run.rings.len) return;
-            const ring = &run.rings[index];
+            this_thread.ring = null;
+            this_thread.generation = 0;
+            const ring = takeBackRing(generation) orelse fresh: {
+                this_thread.frame_ticks = @splat(0);
+                break :fresh claimUnusedRing() orelse takeOverRing() orelse {
+                    _ = run.most_threads_holding_rings.fetchMax(@intCast(run.rings.len + 1), .monotonic);
+                    return;
+                };
+            };
+            this_thread.generation = generation;
+            this_thread.ring = ring;
+            this_thread.gives_ring_back = current_task != 0;
+            const holding = run.threads_holding_rings.fetchAdd(1, .monotonic) + 1;
+            _ = run.most_threads_holding_rings.fetchMax(holding, .monotonic);
+        }
+
+        fn takeBackRing(generation: u32) ?*Ring {
+            const ring = this_thread.given_back orelse return null;
+            this_thread.given_back = null;
+            if (this_thread.given_back_in != generation) return null;
+            const left = this_thread.given_back_lease;
+            if (ring.lease.cmpxchgStrong(left, Lease.of(.recording, Lease.takeoversOf(left)), .acquire, .monotonic) != null) return null;
+            _ = run.rings_given_back.fetchSub(1, .monotonic);
+            return ring;
+        }
+
+        fn claimUnusedRing() ?*Ring {
+            var index = run.rings_claimed.load(.monotonic);
+            while (index < run.rings.len) {
+                index = run.rings_claimed.cmpxchgWeak(index, index + 1, .monotonic, .monotonic) orelse {
+                    const ring = &run.rings[index];
+                    ring.producer.thread_id = machine.threadId();
+                    if (perf_events.supported) {
+                        openSwitches(ring);
+                        openEvents(ring);
+                    }
+                    ring.lease.store(Lease.of(.recording, 0), .release);
+                    return ring;
+                };
+            }
+            return null;
+        }
+
+        fn takeOverRing() ?*Ring {
+            if (run.rings_given_back.load(.monotonic) == 0) return null;
+            const claimed = run.rings_claimed.load(.monotonic);
+            for (run.rings[0..claimed], 0..) |*ring, index| {
+                const lease = ring.lease.load(.monotonic);
+                if (Lease.stateOf(lease) != .given_back) continue;
+                if (ring.lease.cmpxchgStrong(lease, Lease.of(.recording, Lease.takeoversOf(lease) +% 1), .acquire, .monotonic) != null) continue;
+                _ = run.rings_given_back.fetchSub(1, .monotonic);
+                handOver(ring, index);
+                return ring;
+            }
+            return null;
+        }
+
+        /// Copies what the ring's last thread recorded, and its samples, to
+        /// the trace, closes that thread's events, and writes a `THRD` naming
+        /// the calling thread, whose records follow it.
+        fn handOver(ring: *Ring, index: usize) void {
+            run.output_mutex.lockUncancelable(run.io);
+            defer run.output_mutex.unlock(run.io);
+            copyRing(ring, index);
+            if (!ring.writes_the_trace) {
+                if (ring.events.readLoads()) |reading| run.loads_of_threads_gone.add(reading);
+            }
+            closeRingEvents(ring);
             ring.producer.thread_id = machine.threadId();
+            ring.producer.counter_highs = @splat(Ring.unknown_high);
+            ring.consumer.announced = true;
+            attempt(writeThread(index, ring.producer.thread_id));
             if (perf_events.supported) {
                 openSwitches(ring);
                 openEvents(ring);
             }
-            ring.producer.claimed.store(true, .release);
-            this_thread.ring = ring;
+        }
+
+        /// A thread of an `Io`'s pool runs a task now and then, so a ring
+        /// claimed in a task is given back as the outermost task ends, to be
+        /// taken back by this thread or taken over by another.
+        fn giveBackRingTakenInTask() void {
+            if (!this_thread.gives_ring_back) return;
+            const ring = this_thread.ring orelse return;
+            const generation = this_thread.generation;
+            if (generation != generation_in_use.load(.acquire)) return;
+            const lease = Lease.of(.given_back, Lease.takeoversOf(ring.lease.load(.monotonic)));
+            this_thread = .{ .given_back = ring, .given_back_lease = lease, .given_back_in = generation, .frame_ticks = this_thread.frame_ticks };
+            ring.lease.store(lease, .release);
+            _ = run.rings_given_back.fetchAdd(1, .monotonic);
+            _ = run.threads_holding_rings.fetchSub(1, .monotonic);
         }
 
         fn openSwitches(ring: *Ring) void {
@@ -765,7 +921,7 @@ pub fn Collector(comptime enabled: bool) type {
 
         fn noteLoadsCountedNone() void {
             if (run.loads_missing != null) return;
-            var tally: perf_events.LoadsTally = .{};
+            var tally = run.loads_of_threads_gone;
             for (run.rings) |*ring| {
                 if (ring.writes_the_trace) continue;
                 if (ring.events.readLoads()) |reading| tally.add(reading);
@@ -776,12 +932,14 @@ pub fn Collector(comptime enabled: bool) type {
         }
 
         fn closeEvents() void {
-            for (run.rings) |*ring| {
-                ring.counting = false;
-                if (ring.switches) |*stream| stream.close();
-                ring.switches = null;
-                ring.events.close();
-            }
+            for (run.rings) |*ring| closeRingEvents(ring);
+        }
+
+        fn closeRingEvents(ring: *Ring) void {
+            ring.counting = false;
+            if (ring.switches) |*stream| stream.close();
+            ring.switches = null;
+            ring.events.close();
         }
 
         inline fn siteId(site: *Site, generation: u32) u16 {
@@ -887,6 +1045,10 @@ pub fn Collector(comptime enabled: bool) type {
                 .record_storage = &.{},
                 .rings = &.{},
                 .rings_claimed = .init(0),
+                .rings_given_back = .init(0),
+                .threads_holding_rings = .init(0),
+                .most_threads_holding_rings = .init(0),
+                .loads_of_threads_gone = .{},
                 .sites = &.{},
                 .sites_assigned = .init(0),
                 .call_storage = &.{},
@@ -1165,28 +1327,34 @@ pub fn Collector(comptime enabled: bool) type {
         }
 
         fn copyRings() void {
-            const claimed = @min(run.rings_claimed.load(.acquire), run.rings.len);
+            const claimed = run.rings_claimed.load(.acquire);
             for (run.rings[0..claimed], 0..) |*ring, index| {
-                if (!ring.producer.claimed.load(.acquire)) continue;
-                if (!ring.consumer.announced) {
-                    ring.consumer.announced = true;
-                    attempt(writeThread(index, ring.producer.thread_id));
-                }
-                var tail = ring.consumer.tail.raw;
-                const head = ring.producer.head.load(.acquire);
-                while (head != tail) {
-                    const count = @min(head -% tail, run.config.chunk_records);
-                    const first_index = tail & ring.mask;
-                    const first_count = @min(count, ring.mask + 1 - first_index);
-                    attempt(writeChunk(index, ring.records[first_index..][0..first_count], ring.records[0 .. count - first_count]));
-                    tail +%= count;
-                    ring.consumer.tail.store(tail, .release);
-                }
-                if (perf_events.supported) {
-                    if (ring.switches) |*stream| attempt(writeSamples(index, stream, .{ .switches = .{ .samples_switch_out = ring.samples_switch_out } }));
-                    if (ring.events.cycles) |*stream| attempt(writeSamples(index, stream, .cycles));
-                    if (ring.events.loads) |*stream| attempt(writeSamples(index, stream, .loads));
-                }
+                if (Lease.stateOf(ring.lease.load(.acquire)) == .unclaimed) continue;
+                copyRing(ring, index);
+            }
+        }
+
+        /// Copies a claimed ring's records and samples; the caller holds the
+        /// output, or the run has stopped.
+        fn copyRing(ring: *Ring, index: usize) void {
+            if (!ring.consumer.announced) {
+                ring.consumer.announced = true;
+                attempt(writeThread(index, ring.producer.thread_id));
+            }
+            var tail = ring.consumer.tail.raw;
+            const head = ring.producer.head.load(.acquire);
+            while (head != tail) {
+                const count = @min(head -% tail, run.config.chunk_records);
+                const first_index = tail & ring.mask;
+                const first_count = @min(count, ring.mask + 1 - first_index);
+                attempt(writeChunk(index, ring.records[first_index..][0..first_count], ring.records[0 .. count - first_count]));
+                tail +%= count;
+                ring.consumer.tail.store(tail, .release);
+            }
+            if (perf_events.supported) {
+                if (ring.switches) |*stream| attempt(writeSamples(index, stream, .{ .switches = .{ .samples_switch_out = ring.samples_switch_out } }));
+                if (ring.events.cycles) |*stream| attempt(writeSamples(index, stream, .cycles));
+                if (ring.events.loads) |*stream| attempt(writeSamples(index, stream, .loads));
             }
         }
 
@@ -1316,7 +1484,7 @@ pub fn Collector(comptime enabled: bool) type {
         }
 
         fn writeGapsOfDroppingRings() void {
-            const claimed = @min(run.rings_claimed.load(.acquire), run.rings.len);
+            const claimed = run.rings_claimed.load(.acquire);
             for (run.rings[0..claimed], 0..) |*ring, index| {
                 if (ring.producer.dropping == 0) continue;
                 const gap = Ring.gapOf(&ring.producer);
@@ -1370,7 +1538,9 @@ pub fn Collector(comptime enabled: bool) type {
             const operating_system = machine.writeOperatingSystem(&os_buffer);
             var path_buffer: [1024]u8 = undefined;
             const executable_path: []const u8 = if (builtin.os.tag == .freestanding) "" else path_buffer[0 .. std.process.executablePath(io, &path_buffer) catch 0];
-            const strings = [_][]const u8{ run.config.name, run.config.commit, target_triple, operating_system, executable_path };
+            const name = nameOf(run.config.name, executable_path);
+            const commit = commitOf(run.config.commit);
+            const strings = [_][]const u8{ name.value, commit.value, target_triple, operating_system, executable_path, name.source, commit.source };
             var run_length: u64 = 8 + 4 + 8 + 1 + 1 + format.capacity_count * 4;
             for (strings) |text| run_length += format.stringLength(text);
             try format.writeSectionHeader(out, .run, run_length);
@@ -1406,6 +1576,22 @@ pub fn Collector(comptime enabled: bool) type {
 
             try writeModules();
             try out.flush();
+        }
+
+        /// A value `RUN` names, and where it came from, or why it is empty.
+        const Named = struct { value: []const u8, source: []const u8 };
+
+        fn nameOf(configured: []const u8, executable_path: []const u8) Named {
+            if (configured.len > 0) return .{ .value = configured, .source = "Config.name" };
+            const file_name = std.fs.path.basename(executable_path);
+            if (file_name.len == 0) return .{ .value = "", .source = "Config.name is empty and the run has no executable" };
+            return .{ .value = if (builtin.os.tag == .windows) std.fs.path.stem(file_name) else file_name, .source = "the executable's name" };
+        }
+
+        fn commitOf(configured: []const u8) Named {
+            if (configured.len > 0) return .{ .value = configured, .source = "Config.commit" };
+            if (build_options.commit.len > 0) return .{ .value = build_options.commit, .source = "git, at build time" };
+            return .{ .value = "", .source = build_options.commit_unknown_because };
         }
 
         fn writeCostBatches(out: *Writer, batches: *const [cost_batches]u64) WriteError!void {
@@ -1581,7 +1767,8 @@ pub fn Collector(comptime enabled: bool) type {
                 try visit(context, .{ .id = zone_ids.collector(own), .info = .{ .kind = .collector, .name = @tagName(own), .module = "zui_profile" } });
             }
             for (zone_ids.io_names, 0..) |name, index| {
-                try visit(context, .{ .id = @intCast(zone_ids.first_io + index), .info = .{ .kind = .io, .name = name, .module = "std.Io" } });
+                const id: u16 = @intCast(zone_ids.first_io + index);
+                try visit(context, .{ .id = id, .info = .{ .kind = .io, .name = name, .module = if (id == zone_ids.io("wait_for_events")) "host" else "std.Io" } });
             }
             for (std.enums.values(zui.Limit), 0..) |limit, index| {
                 try visit(context, .{ .id = zone_ids.limit(limit), .info = .{ .kind = .limit, .name = @tagName(limit), .module = "zui" }, .value = run.limit_values[index].load(.monotonic) });
@@ -1618,9 +1805,9 @@ pub fn Collector(comptime enabled: bool) type {
         const LimitRow = struct { row: format.CapacityRow, ring: u16 = format.whole_run, high_water: u64 = 0, dropped: u64 = 0 };
 
         fn writeLimits() WriteError!void {
-            const claimed = @min(run.rings_claimed.load(.acquire), run.rings.len);
+            const claimed = run.rings_claimed.load(.acquire);
             const whole_run_rows = [_]LimitRow{
-                .{ .row = .max_threads, .high_water = run.rings_claimed.load(.monotonic), .dropped = run.records_of_threads_past_max.load(.monotonic) },
+                .{ .row = .max_threads, .high_water = run.most_threads_holding_rings.load(.monotonic), .dropped = run.records_of_threads_past_max.load(.monotonic) },
                 .{ .row = .max_zones, .high_water = run.sites_assigned.load(.monotonic), .dropped = run.records_of_sites_past_max.load(.monotonic) },
                 .{ .row = .max_wrapped_ios, .high_water = run.ios_wrapped, .dropped = run.wraps_past_max },
                 .{ .row = .wait_frames, .high_water = run.deepest_wait.load(.monotonic), .dropped = run.waits_cut_short.load(.monotonic) },

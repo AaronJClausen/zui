@@ -337,7 +337,8 @@ pub fn build(b: *std.Build) void {
     if (tracy_enabled) linkTracy(b, tracy_module);
 
     const profile_module = modules.get("zui_profile");
-    profile_module.addImport("zui_profile_options", profileOptions(b, b.option(bool, "zui-profile", "Build zui_profile's collector, so zui_profile.Tracer and zone(@src()) record into a trace") orelse false));
+    const profiling = b.option(bool, "zui-profile", "Build zui_profile's collector, so zui_profile.Tracer and zone(@src()) record into a trace") orelse false;
+    profile_module.addImport("zui_profile_options", profileOptions(b, profiling, if (profiling) .read(b) else .not_read));
 
     const test_step = b.step("test", "Run the unit tests and the compile-error tests, and compile the benchmark tools");
     const unit_test_step = b.step("test-unit", "Run the unit tests, in the selected optimize mode");
@@ -525,7 +526,7 @@ pub fn build(b: *std.Build) void {
                 .optimize = .ReleaseFast,
                 .imports = &.{
                     .{ .name = "zui", .module = bench_zui },
-                    .{ .name = "zui_profile_options", .module = profileOptions(b, true) },
+                    .{ .name = "zui_profile_options", .module = profileOptions(b, true, .not_read) },
                 },
             }) }},
         }),
@@ -541,10 +542,36 @@ pub fn build(b: *std.Build) void {
 
 /// Written as a file of its own name: an options module with the same
 /// contents as `zui_tracy_options` would be one file in two modules.
-fn profileOptions(b: *std.Build, enabled: bool) *std.Build.Module {
-    const source = b.addWriteFiles().add("zui_profile_options.zig", b.fmt("pub const enabled = {};\n", .{enabled}));
-    return b.createModule(.{ .root_source_file = source });
+fn profileOptions(b: *std.Build, enabled: bool, commit: BuildCommit) *std.Build.Module {
+    const options = b.addOptions();
+    options.addOption(bool, "enabled", enabled);
+    options.addOption([]const u8, "commit", commit.hash);
+    options.addOption([]const u8, "commit_unknown_because", commit.unknown_because);
+    return options.createModule();
 }
+
+/// The commit of the repository `zig build` runs in, which a profiled run
+/// names when its `Config` names none.
+const BuildCommit = struct {
+    hash: []const u8 = "",
+    unknown_because: []const u8 = "",
+
+    const not_read: BuildCommit = .{ .unknown_because = "the build ran without -Dzui-profile, so it read no commit" };
+
+    /// `git rev-parse` in the build's working directory, with `-dirty`
+    /// when a tracked file has changed since.
+    fn read(b: *std.Build) BuildCommit {
+        var code: u8 = 0;
+        const head = b.runAllowFail(&.{ "git", "rev-parse", "--short=12", "HEAD" }, &code, .ignore) catch |err| return .{ .unknown_because = switch (err) {
+            error.ExitCodeFailure => "the build ran outside a git repository, or in one without a commit",
+            else => "git could not be run at build time",
+        } };
+        const hash = std.mem.trim(u8, head, " \r\n");
+        const changes = b.runAllowFail(&.{ "git", "status", "--porcelain", "--untracked-files=no" }, &code, .ignore) catch "";
+        if (std.mem.trim(u8, changes, " \r\n").len > 0) return .{ .hash = b.fmt("{s}-dirty", .{hash}) };
+        return .{ .hash = hash };
+    }
+};
 
 /// The benchmarks always measure ReleaseFast, whatever `-Doptimize` says.
 fn releaseFastZui(b: *std.Build, target: std.Build.ResolvedTarget, build_options: *std.Build.Step.Options) *std.Build.Module {

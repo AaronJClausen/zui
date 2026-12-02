@@ -196,8 +196,8 @@ test "the model reads the fixture's frames, waits and I/O as the report does" {
     try testing.expectEqual(model.report.waits[0].count, waits);
     try testing.expect(ios >= model.report.io.operations[0].count);
 
-    const waited_frame = model.report.waits[0].frames[0];
-    try testing.expectEqual(waited_frame, model.slowestFrame().?);
+    const waited_frame = model.slowestFrame().?;
+    try testing.expect(std.mem.indexOfScalar(u32, model.report.waits[0].frames, waited_frame) != null);
     const room = try testing.allocator.alloc(viewer.Event, model.most_events_in_a_frame);
     defer testing.allocator.free(room);
     const events = model.explainFrame(waited_frame, room);
@@ -250,6 +250,18 @@ test "a finding's frame button opens that frame's detail" {
     try testing.expect(harness.drawsTextNow("waited in awaitTideReport for fileReadPositional"));
 }
 
+test "the Limits screen lists the text caches' high-water marks the core reported" {
+    var harness: Harness = .{};
+    try harness.init(.{ .screen = .limits });
+    defer harness.deinit();
+    const measure_cache = for (harness.app.model.report.limits) |limit| {
+        if (std.mem.eql(u8, limit.name, "measure_cache_entries")) break limit;
+    } else return error.TestExpectedLimit;
+    try testing.expect(measure_cache.high_water > 0);
+    try testing.expect(harness.drawsTextNow("measure_cache_entries"));
+    try testing.expect(harness.drawsTextNow("string_cache_entries"));
+}
+
 test "the timeline zooms about its middle, within the run" {
     var harness: Harness = .{};
     try harness.init(.{ .screen = .timeline });
@@ -277,7 +289,7 @@ test "the zones sort by count, by time and by misses" {
 
 test "a file that is not a trace, or a report of another schema, is refused" {
     try testing.expectError(error.NotATrace, viewer.Model.load(testing.allocator, "not a trace at all", fixture_report));
-    try testing.expectError(error.UnknownSchema, viewer.Model.load(testing.allocator, fixture_trace, "{\"schema\": 2}"));
+    try testing.expectError(error.UnknownSchema, viewer.Model.load(testing.allocator, fixture_trace, "{\"schema\": 1}"));
     try testing.expectError(error.NotAReport, viewer.Model.load(testing.allocator, fixture_trace, "not json"));
 }
 

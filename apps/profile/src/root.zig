@@ -383,15 +383,21 @@ pub fn App(comptime config: Config) type {
             const run = app.model.report.run;
             const frames = app.model.report.frames;
             var length_bytes: [32]u8 = undefined;
-            app.print(ui, .title, .on_surface, "{s}{s}{s}: {d} frames over {s}", .{
+            app.print(ui, .title, .on_surface, "{s}{s}{s}{s}{s}{s}: {d} frames over {s}", .{
                 if (run.application.len > 0) run.application else "the run",
+                if (run.application.len > 0 and run.application_source != null) " (" else "",
+                if (run.application.len > 0) run.application_source orelse "" else "",
+                if (run.application.len > 0 and run.application_source != null) ")" else "",
                 if (app.trace_name.len > 0) ", " else "",
                 app.trace_name,
                 frames.count,
                 lengthText(&length_bytes, app.model.duration_ns),
             });
-            app.print(ui, .body, .on_surface_muted, "commit {s}, {s}, {s}, {s}; {d} findings; drawn by {s}", .{
+            app.print(ui, .body, .on_surface_muted, "commit {s}{s}{s}{s}, {s}, {s}, {s}; {d} findings; drawn by {s}", .{
                 run.commit orelse "unknown",
+                if (run.commit_source != null) " (" else "",
+                run.commit_source orelse "",
+                if (run.commit_source != null) ")" else "",
                 run.build_mode orelse "an unknown build mode",
                 run.target,
                 run.machine.cpu orelse "an unknown CPU",

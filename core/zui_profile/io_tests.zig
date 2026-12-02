@@ -353,3 +353,65 @@ fn lackingReason(trace: *const Trace, capability: format.Capability) ?[]const u8
     }
     return null;
 }
+
+test "the host's wait for events is the operation wait_for_events on its thread, which no Io sees" {
+    var trace_bytes: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer trace_bytes.deinit();
+    try startRun(&trace_bytes, .{ .records_per_ring = 1 << 10, .chunk_records = 1 << 10, .max_threads = 4 });
+    const waiting = Profiler.waitForEvents();
+    testing.io.sleep(.fromMilliseconds(5), .awake) catch {};
+    waiting.end();
+    Profiler.deinit();
+
+    const trace: Trace = try .read(trace_bytes.written());
+    const entry = trace.zoneNamed("wait_for_events").?;
+    try testing.expectEqual(ids.io("wait_for_events"), entry.id);
+    try testing.expectEqual(format.ZoneKind.io, entry.kind);
+    try testing.expectEqualStrings("host", entry.module);
+    try testing.expectEqual(@as(u64, 1), entry.calls);
+    const ring = RingRecords.of(&trace, 0);
+    const began = ring.find(.io_begin, entry.id, null).?;
+    const ended = ring.find(.io_end, entry.id, null).?;
+    try testing.expect(ended > began);
+    try testing.expectEqual(@as(usize, 1), trace.countRecords(.io_begin, entry.id));
+}
+
+const pool_threads = 24;
+const zones_per_task = 50;
+
+fn recordZonesInATask() void {
+    for (0..zones_per_task) |_| {
+        const zone = Profiler.zone(@src());
+        zone.end();
+    }
+}
+
+test "a thread of an Io's pool gives its ring back as its task ends, so many more threads than rings record and none drops" {
+    var trace_bytes: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer trace_bytes.deinit();
+    try startRun(&trace_bytes, .{ .records_per_ring = 1 << 10, .chunk_records = 1 << 10, .max_threads = 3 });
+    var threaded: std.Io.Threaded = undefined;
+    for (0..pool_threads) |_| {
+        threaded = .init(testing.allocator, .{});
+        defer threaded.deinit();
+        const io = Profiler.Io(threaded.io());
+        var task = io.concurrent(recordZonesInATask, .{}) catch {
+            Profiler.deinit();
+            return error.SkipZigTest;
+        };
+        task.await(io);
+    }
+    Profiler.deinit();
+
+    const trace: Trace = try .read(trace_bytes.written());
+    const threads = trace.limitRow(.max_threads, format.whole_run).?;
+    try testing.expectEqual(@as(u64, 0), threads.dropped);
+    try testing.expect(threads.high_water <= 3);
+    const zone = trace.zoneNamed("recordZonesInATask").?;
+    try testing.expectEqual(@as(u64, pool_threads * zones_per_task), zone.calls);
+    try testing.expectEqual(@as(usize, pool_threads * zones_per_task), trace.countRecords(.begin, zone.id));
+    try testing.expectEqual(@as(usize, pool_threads * zones_per_task), trace.countRecords(.end, zone.id));
+    var threads_named: usize = 0;
+    for (trace.all()) |section| threads_named += @intFromBool(section.known() == .thread);
+    try testing.expect(threads_named >= pool_threads);
+}

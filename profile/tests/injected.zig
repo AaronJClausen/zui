@@ -12,7 +12,7 @@ const Ui = zui.Context(.{
 });
 
 /// The problem a run injects, by `--inject`.
-const Injection = enum { none, slow_function, ui_thread_read, cache_hostile, serial_reads, near_limit };
+const Injection = enum { none, slow_function, ui_thread_read, cache_hostile, serial_reads, near_limit, idle, pool_threads };
 
 const Options = struct {
     trace: []const u8 = "injected.trace",
@@ -103,7 +103,8 @@ pub fn main(init: std.process.Init) !void {
         planBerths(own_io);
         const injected_this_frame = frame_number % every_tenth_frame == every_tenth_frame - 1;
         switch (options.inject) {
-            .none, .near_limit => std.mem.doNotOptimizeAway(sumTideTable(&packed_table, 1, &table_position)),
+            .none, .near_limit, .idle => std.mem.doNotOptimizeAway(sumTideTable(&packed_table, 1, &table_position)),
+            .pool_threads => if (frame_number == 0) try mooringsOnThreadsThatComeAndGo(init.gpa),
             .slow_function => if (injected_this_frame) chartCourse(own_io),
             .ui_thread_read => if (injected_this_frame) {
                 _ = try awaitTideReport(io, data, tide_report);
@@ -114,7 +115,36 @@ pub fn main(init: std.process.Init) !void {
         const frame = ui.endFrame();
         Profiler.observe(Ui, &frame.diagnostics);
         ui.release(frame);
+        if (options.inject == .idle and injected_this_frame) waitForEvents(own_io);
     }
+}
+
+const tugs = 40;
+
+/// Runs each tug's task on a thread of its own, which ends after it, as an
+/// `Io`'s pool may run each task on a thread no other task ran on.
+noinline fn mooringsOnThreadsThatComeAndGo(gpa: std.mem.Allocator) !void {
+    var threaded: std.Io.Threaded = undefined;
+    for (0..tugs) |_| {
+        threaded = .init(gpa, .{});
+        defer threaded.deinit();
+        const pool_io = Profiler.Io(threaded.io());
+        var mooring = try pool_io.concurrent(moorTug, .{});
+        mooring.await(pool_io);
+    }
+}
+
+noinline fn moorTug() void {
+    const zone = Profiler.zone(@src());
+    defer zone.end();
+}
+
+/// Waits as a host waits for its next event between frames: in a system
+/// call of its own, which no `Io` sees.
+noinline fn waitForEvents(own_io: std.Io) void {
+    const waiting = Profiler.waitForEvents();
+    defer waiting.end();
+    own_io.sleep(.fromMilliseconds(20), .awake) catch {};
 }
 
 fn declareBoard(ui: *Ui, lines: usize) void {

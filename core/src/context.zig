@@ -144,6 +144,9 @@ pub const Limit = std.meta.FieldEnum(Limits);
 pub const Diagnostics = struct {
     exceeded: std.EnumSet(Limit) = .initEmpty(),
     /// What the frame asked for, per limit, including what was dropped.
+    /// With a `Tracer`, also the state slots and the measure and string
+    /// cache entries in use as the frame ends, which a tracer such as
+    /// `zui_profile` keeps the most of.
     needed: std.EnumArray(Limit, u32) = .initFill(0),
     /// The first element dropped because a limit was reached.
     first_dropped_id: u64 = 0,
@@ -450,7 +453,10 @@ pub fn Context(comptime config: Config) type {
         const id_table_slots = nextPowerOfTwo(limits.max_elements * 2);
 
         const TextContract = if (has_text) config.Text else void;
-        pub const Cache = if (has_text) text_layout.MeasureCache(config.FontId, limits.measure_cache_entries, limits.string_cache_entries, TextContract) else void;
+        pub const Cache = if (has_text) text_layout.MeasureCache(config.FontId, limits.measure_cache_entries, limits.string_cache_entries, TextContract, reports_occupancy) else void;
+        /// A tracer keeps the most each limit was needed, so a frame then
+        /// also says how many state slots and cache entries were in use.
+        const reports_occupancy = config.features.Tracer != void;
         pub const measures_in_parallel = has_text and @hasDecl(TextContract, "zui_thread_safe") and TextContract.zui_thread_safe;
         /// Whether the text contract reports break opportunities (`zuiSegment`).
         pub const segments_text = has_text and text_layout.segments(TextContract);
@@ -1177,6 +1183,7 @@ pub fn Context(comptime config: Config) type {
 
             layout.run(Self, self, frame);
             @call(.never_inline, emission.run, .{ Self, self, frame });
+            if (reports_occupancy) self.reportOccupancy(frame);
             if (features.semantics) self.finishSemantics(frame);
             if (features.chrome_regions) if (frame.frameSlot().chrome_list.declared_count != 0) finishChrome(frame);
             if (features.safety_sweeps) if (frame.sweep()) |failure| panicOnSweepFailure(frame, failure);
@@ -1836,6 +1843,16 @@ pub fn Context(comptime config: Config) type {
         fn countDroppedTextBytes(self: *Self, frame: *Frame, byte_count: usize) void {
             _ = self;
             frame.diagnostics.needed.set(.max_text_bytes, frame.diagnostics.needed.get(.max_text_bytes) + @as(u32, @intCast(byte_count)));
+        }
+
+        fn reportOccupancy(self: *Self, frame: *Frame) void {
+            const needed = &frame.diagnostics.needed;
+            needed.set(.state_slots, @max(needed.get(.state_slots), self.memory.states.used));
+            if (has_text) {
+                const cached = self.memory.cache.entriesUsed();
+                needed.set(.measure_cache_entries, cached.segments);
+                needed.set(.string_cache_entries, cached.strings);
+            }
         }
 
         fn countDropped(self: *Self, frame: *Frame, limit: Limit) void {

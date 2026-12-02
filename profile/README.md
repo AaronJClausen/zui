@@ -36,11 +36,12 @@ reports say so.
 
 Both reports hold the same values: `report.md` is written from
 `report.json`'s, so they never disagree. `report.md` begins with the run
-in three lines (the application, its commit, the build mode, the target
-and OS; the machine; when the run started, its length and its frames)
-and a warning for each thing that leaves the rest less sure: a run that
-ended early, a machine that was not steady, with each reason, and each
-capability the run lacked, with its reason. Then, in order:
+in three lines (the application and its commit, each with where it came
+from or why it is unknown, the build mode, the target and OS; the
+machine; when the run started, its length and its frames) and a warning
+for each thing that leaves the rest less sure: a run that ended early, a
+machine that was not steady, with each reason, and each capability the
+run lacked, with its reason. Then, in order:
 
 1. **Findings**, ranked by their cost to the user, each with its kind,
    its source location, its cost on the UI thread, how often it
@@ -70,7 +71,7 @@ capability the run lacked, with its reason. Then, in order:
    clock's rate; what it dropped; and each thread with its role, records
    and drops.
 
-`report.json` is schema version 1 of SPEC.md §19.12.8, every field in
+`report.json` is schema version 2 of SPEC.md §19.12.8, every field in
 the order the spec lists them. Times are milliseconds unless a name says
 otherwise, and a value the run could not measure is `null`. `zones`
 holds the 40 with the most time, `functions` the 30 most sampled,
@@ -82,11 +83,15 @@ its first 20 frames, with `frames_count` all of them.
 - **The UI thread** is the one that ran `begin_frame` most. A frame runs
   from one `begin_frame` to the next. Its work is that span less its
   `wait_for_frame`, the collector's own zones at its top level, and the
-  operations of the wrapped `Io` the UI thread made outside every zone
-  after the frame's `end_frame`, where a host waits for the next frame.
-  It missed its display frame when its work is longer than the display's
-  frame interval. The trace does not record `Config.frame_interval_ns`,
-  so the interval is its default, 16.667 ms.
+  operations the UI thread made outside every zone after the frame's
+  `end_frame`, where a host waits for the next frame: those of the
+  wrapped `Io`, and `wait_for_events`, which `zui_app` records around
+  the host's `zuiWait`.
+- **A ring another thread took over** has a second `THRD`; the zones,
+  I/O and awaits the thread before left open end there, so no call spans
+  two threads. It missed its display frame when its work is longer than
+  the display's frame interval. The trace does not record
+  `Config.frame_interval_ns`, so the interval is its default, 16.667 ms.
 - **Zone times** are the collector's cost subtracted: a zone's time
   loses the cost of each zone recorded inside it, and its own time also
   loses its children's time and its waits. The cost is the median of

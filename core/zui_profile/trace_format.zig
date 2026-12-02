@@ -544,6 +544,12 @@ pub const RunInfo = struct {
     target: []const u8,
     operating_system: []const u8,
     executable_path: []const u8,
+    /// Where the name came from, or why it is empty; empty in a trace
+    /// written before `RUN ` said.
+    name_source: []const u8,
+    /// Where the commit came from, or why it is empty; empty in a trace
+    /// written before `RUN ` said.
+    commit_source: []const u8,
 
     pub fn parse(payload_bytes: []const u8) ?RunInfo {
         var payload: Payload = .{ .bytes = payload_bytes };
@@ -559,6 +565,8 @@ pub const RunInfo = struct {
         info.target = payload.string() orelse return null;
         info.operating_system = payload.string() orelse return null;
         info.executable_path = payload.string() orelse return null;
+        info.name_source = payload.string() orelse "";
+        info.commit_source = payload.string() orelse "";
         return info;
     }
 

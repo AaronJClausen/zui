@@ -329,6 +329,7 @@ In progress: [the group](../roadmap/26-profile/README.md).
 | [`26-profile:04-counters-and-sampling`](26-profile/04-counters-and-sampling.md) Hardware counters, sampling and hot paths | done |
 | [`26-profile:06-machine-setup`](26-profile/06-machine-setup.md) A steady machine, and back | done: Linux and Windows restored as they were |
 | [`26-profile:07-viewer`](26-profile/07-viewer.md) The viewer | done: opened after a profiled run of the tour; 36,000 frames opened in 77 ms |
+| [`26-profile:11-field-fixes`](26-profile/11-field-fixes.md) The profiler's field defects | done: an idle tour's slowest frame 2,000 ms to 6.5 ms, 12 missed to none; rings given back as tasks end; the run named, with its commit from git; the state slots' and text caches' high-water marks reported |
 
 ## 27-locale: Localization
 

@@ -4,7 +4,11 @@ const format = @import("zui_profile").format;
 /// One ring's records and samples, in the order its thread wrote them.
 pub const Ring = struct {
     index: u16,
+    /// The first thread that recorded into it.
     os_id: ?u64 = null,
+    /// Where in `records` another thread took the ring over, each by a
+    /// later `THRD`, its records after it.
+    handovers: std.ArrayList(usize) = .empty,
     records: std.ArrayList(format.Record) = .empty,
     samples: std.ArrayList(format.Sample) = .empty,
 };
@@ -56,7 +60,12 @@ pub const Trace = struct {
             },
             .thread => {
                 const thread = format.Thread.parse(section.payload) orelse continue;
-                (try ringOf(arena, &rings, thread.ring)).os_id = thread.os_id;
+                const ring = try ringOf(arena, &rings, thread.ring);
+                if (ring.os_id == null) {
+                    ring.os_id = thread.os_id;
+                } else {
+                    try ring.handovers.append(arena, ring.records.items.len);
+                }
             },
             .chunk => {
                 const chunk = format.Chunk.parse(section.payload) orelse continue;

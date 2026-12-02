@@ -1,7 +1,7 @@
 const std = @import("std");
 
 /// The version of `report.json` the viewer reads.
-pub const schema_version = 1;
+pub const schema_version = 2;
 
 pub const SourceLocation = struct {
     function: []const u8 = "",
@@ -27,7 +27,9 @@ pub const Report = struct {
 pub const Run = struct {
     trace: []const u8 = "",
     application: []const u8 = "",
+    application_source: ?[]const u8 = null,
     commit: ?[]const u8 = null,
+    commit_source: ?[]const u8 = null,
     build_mode: ?[]const u8 = null,
     target: []const u8 = "",
     os: []const u8 = "",

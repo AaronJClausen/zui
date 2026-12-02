@@ -34,13 +34,11 @@ fn writeOptionalNumber(value: ?f64, out: *Writer) Writer.Error!void {
 fn writeRun(report: *const schema.Report, out: *Writer) Writer.Error!void {
     const run = report.run;
     try out.print("# zui-profile report: {s}\n\n", .{if (run.application.len > 0) run.application else run.trace});
-    try out.print("- **Application:** {s}, commit {s}, {s}, {s}, {s}\n", .{
-        if (run.application.len > 0) run.application else "unnamed",
-        run.commit orelse "unknown",
-        run.build_mode orelse "an unknown build mode",
-        run.target,
-        run.os,
-    });
+    try out.print("- **Application:** {s}", .{if (run.application.len > 0) run.application else "unnamed"});
+    if (run.application_source) |source| try out.print(" ({s})", .{source});
+    try out.print(", commit {s}", .{run.commit orelse "unknown"});
+    if (run.commit_source) |source| try out.print(" ({s})", .{source});
+    try out.print(", {s}, {s}, {s}\n", .{ run.build_mode orelse "an unknown build mode", run.target, run.os });
     try out.print("- **Machine:** {s}", .{run.machine.cpu orelse "an unknown CPU"});
     if (run.machine.logical_cores) |cores| try out.print(", {d} logical cores", .{cores});
     if (run.machine.physical_cores) |cores| try out.print(", {d} physical", .{cores});

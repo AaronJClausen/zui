@@ -18,7 +18,7 @@ Its `init` alone fails with `error.NoTrace`.
 try app.viewer.initWith(Viewer.startOf(start), .{ .trace = trace_bytes, .report = report_bytes, .trace_name = "harbor.trace" }, options);
 ```
 
-A report of another schema than 1 is refused with `error.UnknownSchema`,
+A report of another schema than 2 is refused with `error.UnknownSchema`,
 and a trace `zui_profile.format` cannot read with the error it gives.
 
 ## What it shows

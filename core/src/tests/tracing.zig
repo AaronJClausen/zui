@@ -115,3 +115,33 @@ test "a context without sources has no swap_sources zone" {
     for (try Tracer.recorded()) |mark| try testing.expect(mark.zone != .swap_sources);
     ui.release(ui.endFrame());
 }
+
+const Counter = struct { count: u32 = 0 };
+
+test "a traced context reports what its state slots and text caches hold in each frame's needs; an untraced one only what overflows" {
+    var text_contract: support.FixedMetricsText = .{};
+    var ui: TracedUi = try .init(testing.allocator, testing.io, &text_contract);
+    defer ui.deinit(testing.allocator);
+    var sources: TracedUi.Sources = .{};
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 800, 600 } } }, &sources);
+    ui.state(.of("first"), Counter).count += 1;
+    ui.state(.of("second"), Counter).count += 1;
+    ui.text("harbor", .{});
+    ui.text("lighthouse", .{});
+    const frame = ui.endFrame();
+    const needed = frame.diagnostics.needed;
+    try testing.expectEqual(@as(u32, 2), needed.get(.state_slots));
+    try testing.expect(needed.get(.measure_cache_entries) >= 2);
+    try testing.expect(needed.get(.string_cache_entries) >= 2);
+    ui.release(frame);
+
+    var untraced: support.Ui = try .init(testing.allocator, testing.io, &text_contract);
+    defer untraced.deinit(testing.allocator);
+    untraced.beginFrame(&support.record(.zero, &.{}));
+    untraced.state(.of("first"), Counter).count += 1;
+    untraced.text("harbor", .{});
+    const untraced_frame = untraced.endFrame();
+    try testing.expectEqual(@as(u32, 0), untraced_frame.diagnostics.needed.get(.state_slots));
+    try testing.expectEqual(@as(u32, 0), untraced_frame.diagnostics.needed.get(.measure_cache_entries));
+    untraced.release(untraced_frame);
+}

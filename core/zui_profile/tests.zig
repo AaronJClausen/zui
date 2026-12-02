@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_testing = @import("zui_testing");
 const zui_profile = @import("zui_profile.zig");
@@ -143,6 +144,9 @@ test "without the profiler, its types are empty and its tracer is void" {
     try testing.expectEqual(@as(usize, 0), @typeInfo(Off.Zone).@"struct".fields.len);
     const zone = Off.zone(@src());
     zone.end();
+    try testing.expectEqual(@as(usize, 0), @sizeOf(Off.EventWait));
+    const waiting = Off.waitForEvents();
+    waiting.end();
     Off.mark("nothing");
     try Off.init(testing.allocator, testing.io, .{ .path = "never-written.trace" }, .{});
     Off.deinit();
@@ -179,6 +183,9 @@ test "an application's frames write a trace the reader parses, with zui's zones 
     _ = run_payload.bytesOf(8 + 4 + 8 + 1 + 1 + format.capacity_count * 4).?;
     try testing.expectEqualStrings("harbor", run_payload.string().?);
     try testing.expectEqualStrings("abc123", run_payload.string().?);
+    const run = format.RunInfo.parse(trace.first(.run).?.payload).?;
+    try testing.expectEqualStrings("Config.name", run.name_source);
+    try testing.expectEqualStrings("Config.commit", run.commit_source);
 
     for ([_]zui.TraceZone{ .begin_frame, .end_frame, .emit }) |core_zone| {
         const entry = trace.zoneNamed(@tagName(core_zone)).?;
@@ -192,7 +199,7 @@ test "an application's frames write a trace the reader parses, with zui's zones 
     const header = trace.zoneNamed("layOutHeader").?;
     try testing.expectEqual(format.ZoneKind.application_zone, header.kind);
     try testing.expectEqualStrings("tests.zig", header.file);
-    try testing.expectEqual(@as(u32, 20), header.line);
+    try testing.expectEqual(@as(u32, 21), header.line);
     try testing.expectEqual(@as(u64, 5), header.calls);
     try testing.expectEqual(@as(usize, 5), trace.countRecords(.begin, header.id));
     try testing.expectEqual(@as(usize, 5), trace.countRecords(.end, header.id));
@@ -205,6 +212,9 @@ test "an application's frames write a trace the reader parses, with zui's zones 
     try testing.expectEqual(format.ZoneKind.limit, elements.kind);
     try testing.expectEqual(@as(u64, 16), elements.value);
     try testing.expectEqual(@as(usize, 1), trace.countRecords(.usage, elements.id));
+    for ([_]zui.Limit{ .measure_cache_entries, .string_cache_entries }) |occupied| {
+        try testing.expect(trace.countRecords(.usage, ids.limit(occupied)) >= 1);
+    }
 
     try testing.expectEqual(@as(usize, 1), trace.countRecords(.begin, ids.collector(.profile_calibration)));
     var cost: format.Payload = .{ .bytes = trace.first(.cost).?.payload };
@@ -212,6 +222,24 @@ test "an application's frames write a trace the reader parses, with zui's zones 
     try testing.expectEqual(@as(u16, 100), cost.int(u16).?);
     for (0..10) |_| try testing.expect(cost.int(u64).? > 0);
     try testing.expectEqual(@as(u64, 0), trace.droppedInGaps());
+}
+
+test "a run whose Config names no application takes the executable's name, and RUN says where each came from or why not" {
+    var trace_bytes: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer trace_bytes.deinit();
+    try Profiler.init(testing.allocator, testing.io, .{ .writer = &trace_bytes.writer }, .{ .records_per_ring = 64, .chunk_records = 64, .max_threads = 2 });
+    Profiler.deinit();
+
+    const trace: Trace = try .read(trace_bytes.written());
+    const run = format.RunInfo.parse(trace.first(.run).?.payload).?;
+    const file_name = std.fs.path.basename(run.executable_path);
+    try testing.expectEqualStrings(if (builtin.os.tag == .windows) std.fs.path.stem(file_name) else file_name, run.name);
+    try testing.expectEqualStrings("the executable's name", run.name_source);
+    if (run.commit.len > 0) {
+        try testing.expectEqualStrings("git, at build time", run.commit_source);
+    } else {
+        try testing.expect(run.commit_source.len > 0);
+    }
 }
 
 test "the trace's ticks rise through each frame" {

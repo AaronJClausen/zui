@@ -1,15 +1,17 @@
 {
-  "schema": 1,
+  "schema": 2,
   "run": {
-    "trace": "viewer.trace",
+    "trace": "fixture.trace",
     "trace_format": 1,
     "application": "injected",
+    "application_source": "Config.name",
     "commit": "fixture",
+    "commit_source": "Config.commit",
     "build_mode": "Debug",
     "target": "x86_64-linux-gnu",
     "os": "linux 7.2.15-1-omarchy",
-    "started": "2026-12-02T20:15:56Z",
-    "duration_ms": 30.131,
+    "started": "2026-12-02T22:41:38Z",
+    "duration_ms": 31.276,
     "machine": {
       "cpu": "Intel(R) Core(TM) i9-10900K CPU @ 3.70GHz",
       "logical_cores": 20,
@@ -52,21 +54,21 @@
     "threads": [
       {
         "index": 0,
-        "os_id": 16548,
+        "os_id": 180846,
         "role": "ui",
-        "records": 4617,
+        "records": 4619,
         "dropped": 0
       },
       {
         "index": 1,
-        "os_id": 16550,
+        "os_id": 180848,
         "role": "1",
         "records": 24,
         "dropped": 0
       },
       {
         "index": 2,
-        "os_id": 16549,
+        "os_id": 180847,
         "role": "writer",
         "records": 19,
         "dropped": 0
@@ -75,10 +77,10 @@
   },
   "collector": {
     "clock": "rdtsc",
-    "ticks_per_second": 3696001427.913,
+    "ticks_per_second": 3695992124.855,
     "calibration_drift_ppm": null,
-    "zone_cost_ns": 66.677,
-    "zone_cost_with_counters_ns": 406.997,
+    "zone_cost_ns": 68.696,
+    "zone_cost_with_counters_ns": 402.16,
     "subtracted": true,
     "dropped": {
       "records": 0,
@@ -90,21 +92,21 @@
   },
   "findings": [
     {
-      "id": "ui_thread_wait:awaitTideReport@profile/tests/injected.zig:173",
+      "id": "ui_thread_wait:awaitTideReport@profile/tests/injected.zig:203",
       "kind": "ui_thread_wait",
       "rank": 1,
       "title": "the UI thread waits for fileReadPositional in awaitTideReport",
       "cost": {
-        "ui_thread_ms": 12.251,
-        "per_occurrence_ms": 4.084,
+        "ui_thread_ms": 13.561,
+        "per_occurrence_ms": 4.52,
         "occurrences": 3,
         "frames_missed": 0,
-        "saving_estimate_ms": 12.251
+        "saving_estimate_ms": 13.561
       },
       "location": {
         "function": "awaitTideReport",
         "file": "profile/tests/injected.zig",
-        "line": 173
+        "line": 203
       },
       "frames": [
         9,
@@ -125,12 +127,12 @@
           {
             "function": "awaitTideReport",
             "file": "profile/tests/injected.zig",
-            "line": 173
+            "line": 203
           },
           {
             "function": "main",
             "file": "profile/tests/injected.zig",
-            "line": 109
+            "line": 110
           },
           {
             "function": "callMain",
@@ -151,31 +153,31 @@
   "frames": {
     "count": 30,
     "display_interval_ms": 16.667,
-    "median_ms": 0.516,
-    "p95_ms": 4.432,
-    "p99_ms": 4.505,
-    "max_ms": 5.057,
+    "median_ms": 0.517,
+    "p95_ms": 4.77,
+    "p99_ms": 5.008,
+    "max_ms": 5.554,
     "missed": 0,
     "slowest": [
       {
-        "frame": 9,
-        "ms": 5.057
+        "frame": 29,
+        "ms": 5.554
       },
       {
-        "frame": 29,
-        "ms": 4.505
+        "frame": 9,
+        "ms": 5.008
       },
       {
         "frame": 19,
-        "ms": 4.432
+        "ms": 4.77
       },
       {
         "frame": 0,
-        "ms": 0.54
+        "ms": 0.543
       },
       {
-        "frame": 17,
-        "ms": 0.533
+        "frame": 20,
+        "ms": 0.528
       }
     ]
   },
@@ -187,17 +189,17 @@
       "location": {
         "function": "planBerths",
         "file": "injected.zig",
-        "line": 138
+        "line": 168
       },
       "count": 30,
-      "total_ms": 15.014,
-      "self_ms": 15.014,
-      "median_us": 500.418,
-      "p95_us": 500.883,
-      "max_us": 501.479,
-      "ipc": 1.035,
+      "total_ms": 15.015,
+      "self_ms": 15.015,
+      "median_us": 500.45,
+      "p95_us": 500.534,
+      "max_us": 501.192,
+      "ipc": 1.041,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 0.01,
+      "llc_misses_per_kilo_instruction": 0.013,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -207,17 +209,17 @@
       "location": {
         "function": "awaitTideReport",
         "file": "injected.zig",
-        "line": 170
+        "line": 200
       },
       "count": 3,
-      "total_ms": 12.405,
-      "self_ms": 0.154,
-      "median_us": 3972.76,
-      "p95_us": 3972.76,
-      "max_us": 4528.947,
-      "ipc": 0.356,
+      "total_ms": 13.737,
+      "self_ms": 0.176,
+      "median_us": 4477.054,
+      "p95_us": 4477.054,
+      "max_us": 5023.01,
+      "ipc": 0.337,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 81.987,
+      "llc_misses_per_kilo_instruction": 90.946,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -230,11 +232,11 @@
         "line": null
       },
       "count": 3,
-      "total_ms": 11.784,
-      "self_ms": 11.784,
-      "median_us": 3840.941,
-      "p95_us": 3840.941,
-      "max_us": 4169.659,
+      "total_ms": 13.045,
+      "self_ms": 13.045,
+      "median_us": 4096.284,
+      "p95_us": 4096.284,
+      "max_us": 4863.548,
       "ipc": null,
       "l1d_misses_per_kilo_instruction": null,
       "llc_misses_per_kilo_instruction": null,
@@ -250,14 +252,14 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.193,
-      "self_ms": 0.011,
-      "median_us": 4.192,
-      "p95_us": 18.53,
-      "max_us": 20.68,
-      "ipc": 1.047,
+      "total_ms": 0.185,
+      "self_ms": 0.017,
+      "median_us": 4.334,
+      "p95_us": 16.009,
+      "max_us": 18.848,
+      "ipc": 1.068,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 10.63,
+      "llc_misses_per_kilo_instruction": 11.582,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -270,14 +272,14 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.147,
-      "self_ms": 0.005,
-      "median_us": 3.485,
-      "p95_us": 9.258,
-      "max_us": 28,
-      "ipc": 1.95,
+      "total_ms": 0.164,
+      "self_ms": 0.01,
+      "median_us": 4.565,
+      "p95_us": 10.267,
+      "max_us": 13.212,
+      "ipc": 1.638,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 5.661,
+      "llc_misses_per_kilo_instruction": 8.325,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -290,34 +292,34 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.1,
-      "self_ms": 0.1,
-      "median_us": 2.971,
-      "p95_us": 5.291,
-      "max_us": 7.111,
-      "ipc": 2.536,
+      "total_ms": 0.133,
+      "self_ms": 0.133,
+      "median_us": 3.954,
+      "p95_us": 5.943,
+      "max_us": 8.064,
+      "ipc": 1.971,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 4.172,
+      "llc_misses_per_kilo_instruction": 7.075,
       "branch_misses_per_kilo_instruction": null
     },
     {
-      "name": "emit",
-      "kind": "core",
+      "name": "declareBerth",
+      "kind": "application",
       "thread": "ui",
       "location": {
-        "function": "emit",
-        "file": null,
-        "line": null
+        "function": "declareBerth",
+        "file": "injected.zig",
+        "line": 157
       },
-      "count": 30,
-      "total_ms": 0.055,
-      "self_ms": 0.055,
-      "median_us": 0.996,
-      "p95_us": 3.052,
-      "max_us": 17.323,
-      "ipc": 1.148,
+      "count": 120,
+      "total_ms": 0.04,
+      "self_ms": 0.04,
+      "median_us": 0.304,
+      "p95_us": 0.402,
+      "max_us": 1.052,
+      "ipc": 1.254,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 14.152,
+      "llc_misses_per_kilo_instruction": 5.787,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -330,54 +332,34 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.04,
-      "self_ms": 0.04,
-      "median_us": 0.982,
-      "p95_us": 2.645,
-      "max_us": 4.7,
-      "ipc": 0.877,
-      "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 12.588,
-      "branch_misses_per_kilo_instruction": null
-    },
-    {
-      "name": "declareBerth",
-      "kind": "application",
-      "thread": "ui",
-      "location": {
-        "function": "declareBerth",
-        "file": "injected.zig",
-        "line": 127
-      },
-      "count": 120,
       "total_ms": 0.039,
       "self_ms": 0.039,
-      "median_us": 0.296,
-      "p95_us": 0.373,
-      "max_us": 1.07,
-      "ipc": 1.254,
+      "median_us": 1.09,
+      "p95_us": 2.614,
+      "max_us": 3.286,
+      "ipc": 0.874,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 4.787,
+      "llc_misses_per_kilo_instruction": 15.498,
       "branch_misses_per_kilo_instruction": null
     },
     {
-      "name": "wait_for_frame",
+      "name": "emit",
       "kind": "core",
       "thread": "ui",
       "location": {
-        "function": "wait_for_frame",
+        "function": "emit",
         "file": null,
         "line": null
       },
       "count": 30,
-      "total_ms": 0.032,
-      "self_ms": 0.032,
-      "median_us": 0.237,
-      "p95_us": 0.409,
-      "max_us": 24.554,
-      "ipc": 1.019,
+      "total_ms": 0.038,
+      "self_ms": 0.038,
+      "median_us": 0.976,
+      "p95_us": 2.995,
+      "max_us": 3.786,
+      "ipc": 1.177,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 6.586,
+      "llc_misses_per_kilo_instruction": 14.339,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -387,17 +369,17 @@
       "location": {
         "function": "declareBoard",
         "file": "injected.zig",
-        "line": 121
+        "line": 151
       },
       "count": 30,
-      "total_ms": 0.023,
+      "total_ms": 0.025,
       "self_ms": 0,
-      "median_us": 0.669,
-      "p95_us": 1.508,
-      "max_us": 1.651,
-      "ipc": 1.221,
+      "median_us": 0.773,
+      "p95_us": 1.206,
+      "max_us": 1.727,
+      "ipc": 1.239,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 3.922,
+      "llc_misses_per_kilo_instruction": 4.466,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -410,14 +392,34 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.02,
-      "self_ms": 0.02,
-      "median_us": 0.508,
-      "p95_us": 1.399,
-      "max_us": 2.745,
-      "ipc": 0.953,
+      "total_ms": 0.021,
+      "self_ms": 0.021,
+      "median_us": 0.484,
+      "p95_us": 1.686,
+      "max_us": 2.678,
+      "ipc": 0.971,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 13.428,
+      "llc_misses_per_kilo_instruction": 16.119,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "dirOpenFile",
+      "kind": "io",
+      "thread": "1",
+      "location": {
+        "function": "dirOpenFile",
+        "file": null,
+        "line": null
+      },
+      "count": 3,
+      "total_ms": 0.021,
+      "self_ms": 0.021,
+      "median_us": 6.772,
+      "p95_us": 6.772,
+      "max_us": 8.339,
+      "ipc": null,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": null,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -432,12 +434,12 @@
       "count": 30,
       "total_ms": 0.017,
       "self_ms": 0.017,
-      "median_us": 0.519,
-      "p95_us": 0.861,
-      "max_us": 1.415,
-      "ipc": 1.047,
+      "median_us": 0.47,
+      "p95_us": 1.042,
+      "max_us": 1.398,
+      "ipc": 1.11,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 7.66,
+      "llc_misses_per_kilo_instruction": 8.353,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -452,32 +454,12 @@
       "count": 30,
       "total_ms": 0.017,
       "self_ms": 0.017,
-      "median_us": 0.438,
-      "p95_us": 1.013,
-      "max_us": 2.448,
-      "ipc": 0.976,
+      "median_us": 0.451,
+      "p95_us": 1.119,
+      "max_us": 2.253,
+      "ipc": 1.025,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 13.861,
-      "branch_misses_per_kilo_instruction": null
-    },
-    {
-      "name": "dirOpenFile",
-      "kind": "io",
-      "thread": "1",
-      "location": {
-        "function": "dirOpenFile",
-        "file": null,
-        "line": null
-      },
-      "count": 3,
-      "total_ms": 0.017,
-      "self_ms": 0.017,
-      "median_us": 5.565,
-      "p95_us": 5.565,
-      "max_us": 6.31,
-      "ipc": null,
-      "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 12.178,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -490,14 +472,14 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.016,
-      "self_ms": 0.016,
-      "median_us": 0.415,
-      "p95_us": 1.036,
-      "max_us": 1.376,
-      "ipc": 0.938,
+      "total_ms": 0.015,
+      "self_ms": 0.015,
+      "median_us": 0.395,
+      "p95_us": 0.918,
+      "max_us": 1.173,
+      "ipc": 1.044,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 12.415,
+      "llc_misses_per_kilo_instruction": 12.553,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -512,12 +494,12 @@
       "count": 30,
       "total_ms": 0.014,
       "self_ms": 0.014,
-      "median_us": 0.395,
-      "p95_us": 0.916,
-      "max_us": 1.154,
-      "ipc": 0.99,
+      "median_us": 0.391,
+      "p95_us": 0.939,
+      "max_us": 1.19,
+      "ipc": 1.001,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 10.202,
+      "llc_misses_per_kilo_instruction": 10.404,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -530,14 +512,14 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.012,
-      "self_ms": 0.012,
-      "median_us": 0.359,
-      "p95_us": 0.671,
-      "max_us": 0.911,
-      "ipc": 0.993,
+      "total_ms": 0.013,
+      "self_ms": 0.013,
+      "median_us": 0.374,
+      "p95_us": 0.709,
+      "max_us": 0.914,
+      "ipc": 1.01,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 14.706,
+      "llc_misses_per_kilo_instruction": 16.466,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -550,14 +532,14 @@
         "line": null
       },
       "count": 30,
-      "total_ms": 0.011,
-      "self_ms": 0.011,
-      "median_us": 0.313,
-      "p95_us": 0.585,
-      "max_us": 1.105,
-      "ipc": 1.169,
+      "total_ms": 0.013,
+      "self_ms": 0.013,
+      "median_us": 0.322,
+      "p95_us": 0.636,
+      "max_us": 1.946,
+      "ipc": 1.174,
       "l1d_misses_per_kilo_instruction": null,
-      "llc_misses_per_kilo_instruction": 8.279,
+      "llc_misses_per_kilo_instruction": 8.848,
       "branch_misses_per_kilo_instruction": null
     },
     {
@@ -570,63 +552,45 @@
         "line": null
       },
       "count": 3,
-      "total_ms": 0.009,
-      "self_ms": 0.009,
-      "median_us": 3.02,
-      "p95_us": 3.02,
-      "max_us": 3.189,
+      "total_ms": 0.012,
+      "self_ms": 0.012,
+      "median_us": 3.897,
+      "p95_us": 3.897,
+      "max_us": 5.254,
       "ipc": null,
       "l1d_misses_per_kilo_instruction": null,
       "llc_misses_per_kilo_instruction": null,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "wait_for_frame",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "wait_for_frame",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.009,
+      "self_ms": 0.009,
+      "median_us": 0.243,
+      "p95_us": 0.56,
+      "max_us": 0.832,
+      "ipc": 0.941,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 8.104,
       "branch_misses_per_kilo_instruction": null
     }
   ],
   "functions": [
     {
       "location": {
-        "function": "main",
-        "file": "profile/tests/injected.zig",
-        "line": 87
-      },
-      "samples": 22,
-      "share": 1,
-      "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "callMain",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "callMain",
-        "file": "std/start.zig",
-        "line": 737
-      },
-      "samples": 22,
-      "share": 1,
-      "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "posixCallMainAndExit",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
         "function": "posixCallMainAndExit",
         "file": "std/start.zig",
         "line": 587
       },
-      "samples": 22,
+      "samples": 23,
       "share": 1,
       "self_share": 0,
       "count": null,
@@ -645,7 +609,7 @@
         "file": "std/start.zig",
         "line": 190
       },
-      "samples": 22,
+      "samples": 23,
       "share": 1,
       "self_share": 0,
       "count": null,
@@ -655,17 +619,36 @@
     },
     {
       "location": {
-        "function": "spinFor",
+        "function": "main",
         "file": "profile/tests/injected.zig",
-        "line": 134
+        "line": 87
       },
-      "samples": 17,
-      "share": 0.773,
-      "self_share": 0.045,
+      "samples": 23,
+      "share": 1,
+      "self_share": 0,
       "count": null,
       "callers": [
         {
-          "function": "planBerths",
+          "function": "callMain",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "callMain",
+        "file": "std/start.zig",
+        "line": 737
+      },
+      "samples": 23,
+      "share": 1,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "posixCallMainAndExit",
           "share": 1
         }
       ],
@@ -676,10 +659,10 @@
       "location": {
         "function": "planBerths",
         "file": "profile/tests/injected.zig",
-        "line": 140
+        "line": 170
       },
-      "samples": 17,
-      "share": 0.773,
+      "samples": 18,
+      "share": 0.783,
       "self_share": 0,
       "count": 30,
       "callers": [
@@ -693,13 +676,32 @@
     },
     {
       "location": {
+        "function": "spinFor",
+        "file": "profile/tests/injected.zig",
+        "line": 164
+      },
+      "samples": 17,
+      "share": 0.739,
+      "self_share": 0.087,
+      "count": null,
+      "callers": [
+        {
+          "function": "planBerths",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
         "function": "now",
         "file": "std/Io.zig",
         "line": 910
       },
-      "samples": 13,
-      "share": 0.591,
-      "self_share": 0.045,
+      "samples": 10,
+      "share": 0.435,
+      "self_share": 0.043,
       "count": null,
       "callers": [
         {
@@ -716,8 +718,8 @@
         "file": "std/Io/Threaded.zig",
         "line": 11443
       },
-      "samples": 12,
-      "share": 0.545,
+      "samples": 9,
+      "share": 0.391,
       "self_share": 0,
       "count": null,
       "callers": [
@@ -733,11 +735,11 @@
       "location": {
         "function": "nowPosix",
         "file": "std/Io/Threaded.zig",
-        "line": 11431
+        "line": 11432
       },
-      "samples": 11,
-      "share": 0.5,
-      "self_share": 0.091,
+      "samples": 8,
+      "share": 0.348,
+      "self_share": 0,
       "count": null,
       "callers": [
         {
@@ -750,36 +752,13 @@
     },
     {
       "location": {
-        "function": "timestampFromPosix",
-        "file": "std/Io/Threaded.zig",
-        "line": 14236
-      },
-      "samples": 7,
-      "share": 0.318,
-      "self_share": 0.091,
-      "count": null,
-      "callers": [
-        {
-          "function": "nowPosix",
-          "share": 0.857
-        },
-        {
-          "function": "now",
-          "share": 0.143
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
         "function": "nanosecondsFromPosix",
         "file": "std/Io/Threaded.zig",
         "line": 14241
       },
-      "samples": 5,
-      "share": 0.227,
-      "self_share": 0.227,
+      "samples": 6,
+      "share": 0.261,
+      "self_share": 0.261,
       "count": null,
       "callers": [
         {
@@ -792,17 +771,17 @@
     },
     {
       "location": {
-        "function": "start",
-        "file": "core/zui_profile/collector.zig",
-        "line": 965
+        "function": "timestampFromPosix",
+        "file": "std/Io/Threaded.zig",
+        "line": 14237
       },
-      "samples": 4,
-      "share": 0.182,
+      "samples": 6,
+      "share": 0.261,
       "self_share": 0,
       "count": null,
       "callers": [
         {
-          "function": "init__anon_33166",
+          "function": "nowPosix",
           "share": 1
         }
       ],
@@ -811,12 +790,12 @@
     },
     {
       "location": {
-        "function": "init__anon_33166",
+        "function": "init__anon_33167",
         "file": "core/zui_profile/collector.zig",
-        "line": 397
+        "line": 433
       },
       "samples": 4,
-      "share": 0.182,
+      "share": 0.174,
       "self_share": 0,
       "count": null,
       "callers": [
@@ -830,17 +809,17 @@
     },
     {
       "location": {
-        "function": "pushBoundaryWithCounters",
+        "function": "start",
         "file": "core/zui_profile/collector.zig",
-        "line": 583
+        "line": 1149
       },
-      "samples": 3,
-      "share": 0.136,
+      "samples": 4,
+      "share": 0.174,
       "self_share": 0,
       "count": null,
       "callers": [
         {
-          "function": "pushBoundary",
+          "function": "init__anon_33167",
           "share": 1
         }
       ],
@@ -851,54 +830,20 @@
       "location": {
         "function": "pushBoundary",
         "file": "core/zui_profile/collector.zig",
-        "line": 569
+        "line": 975
       },
-      "samples": 3,
-      "share": 0.136,
-      "self_share": 0,
+      "samples": 4,
+      "share": 0.174,
+      "self_share": 0.043,
       "count": null,
       "callers": [
         {
           "function": "timeCalibrationZones",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "timeCalibrationZones",
-        "file": "core/zui_profile/collector.zig",
-        "line": 1069
-      },
-      "samples": 3,
-      "share": 0.136,
-      "self_share": 0,
-      "count": null,
-      "callers": [
+          "share": 0.75
+        },
         {
-          "function": "measureCost",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "measureCost",
-        "file": "core/zui_profile/collector.zig",
-        "line": 1058
-      },
-      "samples": 3,
-      "share": 0.136,
-      "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "start",
-          "share": 1
+          "function": "planBerths",
+          "share": 0.25
         }
       ],
       "hot_path": false,
@@ -910,9 +855,9 @@
         "file": "std/Io.zig",
         "line": 916
       },
-      "samples": 3,
-      "share": 0.136,
-      "self_share": 0.136,
+      "samples": 4,
+      "share": 0.174,
+      "self_share": 0.174,
       "count": null,
       "callers": [
         {
@@ -927,15 +872,114 @@
       "location": {
         "function": "read",
         "file": "core/zui_profile/perf_events.zig",
-        "line": 343
+        "line": 344
+      },
+      "samples": 3,
+      "share": 0.13,
+      "self_share": 0.087,
+      "count": null,
+      "callers": [
+        {
+          "function": "pushBoundaryWithCounters",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "measureCost",
+        "file": "core/zui_profile/collector.zig",
+        "line": 1242
+      },
+      "samples": 3,
+      "share": 0.13,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "start",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "timeCalibrationZones",
+        "file": "core/zui_profile/collector.zig",
+        "line": 1253
+      },
+      "samples": 3,
+      "share": 0.13,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "measureCost",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "pushBoundaryWithCounters",
+        "file": "core/zui_profile/collector.zig",
+        "line": 633
+      },
+      "samples": 3,
+      "share": 0.13,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "pushBoundary",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "errno",
+        "file": "std/os/linux.zig",
+        "line": 595
       },
       "samples": 2,
-      "share": 0.091,
-      "self_share": 0,
+      "share": 0.087,
+      "self_share": 0.087,
       "count": null,
       "callers": [
         {
-          "function": "pushBoundaryWithCounters",
+          "function": "nowPosix",
+          "share": 0.5
+        },
+        {
+          "function": "now",
+          "share": 0.5
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "assert",
+        "file": "std/debug.zig",
+        "line": 418
+      },
+      "samples": 1,
+      "share": 0.043,
+      "self_share": 0.043,
+      "count": null,
+      "callers": [
+        {
+          "function": "isPowerOfTwo__anon_7053",
           "share": 1
         }
       ],
@@ -944,17 +988,17 @@
     },
     {
       "location": {
-        "function": "store",
-        "file": "core/zui_profile/collector.zig",
-        "line": 556
+        "function": "isPowerOfTwo__anon_7053",
+        "file": "std/math.zig",
+        "line": 1123
       },
       "samples": 1,
-      "share": 0.045,
-      "self_share": 0.045,
+      "share": 0.043,
+      "self_share": 0,
       "count": null,
       "callers": [
         {
-          "function": "pushBoundaryWithCounters",
+          "function": "findScalarPos__anon_7038",
           "share": 1
         }
       ],
@@ -963,17 +1007,74 @@
     },
     {
       "location": {
-        "function": "unwindFrame",
-        "file": "std/debug/SelfInfo/Elf.zig",
-        "line": 198
+        "function": "findScalarPos__anon_7038",
+        "file": "std/mem.zig",
+        "line": 1248
       },
       "samples": 1,
-      "share": 0.045,
+      "share": 0.043,
       "self_share": 0,
       "count": null,
       "callers": [
         {
-          "function": "next",
+          "function": "findScalar__anon_7029",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "findScalar__anon_7029",
+        "file": "std/mem.zig",
+        "line": 1220
+      },
+      "samples": 1,
+      "share": 0.043,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "trim__anon_47370",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "trim__anon_47370",
+        "file": "std/mem.zig",
+        "line": 1205
+      },
+      "samples": 1,
+      "share": 0.043,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "readTrimmed",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "readNumber",
+        "file": "core/zui_profile/machine.zig",
+        "line": 221
+      },
+      "samples": 1,
+      "share": 0.043,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "readCaches",
           "share": 1
         }
       ],
@@ -984,10 +1085,10 @@
       "location": {
         "function": "readCaches",
         "file": "core/zui_profile/machine.zig",
-        "line": 139
+        "line": 144
       },
       "samples": 1,
-      "share": 0.045,
+      "share": 0.043,
       "self_share": 0,
       "count": null,
       "callers": [
@@ -1006,46 +1107,8 @@
         "line": 99
       },
       "samples": 1,
-      "share": 0.045,
+      "share": 0.043,
       "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "read",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "readTrimmed",
-        "file": "core/zui_profile/machine.zig",
-        "line": 215
-      },
-      "samples": 1,
-      "share": 0.045,
-      "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "readNumber",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "rdpmc",
-        "file": "core/zui_profile/perf_events.zig",
-        "line": 434
-      },
-      "samples": 1,
-      "share": 0.045,
-      "self_share": 0.045,
       "count": null,
       "callers": [
         {
@@ -1063,7 +1126,7 @@
         "line": 68
       },
       "samples": 1,
-      "share": 0.045,
+      "share": 0.043,
       "self_share": 0,
       "count": null,
       "callers": [
@@ -1077,74 +1140,17 @@
     },
     {
       "location": {
-        "function": "readFile",
-        "file": "std/Io/Dir.zig",
-        "line": 754
+        "function": "toNanoseconds",
+        "file": "std/Io.zig",
+        "line": 1002
       },
       "samples": 1,
-      "share": 0.045,
-      "self_share": 0,
+      "share": 0.043,
+      "self_share": 0.043,
       "count": null,
       "callers": [
         {
-          "function": "readTrimmed",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "openFile",
-        "file": "std/Io/Dir.zig",
-        "line": 578
-      },
-      "samples": 1,
-      "share": 0.045,
-      "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "readFile",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "dirOpenFilePosix",
-        "file": "std/Io/Threaded.zig",
-        "line": 4841
-      },
-      "samples": 1,
-      "share": 0.045,
-      "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "openFile",
-          "share": 1
-        }
-      ],
-      "hot_path": false,
-      "simd_candidate": false
-    },
-    {
-      "location": {
-        "function": "openat",
-        "file": "std/os/linux.zig",
-        "line": 1574
-      },
-      "samples": 1,
-      "share": 0.045,
-      "self_share": 0,
-      "count": null,
-      "callers": [
-        {
-          "function": "dirOpenFilePosix",
+          "function": "spinFor",
           "share": 1
         }
       ],
@@ -1158,22 +1164,22 @@
         "kind": "fileReadPositional",
         "count": 3,
         "bytes": 100663296,
-        "total_ms": 11.784,
-        "max_ms": 4.17
+        "total_ms": 13.045,
+        "max_ms": 4.864
       },
       {
         "kind": "dirOpenFile",
         "count": 3,
         "bytes": 0,
-        "total_ms": 0.017,
-        "max_ms": 0.006
+        "total_ms": 0.021,
+        "max_ms": 0.008
       },
       {
         "kind": "fileClose",
         "count": 3,
         "bytes": 0,
-        "total_ms": 0.009,
-        "max_ms": 0.003
+        "total_ms": 0.012,
+        "max_ms": 0.005
       }
     ],
     "could_overlap": []
@@ -1183,12 +1189,12 @@
       "location": {
         "function": "awaitTideReport",
         "file": "profile/tests/injected.zig",
-        "line": 173
+        "line": 203
       },
       "thread": "ui",
       "count": 3,
-      "total_ms": 12.251,
-      "max_ms": 4.418,
+      "total_ms": 13.561,
+      "max_ms": 4.997,
       "frames": [
         9,
         19,
@@ -1198,18 +1204,18 @@
     }
   ],
   "cache": {
-    "loads_sampled": 24,
+    "loads_sampled": 25,
     "misses_by_target": [
       {
         "name": "unlabelled",
         "kind": "unlabelled",
         "location": {
-          "function": "read",
-          "file": "core/zui_profile/perf_events.zig",
-          "line": 428
+          "function": "toNanoseconds",
+          "file": "std/Io.zig",
+          "line": 1002
         },
-        "samples": 24,
-        "mean_latency_cycles": 49.625
+        "samples": 25,
+        "mean_latency_cycles": 54.92
       }
     ]
   },
@@ -1274,16 +1280,16 @@
       "name": "measure_cache_entries",
       "owner": "zui",
       "value": 64,
-      "high_water": 0,
-      "frame": null,
+      "high_water": 2,
+      "frame": 0,
       "dropped": 0
     },
     {
       "name": "string_cache_entries",
       "owner": "zui",
       "value": 1024,
-      "high_water": 0,
-      "frame": null,
+      "high_water": 1,
+      "frame": 0,
       "dropped": 0
     },
     {
@@ -1394,7 +1400,7 @@
       "name": "sampling_stack_depth",
       "owner": "zui_profile",
       "value": 64,
-      "high_water": 17,
+      "high_water": 15,
       "frame": null,
       "dropped": 0
     },

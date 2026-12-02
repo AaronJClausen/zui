@@ -18,7 +18,7 @@ their source location, at the top of the report and of the JSON; and a
 scripted run and a guided run of the tour each produce the same kinds of
 findings.
 
-**Status.** In progress: 01, 02, 03, 04, 06 and 07 done.
+**Status.** In progress: 01, 02, 03, 04, 06, 07 and 11 done.
 
 ## Items
 
