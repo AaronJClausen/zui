@@ -25,8 +25,10 @@ every machine and in every optimize mode.
    and, for a trail, widths and colors, each a pool fixed at `init`; a
    path past a limit left out whole and counted.
 2. The builder: curves flattened by Wang's formula within a quarter of a
-   device pixel, each piece a `segment` with its neighbours; a fill cut
-   into bands 8 pixels wide, its edges in the frame's edge table; dashes
+   device pixel, each piece a `segment` with its neighbours, a mitre or
+   bevel join clipping both pieces at its bisector; a NURBS split at its
+   knots into rational cubics before it is flattened; a fill cut into
+   bands 8 pixels wide, its edges in the frame's edge table; dashes
    split; on a device that draws no path, the path lowered into
    rectangles and counted in `lowered`.
 3. The reference's coverage of each, as SPEC.md writes it.

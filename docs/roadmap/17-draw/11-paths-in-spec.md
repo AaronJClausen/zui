@@ -17,27 +17,31 @@ table, the coverage of each, the API, the limits and the budgets.
   `glyph`, `image` and `shadow` (`SPEC.md:2451`); §13.6.1 says nothing
   is tessellated or multisampled (`SPEC.md:2426`), which the
   recommendation keeps. §19.2.2 has the views draw lines in boxes.
-- **What needs the owner,** under *Open* in `docs/roadmap/decisions.md`
-  and in SPEC.md §22: joins and caps, the stacking context of a shape
-  between elements, and whether NURBS are taken.
+- **What the owner chose** on 2026-12-02 (`docs/roadmap/decisions.md`,
+  *Made*): mitre and bevel joins as well as round, each segment's band
+  clipped at its join's bisector, a mitre past its limit drawn as a
+  bevel; butt, round and square caps; NURBS taken, split at their knots
+  into rational cubics; a shape between elements painted in its
+  declaring element's stacking context.
 
 **Plan.** As `17-draw:01-primitives-in-spec` did for rectangles:
 
 1. The commands (§13.1, §13.3): `path`, holding where its points, verbs
    and, for a trail, its widths and colors start in the frame's columns,
-   its stroke (width or widths, colors, caps, dashes) or fill (rule,
-   color); its lowering into rectangles for a renderer that declares no
-   path.
+   its stroke (width or widths, colors, joins and a mitre limit, caps,
+   dashes) or fill (rule, color); its lowering into rectangles for a
+   renderer that declares no path.
 2. The primitives and the edge table (§13.6.2): `segment` and `fill`,
    their fields and offsets, what the builder guarantees of each; the
    edges, 24 bytes each, beside clips and transforms.
 3. The coverage of each as code (§13.6.4): the flattening and its
    tolerance; a segment's distance, its neighbours' and `edgeCoverage`;
-   a band's winding by non-zero and even-odd; the touched pixels of
-   each.
+   a mitre's and a bevel's clip at the bisector; a band's winding by
+   non-zero and even-odd; the touched pixels of each.
 4. The declaration (§10): `ui.path` with a slice, `ui.beginPath` and its
-   builder, arcs as conics, `.hit = .stroke(reach)`; a path as content
-   of an element, in its units.
+   builder, arcs as conics, NURBS split at their knots into rational
+   cubics, `.hit = .stroke(reach)`; a path as content of an element, in
+   its units.
 5. The limits (§4, §17.2): `Limits.max_path_points` and the verbs beside
    it, `zui_draw.Capacities.edges`, and a path that does not fit left
    out whole and counted.
@@ -45,8 +49,8 @@ table, the coverage of each, the API, the limits and the budgets.
 
 **Done when.**
 
-- [ ] SPEC.md states each, and the owner has approved the budgets and
-  settled the three questions of §22 the research added
+- [ ] SPEC.md states each, with the owner's choices of 2026-12-02, and
+  the owner has approved the budgets
 - [ ] every new public API is exercised in `core/tests/instantiate.zig`,
   and each configuration mistake's message pinned by a compile-error
   case, as stubs where the code is not yet written

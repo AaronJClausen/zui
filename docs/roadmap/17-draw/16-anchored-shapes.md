@@ -23,8 +23,8 @@ element like any path. The core resolves each anchor at emission,
 through its element's transform and the declaring element's inverse, and
 emits a path; a shape whose anchor is not in the frame is left out and
 counted. It is clipped by its declaring element's clip and painted in
-the stacking context the owner chooses (`docs/roadmap/decisions.md`,
-*Open*).
+its declaring element's stacking context, at its place in it, as the
+owner chose on 2026-12-02 (`docs/roadmap/decisions.md`, *Made*).
 
 **Done when.**
 
