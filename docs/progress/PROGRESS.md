@@ -328,6 +328,7 @@ In progress: [the group](../roadmap/26-profile/README.md).
 | [`26-profile:03-io-and-waits`](26-profile/03-io-and-waits.md) I/O and waits | done |
 | [`26-profile:04-counters-and-sampling`](26-profile/04-counters-and-sampling.md) Hardware counters, sampling and hot paths | done |
 | [`26-profile:06-machine-setup`](26-profile/06-machine-setup.md) A steady machine, and back | done: Linux and Windows restored as they were |
+| [`26-profile:07-viewer`](26-profile/07-viewer.md) The viewer | done: opened after a profiled run of the tour; 36,000 frames opened in 77 ms |
 
 ## 27-locale: Localization
 

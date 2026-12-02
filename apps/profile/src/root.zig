@@ -404,7 +404,7 @@ pub fn App(comptime config: Config) type {
                 app.print(ui, .body, .warning, "Not a steady machine:", .{});
                 for (run.unsteady_reasons) |reason| app.print(ui, .body, .warning, "{s}", .{reason});
             }
-            for (run.missing) |missing| app.print(ui, .body, .warning, "{s}: {s}", .{ missing.capability, missing.reason });
+            for (run.missing) |missing| app.print(ui, .body, .warning, "{s}", .{missing.reason});
             if (!app.model.complete) app.print(ui, .body, .warning, "the run ended before zui_profile.deinit: the trace holds what was written until then", .{});
         }
 
@@ -726,7 +726,15 @@ fn nanosecondsToMilliseconds(nanoseconds: u64) f64 {
 /// `function` at `file:line`, or as much of it as the report knows.
 fn locationText(buffer: []u8, location: report_file.SourceLocation) []const u8 {
     const file = location.file orelse return location.function;
-    return std.fmt.bufPrint(buffer, "{s} at {s}:{d}", .{ location.function, file, location.line orelse 0 }) catch location.function;
+    const line = knownLine(location) orelse return std.fmt.bufPrint(buffer, "{s} in {s}", .{ location.function, file }) catch location.function;
+    return std.fmt.bufPrint(buffer, "{s} at {s}:{d}", .{ location.function, file, line }) catch location.function;
+}
+
+/// The location's line, which a limit or the collector, having none,
+/// reports as 0.
+fn knownLine(location: report_file.SourceLocation) ?u32 {
+    const line = location.line orelse return null;
+    return if (line == 0) null else line;
 }
 
 /// A span of time in the unit that reads best: seconds from one, and
@@ -956,7 +964,8 @@ fn functionName(function: *const report_file.Function, _: *[zui_widgets_data.cel
 
 fn functionLocation(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
     const file = function.location.file orelse return "";
-    return std.fmt.bufPrint(buffer, "{s}:{d}", .{ file, function.location.line orelse 0 }) catch file;
+    const line = knownLine(function.location) orelse return file;
+    return std.fmt.bufPrint(buffer, "{s}:{d}", .{ file, line }) catch file;
 }
 
 fn functionSamples(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {

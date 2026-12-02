@@ -44,8 +44,13 @@ const ViewerOnHost = struct {
     pub const Text = Viewer.Text;
 
     viewer: Viewer,
+    viewer_gpa: CountingAllocator,
+    allocations_at_open: usize,
 
     pub fn init(app: *ViewerOnHost, start: zui_app.Start(ViewerOnHost)) !void {
+        app.viewer_gpa = .{ .inner = start.gpa };
+        var viewer_start = Viewer.startOf(start);
+        viewer_start.gpa = app.viewer_gpa.allocator();
         const process = start.process orelse return error.NoArguments;
         const arena = process.arena.allocator();
         const arguments = try process.minimal.args.toSlice(arena);
@@ -72,15 +77,17 @@ const ViewerOnHost = struct {
         };
         defer start.gpa.free(report);
         const began = std.Io.Timestamp.now(start.io, .awake);
-        app.viewer.initWith(Viewer.startOf(start), .{ .trace = trace, .report = report, .trace_name = std.fs.path.basename(trace_path) }, options) catch |err| {
+        app.viewer.initWith(viewer_start, .{ .trace = trace, .report = report, .trace_name = std.fs.path.basename(trace_path) }, options) catch |err| {
             std.log.err("could not open {s} with {s}: {t}", .{ trace_path, report_path, err });
             return err;
         };
         const opened_ns = began.durationTo(std.Io.Timestamp.now(start.io, .awake)).toNanoseconds();
+        app.allocations_at_open = app.viewer_gpa.allocations;
         std.log.info("opened {s}, {d} bytes, {d} frames, in {d:.1} ms, holding {d} bytes", .{ trace_path, trace.len, app.viewer.model.frames.len, @as(f64, @floatFromInt(opened_ns)) / std.time.ns_per_ms, app.viewer.model.bytes });
     }
 
     pub fn deinit(app: *ViewerOnHost) void {
+        std.log.info("the viewer allocated {d} times after opening", .{app.viewer_gpa.allocations - app.allocations_at_open});
         app.viewer.deinit();
     }
 
@@ -98,5 +105,39 @@ const ViewerOnHost = struct {
 
     pub fn zuiLoader(app: *ViewerOnHost, ui: *const Viewer.Ui, io: std.Io) void {
         app.viewer.zuiLoader(ui, io);
+    }
+};
+
+/// The allocator the viewer is given, counting its allocations, so a run
+/// can say whether it allocated after opening the trace.
+const CountingAllocator = struct {
+    inner: std.mem.Allocator,
+    allocations: usize = 0,
+
+    fn allocator(counting: *CountingAllocator) std.mem.Allocator {
+        return .{ .ptr = counting, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(context: *anyopaque, length: usize, alignment: std.mem.Alignment, return_address: usize) ?[*]u8 {
+        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
+        counting.allocations += 1;
+        return counting.inner.rawAlloc(length, alignment, return_address);
+    }
+
+    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, length: usize, return_address: usize) bool {
+        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
+        counting.allocations += 1;
+        return counting.inner.rawResize(memory, alignment, length, return_address);
+    }
+
+    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, length: usize, return_address: usize) ?[*]u8 {
+        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
+        counting.allocations += 1;
+        return counting.inner.rawRemap(memory, alignment, length, return_address);
+    }
+
+    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, return_address: usize) void {
+        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
+        counting.inner.rawFree(memory, alignment, return_address);
     }
 };

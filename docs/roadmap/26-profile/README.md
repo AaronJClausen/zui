@@ -18,14 +18,13 @@ their source location, at the top of the report and of the JSON; and a
 scripted run and a guided run of the tour each produce the same kinds of
 findings.
 
-**Status.** In progress: 01, 02, 03 and 04 done.
+**Status.** In progress: 01, 02, 03, 04, 06 and 07 done.
 
 ## Items
 
 | Item | Status |
 |---|---|
 | `26-profile:05-analyzer` The analyzer and its two reports | built; the slow close waiting on `26-profile:08-startup-and-close` |
-| `26-profile:07-viewer` The viewer | in progress: the app, its native target and `zui-profile view` built; next the measurements |
 | `26-profile:08-startup-and-close` Startup and closing | not started |
 | `26-profile:09-scripted-runs` Scripted runs | not started |
 | `26-profile:10-guided-runs` Guided runs | not started |

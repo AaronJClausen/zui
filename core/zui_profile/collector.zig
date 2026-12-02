@@ -415,11 +415,12 @@ pub fn Collector(comptime enabled: bool) type {
         }
 
         fn startViewer(io: std.Io, trace_path: []const u8) void {
-            if (comptime builtin.is_test or !std.process.can_spawn) return;
-            const argv = [_][]const u8{ "zui-profile", "view", trace_path };
-            _ = std.process.spawn(io, .{ .argv = &argv }) catch {
-                std.debug.print("zui-profile is not on the PATH; to see the run, build it with zig build in profile/ and run: zui-profile view {s}\n", .{trace_path});
-            };
+            if (comptime !builtin.is_test and builtin.os.tag != .freestanding and std.process.can_spawn) {
+                const argv = [_][]const u8{ "zui-profile", "view", trace_path };
+                _ = std.process.spawn(io, .{ .argv = &argv }) catch {
+                    std.debug.print("zui-profile is not on the PATH; to see the run, build it with zig build in profile/ and run: zui-profile view {s}\n", .{trace_path});
+                };
+            }
         }
 
         /// Copies the rings to the trace on the calling thread, for an `Io`
