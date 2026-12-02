@@ -5,9 +5,9 @@ see and drill into the run.
 
 **Grounding** (at `9647de6`). `zui_widgets_data` has tables, trees,
 split panes and a property grid; `zui_widgets_views`
-(`11-polish:34-zui-widgets-views`, not started) is to have charts, a
-timeline, a sparkline and a minimap (ARCHITECTURE.md §6). The tour is
-the model of an application generic over host, renderer and font system
+(`11-polish:34-zui-widgets-views`, done) has charts, a timeline, a
+sparkline and a minimap (ARCHITECTURE.md §6). The tour is the model of
+an application generic over host, renderer and font system
 (`apps/tour/`).
 
 **Plan.** `apps/profile/`: the findings first, as the report ranks them;
@@ -32,4 +32,8 @@ It never runs inside the measured application.
 
 **Spec.** The profiler's section of §19.
 
-**Status.** Not started.
+**Status.** In progress: slice 1 done, `apps/profile/` with every part,
+its model read from the trace and `report.json`, and its headless test
+on the injected fixture's trace; next, slice 2: the native target
+`profile-viewer`, `zui-profile view` and `zui_profile.deinit` starting
+it.

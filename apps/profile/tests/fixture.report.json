@@ -1,0 +1,1437 @@
+{
+  "schema": 1,
+  "run": {
+    "trace": "viewer.trace",
+    "trace_format": 1,
+    "application": "injected",
+    "commit": "fixture",
+    "build_mode": "Debug",
+    "target": "x86_64-linux-gnu",
+    "os": "linux 7.2.15-1-omarchy",
+    "started": "2026-12-02T20:15:56Z",
+    "duration_ms": 30.131,
+    "machine": {
+      "cpu": "Intel(R) Core(TM) i9-10900K CPU @ 3.70GHz",
+      "logical_cores": 20,
+      "physical_cores": 10,
+      "cache_line_bytes": 64,
+      "l1d_bytes": 32768,
+      "l2_bytes": 262144,
+      "llc_bytes": 20971520
+    },
+    "state": {
+      "turbo": "on",
+      "governor": "powersave",
+      "power_plan": null,
+      "processor_cap_percent": null,
+      "boost_mode": null,
+      "power_source": "battery",
+      "thermal_throttling_events": 0
+    },
+    "steady": false,
+    "unsteady_reasons": [
+      "turbo_on",
+      "governor_not_performance",
+      "on_battery"
+    ],
+    "capabilities": [
+      "timestamp_counter",
+      "writer",
+      "counters",
+      "sampling",
+      "call_stacks",
+      "context_switches",
+      "precise_loads",
+      "machine_state",
+      "io",
+      "debug_information"
+    ],
+    "counters_read_by": "rdpmc",
+    "missing": [],
+    "complete": true,
+    "threads": [
+      {
+        "index": 0,
+        "os_id": 16548,
+        "role": "ui",
+        "records": 4617,
+        "dropped": 0
+      },
+      {
+        "index": 1,
+        "os_id": 16550,
+        "role": "1",
+        "records": 24,
+        "dropped": 0
+      },
+      {
+        "index": 2,
+        "os_id": 16549,
+        "role": "writer",
+        "records": 19,
+        "dropped": 0
+      }
+    ]
+  },
+  "collector": {
+    "clock": "rdtsc",
+    "ticks_per_second": 3696001427.913,
+    "calibration_drift_ppm": null,
+    "zone_cost_ns": 66.677,
+    "zone_cost_with_counters_ns": 406.997,
+    "subtracted": true,
+    "dropped": {
+      "records": 0,
+      "threads": 0,
+      "zones": 0,
+      "ios": 0,
+      "samples": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "ui_thread_wait:awaitTideReport@profile/tests/injected.zig:173",
+      "kind": "ui_thread_wait",
+      "rank": 1,
+      "title": "the UI thread waits for fileReadPositional in awaitTideReport",
+      "cost": {
+        "ui_thread_ms": 12.251,
+        "per_occurrence_ms": 4.084,
+        "occurrences": 3,
+        "frames_missed": 0,
+        "saving_estimate_ms": 12.251
+      },
+      "location": {
+        "function": "awaitTideReport",
+        "file": "profile/tests/injected.zig",
+        "line": 173
+      },
+      "frames": [
+        9,
+        19,
+        29
+      ],
+      "frames_count": 3,
+      "evidence": {
+        "zone": null,
+        "io": "fileReadPositional",
+        "bytes": 100663296,
+        "stack": [
+          {
+            "function": "await",
+            "file": "std/Io.zig",
+            "line": 1201
+          },
+          {
+            "function": "awaitTideReport",
+            "file": "profile/tests/injected.zig",
+            "line": 173
+          },
+          {
+            "function": "main",
+            "file": "profile/tests/injected.zig",
+            "line": 109
+          },
+          {
+            "function": "callMain",
+            "file": "std/start.zig",
+            "line": 737
+          },
+          {
+            "function": "_start",
+            "file": "std/start.zig",
+            "line": 190
+          }
+        ],
+        "counters": null,
+        "region": null
+      }
+    }
+  ],
+  "frames": {
+    "count": 30,
+    "display_interval_ms": 16.667,
+    "median_ms": 0.516,
+    "p95_ms": 4.432,
+    "p99_ms": 4.505,
+    "max_ms": 5.057,
+    "missed": 0,
+    "slowest": [
+      {
+        "frame": 9,
+        "ms": 5.057
+      },
+      {
+        "frame": 29,
+        "ms": 4.505
+      },
+      {
+        "frame": 19,
+        "ms": 4.432
+      },
+      {
+        "frame": 0,
+        "ms": 0.54
+      },
+      {
+        "frame": 17,
+        "ms": 0.533
+      }
+    ]
+  },
+  "zones": [
+    {
+      "name": "planBerths",
+      "kind": "application",
+      "thread": "ui",
+      "location": {
+        "function": "planBerths",
+        "file": "injected.zig",
+        "line": 138
+      },
+      "count": 30,
+      "total_ms": 15.014,
+      "self_ms": 15.014,
+      "median_us": 500.418,
+      "p95_us": 500.883,
+      "max_us": 501.479,
+      "ipc": 1.035,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 0.01,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "awaitTideReport",
+      "kind": "application",
+      "thread": "ui",
+      "location": {
+        "function": "awaitTideReport",
+        "file": "injected.zig",
+        "line": 170
+      },
+      "count": 3,
+      "total_ms": 12.405,
+      "self_ms": 0.154,
+      "median_us": 3972.76,
+      "p95_us": 3972.76,
+      "max_us": 4528.947,
+      "ipc": 0.356,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 81.987,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "fileReadPositional",
+      "kind": "io",
+      "thread": "1",
+      "location": {
+        "function": "fileReadPositional",
+        "file": null,
+        "line": null
+      },
+      "count": 3,
+      "total_ms": 11.784,
+      "self_ms": 11.784,
+      "median_us": 3840.941,
+      "p95_us": 3840.941,
+      "max_us": 4169.659,
+      "ipc": null,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": null,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "end_frame",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "end_frame",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.193,
+      "self_ms": 0.011,
+      "median_us": 4.192,
+      "p95_us": 18.53,
+      "max_us": 20.68,
+      "ipc": 1.047,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 10.63,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "begin_frame",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "begin_frame",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.147,
+      "self_ms": 0.005,
+      "median_us": 3.485,
+      "p95_us": 9.258,
+      "max_us": 28,
+      "ipc": 1.95,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 5.661,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "evict_state",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "evict_state",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.1,
+      "self_ms": 0.1,
+      "median_us": 2.971,
+      "p95_us": 5.291,
+      "max_us": 7.111,
+      "ipc": 2.536,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 4.172,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "emit",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "emit",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.055,
+      "self_ms": 0.055,
+      "median_us": 0.996,
+      "p95_us": 3.052,
+      "max_us": 17.323,
+      "ipc": 1.148,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 14.152,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "measure_text",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "measure_text",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.04,
+      "self_ms": 0.04,
+      "median_us": 0.982,
+      "p95_us": 2.645,
+      "max_us": 4.7,
+      "ipc": 0.877,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 12.588,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "declareBerth",
+      "kind": "application",
+      "thread": "ui",
+      "location": {
+        "function": "declareBerth",
+        "file": "injected.zig",
+        "line": 127
+      },
+      "count": 120,
+      "total_ms": 0.039,
+      "self_ms": 0.039,
+      "median_us": 0.296,
+      "p95_us": 0.373,
+      "max_us": 1.07,
+      "ipc": 1.254,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 4.787,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "wait_for_frame",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "wait_for_frame",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.032,
+      "self_ms": 0.032,
+      "median_us": 0.237,
+      "p95_us": 0.409,
+      "max_us": 24.554,
+      "ipc": 1.019,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 6.586,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "declareBoard",
+      "kind": "application",
+      "thread": "ui",
+      "location": {
+        "function": "declareBoard",
+        "file": "injected.zig",
+        "line": 121
+      },
+      "count": 30,
+      "total_ms": 0.023,
+      "self_ms": 0,
+      "median_us": 0.669,
+      "p95_us": 1.508,
+      "max_us": 1.651,
+      "ipc": 1.221,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 3.922,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "fit_widths",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "fit_widths",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.02,
+      "self_ms": 0.02,
+      "median_us": 0.508,
+      "p95_us": 1.399,
+      "max_us": 2.745,
+      "ipc": 0.953,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 13.428,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "fit_heights",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "fit_heights",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.017,
+      "self_ms": 0.017,
+      "median_us": 0.519,
+      "p95_us": 0.861,
+      "max_us": 1.415,
+      "ipc": 1.047,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 7.66,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "position",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "position",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.017,
+      "self_ms": 0.017,
+      "median_us": 0.438,
+      "p95_us": 1.013,
+      "max_us": 2.448,
+      "ipc": 0.976,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 13.861,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "dirOpenFile",
+      "kind": "io",
+      "thread": "1",
+      "location": {
+        "function": "dirOpenFile",
+        "file": null,
+        "line": null
+      },
+      "count": 3,
+      "total_ms": 0.017,
+      "self_ms": 0.017,
+      "median_us": 5.565,
+      "p95_us": 5.565,
+      "max_us": 6.31,
+      "ipc": null,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": null,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "distribute_widths",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "distribute_widths",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.016,
+      "self_ms": 0.016,
+      "median_us": 0.415,
+      "p95_us": 1.036,
+      "max_us": 1.376,
+      "ipc": 0.938,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 12.415,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "distribute_heights",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "distribute_heights",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.014,
+      "self_ms": 0.014,
+      "median_us": 0.395,
+      "p95_us": 0.916,
+      "max_us": 1.154,
+      "ipc": 0.99,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 10.202,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "apply_events",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "apply_events",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.012,
+      "self_ms": 0.012,
+      "median_us": 0.359,
+      "p95_us": 0.671,
+      "max_us": 0.911,
+      "ipc": 0.993,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 14.706,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "wrap_text",
+      "kind": "core",
+      "thread": "ui",
+      "location": {
+        "function": "wrap_text",
+        "file": null,
+        "line": null
+      },
+      "count": 30,
+      "total_ms": 0.011,
+      "self_ms": 0.011,
+      "median_us": 0.313,
+      "p95_us": 0.585,
+      "max_us": 1.105,
+      "ipc": 1.169,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": 8.279,
+      "branch_misses_per_kilo_instruction": null
+    },
+    {
+      "name": "fileClose",
+      "kind": "io",
+      "thread": "1",
+      "location": {
+        "function": "fileClose",
+        "file": null,
+        "line": null
+      },
+      "count": 3,
+      "total_ms": 0.009,
+      "self_ms": 0.009,
+      "median_us": 3.02,
+      "p95_us": 3.02,
+      "max_us": 3.189,
+      "ipc": null,
+      "l1d_misses_per_kilo_instruction": null,
+      "llc_misses_per_kilo_instruction": null,
+      "branch_misses_per_kilo_instruction": null
+    }
+  ],
+  "functions": [
+    {
+      "location": {
+        "function": "main",
+        "file": "profile/tests/injected.zig",
+        "line": 87
+      },
+      "samples": 22,
+      "share": 1,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "callMain",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "callMain",
+        "file": "std/start.zig",
+        "line": 737
+      },
+      "samples": 22,
+      "share": 1,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "posixCallMainAndExit",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "posixCallMainAndExit",
+        "file": "std/start.zig",
+        "line": 587
+      },
+      "samples": 22,
+      "share": 1,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "_start",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "_start",
+        "file": "std/start.zig",
+        "line": 190
+      },
+      "samples": 22,
+      "share": 1,
+      "self_share": 0,
+      "count": null,
+      "callers": [],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "spinFor",
+        "file": "profile/tests/injected.zig",
+        "line": 134
+      },
+      "samples": 17,
+      "share": 0.773,
+      "self_share": 0.045,
+      "count": null,
+      "callers": [
+        {
+          "function": "planBerths",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "planBerths",
+        "file": "profile/tests/injected.zig",
+        "line": 140
+      },
+      "samples": 17,
+      "share": 0.773,
+      "self_share": 0,
+      "count": 30,
+      "callers": [
+        {
+          "function": "main",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "now",
+        "file": "std/Io.zig",
+        "line": 910
+      },
+      "samples": 13,
+      "share": 0.591,
+      "self_share": 0.045,
+      "count": null,
+      "callers": [
+        {
+          "function": "spinFor",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "now",
+        "file": "std/Io/Threaded.zig",
+        "line": 11443
+      },
+      "samples": 12,
+      "share": 0.545,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "now",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "nowPosix",
+        "file": "std/Io/Threaded.zig",
+        "line": 11431
+      },
+      "samples": 11,
+      "share": 0.5,
+      "self_share": 0.091,
+      "count": null,
+      "callers": [
+        {
+          "function": "now",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "timestampFromPosix",
+        "file": "std/Io/Threaded.zig",
+        "line": 14236
+      },
+      "samples": 7,
+      "share": 0.318,
+      "self_share": 0.091,
+      "count": null,
+      "callers": [
+        {
+          "function": "nowPosix",
+          "share": 0.857
+        },
+        {
+          "function": "now",
+          "share": 0.143
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "nanosecondsFromPosix",
+        "file": "std/Io/Threaded.zig",
+        "line": 14241
+      },
+      "samples": 5,
+      "share": 0.227,
+      "self_share": 0.227,
+      "count": null,
+      "callers": [
+        {
+          "function": "timestampFromPosix",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "start",
+        "file": "core/zui_profile/collector.zig",
+        "line": 965
+      },
+      "samples": 4,
+      "share": 0.182,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "init__anon_33166",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "init__anon_33166",
+        "file": "core/zui_profile/collector.zig",
+        "line": 397
+      },
+      "samples": 4,
+      "share": 0.182,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "main",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "pushBoundaryWithCounters",
+        "file": "core/zui_profile/collector.zig",
+        "line": 583
+      },
+      "samples": 3,
+      "share": 0.136,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "pushBoundary",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "pushBoundary",
+        "file": "core/zui_profile/collector.zig",
+        "line": 569
+      },
+      "samples": 3,
+      "share": 0.136,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "timeCalibrationZones",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "timeCalibrationZones",
+        "file": "core/zui_profile/collector.zig",
+        "line": 1069
+      },
+      "samples": 3,
+      "share": 0.136,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "measureCost",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "measureCost",
+        "file": "core/zui_profile/collector.zig",
+        "line": 1058
+      },
+      "samples": 3,
+      "share": 0.136,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "start",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "durationTo",
+        "file": "std/Io.zig",
+        "line": 916
+      },
+      "samples": 3,
+      "share": 0.136,
+      "self_share": 0.136,
+      "count": null,
+      "callers": [
+        {
+          "function": "spinFor",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "read",
+        "file": "core/zui_profile/perf_events.zig",
+        "line": 343
+      },
+      "samples": 2,
+      "share": 0.091,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "pushBoundaryWithCounters",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "store",
+        "file": "core/zui_profile/collector.zig",
+        "line": 556
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0.045,
+      "count": null,
+      "callers": [
+        {
+          "function": "pushBoundaryWithCounters",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "unwindFrame",
+        "file": "std/debug/SelfInfo/Elf.zig",
+        "line": 198
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "next",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "readCaches",
+        "file": "core/zui_profile/machine.zig",
+        "line": 139
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "readLinux",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "readLinux",
+        "file": "core/zui_profile/machine.zig",
+        "line": 99
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "read",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "readTrimmed",
+        "file": "core/zui_profile/machine.zig",
+        "line": 215
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "readNumber",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "rdpmc",
+        "file": "core/zui_profile/perf_events.zig",
+        "line": 434
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0.045,
+      "count": null,
+      "callers": [
+        {
+          "function": "read",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "read",
+        "file": "core/zui_profile/machine.zig",
+        "line": 68
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "start",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "readFile",
+        "file": "std/Io/Dir.zig",
+        "line": 754
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "readTrimmed",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "openFile",
+        "file": "std/Io/Dir.zig",
+        "line": 578
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "readFile",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "dirOpenFilePosix",
+        "file": "std/Io/Threaded.zig",
+        "line": 4841
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "openFile",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    },
+    {
+      "location": {
+        "function": "openat",
+        "file": "std/os/linux.zig",
+        "line": 1574
+      },
+      "samples": 1,
+      "share": 0.045,
+      "self_share": 0,
+      "count": null,
+      "callers": [
+        {
+          "function": "dirOpenFilePosix",
+          "share": 1
+        }
+      ],
+      "hot_path": false,
+      "simd_candidate": false
+    }
+  ],
+  "io": {
+    "operations": [
+      {
+        "kind": "fileReadPositional",
+        "count": 3,
+        "bytes": 100663296,
+        "total_ms": 11.784,
+        "max_ms": 4.17
+      },
+      {
+        "kind": "dirOpenFile",
+        "count": 3,
+        "bytes": 0,
+        "total_ms": 0.017,
+        "max_ms": 0.006
+      },
+      {
+        "kind": "fileClose",
+        "count": 3,
+        "bytes": 0,
+        "total_ms": 0.009,
+        "max_ms": 0.003
+      }
+    ],
+    "could_overlap": []
+  },
+  "waits": [
+    {
+      "location": {
+        "function": "awaitTideReport",
+        "file": "profile/tests/injected.zig",
+        "line": 173
+      },
+      "thread": "ui",
+      "count": 3,
+      "total_ms": 12.251,
+      "max_ms": 4.418,
+      "frames": [
+        9,
+        19,
+        29
+      ],
+      "waited_for": "fileReadPositional"
+    }
+  ],
+  "cache": {
+    "loads_sampled": 24,
+    "misses_by_target": [
+      {
+        "name": "unlabelled",
+        "kind": "unlabelled",
+        "location": {
+          "function": "read",
+          "file": "core/zui_profile/perf_events.zig",
+          "line": 428
+        },
+        "samples": 24,
+        "mean_latency_cycles": 49.625
+      }
+    ]
+  },
+  "limits": [
+    {
+      "name": "max_elements",
+      "owner": "zui",
+      "value": 64,
+      "high_water": 5,
+      "frame": 0,
+      "dropped": 0
+    },
+    {
+      "name": "max_depth",
+      "owner": "zui",
+      "value": 64,
+      "high_water": 1,
+      "frame": 0,
+      "dropped": 0
+    },
+    {
+      "name": "max_text_bytes",
+      "owner": "zui",
+      "value": 4096,
+      "high_water": 20,
+      "frame": 0,
+      "dropped": 0
+    },
+    {
+      "name": "max_render_commands",
+      "owner": "zui",
+      "value": 256,
+      "high_water": 4,
+      "frame": 0,
+      "dropped": 0
+    },
+    {
+      "name": "max_effects",
+      "owner": "zui",
+      "value": 256,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "state_slots",
+      "owner": "zui",
+      "value": 1024,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "state_frames_until_eviction",
+      "owner": "zui",
+      "value": 2,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "measure_cache_entries",
+      "owner": "zui",
+      "value": 64,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "string_cache_entries",
+      "owner": "zui",
+      "value": 1024,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_input_contacts",
+      "owner": "zui",
+      "value": 10,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_events_per_frame",
+      "owner": "zui",
+      "value": 256,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_text_input_bytes",
+      "owner": "zui",
+      "value": 256,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_dropped_path_bytes",
+      "owner": "zui",
+      "value": 4096,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "parallel_measure_threshold",
+      "owner": "zui",
+      "value": 256,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "parallel_measure_capacity",
+      "owner": "zui",
+      "value": 4096,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_threads",
+      "owner": "zui_profile",
+      "value": 16,
+      "high_water": 3,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_zones",
+      "owner": "zui_profile",
+      "value": 4096,
+      "high_water": 4,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_wrapped_ios",
+      "owner": "zui_profile",
+      "value": 4,
+      "high_water": 1,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "wait_frames",
+      "owner": "zui_profile",
+      "value": 8,
+      "high_water": 5,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_modules",
+      "owner": "zui_profile",
+      "value": 256,
+      "high_water": 1,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_regions",
+      "owner": "zui_profile",
+      "value": 256,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "sampling_bytes_per_thread",
+      "owner": "zui_profile",
+      "value": 262144,
+      "high_water": 0,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "sampling_stack_depth",
+      "owner": "zui_profile",
+      "value": 64,
+      "high_water": 17,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "max_pending_tasks",
+      "owner": "zui_profile",
+      "value": 1024,
+      "high_water": 1,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "records_per_ring (ring 0)",
+      "owner": "zui_profile",
+      "value": 65536,
+      "high_water": 1840,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "records_per_ring (ring 1)",
+      "owner": "zui_profile",
+      "value": 65536,
+      "high_water": 8,
+      "frame": null,
+      "dropped": 0
+    },
+    {
+      "name": "records_per_ring (ring 2)",
+      "owner": "zui_profile",
+      "value": 65536,
+      "high_water": 8,
+      "frame": null,
+      "dropped": 0
+    }
+  ],
+  "startup": null,
+  "closing": null,
+  "steps": null
+}

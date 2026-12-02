@@ -10,6 +10,7 @@ const packages = [_][]const u8{
     "apps/tour",
     "apps/test_card",
     "apps/review",
+    "apps/profile",
     "draw",
     "gpu",
     "gpu/gl",
@@ -46,7 +47,7 @@ const pure_zig_packages = [_][]const u8{ "zui_glyphs", "zui_fonts" };
 
 /// Pure-Zig packages built on core, re-exported with the options core is
 /// given, so that their `zui` is the one the aggregator re-exports.
-const pure_zig_packages_on_core = [_][]const u8{ "zui_truetype", "zui_tour", "zui_test_card", "zui_review", "zui_draw", "zui_gpu" };
+const pure_zig_packages_on_core = [_][]const u8{ "zui_truetype", "zui_tour", "zui_test_card", "zui_review", "zui_profile_viewer", "zui_draw", "zui_gpu" };
 
 /// A dependency's build does not see the arguments after `--`, and installs
 /// into a prefix of its own in the cache, so the aggregator runs and installs

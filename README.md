@@ -157,10 +157,11 @@ exe.root_module.addImport("zui_assist", zui.module("zui_assist"));
 exe.root_module.addImport("zui_glyphs", zui.module("zui_glyphs"));
 exe.root_module.addImport("zui_fonts", zui.module("zui_fonts"));
 exe.root_module.addImport("zui_truetype", zui.module("zui_truetype"));
-// The tour and the test card, which a renderer's or a host's `tour` and `test-card` targets run, and the appearance review.
+// The tour and the test card, which a renderer's or a host's `tour` and `test-card` targets run, the appearance review and the profile viewer.
 exe.root_module.addImport("zui_tour", zui.module("zui_tour"));
 exe.root_module.addImport("zui_test_card", zui.module("zui_test_card"));
 exe.root_module.addImport("zui_review", zui.module("zui_review"));
+exe.root_module.addImport("zui_profile_viewer", zui.module("zui_profile_viewer"));
 ```
 
 ```zig
@@ -201,6 +202,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_tour` | [apps/tour/](apps/tour/README.md) | Berthline, a harbour management platform on a simulated port that uses every zui feature, for any host and renderer |
 | `zui_test_card` | [apps/test_card/](apps/test_card/README.md) | a small, fixed application every backend draws for the checks that run it: seven regions in six scenes, each a pure function of its state |
 | `zui_review` | [apps/review/](apps/review/README.md) | the appearance review: every permutation of an application's components with the audit's findings, judged one at a time into a verdict file, a report of what needs work, and a check for CI |
+| `zui_profile_viewer` | [apps/profile/](apps/profile/README.md) | the profile viewer: a run's findings, its timeline of threads with zones nested, I/O, waits and marks, each frame explained, the frame times against the display's frame, the tables of zones and functions, and the limits' high-water marks, from a trace and its `report.json` |
 | `zui_themes` | [themes/](themes/) | the design languages of Windows (Fluent), GNOME (libadwaita) and KDE (Breeze), and fifteen designs for kinds of software (professional, tooling, colourful, for children, nerdy, social, angular, boring, hobby, fun, maximalist, niche, futuristic, dystopian, alien), as `zui.design.Design`s |
 | `zui-profile` | [profile/](profile/README.md) | the profiler's program: `report` and `query`, which analyze a trace `zui_profile` wrote into `report.md`, `report.json` and answers, and `setup` and `restore`, which put the machine in a steady state for measuring and back |
 | `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app on `zui_app`, the native host and the sokol renderer, with a headless test, to copy out as the start of your own |
