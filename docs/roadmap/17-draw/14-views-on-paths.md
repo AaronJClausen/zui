@@ -19,13 +19,18 @@ boxes, and reduces a series of more points than pixels.
 - **The node graph's ports** are placed from its own data
   (`core/zui_widgets_views/zui_widgets_views.zig:1315`), so its edges
   need no anchors to move to paths.
+- **What paths do not promise** (the report's §11): a translucent line
+  blends twice where it zig-zags within its stroke's reach, which a
+  dense series does; a non-finite point ends a subpath.
 
 **Plan.** `sparkline`, `chart`, `timeline` and `nodeGraph` declare
 paths: a line as a stroked path, an area as a filled one, an edge as a
 cubic. `chart` and `sparkline` reduce a series by M4 when it has more
 than four points a pixel column, mapping its domain to units in `f64`;
-LTTB is a helper an application may call. The terminal draws a stroke in
-braille and shades a fill's cells.
+LTTB is a helper an application may call. A gap in a series is a
+non-finite value, ending the line there, and a line's color is opaque
+unless its design asks otherwise. The terminal draws a stroke in braille
+and shades a fill's cells.
 
 **Done when.**
 

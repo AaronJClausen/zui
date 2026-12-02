@@ -13,6 +13,9 @@ every machine and in every optimize mode.
 - **The prototypes measured** (report §2): the chart's 31,984 segments
   built in 88 µs and drawn on the CPU in 11.6 ms joined; the sparklines'
   200 areas accumulated in 3.6 ms; 4 icon outlines rasterized in 6.2 µs.
+- **What the prototypes did not build** (the report's §11): bands and
+  their edges were not timed; the builder's clip and transform lookups
+  were left out; everything ran with Turbo Boost on.
 - **What it reuses.** The reference's `edgeCoverage`
   (`draw/src/reference.zig`), and `zui_truetype`'s signed-area
   accumulation for a band's winding (`text/truetype/src/raster.zig:55`,
@@ -29,11 +32,19 @@ every machine and in every optimize mode.
    bevel join clipping both pieces at its bisector; a NURBS split at its
    knots into rational cubics before it is flattened; a fill cut into
    bands 8 pixels wide, its edges in the frame's edge table; dashes
-   split; on a device that draws no path, the path lowered into
-   rectangles and counted in `lowered`.
-3. The reference's coverage of each, as SPEC.md writes it.
-4. The path rows of `zig build bench-vector`, beside the boxes, held to
-   their §20.2 budgets.
+   split; a piece of two equal points dropped and a non-finite point
+   ending its subpath; on a device that draws no path, the path lowered
+   into rectangles and counted in `lowered`.
+3. The reference's coverage of each, as SPEC.md writes it, with tests of
+   what the review found: a join's pixels owned once when its distances
+   tie; a mitre and a bevel with no seam; a hairline of 0.25 pixels
+   against its exact area; a trail tapering from 1 to 12; a translucent
+   zig-zag, drawn as SPEC.md promises.
+4. The path rows of `zig build bench-vector`, beside the boxes, built by
+   the scene builder with its lookups and the bands built, in
+   benchmarking mode, held to their §20.2 budgets or reported to the
+   owner where the provisional budget does not hold; the most primitives
+   and edges each scene uses at each scale.
 5. A scene of paths on the test card, and its approved image.
 
 **Done when.**
@@ -43,6 +54,8 @@ every machine and in every optimize mode.
   budgets in benchmarking mode, each in one batch, and allocate nothing
   after `init`
 - [ ] a path past a limit is left out whole and counted
+- [ ] a frame of no paths builds in the same time as before, by
+  `bench-compare`
 
 **Waits for** `17-draw:11-paths-in-spec`.
 

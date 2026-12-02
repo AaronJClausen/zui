@@ -13,13 +13,17 @@ the atlas, so no icon font is needed.
   research's four icon outlines, 42 quadratics, were accumulated into
   masks in 6.2 µs at a scale of 1 and 14.1 µs at 2; 300 icons drawn from
   the atlas took the GPU 0.004 ms, a tenth of winding in the shader.
+- **Found by identity, not by a hash** (the report's §11): hashing the
+  outline each frame copies and hashes 300 icons' 9,450 points, much of
+  the proposed budget of 15 µs.
 
 **Plan.** An outline is a path the application declares once, as a
 constant; `ui.icon(outline, size, color)` places it. The scene builder
-finds its mask in the glyph atlas by a hash of the outline, its device
-size and its fill rule, accumulates it there on a miss, and emits a
-`glyph`, so no renderer changes. An outline that does not fit the atlas
-is left out and counted, as a glyph is.
+finds its mask in the glyph atlas by the outline's identity (the
+constant's address, or an id the application gives), its device size and
+its fill rule, never reading its points while warm, accumulates it there
+on a miss, and emits a `glyph`, so no renderer changes. An outline that
+does not fit the atlas is left out and counted, as a glyph is.
 
 **Done when.**
 

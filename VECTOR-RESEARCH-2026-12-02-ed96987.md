@@ -45,7 +45,8 @@ for comparison:
 
 The recommendation, its primitives, its API and its budgets are in §8;
 how `17-draw:11-paths-in-spec` to `17-draw:16-anchored-shapes` take it,
-in §9; what needs the owner, in §10.
+in §9; what needs the owner, in §10; what a review of this report found
+after it closed, and which item takes each finding, in §11.
 
 ## 2. The scenes and how they were measured (question 6)
 
@@ -437,6 +438,90 @@ elements each under 0.1 ms.
    converted by a module's helpers; no NURBS. The other option adds
    NURBS, split at their knots into rational cubics, which the builder
    would flatten.
+
+## 11. Findings of a review
+
+A review of this report on 2026-12-02, from the report, the items it
+rewrote and the code at `c87c29d` (the prototypes were deleted, so their
+code was not read), found these. None changes the technique; each is
+taken by the item named.
+
+**The mathematics,** for `17-draw:11-paths-in-spec`:
+
+1. **"Nearest of three" does not blend once.** A piece draws a pixel
+   when it is nearer than its two neighbours, a local test, so pieces
+   two or more apart both draw a pixel where the distance along the line
+   has two local minima: wherever a line zig-zags within a stroke's
+   reach, and wherever it crosses itself. The chart's random walk, 1.6
+   points a pixel column at a reach of 1.25 pixels, does both. A
+   translucent dense line still blends twice at its spikes; §3.2's
+   "blends once at each join" holds for gentle curves only.
+2. **Ties between neighbours are not watertight.** A pixel equally near
+   two neighbours is drawn by both or by neither, and the GPU and the
+   reference break such ties differently (contracted multiply-adds,
+   reassociation): a dark dot or a hole at a join. Owning a pixel by the
+   side of the join's bisector its centre is on, computed from the
+   join's three points in one stated order, gives both neighbours the
+   same answer.
+3. **The seam of a mitre or a bevel is avoidable.** It arises only when
+   each clipped piece anti-aliases its own clip, and two partial
+   coverages blended one over the other never sum to one. With a pixel
+   owned outright at the bisector (2) and the owner computing the
+   coverage of the whole join, there is no seam.
+4. **One edge's coverage draws a thin stroke too heavy.**
+   `edgeCoverage(d − w, n)`, w the half width, is the area inside one
+   half-plane; a stroke narrower than a pixel crosses it with both
+   sides. A straight strip's exact area is
+   `edgeCoverage(d − w, n) − edgeCoverage(d + w, n)`. §3.2 does not say
+   which the prototype took.
+5. **A tapered piece is not a capsule of interpolated width.** A trail's
+   piece from a width of 1 to 12 is an uneven capsule, whose outline is
+   not at the interpolated half width from its centre line; its exact
+   distance costs more a pixel than the trail's measured 0.005 ms
+   reflects.
+6. **Wang's formula does not bound rational curves.** §4 flattens a
+   conic "from its weight", and the owner has since taken NURBS as
+   rational cubics; each needs a bound of its own (Skia subdivides its
+   conics by one), or the quarter-pixel tolerance fails at high weights.
+
+**What was measured apart,** for `17-draw:12-reference-paths` and
+`17-draw:13-gpu-paths`:
+
+7. **The GPU's times are of five pipelines, not one.** §8 puts segments
+   and bands in the primitives' one pipeline; a loop of varying length
+   reading a texture raises that shader's register use, and with it
+   every rectangle's and glyph's cost, and kinds mixed in one draw
+   diverge. Neither was measured, and today's boxes were not timed on
+   the GPU, so there is no baseline.
+8. **The two columns of §1's table were not built alike.** Today's boxes
+   are built by `SceneBuilder`, with its clip and transform lookups; the
+   recommended rows by the prototypes, without them; both with Turbo
+   Boost on.
+9. **Three costs the budgets assume were not measured:** building the
+   sparklines' 3,400 bands and 26,800 edges; finding an icon by a hash
+   of its outline, which copies and hashes 300 icons' 9,450 points each
+   frame, much of the proposed 15 µs; and `.hit = .stroke`, which needs
+   the previous frame's points kept (another 512 KiB) and a flattening
+   in the core that must match the builder's.
+
+**Capacity and input,** for `17-draw:11-paths-in-spec` and
+`17-draw:12-reference-paths`:
+
+10. **Segments share `Capacities.primitives`, 65,536 by default, and
+    curves' pieces grow with the scale.** The chart is 31,984 segments;
+    the node graph 19,350 at ×1 and 27,267 at ×2. A frame of both passes
+    59,000 at ×2 before its boxes and text, so an application that fits
+    on one display loses shapes on a denser one, and which depends on
+    declaration order. The bands' edges grow the same way, 26,800 to
+    33,200.
+11. **Degenerate and non-finite points.** A repeated point is a piece
+    with no direction; a gap in a series is usually a NaN. Neither is
+    said, and both reach the shaders.
+12. **The records are full.** A segment's two points, two half widths,
+    two neighbours and two `zui.Color`s are 56 bytes after the header:
+    its caps, join, mitre limit and "no neighbour" fit only in the
+    header's spare bits. An edge of 24 bytes is one and a half `RGBA32F`
+    texels.
 
 ## Appendix: the measurements as printed
 
