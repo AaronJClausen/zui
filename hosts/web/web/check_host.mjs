@@ -12,8 +12,8 @@
 // through `WEBGL_lose_context` and restored, draw that screen again; hear
 // the page's settings first, its system accent color among them, then
 // each change: an emulated dark scheme darkens the canvas and a light one
-// lightens it, more contrast and a right-to-left document change it, and
-// reduced motion stills Sea state 9's wall; while another tab hides the page, draw nothing; place the
+// lightens it, more contrast changes it, a right-to-left document leaves
+// the English tour left to right, and reduced motion stills Sea state 9's wall; while another tab hides the page, draw nothing; place the
 // page's hidden text field at the caret of a field of Settings, which
 // a click in the field focuses again and through which a typed key and an
 // IME's composition reach the tour once each; and
@@ -321,10 +321,9 @@ await waitUntil(async () => (await inWorker("differingFrom('normal contrast')"))
 
 await inWorker("keepPixels('left to right')");
 await expectSetting("direction", "right_to_left", () => evaluate(`(document.documentElement.dir = "rtl", true)`));
-await waitUntil(async () => (await inWorker("differingFrom('left to right')")) > screenChangeFewest, "the canvas was not mirrored when the page's direction became right to left");
-const mirroredChange = await inWorker("differingFrom('left to right')");
+const rightToLeftDocumentChange = await inWorker("differingFrom('left to right')");
+if (rightToLeftDocumentChange > keptScreenChangeMost) await fail(`${(rightToLeftDocumentChange * 100).toFixed(1)}% of the canvas changed when the page's direction became right to left, though the tour shows English, which reads left to right`);
 await expectSetting("direction", "left_to_right", () => evaluate(`(document.documentElement.removeAttribute("dir"), true)`));
-await waitUntil(async () => (await inWorker("differingFrom('left to right')")) < keptScreenChangeMost, "the canvas did not return to left to right");
 
 // The tour shows neither, so they are checked as far as the worker.
 await expectSetting("reduced_transparency", "true", () => emulateMedia({ "prefers-reduced-transparency": "reduce" }));
@@ -460,7 +459,7 @@ console.log(
     `the mouse over the rail showed the pointer and Ctrl+PageDown changed ${(nextScreenChange * 100).toFixed(0)}% of the canvas; ` +
     `after a lost context came back, ${(restoredChange * 100).toFixed(2)}% of Settings differs from before; ` +
     `the canvas's luminance went from ${darkLuminance.toFixed(0)} dark to ${lightLuminance.toFixed(0)} light, more contrast changed ${(contrastChange * 100).toFixed(1)}% of it ` +
-    `and right to left ${(mirroredChange * 100).toFixed(0)}%; hidden, the worker drew no frame and took ${turnsWhileHidden} turns in ${hiddenMilliseconds / 1000} s; ` +
+    `and a right-to-left document ${(rightToLeftDocumentChange * 100).toFixed(2)}%; hidden, the worker drew no frame and took ${turnsWhileHidden} turns in ${hiddenMilliseconds / 1000} s; ` +
     `on Sea state 9 it took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
     `${reducedMotionIdle.turns} in ${idleMilliseconds / 1000} s with reduced motion, changing ${(stillWallChange * 100).toFixed(2)}% in ${quietMilliseconds / 1000} s, and ${movingAgain.turns} after; ` +
     `Settings' hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
