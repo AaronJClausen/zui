@@ -20,6 +20,19 @@ const scene_builder = @import("scene_builder.zig");
 /// builder.build(commands, frame.params, &text, .{});
 /// ```
 pub fn SceneMemory(comptime ImageHandle: type) type {
+    return SceneMemoryOf(ImageHandle, false);
+}
+
+/// `SceneMemory` that also reserves the edge table of `capacities.edges`
+/// when `draws_paths`, for builders whose commands draw paths, as a
+/// renderer declaring the `path` command needs:
+///
+/// ```zig
+/// var memory: zui_draw.SceneMemoryOf(MyImage, true) = try .init(gpa, .{ .edges = 1 << 14 });
+/// const builder = memory.builder(zui_draw.SceneBuilder(Ui.RenderCommand));
+/// builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &text, .{ .paths = true });
+/// ```
+pub fn SceneMemoryOf(comptime ImageHandle: type, comptime draws_paths: bool) type {
     return struct {
         const Self = @This();
         const alignment: std.mem.Alignment = .@"8";
@@ -36,6 +49,7 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
         transforms: []primitives.Transform,
         textures: []align(8) u8,
         batches: []scene_.Batch,
+        edges: if (draws_paths) []primitives.FillEdge else void,
         clip_stack: []u16,
         transform_stack: []align(8) u8,
         kept_texts: []align(8) u8,
@@ -58,6 +72,8 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
             errdefer gpa.free(texture_bytes);
             const batches = try gpa.alloc(scene_.Batch, capacities.batches);
             errdefer gpa.free(batches);
+            const edges = if (draws_paths) try gpa.alloc(primitives.FillEdge, capacities.edges) else {};
+            errdefer if (draws_paths) gpa.free(edges);
             const clip_stack = try gpa.alloc(u16, clip_count);
             errdefer gpa.free(clip_stack);
             const transform_stack = try gpa.alignedAlloc(u8, alignment, @as(usize, transform_count) * largest_transform_level);
@@ -76,6 +92,7 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
                 .transforms = transforms,
                 .textures = texture_bytes,
                 .batches = batches,
+                .edges = edges,
                 .clip_stack = clip_stack,
                 .transform_stack = transform_stack,
                 .kept_texts = kept_texts,
@@ -91,6 +108,7 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
             gpa.free(self.kept_texts);
             gpa.free(self.transform_stack);
             gpa.free(self.clip_stack);
+            if (draws_paths) gpa.free(self.edges);
             gpa.free(self.batches);
             gpa.free(self.textures);
             gpa.free(self.transforms);
@@ -104,6 +122,9 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
         pub fn builder(self: *Self, comptime Builder: type) *Builder {
             if (Builder.ImageHandle != ImageHandle and Builder.ImageHandle != void) {
                 @compileError("zui_draw: this SceneMemory holds images of " ++ @typeName(ImageHandle) ++ ", got " ++ @typeName(Builder.ImageHandle));
+            }
+            if (Builder.draws_paths and !draws_paths) {
+                @compileError("zui_draw: a builder that draws paths needs a SceneMemoryOf(" ++ @typeName(ImageHandle) ++ ", true)");
             }
             comptime std.debug.assert(@sizeOf(Builder) <= largest_builder and @alignOf(Builder) <= 16);
             const kept: *Builder = @ptrCast(@alignCast(&self.builder_bytes));
@@ -121,6 +142,7 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
                 .transform_storage = self.transforms,
                 .texture_storage = viewAs(Builder.Texture, self.textures, self.capacities.textures),
                 .batch_storage = self.batches,
+                .edge_storage = if (Builder.draws_paths) self.edges else &.{},
                 .clip_stack = self.clip_stack,
                 .transform_stack = viewAs(TransformLevel, self.transform_stack, self.transforms.len),
                 .kept_texts = kept_texts,

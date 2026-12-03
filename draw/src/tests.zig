@@ -740,7 +740,7 @@ test "every byte a kind does not name is zero" {
     defer builder.deinit(testing.allocator);
     @memset(std.mem.sliceAsBytes(builder.primitive_storage), 0xaa);
     const scene = built(&builder, &every_kind, .{});
-    try testing.expectEqual(4, std.enums.values(zui_draw.Kind).len);
+    try testing.expectEqual(6, std.enums.values(zui_draw.Kind).len);
     var kinds_seen: std.EnumSet(zui_draw.Kind) = .initEmpty();
     for (scene.primitives) |*primitive| {
         kinds_seen.insert(primitive.header.kind);
@@ -751,15 +751,18 @@ test "every byte a kind does not name is zero" {
             .glyph => @offsetOf(zui_draw.Primitives(zui.Color).Glyph, "page") + 2,
             .image => @offsetOf(zui_draw.Primitives(zui.Color).Image, "texture") + 2,
             .shadow => @offsetOf(zui_draw.Primitives(zui.Color).Shadow, "color") + 4,
+            .segment => @sizeOf(Builder.Primitive),
+            .fill => @offsetOf(zui_draw.Primitives(zui.Color).FillBand, "color") + 4,
         };
         try testing.expect(std.mem.allEqual(u8, bytes[named_end..], 0));
         switch (primitive.header.kind) {
             .glyph => try testing.expect(std.mem.allEqual(u8, bytes[32..56], 0)),
             .shadow => try testing.expect(std.mem.allEqual(u8, bytes[44..56], 0)),
-            .rectangle, .image => {},
+            .fill => try testing.expect(std.mem.allEqual(u8, bytes[32..56], 0)),
+            .rectangle, .image, .segment => {},
         }
     }
-    try testing.expectEqual(std.EnumSet(zui_draw.Kind).initFull(), kinds_seen);
+    try testing.expectEqual(std.EnumSet(zui_draw.Kind).initMany(&.{ .rectangle, .glyph, .image, .shadow }), kinds_seen);
 }
 
 test "the same frame makes the same primitives, byte for byte, in every optimize mode and on every target" {

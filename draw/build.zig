@@ -6,6 +6,8 @@ const std = @import("std");
 const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
     .{ .name = "builder_not_on_commands", .expected_error = "zui_draw: SceneBuilder takes a context's command type, such as Ui.RenderCommand, got u32" },
     .{ .name = "primitive_color_not_a_color", .expected_error = "zui_draw: a primitive's color is zui.Color or zui.ExtendedColor, got [4]u8" },
+    .{ .name = "build_without_path_columns", .expected_error = "zui_draw: a frame whose commands draw paths is built by buildWithPaths, with its Frame.paths()" },
+    .{ .name = "path_builder_without_edges", .expected_error = "zui_draw: a builder that draws paths needs a SceneMemoryOf(void, true)" },
 };
 
 pub fn build(b: *std.Build) void {

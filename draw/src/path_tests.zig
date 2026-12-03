@@ -1,0 +1,584 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_glyphs = @import("zui_glyphs");
+const zui_draw = @import("root.zig");
+const reference = zui_draw.reference;
+
+const testing = std.testing;
+
+const fonts: zui_glyphs.testing.BoxFonts = .{};
+
+const Ui = zui.Context(.{
+    .limits = .{ .max_path_points = 64, .max_paths = 8 },
+    .commands = .initMany(&.{ .transform, .path }),
+    .features = .{ .trails = true },
+});
+const Command = Ui.RenderCommand;
+const Builder = zui_draw.SceneBuilder(Command);
+const Paint = zui.PathPaint;
+const Primitives = zui_draw.Primitives(zui.Color);
+
+const white: zui.Color = .white;
+const half_white: zui.Color = .rgba(0xffffff80);
+const on_device: zui_draw.Device = .{ .materials = false, .paths = true };
+
+fn rect(x: f32, y: f32, width: f32, height: f32) zui.Rect {
+    return .{ .x = x, .y = y, .width = width, .height = height };
+}
+
+fn strokeOf(width: f32, color: zui.Color, join: zui.Join, cap: zui.Cap) Paint.Stroke {
+    return .{ .width = width, .color = color, .join = join, .mitre_limit = 4, .cap = cap, .dashes = .none, .dash_offset = 0, .trail = .none };
+}
+
+/// A frame's path columns and the commands that index them, each path's
+/// bounds the whole viewport.
+const Paths = struct {
+    points: [256][2]f32 = undefined,
+    point_count: u32 = 0,
+    verbs: [256]zui.PathVerb = undefined,
+    verb_count: u32 = 0,
+    weights: [16]f32 = undefined,
+    weight_count: u32 = 0,
+    widths: [256]f32 = @splat(0),
+    colors: [256]zui.Color = @splat(.transparent),
+    paints: [16]Paint = undefined,
+    paint_count: u32 = 0,
+    commands: [32]Command = undefined,
+    command_count: u32 = 0,
+    scale: f32 = 1,
+
+    fn add(paths: *Paths, points: []const [2]f32, verbs: []const zui.PathVerb, weights: []const f32, paint: Paint) void {
+        @memcpy(paths.points[paths.point_count..][0..points.len], points);
+        @memcpy(paths.verbs[paths.verb_count..][0..verbs.len], verbs);
+        @memcpy(paths.weights[paths.weight_count..][0..weights.len], weights);
+        paths.paints[paths.paint_count] = paint;
+        paths.commands[paths.command_count] = .{ .bounds = rect(0, 0, 1000, 1000), .id = paths.command_count + 1, .payload = .{ .path = .{
+            .origin = .{ 0, 0 },
+            .tolerance = 0.25 / paths.scale,
+            .first_point = paths.point_count,
+            .point_count = @intCast(points.len),
+            .first_verb = paths.verb_count,
+            .verb_count = @intCast(verbs.len),
+            .first_weight = paths.weight_count,
+            .paint = paths.paint_count,
+        } } };
+        paths.point_count += @intCast(points.len);
+        paths.verb_count += @intCast(verbs.len);
+        paths.weight_count += @intCast(weights.len);
+        paths.paint_count += 1;
+        paths.command_count += 1;
+    }
+
+    /// A move and a line to each point after the first, closed when
+    /// `closed`.
+    fn polyline(paths: *Paths, points: []const [2]f32, closed: bool, paint: Paint) void {
+        var verbs: [64]zui.PathVerb = undefined;
+        verbs[0] = .move;
+        for (verbs[1..points.len]) |*verb| verb.* = .line;
+        var count = points.len;
+        if (closed) {
+            verbs[count] = .close;
+            count += 1;
+        }
+        paths.add(points, verbs[0..count], &.{}, paint);
+    }
+
+    fn stroke(paths: *Paths, points: []const [2]f32, closed: bool, paint: Paint.Stroke) void {
+        paths.polyline(points, closed, .{ .stroke = paint });
+    }
+
+    fn fill(paths: *Paths, points: []const [2]f32, color: zui.Color, rule: zui.FillRule) void {
+        paths.polyline(points, true, .{ .fill = .{ .color = color, .rule = rule } });
+    }
+
+    /// An open polyline whose stroke takes a width and a color at each
+    /// point.
+    fn trail(paths: *Paths, points: []const [2]f32, widths: []const f32, colors: []const zui.Color, paint: Paint.Stroke) void {
+        @memcpy(paths.widths[paths.point_count..][0..widths.len], widths);
+        @memcpy(paths.colors[paths.point_count..][0..colors.len], colors);
+        var trailed = paint;
+        trailed.trail = if (colors.len == 0) .widths else if (widths.len == 0) .colors else .widths_and_colors;
+        paths.stroke(points, false, trailed);
+    }
+
+    fn command(paths: *Paths, payload: Command.Payload) void {
+        paths.commands[paths.command_count] = .{ .bounds = rect(0, 0, 1000, 1000), .id = paths.command_count + 1, .payload = payload };
+        paths.command_count += 1;
+    }
+
+    fn data(paths: *const Paths) Builder.PathData {
+        return .{
+            .points = paths.points[0..paths.point_count],
+            .verbs = paths.verbs[0..paths.verb_count],
+            .weights = paths.weights[0..paths.weight_count],
+            .widths = paths.widths[0..paths.point_count],
+            .colors = paths.colors[0..paths.point_count],
+            .paints = paths.paints[0..paths.paint_count],
+        };
+    }
+};
+
+/// Paths built and drawn by the reference into a target cleared to black.
+fn Drawing(comptime format: zui.OutputFormat) type {
+    return struct {
+        const Self = @This();
+        const Texel = reference.Target(format).Texel;
+
+        builder: Builder,
+        texels: []Texel,
+        target: reference.Target(format),
+
+        fn init(size: [2]u32, capacities: zui_draw.Capacities) !Self {
+            var builder: Builder = try .init(testing.allocator, capacities);
+            errdefer builder.deinit(testing.allocator);
+            const texels = try testing.allocator.alloc(Texel, @as(usize, size[0]) * size[1]);
+            return .{ .builder = builder, .texels = texels, .target = .{ .texels = texels, .width = size[0], .height = size[1] } };
+        }
+
+        fn deinit(self: *Self) void {
+            testing.allocator.free(self.texels);
+            self.builder.deinit(testing.allocator);
+        }
+
+        fn draw(self: *Self, paths: *const Paths, device: zui_draw.Device) !Builder.Scene {
+            const scale = paths.scale;
+            const viewport: [2]f32 = .{ @as(f32, @floatFromInt(self.target.width)) / scale, @as(f32, @floatFromInt(self.target.height)) / scale };
+            self.builder.buildWithPaths(paths.commands[0..paths.command_count], paths.data(), .{ .now = .zero, .viewport = viewport, .scale = @splat(scale) }, &fonts, device);
+            const scene = self.builder.scene();
+            try zui_draw.testing.expectGuarantees(scene);
+            reference.clear(self.target, zui.Color.black);
+            reference.drawScene(scene, self.target, {});
+            return scene;
+        }
+
+        fn level(self: *const Self, x: u32, y: u32) u8 {
+            return self.target.texel(x, y)[0];
+        }
+
+        fn brightest(self: *const Self) u8 {
+            var most: u8 = 0;
+            for (self.texels) |texel| most = @max(most, texel[0]);
+            return most;
+        }
+
+        /// The coverage down column `x`, summed: a stroke's thickness
+        /// there.
+        fn columnCoverage(self: *const Self, x: u32) f32 {
+            var sum: f32 = 0;
+            for (0..self.target.height) |y| sum += @as(f32, @floatFromInt(self.level(x, @intCast(y)))) / 255;
+            return sum;
+        }
+    };
+}
+
+fn drawn(size: [2]u32, paths: *const Paths) !Drawing(.sdr) {
+    var drawing: Drawing(.sdr) = try .init(size, .{});
+    errdefer drawing.deinit();
+    _ = try drawing.draw(paths, on_device);
+    return drawing;
+}
+
+fn kindCount(scene: Builder.Scene, kind: zui_draw.Kind) usize {
+    var count: usize = 0;
+    for (scene.primitives) |primitive| count += @intFromBool(primitive.header.kind == kind);
+    return count;
+}
+
+test "a stroke's pieces are segments, each holding its neighbours, the two records of a joint the same there" {
+    var paths: Paths = .{};
+    paths.stroke(&.{ .{ 2, 10 }, .{ 10, 10 }, .{ 10, 2 }, .{ 20, 2 } }, false, strokeOf(2, white, .mitre, .square));
+    var drawing = try drawn(.{ 24, 16 }, &paths);
+    defer drawing.deinit();
+    const scene = drawing.builder.scene();
+    try testing.expectEqual(3, scene.primitives.len);
+    try testing.expectEqual(3, scene.diagnostics.segments);
+    const first = scene.primitives[0].segment;
+    const second = scene.primitives[1].segment;
+    try testing.expectEqual(zui_draw.End.square, first.header.start);
+    try testing.expectEqual(zui_draw.End.mitre_join, first.header.finish);
+    try testing.expectEqual([4][2]f32{ .{ 0, 0 }, .{ 2, 10 }, .{ 10, 10 }, .{ 10, 2 } }, first.points);
+    try testing.expectEqual([4]f32{ 0, 1, 1, 1 }, first.half_widths);
+    try testing.expectEqual(first.header.finish, second.header.start);
+    try testing.expectEqualSlices([2]f32, first.points[1..4], second.points[0..3]);
+    try testing.expectEqual(zui_draw.End.square, scene.primitives[2].segment.header.finish);
+}
+
+test "a join's pixels are owned once when their distances tie" {
+    var paths: Paths = .{};
+    paths.stroke(&.{ .{ 2, 10 }, .{ 10, 10 }, .{ 10, 2 } }, false, strokeOf(4, half_white, .mitre, .butt));
+    var drawing = try drawn(.{ 16, 16 }, &paths);
+    defer drawing.deinit();
+    for (8..12) |y| for (8..12) |x| try testing.expectEqual(128, drawing.level(@intCast(x), @intCast(y)));
+    try testing.expectEqual(128, drawing.brightest());
+    try testing.expectEqual(0, drawing.level(12, 10));
+    try testing.expectEqual(0, drawing.level(10, 12));
+}
+
+/// Whether `point` lies within `reach` of the piece from `a` to `b`,
+/// short of `b` by `margin` when `ends_at_b`, and of `a` when
+/// `ends_at_a`.
+fn nearPiece(point: [2]f32, a: [2]f32, b: [2]f32, reach: f32, ends_at_a: bool, ends_at_b: bool, margin: f32) bool {
+    const d: [2]f32 = .{ b[0] - a[0], b[1] - a[1] };
+    const length = @sqrt(d[0] * d[0] + d[1] * d[1]);
+    const along = ((point[0] - a[0]) * d[0] + (point[1] - a[1]) * d[1]) / length;
+    if (ends_at_a and along < margin) return false;
+    if (ends_at_b and along > length - margin) return false;
+    const t = std.math.clamp(along / length, 0, 1);
+    const nearest: [2]f32 = .{ a[0] + d[0] * t, a[1] + d[1] * t };
+    const off: [2]f32 = .{ point[0] - nearest[0], point[1] - nearest[1] };
+    return off[0] * off[0] + off[1] * off[1] <= reach * reach;
+}
+
+test "a mitre and a bevel have no seam, and only the mitre reaches past the bevel's cut" {
+    const joint: [2]f32 = .{ 40.5, 40.5 };
+    const turn: f32 = std.math.pi / 3.0;
+    const start: [2]f32 = .{ 10.5, 40.5 };
+    const finish: [2]f32 = .{ joint[0] + 30 * @cos(turn), joint[1] - 30 * @sin(turn) };
+    const half_width: f32 = 8;
+    const core_reach = half_width * @cos(turn / 2) - 0.75;
+    for ([_]zui.Join{ .mitre, .bevel }) |join| {
+        var paths: Paths = .{};
+        paths.stroke(&.{ start, joint, finish }, false, strokeOf(2 * half_width, white, join, .butt));
+        var drawing = try drawn(.{ 80, 60 }, &paths);
+        defer drawing.deinit();
+        var solid_pixels: u32 = 0;
+        for (0..60) |y| for (0..80) |x| {
+            const centre: [2]f32 = .{ @as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5 };
+            const in_core = nearPiece(centre, start, joint, core_reach, true, false, 0.75) or nearPiece(centre, joint, finish, core_reach, false, true, 0.75);
+            if (!in_core) continue;
+            try testing.expectEqual(255, drawing.level(@intCast(x), @intCast(y)));
+            solid_pixels += 1;
+        };
+        try testing.expect(solid_pixels > 400);
+        const past_the_cut = drawing.level(44, 47);
+        if (join == .mitre) try testing.expect(past_the_cut > 128) else try testing.expectEqual(0, past_the_cut);
+    }
+}
+
+test "a hairline of a quarter pixel keeps its exact area, across a row and at a slope" {
+    var paths: Paths = .{};
+    paths.stroke(&.{ .{ 2, 5.3 }, .{ 30, 5.3 } }, false, strokeOf(0.25, white, .round, .butt));
+    paths.stroke(&.{ .{ 5, 40 }, .{ 75, 10 } }, false, strokeOf(0.25, white, .round, .butt));
+    var drawing = try drawn(.{ 80, 48 }, &paths);
+    defer drawing.deinit();
+    for (3..29) |x| {
+        try testing.expectEqual(64, drawing.level(@intCast(x), 5));
+        try testing.expectEqual(0, drawing.level(@intCast(x), 4));
+        try testing.expectEqual(0, drawing.level(@intCast(x), 6));
+    }
+    const slope: f32 = 30.0 / 70.0;
+    const thickness = 0.25 * @sqrt(1 + slope * slope);
+    for ([_]u32{ 20, 40, 60 }) |x| {
+        var sum: f32 = 0;
+        for (8..42) |y| sum += @as(f32, @floatFromInt(drawing.level(x, @intCast(y)))) / 255;
+        try testing.expectApproxEqAbs(thickness, sum, 3.0 / 510.0 + 1e-4);
+    }
+}
+
+test "a trail tapering from 1 to 12 is as thick at each column as its exact outline" {
+    var paths: Paths = .{};
+    paths.trail(&.{ .{ 10, 30 }, .{ 110, 30 } }, &.{ 1, 12 }, &.{}, strokeOf(1, white, .round, .butt));
+    var drawing = try drawn(.{ 120, 60 }, &paths);
+    defer drawing.deinit();
+    const tilt: f32 = (0.5 - 6.0) / 100.0;
+    const lean = @sqrt(1 - tilt * tilt);
+    for ([_]u32{ 12, 20, 40, 60, 80, 100, 107 }) |x| {
+        const along = @as(f32, @floatFromInt(x)) + 0.5 - 10;
+        const thickness = 2 * (0.5 - along * tilt) / lean;
+        try testing.expectApproxEqAbs(thickness, drawing.columnCoverage(x), 14.0 / 510.0);
+    }
+}
+
+test "a trail's joints are round, each record holding the trail's width at each of its points" {
+    var paths: Paths = .{};
+    paths.trail(&.{ .{ 10, 30 }, .{ 40, 20 }, .{ 70, 30 } }, &.{ 1, 6, 12 }, &.{ .rgb(0xff0000), .rgb(0x00ff00), .rgb(0x0000ff) }, strokeOf(1, white, .mitre, .butt));
+    var drawing = try drawn(.{ 80, 48 }, &paths);
+    defer drawing.deinit();
+    const scene = drawing.builder.scene();
+    try testing.expectEqual(2, scene.primitives.len);
+    const first = scene.primitives[0].segment;
+    const second = scene.primitives[1].segment;
+    try testing.expectEqual(zui_draw.End.round_join, first.header.finish);
+    try testing.expectEqual(zui_draw.End.round_join, second.header.start);
+    try testing.expectEqual([4]f32{ 0, 0.5, 3, 6 }, first.half_widths);
+    try testing.expectEqual([4]f32{ 0.5, 3, 6, 0 }, second.half_widths);
+    try testing.expectEqual(zui.Color.rgb(0x00ff00), first.to_color);
+    try testing.expectEqual(zui.Color.rgb(0x00ff00), second.from_color);
+    const near_joint = drawing.target.texel(40, 20);
+    try testing.expect(near_joint[1] > 240 and near_joint[0] < 16);
+}
+
+test "a translucent zig-zag blends once at every joint, and a line crossing itself twice where it crosses" {
+    var paths: Paths = .{};
+    paths.stroke(&.{ .{ 5, 30 }, .{ 25, 10 }, .{ 45, 30 }, .{ 65, 10 }, .{ 85, 30 } }, false, strokeOf(4, half_white, .mitre, .butt));
+    var gentle = try drawn(.{ 90, 40 }, &paths);
+    defer gentle.deinit();
+    try testing.expectEqual(128, gentle.brightest());
+    try testing.expectEqual(128, gentle.level(25, 11));
+    try testing.expectEqual(128, gentle.level(45, 29));
+
+    var crossing: Paths = .{};
+    crossing.stroke(&.{ .{ 5, 5 }, .{ 25, 25 }, .{ 25, 5 }, .{ 5, 25 } }, false, strokeOf(4, half_white, .round, .butt));
+    var crossed = try drawn(.{ 30, 30 }, &crossing);
+    defer crossed.deinit();
+    try testing.expectEqual(192, crossed.level(15, 15));
+    try testing.expectEqual(128, crossed.level(8, 8));
+}
+
+test "a closed stroke joins its last piece to its first, and a lone point under a round cap is a dot" {
+    var paths: Paths = .{};
+    paths.stroke(&.{ .{ 10, 10 }, .{ 30, 10 }, .{ 30, 30 }, .{ 10, 30 } }, true, strokeOf(4, white, .mitre, .butt));
+    paths.stroke(&.{.{ 50, 20 }}, false, strokeOf(6, white, .round, .round));
+    paths.stroke(&.{.{ 50, 40 }}, false, strokeOf(6, white, .round, .butt));
+    var drawing = try drawn(.{ 64, 48 }, &paths);
+    defer drawing.deinit();
+    const scene = drawing.builder.scene();
+    try testing.expectEqual(4, kindCount(scene, .segment));
+    for (scene.primitives[0..4]) |primitive| {
+        try testing.expectEqual(zui_draw.End.mitre_join, primitive.segment.header.start);
+        try testing.expectEqual(zui_draw.End.mitre_join, primitive.segment.header.finish);
+    }
+    try testing.expectEqual(scene.primitives[3].segment.points[2], scene.primitives[0].segment.points[1]);
+    try testing.expectEqual(255, drawing.level(8, 8));
+    try testing.expectEqual(255, drawing.level(31, 31));
+    try testing.expectEqual(1, kindCount(scene, .rectangle));
+    try testing.expectEqual([4]f32{ 47, 17, 53, 23 }, scene.primitives[4].rectangle.bounds);
+    try testing.expectEqual(255, drawing.level(50, 20));
+    try testing.expectEqual(0, drawing.level(50, 40));
+}
+
+test "a dash that covers a closed stroke's start joins its last piece to its first there" {
+    var paths: Paths = .{};
+    var dashed = strokeOf(4, white, .mitre, .butt);
+    dashed.dashes = .of(&.{ 6, 4 });
+    dashed.dash_offset = 3;
+    paths.stroke(&.{ .{ 10, 10 }, .{ 30, 10 }, .{ 30, 30 }, .{ 10, 30 } }, true, dashed);
+    var drawing = try drawn(.{ 40, 40 }, &paths);
+    defer drawing.deinit();
+    const scene = drawing.builder.scene();
+    const first = scene.primitives[0].segment;
+    const last = scene.primitives[scene.primitives.len - 1].segment;
+    try testing.expectEqual(zui_draw.End.mitre_join, first.header.start);
+    try testing.expectEqual(zui_draw.End.mitre_join, last.header.finish);
+    try testing.expectEqualSlices([2]f32, last.points[1..4], first.points[0..3]);
+    try testing.expectEqual(255, drawing.level(8, 8));
+}
+
+test "a mitre past its limit is a bevel" {
+    var paths: Paths = .{};
+    paths.stroke(&.{ .{ 2, 20 }, .{ 40, 20 }, .{ 2, 24 } }, false, strokeOf(2, white, .mitre, .butt));
+    var drawing = try drawn(.{ 48, 32 }, &paths);
+    defer drawing.deinit();
+    const scene = drawing.builder.scene();
+    try testing.expectEqual(zui_draw.End.bevel_join, scene.primitives[0].segment.header.finish);
+    try testing.expectEqual(zui_draw.End.bevel_join, scene.primitives[1].segment.header.start);
+}
+
+test "dashes split the line where they end, each end a cap, and a dash of no length is a dot under a round cap" {
+    var paths: Paths = .{};
+    var dashed = strokeOf(2, white, .round, .butt);
+    dashed.dashes = .of(&.{ 4, 4 });
+    paths.stroke(&.{ .{ 2, 10 }, .{ 20, 10 }, .{ 42, 10 } }, false, dashed);
+    var dotted = strokeOf(2, white, .round, .round);
+    dotted.dashes = .of(&.{ 0, 6 });
+    paths.stroke(&.{ .{ 2, 30 }, .{ 32, 30 } }, false, dotted);
+    var drawing = try drawn(.{ 48, 40 }, &paths);
+    defer drawing.deinit();
+    const scene = drawing.builder.scene();
+    try testing.expectEqual(6, kindCount(scene, .segment));
+    try testing.expectEqual(6, kindCount(scene, .rectangle));
+    for ([_]u32{ 3, 11, 13, 19, 20, 27, 35 }) |x| try testing.expectEqual(255, drawing.level(x, 9));
+    for ([_]u32{ 7, 23, 31, 39, 41 }) |x| try testing.expectEqual(0, drawing.level(x, 9));
+    const split = scene.primitives[2].segment;
+    try testing.expectEqual(zui_draw.End.round_join, split.header.finish);
+    try testing.expectEqual(zui_draw.End.butt, scene.primitives[3].segment.header.finish);
+    for ([_]u32{ 2, 8, 14, 20, 26, 32 }) |x| try testing.expect(drawing.level(x, 30) > 128);
+    try testing.expectEqual(0, drawing.level(5, 30));
+}
+
+test "a fill is bands 8 device rows tall, its winding filled by its rule" {
+    const outer = [_][2]f32{ .{ 4, 4 }, .{ 28, 4 }, .{ 28, 28 }, .{ 4, 28 } };
+    const inner = [_][2]f32{ .{ 10, 10 }, .{ 22, 10 }, .{ 22, 22 }, .{ 10, 22 } };
+    for ([_]zui.FillRule{ .non_zero, .even_odd }) |rule| {
+        var paths: Paths = .{};
+        var verbs: [10]zui.PathVerb = .{ .move, .line, .line, .line, .close, .move, .line, .line, .line, .close };
+        paths.add(&(outer ++ inner), &verbs, &.{}, .{ .fill = .{ .color = white, .rule = rule } });
+        var drawing = try drawn(.{ 32, 32 }, &paths);
+        defer drawing.deinit();
+        const scene = drawing.builder.scene();
+        try testing.expectEqual(4, scene.primitives.len);
+        try testing.expectEqual(4, scene.diagnostics.bands);
+        try testing.expectEqual([4]f32{ 4, 4, 28, 8 }, scene.primitives[0].fill.bounds);
+        try testing.expectEqual([4]f32{ 4, 24, 28, 28 }, scene.primitives[3].fill.bounds);
+        try testing.expectEqual(2, scene.primitives[0].fill.edge_count);
+        try testing.expectEqual(4, scene.primitives[1].fill.edge_count);
+        try testing.expectEqual(@as(u8, if (rule == .non_zero) 255 else 0), drawing.level(15, 15));
+        try testing.expectEqual(255, drawing.level(6, 15));
+        try testing.expectEqual(255, drawing.level(4, 4));
+        try testing.expectEqual(0, drawing.level(3, 15));
+        try testing.expectEqual(0, drawing.level(28, 15));
+    }
+}
+
+test "a fill's edge pixels are covered by their exact area, and a circle's by its own" {
+    var paths: Paths = .{};
+    paths.fill(&.{ .{ 4.5, 4.5 }, .{ 12.5, 4.5 }, .{ 12.5, 12.5 }, .{ 4.5, 12.5 } }, white, .non_zero);
+    const circle = zui.paths.Arc.of(.{ 40, 20 }, .{ 10, 10 }, 0, 2 * std.math.pi);
+    var points: [9][2]f32 = undefined;
+    var weights: [4]f32 = undefined;
+    points[0] = circle.startPoint();
+    for (0..4) |index| {
+        const conic = circle.conic(@intCast(index));
+        points[1 + 2 * index] = conic.control;
+        points[2 + 2 * index] = conic.end;
+        weights[index] = conic.weight;
+    }
+    paths.add(&points, &.{ .move, .conic, .conic, .conic, .conic, .close }, &weights, .{ .fill = .{ .color = white, .rule = .non_zero } });
+    var drawing = try drawn(.{ 56, 36 }, &paths);
+    defer drawing.deinit();
+    try testing.expectEqual(64, drawing.level(4, 4));
+    try testing.expectEqual(128, drawing.level(4, 8));
+    try testing.expectEqual(255, drawing.level(8, 8));
+    var area: f32 = 0;
+    for (0..36) |y| for (28..54) |x| {
+        area += @as(f32, @floatFromInt(drawing.level(@intCast(x), @intCast(y)))) / 255;
+    };
+    var flattening: zui.paths.Flattening = .init(&points, &.{ .move, .conic, .conic, .conic, .conic, .close }, &weights, .{ .tolerance = 0.25, .pixels_per_unit = 1, .closes_subpaths = true });
+    var flattened_area: f32 = 0;
+    var previous: [2]f32 = undefined;
+    while (flattening.next()) |step| switch (step) {
+        .start => |start| previous = start.point,
+        .line => |line| {
+            flattened_area += (previous[0] * line.point[1] - line.point[0] * previous[1]) * 0.5;
+            previous = line.point;
+        },
+        .end => {},
+    };
+    try testing.expectApproxEqAbs(@abs(flattened_area), area, 0.25);
+    try testing.expectApproxEqRel(std.math.pi * 100, area, 0.02);
+}
+
+test "a fill under a transform is cut into bands on the device, and keeps its area" {
+    var paths: Paths = .{};
+    paths.command(.{ .transform_begin = .{ .rotation = 0.3 } });
+    paths.commands[0].bounds = rect(10, 10, 20, 20);
+    paths.fill(&.{ .{ 15, 15 }, .{ 25, 15 }, .{ 25, 25 }, .{ 15, 25 } }, white, .non_zero);
+    paths.command(.transform_end);
+    var drawing = try drawn(.{ 40, 40 }, &paths);
+    defer drawing.deinit();
+    const scene = drawing.builder.scene();
+    try testing.expect(kindCount(scene, .fill) >= 2);
+    var area: f32 = 0;
+    for (drawing.texels) |texel| area += @as(f32, @floatFromInt(texel[0])) / 255;
+    try testing.expectApproxEqAbs(100, area, 0.5);
+}
+
+test "a path past a capacity is left out whole and counted, and the commands after it still drawn" {
+    var paths: Paths = .{};
+    var zig_zag: [12][2]f32 = undefined;
+    for (&zig_zag, 0..) |*point, index| point.* = .{ 2 + 3 * @as(f32, @floatFromInt(index)), if (index % 2 == 0) 4 else 8 };
+    paths.stroke(&zig_zag, false, strokeOf(1, white, .round, .butt));
+    paths.fill(&.{ .{ 2, 20 }, .{ 10, 18 }, .{ 18, 20 }, .{ 18, 26 }, .{ 10, 28 }, .{ 2, 26 } }, white, .non_zero);
+    paths.stroke(&.{ .{ 2, 34 }, .{ 30, 34 } }, false, strokeOf(2, white, .round, .butt));
+    var drawing: Drawing(.sdr) = try .init(.{ 40, 40 }, .{ .primitives = 8, .edges = 6 });
+    defer drawing.deinit();
+    const scene = try drawing.draw(&paths, on_device);
+    const diagnostics = scene.diagnostics;
+    try testing.expectEqual(1, diagnostics.left_out.get(.primitives));
+    try testing.expectEqual(1, diagnostics.first_left_out_id.get(.primitives));
+    try testing.expectEqual(1, diagnostics.left_out.get(.edges));
+    try testing.expectEqual(2, diagnostics.first_left_out_id.get(.edges));
+    try testing.expectError(error.CapacityExceeded, diagnostics.check());
+    try testing.expectEqual(1, scene.primitives.len);
+    try testing.expectEqual(0, scene.edges.len);
+    try testing.expectEqual(1, diagnostics.segments);
+    try testing.expectEqual(255, drawing.level(10, 33));
+    try testing.expectEqual(0, drawing.level(10, 6));
+    try testing.expect(diagnostics.needed.get(.edges) > 6);
+
+    var fewer: Paths = .{};
+    fewer.stroke(&.{ .{ 2, 34 }, .{ 30, 34 } }, false, strokeOf(2, white, .round, .butt));
+    const later = try drawing.draw(&fewer, on_device);
+    try testing.expectEqual(1, later.diagnostics.needed.get(.primitives));
+    try testing.expectEqual(diagnostics.needed.get(.primitives), later.diagnostics.peak_needed.get(.primitives));
+    try testing.expectEqual(diagnostics.needed.get(.edges), later.diagnostics.peak_needed.get(.edges));
+}
+
+test "a device that draws no paths gets each as rectangles, listed as lowered" {
+    var paths: Paths = .{};
+    paths.fill(&.{ .{ 4, 4 }, .{ 20, 4 }, .{ 20, 12 }, .{ 4, 12 } }, white, .non_zero);
+    paths.stroke(&.{ .{ 4, 20 }, .{ 30, 20 } }, false, strokeOf(2, white, .round, .butt));
+    var drawing: Drawing(.sdr) = try .init(.{ 40, 32 }, .{});
+    defer drawing.deinit();
+    const scene = try drawing.draw(&paths, .{ .materials = false });
+    try testing.expectEqual(2, scene.diagnostics.lowered.get(.path));
+    try testing.expectEqual(scene.primitives.len, kindCount(scene, .rectangle));
+    try testing.expectEqual(0, scene.edges.len);
+    try testing.expect(kindCount(scene, .rectangle) >= 8 + 26);
+    try testing.expectEqual(255, drawing.level(10, 8));
+    try testing.expect(drawing.level(15, 20) > 192);
+    try testing.expectEqual(0, drawing.level(15, 15));
+}
+
+test "building paths allocates nothing after init" {
+    var paths: Paths = .{};
+    paths.stroke(&.{ .{ 2, 10 }, .{ 10, 10 }, .{ 10, 2 } }, false, strokeOf(2, white, .bevel, .square));
+    paths.fill(&.{ .{ 4, 20 }, .{ 20, 20 }, .{ 12, 30 } }, white, .even_odd);
+    var failing: std.testing.FailingAllocator = .init(testing.allocator, .{});
+    var builder: Builder = try .init(failing.allocator(), .{ .primitives = 64, .edges = 64 });
+    defer builder.deinit(testing.allocator);
+    failing.fail_index = failing.alloc_index;
+    const allocations = failing.allocations;
+    for (0..3) |_| builder.buildWithPaths(paths.commands[0..paths.command_count], paths.data(), .{ .now = .zero, .viewport = .{ 32, 32 }, .scale = @splat(1) }, &fonts, on_device);
+    try testing.expectEqual(allocations, failing.allocations);
+    try testing.expect(builder.scene().primitives.len >= 4);
+}
+
+/// One of each part of a path: every join and cap, a mitre past its
+/// limit, dashes, a trail of widths and colors, translucent strokes over
+/// each other, curves, both fill rules and a fill under a transform.
+fn everyPart(scale: f32) Paths {
+    var paths: Paths = .{ .scale = scale };
+    paths.stroke(&.{ .{ 4, 6 }, .{ 20, 6 }, .{ 12, 16 } }, false, strokeOf(3, .rgb(0xff4020), .round, .round));
+    paths.stroke(&.{ .{ 24, 6 }, .{ 40, 6 }, .{ 32, 16 } }, false, strokeOf(3, .rgb(0x20ff40), .mitre, .square));
+    paths.stroke(&.{ .{ 44, 6 }, .{ 60, 6 }, .{ 52, 16 } }, false, strokeOf(3, .rgb(0x4020ff), .bevel, .butt));
+    paths.stroke(&.{ .{ 64, 6 }, .{ 80, 8 }, .{ 64, 10 } }, false, strokeOf(2, .rgb(0xffff40), .mitre, .butt));
+    var dashed = strokeOf(1.5, .rgba(0x80c0ffc0), .round, .round);
+    dashed.dashes = .of(&.{ 5, 2, 0, 2 });
+    dashed.dash_offset = 1.5;
+    paths.add(&.{ .{ 4, 24 }, .{ 30, 40 }, .{ 50, 10 }, .{ 76, 24 } }, &.{ .move, .cubic }, &.{}, .{ .stroke = dashed });
+    paths.trail(&.{ .{ 4, 50 }, .{ 20, 44 }, .{ 40, 52 }, .{ 76, 46 } }, &.{ 0.5, 3, 6, 1 }, &.{ .rgba(0xff000040), .rgba(0x00ff0080), .rgba(0x0000ffc0), .rgba(0xffffffff) }, strokeOf(1, white, .round, .butt));
+    paths.stroke(&.{ .{ 4, 60 }, .{ 40, 56 }, .{ 76, 62 } }, false, strokeOf(4, .rgba(0xffffff60), .round, .butt));
+    paths.stroke(&.{ .{ 30, 52 }, .{ 30, 66 } }, false, strokeOf(4, .rgba(0xff00ff60), .round, .butt));
+    paths.add(&.{ .{ 6, 70 }, .{ 20, 60 }, .{ 34, 70 }, .{ 20, 80 }, .{ 6, 70 } }, &.{ .move, .quadratic, .quadratic, .close }, &.{}, .{ .fill = .{ .color = .rgba(0x40a0ffc0), .rule = .non_zero } });
+    paths.fill(&.{ .{ 40, 66 }, .{ 56, 84 }, .{ 60, 64 }, .{ 40, 80 }, .{ 62, 76 } }, .rgb(0xffa040), .even_odd);
+    paths.command(.{ .transform_begin = .{ .rotation = 0.4, .scale = .{ 1.2, 0.8 } } });
+    paths.commands[paths.command_count - 1].bounds = rect(62, 64, 16, 16);
+    paths.fill(&.{ .{ 64, 66 }, .{ 76, 66 }, .{ 70, 78 } }, .rgb(0x60ff80), .non_zero);
+    paths.stroke(&.{ .{ 64, 66 }, .{ 76, 66 }, .{ 70, 78 } }, true, strokeOf(1, .rgb(0x103010), .mitre, .butt));
+    paths.command(.transform_end);
+    return paths;
+}
+
+fn everyPartHash(comptime format: zui.OutputFormat, scale: f32) !u64 {
+    const paths = everyPart(scale);
+    const size: [2]u32 = .{ @intFromFloat(@round(80 * scale)), @intFromFloat(@round(88 * scale)) };
+    var drawing: Drawing(format) = try .init(size, .{});
+    defer drawing.deinit();
+    const scene = try drawing.draw(&paths, on_device);
+    try scene.diagnostics.check();
+    return reference.texelHash(drawing.target);
+}
+
+test "every part of a path draws the same pixels, bit for bit, in every optimize mode and on every target" {
+    const drawn_hashes = [_]u64{
+        try everyPartHash(.sdr, 1),
+        try everyPartHash(.sdr, 1.5),
+        try everyPartHash(.scrgb_fp16, 2),
+    };
+    const approved = [_]u64{ 2730565071575571217, 12289766001967725951, 7653945212423674981 };
+    testing.expectEqualSlices(u64, &approved, &drawn_hashes) catch |err| {
+        std.debug.print("the reference drew every part of a path differently: {any}\n", .{drawn_hashes});
+        return err;
+    };
+}

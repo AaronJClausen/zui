@@ -1,7 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
-const SceneMemory = @import("scene_memory.zig").SceneMemory;
+const SceneMemoryOf = @import("scene_memory.zig").SceneMemoryOf;
 const scene_builder = @import("scene_builder.zig");
 const reference = @import("reference.zig");
 const Diagnostics = @import("diagnostics.zig").Diagnostics;
@@ -11,7 +11,7 @@ const Diagnostics = @import("diagnostics.zig").Diagnostics;
 /// at `init`, which the caller reads back. Its pixels are the same on
 /// every machine and in every optimize mode. Its images are
 /// `zui_draw.reference.Image`s, made with no GPU; it draws every corner
-/// shape, gradients, shadows and transforms, and colors past SDR white
+/// shape, gradients, shadows, transforms and paths, and colors past SDR white
 /// into a `.scrgb_fp16` target. Text is drawn on the pixel grid, in the
 /// fonts it is given at `init`.
 ///
@@ -49,10 +49,10 @@ pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
 pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.DrawOptions) type {
     return struct {
         const Self = @This();
-        const Memory = SceneMemory(ImageHandle);
+        const Memory = SceneMemoryOf(ImageHandle, true);
 
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
-        pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .transform });
+        pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .transform, .path });
         pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
         pub const zui_extended_color = true;
         pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
@@ -129,7 +129,8 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             const RenderCommand = @typeInfo(@TypeOf(commands)).pointer.child;
             const Builder = scene_builder.SceneBuilder(RenderCommand);
             const builder = self.storage.builder(Builder);
-            builder.build(commands, frame.params, &self.fonts, .{ .extended_range = surface.format == .scrgb_fp16, .materials = false });
+            const device: scene_builder.Device = .{ .extended_range = surface.format == .scrgb_fp16, .materials = false, .paths = true };
+            if (Builder.draws_paths) builder.buildWithPaths(commands, frame.paths(), frame.params, &self.fonts, device) else builder.build(commands, frame.params, &self.fonts, device);
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
             switch (surface.format) {

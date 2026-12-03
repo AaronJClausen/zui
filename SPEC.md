@@ -3114,19 +3114,21 @@ flattened line in layout units times `scale × zoom`, from each subpath's
 start, `dash_offset` into the pattern, each piece's length added in
 order; a dash's ends split the pieces they fall in, and a dash of length
 0 is a dot when the cap is round and nothing otherwise. A pattern with a
-length that is not finite or below 0, or that sums to 0, draws the line
-whole. A segment's painted area is the box of `from` and `to` grown by
-the larger of its two half widths times the larger of √2 and, at each
-`mitre_join` end, 2 / @sqrt(dot(s, s)). 4. **Fills.** Every subpath is
-closed, flattened, and each point taken through `to_device` onto the
-device. Each piece is an edge, but for one with no height, which crosses
-nothing. Rows 8k to 8k + 8 of the device, for each k from the outline's
-top to its bottom, are each a band: its edges are those whose rows
-overlap it, in the order the pieces were made, an edge crossing several
-bands stored once in each; its bounds are, left and right, the least and
-greatest x of those edges within its rows, rounded out to whole pixels,
-and top and bottom its rows within the outline's, rounded out. A band
-with no edges is not made. Its painted area is its bounds.
+length that is not finite or below 0, or that sums to less than the
+shortest piece, 1/1024 of a pixel, draws the line whole. A segment's
+painted area is the box of `from` and `to` grown by the larger of its
+two half widths times the larger of √2 and, at each `mitre_join` end, 2
+/ @sqrt(dot(s, s)). 4. **Fills.** Every subpath is closed, flattened,
+and each point taken through `to_device` onto the device. Each piece is
+an edge, but for one with no height, which crosses nothing. Rows 8k to
+8k + 8 of the device, for each k from the outline's top to its bottom,
+are each a band: its edges are those whose rows overlap it, in the order
+the pieces were made, an edge crossing several bands stored once in
+each, cut to its rows, so that a band adds no winding to the next band's
+rows, which its touched pixels reach; its bounds are, left and right,
+the least and greatest x of those edges within its rows, rounded out to
+whole pixels, and top and bottom its rows within the outline's, rounded
+out. A band with no edges is not made. Its painted area is its bounds.
 
 **Limits.** The builder's memory is fixed at `init`: its primitives,
 clips, transforms, textures, batches and edges each have a capacity, the

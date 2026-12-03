@@ -18,6 +18,10 @@ const diagnostics = @import("diagnostics.zig");
 pub const Kind = primitives.Kind;
 pub const Fill = primitives.Fill;
 pub const Header = primitives.Header;
+pub const End = primitives.End;
+pub const SegmentHeader = primitives.SegmentHeader;
+pub const FillHeader = primitives.FillHeader;
+pub const FillEdge = primitives.FillEdge;
 pub const Clip = primitives.Clip;
 pub const AffineMap = primitives.AffineMap;
 pub const Transform = primitives.Transform;
@@ -37,6 +41,7 @@ pub const deviceBoundingBox = scene.deviceBoundingBox;
 
 pub const SceneBuilder = scene_builder.SceneBuilder;
 pub const SceneMemory = @import("scene_memory.zig").SceneMemory;
+pub const SceneMemoryOf = @import("scene_memory.zig").SceneMemoryOf;
 pub const BlurTaps = @import("blur_taps.zig").BlurTaps;
 pub const Device = scene_builder.Device;
 pub const Capacities = scene_builder.Capacities;
@@ -71,4 +76,5 @@ test {
     _ = @import("blur_taps.zig");
     _ = @import("tests.zig");
     _ = @import("reference_tests.zig");
+    _ = @import("path_tests.zig");
 }

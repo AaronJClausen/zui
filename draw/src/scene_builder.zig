@@ -30,6 +30,9 @@ pub const Device = struct {
     /// as on the processor, a backdrop blur is a rectangle in its tint
     /// among the others.
     backdrop_blurs: bool = false,
+    /// It draws segments and bands, so each path is built into them.
+    /// Without, each path is drawn as rectangles and listed as lowered.
+    paths: bool = false,
 };
 
 /// How much a scene builder reserves at `init`, and so the most a scene
@@ -40,6 +43,9 @@ pub const Capacities = struct {
     transforms: u16 = 1024,
     textures: u16 = 256,
     batches: u32 = 1024,
+    /// The fills' edges, 16 bytes each; reserved only by a builder whose
+    /// commands draw paths.
+    edges: u32 = 1 << 16,
     /// The texts whose glyphs and records are kept from one frame to
     /// the next.
     text_store: zui_glyphs.RunStoreCapacities = .{},
@@ -70,6 +76,7 @@ const CommandKind = enum {
     transform_begin,
     transform_end,
     material,
+    path,
 };
 
 fn kindOf(comptime tag_name: []const u8) CommandKind {
@@ -106,6 +113,12 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         pub const Primitive = primitives.Primitives(Color).Primitive;
         pub const Scene = scene_.Scene(Color, ImageHandle);
         pub const Texture = scene_.Texture(ImageHandle);
+        /// The columns a frame's `path` commands index, `Frame.paths()`.
+        pub const PathData = zui.PathDataWith(Color);
+        /// Whether the commands hold `path` commands, which only
+        /// `buildWithPaths` builds, with their columns.
+        pub const draws_paths = @hasDecl(RenderCommand, "draws_paths") and RenderCommand.draws_paths;
+        const PathPaint = zui.PathPaintWith(Color);
 
         /// What a text command drew in a frame: a text whose key is the
         /// same the next frame draws the same records, as the key holds
@@ -150,6 +163,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         transform_storage: []Transform,
         texture_storage: []Texture,
         batch_storage: []Batch,
+        /// Empty unless the commands draw paths.
+        edge_storage: []primitives.FillEdge = &.{},
         clip_stack: []u16,
         transform_stack: []TransformLevel,
         /// Kept between frames, so a glyph is rasterized once. Whoever
@@ -169,6 +184,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         frame: u64 = 0,
 
         primitive_count: u32 = 0,
+        edge_count: u32 = 0,
         clip_count: u16 = 0,
         transform_count: u16 = 0,
         texture_count: u16 = 0,
@@ -176,6 +192,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         target_size: [2]u32 = .{ 0, 0 },
         pixels_per_unit: f32 = 1,
         diagnostics: Diagnostics = .{},
+        /// Kept across frames, which each start their diagnostics afresh.
+        peak_needed: std.EnumArray(Capacity, u32) = .initFill(0),
 
         pub fn init(gpa: std.mem.Allocator, capacities: Capacities) error{OutOfMemory}!Self {
             const primitive_storage = try gpa.alloc(Primitive, capacities.primitives);
@@ -188,6 +206,8 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             errdefer gpa.free(texture_storage);
             const batch_storage = try gpa.alloc(Batch, capacities.batches);
             errdefer gpa.free(batch_storage);
+            const edge_storage = try gpa.alloc(primitives.FillEdge, if (draws_paths) capacities.edges else 0);
+            errdefer gpa.free(edge_storage);
             const clip_stack = try gpa.alloc(u16, clip_storage.len);
             errdefer gpa.free(clip_stack);
             const transform_stack = try gpa.alloc(TransformLevel, transform_storage.len);
@@ -207,6 +227,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 .transform_storage = transform_storage,
                 .texture_storage = texture_storage,
                 .batch_storage = batch_storage,
+                .edge_storage = edge_storage,
                 .clip_stack = clip_stack,
                 .transform_stack = transform_stack,
                 .glyph_atlas = glyph_atlas,
@@ -221,6 +242,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             self.glyph_atlas.destroy(gpa);
             gpa.free(self.transform_stack);
             gpa.free(self.clip_stack);
+            gpa.free(self.edge_storage);
             gpa.free(self.batch_storage);
             gpa.free(self.texture_storage);
             gpa.free(self.transform_storage);
@@ -233,18 +255,32 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         /// params.zoom` pixels each, the same on both axes, its text in the fonts of `text`: the
         /// text contract the frame was measured with, or anything
         /// `zui_glyphs.Fonts.of` erases. The atlas gains the glyphs the
-        /// frame needs.
+        /// frame needs. Commands that draw paths are built by
+        /// `buildWithPaths`, which takes their columns.
         pub fn build(self: *Self, commands: []const RenderCommand, params: zui.FrameParams, text: anytype, device: Device) void {
+            if (draws_paths) @compileError("zui_draw: a frame whose commands draw paths is built by buildWithPaths, with its Frame.paths()");
+            self.buildWithPaths(commands, .empty, params, text, device);
+        }
+
+        /// `build` for commands that may draw paths, with the columns
+        /// their `path` commands index.
+        ///
+        /// ```zig
+        /// builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &text, .{ .paths = true });
+        /// ```
+        pub fn buildWithPaths(self: *Self, commands: []const RenderCommand, path_data: PathData, params: zui.FrameParams, text: anytype, device: Device) void {
             const fonts = zui_glyphs.Fonts.of(text);
             const pixels_per_unit = params.scale[0] * params.zoom;
             self.reset(params.viewport, pixels_per_unit);
             self.addFrameGlyphs(fonts, commands);
-            var pass: Pass = .{ .builder = self, .fonts = fonts, .device = device, .pixels_per_unit = pixels_per_unit, .clip_box = self.clip_storage[0] };
+            var pass: Pass = .{ .builder = self, .fonts = fonts, .device = device, .pixels_per_unit = pixels_per_unit, .clip_box = self.clip_storage[0], .path_data = path_data };
             for (commands, 0..) |*command, index| pass.consume(command, @intCast(index));
             if (self.batch_count > 0) {
                 const last = &self.batch_storage[self.batch_count - 1];
                 if (last.primitive_count == 0 and last.then == .none) self.batch_count -= 1;
             }
+            for (&self.peak_needed.values, self.diagnostics.needed.values) |*peak, needed| peak.* = @max(peak.*, needed);
+            self.diagnostics.peak_needed = self.peak_needed;
         }
 
         pub fn scene(self: *const Self) Scene {
@@ -256,6 +292,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 .transforms = self.transform_storage[0..self.transform_count],
                 .textures = self.texture_storage[0..self.texture_count],
                 .batches = self.batch_storage[0..self.batch_count],
+                .edges = self.edge_storage[0..self.edge_count],
                 .glyph_atlas = self.glyph_atlas,
                 .diagnostics = self.diagnostics,
             };
@@ -267,6 +304,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             self.pixels_per_unit = pixels_per_unit;
             for (&self.target_size, viewport) |*side, units| side.* = targetSide(units * pixels_per_unit);
             self.primitive_count = 0;
+            self.edge_count = 0;
             self.clip_storage[0] = .{ 0, 0, @floatFromInt(self.target_size[0]), @floatFromInt(self.target_size[1]) };
             self.clip_count = 1;
             self.transform_storage[0] = .identity;
@@ -294,6 +332,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         /// not fit is taken back whole.
         const Mark = struct {
             primitive_count: u32,
+            edge_count: u32,
             texture_count: u16,
             batch_count: u32,
             /// What a command can change of the batch it begins in: a
@@ -306,6 +345,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             const last: ?*const Batch = if (self.batch_count > 0) &self.batch_storage[self.batch_count - 1] else null;
             return .{
                 .primitive_count = self.primitive_count,
+                .edge_count = self.edge_count,
                 .texture_count = self.texture_count,
                 .batch_count = self.batch_count,
                 .last_batch_primitive_count = if (last) |batch| batch.primitive_count else 0,
@@ -315,6 +355,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
         fn rollBack(self: *Self, to: Mark) void {
             self.primitive_count = to.primitive_count;
+            self.edge_count = to.edge_count;
             self.texture_count = to.texture_count;
             self.batch_count = to.batch_count;
             if (to.batch_count > 0) {
@@ -343,6 +384,323 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             left_out_for: ?Capacity,
         };
 
+        /// What a stroke reads of a trail: a width and a color for each of
+        /// its path's points, or none.
+        const Trail = struct {
+            widths: []const f32 = &.{},
+            colors: []const Color = &.{},
+
+            fn of(data: PathData, path: anytype, trail: PathPaint.Trail) Trail {
+                const has_widths = trail == .widths or trail == .widths_and_colors;
+                const has_colors = trail == .colors or trail == .widths_and_colors;
+                return .{
+                    .widths = if (has_widths) pointColumn(f32, data.widths, path) else &.{},
+                    .colors = if (has_colors) pointColumn(Color, data.colors, path) else &.{},
+                };
+            }
+        };
+
+        /// The path's points, verbs and weights, flattened at
+        /// `pixels_per_unit`; null when its ranges pass its columns.
+        fn pathFlattening(data: PathData, path: anytype, pixels_per_unit: f32, closes_subpaths: bool) ?zui.paths.Flattening {
+            if (path.first_point > data.points.len or path.point_count > data.points.len - path.first_point) return null;
+            if (path.first_verb > data.verbs.len or path.verb_count > data.verbs.len - path.first_verb) return null;
+            const verbs = data.verbs[path.first_verb..][0..path.verb_count];
+            var weight_count: usize = 0;
+            for (verbs) |verb| weight_count += switch (verb) {
+                .conic => 1,
+                .rational_cubic => 2,
+                else => 0,
+            };
+            if (path.first_weight > data.weights.len or weight_count > data.weights.len - path.first_weight) return null;
+            return .init(data.points[path.first_point..][0..path.point_count], verbs, data.weights[path.first_weight..][0..weight_count], .{
+                .origin = path.origin,
+                .tolerance = path.tolerance,
+                .pixels_per_unit = pixels_per_unit,
+                .closes_subpaths = closes_subpaths,
+            });
+        }
+
+        /// A point of a stroke in the primitive's own pixels, with its half
+        /// width and its color there.
+        const StrokeVertex = struct {
+            point: [2]f32,
+            half_width: f32,
+            color: Color,
+
+            fn between(from: StrokeVertex, to: StrokeVertex, amount: f32) StrokeVertex {
+                return .{
+                    .point = .{ from.point[0] + (to.point[0] - from.point[0]) * amount, from.point[1] + (to.point[1] - from.point[1]) * amount },
+                    .half_width = from.half_width + (to.half_width - from.half_width) * amount,
+                    .color = if (std.meta.eql(from.color, to.color)) from.color else from.color.mixOklab(to.color, amount),
+                };
+            }
+        };
+
+        /// A stroke's subpaths cut into runs, each a line between two caps,
+        /// or a closed loop: the whole subpath, or each of its dashes. A
+        /// run's pieces become segments as soon as the point after each is
+        /// known, so each holds its neighbours; on a device that draws no
+        /// paths, dots.
+        const StrokeRun = struct {
+            pass: *Pass,
+            paint: PathPaint.Stroke,
+            trail: Trail,
+            dashes: ?DashPattern,
+            clamped: *bool,
+            dash_index: u8 = 0,
+            /// How far the dash at `dash_index` runs on.
+            dash_remaining: f32 = 0,
+            vertex_count: u32 = 0,
+            /// The point before `from`, or null where the run starts with a
+            /// cap.
+            before: ?StrokeVertex = null,
+            from: StrokeVertex = undefined,
+            to: StrokeVertex = undefined,
+            /// The second point of the subpath's first run, which a closed
+            /// loop's last piece joins.
+            closure_after: ?StrokeVertex = null,
+            in_first_run: bool = false,
+            /// Walks the dashes without making anything.
+            makes_nothing: bool = false,
+            segments: u32 = 0,
+
+            /// Reads one subpath from `flattening`, just past its `start`,
+            /// through its end. A closed subpath's last piece joins its
+            /// first where the line runs on through its start: always
+            /// without dashes, and with them when a dash covers it.
+            fn subpath(run: *StrokeRun, flattening: *zui.paths.Flattening, start: zui.paths.FlatPoint) Full!void {
+                var ahead = flattening.*;
+                var line_count: u32 = 0;
+                var last = start;
+                var before_last = start;
+                const closed = while (ahead.next()) |step| switch (step) {
+                    .start => break false,
+                    .line => |line| {
+                        before_last = last;
+                        last = line;
+                        line_count += 1;
+                    },
+                    .end => |subpath_end| break subpath_end.closed,
+                } else false;
+                const loops = closed and line_count >= 2;
+                const first = run.vertexAt(start);
+                const closure_before: ?StrokeVertex = if (!loops)
+                    null
+                else if (run.dashes == null)
+                    run.vertexAt(before_last)
+                else
+                    try run.dashedClosureBefore(flattening.*, first, line_count);
+                run.closure_after = null;
+                run.in_first_run = true;
+                try run.beginSubpath(first, closure_before);
+                try run.walkLines(flattening, first, if (loops) line_count else null);
+                try run.end(closure_before != null);
+            }
+
+            /// Begins the subpath's first run at `first` where the line is
+            /// on there.
+            fn beginSubpath(run: *StrokeRun, first: StrokeVertex, closure_before: ?StrokeVertex) Full!void {
+                if (run.dashes) |dashes| {
+                    run.dash_index, run.dash_remaining = dashes.locate(dashes.offset);
+                    if (!DashPattern.isOn(run.dash_index)) return;
+                }
+                run.begin(closure_before);
+                try run.push(first);
+            }
+
+            /// Every piece of the subpath after `first`, its last point
+            /// taken as `first` when it closes after `closing_line` lines.
+            fn walkLines(run: *StrokeRun, flattening: *zui.paths.Flattening, first: StrokeVertex, closing_line: ?u32) Full!void {
+                var previous = first;
+                var lines_read: u32 = 0;
+                while (flattening.next()) |step| switch (step) {
+                    .start => unreachable,
+                    .line => |line| {
+                        lines_read += 1;
+                        const vertex = if (closing_line == lines_read) first else run.vertexAt(line);
+                        if (run.dashes) |dashes| try run.walkDashes(dashes, previous, vertex) else try run.push(vertex);
+                        previous = vertex;
+                    },
+                    .end => return,
+                };
+            }
+
+            /// The point before a dashed loop's start on the dash that
+            /// covers it, or null when no dash does: found by walking the
+            /// loop's dashes as `subpath` will, making nothing.
+            fn dashedClosureBefore(run: *const StrokeRun, flattening: zui.paths.Flattening, first: StrokeVertex, line_count: u32) Full!?StrokeVertex {
+                var walk = run.*;
+                walk.makes_nothing = true;
+                var ahead = flattening;
+                try walk.beginSubpath(first, null);
+                if (walk.vertex_count == 0) return null;
+                try walk.walkLines(&ahead, first, line_count);
+                if (!DashPattern.isOn(walk.dash_index) or walk.vertex_count < 2) return null;
+                return walk.from;
+            }
+
+            /// Follows the piece from `from` to `to` through the dash
+            /// pattern, ending a run where a dash ends and beginning one
+            /// where a dash begins.
+            fn walkDashes(run: *StrokeRun, dashes: DashPattern, from: StrokeVertex, to: StrokeVertex) Full!void {
+                const length = distance(from.point, to.point);
+                var consumed: f32 = 0;
+                while (run.dash_remaining <= length - consumed) {
+                    consumed += run.dash_remaining;
+                    const boundary: StrokeVertex = .between(from, to, consumed / length);
+                    if (DashPattern.isOn(run.dash_index)) {
+                        try run.push(boundary);
+                        try run.end(false);
+                    }
+                    run.dash_index = dashes.following(run.dash_index);
+                    run.dash_remaining = dashes.lengths[run.dash_index];
+                    if (DashPattern.isOn(run.dash_index)) {
+                        run.begin(null);
+                        try run.push(boundary);
+                    }
+                }
+                run.dash_remaining -= length - consumed;
+                if (DashPattern.isOn(run.dash_index)) try run.push(to);
+            }
+
+            fn begin(run: *StrokeRun, before: ?StrokeVertex) void {
+                run.vertex_count = 0;
+                run.before = before;
+            }
+
+            /// Adds a point to the run, making the piece before the last
+            /// point a segment; a point within the shortest piece of the
+            /// last is dropped.
+            fn push(run: *StrokeRun, vertex: StrokeVertex) Full!void {
+                if (run.vertex_count > 0) {
+                    const last = if (run.vertex_count == 1) run.from else run.to;
+                    if (distanceSquared(vertex.point, last.point) < shortest_piece * shortest_piece) return;
+                }
+                switch (run.vertex_count) {
+                    0 => run.from = vertex,
+                    1 => {
+                        run.to = vertex;
+                        if (run.in_first_run) run.closure_after = vertex;
+                    },
+                    else => {
+                        try run.piece(run.before, run.from, run.to, vertex);
+                        run.before = run.from;
+                        run.from = run.to;
+                        run.to = vertex;
+                    },
+                }
+                run.vertex_count += 1;
+            }
+
+            /// Makes the run's last piece, joined to the first run's second
+            /// point when `joins_closure`; a run of one point is a dot
+            /// under a round cap.
+            fn end(run: *StrokeRun, joins_closure: bool) Full!void {
+                defer {
+                    run.vertex_count = 0;
+                    run.in_first_run = false;
+                }
+                switch (run.vertex_count) {
+                    0 => {},
+                    1 => if (run.paint.cap == .round) try run.dot(run.from),
+                    else => try run.piece(run.before, run.from, run.to, if (joins_closure) run.closure_after else null),
+                }
+            }
+
+            fn piece(run: *StrokeRun, before: ?StrokeVertex, from: StrokeVertex, to: StrokeVertex, after: ?StrokeVertex) Full!void {
+                if (run.makes_nothing) return;
+                const pass = run.pass;
+                if (!pass.device.paths) return run.dots(from, to, after == null);
+                if (from.half_width == 0 and to.half_width == 0) return pass.cull();
+                if (isTransparent(from.color) and isTransparent(to.color)) return pass.cull();
+                const start = if (before) |earlier| run.joinAt(earlier.point, from.point, to.point) else run.cap();
+                const finish = if (after) |later| run.joinAt(from.point, to.point, later.point) else run.cap();
+                const zero: [2]f32 = .{ 0, 0 };
+                const points: [4][2]f32 = .{ if (before) |earlier| earlier.point else zero, from.point, to.point, if (after) |later| later.point else zero };
+                const half_widths: [4]f32 = .{ if (before) |earlier| earlier.half_width else 0, from.half_width, to.half_width, if (after) |later| later.half_width else 0 };
+                const record = try pass.addPrimitive(finiteBox(scene_.segmentPaintedArea(points, half_widths, start, finish))) orelse return;
+                record.segment = .{
+                    .header = .{ .start = start, .finish = finish, .clip = pass.clip, .transform = pass.transform },
+                    .points = points,
+                    .half_widths = half_widths,
+                    .from_color = pass.deviceColor(from.color, run.clamped),
+                    .to_color = pass.deviceColor(to.color, run.clamped),
+                };
+                run.segments += 1;
+            }
+
+            /// The same for both records of the joint, as each computes it
+            /// from the same three points.
+            fn joinAt(run: *const StrokeRun, before: [2]f32, joint: [2]f32, after: [2]f32) primitives.End {
+                if (run.paint.trail != .none) return .round_join;
+                return switch (run.paint.join) {
+                    .round => .round_join,
+                    .bevel => .bevel_join,
+                    .mitre => {
+                        const turn_sum = scene_.directionSum(before, joint, after);
+                        const within_limit = @sqrt(turn_sum[0] * turn_sum[0] + turn_sum[1] * turn_sum[1]) * run.paint.mitre_limit >= 2;
+                        return if (within_limit) .mitre_join else .bevel_join;
+                    },
+                };
+            }
+
+            fn cap(run: *const StrokeRun) primitives.End {
+                return switch (run.paint.cap) {
+                    .butt => .butt,
+                    .round => .round,
+                    .square => .square,
+                };
+            }
+
+            /// A disc of the stroke's width at `vertex`, at least a pixel
+            /// across on a device that draws no paths.
+            fn dot(run: *StrokeRun, vertex: StrokeVertex) Full!void {
+                if (run.makes_nothing) return;
+                const pass = run.pass;
+                const radius = if (pass.device.paths) vertex.half_width else @max(vertex.half_width, 0.5);
+                if (radius == 0 or isTransparent(vertex.color)) return pass.cull();
+                const centre = vertex.point;
+                try pass.addSolidRectangle(.{ centre[0] - radius, centre[1] - radius, centre[0] + radius, centre[1] + radius }, @splat(radius), pass.deviceColor(vertex.color, run.clamped));
+            }
+
+            /// Dots along a piece, each half its width from the last, the
+            /// one at `to` only when `includes_end`.
+            fn dots(run: *StrokeRun, from: StrokeVertex, to: StrokeVertex, includes_end: bool) Full!void {
+                const spacing = @max(@min(from.half_width, to.half_width), 0.5);
+                const reach = @max(from.half_width, to.half_width, 0.5);
+                const box: [4]f32 = .{ @min(from.point[0], to.point[0]) - reach, @min(from.point[1], to.point[1]) - reach, @max(from.point[0], to.point[0]) + reach, @max(from.point[1], to.point[1]) + reach };
+                if (!run.pass.touchesAnyPixel(finiteBox(box))) return run.pass.cull();
+                const count = @max(1, @ceil(distance(from.point, to.point) / spacing));
+                const last = if (includes_end) count else count - 1;
+                var index: f32 = 0;
+                while (index <= last) : (index += 1) try run.dot(.between(from, to, index / count));
+            }
+
+            fn vertexAt(run: *const StrokeRun, point: zui.paths.FlatPoint) StrokeVertex {
+                const scale = run.pass.pixels_per_unit;
+                return .{
+                    .point = .{ point.point[0] * scale, point.point[1] * scale },
+                    .half_width = halfWidth(run.widthAt(point), scale),
+                    .color = run.colorAt(point),
+                };
+            }
+
+            /// A point the trail has no width for takes the stroke's.
+            fn widthAt(run: *const StrokeRun, point: zui.paths.FlatPoint) f32 {
+                const widths = run.trail.widths;
+                if (widths.len == 0 or point.to >= widths.len or point.from >= widths.len) return run.paint.width;
+                return widths[point.from] + (widths[point.to] - widths[point.from]) * point.amount;
+            }
+
+            fn colorAt(run: *const StrokeRun, point: zui.paths.FlatPoint) Color {
+                const colors = run.trail.colors;
+                if (colors.len == 0 or point.to >= colors.len or point.from >= colors.len) return run.paint.color;
+                if (point.amount == 0) return colors[point.from];
+                return colors[point.from].mixOklab(colors[point.to], point.amount);
+            }
+        };
+
         const Pass = struct {
             builder: *Self,
             fonts: zui_glyphs.Fonts,
@@ -364,6 +722,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// Text commands before the current one, which the text store
             /// finds a frame's texts by.
             text_ordinal: u32 = 0,
+            path_data: PathData,
 
             fn consume(pass: *Pass, command: *const RenderCommand, index: u32) void {
                 const builder = pass.builder;
@@ -404,6 +763,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                         },
                         .transform_begin => pass.beginTransform(payload.affine(bounds), command.id),
                         .transform_end => pass.endTransform(),
+                        .path => try pass.drawPath(bounds, payload),
                         .material => if (pass.device.materials) {
                             try pass.fillRectangleAs(.{ .material_batch = index }, bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.fallback);
                         } else {
@@ -420,7 +780,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     inline else => |_, tag| switch (comptime kindOf(@tagName(tag))) {
                         .clip_begin, .transform_begin => 1,
                         .clip_end, .transform_end => -1,
-                        .rectangle, .border, .text, .image, .custom, .gradient, .shadow, .backdrop_blur, .material => 0,
+                        .rectangle, .border, .text, .image, .custom, .gradient, .shadow, .backdrop_blur, .material, .path => 0,
                     },
                 };
                 if (nesting < 0) {
@@ -521,6 +881,179 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             fn handOver(pass: *Pass, command_index: u32) Full!void {
                 const batch = try pass.openBatch();
                 batch.then = .{ .custom = .{ .command = command_index, .clip = pass.clip, .transform = pass.transform } };
+            }
+
+            fn drawPath(pass: *Pass, bounds: zui.Rect, path: anytype) Full!void {
+                const area = pass.pixelBounds(bounds) orelse return pass.cull();
+                if (!pass.touchesAnyPixel(area)) return pass.cull();
+                const data = pass.path_data;
+                if (path.paint >= data.paints.len) return pass.cull();
+                const paint = data.paints[path.paint];
+                const flattening = pathFlattening(data, path, pass.pixels_per_unit, paint == .fill) orelse return pass.cull();
+                if (!pass.device.paths) pass.builder.diagnostics.lower(.path);
+                var clamped = false;
+                switch (paint) {
+                    .fill => |fill| try pass.fillPath(flattening, fill, &clamped),
+                    .stroke => |stroke| try pass.strokePath(flattening, stroke, .of(data, path, stroke.trail), &clamped),
+                }
+                pass.countClamped(clamped);
+            }
+
+            fn strokePath(pass: *Pass, template: zui.paths.Flattening, paint: PathPaint.Stroke, trail: Trail, clamped: *bool) Full!void {
+                if (trail.colors.len == 0 and isTransparent(paint.color)) return pass.cull();
+                var run: StrokeRun = .{
+                    .pass = pass,
+                    .paint = paint,
+                    .trail = trail,
+                    .dashes = .of(paint.dashes, paint.dash_offset, pass.pixels_per_unit),
+                    .clamped = clamped,
+                };
+                var flattening = template;
+                while (flattening.next()) |step| switch (step) {
+                    .start => |start| try run.subpath(&flattening, start),
+                    .line, .end => {},
+                };
+                pass.builder.diagnostics.segments += run.segments;
+            }
+
+            /// Bands 8 device rows tall, from the outline's top to its
+            /// bottom within the clip, each made with the edges that cross
+            /// its rows, each cut to them, so a band adds no winding to
+            /// the rows of the next that its touched pixels reach.
+            fn fillPath(pass: *Pass, template: zui.paths.Flattening, fill: PathPaint.Fill, clamped: *bool) Full!void {
+                if (isTransparent(fill.color)) return pass.cull();
+                if (!pass.device.paths) return pass.lowerFill(template, fill, clamped);
+                const to_device: ?primitives.AffineMap = if (pass.transform == 0) null else pass.builder.transform_storage[pass.transform].to_device;
+                var top: f32 = std.math.inf(f32);
+                var bottom: f32 = -std.math.inf(f32);
+                var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = to_device };
+                while (outline.next()) |piece| {
+                    top = @min(top, piece[0][1], piece[1][1]);
+                    bottom = @max(bottom, piece[0][1], piece[1][1]);
+                }
+                if (!(top < bottom)) return pass.cull();
+                const clip = pass.clip_box;
+                const first_band = bandIndex(@floor(@max(top, clip[1] - 1) / band_rows));
+                const last_band = bandIndex(@ceil(@min(bottom, clip[3] + 1) / band_rows));
+                const color = pass.deviceColor(fill.color, clamped);
+                var bands: u32 = 0;
+                var band = first_band;
+                while (band < last_band) : (band += 1) {
+                    if (try pass.fillBand(template, to_device, fill.rule, color, band, top, bottom)) bands += 1;
+                }
+                if (bands == 0) pass.cull();
+                pass.builder.diagnostics.bands += bands;
+            }
+
+            /// Whether the band of rows `8 × band` to `8 × band + 8` was
+            /// made.
+            fn fillBand(pass: *Pass, template: zui.paths.Flattening, to_device: ?primitives.AffineMap, rule: zui.FillRule, color: Color, band: i32, top: f32, bottom: f32) Full!bool {
+                const builder = pass.builder;
+                const row_top = @as(f32, @floatFromInt(band)) * band_rows;
+                const row_bottom = row_top + band_rows;
+                const first_edge = builder.edge_count;
+                var left: f32 = std.math.inf(f32);
+                var right: f32 = -std.math.inf(f32);
+                var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = to_device };
+                while (outline.next()) |piece| {
+                    const from, const to = piece;
+                    if (from[1] == to[1]) continue;
+                    const upper = @max(@min(from[1], to[1]), row_top);
+                    const lower = @min(@max(from[1], to[1]), row_bottom);
+                    if (!(upper < lower)) continue;
+                    const run = (to[0] - from[0]) / (to[1] - from[1]);
+                    const at_upper = from[0] + (upper - from[1]) * run;
+                    const at_lower = from[0] + (lower - from[1]) * run;
+                    try pass.appendEdge(if (from[1] < to[1]) .{ at_upper, upper, at_lower, lower } else .{ at_lower, lower, at_upper, upper });
+                    left = @min(left, at_upper, at_lower);
+                    right = @max(right, at_upper, at_lower);
+                }
+                if (builder.edge_count == first_edge) return false;
+                const bounds: [4]f32 = .{ @floor(left), @max(row_top, @floor(top)), @ceil(right), @min(row_bottom, @ceil(bottom)) };
+                const record = if (bounds[0] < bounds[2] and pass.touchesAnyDevicePixel(bounds)) try pass.addTouchingPrimitive() else null;
+                const made = record orelse {
+                    builder.edge_count = first_edge;
+                    return false;
+                };
+                made.fill = .{
+                    .header = .{ .rule = rule, .clip = pass.clip },
+                    .bounds = bounds,
+                    .first_edge = first_edge,
+                    .edge_count = builder.edge_count - first_edge,
+                    .color = color,
+                };
+                return true;
+            }
+
+            fn appendEdge(pass: *Pass, edge: primitives.FillEdge) Full!void {
+                const builder = pass.builder;
+                builder.diagnostics.needed.getPtr(.edges).* += 1;
+                if (builder.edge_count == builder.edge_storage.len) return pass.full(.edges);
+                builder.edge_storage[builder.edge_count] = edge;
+                builder.edge_count += 1;
+            }
+
+            /// A fill as rectangles one pixel tall, one for each run of
+            /// each row where the rule finds the winding inside, the
+            /// crossings found in order of x by walking the outline again
+            /// for each.
+            fn lowerFill(pass: *Pass, template: zui.paths.Flattening, fill: PathPaint.Fill, clamped: *bool) Full!void {
+                var top: f32 = std.math.inf(f32);
+                var bottom: f32 = -std.math.inf(f32);
+                var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = null };
+                while (outline.next()) |piece| {
+                    top = @min(top, piece[0][1], piece[1][1]);
+                    bottom = @max(bottom, piece[0][1], piece[1][1]);
+                }
+                const visible = pass.clipInOwnPixels();
+                const first_row = @floor(@max(top, visible[1]));
+                const end_row = @ceil(@min(bottom, visible[3]));
+                const color = pass.deviceColor(fill.color, clamped);
+                var row = first_row;
+                while (row < end_row) : (row += 1) {
+                    const middle = row + 0.5;
+                    var winding: i32 = 0;
+                    var run_start: f32 = 0;
+                    var previous: ?Crossing = null;
+                    while (Crossing.next(template, pass.pixels_per_unit, middle, previous)) |crossing| {
+                        const was_inside = isInsideWinding(winding, fill.rule);
+                        winding += crossing.direction;
+                        const is_inside = isInsideWinding(winding, fill.rule);
+                        if (!was_inside and is_inside) run_start = crossing.x;
+                        if (was_inside and !is_inside) try pass.addSolidRectangle(.{ run_start, row, crossing.x, row + 1 }, @splat(0), color);
+                        previous = crossing;
+                    }
+                }
+            }
+
+            /// The clip's box in the primitive's own pixels.
+            fn clipInOwnPixels(pass: *const Pass) [4]f32 {
+                if (pass.transform == 0) return pass.clip_box;
+                return finiteBox(scene_.deviceBoundingBox(pass.clip_box, pass.builder.transform_storage[pass.transform].to_local));
+            }
+
+            /// A solid rectangle with no border in the primitive's own
+            /// pixels, culled where it has no area or touches no pixel.
+            fn addSolidRectangle(pass: *Pass, box: [4]f32, radii: [4]f32, color: Color) Full!void {
+                const bounds = boundsOf(box) orelse return pass.cull();
+                const half_shorter = @min(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 0.5;
+                const record = try pass.addPrimitive(bounds) orelse return;
+                record.rectangle = .{
+                    .header = pass.header(.rectangle, .round, .solid),
+                    .bounds = bounds,
+                    .radii = .{ clampRadius(radii[0], half_shorter), clampRadius(radii[1], half_shorter), clampRadius(radii[2], half_shorter), clampRadius(radii[3], half_shorter) },
+                    .edge = .{ .border_widths = @splat(0) },
+                    .first = color,
+                    .second = .transparent,
+                };
+            }
+
+            /// Whether `device_area`, on the device, touches any pixel of
+            /// the clip.
+            inline fn touchesAnyDevicePixel(pass: *const Pass, device_area: [4]f32) bool {
+                const clip = pass.clip_box;
+                return overlapsPixels(@max(device_area[0] - 1, clip[0]), @min(device_area[2] + 1, clip[2])) and
+                    overlapsPixels(@max(device_area[1] - 1, clip[1]), @min(device_area[3] + 1, clip[3]));
             }
 
             fn fillRectangle(pass: *Pass, rect: zui.Rect, corner_radius: zui.CornerRadius, corner_shape: zui.CornerShape, color: anytype) Full!void {
@@ -936,9 +1469,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// target.
             inline fn touchesAnyPixel(pass: *const Pass, painted_area: [4]f32) bool {
                 const device = if (pass.transform == 0) painted_area else scene_.deviceBoundingBox(painted_area, pass.builder.transform_storage[pass.transform].to_device);
-                const clip = pass.clip_box;
-                return overlapsPixels(@max(device[0] - 1, clip[0]), @min(device[2] + 1, clip[2])) and
-                    overlapsPixels(@max(device[1] - 1, clip[1]), @min(device[3] + 1, clip[3]));
+                return pass.touchesAnyDevicePixel(device);
             }
 
             /// A record at the end of the open batch, or null when it would
@@ -1117,6 +1648,155 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         };
     };
 }
+
+/// The device rows a fill's band covers.
+const band_rows: f32 = 8;
+
+/// The shortest piece of a path, in pixels: a point nearer the one before
+/// it is dropped.
+const shortest_piece: f32 = 1.0 / 1024.0;
+
+fn bandIndex(row_over_band_rows: f32) i32 {
+    return @intFromFloat(std.math.clamp(row_over_band_rows, -0x1p22, 0x1p22));
+}
+
+fn isInsideWinding(winding: i32, rule: zui.FillRule) bool {
+    return switch (rule) {
+        .non_zero => winding != 0,
+        .even_odd => @mod(winding, 2) != 0,
+    };
+}
+
+/// A NaN or negative width is 0.
+fn halfWidth(width: f32, pixels_per_unit: f32) f32 {
+    if (!(width >= 0) or !std.math.isFinite(width)) return 0;
+    return @min((width * 0.5) * pixels_per_unit, radius_limit);
+}
+
+fn pointColumn(comptime T: type, column: []const T, path: anytype) []const T {
+    if (path.first_point >= column.len) return &.{};
+    return column[path.first_point..][0..@min(path.point_count, column.len - path.first_point)];
+}
+
+fn distanceSquared(a: [2]f32, b: [2]f32) f32 {
+    const d: [2]f32 = .{ b[0] - a[0], b[1] - a[1] };
+    return d[0] * d[0] + d[1] * d[1];
+}
+
+fn distance(a: [2]f32, b: [2]f32) f32 {
+    return @sqrt(distanceSquared(a, b));
+}
+
+/// A flattened path's pieces, each point in the primitive's own pixels,
+/// or on the device through `to_device`.
+const Outline = struct {
+    flattening: zui.paths.Flattening,
+    scale: f32,
+    to_device: ?primitives.AffineMap,
+    previous: [2]f32 = .{ 0, 0 },
+
+    fn next(outline: *Outline) ?[2][2]f32 {
+        while (outline.flattening.next()) |step| switch (step) {
+            .start => |start| outline.previous = outline.placed(start.point),
+            .line => |line| {
+                const from = outline.previous;
+                outline.previous = outline.placed(line.point);
+                return .{ from, outline.previous };
+            },
+            .end => {},
+        };
+        return null;
+    }
+
+    fn placed(outline: *const Outline, point: [2]f32) [2]f32 {
+        const own: [2]f32 = .{ point[0] * outline.scale, point[1] * outline.scale };
+        const mapped = if (outline.to_device) |map| Transform.apply(map, own) else own;
+        return .{ finite(mapped[0]), finite(mapped[1]) };
+    }
+};
+
+/// Where the middle of a pixel row crosses a piece of a fill's outline,
+/// in the primitive's own pixels.
+const Crossing = struct {
+    x: f32,
+    /// Which piece of the outline, so crossings at the same x are each
+    /// taken once.
+    piece: u32,
+    direction: i32,
+
+    fn isAfter(self: Crossing, other: Crossing) bool {
+        return self.x > other.x or (self.x == other.x and self.piece > other.piece);
+    }
+
+    /// The first crossing of `y = middle` after `previous`, each piece
+    /// counted from its lower end up to but not including its upper one.
+    fn next(template: zui.paths.Flattening, scale: f32, middle: f32, previous: ?Crossing) ?Crossing {
+        var outline: Outline = .{ .flattening = template, .scale = scale, .to_device = null };
+        var piece: u32 = 0;
+        var best: ?Crossing = null;
+        while (outline.next()) |ends| : (piece += 1) {
+            const from, const to = ends;
+            const direction: i32 = if (from[1] <= middle and to[1] > middle) 1 else if (to[1] <= middle and from[1] > middle) -1 else 0;
+            if (direction == 0) continue;
+            const crossing: Crossing = .{ .x = from[0] + (middle - from[1]) * (to[0] - from[0]) / (to[1] - from[1]), .piece = piece, .direction = direction };
+            const follows = if (previous) |earlier| crossing.isAfter(earlier) else true;
+            if (follows and (best == null or best.?.isAfter(crossing))) best = crossing;
+        }
+        return best;
+    }
+};
+
+/// A stroke's dashes in the primitive's own pixels: on, off, on, …, an
+/// odd count repeated once.
+const DashPattern = struct {
+    lengths: [2 * zui.Dashes.max_lengths]f32,
+    count: u8,
+    /// Where each subpath starts in the pattern, from 0 to its period.
+    offset: f32,
+
+    /// Null when the line is drawn whole: no lengths, one not finite or
+    /// below 0, or a period shorter than the shortest piece, whose dashes
+    /// no pixel could tell apart.
+    fn of(dashes: zui.Dashes, offset: f32, pixels_per_unit: f32) ?DashPattern {
+        if (dashes.count == 0) return null;
+        var pattern: DashPattern = .{ .lengths = undefined, .count = dashes.count, .offset = 0 };
+        var period: f32 = 0;
+        for (dashes.lengths[0..dashes.count], 0..) |length, index| {
+            if (!(length >= 0) or !std.math.isFinite(length)) return null;
+            pattern.lengths[index] = length * pixels_per_unit;
+            period += pattern.lengths[index];
+        }
+        if (dashes.count % 2 == 1) {
+            @memcpy(pattern.lengths[dashes.count..][0..dashes.count], pattern.lengths[0..dashes.count]);
+            pattern.count *= 2;
+            period *= 2;
+        }
+        if (!(period >= shortest_piece) or !std.math.isFinite(period)) return null;
+        pattern.offset = if (std.math.isFinite(offset)) @mod(offset * pixels_per_unit, period) else 0;
+        return pattern;
+    }
+
+    fn isOn(index: u8) bool {
+        return index % 2 == 0;
+    }
+
+    fn following(pattern: DashPattern, index: u8) u8 {
+        return if (index + 1 == pattern.count) 0 else index + 1;
+    }
+
+    /// The length `into` the pattern lies in, and how far it runs on
+    /// from there: at its end, a length that ends there, so a dash of no
+    /// length there is not passed over.
+    fn locate(pattern: DashPattern, into: f32) struct { u8, f32 } {
+        var start: f32 = 0;
+        for (pattern.lengths[0..pattern.count], 0..) |length, index| {
+            const end = start + length;
+            if (into <= end) return .{ @intCast(index), end - into };
+            start = end;
+        }
+        return .{ pattern.count - 1, 0 };
+    }
+};
 
 fn isText(command: anytype) bool {
     return switch (command.payload) {

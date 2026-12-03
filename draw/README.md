@@ -19,6 +19,8 @@ defer builder.deinit(gpa);
 
 // Each frame, with what this device cannot draw:
 builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round), .extended_range = false });
+// or, when the commands draw paths, with their columns:
+builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &text, .{ .paths = true });
 const scene = builder.scene();
 if (scene.glyph_atlas.changed) upload(&scene.glyph_atlas.texels);
 for (scene.batches) |batch| {
@@ -39,7 +41,8 @@ holds until the next `build`:
 
 | Field | Holds |
 |---|---|
-| `primitives` | one record per shape, 64 bytes, or 72 with `zui.ExtendedColor`: a `rectangle` (a fill and its border, or a linear gradient), a `glyph`, an `image` or a `shadow`, each with its clip and transform as indices; every byte a kind does not name is zero |
+| `primitives` | one record per shape, 64 bytes, or 72 with `zui.ExtendedColor`: a `rectangle` (a fill and its border, or a linear gradient), a `glyph`, an `image`, a `shadow`, a `segment` (one straight piece of a stroke, with the points before and after it, its ends and its half widths) or a `fill` (a band of a filled path 8 device rows tall), each with its clip and transform as indices; every byte a kind does not name is zero |
+| `edges` | each a `FillEdge`, `[4]f32` x0, y0, x1, y1 on the device, cut to its band's rows; each band reads its run of them |
 | `clips` | each `[4]f32` in device pixels, entry 0 the whole target |
 | `transforms` | `to_device` and `to_local`, each an affine `[6]f32`, entry 0 the identity |
 | `textures` | the glyph atlas's page and each image handle, in the order first drawn |
@@ -65,17 +68,34 @@ transform, a kind or a color never ends one.
 `zui_draw.Device` says what the device a scene is built for draws, known
 only once it has started: its `corner_shapes`, whether its target has
 `extended_range`, whether it has `materials`, pipelines of the
-application's own, and whether it blurs `backdrop_blurs`, beneath which
-the renderer draws what lies there blurred before the tint's rectangle.
-The defaults draw everything but blurs; the CPU reference builds with
-`materials` false. `zui_draw.BlurTaps` are a blur's taps, the Gaussian
-every renderer that blurs takes.
+application's own, whether it blurs `backdrop_blurs`, beneath which the
+renderer draws what lies there blurred before the tint's rectangle, and
+whether it draws `paths` as segments and bands; without, each path is
+drawn as rectangles, a fill's runs a pixel tall and a stroke's dots,
+listed in `Diagnostics.lowered` as `path`. The defaults draw everything
+but blurs and paths, which no GPU backend draws yet; the CPU reference
+builds with `materials` false and `paths` true.
+
+**Paths.** `buildWithPaths` flattens each `path` command through the
+core's `zui.paths.Flattening`, so a path is drawn where the core hits
+and lowers it: a stroke's pieces are segments, each holding its
+neighbours, so the pixels of a joint are drawn once, by the piece whose
+side of the joint's line they lie on; dashes split them; a fill is bands
+8 device rows tall, its edges in `Scene.edges`. A path is left out whole
+when its segments, bands or edges do not all fit (`Capacities.edges`,
+65,536, reserved only by a builder whose commands draw paths), and
+`Diagnostics` counts the `segments` and `bands` made and keeps
+`peak_needed`, the most each capacity was asked of by any frame since
+`init`, to size the capacities by. `zui_draw.BlurTaps` are a blur's
+taps, the Gaussian every renderer that blurs takes.
 
 `zui_draw.SceneMemory(ImageHandle)` reserves a builder's memory before
 the commands it builds are known, for a renderer that takes any
 context's frames: `memory.builder(SceneBuilder(RenderCommand))` gives
 the builder over it, which keeps its texts and its glyph atlas from one
-frame to the next.
+frame to the next. It reserves no edge table, so its builders draw no
+paths; `zui_draw.SceneMemoryOf(ImageHandle, true)` reserves one for a
+renderer that declares the `path` command, as `CpuRenderer` does.
 
 ## The CPU reference
 
@@ -103,8 +123,8 @@ zui_draw.reference.drawScene(builder.scene(), target, {});
 
 `zui_draw.CpuRenderer` is a renderer of the contract (SPEC.md §16.2) for
 `offscreen` surfaces, on the reference. It declares gradients, shadows,
-transforms, every corner shape and `zui_extended_color`, draws `.sdr`
-and `.scrgb_fp16` targets, places text on the pixel grid, and its
+transforms, paths, every corner shape and `zui_extended_color`, draws
+`.sdr` and `.scrgb_fp16` targets, places text on the pixel grid, and its
 `ImageHandle` is a `reference.Image`. A backdrop blur is drawn as its
 tint, until `17-draw:06-effects`; it declares no `MaterialHandle`.
 

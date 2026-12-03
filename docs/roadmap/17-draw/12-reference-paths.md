@@ -116,6 +116,59 @@ and `core/tests/instantiate.zig` drives the flattening and a lowered,
 hit-tested path. `bench-compare` was not run in this slice: the machine
 is not in benchmarking mode and other work was compiling; a frame with
 no paths runs no new code, the lowering and the kept columns being
-behind `Config.limits.max_path_points`. Next: `zui_curves`, the
-builder's segments, bands and edge table on `zui.paths`, the reference's
-coverage, the bench rows and the test card's scene.
+behind `Config.limits.max_path_points`.
+
+Slice 3 is done: `zui_draw` builds paths and the reference draws them.
+The primitive format gains `segment` and `fill` (`End`, `SegmentHeader`,
+`FillHeader`, `FillEdge`) as SPEC.md §13.6.2 lays them out, the four
+existing kinds' layouts unchanged, and the scene the edge table,
+`Scene.edges`. `SceneBuilder.buildWithPaths` takes the frame's columns,
+`Frame.paths()`; `build` on commands that draw paths is a compile error,
+pinned by a case. Each `path` command is flattened through
+`zui.paths.Flattening` at the frame's `scale × zoom`, so it is drawn
+where the core hits and lowers it: a stroke's pieces become segments as
+soon as the point after each is known, each holding its neighbours, a
+mitre past its limit a bevel, a trail's joints round and its widths and
+colors at each point; dashes split the pieces where they end, in the
+primitive's own pixels, a dash of no length a dot under a round cap; a
+closed subpath's last piece joins its first, and with dashes when a dash
+covers its start, found by walking the dashes once without making
+anything; a lone point under a round cap is a disc, a rectangle of its
+radius. A fill is device bands 8 rows tall within the clip, each with
+the edges crossing its rows, re-flattening the outline for each band so
+nothing is kept but the edge table. Their capacities are
+`Capacities.edges` (65,536, reserved only by a builder whose commands
+draw paths, and by `SceneMemoryOf(ImageHandle, true)`, 1 MiB, while
+`SceneMemory` reserves none) and `primitives`; a path past either is
+left out whole and counted. `Diagnostics` gains `peak_needed`,
+`segments`, `bands`, the capacity `edges` and the lowering `path`.
+`Device.paths` is false by default, so every GPU backend's device, which
+names none, gets each path as rectangles, a fill's runs one pixel tall
+and a stroke's dots, listed as lowered; `CpuRenderer` declares `.path`
+and builds them. The reference computes each segment's and band's
+coverage as SPEC.md §13.6.4 writes it, its code taken from there. 22 new
+tests in `draw/src/path_tests.zig` (draw's unit tests 55 to 77): a
+join's pixels owned once where their distances tie, a translucent mitre
+drawing 128 over black on all 16 pixels of its corner; a mitre and a
+bevel with no seam, every pixel at least 0.75 pixels inside drawn at
+255, and only the mitre reaching past the bevel's cut; a quarter-pixel
+hairline at level 64, its exact area, along a row, and its exact
+thickness summed down columns at a slope; a trail tapering from 1 to 12
+as thick at each column as its exact outline within 14/510; a
+translucent zig-zag blending once, at most 128, and a line crossing
+itself twice, 192, where SPEC.md says it does; both fill rules, a fill's
+exact edge areas, a circle within 0.25 of its flattened polygon's area,
+a fill under a transform keeping its area; a path past a capacity left
+out whole and counted, with `peak_needed` kept across frames; nothing
+allocated after `init`; and a scene of every part hashed alike in Debug,
+ReleaseFast and wasm32-wasi. Two readings of SPEC.md, written into it:
+an edge crossing several bands is stored cut to each band's rows, since
+stored whole a band drew the rows of the next that its touched pixels
+reach, a second time; and a dash pattern shorter than 1/1024 of a pixel
+draws the line whole, so walking its dashes is bounded. The bench rows,
+their §20.2 budgets and `bench-compare` come with the next slice; a
+frame with no paths runs no new code in the builder but an edge count in
+its rollback mark and the peak needs kept at the end of each build.
+Next: `zui_curves`, the path rows of `zig build bench-vector` in
+benchmarking mode, and the test card's scene of paths and its approved
+image.

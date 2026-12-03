@@ -118,6 +118,9 @@ pub fn Scene(comptime Color: type, comptime ImageHandle: type) type {
         transforms: []const Transform,
         textures: []const Texture(ImageHandle),
         batches: []const Batch,
+        /// The straight edges of the frame's fills, on the device, which
+        /// each band reads a run of.
+        edges: []const primitives.FillEdge = &.{},
         glyph_atlas: *const GlyphAtlas,
         diagnostics: Diagnostics,
 
@@ -131,15 +134,53 @@ pub fn Scene(comptime Color: type, comptime ImageHandle: type) type {
     };
 }
 
-/// Where a primitive paints, in its own pixels: its bounds, and a blurred
-/// shadow's grown by its reach.
+/// Where a primitive paints, in its own pixels: its bounds, a blurred
+/// shadow's grown by its reach, and a segment's as `segmentPaintedArea`
+/// finds it.
 pub fn paintedArea(comptime Color: type, primitive: *const primitives.Primitives(Color).Primitive) [4]f32 {
     return switch (primitive.header.kind) {
         .rectangle => primitive.rectangle.bounds,
         .glyph => primitive.glyph.bounds,
         .image => primitive.image.bounds,
         .shadow => shadowPaintedArea(primitive.shadow.bounds, primitive.shadow.blur),
+        .segment => segmentPaintedArea(primitive.segment.points, primitive.segment.half_widths, primitive.segment.header.start, primitive.segment.header.finish),
+        .fill => primitive.fill.bounds,
     };
+}
+
+/// The box of a segment's `from` and `to` grown by the larger of its two
+/// half widths there, times the larger of √2 and, at each mitre joint, how
+/// far its mitre reaches: 2 / |s|, for s the sum of the two pieces' unit
+/// directions.
+pub fn segmentPaintedArea(points: [4][2]f32, half_widths: [4]f32, start: primitives.End, finish: primitives.End) [4]f32 {
+    const from = points[1];
+    const to = points[2];
+    var reach_per_width: f32 = std.math.sqrt2;
+    if (start == .mitre_join) reach_per_width = @max(reach_per_width, mitreReach(points[0], from, to));
+    if (finish == .mitre_join) reach_per_width = @max(reach_per_width, mitreReach(from, to, points[3]));
+    const reach = @max(half_widths[1], half_widths[2]) * reach_per_width;
+    return .{ @min(from[0], to[0]) - reach, @min(from[1], to[1]) - reach, @max(from[0], to[0]) + reach, @max(from[1], to[1]) + reach };
+}
+
+/// How many half widths a mitre at `joint` reaches from it, between the
+/// pieces from `before` and to `after`.
+pub fn mitreReach(before: [2]f32, joint: [2]f32, after: [2]f32) f32 {
+    const turn_sum = directionSum(before, joint, after);
+    return 2 / @sqrt(turn_sum[0] * turn_sum[0] + turn_sum[1] * turn_sum[1]);
+}
+
+/// The sum of the unit directions of the pieces from `before` to
+/// `joint` and from `joint` to `after`.
+pub fn directionSum(before: [2]f32, joint: [2]f32, after: [2]f32) [2]f32 {
+    const earlier = unitDirection(before, joint);
+    const later = unitDirection(joint, after);
+    return .{ earlier[0] + later[0], earlier[1] + later[1] };
+}
+
+fn unitDirection(from: [2]f32, to: [2]f32) [2]f32 {
+    const d: [2]f32 = .{ to[0] - from[0], to[1] - from[1] };
+    const length = @sqrt(d[0] * d[0] + d[1] * d[1]);
+    return .{ d[0] / length, d[1] / length };
 }
 
 pub fn shadowPaintedArea(bounds: [4]f32, blur: f32) [4]f32 {

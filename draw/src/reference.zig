@@ -81,8 +81,8 @@ pub fn clear(target: anytype, color: anytype) void {
 /// What drew a pixel, for a suite that holds another drawing to the
 /// reference's within a tolerance for each kind: a solid rectangle's fill
 /// wholly covering the pixel or only partly, a border, a gradient, a
-/// glyph, an image or a shadow.
-pub const CoverageKind = enum(u3) { rectangle_interior, rectangle_edge, border, gradient, glyph, image, shadow };
+/// glyph, an image, a shadow, a stroke's segment or a fill's band.
+pub const CoverageKind = enum(u4) { rectangle_interior, rectangle_edge, border, gradient, glyph, image, shadow, segment, fill };
 
 /// Every kind that drew a pixel, and the last of them.
 pub const PixelKinds = packed struct(u16) {
@@ -93,13 +93,15 @@ pub const PixelKinds = packed struct(u16) {
     glyph: bool = false,
     image: bool = false,
     shadow: bool = false,
+    segment: bool = false,
+    fill: bool = false,
     topmost: CoverageKind = .rectangle_interior,
-    padding: u6 = 0,
+    padding: u3 = 0,
 
     pub const none: PixelKinds = .{};
 
     pub fn isEmpty(kinds: PixelKinds) bool {
-        return @as(u16, @bitCast(kinds)) & 0x7f == 0;
+        return @as(u16, @bitCast(kinds)) & 0x1ff == 0;
     }
 
     fn with(kinds: PixelKinds, kind: CoverageKind) PixelKinds {
@@ -207,6 +209,8 @@ fn executeScene(scene: anytype, target: anytype, images: anytype, comptime optio
                 executor.image(&primitive.image, header.corner_shape, texels);
             },
             .shadow => executor.shadow(&primitive.shadow, header.corner_shape),
+            .segment => executor.segment(&primitive.segment),
+            .fill => executor.fillBand(&primitive.fill, scene.edges),
         }
     }
 }
@@ -391,6 +395,47 @@ fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime 
                     const level = quantize(coverage * clip);
                     if (level == 0) continue;
                     self.overCovered(x, y, color, unorm[level], .shadow);
+                }
+            }
+        }
+
+        fn segment(self: Self, record: *const Records.Segment) void {
+            const from_color = workingColor(record.from_color);
+            const one_color = std.meta.eql(record.from_color, record.to_color);
+            const from = record.points[1];
+            const along_line = segmentDirection(from, record.points[2]);
+            const pixel, const area_scale = pixelPolygon(self.to_local);
+            var y = self.touched.top;
+            while (y < self.touched.bottom) : (y += 1) {
+                var x = self.touched.left;
+                while (x < self.touched.right) : (x += 1) {
+                    const centre = pixelCentre(x, y);
+                    const clip = clipCoverage(centre, self.clip);
+                    if (clip == 0) continue;
+                    const p = self.localPoint(centre);
+                    const level = quantize(segmentCoverage(record.*, p, pixel, area_scale) * clip);
+                    if (level == 0) continue;
+                    const color = if (one_color) from_color else color: {
+                        const amount = clamp(dot(.{ p[0] - from[0], p[1] - from[1] }, along_line.unit) / along_line.length, 0, 1);
+                        break :color workingColor(record.from_color.mixOklab(record.to_color, amount));
+                    };
+                    self.overCovered(x, y, color, unorm[level], .segment);
+                }
+            }
+        }
+
+        fn fillBand(self: Self, band: *const Records.FillBand, edges: []const primitives.FillEdge) void {
+            const color = workingColor(band.color);
+            const band_edges = edges[band.first_edge..][0..band.edge_count];
+            var y = self.touched.top;
+            while (y < self.touched.bottom) : (y += 1) {
+                var x = self.touched.left;
+                while (x < self.touched.right) : (x += 1) {
+                    const clip = clipCoverage(pixelCentre(x, y), self.clip);
+                    if (clip == 0) continue;
+                    const level = quantize(fillCoverage(band.header.rule, band_edges, @floatFromInt(x), @floatFromInt(y)) * clip);
+                    if (level == 0) continue;
+                    self.overCovered(x, y, color, unorm[level], .fill);
                 }
             }
         }
@@ -652,6 +697,308 @@ fn shadowDistance(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerSha
     const sides = @max(q[0], q[1]) - r;
     if (!(q[0] > 0 and q[1] > 0)) return sides;
     return @max(sides, cornerDistance(shape, q, r)[0]);
+}
+
+/// A half-plane: the points r, measured from the pixel's centre, with
+/// dot(normal, r) ≤ offset.
+const Plane = struct { normal: [2]f32, offset: f32 };
+
+fn dot(a: [2]f32, b: [2]f32) f32 {
+    return a[0] * b[0] + a[1] * b[1];
+}
+
+fn through(normal: [2]f32, point: [2]f32, outset: f32) Plane {
+    return .{ .normal = normal, .offset = dot(normal, point) + outset };
+}
+
+fn flipped(plane: Plane) Plane {
+    return .{ .normal = .{ -plane.normal[0], -plane.normal[1] }, .offset = -plane.offset };
+}
+
+/// A segment's unit direction from `from` to `to` and its length.
+fn segmentDirection(from: [2]f32, to: [2]f32) struct { unit: [2]f32, length: f32 } {
+    const d: [2]f32 = .{ to[0] - from[0], to[1] - from[1] };
+    const length = @sqrt(dot(d, d));
+    return .{ .unit = .{ d[0] / length, d[1] / length }, .length = length };
+}
+
+/// The pixel's corners from its centre, through `to_local`'s linear part,
+/// and what an area there is on the device.
+fn pixelPolygon(to_local: ?AffineMap) struct { [4][2]f32, f32 } {
+    const corners: [4][2]f32 = .{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
+    const m = to_local orelse return .{ corners, 1 };
+    var mapped: [4][2]f32 = undefined;
+    for (&mapped, corners) |*corner, from_centre| corner.* = .{ m[0] * from_centre[0] + m[2] * from_centre[1], m[1] * from_centre[0] + m[3] * from_centre[1] };
+    return .{ mapped, 1 / @abs(m[0] * m[3] - m[2] * m[1]) };
+}
+
+/// The fraction of the pixel inside every plane of `planes`, then of
+/// `cuts`, in that order, at most 8 in all: the pixel's corners clipped
+/// by each plane in turn, and the area of what is left.
+fn clippedArea(pixel: [4][2]f32, area_scale: f32, planes: []const Plane, cuts: []const Plane) f32 {
+    var polygon: [12][2]f32 = undefined;
+    @memcpy(polygon[0..4], &pixel);
+    var count: usize = 4;
+    for (0..planes.len + cuts.len) |index| {
+        const plane = if (index < planes.len) planes[index] else cuts[index - planes.len];
+        var clipped: [12][2]f32 = undefined;
+        var kept: usize = 0;
+        for (0..count) |i| {
+            const p = polygon[i];
+            const q = polygon[if (i + 1 == count) 0 else i + 1];
+            const p_outside = dot(plane.normal, p) - plane.offset;
+            const q_outside = dot(plane.normal, q) - plane.offset;
+            if (p_outside <= 0) {
+                clipped[kept] = p;
+                kept += 1;
+            }
+            if ((p_outside < 0 and q_outside > 0) or (p_outside > 0 and q_outside < 0)) {
+                const t = p_outside / (p_outside - q_outside);
+                clipped[kept] = .{ p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t };
+                kept += 1;
+            }
+        }
+        if (kept < 3) return 0;
+        polygon = clipped;
+        count = kept;
+    }
+    var twice_area: f32 = 0;
+    for (0..count) |i| {
+        const p = polygon[i];
+        const q = polygon[if (i + 1 == count) 0 else i + 1];
+        twice_area += p[0] * q[1] - q[0] * p[1];
+    }
+    return @abs(twice_area) * 0.5 * area_scale;
+}
+
+/// A piece from `a` to `b`, from the pixel's centre, with its half
+/// widths.
+const Piece = struct {
+    a: [2]f32,
+    b: [2]f32,
+    half_width_a: f32,
+    half_width_b: f32,
+    along: [2]f32,
+    across: [2]f32,
+    /// The sine of the angle its sides lean in by toward `b`.
+    tilt: f32,
+
+    fn of(a: [2]f32, b: [2]f32, half_width_a: f32, half_width_b: f32) Piece {
+        const d: [2]f32 = .{ b[0] - a[0], b[1] - a[1] };
+        const length = @sqrt(dot(d, d));
+        const along: [2]f32 = .{ d[0] / length, d[1] / length };
+        return .{
+            .a = a,
+            .b = b,
+            .half_width_a = half_width_a,
+            .half_width_b = half_width_b,
+            .along = along,
+            .across = .{ -along[1], along[0] },
+            .tilt = clamp((half_width_a - half_width_b) / length, -1, 1),
+        };
+    }
+};
+
+/// The earlier piece's side of the line between two pieces at their
+/// joint, `later.a`. The pixel belongs to the earlier piece when its
+/// centre is strictly inside, offset > 0, and to the later otherwise.
+/// Both records compute it from the same three points and half widths,
+/// in this order, so one and only one of them takes each pixel.
+fn earlierSide(earlier: Piece, later: Piece) Plane {
+    const sum: [2]f32 = .{ earlier.along[0] + later.along[0], earlier.along[1] + later.along[1] };
+    const length = @sqrt(dot(sum, sum));
+    const normal: [2]f32 = if (length < 0x1p-12) later.along else .{ sum[0] / length, sum[1] / length };
+    return through(normal, later.a, later.half_width_a * ((earlier.tilt + later.tilt) * 0.5));
+}
+
+/// A bevel's cut: the line through the joint's two outer corners, or
+/// none where the pieces do not turn.
+fn bevelCut(earlier: Piece, later: Piece) ?Plane {
+    const turn: [2]f32 = .{ earlier.along[0] - later.along[0], earlier.along[1] - later.along[1] };
+    const length = @sqrt(dot(turn, turn));
+    if (length < 0x1p-12) return null;
+    const sum: [2]f32 = .{ earlier.along[0] + later.along[0], earlier.along[1] + later.along[1] };
+    return through(.{ turn[0] / length, turn[1] / length }, later.a, later.half_width_a * (@sqrt(dot(sum, sum)) * 0.5));
+}
+
+/// A disc's edge near the pixel: the line touching it at the point
+/// nearest the pixel's centre.
+fn discEdge(centre: [2]f32, radius: f32) Plane {
+    const distance = @sqrt(dot(centre, centre));
+    const normal: [2]f32 = if (distance < 0x1p-10) .{ 1, 0 } else .{ -centre[0] / distance, -centre[1] / distance };
+    return through(normal, centre, radius);
+}
+
+const EndShape = enum { butt, square, round, open };
+
+fn endShape(end: primitives.End) EndShape {
+    return switch (end) {
+        .butt => .butt,
+        .square => .square,
+        .round, .round_join => .round,
+        .mitre_join, .bevel_join => .open,
+    };
+}
+
+/// The area of the pixel inside a piece: between its sides, ended at each
+/// end as `start` and `finish` say, and inside each of `cuts`.
+fn pieceArea(pixel: [4][2]f32, area_scale: f32, piece: Piece, start: EndShape, finish: EndShape, cuts: []const Plane) f32 {
+    if (@abs(piece.tilt) == 1) {
+        const larger_a = piece.half_width_a >= piece.half_width_b;
+        const centre = if (larger_a) piece.a else piece.b;
+        const radius = if (larger_a) piece.half_width_a else piece.half_width_b;
+        return clippedArea(pixel, area_scale, &.{discEdge(centre, radius)}, cuts);
+    }
+    const lean = @sqrt(1 - piece.tilt * piece.tilt);
+    const back: [2]f32 = .{ -piece.along[0], -piece.along[1] };
+    const outward: [2]f32 = .{ -piece.across[0], -piece.across[1] };
+    var planes: [4]Plane = undefined;
+    planes[0] = through(.{ piece.along[0] * piece.tilt + piece.across[0] * lean, piece.along[1] * piece.tilt + piece.across[1] * lean }, piece.a, piece.half_width_a);
+    planes[1] = through(.{ piece.along[0] * piece.tilt - piece.across[0] * lean, piece.along[1] * piece.tilt - piece.across[1] * lean }, piece.a, piece.half_width_a);
+    var count: usize = 2;
+    var discs: f32 = 0;
+    switch (start) {
+        .butt => {
+            planes[count] = through(back, piece.a, 0);
+            count += 1;
+        },
+        .square => {
+            planes[count] = through(back, piece.a, piece.half_width_a);
+            count += 1;
+        },
+        .round => {
+            planes[count] = through(back, piece.a, -piece.half_width_a * piece.tilt);
+            count += 1;
+            discs += clippedArea(pixel, area_scale, &.{
+                through(piece.along, piece.a, piece.half_width_a * piece.tilt),
+                through(piece.across, piece.a, piece.half_width_a),
+                through(outward, piece.a, piece.half_width_a),
+                discEdge(piece.a, piece.half_width_a),
+            }, cuts);
+        },
+        .open => {},
+    }
+    switch (finish) {
+        .butt => {
+            planes[count] = through(piece.along, piece.b, 0);
+            count += 1;
+        },
+        .square => {
+            planes[count] = through(piece.along, piece.b, piece.half_width_b);
+            count += 1;
+        },
+        .round => {
+            planes[count] = through(piece.along, piece.b, piece.half_width_b * piece.tilt);
+            count += 1;
+            discs += clippedArea(pixel, area_scale, &.{
+                through(back, piece.b, -piece.half_width_b * piece.tilt),
+                through(piece.across, piece.b, piece.half_width_b),
+                through(outward, piece.b, piece.half_width_b),
+                discEdge(piece.b, piece.half_width_b),
+            }, cuts);
+        },
+        .open => {},
+    }
+    return clippedArea(pixel, area_scale, planes[0..count], cuts) + discs;
+}
+
+fn isJoin(end: primitives.End) bool {
+    return end == .round_join or end == .mitre_join or end == .bevel_join;
+}
+
+/// A segment's coverage: the exact area of the pixel inside the stroke,
+/// the joint's whole stroke drawn by the piece whose side of the joint's
+/// line the pixel's centre is on. `p` is the pixel's centre through
+/// `to_local`, and every point is taken from it.
+fn segmentCoverage(segment: anytype, p: [2]f32, pixel: [4][2]f32, area_scale: f32) f32 {
+    var points: [4][2]f32 = undefined;
+    for (segment.points, 0..) |point, i| points[i] = .{ point[0] - p[0], point[1] - p[1] };
+    const half_widths = segment.half_widths;
+    const start = segment.header.start;
+    const finish = segment.header.finish;
+    const own: Piece = .of(points[1], points[2], half_widths[1], half_widths[2]);
+    var own_cuts: [4]Plane = undefined;
+    var own_cut_count: usize = 0;
+    var earlier_area: f32 = 0;
+    var later_area: f32 = 0;
+    if (isJoin(start)) {
+        const earlier: Piece = .of(points[0], points[1], half_widths[0], half_widths[1]);
+        const side = earlierSide(earlier, own);
+        if (side.offset > 0) return 0;
+        var cuts: [2]Plane = .{ side, undefined };
+        var cut_count: usize = 1;
+        own_cuts[own_cut_count] = flipped(side);
+        own_cut_count += 1;
+        if (start == .bevel_join) if (bevelCut(earlier, own)) |cut| {
+            cuts[1] = cut;
+            cut_count = 2;
+            own_cuts[own_cut_count] = cut;
+            own_cut_count += 1;
+        };
+        earlier_area = pieceArea(pixel, area_scale, earlier, .round, endShape(start), cuts[0..cut_count]);
+    }
+    if (isJoin(finish)) {
+        const later: Piece = .of(points[2], points[3], half_widths[2], half_widths[3]);
+        const side = earlierSide(own, later);
+        if (!(side.offset > 0)) return 0;
+        var cuts: [2]Plane = .{ flipped(side), undefined };
+        var cut_count: usize = 1;
+        own_cuts[own_cut_count] = side;
+        own_cut_count += 1;
+        if (finish == .bevel_join) if (bevelCut(own, later)) |cut| {
+            cuts[1] = cut;
+            cut_count = 2;
+            own_cuts[own_cut_count] = cut;
+            own_cut_count += 1;
+        };
+        later_area = pieceArea(pixel, area_scale, later, endShape(finish), .round, cuts[0..cut_count]);
+    }
+    const own_area = pieceArea(pixel, area_scale, own, endShape(start), endShape(finish), own_cuts[0..own_cut_count]);
+    return @min(1, (own_area + earlier_area) + later_area);
+}
+
+/// The mean over a line from `start` to `finish` of clamp(u, 0, 1): the
+/// part of a pixel's row left of an edge whose distance from the row's
+/// left side runs from `start` to `finish`.
+fn meanCovered(start: f32, finish: f32) f32 {
+    if (start >= 1 and finish >= 1) return 1;
+    if (start <= 0 and finish <= 0) return 0;
+    if (@abs(finish - start) < 0x1p-12) return clamp((start + finish) * 0.5, 0, 1);
+    return (rampIntegral(finish) - rampIntegral(start)) / (finish - start);
+}
+
+fn rampIntegral(u: f32) f32 {
+    if (u <= 0) return 0;
+    if (u >= 1) return u - 0.5;
+    return u * u * 0.5;
+}
+
+/// The winding an edge adds to the pixel, averaged over its area: each
+/// point of the pixel whose rightward ray crosses the edge counts +1 for
+/// an edge going down and −1 for one going up.
+fn edgeWinding(pixel_left: f32, pixel_top: f32, edge: primitives.FillEdge) f32 {
+    const x0, const y0, const x1, const y1 = edge;
+    if (y0 == y1) return 0;
+    const direction: f32 = if (y1 > y0) 1 else -1;
+    const upper = @max(@min(y0, y1), pixel_top);
+    const lower = @min(@max(y0, y1), pixel_top + 1);
+    if (!(upper < lower)) return 0;
+    const run = (x1 - x0) / (y1 - y0);
+    const at_upper = (x0 + (upper - y0) * run) - pixel_left;
+    const at_lower = (x0 + (lower - y0) * run) - pixel_left;
+    return direction * ((lower - upper) * meanCovered(at_upper, at_lower));
+}
+
+/// The outline's mean winding over the pixel, summed edge by edge in the
+/// table's order, then the fill rule: non-zero its magnitude, at most 1,
+/// and even-odd its distance from the nearest even number.
+fn fillCoverage(rule: zui.FillRule, edges: []const primitives.FillEdge, pixel_left: f32, pixel_top: f32) f32 {
+    var winding: f32 = 0;
+    for (edges) |edge| winding += edgeWinding(pixel_left, pixel_top, edge);
+    return switch (rule) {
+        .non_zero => @min(@abs(winding), 1),
+        .even_odd => @abs(winding - 2 * @floor(winding * 0.5 + 0.5)),
+    };
 }
 
 const Shape = struct { bounds: [4]f32, radii: [4]f32 };

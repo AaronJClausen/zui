@@ -1,7 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 
-pub const Kind = enum(u8) { rectangle, glyph, image, shadow };
+pub const Kind = enum(u8) { rectangle, glyph, image, shadow, segment, fill };
 pub const Fill = enum(u8) { solid, linear_gradient };
 
 /// At offset 0 of every kind.
@@ -24,6 +24,36 @@ pub const Clip = [4]f32;
 /// (a·x + c·y + e, b·x + d·y + f).
 pub const AffineMap = [6]f32;
 
+/// One straight edge of a fill's outline in device pixels, x0, y0, x1,
+/// y1, as the scene's edge table holds it.
+pub const FillEdge = [4]f32;
+
+/// How a segment ends at `from` or at `to`: a cap, where its line or one
+/// of its dashes ends, or a joint with the piece before or after it.
+pub const End = enum(u8) { butt, round, square, round_join, mitre_join, bevel_join };
+
+/// `Header`'s layout, its bytes 1 and 2 a segment's ends.
+pub const SegmentHeader = extern struct {
+    kind: Kind = .segment,
+    /// At `from`.
+    start: End,
+    /// At `to`.
+    finish: End,
+    reserved: u8 = 0,
+    clip: u16,
+    transform: u16,
+};
+
+/// `Header`'s layout, its byte 1 a band's fill rule. A band's edges are
+/// on the device, so its transform is always 0.
+pub const FillHeader = extern struct {
+    kind: Kind = .fill,
+    rule: zui.FillRule,
+    reserved: [2]u8 = @splat(0),
+    clip: u16,
+    transform: u16 = 0,
+};
+
 /// From a primitive's own pixels to the device's, and back.
 pub const Transform = extern struct {
     to_device: AffineMap,
@@ -36,7 +66,7 @@ pub const Transform = extern struct {
     }
 };
 
-/// The four kinds of record a scene holds, and their union, with colors of
+/// The six kinds of record a scene holds, and their union, with colors of
 /// `Color`: `zui.Color` makes every record 64 bytes, `zui.ExtendedColor`
 /// 72. Every byte a kind does not name is zero.
 pub fn Primitives(comptime Color: type) type {
@@ -99,12 +129,40 @@ pub fn Primitives(comptime Color: type) type {
             color: Color,
         };
 
+        /// One straight piece of a stroke, which also covers its side of
+        /// each joint with the pieces before and after it.
+        pub const Segment = extern struct {
+            header: SegmentHeader,
+            /// Before, from, to, after, in its own pixels; `before` is zero
+            /// when `start` is a cap, and `after` when `finish` is.
+            points: [4][2]f32,
+            /// At each of `points`, zero at one that is zero.
+            half_widths: [4]f32,
+            from_color: Color,
+            to_color: Color,
+        };
+
+        /// A strip of a fill 8 device rows tall at most, which reads its
+        /// edges from the scene's edge table.
+        pub const FillBand = extern struct {
+            header: FillHeader,
+            /// On whole device pixels.
+            bounds: [4]f32,
+            /// Into the scene's edges.
+            first_edge: u32,
+            edge_count: u32,
+            reserved: [24]u8 = @splat(0),
+            color: Color,
+        };
+
         pub const Primitive = extern union {
             header: Header,
             rectangle: Rectangle,
             glyph: Glyph,
             image: Image,
             shadow: Shadow,
+            segment: Segment,
+            fill: FillBand,
 
             pub fn kind(primitive: *const Primitive) Kind {
                 return primitive.header.kind;
@@ -123,6 +181,10 @@ pub fn Primitives(comptime Color: type) type {
             std.debug.assert(@offsetOf(Glyph, "atlas") == 24 and @offsetOf(Glyph, "color") == 56 and @offsetOf(Glyph, "page") == 56 + @sizeOf(Color));
             std.debug.assert(@offsetOf(Image, "source") == 40 and @offsetOf(Image, "tint") == 56 and @offsetOf(Image, "texture") == 56 + @sizeOf(Color));
             std.debug.assert(@offsetOf(Shadow, "blur") == 40 and @offsetOf(Shadow, "color") == 56);
+            std.debug.assert(@sizeOf(SegmentHeader) == @sizeOf(Header) and @offsetOf(SegmentHeader, "clip") == @offsetOf(Header, "clip") and @offsetOf(SegmentHeader, "transform") == @offsetOf(Header, "transform"));
+            std.debug.assert(@sizeOf(FillHeader) == @sizeOf(Header) and @offsetOf(FillHeader, "clip") == @offsetOf(Header, "clip") and @offsetOf(FillHeader, "transform") == @offsetOf(Header, "transform"));
+            std.debug.assert(@offsetOf(Segment, "points") == 8 and @offsetOf(Segment, "half_widths") == 40 and @offsetOf(Segment, "from_color") == 56 and @offsetOf(Segment, "to_color") == 56 + @sizeOf(Color));
+            std.debug.assert(@offsetOf(FillBand, "bounds") == 8 and @offsetOf(FillBand, "first_edge") == 24 and @offsetOf(FillBand, "edge_count") == 28 and @offsetOf(FillBand, "color") == 56);
         }
     };
 }

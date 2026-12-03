@@ -1,7 +1,7 @@
 const std = @import("std");
 
 /// What a scene builder holds a fixed number of, by name.
-pub const Capacity = enum { primitives, clips, transforms, textures, batches };
+pub const Capacity = enum { primitives, clips, transforms, textures, batches, edges };
 
 /// What a scene was drawn without, by name, because this device cannot
 /// draw it: each is drawn another way.
@@ -16,6 +16,10 @@ pub const Lowering = enum {
     /// An `ExtendedColor` past what the device's target holds, clamped to
     /// 0 and 1.
     extended_color,
+    /// A path on a device that draws no segments or bands, drawn as
+    /// rectangles: its fill a rectangle for each run of each pixel row
+    /// inside it, its stroke dots along its line.
+    path,
 };
 
 /// What building one scene left out and lowered.
@@ -25,6 +29,10 @@ pub const Diagnostics = struct {
     /// out: commands inside a clip or transform that was left out are not
     /// asked of, so with one this is at least what the frame needs.
     needed: std.EnumArray(Capacity, u32) = .initFill(0),
+    /// The most each capacity was asked of by any frame since the builder's
+    /// `init`, at whatever scale: what to size the capacities by for the
+    /// densest display the application meets.
+    peak_needed: std.EnumArray(Capacity, u32) = .initFill(0),
     /// Commands left out because a capacity was full, by that capacity.
     left_out: std.EnumArray(Capacity, u32) = .initFill(0),
     /// The id of the first command each capacity left out.
@@ -47,6 +55,10 @@ pub const Diagnostics = struct {
     /// frame to the next filled their store: each was drawn the same, more
     /// slowly. Not a failure.
     texts_not_stored: u32 = 0,
+    /// The segments this frame's strokes made.
+    segments: u32 = 0,
+    /// The bands this frame's fills made.
+    bands: u32 = 0,
     /// Primitives not made because they touch no pixel or are transparent.
     /// Not a failure.
     culled: u32 = 0,

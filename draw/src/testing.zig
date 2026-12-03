@@ -36,7 +36,7 @@ pub fn expectGuarantees(scene: anytype) !void {
             switch (primitive.header.kind) {
                 .glyph => try testing.expect(batch.slotOf(primitive.glyph.page) != null),
                 .image => try testing.expect(batch.slotOf(primitive.image.texture) != null),
-                .rectangle, .shadow => {},
+                .rectangle, .shadow, .segment, .fill => {},
             }
         }
     }
@@ -66,8 +66,47 @@ pub fn expectGuarantees(scene: anytype) !void {
                 try expectShape(primitive.shadow.bounds, primitive.shadow.radii);
                 try testing.expect(primitive.shadow.blur >= 0 and primitive.shadow.blur <= scene_builder.radius_limit);
             },
+            .segment => try expectSegment(primitive.segment),
+            .fill => {
+                const band = primitive.fill;
+                try testing.expectEqual(0, band.header.transform);
+                try expectShape(band.bounds, @splat(0));
+                for (band.bounds) |side| try testing.expectEqual(@floor(side), side);
+                try testing.expect(band.bounds[3] - band.bounds[1] <= 8);
+                try testing.expect(band.edge_count > 0 and band.first_edge + band.edge_count <= scene.edges.len);
+                for (scene.edges[band.first_edge..][0..band.edge_count]) |edge| {
+                    try expectFiniteBox(edge);
+                    try testing.expect(edge[1] != edge[3]);
+                }
+            },
         }
     }
+}
+
+fn expectSegment(segment: anytype) !void {
+    const header = segment.header;
+    const starts_with_cap = !isJoin(header.start);
+    const finishes_with_cap = !isJoin(header.finish);
+    for (segment.points, segment.half_widths, 0..) |point, half_width, index| {
+        try expectFiniteBox(point ++ point);
+        try testing.expect(half_width >= 0 and half_width <= scene_builder.radius_limit);
+        const is_zero = (index == 0 and starts_with_cap) or (index == 3 and finishes_with_cap);
+        if (is_zero) {
+            try testing.expectEqual([2]f32{ 0, 0 }, point);
+            try testing.expectEqual(0, half_width);
+        }
+    }
+    const shortest_squared = (1.0 / 1024.0) * (1.0 / 1024.0);
+    const first: usize = if (starts_with_cap) 1 else 0;
+    const last: usize = if (finishes_with_cap) 2 else 3;
+    for (segment.points[first..last], segment.points[first + 1 .. last + 1]) |point, next| {
+        const d: [2]f32 = .{ next[0] - point[0], next[1] - point[1] };
+        try testing.expect(d[0] * d[0] + d[1] * d[1] >= shortest_squared);
+    }
+}
+
+fn isJoin(end: anytype) bool {
+    return end == .round_join or end == .mitre_join or end == .bevel_join;
 }
 
 fn expectFinite(value: f32) !void {
