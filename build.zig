@@ -60,6 +60,8 @@ const core_steps_taking_arguments = [_]struct { step: []const u8, executable: []
 };
 
 pub fn build(b: *std.Build) void {
+    // A test's run is cached under its seed, so a seed new to every build would rerun every test.
+    if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     // Passed on only when given: core instantiated with different options is a second `zui` module, whose types match no one else's.
@@ -275,7 +277,7 @@ fn runInPackage(b: *std.Build, package: []const u8, package_step: []const u8) *s
             else => {},
         }
     }
-    // A test's run is cached under its seed, so a package given a seed of its own would run its tests again.
+    // On GitHub Actions every package runs under the one random seed its failure reports.
     run.addArgs(&.{ "--seed", b.fmt("0x{x}", .{b.graph.random_seed}) });
     // A local cache named outside the checkout is shared by every checkout.
     run.removeEnvironmentVariable("ZIG_LOCAL_CACHE_DIR");

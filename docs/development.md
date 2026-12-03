@@ -51,7 +51,7 @@ Run these from the root:
 | `zig build bench-install` | install the benchmark executable into `zig-out/bin`, as `bench-compare` does to run one scenario at a time; a base from before this step is compared one whole run at a time instead, which a scenario's position in the run can bias |
 | `zig build bench-compare -- --calibrate` | compare `HEAD` with itself and save each time's noise band for this machine's setup; run it once per machine, and again after changing the setup |
 | `zig build docs` | generate API documentation into `zig-out/docs` |
-| `zig build test-all` | run `zig build test` in every package's directory, each as a process of its own, the packages side by side, each one's output shown when it ends; `-Dtarget`, `-Doptimize`, `-Dtest-filter`, core's options and the build's `--seed` are passed on, so `--seed <n>` given twice runs no unchanged test twice. `-Dpackages=<directory>[,<directory>…]`, given once with commas or more than once, runs it in those packages alone (`-Dpackages=apps/tour,draw`); a name that is no package fails the step, and `-Dpackages=` with none runs in no package. Each package builds with its own `.zig-cache`, whatever `ZIG_LOCAL_CACHE_DIR` says |
+| `zig build test-all` | run `zig build test` in every package's directory, each as a process of its own, the packages side by side, each one's output shown when it ends; `-Dtarget`, `-Doptimize`, `-Dtest-filter`, core's options and the build's seed are passed on. `-Dpackages=<directory>[,<directory>…]`, given once with commas or more than once, runs it in those packages alone (`-Dpackages=apps/tour,draw`); a name that is no package fails the step, and `-Dpackages=` with none runs in no package. Each package builds with its own `.zig-cache`, whatever `ZIG_LOCAL_CACHE_DIR` says |
 | `zig build check-all` | run `zig build check` in every package's directory, the packages side by side, each one's output shown when it ends; `-Dtarget` and `-Doptimize` are passed on, and `-Dpackages` limits it as it does `test-all` |
 | `zig build fmt` | format every Zig source file |
 | `zig build fmt-check` | fail if any file is not formatted, as CI does |
@@ -60,8 +60,23 @@ Run these from the root:
 | `zig build gate` | check what the working tree changes since its upstream branch, natively and in Debug: formatting, `check` for this machine, Windows and macOS, and the tests of the packages it reaches (see *CI on this machine*, below); `-- --help` lists its options |
 | `zig build ci` | rerun CI's Linux jobs for what `HEAD` changes since its upstream branch in a container, and its Windows and macOS legs as cross-checks (see *CI on this machine*, below); no longer what a push runs; `-- --help` lists its options |
 | `zig build clean` | delete every package's `zig-out`, `.zig-cache` and `zig-pkg`, which the next build makes again, keeping the noise bands `bench-compare -- --calibrate` saved in the root's `.zig-cache/bench-compare`; it skips a package a `zig` process is running in. `-- --ci` also deletes local CI's caches in `.git/local-ci` (see *CI on this machine*, below) unless a local CI or gate run is using them, `-- --trim` deletes only what is past its limits, a package's `.zig-cache` with no build for 14 days or over 20 GiB and local CI's caches as a run trims them, and `-- --dry-run` names what it would delete. It runs `tools/clean.py`, which needs only Python 3 and runs on its own as `python3 tools/clean.py` |
-| `zig build warm` | build what `zig build gate -- --all` builds, a package at a time, so that a gate after `clean` starts warm rather than outliving the `pre-push` hook's ten minutes: the root's `check` for this machine, `wasm32-freestanding` and `powerpc-linux`, then for each package its `check` for this machine, Windows and macOS and its Debug `test`, all with `--seed 0`: a test's run is cached under its seed, so a test whose binary has not changed is not run again by the next warm. Ctrl+C asks the running command to stop, as local CI stops its containers, and a second kills it. Each command is stopped at ten minutes, and one that is needs splitting; a failing command is reported at the end, what it built still cached. `-- --ci` then builds local CI's container image, in a command of its own, and runs every leg of local CI on `HEAD`, `--jobs` of them in each command (five by default), with `--seed 0` too, to warm `.git/local-ci`, and `-- --list` names the commands and runs none. It runs `tools/warm.py` |
+| `zig build warm` | build what `zig build gate -- --all` builds, a package at a time, so that a gate after `clean` starts warm rather than outliving the `pre-push` hook's ten minutes: the root's `check` for this machine, `wasm32-freestanding` and `powerpc-linux`, then for each package its `check` for this machine, Windows and macOS and its Debug `test`. Ctrl+C asks the running command to stop, as local CI stops its containers, and a second kills it. Each command is stopped at ten minutes, and one that is needs splitting; a failing command is reported at the end, what it built still cached. `-- --ci` then builds local CI's container image, in a command of its own, and runs every leg of local CI on `HEAD`, `--jobs` of them in each command (five by default), to warm `.git/local-ci`, and `-- --list` names the commands and runs none. It runs `tools/warm.py` |
 | `zig build hooks` | have git run the hooks in `.githooks/` (sets `core.hooksPath`), and `git blame` skip the commits in `.git-blame-ignore-revs`; run it once per clone |
+
+## Test seeds
+
+Zig caches a test's run under the seed it is given, and `zig build`
+picks a new seed each time unless told, which would run every test
+again. So every package's `build()` sets the seed to 0 unless
+`GITHUB_ACTIONS` is set: the gate, the hooks, `warm`, local CI's legs
+and any `zig build` typed here run an unchanged test once, and only CI's
+own runs pick a random seed. A failing test's command shows the seed it
+ran under (`--seed=0x…`); to run it here with that seed, give it with
+`GITHUB_ACTIONS` set:
+
+```sh
+GITHUB_ACTIONS=true zig build test --seed 0x1c3f9a2b
+```
 
 ## Markdown
 
@@ -377,15 +392,14 @@ local CI and the gate hold over 20 GiB together, the least recently
 built of them. A cache is deleted whole, as setup-zig empties one past
 its limit: with only some entries deleted, Zig can take a manifest for a
 hit whose output is gone. `zig build clean -- --trim` trims them the
-same way between runs. `-- --seed <n>` gives every `zig build` in a leg
-that seed, through a `zig` put first on the leg's `PATH`, so a test
-whose binary has not changed is not run again (CI's own runs, and local
-CI's without it, pick a new seed each time). `-- --all` runs every job,
-`-- --only <regex>` the legs whose names match, `-- --list` names them
-without running them, and `-- --base <commit> --head <commit>` tests
-another change. Stopped by Ctrl+C or SIGTERM, as the hook's `timeout`
-stops it, it stops every leg it started. It needs uv and Docker, which
-the user must be able to reach without `sudo`.
+same way between runs. Its legs run with the seed of 0 every local build
+has (see *Test seeds*), so a test whose binary has not changed is not
+run again. `-- --all` runs every job, `-- --only <regex>` the legs whose
+names match, `-- --list` names them without running them, and
+`-- --base <commit> --head <commit>` tests another change. Stopped by
+Ctrl+C or SIGTERM, as the hook's `timeout` stops it, it stops every leg
+it started. It needs uv and Docker, which the user must be able to reach
+without `sudo`.
 
 Why the benchmarks are trusted, and how to profile, quiet the machine
 and compare machines, is in [benchmarking.md](benchmarking.md).

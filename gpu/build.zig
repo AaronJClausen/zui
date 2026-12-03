@@ -3,6 +3,8 @@ const builtin = @import("builtin");
 const shader_sources = @import("src/shader_sources.zig");
 
 pub fn build(b: *std.Build) void {
+    // A test's run is cached under its seed, so a seed new to every build would rerun every test.
+    if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};

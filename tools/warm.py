@@ -21,8 +21,6 @@ from gate import CORE, package_commands, root_build_commands
 
 COMMAND_LIMIT_SECONDS = 600
 STOP_GRACE_SECONDS = 30
-# A test's run is cached under the seed it is given, and zig build picks a new one each time unless told.
-UNCHANGING_TEST_SEED = ["--seed", "0"]
 LOCAL_CI = pathlib.Path("tools/ci/local_ci.py")
 
 
@@ -53,7 +51,7 @@ def gate_warming_commands():
     commands = root_build_commands(core_reached=True)
     for package in every_package():
         commands += package_commands([package], every_package_reached=False)
-    return [[*command, *UNCHANGING_TEST_SEED] for command in commands]
+    return commands
 
 
 def local_ci_warming_commands(legs_at_once):
@@ -63,7 +61,7 @@ def local_ci_warming_commands(legs_at_once):
     for first in range(0, len(legs), legs_at_once):
         names = legs[first : first + legs_at_once]
         only = "^(" + "|".join(re.escape(name) for name in names) + ")$"
-        commands.append(["uv", "run", "--quiet", "--script", str(LOCAL_CI), "--all", "--jobs", str(legs_at_once), *UNCHANGING_TEST_SEED, "--only", only])
+        commands.append(["uv", "run", "--quiet", "--script", str(LOCAL_CI), "--all", "--jobs", str(legs_at_once), "--only", only])
     return commands
 
 
