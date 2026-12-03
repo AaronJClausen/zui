@@ -15,16 +15,16 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
 const zui_app = @import("zui_app");
 const zui_truetype = @import("zui_truetype");
 const capture = if (builtin.os.tag == .windows) @import("capture.zig") else struct {};
 const check_watchdog = @import("check_watchdog.zig");
 const zui = @import("zui");
+const window_renderer = @import("window_renderer.zig");
 const Host = zui_host.Host;
-const Renderer = zui_sokol.Renderer;
+const Renderer = window_renderer.WindowRenderer;
 
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = zui_truetype.Text }));
+const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = zui_truetype.Text }));
 
 const Palette = struct {
     background: zui.Color,
@@ -111,7 +111,8 @@ pub fn main(init: std.process.Init) !void {
     defer host.deinit();
 
     var text: zui_truetype.Text = .{};
-    var renderer: Renderer = try .initForSurface(&text, host.zuiSurface(.main));
+    var renderer: Renderer = .{};
+    try renderer.init(.{ .gpa = gpa, .io = io, .surface = host.zuiSurface(.main) }, &text);
     defer renderer.deinit();
     renderer.clear_color = .{ .r = 0, .g = 0, .b = 0, .a = 0 };
 

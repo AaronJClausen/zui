@@ -161,7 +161,7 @@ Slices, Windows first, as the owner asks:
   scene of the test card with an allocator that fails after it
 - [ ] with no backend starting, the CPU renderer draws and the renderer
   says why each backend failed
-- [ ] no target of `hosts/native/` names `zui_sokol`
+- [x] no target of `hosts/native/` names `zui_sokol`
 
 **Waits for** `18-gpu:03-direct3d` (its window swapchain, for slice 2;
 slice 1 needs only what is done: `18-gpu:01-contract`,
@@ -171,7 +171,7 @@ slice 1 needs only what is done: `18-gpu:01-contract`,
 
 **Spec.** §3.2, §16.2, §16.4, §16.8.
 
-**Status.** In progress: slices 1, 2 and 3 done. `renderers/gpu/`, the
+**Status.** In progress: slices 1 to 4 done. `renderers/gpu/`, the
 module `zui_gpu_renderer`, draws `offscreen` surfaces in `.sdr` and
 `.scrgb_fp16` (a half-float texture) through `zui_gpu.Gpu`, with images
 (`makeImage`, `updateImage`, `destroyImage`), materials by their
@@ -303,5 +303,44 @@ later Debug and ReleaseSafe runs 720.
 
 `init` returns `error.NoBackendStarted` with the report until slice 5.
 `card_drawing.zig` stays in `gpu/direct3d/` and `gpu/gl/`, whose own
-tests still draw through it. Next, slice 4: every other target of
-`hosts/native/` on the GPU renderer.
+tests still draw through it.
+
+Slice 4 moves every other target of `hosts/native/` to the GPU renderer
+through `examples/window_renderer.zig`: the review, the profile viewer,
+`theme`, `services`, `title-bar`, `many-windows`, `material`, and on
+Windows `remote`, `hdr` and `accessible`, the four that kept a renderer
+of their own (`services`, `title-bar`, `many-windows`, `accessible`) now
+using `WindowRenderer`. `terminate-check`, `capture`, `scrgb_capture`
+and `check_watchdog` never drew through sokol. `windowRenderer` in
+`build.zig` is the one place a target takes its renderer,
+`sokolDeclaring` and the `zui_sokol` entry of `build.zig.zon` are gone,
+and `zig build check` builds for the host, `x86_64-windows` and
+`aarch64-macos`. Only the unused `examples/sokol_renderer.zig` still
+names `zui_sokol`, which `18-gpu:08-retire-sokol` deletes. What the
+targets used of sokol had an equivalent: the review's workbench makes
+its images with the renderer's `makeImage` (the new image shown before
+the old is destroyed, a failure leaving the slot as it was) where it
+made sokol_gfx images and a sampler, and `material`'s check calls
+`Renderer.presentsAlpha`, new, which says whether a window's swapchain
+was made to keep its alpha, as its surface asked (and always on Win32);
+the backend's own answer that its display has an alpha configuration is
+not reachable through the contract, so the check sees only what was
+asked, recorded in ARCHITECTURE.md §7. The conformance suite asserts it
+for a second window before attach, attached and detached.
+
+On Hyprland (Wayland) and on Xwayland (`ZUI_HOST_BACKEND=x11`), the RTX
+2060 SUPER's OpenGL, Debug: `smoke` passes on both (theme restyled in
+4.6 ms; the tour's 420 frames and the test card's 6 with 0 layer
+overflows, 0 glyph atlas overflows and diagnostics ok; the test card's
+script; the review's 30 frames; the profile viewer's 7 screens of 10
+frames, 0 allocations after opening); `services`, `title-bar`,
+`many-windows` and `material` with `--check` pass on both,
+`material --frames 30` on Wayland, and the review's workbench
+(`--workbench Button --design`, `--frames 60`) passes on both,
+`--measure-restyle 10` on Wayland at a median of 14.4 ms and 15.0 ms at
+most from save to the frame that showed it (the review's 50 ms bar).
+`zig build test` and `conformance` in `hosts/native/` (Wayland, and X11)
+and `renderers/gpu/`'s `check`, `test` and `conformance` on both display
+servers pass. `hdr`, `accessible` and `remote` run on Windows alone and
+were compiled for `x86_64-windows`, not run. Next, slice 5: the fallback
+to the CPU renderer, with `17-draw:17-cpu-renderer`.

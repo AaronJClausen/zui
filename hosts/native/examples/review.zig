@@ -1,4 +1,4 @@
-//! zui's appearance review on this host, drawn by the sokol renderer in
+//! zui's appearance review on this host, drawn by the GPU renderer in
 //! TrueType fonts, over every `zui_widgets` and `zui_widgets_data`
 //! component at `glance`.
 //!
@@ -17,20 +17,17 @@ const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_draw = @import("zui_draw");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
 const zui_truetype = @import("zui_truetype");
 const zui_review = @import("zui_review");
-const SokolRenderer = @import("sokol_renderer.zig").SokolRenderer;
+const window_renderer = @import("window_renderer.zig");
 const capture = @import("capture.zig");
 
-const sg = zui_sokol.sokol.gfx;
+const Review = zui_review.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text, .renderer_name = window_renderer.name });
 
-const Review = zui_review.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
-
-/// The window is always shown, `--hidden` or not: the sokol renderer draws
-/// only into a window the compositor shows.
+/// The window is always shown, `--hidden` or not: a frame drawn into a window
+/// the compositor never shows can wait in its swap for ever.
 pub fn main(init: std.process.Init) !void {
-    try zui_review.run(ReviewOnHost, init, .{ .title = "zui review (zui_host, sokol)", .size = zui_review.window_size, .resizable = false });
+    try zui_review.run(ReviewOnHost, init, .{ .title = "zui review (zui_host, " ++ window_renderer.name ++ ")", .size = zui_review.window_size, .resizable = false });
 }
 
 /// The most a verdict file written by the review holds: each verdict's
@@ -53,8 +50,8 @@ const ReviewOnHost = struct {
     verdict_file: []u8,
     design_file: []u8,
     design_modified: ?i96 = null,
-    workbench_images: [Review.Bench.most_images]WorkbenchImage = @splat(.{}),
-    workbench_sampler: sg.Sampler = .{},
+    renderer: *Review.Renderer,
+    workbench_images: [Review.Bench.most_images]?Review.Renderer.ImageHandle = @splat(null),
     uploaded_generation: u64 = 0,
     restyles: RestyleMeasurement = .{},
 
@@ -67,12 +64,11 @@ const ReviewOnHost = struct {
         errdefer start.gpa.free(app.verdict_file);
         app.design_file = try start.gpa.alloc(u8, zui_review.max_design_file_bytes + 1);
         app.design_modified = null;
-        app.workbench_images = @splat(.{});
-        app.workbench_sampler = .{};
+        app.renderer = start.renderer;
+        app.workbench_images = @splat(null);
         app.uploaded_generation = 0;
         app.restyles = .{ .wanted = @min(app.review.options.restyle_measurements orelse 0, RestyleMeasurement.most) };
         if (app.review.workbench) |bench| {
-            app.workbench_sampler = sg.makeSampler(.{ .min_filter = .LINEAR, .mag_filter = .LINEAR, .wrap_u = .CLAMP_TO_EDGE, .wrap_v = .CLAMP_TO_EDGE });
             app.uploadWorkbenchImages(bench);
             app.lookAtDesignFile();
         }
@@ -147,15 +143,17 @@ const ReviewOnHost = struct {
     }
 
     /// Each workbench image made again from the workbench's texels, the
-    /// ones before it destroyed.
+    /// ones before it destroyed once the new one is shown. An image that
+    /// could not be made leaves the slot as it was.
     fn uploadWorkbenchImages(app: *ReviewOnHost, bench: *const Review.Bench) void {
-        const size: [2]i32 = .{ @intCast(bench.grid.image_size[0]), @intCast(bench.grid.image_size[1]) };
         for (app.workbench_images[0..bench.imageCount()], 0..) |*workbench_image, slot| {
-            workbench_image.destroy();
-            const image = sg.makeImage(.{ .width = size[0], .height = size[1], .pixel_format = .RGBA8, .data = sg.asRange(bench.imageTexels(slot)) });
-            const view = sg.makeView(.{ .texture = .{ .image = image } });
-            workbench_image.* = .{ .image = image, .view = view };
-            app.review.setImage(slot, zui_sokol.imageOf(view, app.workbench_sampler));
+            const image = app.renderer.makeImage(.{ .size = bench.grid.image_size, .rgba = std.mem.sliceAsBytes(bench.imageTexels(slot)) }) catch |err| {
+                std.log.err("could not make the workbench's image {d}: {t}", .{ slot, err });
+                continue;
+            };
+            app.review.setImage(slot, image);
+            if (workbench_image.*) |previous| app.renderer.destroyImage(previous);
+            workbench_image.* = image;
         }
         app.uploaded_generation = bench.generation;
     }
@@ -228,8 +226,7 @@ const ReviewOnHost = struct {
         if (app.review.session().changed) app.writeVerdicts();
         app.writeReport() catch |err| std.log.err("could not write the report: {t}", .{err});
         if (app.review.workbench != null) {
-            for (&app.workbench_images) |*workbench_image| workbench_image.destroy();
-            sg.destroySampler(app.workbench_sampler);
+            for (app.workbench_images) |held| if (held) |image| app.renderer.destroyImage(image);
         }
         app.gpa.free(app.design_file);
         app.gpa.free(app.verdict_file);
@@ -269,18 +266,6 @@ const ReviewOnHost = struct {
             std.log.err("could not save {s}: this host does not capture its window yet", .{path});
         }
         app.review.closeHost();
-    }
-};
-
-/// A texture of the workbench as sokol_gfx holds it.
-const WorkbenchImage = struct {
-    image: sg.Image = .{},
-    view: sg.View = .{},
-
-    fn destroy(workbench_image: *WorkbenchImage) void {
-        if (workbench_image.view.id != 0) sg.destroyView(workbench_image.view);
-        if (workbench_image.image.id != 0) sg.destroyImage(workbench_image.image);
-        workbench_image.* = .{};
     }
 };
 

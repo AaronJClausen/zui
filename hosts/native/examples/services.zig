@@ -12,7 +12,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
 const zui_truetype = @import("zui_truetype");
 const zui_app = @import("zui_app");
 const zui_async = @import("zui_async");
@@ -20,6 +19,7 @@ const zui_widgets = @import("zui_widgets");
 const zui_design = @import("zui_design");
 const zui = @import("zui");
 const check_watchdog = @import("check_watchdog.zig");
+const window_renderer = @import("window_renderer.zig");
 const win32 = zui_host.windows.win32;
 const host_services = if (builtin.os.tag == .windows) zui_host.windows.services else zui_host.linux.services;
 
@@ -27,7 +27,7 @@ const ServiceReply = zui.ServiceReply(16 * 1024);
 const ServiceSources = struct {
     replies: zui_async.Stream(ServiceReply, .{ .capacity = 4 }) = .{},
 };
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = zui_truetype.Text, .Sources = ServiceSources }));
+const Ui = zui.Context(zui_app.contextConfig(window_renderer.WindowRenderer, .{ .Text = zui_truetype.Text, .Sources = ServiceSources }));
 const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 const services = zui_app.ServicesOf(zui_host.Host);
 
@@ -169,7 +169,7 @@ pub fn main(init: std.process.Init) !void {
 
 const ServicesApp = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = SokolRenderer;
+    pub const Renderer = window_renderer.WindowRenderer;
     pub const Text = zui_truetype.Text;
 
     sources: ServiceSources = .{},
@@ -485,25 +485,6 @@ const Check = struct {
             if (command.payload == .text and std.mem.indexOf(u8, command.payload.text.content, text) != null) return true;
         }
         return false;
-    }
-};
-
-const SokolRenderer = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = zui_host.Host.zui_surfaces;
-    pub const ImageHandle = zui_sokol.Renderer.ImageHandle;
-
-    sokol: zui_sokol.Renderer,
-
-    pub fn init(self: *SokolRenderer, setup: zui.RendererSetup, text: anytype) !void {
-        self.* = .{ .sokol = try .initForSurface(text, setup.surface orelse return error.SurfaceRequired) };
-    }
-
-    pub fn deinit(self: *SokolRenderer) void {
-        self.sokol.deinit();
-    }
-
-    pub fn zuiSubmit(self: *SokolRenderer, surface: zui.Surface, frame: anytype) !void {
-        try self.sokol.zuiSubmit(surface, frame);
     }
 };
 

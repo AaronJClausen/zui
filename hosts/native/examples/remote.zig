@@ -7,18 +7,17 @@
 
 const std = @import("std");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
 const zui_app = @import("zui_app");
 const zui_wire = @import("zui_wire");
 const zui_truetype = @import("zui_truetype");
 const zui_tour = @import("zui_tour");
 const capture = @import("capture.zig");
 const zui = @import("zui");
-const SokolRenderer = @import("sokol_renderer.zig").SokolRenderer;
+const window_renderer = @import("window_renderer.zig");
 
 /// The tour as the viewer's renderer draws it, which the process that runs
 /// it declares for.
-const kit = zui_tour.Kit(.{ .Renderer = SokolRenderer, .FontSystem = zui_truetype.Text, .inspector = false, .renderer_name = "sokol, over zui_wire" });
+const kit = zui_tour.Kit(.{ .Renderer = window_renderer.WindowRenderer, .FontSystem = zui_truetype.Text, .inspector = false, .renderer_name = window_renderer.name ++ ", over zui_wire" });
 const Ui = kit.Ui;
 
 const Mode = union(enum) {
@@ -101,9 +100,10 @@ const TourOverWire = struct {
     }
 };
 
-/// Draws the tour served on `port` in a window of this host, with the sokol
-/// renderer, in the fonts the tour added, in the same order, until the window or the connection closes. With
-/// `check_path`, the input is scripted and the run ends by itself.
+/// Draws the tour served on `port` in a window of this host, with the GPU
+/// renderer, in the fonts the tour added, in the same order, until the
+/// window or the connection closes. With `check_path`, the input is
+/// scripted and the run ends by itself.
 fn view(gpa: std.mem.Allocator, io: std.Io, port: u16, check_path: ?[]const u8) !void {
     const host = try gpa.create(zui_host.Host);
     defer gpa.destroy(host);
@@ -115,7 +115,8 @@ fn view(gpa: std.mem.Allocator, io: std.Io, port: u16, check_path: ?[]const u8) 
     var text: kit.Text = undefined;
     try text.init();
     defer text.deinit();
-    var renderer: zui_sokol.Renderer = try .initForSurface(&text, host.zuiSurface(.main));
+    var renderer: window_renderer.WindowRenderer = .{};
+    try renderer.init(.{ .gpa = gpa, .io = io, .surface = host.zuiSurface(.main) }, &text);
     defer renderer.deinit();
     renderer.clear_color = kit.backgroundOf(&.{});
 

@@ -15,13 +15,13 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
 const zui_truetype = @import("zui_truetype");
 const zui_app = @import("zui_app");
 const zui_async = @import("zui_async");
 const zui_widgets = @import("zui_widgets");
 const zui_design = @import("zui_design");
 const zui = @import("zui");
+const window_renderer = @import("window_renderer.zig");
 const win32 = zui_host.windows.win32;
 const x11 = zui_host.linux.x11;
 
@@ -31,7 +31,7 @@ const x11 = zui_host.linux.x11;
 const check_windows_shown = builtin.os.tag != .windows;
 
 const WindowSources = struct { shared_count: zui_async.Latest(u32) = .{} };
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = zui_truetype.Text, .Sources = WindowSources }));
+const Ui = zui.Context(zui_app.contextConfig(window_renderer.WindowRenderer, .{ .Text = zui_truetype.Text, .Sources = WindowSources }));
 const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 const ids = zui.ids(.{ "root", "add_here", "add_everywhere", "open", "close" });
 
@@ -75,7 +75,7 @@ const Slot = struct {
 
 const ManyWindowsApp = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = SokolRenderer;
+    pub const Renderer = window_renderer.WindowRenderer;
     pub const Text = zui_truetype.Text;
 
     host: *Host = undefined,
@@ -480,35 +480,6 @@ fn processCpuNanoseconds() u64 {
 fn nanosecondsOf(time: anytype) u64 {
     return @as(u64, @intCast(time.sec)) * std.time.ns_per_s + @as(u64, @intCast(time.usec)) * std.time.ns_per_us;
 }
-
-/// The sokol renderer as `zui_app` opens one, with each window after the
-/// first attached to it.
-const SokolRenderer = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = zui_host.Host.zui_surfaces;
-    pub const ImageHandle = zui_sokol.Renderer.ImageHandle;
-
-    sokol: zui_sokol.Renderer,
-
-    pub fn init(self: *SokolRenderer, setup: zui.RendererSetup, text: anytype) !void {
-        self.sokol = try .initForSurface(text, setup.surface orelse return error.SurfaceRequired);
-    }
-
-    pub fn deinit(self: *SokolRenderer) void {
-        self.sokol.deinit();
-    }
-
-    pub fn zuiSubmit(self: *SokolRenderer, surface: zui.Surface, frame: anytype) !void {
-        try self.sokol.zuiSubmit(surface, frame);
-    }
-
-    pub fn zuiAttachSurface(self: *SokolRenderer, surface: zui.Surface) !void {
-        try self.sokol.zuiAttachSurface(surface);
-    }
-
-    pub fn zuiDetachSurface(self: *SokolRenderer, surface: zui.Surface) void {
-        self.sokol.zuiDetachSurface(surface);
-    }
-};
 
 /// zui's default design in dark, resolved during the build.
 const widget_tokens: zui.design.Tokens(Ui, void) = resolved: {

@@ -21,6 +21,7 @@ const GpuRenderer = struct {
     pub const zui_output_formats = Gpu.zui_output_formats;
     pub const zui_render_thread = Gpu.zui_render_thread;
     pub const ImageHandle = Gpu.ImageHandle;
+    pub const ImagePixels = Gpu.ImagePixels;
     pub const MaterialHandle = Gpu.MaterialHandle;
 
     gpu: Gpu = .{},
@@ -78,5 +79,17 @@ const GpuRenderer = struct {
 
     pub fn glyphOverflows(self: *const GpuRenderer) u32 {
         return self.gpu.glyphOverflows();
+    }
+
+    pub fn presentsAlpha(self: *GpuRenderer, surface: zui.Surface) bool {
+        return self.gpu.presentsAlpha(surface);
+    }
+
+    pub fn makeImage(self: *GpuRenderer, pixels: ImagePixels) !ImageHandle {
+        return self.gpu.makeImage(pixels);
+    }
+
+    pub fn destroyImage(self: *GpuRenderer, image: ImageHandle) void {
+        self.gpu.destroyImage(image);
     }
 };

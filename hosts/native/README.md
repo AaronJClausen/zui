@@ -41,17 +41,16 @@ and on Windows a host made with `create` starts them with
 too, or after it with `Host.fakeServices(fake)`, before the first
 service call.
 
-The tour and the test card are drawn by the GPU renderer
-(`renderers/gpu/`); the other examples below by the sokol renderer.
+Every example below is drawn by the GPU renderer (`renderers/gpu/`),
+through `examples/window_renderer.zig`.
 
 ## Development
 
-Run from `hosts/native/`; the examples fetch sokol-zig for the sokol
-renderer that draws them, and on Linux the build needs
-`libwayland-dev libxkbcommon-dev libegl-dev`, X11's
-`libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libxkbcommon-x11-dev`,
-and for the examples sokol's
-`libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev`:
+Run from `hosts/native/`; the build fetches nothing, and on Linux needs
+`libwayland-dev libxkbcommon-dev` and X11's
+`libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libxkbcommon-x11-dev`.
+The GPU renderer opens `libEGL.so.1` and `libwayland-egl.so.1` when it
+starts:
 
 | Command | What it does |
 |---|---|
@@ -62,8 +61,8 @@ and for the examples sokol's
 | `zig build tour` | run the tour, drawn by the GPU renderer, on Direct3D 12 on Windows and on OpenGL, or OpenGL ES, through EGL on Wayland or X11 on Linux; `-- --visit-every-screen 30` shows every screen the host offers for 30 frames each and quits, failing unless every frame was clean, `-- --list-screens` prints them, `-- --measure-idle` reports the CPU used over 10 idle seconds |
 | `zig build smoke` | run the theme's check, the tour through every screen, the test card's scenes and, on Linux, its script, the review, and the profile viewer through every screen on its test's trace, one after another, each in a window and each rerun every time; needs a display |
 | `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the renderer the tour is; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits, failing unless every frame was clean, and `-- --script` runs its [script](../../apps/test_card/README.md#the-script) and quits, exiting with an error at the first step that fails (Linux; on Windows it says the host cannot run it and quits without failing) |
-| `zig build review` | run the [appearance review](../../apps/review/README.md), drawn by the sokol renderer; `-- --frames 60` draws and quits, `-- --verdicts <path>` keeps the verdicts, `-- --images <dir> --report <dir>` saves an image of each permutation, drawn by the CPU reference, and the report beside them, `-- --workbench <component> --design <path>` opens the workbench, restyled when the file is saved, and `-- --screenshot <path>` saves the window (Windows) |
-| `zig build profile-viewer` | run the [profile viewer](../../apps/profile/README.md) on a trace, drawn by the sokol renderer: `-- <trace> [<report.json>]`, the report beside the trace by default; `-- --screen <name>` starts on a screen, `-- --frames <n>` quits after `n` frames, and `-- --visit-every-screen 30` shows every screen for 30 frames and quits, failing unless every frame was clean. It installs `zui-profile-viewer`, which `zui-profile view` starts |
+| `zig build review` | run the [appearance review](../../apps/review/README.md), drawn by the renderer the tour is, the workbench's images made through its `makeImage`; `-- --frames 60` draws and quits, `-- --verdicts <path>` keeps the verdicts, `-- --images <dir> --report <dir>` saves an image of each permutation, drawn by the CPU reference, and the report beside them, `-- --workbench <component> --design <path>` opens the workbench, restyled when the file is saved, and `-- --screenshot <path>` saves the window (Windows) |
+| `zig build profile-viewer` | run the [profile viewer](../../apps/profile/README.md) on a trace, drawn by the renderer the tour is: `-- <trace> [<report.json>]`, the report beside the trace by default; `-- --screen <name>` starts on a screen, `-- --frames <n>` quits after `n` frames, and `-- --visit-every-screen 30` shows every screen for 30 frames and quits, failing unless every frame was clean. It installs `zui-profile-viewer`, which `zui-profile view` starts |
 | `zig build material` | show the system material, or its fallback; `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames |
 | `zig build hdr` | show HDR white beside SDR white (Windows) |
 | `zig build remote` | run the tour in another process and draw it here, over `zui_wire` (Windows) |
@@ -615,17 +614,18 @@ presents alpha exactly where the surface is `transparent`, also on a
 second hidden window asked to be (on X11, one the host makes with its
 32-bit visual as if the desktop blurred), then prints the backend and
 quits without drawing; `-- --frames 120` draws 120 frames and quits. The
-renderer clears to transparent and must keep its alpha: the sokol
-renderer does, with D3D11, through a swapchain DirectComposition
-composes into the window; Windows ignores the alpha of an OpenGL window,
-so with `-Dgl=true` the backdrop would be added under every pixel.
+renderer clears to transparent and must keep its alpha: the GPU renderer
+does, on Windows through a Direct3D 12 swapchain DirectComposition
+composes into the window, and on Wayland and X11 through an EGL surface
+whose configuration has alpha. Its `presentsAlpha` says whether the
+window's swapchain was made to keep it, as the surface asked.
 
 ## HDR white
 
 `zig build hdr` shows boxes of SDR white and of two and four times it,
 in `zui.ExtendedColor`, with the output format and `hdr_headroom` the
 window got. On a monitor in HDR the host opens it in `.scrgb_fp16` and
-the sokol renderer draws into a half-float scRGB swapchain, so the
+the GPU renderer draws into a half-float scRGB swapchain, so the
 brighter boxes show brighter; elsewhere all three show as SDR white.
 `-- --measure` reads the boxes back off the desktop in scRGB, where 1.0
 is 80 nits, through DXGI's desktop duplication, and fails if twice SDR
@@ -811,9 +811,9 @@ is no custom title bar and `--check` fails saying so.
 `zui_app`: each declares its own UI in a context of its own and counts
 its own clicks, and a count shared by both is published into each
 window's `zui_async.Latest(u32)`. Any window opens another or closes
-itself, and the run ends with the last. The sokol renderer draws each
-through its own swapchain on one device, or on Linux through its own EGL
-surface on one context. It runs on Windows and on Linux.
+itself, and the run ends with the last. The GPU renderer draws each
+through its own swapchain on one device. It runs on Windows and on
+Linux.
 
 ```sh
 zig build many-windows                         # interactive windows
@@ -850,13 +850,13 @@ answered the window's last frame, which the host suite checks.
 
 `zig build tour` runs [the tour](../../apps/tour/README.md) on this
 host, and `zig build test-card` runs the test card the same way
-(`hosts/native/examples/test_card.zig`). The GPU renderer draws them,
-and neither has `zui_sokol` in its build: on Windows it presents to a
-`win32` window through a Direct3D 12 swapchain that DirectComposition
-composes; on Linux to a `wayland` surface or an `x11` window through
-OpenGL, or OpenGL ES where OpenGL does not start, on the window's EGL
-display. `examples/window_renderer.zig` names the renderer, and
-`windowRenderer` in `build.zig` adds its package.
+(`hosts/native/examples/test_card.zig`). The GPU renderer draws them, as
+it does every example here, and none has `zui_sokol` in its build: on
+Windows it presents to a `win32` window through a Direct3D 12 swapchain
+that DirectComposition composes; on Linux to a `wayland` surface or an
+`x11` window through OpenGL, or OpenGL ES where OpenGL does not start,
+on the window's EGL display. `examples/window_renderer.zig` names the
+renderer, and `windowRenderer` in `build.zig` adds its package.
 `hosts/native/examples/tour.zig` is the target: it names the tour, this
 host, that renderer and the font system, and adds the screenshot this
 host's window gives:
@@ -908,10 +908,10 @@ cannot run the script and quits without failing.
 ## The tour in another process
 
 `zig build remote` runs the same tour in a second process, declared for
-the sokol renderer that draws it here and measured in the same fonts,
+the GPU renderer that draws it here and measured in the same fonts,
 added in the same order, so the stream's fingerprint matches, on
 `zui_wire`'s host and renderer, and draws it here: a `zui_wire.Client`
-joins this host and the sokol renderer to it over a loopback TCP
+joins this host and the GPU renderer to it over a loopback TCP
 connection, sending this window's input and drawing the frames that come
 back, each written as the changes from the one before. Closing the
 window ends the tour's process.

@@ -45,4 +45,8 @@ Look again at the Linux link workaround, LLVM and LLD for the system's
 
 **Spec.** §3.2, §16.4.
 
-**Status.** Not started.
+**Status.** Not started. `hosts/native/` already names no `zui_sokol`
+(`18-gpu:09-gpu-renderer`'s slice 4): its `sokolDeclaring` and its
+`build.zig.zon` entry are gone, and
+`hosts/native/examples/sokol_renderer.zig` is unused and left for this
+item to delete.

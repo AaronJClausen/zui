@@ -1,4 +1,4 @@
-//! zui's profile viewer on this host, drawn by the sokol renderer in
+//! zui's profile viewer on this host, drawn by the GPU renderer in
 //! TrueType fonts, on a trace `zui_profile` wrote and the `report.json`
 //! `zui-profile report` wrote beside it. `zui-profile view <trace>` writes
 //! the report and starts this program.
@@ -15,9 +15,9 @@ const zui_app = @import("zui_app");
 const zui_host = @import("zui_host");
 const zui_truetype = @import("zui_truetype");
 const zui_profile_viewer = @import("zui_profile_viewer");
-const SokolRenderer = @import("sokol_renderer.zig").SokolRenderer;
+const window_renderer = @import("window_renderer.zig");
 
-const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text, .renderer_name = window_renderer.name });
 
 /// The largest trace read: a run of hours at the default capacities.
 const most_trace_bytes = 8 << 30;
@@ -27,7 +27,7 @@ const most_report_bytes = 64 << 20;
 pub fn main(init: std.process.Init) !void {
     const session = try init.gpa.create(zui_app.Session(ViewerOnHost));
     defer init.gpa.destroy(session);
-    try session.start(.{ .gpa = init.gpa, .io = init.io, .process = init }, .{ .title = "zui profile viewer (zui_host, sokol)", .size = zui_profile_viewer.window_size });
+    try session.start(.{ .gpa = init.gpa, .io = init.io, .process = init }, .{ .title = "zui profile viewer (zui_host, " ++ window_renderer.name ++ ")", .size = zui_profile_viewer.window_size });
     {
         errdefer session.stop();
         while (try session.step()) |next| session.wait(next);

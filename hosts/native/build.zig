@@ -141,10 +141,10 @@ fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     return test_card;
 }
 
-/// zui's appearance review on this host, drawn by the sokol renderer as the
-/// tour is, with the images of each permutation drawn by the CPU reference.
-fn addReview(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+/// zui's appearance review on this host, drawn by the renderer the tour
+/// is, with the images of each permutation drawn by the CPU reference.
+fn addReview(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) *std.Build.Step.Compile {
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const review = b.addExecutable(.{
         .name = "zui-host-review",
@@ -156,7 +156,7 @@ fn addReview(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
                 .{ .name = "zui_host", .module = host_module },
                 .{ .name = "zui", .module = core.module("zui") },
                 .{ .name = "zui_app", .module = core.module("zui_app") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
                 .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
                 .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.on(target, optimize)).module("zui_review") },
@@ -172,10 +172,10 @@ fn addReview(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
     return review;
 }
 
-/// zui's profile viewer on this host, drawn by the sokol renderer as the
-/// tour is, on a trace and its `report.json`.
-fn addProfileViewer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?ProfileViewer {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+/// zui's profile viewer on this host, drawn by the renderer the tour is,
+/// on a trace and its `report.json`.
+fn addProfileViewer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ProfileViewer {
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const viewer_dependency = b.dependency("zui_profile_viewer", core_options.on(target, optimize));
     const viewer = b.addExecutable(.{
@@ -188,7 +188,7 @@ fn addProfileViewer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
                 .{ .name = "zui_host", .module = host_module },
                 .{ .name = "zui", .module = core.module("zui") },
                 .{ .name = "zui_app", .module = core.module("zui_app") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
                 .{ .name = "zui_profile_viewer", .module = viewer_dependency.module("zui_profile_viewer") },
             },
@@ -215,8 +215,8 @@ const ProfileViewer = struct {
 
 /// A window styled by a ZON file that the host's file watch reloads, on
 /// either host.
-fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) *std.Build.Step.Compile {
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const theme = b.addExecutable(.{
         .name = "zui-host-theme",
@@ -228,7 +228,7 @@ fn addTheme(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
                 .{ .name = "zui_host", .module = host_module },
                 .{ .name = "zui", .module = core.module("zui") },
                 .{ .name = "zui_async", .module = core.module("zui_async") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_app", .module = core.module("zui_app") },
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             },
@@ -279,7 +279,7 @@ fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?
 
 /// Every host service from buttons, on Windows and on Linux.
 fn addServicesExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const services = b.addExecutable(.{
         .name = "zui-host-services",
@@ -294,7 +294,7 @@ fn addServicesExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
                 .{ .name = "zui_async", .module = core.module("zui_async") },
                 .{ .name = "zui_widgets", .module = core.module("zui_widgets") },
                 .{ .name = "zui_design", .module = core.module("zui_design") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             },
         }),
@@ -310,7 +310,7 @@ fn addServicesExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 /// A title bar the application draws, which the OS still drags, maximizes
 /// and resizes the window by, on Windows and on Linux.
 fn addTitleBarExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const title_bar = b.addExecutable(.{
         .name = "zui-host-title-bar",
@@ -324,7 +324,7 @@ fn addTitleBarExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
                 .{ .name = "zui_app", .module = core.module("zui_app") },
                 .{ .name = "zui_widgets", .module = core.module("zui_widgets") },
                 .{ .name = "zui_design", .module = core.module("zui_design") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             },
         }),
@@ -339,7 +339,7 @@ fn addTitleBarExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 
 /// One application in many windows, on Windows and on Linux.
 fn addManyWindowsExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const many_windows = b.addExecutable(.{
         .name = "zui-host-many-windows",
@@ -354,7 +354,7 @@ fn addManyWindowsExample(b: *std.Build, target: std.Build.ResolvedTarget, optimi
                 .{ .name = "zui_async", .module = core.module("zui_async") },
                 .{ .name = "zui_widgets", .module = core.module("zui_widgets") },
                 .{ .name = "zui_design", .module = core.module("zui_design") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             },
         }),
@@ -394,7 +394,7 @@ fn addTerminateCheck(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 /// The desktop through a window, where the system has a material, on
 /// Windows and on Linux.
 fn addMaterialExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const material = b.addExecutable(.{
         .name = "zui-host-material",
@@ -405,7 +405,7 @@ fn addMaterialExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
             .imports = &.{
                 .{ .name = "zui_host", .module = host_module },
                 .{ .name = "zui", .module = core.module("zui") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_app", .module = core.module("zui_app") },
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             },
@@ -423,7 +423,7 @@ fn addMaterialExample(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 /// Windows host so far.
 fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) void {
     const app_module = core.module("zui_app");
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return;
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
 
     const remote = b.addExecutable(.{
@@ -437,7 +437,7 @@ fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
                 .{ .name = "zui", .module = core.module("zui") },
                 .{ .name = "zui_app", .module = app_module },
                 .{ .name = "zui_wire", .module = core.module("zui_wire") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
                 .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") },
             },
@@ -458,7 +458,7 @@ fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
             .imports = &.{
                 .{ .name = "zui_host", .module = host_module },
                 .{ .name = "zui", .module = core.module("zui") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_app", .module = app_module },
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             },
@@ -482,7 +482,7 @@ fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
                 .{ .name = "zui_app", .module = app_module },
                 .{ .name = "zui_widgets", .module = core.module("zui_widgets") },
                 .{ .name = "zui_design", .module = core.module("zui_design") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             },
         }),
@@ -494,18 +494,10 @@ fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
     check_step.dependOn(&accessible.step);
 }
 
-/// The renderer's module `examples/window_renderer.zig` draws the tour's
-/// and the test card's windows with: the GPU renderer.
+/// The renderer's module `examples/window_renderer.zig` draws every
+/// example's windows with: the GPU renderer.
 fn windowRenderer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.Import {
     return .{ .name = "zui_gpu_renderer", .module = b.dependency("zui_gpu_renderer", core_options.on(target, optimize)).module("zui_gpu_renderer") };
-}
-
-/// The sokol renderer's package, once it has declared `module_name`: until its
-/// own lazy libraries are fetched it returns from `build()` before declaring
-/// any, and asking for a module it lacks panics.
-fn sokolDeclaring(b: *std.Build, args: anytype, module_name: []const u8) ?*std.Build.Dependency {
-    const dependency = b.lazyDependency("zui_sokol", args) orelse return null;
-    return if (dependency.builder.modules.contains(module_name)) dependency else null;
 }
 
 /// Core's options as the package depending on this one gave them, each

@@ -5,7 +5,6 @@
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
         .zui_core = .{ .path = "../../core" },
-        .zui_sokol = .{ .path = "../../renderers/sokol", .lazy = true },
         .zui_gpu_renderer = .{ .path = "../../renderers/gpu" },
         .zui_truetype = .{ .path = "../../text/truetype" },
         .zui_tour = .{ .path = "../../apps/tour" },

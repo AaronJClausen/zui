@@ -13,12 +13,12 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
 const zui_async = @import("zui_async");
-const zui_sokol = @import("zui_sokol");
 const zui_app = @import("zui_app");
 const zui_truetype = @import("zui_truetype");
 const zui = @import("zui");
+const window_renderer = @import("window_renderer.zig");
 const Host = zui_host.Host;
-const Renderer = zui_sokol.Renderer;
+const Renderer = window_renderer.WindowRenderer;
 
 const Theme = struct {
     background: u24,
@@ -34,7 +34,7 @@ const ThemeSources = struct {
     theme: zui_async.Latest(Theme) = .{},
 };
 
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = zui_truetype.Text, .Sources = ThemeSources }));
+const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = zui_truetype.Text, .Sources = ThemeSources }));
 const root_id: zui.Id = .of("root");
 
 const App = struct {
@@ -165,7 +165,8 @@ pub fn main(init: std.process.Init) !void {
     app.load(io, waker);
 
     var text: zui_truetype.Text = .{};
-    var renderer: Renderer = try .initForSurface(&text, host.zuiSurface(.main));
+    var renderer: Renderer = .{};
+    try renderer.init(.{ .gpa = gpa, .io = io, .surface = host.zuiSurface(.main) }, &text);
     defer renderer.deinit();
 
     var ui: Ui = try .init(gpa, io, &text);

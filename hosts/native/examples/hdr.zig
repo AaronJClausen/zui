@@ -8,15 +8,15 @@
 
 const std = @import("std");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
 const zui_app = @import("zui_app");
 const zui_truetype = @import("zui_truetype");
 const scrgb_capture = @import("scrgb_capture.zig");
 const zui = @import("zui");
+const window_renderer = @import("window_renderer.zig");
 const Host = zui_host.Host;
-const Renderer = zui_sokol.Renderer;
+const Renderer = window_renderer.WindowRenderer;
 
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = zui_truetype.Text, .Color = zui.ExtendedColor }));
+const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = zui_truetype.Text, .Color = zui.ExtendedColor }));
 
 const Swatch = struct {
     id: zui.Id,
@@ -77,7 +77,8 @@ pub fn main(init: std.process.Init) !void {
     defer host.deinit();
 
     var text: zui_truetype.Text = .{};
-    var renderer: Renderer = try .initForSurface(&text, host.zuiSurface(.main));
+    var renderer: Renderer = .{};
+    try renderer.init(.{ .gpa = gpa, .io = io, .surface = host.zuiSurface(.main) }, &text);
     defer renderer.deinit();
 
     var ui: Ui = try .init(gpa, io, &text);

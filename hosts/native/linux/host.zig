@@ -38,7 +38,7 @@ pub const backend_variable = "ZUI_HOST_BACKEND";
 /// ```zig
 /// const App = struct {
 ///     pub const Host = zui_host.Host;
-///     pub const Renderer = zui_sokol.Renderer;
+///     pub const Renderer = zui_gpu_renderer.Default;
 ///     // ...
 /// };
 /// ```

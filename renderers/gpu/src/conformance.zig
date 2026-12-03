@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_gpu = @import("zui_gpu");
@@ -437,9 +438,11 @@ fn Conformance(comptime Backend: type) type {
             const second_format = window_formats[window_formats.len - 1];
             const second_surface = second.surface(@enumFromInt(1), window_size, second_format);
 
+            try testing.expect(!renderer.presentsAlpha(second_surface));
             try renderer.zuiAttachSurface(second_surface);
             try renderer.zuiAttachSurface(second_surface);
             try testing.expectEqual(2, renderer.gpu.swapchains.count);
+            try testing.expectEqual(builtin.os.tag == .windows, renderer.presentsAlpha(second_surface));
             try drawn.submit(first.surface(.main, window_size, .sdr));
             try drawn.submit(second_surface);
             try testing.expectEqual(1, drawn.presentedCount(.main));
@@ -451,6 +454,7 @@ fn Conformance(comptime Backend: type) type {
             try testing.expectEqual(white, try firstTexelOfFrame(renderer, second_surface.window, second_format));
 
             renderer.zuiDetachSurface(second_surface);
+            try testing.expect(!renderer.presentsAlpha(second_surface));
             try testing.expectEqual(1, renderer.gpu.swapchains.count);
             try testing.expectError(error.NothingDrawn, firstTexelOfFrame(renderer, second_surface.window, second_format));
 

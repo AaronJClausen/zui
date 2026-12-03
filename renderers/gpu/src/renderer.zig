@@ -85,6 +85,7 @@ pub fn Renderer(comptime options: Options) type {
         pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
         pub const zui_render_thread = everyBackendDeclaresRenderThread(options.backends);
         pub const ImageHandle = zui_gpu.Image;
+        pub const ImagePixels = zui_gpu.ImagePixels;
         pub const MaterialHandle = zui_gpu.Material;
 
         /// Surfaces drawn into, each with targets of its own.
@@ -135,6 +136,8 @@ pub fn Renderer(comptime options: Options) type {
             handle: zui_gpu.Swapchain,
             size: [2]u32,
             format: zui.OutputFormat,
+            /// Its compositor blends the window by the alpha the frame holds.
+            keeps_alpha: bool,
             /// A present found the window resized after the swapchain was,
             /// so the next frame resizes it even at the size it has.
             resize_due: bool = false,
@@ -338,7 +341,7 @@ pub fn Renderer(comptime options: Options) type {
             // A Win32 host lays its system material behind the window without saying so, and it shows only through a premultiplied swapchain.
             if (surface.kind() == .win32) description.transparent = true;
             const handle = try self.gpu.createSwapchain(surface, description);
-            return .{ .handle = handle, .size = surface.pixel_size, .format = surface.format };
+            return .{ .handle = handle, .size = surface.pixel_size, .format = surface.format, .keeps_alpha = description.transparent };
         }
 
         /// Draws `frame`, a `*const Ui.Frame`, into `surface`, cleared to
@@ -575,6 +578,18 @@ pub fn Renderer(comptime options: Options) type {
         fn bindTables(draw: *zui_gpu.Draw, tables: Tables) void {
             draw.textures[pipelines.texture_slots.clips] = tables.clips;
             draw.textures[pipelines.texture_slots.transforms] = tables.transforms;
+        }
+
+        /// Whether `surface`'s window is presented through a swapchain made to
+        /// keep its alpha, as the surface asked for or, on Win32, as the
+        /// host's system material needs, and so its compositor blends the
+        /// window by the frame's alpha. False for a window with no swapchain.
+        /// A backend whose display has no configuration with alpha falls
+        /// back to one without, which this does not see.
+        pub fn presentsAlpha(self: *Self, surface: zui.Surface) bool {
+            const state = self.stateOf(surface.window) orelse return false;
+            const swapchain = state.swapchain orelse return false;
+            return swapchain.keeps_alpha;
         }
 
         /// The swapchain the native window `window` is presented through,

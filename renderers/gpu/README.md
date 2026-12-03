@@ -78,6 +78,9 @@ there; each later one, on the same display, at `zuiAttachSurface`, and
   swapchain by the present pipeline; `readFrame` reads the frame before
   it was presented, and `swapchainOf` names the swapchain, for reading
   back what it shows.
+- `presentsAlpha(surface)` says whether the window's swapchain was made
+  to keep its alpha, as the surface asked (always on Win32); it does not
+  see a backend that fell back to a configuration without alpha.
 - A swapchain is resized, or made again in another output format, before
   a frame of another size or format is drawn, so the frame acknowledges
   the size the host gave. A present that returns `error.OutOfDate`

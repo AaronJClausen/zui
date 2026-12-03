@@ -8,14 +8,14 @@
 
 const std = @import("std");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
 const zui_truetype = @import("zui_truetype");
 const zui_app = @import("zui_app");
 const zui_widgets = @import("zui_widgets");
 const zui_design = @import("zui_design");
 const zui = @import("zui");
+const window_renderer = @import("window_renderer.zig");
 
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = zui_truetype.Text, .features = .{ .semantics = true } }));
+const Ui = zui.Context(zui_app.contextConfig(window_renderer.WindowRenderer, .{ .Text = zui_truetype.Text, .features = .{ .semantics = true } }));
 const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 const qualities = [_][]const u8{ "Low", "Medium", "High" };
 const log_lines = [_][]const u8{ "Opened settings", "Loaded the theme", "Found 3 displays", "Autosave is on", "Volume at half", "Ready" };
@@ -26,7 +26,7 @@ pub fn main(init: std.process.Init) !void {
 
 const AccessibleApp = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = SokolRenderer;
+    pub const Renderer = window_renderer.WindowRenderer;
     pub const Text = zui_truetype.Text;
 
     host: *Host = undefined,
@@ -89,25 +89,6 @@ const AccessibleApp = struct {
         if (app.frame_limit) |limit| {
             if (app.frames >= limit) app.host.close() else app.host.zuiWaker().wake();
         }
-    }
-};
-
-const SokolRenderer = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = zui_host.Host.zui_surfaces;
-    pub const ImageHandle = zui_sokol.Renderer.ImageHandle;
-
-    sokol: zui_sokol.Renderer,
-
-    pub fn init(self: *SokolRenderer, setup: zui.RendererSetup, text: anytype) !void {
-        self.sokol = try .initForSurface(text, setup.surface orelse return error.SurfaceRequired);
-    }
-
-    pub fn deinit(self: *SokolRenderer) void {
-        self.sokol.deinit();
-    }
-
-    pub fn zuiSubmit(self: *SokolRenderer, surface: zui.Surface, frame: anytype) !void {
-        try self.sokol.zuiSubmit(surface, frame);
     }
 };
 

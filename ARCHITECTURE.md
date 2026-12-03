@@ -391,7 +391,7 @@ roadmap item named:
 | a component asked for an icon under a design without an icon font draws none, as `Tokens.icon` gives null, but counts nothing: no widget draws an icon yet | it also counts it in `Diagnostics` (SPEC.md §19.8) | `core/src/context.zig`, `core/zui_widgets/` | `11-polish:27-essential-inputs` |
 | the review's report shows an image of each permutation only when the native host's target saves them, drawn by the CPU reference; the web host's and the check's reports name the images without saving them | each permutation's image saved by every target, drawn the same on every machine (SPEC.md §3.1, §18.8) | `hosts/native/examples/review.zig`, `apps/review/src/report.zig` | not queued: a page keeps no file |
 | the CPU renderer, `zui_cpu_renderer`, presents into Win32, Wayland and X11 windows, but no renderer falls back to it, the GPU renderer included, and no target runs on it; a Win32 window that shows the system's material, a transparent Wayland window and a 32-bit X11 window are drawn with their alpha but never checked on screen | a CPU renderer that writes every native window's pixels with the platform's own 2D call, the GPU renderer's fallback where no backend starts (SPEC.md §16.4, §16.8) | `renderers/cpu/` | `18-gpu:09-gpu-renderer` (the fallback) |
-| the native host's tour and review save a screenshot of their window on Windows alone, and its test card none; on Linux they say the host cannot capture its window, and the CPU reference cannot draw a frame whose images are a sokol renderer's handles | a screenshot of any target's window, drawn the same on every machine (SPEC.md §3.1, §18.8) | `hosts/native/examples/` | not queued |
+| the native host's tour and review save a screenshot of their window on Windows alone, and its test card none; on Linux they say the host cannot capture its window, and the CPU reference cannot draw a frame whose images are a GPU renderer's handles | a screenshot of any target's window, drawn the same on every machine (SPEC.md §3.1, §18.8) | `hosts/native/examples/` | not queued |
 | the review shows a permutation's `WidgetState` by styling every part of the component in it, so what a widget draws only while it is focused or hovered, such as a focus ring, is not drawn | each `WidgetState` as the component draws it (SPEC.md §18.8) | `apps/review/src/catalog.zig` | not queued: the core has no way to show a state without the input that makes it |
 | the review in a browser keeps its verdicts only while its page is open | the verdicts kept in the application's repository (SPEC.md §18.8) | `hosts/web/examples/review.zig` | not queued |
 | the tour's watch is a `popover` pinned above the status bar on every host, the native host that opens many windows among them | the watch in a window of its own where the host opens one, and the pinned popover elsewhere (`apps/tour/STORYBOARD.md` §5.14) | `apps/tour/src/tour.zig`, `apps/tour/src/root.zig` | not queued: the tour declares one window, and a second needs `zui_tour.App`'s `zuiDeclare` and `zuiLoader` to take a `zui.WindowId` |
@@ -410,7 +410,8 @@ roadmap item named:
 | the renderer suite compares a backend with the CPU reference only when its harness supplies one, which draw's and the sokol renderer's do: the WebGL, terminal and native hosts' harnesses still check colors within 32 in 255 at a scale of 1 and text by its presence. The sokol harness compares its `.sdr` images alone, in frames without a backdrop blur or a material, which the reference draws as their tint and fallback | every backend compared with the CPU reference's pixels at scales of 1 to 2 within `zui_testing.reference_tolerances` (SPEC.md §3.1, §19.4) | `renderers/*/src/conformance.zig`, `hosts/native/`, `draw/src/conformance_reference.zig` | `17-draw:05-renderers-on-draw`, `17-draw:06-effects` |
 | on the reference path the suite's `.scrgb_fp16` checks blend in sRGB's encoding, as §13.6.5 says; without a reference they still expect linear light, as the sokol renderer blends today | one blending model for every target (SPEC.md §13.6.5) | `core/zui_testing/renderer_conformance.zig` | `17-draw:05-renderers-on-draw` |
 | lowering is decided at comptime only for every renderer that draws today; `zui_draw` lowers at run time what its `Device` says this device cannot draw, corner shapes and extended colors, and lists each in its own `Diagnostics`, and a GPU backend reports what its device can do in `zui_gpu.Capabilities`, but no renderer makes one into the other: a material is a batch of its own on a device with `Device.materials`, which the sokol renderer and the WebGL drawing each draw with their material shader, and the WebGL drawing makes a backdrop blur a batch of its own when the page answers that its canvas can blur | comptime for what a renderer can ever draw, run time for what this device cannot, both in `Diagnostics` (SPEC.md §1, principle 12) | `core/src/commands.zig`, `core/zui_app/`, `draw/` | `17-draw:05-renderers-on-draw` |
-| the GPU contract has the recording backend and two real ones, OpenGL 3.3 and OpenGL ES 3.0 (`gpu/gl/`), which draws into textures of its own and presents to Wayland and X11 windows, and Direct3D 12 (`gpu/direct3d/`), which draws into textures of its own and presents to Win32 windows through DirectComposition; the GPU renderer (`renderers/gpu/`) drives them into `offscreen` surfaces, Win32 windows on Direct3D 12, and Wayland and X11 windows on OpenGL and OpenGL ES, and draws the native host's tour and test card on Windows and on Linux; every other window, the page's and the native host's other targets', is still drawn by sokol_gfx or the page's JavaScript, whose image handle is a sokol id, not a `zui_gpu.Image` | `zui_gpu`, a contract with a backend for each API, and images and materials as zui's handles (SPEC.md §3.1, §16.8) | `renderers/sokol/`, `renderers/webgl/web/`, `gpu/gl/`, `gpu/direct3d/` | `18-gpu:03-direct3d` to `18-gpu:07-webgpu`, `18-gpu:09-gpu-renderer` |
+| the GPU contract has the recording backend and two real ones, OpenGL 3.3 and OpenGL ES 3.0 (`gpu/gl/`), which draws into textures of its own and presents to Wayland and X11 windows, and Direct3D 12 (`gpu/direct3d/`), which draws into textures of its own and presents to Win32 windows through DirectComposition; the GPU renderer (`renderers/gpu/`) drives them into `offscreen` surfaces, Win32 windows on Direct3D 12, and Wayland and X11 windows on OpenGL and OpenGL ES, and draws every target of the native host on Windows and on Linux; the page's window is still drawn by the page's JavaScript, whose image handle is not a `zui_gpu.Image`, and `renderers/sokol/` is drawn by nothing in `hosts/native/` | `zui_gpu`, a contract with a backend for each API, and images and materials as zui's handles (SPEC.md §3.1, §16.8) | `renderers/sokol/`, `renderers/webgl/web/`, `gpu/gl/`, `gpu/direct3d/` | `18-gpu:03-direct3d` to `18-gpu:07-webgpu`, `18-gpu:09-gpu-renderer` |
+| the GPU renderer's `presentsAlpha` says whether a window's swapchain was made to keep its alpha, as its surface asked, not whether the display's EGL configuration has alpha, so the `material` target's Linux check cannot see a window that asked for alpha and was given none | the backend reporting what its swapchain holds (SPEC.md §16.4) | `renderers/gpu/`, `gpu/gl/`, `hosts/native/examples/material.zig` | not queued |
 | the GPU is reached through sokol_gfx, the shaders through sokol-shdc, and the Direct3D composition swapchain through `composition.c` | zui's own backends for Direct3D, OpenGL and OpenGL ES, WebGL 2, Vulkan and WebGPU, with one set of shaders (SPEC.md §1, §21 stage 18) | `renderers/sokol/` | `18-gpu:02-shaders` to `18-gpu:08-retire-sokol` |
 | no host keeps a frame clock: none declares `zuiFrameClock` and `zuiPresenting` or sets the record's `predicted`, each treats `.next_display_frame` as `.immediately`, Wayland waits for one frame callback for all windows, the terminal does not pace, and the host suite's pacing checks are off | a frame clock for each surface, each host passing `expectHostConforms` with `.pacing = true` (SPEC.md §16.3) | `hosts/native/`, `hosts/web/`, `renderers/terminal/`, `core/zui_wire/` | `19-present:03-hosts-keep-time` |
 | `zui_app` reads each window's frame clock and calls `zuiPresenting` just before submit, with the surface's pixel size, but the Wayland host still infers a drawn frame from `zuiApply`, and the WebGL renderer sizes its canvas from the record's viewport at its scale rather than the surface's pixel size; the core has the `.redraw` event, but no host appends it | `zui_app` asks each surface's clock, the host is told of a frame as it is presented, and a platform's redraw request reaches the record as an event (SPEC.md §6.6, §16.3) | `core/zui_app/`, `hosts/native/` | `19-present:03-hosts-keep-time` |
@@ -518,7 +519,7 @@ when a push changes something under `core/`.
 A target is a `main` in a renderer's or host's package that names an
 app, a host, a renderer and a font system at one place, as
 `hosts/native/examples/tour.zig` names `zui_tour.App` on
-`zui_host.Host`, the sokol renderer and `zui_truetype.Text`, adding only
+`zui_host.Host`, the GPU renderer and `zui_truetype.Text`, adding only
 what its host or its flags need (screenshots, the terminal's `--dump`).
 Each host builds a `FrameRecord`, from events where its library reports
 them and through `zui.InputSampler` where it reports state, then waits
@@ -542,11 +543,11 @@ host runs the same targets (`10-reach:01-linux-host`). Its Windows host
 runs its message loop on a thread of its own. Its `remote` example runs
 the tour on `zui_wire`'s host and renderer in one process, and draws it
 in another, through a `zui_wire.Client` over the Windows host and the
-sokol renderer (`05-wire:04-rendering-elsewhere`), and its `theme`
-example restyles a window when its theme file changes, through the
-host's file watch (`05-wire:05-watching-files`). The tour imports no
-renderer, so it builds for `wasm32-freestanding`, for the web host to
-run in a worker declared for `zui_webgl.Renderer`
+GPU renderer (`05-wire:04-rendering-elsewhere`), and its `theme` example
+restyles a window when its theme file changes, through the host's file
+watch (`05-wire:05-watching-files`). The tour imports no renderer, so it
+builds for `wasm32-freestanding`, for the web host to run in a worker
+declared for `zui_webgl.Renderer`
 (`09-seeing-the-ui:04-demo-in-browser`).
 
 The terminal renderer, `zui_terminal`, keeps layout in pixel-like units,
@@ -612,10 +613,10 @@ host suite and the host's own tests against windows the user never sees,
 reading the Windows host's through a UI Automation client
 (`windows/uia_client.zig`); `check` compiles them and every example. The
 examples in `examples/`, the `tour` and `test-card` targets among them,
-are drawn by the sokol renderer through `examples/sokol_renderer.zig`,
-which the package names by path as a lazy dependency, so sokol-zig is
-fetched only when its own `build()` runs, as the root's does not. On
-Linux its build links through LLVM and LLD, as the renderers' do.
+are drawn by the GPU renderer through `examples/window_renderer.zig`, so
+no target of the package names `zui_sokol`, and the build fetches
+nothing. On Linux its build links through LLVM and LLD, as the
+renderers' do.
 
 The WebGL renderer, `zui_webgl`, is the drawing half of the browser's
 client: `src/renderer.zig`'s `Renderer` draws into a `.web` surface: it
