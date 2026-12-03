@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shlex
 import shutil
@@ -54,6 +55,16 @@ IMAGE = "zui-local-ci"
 
 def git(*arguments, cwd=None):
     return subprocess.run(["git", *arguments], check=True, capture_output=True, text=True, cwd=cwd).stdout.strip()
+
+
+def host_bash():
+    """On Windows, `bash` alone finds WSL's in System32 before Git's, which cannot see this worktree's tools."""
+    if os.name == "nt":
+        git_root = pathlib.Path(git("--exec-path")).parents[2]
+        git_bash = git_root / "bin" / "bash.exe"
+        if git_bash.exists():
+            return str(git_bash)
+    return shutil.which("bash") or "bash"
 
 
 class Expression:
@@ -291,7 +302,7 @@ def legs_of(workflow, outputs_of_changes, repository):
                 legs.append(Leg(substitute(job.get("name", job_id), context), steps, True, context["env"], timeout_seconds))
                 continue
             for step in steps:
-                directory = os.path.normpath(step.working_directory)
+                directory = posixpath.normpath(step.working_directory)
                 for check_step, flags in zig_build_cross_checks(step.script):
                     cross_checks.setdefault((directory, check_step, cross_target, flags), set()).add(runs_on)
     for (directory, check_step, target, flags), runners in sorted(cross_checks.items()):
@@ -323,7 +334,7 @@ def outputs_of_changes(workflow, worktree, base):
         outputs_file.write_text("")
         context = {"steps": steps_outputs, "env": workflow.get("env", {})}
         env = {**os.environ, "GITHUB_OUTPUT": str(outputs_file), **{key: substitute(value, context) for key, value in (step.get("env") or {}).items()}}
-        subprocess.run(["bash", "-e", "-c", substitute(step["run"], context)], cwd=worktree, env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([host_bash(), "-e", "-c", substitute(step["run"], context)], cwd=worktree, env=env, check=True, stdout=subprocess.DEVNULL)
         values = dict(line.split("=", 1) for line in outputs_file.read_text().splitlines() if "=" in line)
         steps_outputs[step["id"]] = {"outputs": values}
     return {name: substitute(value, {"steps": steps_outputs}) for name, value in job.get("outputs", {}).items()}
@@ -470,7 +481,7 @@ def run_leg(leg, leg_directory, worktree, docker, image):
     leg_directory.mkdir(parents=True)
     driver = driver_script(leg, leg_directory, worktree)
     container = f"zui-local-ci-{os.getpid()}-{leg_directory.name}"
-    command = docker.run_arguments(image, driver, container, leg_directory / "temp") if leg.in_container else ["bash", str(driver)]
+    command = docker.run_arguments(image, driver, container, leg_directory / "temp") if leg.in_container else [host_bash(), str(driver)]
     log = leg_directory.with_suffix(".log")
     started = time.monotonic()
     with log.open("w") as output:

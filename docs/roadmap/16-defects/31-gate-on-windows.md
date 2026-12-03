@@ -18,7 +18,7 @@ same way.
 
 - [ ] `zig build gate` runs to its end on Windows and on Linux, and a
   second gate started while one runs waits for it on both
-- [ ] `zig build ci -- --list` runs on Windows
+- [x] `zig build ci -- --list` runs on Windows
 
 **Waits for** nothing.
 
@@ -31,6 +31,21 @@ scripts' locks (`fcntl.flock` where `fcntl` exists, else
 neither script imports `fcntl`. On Linux, `gate.py --all --list` and
 `local_ci.py --list` run, and a second holder of the lock printed its
 waiting message and acquired it 4 s later, when the first exited. The
-`msvcrt` branch is unrun, and the two Done-when boxes wait on the owner
-running them on Windows. `local_ci.py`'s `os.getuid`, `os.killpg` and
-`start_new_session` are reached only when a leg runs, not by `--list`.
+`msvcrt` branch ran on Windows 11 on 2026-12-03:
+`zig build gate -- --all --list` and `zig build ci -- --list` both exit 0.
+`zig build gate -- --base 6cc32e4~1 --head 6cc32e4`, which reaches
+`profile/` and so runs in the gate's own worktree, passed every step
+(`fmt-check`, `check`, `check-all` natively, for x86_64-windows and for
+aarch64-macos, `test-all`) and exited 0 in 68 s. A second gate started
+11 s after the first printed "gate: waiting for another run, which uses
+the same worktree", took the lock when the first exited, ran its steps
+warm (0 to 1 s each) and exited 0 in 65 s, 8 s after the first, so
+`msvcrt.locking` waits and releases as `fcntl.flock` does and
+`exclusive_lock.py` needed no change. `zig build ci -- --list` did fail
+at first: `local_ci.py` ran its `changes` step with `bash`, which
+Windows resolves to WSL's in System32 before Git's, so it now takes
+Git's `bash.exe` beside `git --exec-path` (`host_bash`); its cross-check
+legs also named their directory with backslashes, now `posixpath`.
+`local_ci.py`'s `os.getuid`, `os.killpg` and `start_new_session` are
+reached only when a leg runs, not by `--list`. What remains is the
+first box's Linux half: a gate run to its end on Linux with the new lock.
