@@ -16,7 +16,7 @@ same way.
 
 **Done when.**
 
-- [ ] `zig build gate` runs to its end on Windows and on Linux, and a
+- [x] `zig build gate` runs to its end on Windows and on Linux, and a
   second gate started while one runs waits for it on both
 - [x] `zig build ci -- --list` runs on Windows
 
@@ -48,5 +48,13 @@ takes Git's `bash.exe` beside `git --exec-path` (`host_bash`); its
 cross-check legs also named their directory with backslashes, now
 `posixpath`. `local_ci.py`'s `os.getuid`, `os.killpg` and
 `start_new_session` are reached only when a leg runs, not by `--list`.
-What remains is the first box's Linux half: a gate run to its end on
-Linux with the new lock.
+On Linux on 2026-12-03,
+`zig build gate -- --base 6d37d69 --head 0942b83` (the working tree was
+clean at that head, so it ran in place without the lock) passed every
+step in 119 s and exited 0. The lock is taken only when the gate checks
+a commit other than a clean working tree, so
+`--base 6d37d69 --head f46166c` ran in the gate's worktree: the first
+passed every step in 112 s and exited 0, and a second started 15 s later
+printed "gate: waiting for another run, which uses the same worktree",
+took the lock when the first exited, ran its steps warm (0 s each) and
+exited 0 in 99 s. The item is done.
