@@ -22,6 +22,7 @@ pub fn build(b: *std.Build) void {
     web_module.addImport("zui_draw", b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw"));
     web_module.sanitize_thread = core_options.sanitize_thread;
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = web_module });
+    linkThroughLlvmOnLinux(unit_tests);
     const test_step = b.step("test", "Run the unit tests, the web host's conformance on a scripted page, and the compile errors");
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     for (compile_error_cases) |case| {
@@ -48,7 +49,7 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&client.step);
 
     const test_demo = b.step("test-demo", "Stream the tour, headless, to the browser's client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one it draws natively");
-    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium, with one sample per pixel and with four, and check each against the CPU reference within the renderer suite's tolerance for each kind of primitive; needs no display");
+    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium through the client's renderer on WebGL 2, with text and without, and check each against the CPU reference within the renderer suite's tolerance for each kind of primitive; needs no display");
     const test_input = b.step("test-input", "Give the client input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records it writes, and check the tour took them and the page shows its cursor");
     const site_step = b.step("site", "Write the published page, the tour on the web host with its scripts, its module and its fonts' licences, to zig-out/site");
     const tour_step = b.step("tour", "Write the tour on the web host, its page, its worker's scripts and its module, to zig-out/tour");
@@ -67,9 +68,10 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&b.addInstallArtifact(tour_worker, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
     check_step.dependOn(&tour_worker.step);
 
+    const webgl2 = b.dependency("zui_gpu_webgl", core_options.on(target, optimize));
     const tour_on_host = tourOnHost(b, worker_truetype_dependency, worker_target, optimize, core_options);
     check_step.dependOn(&tour_on_host.step);
-    const tour_page = sitePageFiles(b, tour_on_host, webglDependency(b, worker_target, optimize, core_options));
+    const tour_page = sitePageFiles(b, tour_on_host, webgl2);
     tour_step.dependOn(&b.addInstallDirectory(.{ .source_dir = tour_page.getDirectory(), .install_dir = .prefix, .install_subdir = "tour" }).step);
     site_step.dependOn(&b.addInstallDirectory(.{ .source_dir = tour_page.getDirectory(), .install_dir = .prefix, .install_subdir = "site" }).step);
     const open_site = b.addSystemCommand(&.{"node"});
@@ -89,7 +91,7 @@ pub fn build(b: *std.Build) void {
 
     const review_on_host = reviewOnHost(b, worker_truetype_dependency, worker_target, optimize, core_options);
     check_step.dependOn(&review_on_host.step);
-    const review_page = reviewPageFiles(b, review_on_host, webglDependency(b, worker_target, optimize, core_options));
+    const review_page = reviewPageFiles(b, review_on_host, webgl2);
     review_step.dependOn(&b.addInstallDirectory(.{ .source_dir = review_page.getDirectory(), .install_dir = .prefix, .install_subdir = "review" }).step);
     const open_review = b.addSystemCommand(&.{"node"});
     open_review.addFileArg(b.path("web/check_review.mjs"));
@@ -119,6 +121,7 @@ pub fn build(b: *std.Build) void {
     decode_in_client.addFileArg(stream);
     decode_in_client.addFileArg(expected);
     for (tour_fonts) |font| decode_in_client.addFileArg(fontsDependency(b).path(font));
+    decode_in_client.addFileInput(b.path("web/imports_drawing_nothing.mjs"));
     decode_in_client.expectExitCode(0);
     test_demo.dependOn(&decode_in_client.step);
 
@@ -129,7 +132,7 @@ pub fn build(b: *std.Build) void {
     run_in_worker.addArtifactArg(client);
     run_in_worker.addArtifactArg(tour_worker);
     run_in_worker.addArtifactArg(tour_frames);
-    for ([_][]const u8{ "web/tour_worker.mjs", "web/tour_thread.mjs", "web/worker_port.mjs", "web/shared_module.mjs" }) |worker_file| run_in_worker.addFileInput(b.path(worker_file));
+    for ([_][]const u8{ "web/tour_worker.mjs", "web/tour_thread.mjs", "web/worker_port.mjs", "web/shared_module.mjs", "web/imports_drawing_nothing.mjs" }) |worker_file| run_in_worker.addFileInput(b.path(worker_file));
     run_in_worker.expectExitCode(0);
     test_demo.dependOn(&run_in_worker.step);
 
@@ -140,7 +143,7 @@ pub fn build(b: *std.Build) void {
     input_in_browser.addArg(browser);
     input_in_browser.addArtifactArg(client);
     input_in_browser.addArtifactArg(replay_input);
-    for ([_][]const u8{ "web/check_input.html", "web/input_recorder.mjs", "web/page_text_field.mjs", "web/headless_page.mjs" }) |page_file| input_in_browser.addFileInput(b.path(page_file));
+    for ([_][]const u8{ "web/check_input.html", "web/input_recorder.mjs", "web/page_text_field.mjs", "web/imports_drawing_nothing.mjs", "web/headless_page.mjs" }) |page_file| input_in_browser.addFileInput(b.path(page_file));
     input_in_browser.expectExitCode(0);
     test_input.dependOn(&input_in_browser.step);
 
@@ -160,7 +163,8 @@ pub fn build(b: *std.Build) void {
     draw_in_browser.addFileArg(b.path("web/check_draw.mjs"));
     draw_in_browser.addArg(browser);
     draw_in_browser.addArtifactArg(client);
-    draw_in_browser.addFileArg(webglDependency(b, target, optimize, core_options).path("web/frame_drawer.mjs"));
+    draw_in_browser.addFileArg(webgl2.path("web/webgl2_backend.mjs"));
+    draw_in_browser.addFileArg(webgl2.namedLazyPath("webgl2_layout"));
     draw_in_browser.addFileArg(stream);
     draw_in_browser.addFileArg(reference_with_text);
     draw_in_browser.addFileArg(reference_without_text);
@@ -169,7 +173,6 @@ pub fn build(b: *std.Build) void {
     draw_in_browser.expectExitCode(0);
     test_draw.dependOn(&draw_in_browser.step);
 
-    const webgl2 = b.dependency("zui_gpu_webgl", core_options.on(target, optimize));
     const gpu_in_browser = b.addSystemCommand(&.{"node"});
     gpu_in_browser.addFileArg(b.path("web/check_gpu.mjs"));
     gpu_in_browser.addArg(browser);
@@ -291,21 +294,21 @@ fn reviewOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worke
 
 /// What `zig build review` writes: the published page's scripts with the
 /// review's page as `index.html`, its module and its fonts' licences.
-fn reviewPageFiles(b: *std.Build, review_on_host: *std.Build.Step.Compile, webgl_dependency: *std.Build.Dependency) *std.Build.Step.WriteFile {
+fn reviewPageFiles(b: *std.Build, review_on_host: *std.Build.Step.Compile, webgl2: *std.Build.Dependency) *std.Build.Step.WriteFile {
     const page = b.addWriteFiles();
     for (site_scripts) |script| {
         if (std.mem.eql(u8, script, "index.html")) continue;
         _ = page.addCopyFile(b.path(b.fmt("web/{s}", .{script})), script);
     }
     _ = page.addCopyFile(b.path("web/review.html"), "index.html");
-    _ = page.addCopyFile(webgl_dependency.path("web/frame_drawer.mjs"), "frame_drawer.mjs");
+    addWebGl2Executor(page, webgl2);
     _ = page.addCopyFile(review_on_host.getEmittedBin(), "zui-review.wasm");
     for (tour_font_licences) |licence| _ = page.addCopyFile(fontsDependency(b).path(licence), b.fmt("fonts/{s}", .{licence}));
     return page;
 }
 
 /// What the published page, the tour target's, loads from `web/`, besides
-/// the frame drawer and the module.
+/// the WebGL 2 backend's executor and the module.
 const site_scripts = [_][]const u8{
     "index.html",
     "cross_origin_isolation.mjs",
@@ -323,13 +326,20 @@ const site_scripts = [_][]const u8{
 /// What `zig build site` publishes and `zig build tour` writes: the tour
 /// target's page, the scripts its page and worker load, its module, whose
 /// fonts are embedded, and their licences.
-fn sitePageFiles(b: *std.Build, tour_on_host: *std.Build.Step.Compile, webgl_dependency: *std.Build.Dependency) *std.Build.Step.WriteFile {
+fn sitePageFiles(b: *std.Build, tour_on_host: *std.Build.Step.Compile, webgl2: *std.Build.Dependency) *std.Build.Step.WriteFile {
     const page = b.addWriteFiles();
     for (site_scripts) |script| _ = page.addCopyFile(b.path(b.fmt("web/{s}", .{script})), script);
-    _ = page.addCopyFile(webgl_dependency.path("web/frame_drawer.mjs"), "frame_drawer.mjs");
+    addWebGl2Executor(page, webgl2);
     _ = page.addCopyFile(tour_on_host.getEmittedBin(), "zui-tour.wasm");
     for (tour_font_licences) |licence| _ = page.addCopyFile(fontsDependency(b).path(licence), b.fmt("fonts/{s}", .{licence}));
     return page;
+}
+
+/// `zui_gpu_webgl`'s executor, which the worker instantiates the module
+/// with, and the layout module it imports.
+fn addWebGl2Executor(page: *std.Build.Step.WriteFile, webgl2: *std.Build.Dependency) void {
+    _ = page.addCopyFile(webgl2.path("web/webgl2_backend.mjs"), "webgl2_backend.mjs");
+    _ = page.addCopyFile(webgl2.namedLazyPath("webgl2_layout"), "webgl2_layout.mjs");
 }
 
 /// A module for a Web Worker: WebAssembly on memory the worker shares

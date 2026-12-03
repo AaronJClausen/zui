@@ -24,6 +24,17 @@ export function unregisterCanvas(id) {
 }
 
 /**
+ * Whether the GPU is still drawing the last frame a backend executed on
+ * the canvas registered as `id`. A host that draws on a timer waits for
+ * it, so that frames slower than the timer do not queue up behind one
+ * another; the browser's animation frames wait by themselves. Its answer
+ * changes only between tasks.
+ */
+export function canvasIsBehind(id) {
+  return canvases.get(id >>> 0)?.isBehind?.() ?? false;
+}
+
+/**
  * The imports through which `zui_gpu_webgl.WebGl2` draws: each started
  * backend's WebGL 2 context, on the registered canvas it was started for
  * or on an `OffscreenCanvas` of its own, its objects in tables by the
@@ -39,7 +50,8 @@ export function webgl2Imports(memory) {
   const decoder = new TextDecoder();
 
   const bytesAt = (address, length) => new Uint8Array(memory().buffer, address >>> 0, length >>> 0);
-  const textAt = (address, length) => decoder.decode(bytesAt(address, length));
+  // A decoder takes no view of shared memory, which a module on threads has.
+  const textAt = (address, length) => decoder.decode(bytesAt(address, length).slice());
   const viewAt = (address, length) => new DataView(memory().buffer, address >>> 0, length);
 
   // A typed array over `length` bytes of memory, or over a copy where the
@@ -177,8 +189,9 @@ export function webgl2Imports(memory) {
         const onRegisteredCanvas = registered !== undefined && registered.heldBy === 0;
         if (!onRegisteredCanvas && typeof OffscreenCanvas === "undefined") return status.missing;
         const canvas = onRegisteredCanvas ? registered.canvas : new OffscreenCanvas(1, 1);
-        // A registered canvas is a window, presented opaque.
-        const gl = canvas.getContext("webgl2", { alpha: !onRegisteredCanvas, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: layout.power_preferences[power] });
+        // A registered canvas is a window, presented opaque, which keeps the
+        // frame it shows until the next is drawn, so it can be read back.
+        const gl = canvas.getContext("webgl2", { alpha: !onRegisteredCanvas, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: onRegisteredCanvas, powerPreference: layout.power_preferences[power] });
         if (!gl) return status.missing;
         const id = nextContext;
         nextContext += 1;
@@ -195,6 +208,7 @@ export function webgl2Imports(memory) {
           swapchains: [],
           buffers: [],
           frames: new Array(frameSlots).fill(null),
+          lastFrameSlot: 0,
           bound: { program: null, blend: null, textures: new Array(layout.max_texture_bindings).fill(null), enabledLocations: [], instances: null },
         };
         state.onLost = (event) => {
@@ -219,7 +233,14 @@ export function webgl2Imports(memory) {
           return answered;
         }
         contexts.set(id, state);
-        if (onRegisteredCanvas) registered.heldBy = id;
+        if (onRegisteredCanvas) {
+          registered.heldBy = id;
+          registered.isBehind = () => {
+            const fence = state.frames[state.lastFrameSlot];
+            if (!fence || state.lost || gl.isContextLost()) return false;
+            return gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED;
+          };
+        }
         writeStartReport(reportAddress, {
           context: id,
           canvas: state.canvasId,
@@ -236,7 +257,8 @@ export function webgl2Imports(memory) {
         const state = contextOf(context);
         contexts.delete(context);
         const { gl, canvas } = state;
-        if (!gl.isContextLost()) {
+        // A context lost and given back holds none of the objects made before.
+        if (!state.lost && !gl.isContextLost()) {
           for (const fence of state.frames) if (fence) gl.deleteSync(fence);
           for (const image of [...state.textures, ...state.swapchains]) if (image) deleteImage(gl, image);
           for (const buffer of state.buffers) if (buffer) gl.deleteBuffer(buffer);
@@ -253,7 +275,10 @@ export function webgl2Imports(memory) {
         // A canvas answers every later getContext with this same context,
         // so losing it would leave the window undrawable by the next start.
         const registered = canvases.get(state.canvasId);
-        if (registered?.heldBy === context) registered.heldBy = 0;
+        if (registered?.heldBy === context) {
+          registered.heldBy = 0;
+          registered.isBehind = null;
+        }
       },
 
       zuiWebgl2CanvasRegistered: (canvas) => canvases.has(canvas >>> 0),
@@ -471,6 +496,7 @@ export function webgl2Imports(memory) {
         }
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
         state.frames[frameSlot] = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        state.lastFrameSlot = frameSlot;
         gl.flush();
         return statusAfter(state);
       },

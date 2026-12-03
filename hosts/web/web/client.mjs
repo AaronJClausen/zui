@@ -1,18 +1,17 @@
 // The client, `zui-web.wasm`, started and handed the tour's fonts: each
 // TrueType font that `truetype-fonts.json` lists, in the order the tour
-// added them. Without them, it draws no text. It draws on the FrameDrawer
-// `drawers` holds by the canvas id `zuiWebDrawNewestFrame` is given.
+// added them. Without them, it draws no text. Given a canvas, it draws
+// on it through `zui_gpu_webgl`'s executor, the canvas registered by
+// `canvasId`, which no other client on the page may share.
 //
-//   const drawers = new Map();
-//   const { wasm, errorName } = await startClient({ drawers });
-//   drawers.set(0, new FrameDrawer(canvas));
-//   const withoutText = await startClient({ fonts: false });
+//   const { wasm, errorName } = await startClient({ canvas, canvasId: 1 });
+//   const withoutText = await startClient({ fonts: false, canvas: other, canvasId: 2 });
 
-import { frameDrawerImports } from "./frame_drawer.mjs";
+import { registerCanvas, webgl2Imports } from "./webgl2_backend.mjs";
 
-export async function startClient({ fonts = true, drawers = new Map() } = {}) {
+export async function startClient({ fonts = true, canvas = null, canvasId = 0 } = {}) {
   let wasm = null;
-  const imports = frameDrawerImports(drawers, () => wasm.memory);
+  const imports = webgl2Imports(() => wasm.memory);
   ({ exports: wasm } = (await WebAssembly.instantiateStreaming(fetch("zui-web.wasm"), imports)).instance);
   const errorName = () => {
     const memory = new Uint8Array(wasm.memory.buffer);
@@ -20,6 +19,10 @@ export async function startClient({ fonts = true, drawers = new Map() } = {}) {
     return new TextDecoder().decode(memory.subarray(start, memory.indexOf(0, start)));
   };
   if (!wasm.zuiWebInit()) throw new Error("the client could not reserve its memory");
+  if (canvas) {
+    registerCanvas(canvasId, canvas);
+    if (!wasm.zuiWebAttachCanvas(canvasId)) throw new Error(`the client could not draw on its canvas: ${errorName()}`);
+  }
   if (!fonts) return { wasm, errorName };
 
   for (const url of await (await fetch("truetype-fonts.json")).json()) {

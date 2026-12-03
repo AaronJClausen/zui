@@ -1,6 +1,8 @@
 // The dedicated worker an application on `zui_web.Host` runs in: its
 // module, the threads its tasks take turns on, and the canvas the page
-// transferred, drawn by a `FrameDrawer`. The page sends
+// transferred, registered with `zui_gpu_webgl`'s executor
+// (`webgl2_backend.mjs`) by its id, so the renderer's WebGL 2 backend
+// draws it. The page sends
 //
 //   { type: "start", moduleUrl, canvas,      the module, the canvas as an
 //     canvasId, cssSize, devicePixelRatio,   OffscreenCanvas with the id it
@@ -25,13 +27,13 @@
 // host yields to this event loop by throwing from an import; from then
 // on, each turn is `zuiWebHostTurn`, from an animation frame or a timer as
 // the host schedules it. `globalThis.zuiHost` counts the turns and the
-// frames drawn, holds the drawers, the module's exports and memory, keeps the
-// page's settings and visibility as last delivered, and calls its
-// `onSchedule`, if set, with each turn the host schedules, for a check:
+// frames presented, holds the canvases by their ids, the module's exports
+// and memory, keeps the page's settings and visibility as last delivered,
+// and calls its `onSchedule`, if set, with each turn the host schedules, for a check:
 //
 //   zuiHost.onSchedule = ({ now, kind, atMilliseconds }) => log.push(atMilliseconds - now);
 
-import { FrameDrawer, frameDrawerImports } from "./frame_drawer.mjs";
+import { canvasIsBehind, registerCanvas, webgl2Imports } from "./webgl2_backend.mjs";
 import { exportsSink, sinkCalls, timedSinkCalls } from "./input_recorder.mjs";
 import { importedMemoryLimits, startThreads } from "./shared_module.mjs";
 import { parentPort } from "./worker_port.mjs";
@@ -41,8 +43,8 @@ const yieldedToEventLoop = Symbol("yielded to the event loop");
 const scheduleKinds = { animationFrame: 0, timer: 1, input: 2, ended: 3 };
 const textDecoder = new TextDecoder();
 
-const drawers = new Map();
-const progress = { turns: 0, framesDrawn: 0, contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, drawers, module: null, memory: null, onSchedule: null };
+const canvases = new Map();
+const progress = { turns: 0, framesDrawn: 0, contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, canvases, module: null, memory: null, onSchedule: null };
 globalThis.zuiHost = progress;
 
 let wasm = null;
@@ -96,7 +98,7 @@ const behindGpuPollMilliseconds = 2;
 // otherwise queue frames until the browser's animation frames stop.
 function timerFired(atMilliseconds) {
   if (performance.now() < atMilliseconds) waitUntil(atMilliseconds);
-  else if ([...drawers.values()].some((drawer) => drawer.isBehind)) scheduled = { timer: setTimeout(() => timerFired(atMilliseconds), behindGpuPollMilliseconds) };
+  else if ([...canvases.keys()].some(canvasIsBehind)) scheduled = { timer: setTimeout(() => timerFired(atMilliseconds), behindGpuPollMilliseconds) };
   else takeTurn();
 }
 
@@ -138,31 +140,32 @@ function hostImports() {
 }
 
 function drawingImports() {
-  const imports = frameDrawerImports(drawers, () => memory);
-  const draw = imports.zui_webgl.zuiWebglDraw;
-  imports.zui_webgl.zuiWebglDraw = (canvas, frame) => {
-    draw(canvas, frame);
+  const imports = webgl2Imports(() => memory);
+  const present = imports.zui_webgl2.zuiWebgl2Present;
+  imports.zui_webgl2.zuiWebgl2Present = (context) => {
     progress.framesDrawn += 1;
+    return present(context);
   };
   return imports;
 }
 
 // A lost context's default is prevented, so the browser restores it; the
-// drawer made on it before is gone with it.
-function followContext(canvas, canvasId) {
+// renderer starts its backend again on the canvas once the host resumes it.
+function followContext(canvas) {
   canvas.addEventListener("webglcontextlost", (event) => {
     event.preventDefault();
     progress.contextsLost += 1;
     wasm.zuiWebHostLoseContext();
   });
   canvas.addEventListener("webglcontextrestored", () => {
-    drawers.set(canvasId, new FrameDrawer(canvas));
     progress.contextsRestored += 1;
     wasm.zuiWebHostRestoreContext();
   });
 }
 
 async function start({ moduleUrl, canvas, canvasId, cssSize, devicePixelRatio, environmentEvents, pageTimeOrigin }) {
+  canvases.set(canvasId, canvas);
+  registerCanvas(canvasId, canvas);
   const bytes = new Uint8Array(await (await fetch(moduleUrl)).arrayBuffer());
   const module = await WebAssembly.compile(bytes);
   memory = new WebAssembly.Memory(importedMemoryLimits(bytes));
@@ -194,8 +197,7 @@ async function start({ moduleUrl, canvas, canvasId, cssSize, devicePixelRatio, e
 
   // Before the canvas, so the first record carries what the page measured.
   deliver(environmentEvents);
-  drawers.set(canvasId, new FrameDrawer(canvas));
-  followContext(canvas, canvasId);
+  followContext(canvas);
   wasm.zuiWebHostAttachCanvas(canvasId, cssSize[0], cssSize[1], devicePixelRatio);
   progress.measured = { cssSize, devicePixelRatio };
 }

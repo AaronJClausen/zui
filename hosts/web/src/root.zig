@@ -19,7 +19,7 @@ pub const ScheduleKind = browser_host.ScheduleKind;
 /// browser's worker.
 pub const worker = @import("worker.zig");
 const browser_input = @import("browser_input.zig");
-const zui_webgl = @import("zui_webgl");
+const zui_glyphs = @import("zui_glyphs");
 const zui_draw = @import("zui_draw");
 const Text = @import("text.zig").Text;
 const zui_fonts = @import("zui_fonts");
@@ -81,8 +81,6 @@ fn expectFrame(expected: *const ListedFrame, decoded: *const FrameStream(SmallUi
     try testing.expectEqualDeep(expected.requests(), decoded.requests());
     try testing.expectEqualDeep(expected.commands(), decoded.commands());
 }
-
-const test_canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 100, 100 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
 
 test "a stream that arrives in pieces of any size decodes to every frame written" {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
@@ -360,61 +358,33 @@ test "every cursor has a CSS name of its own" {
 const DemoCommand = DemoUi.RenderCommand;
 const demo_params: zui.FrameParams = .{ .now = .zero, .viewport = .{ 200, 100 }, .scale = @splat(2) };
 
-/// A page that keeps the last frame it was handed.
-const KeptPage = struct {
-    frame: zui_webgl.DrawnFrame = undefined,
-
-    pub fn blursBackdrops(_: *KeptPage, _: u32) bool {
-        return true;
-    }
-
-    pub fn draw(self: *KeptPage, _: u32, frame: *const zui_webgl.DrawnFrame) void {
-        self.frame = frame.*;
-    }
-};
-
-const DemoFrame = struct {
-    params: zui.FrameParams,
-    list: []const DemoCommand,
-
-    pub fn commands(self: *const DemoFrame) []const DemoCommand {
-        return self.list;
-    }
-};
-
-const DemoPrimitive = zui_draw.Primitives(zui.Color).Primitive;
-
-fn primitivesOf(frame: zui_webgl.DrawnFrame) []const DemoPrimitive {
-    std.debug.assert(frame.primitive_bytes == @sizeOf(DemoPrimitive));
-    const records: [*]const DemoPrimitive = @ptrCast(@alignCast(frame.primitives));
-    return records[0..frame.primitive_count];
+/// The scene the drawing stage builds of `list`, measured with `text`.
+fn sceneOf(builder: *zui_draw.SceneBuilder(DemoCommand), text: *const Text, list: []const DemoCommand) zui_draw.SceneBuilder(DemoCommand).Scene {
+    var fonts: zui_glyphs.Fonts = .of(text);
+    builder.build(list, demo_params, &fonts, .{});
+    return builder.scene();
 }
 
 test "text in a font the page did not hand over is not drawn" {
     var text = try textWith(&.{zui_fonts.atkinson_hyperlegible_regular});
     defer text.deinit(testing.allocator);
-    var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(.{ .gpa = testing.allocator, .io = .failing, .surface = test_canvas }, &text);
-    defer renderer.deinit();
+    var builder: zui_draw.SceneBuilder(DemoCommand) = try .init(testing.allocator, .{});
+    defer builder.deinit(testing.allocator);
     const line: DemoCommand = .{ .bounds = .{ .width = 12, .height = 16 }, .id = 1, .payload = .{ .text = .{ .content = "x", .style = .{ .size = 16, .color = .white, .font = 1 }, .line = 0 } } };
-    try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{line} });
-    try testing.expectEqual(0, renderer.page.frame.primitive_count);
-    try testing.expectEqual(1, renderer.diagnostics.texts_without_font);
+    const scene = sceneOf(&builder, &text, &.{line});
+    try testing.expectEqual(0, scene.primitives.len);
+    try testing.expectEqual(1, scene.diagnostics.texts_without_font);
 }
 
 test "TrueType text is a glyph primitive for each inked glyph, where the layout puts it, from the atlas" {
     var text = try textWith(&.{zui_fonts.atkinson_hyperlegible_regular});
     defer text.deinit(testing.allocator);
-    var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(.{ .gpa = testing.allocator, .io = .failing, .surface = test_canvas }, &text);
-    defer renderer.deinit();
+    var builder: zui_draw.SceneBuilder(DemoCommand) = try .init(testing.allocator, .{});
+    defer builder.deinit(testing.allocator);
     const line: DemoCommand = .{ .bounds = .{ .x = 10, .y = 0, .width = 80, .height = 20 }, .id = 1, .payload = .{ .text = .{ .content = "Hi you", .style = .{ .size = 16, .color = .white, .font = 0, .letter_spacing = 1 }, .line = 0 } } };
-    try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{line} });
-    const drawn = renderer.page.frame;
-    try testing.expect(drawn.changed_glyph_atlas != null);
-    const glyphs = primitivesOf(drawn);
+    const glyphs = sceneOf(&builder, &text, &.{line}).primitives;
     try testing.expectEqual(5, glyphs.len);
-    var layout = @import("zui_glyphs").layOut(&text, "Hi you", line.payload.text.style, .pixel_grid).?;
+    var layout = zui_glyphs.layOut(&text, "Hi you", line.payload.text.style, .pixel_grid).?;
     var index: usize = 0;
     while (layout.next()) |glyph| {
         if (glyph.codepoint == ' ') continue;
@@ -423,33 +393,6 @@ test "TrueType text is a glyph primitive for each inked glyph, where the layout 
         try testing.expect(@abs(glyphs[index].glyph.bounds[0] - pen) < 4);
         index += 1;
     }
-}
-
-test "a material is a batch of its own, its pattern's colors in sRGB's encoding" {
-    var text = try textWith(&.{});
-    defer text.deinit(testing.allocator);
-    var renderer: zui_webgl.RendererOn(KeptPage) = .{};
-    try renderer.init(.{ .gpa = testing.allocator, .io = .failing, .surface = test_canvas }, &text);
-    defer renderer.deinit();
-    const backdrop: DemoCommand = .{ .bounds = .{ .width = 200, .height = 100 }, .id = 1, .payload = .{ .rectangle = .{ .color = .black, .corner_radius = .zero } } };
-    const material: DemoCommand = .{ .bounds = .{ .x = 10, .y = 20, .width = 40, .height = 30 }, .id = 3, .payload = .{ .material = .{
-        .handle = .{ .pattern = .sheen, .first = .rgb(0x336699), .second = .white, .phase = 0.25, .scale = 32 },
-        .fallback = .rgb(0x336699),
-        .corner_radius = .all(6),
-    } } };
-    try renderer.zuiSubmit(test_canvas, &DemoFrame{ .params = demo_params, .list = &.{ backdrop, material, backdrop } });
-    const drawn = renderer.page.frame;
-    try testing.expectEqual(3, drawn.batch_count);
-    try testing.expectEqual(zui_webgl.DrawnBatch.none, drawn.batches[0].material);
-    try testing.expectEqual(0, drawn.batches[1].material);
-    try testing.expectEqual(1, drawn.batches[1].primitive_count);
-    try testing.expectEqual(zui_webgl.DrawnBatch.none, drawn.batches[2].material);
-    const pattern = drawn.materials[0];
-    try testing.expectEqualDeep([4]f32{ 0x33.0 / 255.0, 0x66.0 / 255.0, 0x99.0 / 255.0, 1 }, pattern.first_color);
-    try testing.expectEqualDeep([4]f32{ 1, 1, 1, 1 }, pattern.second_color);
-    try testing.expectEqualDeep([4]f32{ 40, 30, 32, 0 }, pattern.size_and_scale);
-    try testing.expectEqualDeep([4]f32{ 1, 0.25, 0, 0 }, pattern.pattern_and_phase);
-    try testing.expectEqualDeep([4]f32{ 20, 40, 100, 100 }, primitivesOf(drawn)[1].rectangle.bounds);
 }
 
 test {

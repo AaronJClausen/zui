@@ -86,7 +86,7 @@ if (isolation.loadedBy !== "reload") await fail(`the page was isolated on a ${is
 await waitUntil(() => inWorkerOrNot("zuiHost.framesDrawn > 0").catch(() => false), "the worker drew no frame");
 await inWorker(`(() => {
   globalThis.canvasPixels = () => {
-    const { gl } = zuiHost.drawers.get(0);
+    const gl = zuiHost.canvases.get(0).getContext("webgl2");
     const pixels = new Uint32Array(gl.drawingBufferWidth * gl.drawingBufferHeight);
     gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer));
     return pixels;
@@ -101,7 +101,7 @@ await inWorker(`(() => {
 })()`);
 
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1.25, mobile: false });
-await waitUntil(() => inWorker("(({ canvas }) => canvas.width === 1600 && canvas.height === 1000)(zuiHost.drawers.get(0))"), "the canvas was not drawn at its new size");
+await waitUntil(() => inWorker("((canvas) => canvas.width === 1600 && canvas.height === 1000)(zuiHost.canvases.get(0))"), "the canvas was not drawn at its new size");
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 await pause(500);

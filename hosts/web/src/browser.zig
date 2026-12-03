@@ -6,6 +6,11 @@ const Renderer = @import("zui_webgl").Renderer;
 const Text = @import("text.zig").Text;
 const browser_input = @import("browser_input.zig");
 
+/// The page shows no log, and a freestanding module has nowhere to write one.
+pub const std_options: std.Options = .{ .logFn = dropLog };
+
+fn dropLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
+
 pub const DemoStream = @import("frame_stream.zig").FrameStream(DemoUi);
 pub const DemoRecords = @import("record_stream.zig").RecordStream(DemoUi);
 
@@ -13,7 +18,9 @@ pub var stream: DemoStream = undefined;
 /// The frame decoded last, which is the one to draw.
 pub var newest: ?*const DemoStream.Frame = null;
 pub var records: DemoRecords = undefined;
-var renderer: Renderer = .{};
+/// Started by `zuiWebAttachCanvas`; the client draws nothing before.
+var renderer: ?Renderer = null;
+var attached_canvas: u32 = 0;
 var text: Text = undefined;
 var last_error: ?anyerror = null;
 const key_name_bytes_most = 64;
@@ -24,14 +31,16 @@ var taken_record: []const u8 = &.{};
 /// Reserves the client's memory. False when the browser has too little.
 /// The fonts the stream's text uses are handed over before its first
 /// frame, with `zuiWebAddTrueTypeFont`. The module draws through
-/// `frameDrawerImports`, from web/frame_drawer.mjs.
+/// `zui_gpu_webgl`'s executor, `webgl2Imports` from `webgl2_backend.mjs`,
+/// on the canvas `zuiWebAttachCanvas` is given once the page has
+/// registered it.
 ///
 /// ```js
-/// const drawers = new Map();
-/// const { instance } = await WebAssembly.instantiate(bytes, frameDrawerImports(drawers, () => instance.exports.memory));
+/// const { instance } = await WebAssembly.instantiate(bytes, webgl2Imports(() => instance.exports.memory));
 /// const wasm = instance.exports;
 /// wasm.zuiWebInit();
-/// drawers.set(0, new FrameDrawer(canvas));
+/// registerCanvas(0, canvas);
+/// wasm.zuiWebAttachCanvas(0);
 /// for (const font of [regularTtf, boldTtf, monoTtf]) {
 ///   new Uint8Array(wasm.memory.buffer, wasm.zuiWebRoomForFont(font.length), font.length).set(font);
 ///   wasm.zuiWebAddTrueTypeFont(font.length);
@@ -60,14 +69,28 @@ export fn zuiWebInit() bool {
         last_error = err;
         return false;
     };
-    renderer.init(.{ .gpa = std.heap.wasm_allocator, .io = .failing, .surface = canvasSurface(0, .{ 1, 1 }, 1) }, &text) catch |err| {
-        last_error = err;
-        return false;
-    };
     records = DemoRecords.init(std.heap.wasm_allocator, .{}) catch |err| {
         last_error = err;
         return false;
     };
+    return true;
+}
+
+/// Starts the renderer on the canvas the page registered as `canvas`
+/// with `registerCanvas`, which every later frame is drawn on: false,
+/// as `zuiWebErrorName` says, when WebGL 2 does not start on it.
+export fn zuiWebAttachCanvas(canvas: u32) bool {
+    if (renderer != null) {
+        last_error = error.CanvasAlreadyAttached;
+        return false;
+    }
+    renderer = @as(Renderer, .{});
+    renderer.?.init(.{ .gpa = std.heap.wasm_allocator, .io = .failing, .surface = canvasSurface(canvas, .{ 1, 1 }, 1) }, &text) catch |err| {
+        renderer = null;
+        last_error = err;
+        return false;
+    };
+    attached_canvas = canvas;
     return true;
 }
 
@@ -95,7 +118,7 @@ export fn zuiWebAddTrueTypeFont(count: usize) i32 {
 /// was full, or a glyph was left blank because rasterizing it ran out of
 /// scratch.
 export fn zuiWebGlyphOverflows() u32 {
-    return renderer.glyphOverflows();
+    return if (renderer) |*drawing| drawing.glyphOverflows() else 0;
 }
 
 /// Where to write the next `count` bytes of the stream, or 0 when they do
@@ -135,14 +158,31 @@ export fn zuiWebErrorName() [*:0]const u8 {
     return if (last_error) |err| @errorName(err) else "";
 }
 
-/// Draws the newest frame on the canvas `canvas` names in the page's
-/// `frameDrawerImports`: false, drawing nothing, before the first frame.
-export fn zuiWebDrawNewestFrame(canvas: u32) bool {
+/// Draws the newest frame on the canvas `zuiWebAttachCanvas` was given,
+/// and presents it: false, drawing nothing, before the first frame or the
+/// canvas, or when the device refused the frame, as `zuiWebErrorName`
+/// says.
+export fn zuiWebDrawNewestFrame() bool {
     const frame = newest orelse return false;
+    const drawing = &(renderer orelse return false);
     const params = frame.params;
     const pixel_size: [2]u32 = .{ pixelsOf(params.viewport[0] * params.scale[0] * params.zoom), pixelsOf(params.viewport[1] * params.scale[1] * params.zoom) };
-    renderer.zuiSubmit(canvasSurface(canvas, pixel_size, params.scale[0]), frame) catch unreachable;
+    drawing.zuiSubmit(canvasSurface(attached_canvas, pixel_size, params.scale[0]), frame) catch |err| {
+        last_error = err;
+        return false;
+    };
     return true;
+}
+
+/// The draws the last frame drawn made.
+export fn zuiWebLastFrameDraws() u32 {
+    return if (renderer) |*drawing| drawing.lastFrame().draws else 0;
+}
+
+/// The bytes the last frame drawn wrote to the GPU, the glyph atlas's
+/// among them when it changed.
+export fn zuiWebLastFrameUploadedBytes() usize {
+    return if (renderer) |*drawing| drawing.lastFrame().bytes_uploaded else 0;
 }
 
 fn canvasSurface(canvas: u32, pixel_size: [2]u32, scale: f32) zui.Surface {
@@ -157,7 +197,7 @@ fn pixelsOf(physical: f32) u32 {
 /// full, and the backdrop blurs drawn as their tint alone because the
 /// frame's blurs were.
 export fn zuiWebSceneOverflows() u32 {
-    return renderer.sceneOverflows();
+    return if (renderer) |*drawing| drawing.sceneOverflows() else 0;
 }
 
 /// The canvas's size in CSS pixels, which are layout units, and

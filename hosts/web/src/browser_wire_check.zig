@@ -7,6 +7,8 @@ comptime {
     _ = browser;
 }
 
+pub const std_options = browser.std_options;
+
 var encoder: zui_wire.Encoder(DemoUi) = undefined;
 
 /// Reserves what `zuiWebNewestFrameDigest` writes with, beside the client.

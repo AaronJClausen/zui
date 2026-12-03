@@ -1,11 +1,10 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>zui-web drawing check</title>
-<canvas id="one-sample"></canvas>
-<canvas id="four-samples"></canvas>
+<canvas id="with-text"></canvas>
+<canvas id="without-text"></canvas>
 <script type="module">
   import { startClient } from "./client.mjs";
-  import { FrameDrawer } from "./frame_drawer.mjs";
 
   const stream = new Uint8Array(await (await fetch("tour.zuiw")).arrayBuffer());
   const pieceBytes = 64 * 1024;
@@ -13,11 +12,9 @@
   // A client drawing the stream on its own canvas. `drawFrame` decodes the
   // stream up to frame `number`, draws it, and returns its pixels as WebGL
   // reads them, bottom row first, in base64.
-  async function startDrawing(canvasId, clientOptions, drawerOptions) {
-    const drawers = new Map();
-    const { wasm, errorName } = await startClient({ ...clientOptions, drawers });
-    const drawer = new FrameDrawer(document.getElementById(canvasId), drawerOptions);
-    drawers.set(0, drawer);
+  async function startDrawing(canvasId, element, clientOptions) {
+    const canvas = document.getElementById(element);
+    const { wasm, errorName } = await startClient({ ...clientOptions, canvas, canvasId });
     let streamed = 0;
 
     function receiveNextPiece() {
@@ -30,6 +27,7 @@
       streamed += piece.length;
     }
 
+    // The canvas's drawing buffer is read in the task that drew it.
     function drawFrame(number) {
       for (;;) {
         const status = wasm.zuiWebNextFrame();
@@ -41,21 +39,27 @@
         const decoded = Number(wasm.zuiWebFrameNumber());
         if (decoded > number) throw new Error(`frame ${number} was not in the stream`);
         if (decoded < number) continue;
-        wasm.zuiWebDrawNewestFrame(0);
-        const { gl } = drawer;
+        if (!wasm.zuiWebDrawNewestFrame()) throw new Error(`frame ${number} was not drawn: ${errorName()}`);
+        const gl = canvas.getContext("webgl2");
         const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
         gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        return { width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, overflows: wasm.zuiWebSceneOverflows(), glyphOverflows: wasm.zuiWebGlyphOverflows(), drawn: drawer.drawn, pixels: pixels.toBase64() };
+        return {
+          width: gl.drawingBufferWidth,
+          height: gl.drawingBufferHeight,
+          overflows: wasm.zuiWebSceneOverflows(),
+          glyphOverflows: wasm.zuiWebGlyphOverflows(),
+          drawn: { uploadedBytes: wasm.zuiWebLastFrameUploadedBytes(), drawCalls: wasm.zuiWebLastFrameDraws() },
+          pixels: pixels.toBase64(),
+        };
       }
     }
-    return { drawer, drawFrame };
+    return { drawFrame };
   }
 
   const drawings = {
-    oneSample: await startDrawing("one-sample", {}, { samplesPerPixel: 1 }),
-    fourSamplesWithoutText: await startDrawing("four-samples", { fonts: false }, { samplesPerPixel: 4 }),
+    withText: await startDrawing(1, "with-text", {}),
+    withoutText: await startDrawing(2, "without-text", { fonts: false }),
   };
-  window.blurAccumulationFormat = drawings.oneSample.drawer.blurAccumulationFormat?.name ?? null;
   window.drawFrame = (drawing, number) => drawings[drawing].drawFrame(number);
   window.ready = true;
 </script>

@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { importsDrawingNothing } from "./imports_drawing_nothing.mjs";
 import { Inbox, startWorker } from "./worker_port.mjs";
 
 const watchdogMilliseconds = 300_000;
@@ -25,8 +26,6 @@ const canvas = [1440, 900];
 const mouse = { id: 1, kind: 0 };
 const control = 2;
 
-// Node has no canvas, and the check draws nothing.
-const nothingDrawn = { zui_webgl: { zuiWebglBlursBackdrops: () => false, zuiWebglDraw: () => {} } };
 const [clientPath, tourPath, tourFramesPath] = process.argv.slice(2);
 let worker = null;
 let workDirectory = null;
@@ -40,8 +39,9 @@ async function fail(message) {
 
 const watchdog = setTimeout(() => fail(`not done after ${watchdogMilliseconds / 1000} s`), watchdogMilliseconds);
 
-const { instance } = await WebAssembly.instantiate(await readFile(clientPath), nothingDrawn);
-const client = instance.exports;
+const clientModule = await WebAssembly.compile(await readFile(clientPath));
+// Node has no canvas, and the check draws nothing.
+const client = (await WebAssembly.instantiate(clientModule, importsDrawingNothing(clientModule))).exports;
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
 

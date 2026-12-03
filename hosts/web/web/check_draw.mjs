@@ -1,10 +1,10 @@
-// [ZUI_WEB_DRAW_FAILURES=<directory>] node check_draw.mjs <chromium> <client wasm> <frame drawer> <stream>
-//     <reference with text> <reference without text> <TrueType font>...
+// [ZUI_WEB_DRAW_FAILURES=<directory>] node check_draw.mjs <chromium> <client wasm> <WebGL 2 backend>
+//     <its layout> <stream> <reference with text> <reference without text> <TrueType font>...
 // Each frame that fails is written there as PPM, drawn and reference;
 // without it, to a new temporary directory.
 //
-// Each frame is drawn twice: with one sample per pixel and text, and with
-// four samples and no text. Each is compared with the CPU reference's
+// Each frame is drawn twice, by the client's renderer through WebGL 2:
+// with text, and without. Each is compared with the CPU reference's
 // drawing of it, pixel by pixel: where the reference drew, each channel
 // may differ by the renderer suite's tolerance for the kinds of primitive
 // that drew the pixel, which the reference names. Each kind's largest
@@ -20,13 +20,14 @@ import { openHeadlessPage } from "./headless_page.mjs";
 const notDrawn = 255;
 const watchdogMilliseconds = 300_000;
 
-const [chromiumPath, wasmPath, frameDrawerPath, streamPath, referenceWithTextPath, referenceWithoutTextPath, ...trueTypeFontPaths] = process.argv.slice(2);
+const [chromiumPath, wasmPath, backendPath, layoutPath, streamPath, referenceWithTextPath, referenceWithoutTextPath, ...trueTypeFontPaths] = process.argv.slice(2);
 const webDirectory = dirname(fileURLToPath(import.meta.url));
 
 const served = {
   "/": { path: join(webDirectory, "check_draw.html"), type: "text/html" },
   "/client.mjs": { path: join(webDirectory, "client.mjs"), type: "text/javascript" },
-  "/frame_drawer.mjs": { path: frameDrawerPath, type: "text/javascript" },
+  "/webgl2_backend.mjs": { path: backendPath, type: "text/javascript" },
+  "/webgl2_layout.mjs": { path: layoutPath, type: "text/javascript" },
   "/zui-web.wasm": { path: wasmPath, type: "application/wasm" },
   "/tour.zuiw": { path: streamPath, type: "application/octet-stream" },
 };
@@ -136,8 +137,8 @@ async function directoryForFailedImages() {
 }
 
 const drawings = [
-  { name: "oneSample", description: "with one sample per pixel", samplesPerPixel: 1, referencePath: referenceWithTextPath },
-  { name: "fourSamplesWithoutText", description: "with four samples per pixel, without text", samplesPerPixel: 4, referencePath: referenceWithoutTextPath },
+  { name: "withText", description: "with text", referencePath: referenceWithTextPath },
+  { name: "withoutText", description: "without text", referencePath: referenceWithoutTextPath },
 ];
 // A step that succeeds has its output dropped by `zig build`, and one that
 // fails shows only its stderr.
@@ -175,12 +176,12 @@ for (const drawing of drawings) {
     if (result.beyondTolerance > 0) {
       failedFrameLines.push(line);
       failedImages ??= await directoryForFailedImages();
-      const imageName = `${expected.number}-${drawing.samplesPerPixel}-samples`;
+      const imageName = `${expected.number}-${drawing.name}`;
       await writePortablePixmap(join(failedImages, `${imageName}-drawn.ppm`), pixels, expected.width, expected.height);
       await writePortablePixmap(join(failedImages, `${imageName}-reference.ppm`), expected.pixels, expected.width, expected.height);
     }
   }
-  console.error(`check_draw: every frame ${drawing.description}: ${Math.round(handed.uploadedBytes / handed.frames)} bytes uploaded a frame on average, ${handed.mostUploadedBytes} at most, glyph atlas aside; ${(handed.drawCalls / handed.frames).toFixed(1)} draw calls a frame on average, ${handed.mostDrawCalls} at most`);
+  console.error(`check_draw: every frame ${drawing.description}: ${Math.round(handed.uploadedBytes / handed.frames)} bytes uploaded a frame on average, ${handed.mostUploadedBytes} at most, the glyph atlas's when it changed among them; ${(handed.drawCalls / handed.frames).toFixed(1)} draw calls a frame on average, ${handed.mostDrawCalls} at most`);
   console.error(`check_draw: every frame ${drawing.description}, largest difference by kind over its tolerance, and the pixels beyond it: ${describeKinds(overall, kinds)}`);
 }
 

@@ -104,7 +104,7 @@ for (const [name, value] of Object.entries(firstSettings)) {
 
 await inWorker(`(() => {
   globalThis.canvasPixels = () => {
-    const { gl } = zuiHost.drawers.get(0);
+    const gl = zuiHost.canvases.get(0).getContext("webgl2");
     const pixels = new Uint32Array(gl.drawingBufferWidth * gl.drawingBufferHeight);
     gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer));
     return pixels;
@@ -135,7 +135,7 @@ await inWorker(`(() => {
 })()`);
 
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1.25, mobile: false });
-await waitUntil(() => inWorker("(({ canvas }) => canvas.width === 1600 && canvas.height === 1000)(zuiHost.drawers.get(0))"), "the canvas was not drawn at its new size");
+await waitUntil(() => inWorker("((canvas) => canvas.width === 1600 && canvas.height === 1000)(zuiHost.canvases.get(0))"), "the canvas was not drawn at its new size");
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 await pause(500);
@@ -269,7 +269,7 @@ await showPage("Settings");
 const settingsIdle = await idleTurns("Settings");
 
 await inWorker("keepPixels('before the loss')");
-await inWorker("(globalThis.loseContext = zuiHost.drawers.get(0).gl.getExtension('WEBGL_lose_context'), loseContext.loseContext(), true)");
+await inWorker("(globalThis.loseContext = zuiHost.canvases.get(0).getContext('webgl2').getExtension('WEBGL_lose_context'), loseContext.loseContext(), true)");
 await waitUntil(() => inWorker("zuiHost.contextsLost === 1"), "the worker did not hear its context was lost");
 await pause(200);
 const drawnWhileLost = await inWorker("zuiHost.framesDrawn");

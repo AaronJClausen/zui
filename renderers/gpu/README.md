@@ -43,7 +43,12 @@ draws of a frame and a table of `max_surfaces` surfaces, then starts the
 logs `gpu.report()`: which backend started and why each before it did
 not, as `ReportText` writes it
 (`direct3d12 started, after recording failed with error.DriverMissing`).
-Nothing is allocated after it.
+Nothing is allocated after it but by `restartBackend(surface)`, which
+stops a backend whose device was lost and starts it again, on `surface`
+when it is a native window, in the memory `init` reserved: only the
+backend reserves its tables at its start. Every swapchain, texture and
+image went with the old device, so other windows are attached again and
+images made again.
 
 `zuiSubmit` builds the frame's scene, writes the primitives, the tables
 and every batch's uniforms once each and the glyph atlas only when it
@@ -79,10 +84,12 @@ transforms, extended colors, backdrop blurs and materials.
 
 `zui_surfaces` holds `offscreen` and the native windows the backends
 named present to: `win32` through Direct3D 12, `wayland` and `x11`
-through Vulkan, OpenGL and OpenGL ES. The window `init` is given in
-`setup.surface` is the one a backend that needs a display starts on, as
-OpenGL starts on that window's EGL display, and gets its swapchain
-there; each later one, on the same display, at `zuiAttachSurface`, and
+through Vulkan, OpenGL and OpenGL ES, and `web`, the page's canvas,
+through WebGL 2, as [`zui_webgl.Renderer`](../webgl/README.md) draws the
+page. The window `init` is given in `setup.surface` is the one a backend
+that needs a display starts on, as OpenGL starts on that window's EGL
+display and WebGL 2 on that canvas, and gets its swapchain there; each
+later one, on the same display, at `zuiAttachSurface`, and
 `zuiDetachSurface` frees it, all within `max_surfaces`.
 
 - A window's frame is drawn into its texture, then copied into its
@@ -110,8 +117,8 @@ there; each later one, on the same display, at `zuiAttachSurface`, and
   behind the window shows where the frame is transparent. A Wayland or
   X11 window keeps its alpha when its surface says `transparent`, and is
   opaque otherwise.
-- OpenGL's window holds its rows from the bottom up, which the present
-  pass is told, so the frame is shown upright.
+- OpenGL's window and WebGL 2's canvas hold their rows from the bottom
+  up, which the present pass is told, so the frame is shown upright.
 
 ```zig
 try renderer.init(.{ .gpa = gpa, .io = io, .surface = main_window }, &text);

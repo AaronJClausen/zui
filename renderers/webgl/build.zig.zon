@@ -6,7 +6,9 @@
     .dependencies = .{
         .zui_core = .{ .path = "../../core" },
         .zui_glyphs = .{ .path = "../../text/glyphs" },
-        .zui_draw = .{ .path = "../../draw" },
+        .zui_gpu = .{ .path = "../../gpu" },
+        .zui_gpu_renderer = .{ .path = "../gpu" },
+        .zui_gpu_webgl = .{ .path = "../../gpu/webgl" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "web" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "README.md" },
 }

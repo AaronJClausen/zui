@@ -62,7 +62,7 @@ for (let waited = 0; !(await inWorkerOrNot("zuiHost.framesDrawn > 0").catch(() =
 }
 
 const distinctColors = await inWorkerOrNot(`(() => {
-  const { gl } = zuiHost.drawers.get(0);
+  const gl = zuiHost.canvases.get(0).getContext("webgl2");
   const pixels = new Uint32Array(gl.drawingBufferWidth * gl.drawingBufferHeight);
   gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer));
   return new Set(pixels).size;

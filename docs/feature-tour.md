@@ -4306,19 +4306,20 @@ The web host, `zui_web.Host` in `hosts/web/`, runs an application in a
 browser, as the tour runs on the published page. The application is
 built for `wasm32-freestanding` with shared memory and runs in a
 dedicated Web Worker, drawing through `zui_webgl.Renderer` on the canvas
-its page transferred, with WebGL 2 and four samples per pixel, as a
-native window with `sample_count = 4` smooths its edges. The host's loop
-is the worker's event loop: `zuiRun` yields to it, and the worker takes
-each turn on an animation frame, at a timer or on the page's input as
-the application's `ui.nextFrame()` says, so the page sleeps between
-frames as a native host does. The page sends the canvas's input, its
-size and `devicePixelRatio`, its media queries, language, direction,
-focus and visibility, and shows the cursor the frame asks for. Tasks
-take turns on threads that are workers sharing the module's memory,
-which a browser allows only on a cross-origin isolated page, so the
-published page isolates itself with a service worker. Its tasks run only
-while a turn waits for them, on an `Io` that steps to the worker's
-clock, so the host also wakes when the earliest of their sleeps ends.
+its page transferred: the GPU renderer on WebGL 2, with the shaders
+every GPU backend draws with, its pixels the CPU reference's within the
+renderer suite's tolerance. The host's loop is the worker's event loop:
+`zuiRun` yields to it, and the worker takes each turn on an animation
+frame, at a timer or on the page's input as the application's
+`ui.nextFrame()` says, so the page sleeps between frames as a native
+host does. The page sends the canvas's input, its size and
+`devicePixelRatio`, its media queries, language, direction, focus and
+visibility, and shows the cursor the frame asks for. Tasks take turns on
+threads that are workers sharing the module's memory, which a browser
+allows only on a cross-origin isolated page, so the published page
+isolates itself with a service worker. Its tasks run only while a turn
+waits for them, on an `Io` that steps to the worker's clock, so the host
+also wakes when the earliest of their sleeps ends.
 
 `src/darkroom_worker.zig`
 
@@ -4346,9 +4347,9 @@ export fn zuiWebRun() void {
 
 A module of your own can also draw its frames in the same WebAssembly
 instance, with no wire between: `zui_webgl.Renderer` draws into a `.web`
-surface, laying each frame out and handing it to the page's
-`FrameDrawer` for that canvas id, through the imports
-`frameDrawerImports` gives the module.
+surface, the canvas the page lent the WebGL 2 backend's executor by its
+id with `registerCanvas`, through the imports `webgl2Imports` gives the
+module.
 
 `src/sketchpad.zig`
 
@@ -4370,10 +4371,9 @@ export fn sketchpadDraw() void {
     renderer.zuiSubmit(.{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, frame) catch {};
 }
 
-// On the page:
-//   const drawers = new Map();
-//   const { instance } = await WebAssembly.instantiateStreaming(fetch("sketchpad.wasm"), frameDrawerImports(drawers, () => instance.exports.memory));
-//   drawers.set(0, new FrameDrawer(canvas));
+// On the page, before sketchpadInit:
+//   registerCanvas(0, canvas);
+//   const { instance } = await WebAssembly.instantiateStreaming(fetch("sketchpad.wasm"), webgl2Imports(() => instance.exports.memory));
 ```
 
 <a id="tracy"></a>

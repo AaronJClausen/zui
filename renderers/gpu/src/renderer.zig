@@ -199,6 +199,7 @@ pub fn Renderer(comptime options: Options) type {
         fonts: zui_glyphs.Fonts = .none,
         /// What each frame's target is cleared to before it is drawn.
         clear_color: zui.Color = .black,
+        preferences: zui.RendererPreferences = .{},
         scene_memory: ?zui_draw.SceneMemory(zui_gpu.Image) = null,
         tables: ?Tables = null,
         uniform_bytes: []align(16) u8 = &.{},
@@ -238,26 +239,9 @@ pub fn Renderer(comptime options: Options) type {
         /// failed.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             const gpa = setup.gpa;
-            self.* = .{ .gpa = gpa, .fonts = .of(text) };
+            self.* = .{ .gpa = gpa, .fonts = .of(text), .preferences = setup.preferences };
             errdefer self.deinit();
-            self.gpu.start(gpa, .{
-                .start = .{
-                    .capacities = gpu_capacities,
-                    .power = switch (setup.preferences.power) {
-                        inline else => |power| @field(zui_gpu.PowerPreference, @tagName(power)),
-                    },
-                    .validation = setup.preferences.validation,
-                    .surface = setup.surface,
-                },
-                .pipelines = &drawing_pipelines.all,
-                .narrow_pipelines = narrow_pipelines,
-                .materials = options.materials,
-                .material_target = .{
-                    .format = drawing_pipelines.textureFormatOf(options.material_target.output),
-                    .instance_stride = pipelines.instanceStride(options.material_target.colors),
-                },
-                .switched_off = backend_switch.switchedOff(),
-            }) catch |err| switch (err) {
+            self.startGpu(gpa, setup.surface) catch |err| switch (err) {
                 error.NoBackendStarted => return self.drawThroughCpuRenderer(setup, text),
                 else => {
                     log.warn("{f}", .{ReportText{ .report = self.gpu.report() }});
@@ -273,6 +257,55 @@ pub fn Renderer(comptime options: Options) type {
             self.draws = try gpa.alloc(zui_gpu.Draw, if (self.draws_runs) draw_capacity else draw_capacity_without_runs);
             self.tables = try self.makeTables();
             if (setup.surface) |surface| if (presentsTo(surface)) try self.zuiAttachSurface(surface);
+        }
+
+        fn startGpu(self: *Self, gpa: std.mem.Allocator, surface: ?zui.Surface) zui_gpu.StartFailure!void {
+            try self.gpu.start(gpa, .{
+                .start = .{
+                    .capacities = gpu_capacities,
+                    .power = switch (self.preferences.power) {
+                        inline else => |power| @field(zui_gpu.PowerPreference, @tagName(power)),
+                    },
+                    .validation = self.preferences.validation,
+                    .surface = surface,
+                },
+                .pipelines = &drawing_pipelines.all,
+                .narrow_pipelines = narrow_pipelines,
+                .materials = options.materials,
+                .material_target = .{
+                    .format = drawing_pipelines.textureFormatOf(options.material_target.output),
+                    .instance_stride = pipelines.instanceStride(options.material_target.colors),
+                },
+                .switched_off = backend_switch.switchedOff(),
+            });
+        }
+
+        /// Stops the backend and starts the same one again, on `surface`
+        /// when it is a native window, keeping the scene's memory and every
+        /// buffer `init` reserved: what a device that was lost and given
+        /// back needs, as a page's WebGL context restored. Every surface,
+        /// swapchain and image went with the old device; `surface`'s
+        /// swapchain is made again, other windows at their next
+        /// `zuiAttachSurface` or frame, and images by `makeImage`. Only
+        /// the backend reserves memory, its tables at its start.
+        ///
+        /// ```zig
+        /// renderer.zuiSubmit(canvas, frame) catch |err| switch (err) {
+        ///     error.DeviceLost => try renderer.restartBackend(canvas),
+        ///     else => |other| return other,
+        /// };
+        /// ```
+        pub fn restartBackend(self: *Self, surface: ?zui.Surface) !void {
+            if (self.drawing_through != .gpu_backend) return error.RendererNotStarted;
+            const gpa = self.gpa.?;
+            self.gpu.stop();
+            self.surfaces = @splat(null);
+            self.tables = null;
+            self.glyph_atlas_written = false;
+            try self.startGpu(gpa, surface);
+            self.draws_runs = self.gpu.narrow_pipelines_made and self.draws.len >= draw_capacity;
+            self.tables = try self.makeTables();
+            if (surface) |window| if (presentsTo(window)) try self.zuiAttachSurface(window);
         }
 
         fn drawThroughCpuRenderer(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
@@ -845,7 +878,7 @@ fn tupleOf(comptime types: []const type) @Tuple(&@as([types.len]type, @splat(typ
 
 /// The native windows a renderer presents to, where one of its backends
 /// does too.
-const presented_window_kinds: zui.SurfaceKinds = .initMany(&.{ .win32, .wayland, .x11 });
+const presented_window_kinds: zui.SurfaceKinds = .initMany(&.{ .win32, .wayland, .x11, .web });
 
 fn surfacesDrawnThrough(comptime backends: []const type) zui.SurfaceKinds {
     var kinds: zui.SurfaceKinds = .initOne(.offscreen);

@@ -40,6 +40,7 @@ try {
     "/": { path: join(webDirectory, "check_input.html"), type: "text/html" },
     "/input_recorder.mjs": { path: join(webDirectory, "input_recorder.mjs"), type: "text/javascript" },
     "/page_text_field.mjs": { path: join(webDirectory, "page_text_field.mjs"), type: "text/javascript" },
+    "/imports_drawing_nothing.mjs": { path: join(webDirectory, "imports_drawing_nothing.mjs"), type: "text/javascript" },
     "/zui-web.wasm": { path: wasmPath, type: "application/wasm" },
   });
 } catch (error) {

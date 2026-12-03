@@ -3165,7 +3165,7 @@ const RemoteApp = struct {
 
       <article class="feature" id="browser" data-title="In a browser">
         <div class="feature-head"><h3>Running in a browser</h3><span class="pill shipped">Shipped</span></div>
-        <p>The web host, <code class="z">zui_web.Host</code> in <code>hosts/web/</code>, runs an application in a browser, as the tour runs on the published page. The application is built for <code class="z">wasm32-freestanding</code> with shared memory and runs in a dedicated Web Worker, drawing through <code class="z">zui_webgl.Renderer</code> on the canvas its page transferred, with WebGL 2 and four samples per pixel, as a native window with <code class="z">sample_count = 4</code> smooths its edges. The host's loop is the worker's event loop: <code class="z">zuiRun</code> yields to it, and the worker takes each turn on an animation frame, at a timer or on the page's input as the application's <code class="z">ui.nextFrame()</code> says, so the page sleeps between frames as a native host does. The page sends the canvas's input, its size and <code class="z">devicePixelRatio</code>, its media queries, language, direction, focus and visibility, and shows the cursor the frame asks for. Tasks take turns on threads that are workers sharing the module's memory, which a browser allows only on a cross-origin isolated page, so the published page isolates itself with a service worker. Its tasks run only while a turn waits for them, on an <code class="z">Io</code> that steps to the worker's clock, so the host also wakes when the earliest of their sleeps ends.</p>
+        <p>The web host, <code class="z">zui_web.Host</code> in <code>hosts/web/</code>, runs an application in a browser, as the tour runs on the published page. The application is built for <code class="z">wasm32-freestanding</code> with shared memory and runs in a dedicated Web Worker, drawing through <code class="z">zui_webgl.Renderer</code> on the canvas its page transferred: the GPU renderer on WebGL 2, with the shaders every GPU backend draws with, its pixels the CPU reference's within the renderer suite's tolerance. The host's loop is the worker's event loop: <code class="z">zuiRun</code> yields to it, and the worker takes each turn on an animation frame, at a timer or on the page's input as the application's <code class="z">ui.nextFrame()</code> says, so the page sleeps between frames as a native host does. The page sends the canvas's input, its size and <code class="z">devicePixelRatio</code>, its media queries, language, direction, focus and visibility, and shows the cursor the frame asks for. Tasks take turns on threads that are workers sharing the module's memory, which a browser allows only on a cross-origin isolated page, so the published page isolates itself with a service worker. Its tasks run only while a turn waits for them, on an <code class="z">Io</code> that steps to the worker's clock, so the host also wakes when the earliest of their sleeps ends.</p>
 <script type="text/x-zig" data-file="src/darkroom_worker.zig">
 // Built for wasm32-freestanding with shared memory, and run in the worker
 // the page starts with `runOnHost(canvas, new URL("darkroom.wasm", location.href), show)`.
@@ -3187,7 +3187,7 @@ export fn zuiWebRun() void {
     zui_app.runWith(Darkroom, setup, .{ .title = "darkroom" }) catch |err| zui_web.worker.fail(err);
 }
 </script>
-        <p>A module of your own can also draw its frames in the same WebAssembly instance, with no wire between: <code class="z">zui_webgl.Renderer</code> draws into a <code class="z">.web</code> surface, laying each frame out and handing it to the page's <code class="z">FrameDrawer</code> for that canvas id, through the imports <code class="z">frameDrawerImports</code> gives the module.</p>
+        <p>A module of your own can also draw its frames in the same WebAssembly instance, with no wire between: <code class="z">zui_webgl.Renderer</code> draws into a <code class="z">.web</code> surface, the canvas the page lent the WebGL 2 backend's executor by its id with <code class="z">registerCanvas</code>, through the imports <code class="z">webgl2Imports</code> gives the module.</p>
 <script type="text/x-zig" data-file="src/sketchpad.zig">
 const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_truetype.Text }));
 var renderer: zui_webgl.Renderer = .{};
@@ -3206,10 +3206,9 @@ export fn sketchpadDraw() void {
     renderer.zuiSubmit(.{ .window = .main, .pixel_size = .{ 1280, 800 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } }, frame) catch {};
 }
 
-// On the page:
-//   const drawers = new Map();
-//   const { instance } = await WebAssembly.instantiateStreaming(fetch("sketchpad.wasm"), frameDrawerImports(drawers, () => instance.exports.memory));
-//   drawers.set(0, new FrameDrawer(canvas));
+// On the page, before sketchpadInit:
+//   registerCanvas(0, canvas);
+//   const { instance } = await WebAssembly.instantiateStreaming(fetch("sketchpad.wasm"), webgl2Imports(() => instance.exports.memory));
 </script>
       </article>
 

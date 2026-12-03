@@ -64,17 +64,22 @@ Each `zuiStart` makes one context, with `powerPreference` from
 `StartOptions.power`: on the canvas `StartOptions.surface` names when it
 is registered (`registerCanvas(id, canvas)`, an `OffscreenCanvas` or a
 canvas element) and no other backend holds it, opaque, as a window is
-presented; and otherwise on an `OffscreenCanvas` of its own. WebGL 2
-shares nothing between contexts, and a canvas is drawn only by the
-context made on it, so the backend's one context is the canvas's, and
-every texture, buffer and pipeline lives in it: its frame is drawn into
-the canvas's drawing buffer with no copy. Each `zuiStop` deletes its
-objects; it loses a context of its own (`WEBGL_lose_context`), so a page
-that starts many backends keeps under the browser's count of live
-contexts, but keeps a canvas's, which the canvas hands the next start.
-It holds WebGL's objects in tables by the indices the backend hands out,
-and answers each call with a `Status`, from `getError`, `isContextLost`
-and `webglcontextlost`.
+presented, and keeping its drawing buffer between frames, so a check can
+read back what it shows; and otherwise on an `OffscreenCanvas` of its
+own. WebGL 2 shares nothing between contexts, and a canvas is drawn only
+by the context made on it, so the backend's one context is the canvas's,
+and every texture, buffer and pipeline lives in it: its frame is drawn
+into the canvas's drawing buffer with no copy. Each `zuiStop` deletes
+its objects; it loses a context of its own (`WEBGL_lose_context`), so a
+page that starts many backends keeps under the browser's count of live
+contexts, but keeps a canvas's, which the canvas hands the next start,
+and deletes nothing of a context lost since it started, whose objects
+went with it. It holds WebGL's objects in tables by the indices the
+backend hands out, and answers each call with a `Status`, from
+`getError`, `isContextLost` and `webglcontextlost`. Shared memory, as a
+module on threads has, is read as any other. `canvasIsBehind(id)` says
+whether the GPU is still drawing the last frame executed on a registered
+canvas, for a host that draws on a timer to wait for it.
 
 No constant is written in both languages. `zig build check` runs
 `tools/write_layout.zig`, which writes `webgl2_layout.mjs` from the
@@ -108,13 +113,10 @@ every later call returns `error.DeviceLost`.
 | | |
 |---|---|
 | `Capabilities` | `api` `.webgl2`; `adapter` the context's `RENDERER`; every format sampled; `rgba8_unorm` and `rg8_unorm` drawn into, `rgba16_float` and `scrgb_fp16` output with `EXT_color_buffer_float`, and `rgba32_float` with `EXT_float_blend` too; `read_back`; every corner shape; no `sharing` |
-| surfaces | `web`: the canvas the backend started on, one swapchain, `sdr`, opaque, its drawing buffer sized to the swapchain's size (a size the browser does not draw at is refused), its rows counting up from the bottom as `zui_gpu.pipelines.DrawUniforms.rows_count_up` says and its scissors flipped to match; `readSwapchain` reads it rows from the top, before the task that drew it returns; presenting flushes it, and the browser shows the frame once that task returns, an `OffscreenCanvas` in a worker committing then and clearing its drawing buffer for the next. Another canvas, an unregistered one or a second swapchain on it is refused with `error.SurfaceUnsupported` and its reason. `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it |
+| surfaces | `web`: the canvas the backend started on, one swapchain, `sdr`, opaque, its drawing buffer sized to the swapchain's size (a size the browser does not draw at is refused), its rows counting up from the bottom as `zui_gpu.pipelines.DrawUniforms.rows_count_up` says and its scissors flipped to match; `readSwapchain` reads it rows from the top; presenting flushes it, and the browser shows the frame once the task that drew it returns, an `OffscreenCanvas` in a worker committing then, its drawing buffer kept until the next frame is drawn. Another canvas, an unregistered one or a second swapchain on it is refused with `error.SurfaceUnsupported` and its reason. `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it |
 
 ## Limits
 
-- No renderer draws through the backend yet: the page's window is drawn
-  by `renderers/webgl/` until a later slice of `18-gpu:05-webgl2` moves
-  it onto the backend.
 - A canvas is `sdr` and opaque; `scrgb_fp16` and a transparent canvas
   are not drawn.
 - A 32-bit float texture is sampled from the nearest texel without

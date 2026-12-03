@@ -189,3 +189,33 @@ test "a batch whose runs do not fit draws the rest by the program that draws eve
     try testing.expectEqual(2, renderer.last_frame.draws);
     try testing.expectEqual(1, renderer.batches_past_variant_runs);
 }
+
+test "a backend restarted after its device was lost draws again in the memory init reserved" {
+    const R = RecordingWithRuns(true, 4096);
+    var renderer: R = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try submitThreeRectangles(R, &renderer);
+    const passes_reserved = renderer.passes.ptr;
+    const draws_reserved = renderer.draws.ptr;
+    const uniforms_reserved = renderer.uniform_bytes.ptr;
+
+    renderer.gpu.backendAt(0).?.loseDevice();
+    try testing.expectError(error.DeviceLost, submitThreeRectangles(R, &renderer));
+    try renderer.restartBackend(null);
+    try testing.expect(!renderer.gpu.lost());
+    try submitThreeRectangles(R, &renderer);
+
+    try testing.expectEqual(3, renderer.last_frame.draws);
+    try testing.expect(renderer.draws_runs);
+    try testing.expectEqual(passes_reserved, renderer.passes.ptr);
+    try testing.expectEqual(draws_reserved, renderer.draws.ptr);
+    try testing.expectEqual(uniforms_reserved, renderer.uniform_bytes.ptr);
+}
+
+test "a renderer drawing through the CPU renderer has no backend to restart" {
+    var renderer: Renderer(.{ .backends = &.{zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing })} }) = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try testing.expectError(error.RendererNotStarted, renderer.restartBackend(null));
+}

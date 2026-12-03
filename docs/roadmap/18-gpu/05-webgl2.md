@@ -112,16 +112,40 @@ at every pixel, a second swapchain on it refused, resized to 4 × 2 and
 presented twice; a canvas whose context is lost (`WEBGL_lose_context`)
 answering `DeviceLost` on present and execute; and a canvas the backend
 did not start on and an unregistered one refused with their reasons.
-Slice 3 is built and parked on the branch
-`park/18-gpu-05-webgl2-slice-3` (`3a150a9`, on `680cf31`):
-`zui_webgl.Renderer` is the GPU renderer on `WebGl2`, presenting to the
-page's `.web` canvas, and `frame_drawer.mjs` and its GLSL are gone; its
-`test-draw` differs from the reference by at most 1 level, at a glyph.
-Under SwiftShader the primitive program costs 250 to 575 ms a tour frame
-against `frame_drawer.mjs`'s 47 ms, so `test-host` passed 2 of 5 runs,
-and it waits on `18-gpu:10-cheap-primitives`. It also draws materials as
-their fallback and runs `init` again after a lost context, which
-allocates after `init`; both are to be settled before it lands. Next:
-slice 3 rebased on `18-gpu:10-cheap-primitives`, then images on the
-page, the backdrop blur's pixels through `zui_draw`, and the test card's
-scenes on the page and in `test-demo`.
+Slice 3 is done, on `18-gpu:10-cheap-primitives`: the page is drawn by
+`zui_gpu`'s GLSL ES pipelines. `zui_webgl.Renderer` is the GPU renderer
+on `WebGl2` alone
+(`RendererWith(.{ .backends = &.{zui_gpu_webgl.WebGl2} })`, whose
+`.materials` hand an application's materials to the backend), presenting
+`.web` windows; `renderers/webgl/web/frame_drawer.mjs`, its GLSL,
+`RendererOn(Page)`, the package's own conformance harness and its
+compile-error case are gone, and the pages copy `webgl2_backend.mjs` and
+`webgl2_layout.mjs` instead. The page, or the worker the canvas went to,
+registers the canvas before the renderer starts; the client starts its
+renderer at `zuiWebAttachCanvas(id)`, and a check that draws nothing
+gives it imports that throw. A lost context drops the frames submitted
+while it is lost, and the surface given back restarts the backend on the
+canvas through the GPU renderer's new `restartBackend(surface)`, which
+stops and starts the `Gpu` alone and keeps the scene's memory, passes,
+draws and uniforms `init` reserved, as a test on a recording backend
+checks; `test-host` sees Settings come back with 0.01% of it different.
+The executor keeps the canvas's drawing buffer, so a check reads it back
+after the task that drew it, deletes nothing of a lost context, reads
+shared memory, and answers `canvasIsBehind(id)` from the last frame's
+fence, which the worker's timer waits on. Over `test-draw`'s 13 tour
+frames at 1440 × 900 the largest difference from the CPU reference is 1
+level at a glyph and 0 at every other kind; with text, 91.4 draws a
+frame on average and 187 at most, the batches drawn in runs of the
+narrow programs, and 2,175,516 bytes written a frame on average, most of
+it the glyph atlas; without text, 40.2 draws and 177,298 bytes.
+`test-gpu`, `test-demo`, `test-input`, `test-draw` and `test-site` pass,
+and `test-host` passed 5 of 5 runs, each forced, on an idle machine. The
+tour's Harbour map draws its satellite sea only with a material handle
+that has patterns, as the sokol renderer's has; `zui_gpu.Material` has
+none and no `zui_gpu` material draws the tour's patterns, so the page
+shows the chart, as the native GPU renderer does: a pattern material for
+`zui_gpu`, in each shader language, and the tour's kit offering it
+through `zui_gpu.Material` remain. Next: images on the page (the
+renderer makes them, no check draws them), the tour's pattern material,
+the backdrop blur's pixels through `zui_draw` (its region is left out of
+`test-draw`), and the test card's scenes on the page and in `test-demo`.
