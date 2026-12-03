@@ -75,15 +75,15 @@ test "a backend that fails to start is skipped, with its reason, for the next" {
     try testing.expectEqual(zui_gpu.Outcome{ .failed = error.DriverMissing }, report.attempts[0].outcome);
 }
 
-test "a swapchain for a window is refused with a reason, and an offscreen one is a texture of its own" {
+test "a swapchain for a window Vulkan does not present to is refused with a reason, and an offscreen one is a texture of its own" {
     var backend: Vulkan = .{};
     try startOrSkip(&backend, testing.allocator, capacities);
     defer backend.zuiStop();
     var stand_in: u8 = 0;
-    const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .wayland = .{ .display = &stand_in, .surface = &stand_in } } } };
+    const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .win32 = .{ .hwnd = &stand_in } } } };
     const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
     try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, window, .of(window)));
-    try testing.expectEqualStrings("a wayland surface is not one Vulkan presents to yet", backend.failureMessage());
+    try testing.expectEqualStrings("a win32 surface is not one Vulkan presents to", backend.failureMessage());
     try backend.zuiCreateSwapchain(swapchain, offscreen, .of(offscreen));
     try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0.2, 0.4, 0.6, 1 } } }});
     var read: [16 * 16][4]u8 = undefined;

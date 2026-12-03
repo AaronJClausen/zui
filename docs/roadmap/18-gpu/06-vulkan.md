@@ -59,7 +59,29 @@ tolerance of its approved image, in Debug and ReleaseSafe: largest
 differences 2 levels on the RTX 2060 SUPER (NVIDIA) and on lavapipe, 1
 on the UHD 630 (anv), none beyond tolerance and no background changed.
 The validation layer is not installed here, so its path is compiled but
-not run. Next, slice 2: Wayland and X11 swapchains
-(`VK_KHR_wayland_surface`, `VK_KHR_xlib_surface`) with a `conformance`
-step; then slice 3, Vulkan first in `renderers/gpu`'s
-`default_backends`.
+not run. Slice 2 done: `zui_surfaces` `offscreen`, `wayland` and `x11`.
+The instance takes `VK_KHR_surface`, `VK_KHR_wayland_surface`,
+`VK_KHR_xlib_surface` (`zui.Surface`'s X11 display is Xlib's) and
+`VK_EXT_swapchain_colorspace`, and the device `VK_KHR_swapchain`, each
+where offered, still linking libc alone. A window's swapchain draws into
+a texture of its own and a present copies it into the window's image,
+`rgba8_unorm` as it is or blitted into `bgra8_unorm`, or `rgba16_float`
+in extended linear sRGB for scRGB where the window offers it; mailbox
+where offered, else FIFO; the image acquired by the first pass that
+targets the swapchain and waited for, by a binary semaphore, only by the
+submit that copies into it, the present waiting for that submit's; out
+of date and surface lost reported at the present; everything reserved at
+swapchain creation, nothing per frame. A `conformance` step runs
+`zui_gpu.expectGpuConforms` on a window's swapchain and draws every
+scene of the test card into a window no one sees, read back from the
+window's image before each present: on Wayland, all four tests pass on
+the RTX 2060 SUPER (largest difference 2 levels, scRGB drawn exactly),
+on lavapipe (2, no scRGB offered) and on the UHD 630 (anv, 1, scRGB
+drawn); on X11 (Xwayland), on NVIDIA (2, `bgra8_unorm` blitted, FIFO)
+and lavapipe (2); none beyond tolerance and no background changed, in
+Debug and ReleaseSafe. On X11 anv's `vkCreateSwapchainKHR` fails with
+`error_initialization_failed` under this machine's Xwayland, which
+`vkcube` crashes on too, so the backend refuses the window with that
+reason. CI does not run `conformance`: it needs a job with Weston or
+Xvfb and Mesa's Vulkan drivers. Next, slice 3: Vulkan first in
+`renderers/gpu`'s `default_backends`.

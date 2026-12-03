@@ -52,12 +52,15 @@ pub const DescriptorSet = NonDispatchable("DescriptorSet");
 pub const CommandPool = NonDispatchable("CommandPool");
 pub const BufferView = NonDispatchable("BufferView");
 pub const DebugUtilsMessenger = NonDispatchable("DebugUtilsMessengerEXT");
+pub const SurfaceKHR = NonDispatchable("SurfaceKHR");
+pub const SwapchainKHR = NonDispatchable("SwapchainKHR");
 
 pub const Result = enum(i32) {
     success = 0,
     not_ready = 1,
     timeout = 2,
     incomplete = 5,
+    suboptimal_khr = 1000001003,
     error_out_of_host_memory = -1,
     error_out_of_device_memory = -2,
     error_initialization_failed = -3,
@@ -66,6 +69,9 @@ pub const Result = enum(i32) {
     error_extension_not_present = -7,
     error_feature_not_present = -8,
     error_incompatible_driver = -9,
+    error_surface_lost_khr = -1000000000,
+    error_native_window_in_use_khr = -1000000001,
+    error_out_of_date_khr = -1000001004,
     error_invalid_shader_nv = -1000012000,
     _,
 
@@ -113,6 +119,10 @@ pub const StructureType = enum(i32) {
     command_pool_create_info = 39,
     command_buffer_allocate_info = 40,
     command_buffer_begin_info = 42,
+    swapchain_create_info_khr = 1000001000,
+    present_info_khr = 1000001001,
+    xlib_surface_create_info_khr = 1000004000,
+    wayland_surface_create_info_khr = 1000006000,
     physical_device_vulkan_1_2_features = 51,
     physical_device_vulkan_1_3_features = 53,
     rendering_info = 1000044000,
@@ -136,6 +146,7 @@ pub const Format = enum(i32) {
     r8g8_unorm = 16,
     r8g8b8a8_unorm = 37,
     r8g8b8a8_uint = 41,
+    b8g8r8a8_unorm = 44,
     r16g16_uint = 81,
     r16g16b16a16_uint = 95,
     r16g16b16a16_sfloat = 97,
@@ -150,6 +161,7 @@ pub const ImageLayout = enum(i32) {
     shader_read_only_optimal = 5,
     transfer_src_optimal = 6,
     transfer_dst_optimal = 7,
+    present_src_khr = 1000001002,
     _,
 };
 
@@ -178,6 +190,8 @@ pub const DynamicState = enum(i32) { viewport = 0, scissor = 1, _ };
 pub const AttachmentLoadOp = enum(i32) { load = 0, clear = 1, _ };
 pub const AttachmentStoreOp = enum(i32) { store = 0, _ };
 pub const SemaphoreType = enum(i32) { binary = 0, timeline = 1, _ };
+pub const ColorSpaceKHR = enum(i32) { srgb_nonlinear = 0, extended_srgb_linear_ext = 1000104002, _ };
+pub const PresentModeKHR = enum(i32) { immediate = 0, mailbox = 1, fifo = 2, fifo_relaxed = 3, _ };
 
 pub const queue_graphics_bit: Flags = 0x1;
 pub const sample_count_1_bit: Flags = 0x1;
@@ -193,8 +207,17 @@ pub const format_feature = struct {
     pub const sampled_image: Flags = 0x1;
     pub const color_attachment: Flags = 0x80;
     pub const color_attachment_blend: Flags = 0x100;
+    pub const blit_src: Flags = 0x400;
+    pub const blit_dst: Flags = 0x800;
     pub const transfer_src: Flags = 0x4000;
     pub const transfer_dst: Flags = 0x8000;
+};
+
+pub const composite_alpha = struct {
+    pub const @"opaque": Flags = 0x1;
+    pub const pre_multiplied: Flags = 0x2;
+    pub const post_multiplied: Flags = 0x4;
+    pub const inherit: Flags = 0x8;
 };
 
 pub const memory_property = struct {
@@ -1007,6 +1030,94 @@ pub const BufferImageCopy = extern struct {
     imageExtent: Extent3D,
 };
 
+pub const ImageCopy = extern struct {
+    srcSubresource: ImageSubresourceLayers = .{},
+    srcOffset: Offset3D = .{},
+    dstSubresource: ImageSubresourceLayers = .{},
+    dstOffset: Offset3D = .{},
+    extent: Extent3D,
+};
+
+pub const ImageBlit = extern struct {
+    srcSubresource: ImageSubresourceLayers = .{},
+    srcOffsets: [2]Offset3D,
+    dstSubresource: ImageSubresourceLayers = .{},
+    dstOffsets: [2]Offset3D,
+};
+
+pub const SurfaceCapabilitiesKHR = extern struct {
+    minImageCount: u32,
+    /// 0 where there is no limit.
+    maxImageCount: u32,
+    /// Its `width` is `special_extent` where the swapchain sets the
+    /// surface's size, as on Wayland.
+    currentExtent: Extent2D,
+    minImageExtent: Extent2D,
+    maxImageExtent: Extent2D,
+    maxImageArrayLayers: u32,
+    supportedTransforms: Flags,
+    currentTransform: Flags,
+    supportedCompositeAlpha: Flags,
+    supportedUsageFlags: Flags,
+
+    pub const special_extent = ~@as(u32, 0);
+};
+
+pub const SurfaceFormatKHR = extern struct {
+    format: Format,
+    colorSpace: ColorSpaceKHR,
+};
+
+pub const SwapchainCreateInfoKHR = extern struct {
+    sType: StructureType = .swapchain_create_info_khr,
+    pNext: ?*const anyopaque = null,
+    flags: Flags = 0,
+    surface: SurfaceKHR,
+    minImageCount: u32,
+    imageFormat: Format,
+    imageColorSpace: ColorSpaceKHR,
+    imageExtent: Extent2D,
+    imageArrayLayers: u32 = 1,
+    imageUsage: Flags,
+    imageSharingMode: SharingMode = .exclusive,
+    queueFamilyIndexCount: u32 = 0,
+    pQueueFamilyIndices: ?[*]const u32 = null,
+    preTransform: Flags,
+    compositeAlpha: Flags,
+    presentMode: PresentModeKHR,
+    clipped: Bool32 = 1,
+    oldSwapchain: SwapchainKHR = .null_handle,
+};
+
+pub const PresentInfoKHR = extern struct {
+    sType: StructureType = .present_info_khr,
+    pNext: ?*const anyopaque = null,
+    waitSemaphoreCount: u32,
+    pWaitSemaphores: [*]const Semaphore,
+    swapchainCount: u32,
+    pSwapchains: [*]const SwapchainKHR,
+    pImageIndices: [*]const u32,
+    pResults: ?[*]Result = null,
+};
+
+/// libwayland-client's `wl_display` and `wl_surface`.
+pub const WaylandSurfaceCreateInfoKHR = extern struct {
+    sType: StructureType = .wayland_surface_create_info_khr,
+    pNext: ?*const anyopaque = null,
+    flags: Flags = 0,
+    display: *anyopaque,
+    surface: *anyopaque,
+};
+
+/// Xlib's `Display` and a window's XID.
+pub const XlibSurfaceCreateInfoKHR = extern struct {
+    sType: StructureType = .xlib_surface_create_info_khr,
+    pNext: ?*const anyopaque = null,
+    flags: Flags = 0,
+    dpy: *anyopaque,
+    window: c_ulong,
+};
+
 pub const ClearColorValue = extern union {
     float32: [4]f32,
     int32: [4]i32,
@@ -1097,6 +1208,35 @@ pub const InstanceFunctions = struct {
     vkGetPhysicalDeviceMemoryProperties: *const fn (device: PhysicalDevice, properties: *PhysicalDeviceMemoryProperties) callconv(call_convention) void,
     vkCreateDevice: *const fn (physical_device: PhysicalDevice, info: *const DeviceCreateInfo, allocator: Callbacks, device: *?Device) callconv(call_convention) Result,
     vkGetDeviceProcAddr: *const fn (device: Device, name: [*:0]const u8) callconv(call_convention) ?*const anyopaque,
+    vkEnumerateDeviceExtensionProperties: *const fn (device: PhysicalDevice, layer: ?[*:0]const u8, count: *u32, properties: ?[*]ExtensionProperties) callconv(call_convention) Result,
+};
+
+/// `VK_KHR_surface`'s, where the instance was made with it.
+pub const SurfaceFunctions = struct {
+    vkDestroySurfaceKHR: *const fn (instance: Instance, surface: SurfaceKHR, allocator: Callbacks) callconv(call_convention) void,
+    vkGetPhysicalDeviceSurfaceSupportKHR: *const fn (device: PhysicalDevice, family: u32, surface: SurfaceKHR, supported: *Bool32) callconv(call_convention) Result,
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR: *const fn (device: PhysicalDevice, surface: SurfaceKHR, capabilities: *SurfaceCapabilitiesKHR) callconv(call_convention) Result,
+    vkGetPhysicalDeviceSurfaceFormatsKHR: *const fn (device: PhysicalDevice, surface: SurfaceKHR, count: *u32, formats: ?[*]SurfaceFormatKHR) callconv(call_convention) Result,
+    vkGetPhysicalDeviceSurfacePresentModesKHR: *const fn (device: PhysicalDevice, surface: SurfaceKHR, count: *u32, modes: ?[*]PresentModeKHR) callconv(call_convention) Result,
+};
+
+/// `VK_KHR_wayland_surface`'s, where the instance was made with it.
+pub const WaylandSurfaceFunctions = struct {
+    vkCreateWaylandSurfaceKHR: *const fn (instance: Instance, info: *const WaylandSurfaceCreateInfoKHR, allocator: Callbacks, surface: *SurfaceKHR) callconv(call_convention) Result,
+};
+
+/// `VK_KHR_xlib_surface`'s, where the instance was made with it.
+pub const XlibSurfaceFunctions = struct {
+    vkCreateXlibSurfaceKHR: *const fn (instance: Instance, info: *const XlibSurfaceCreateInfoKHR, allocator: Callbacks, surface: *SurfaceKHR) callconv(call_convention) Result,
+};
+
+/// `VK_KHR_swapchain`'s, where the device was made with it.
+pub const SwapchainFunctions = struct {
+    vkCreateSwapchainKHR: *const fn (device: Device, info: *const SwapchainCreateInfoKHR, allocator: Callbacks, swapchain: *SwapchainKHR) callconv(call_convention) Result,
+    vkDestroySwapchainKHR: *const fn (device: Device, swapchain: SwapchainKHR, allocator: Callbacks) callconv(call_convention) void,
+    vkGetSwapchainImagesKHR: *const fn (device: Device, swapchain: SwapchainKHR, count: *u32, images: ?[*]Image) callconv(call_convention) Result,
+    vkAcquireNextImageKHR: *const fn (device: Device, swapchain: SwapchainKHR, timeout_nanoseconds: u64, semaphore: Semaphore, fence: Fence, image_index: *u32) callconv(call_convention) Result,
+    vkQueuePresentKHR: *const fn (queue: Queue, info: *const PresentInfoKHR) callconv(call_convention) Result,
 };
 
 /// `VK_EXT_debug_utils`'s, where the instance was made with it.
@@ -1153,6 +1293,8 @@ pub const DeviceFunctions = struct {
     vkCmdCopyBuffer: *const fn (buffer: CommandBuffer, source: Buffer, destination: Buffer, count: u32, regions: [*]const BufferCopy) callconv(call_convention) void,
     vkCmdCopyBufferToImage: *const fn (buffer: CommandBuffer, source: Buffer, destination: Image, layout: ImageLayout, count: u32, regions: [*]const BufferImageCopy) callconv(call_convention) void,
     vkCmdCopyImageToBuffer: *const fn (buffer: CommandBuffer, source: Image, layout: ImageLayout, destination: Buffer, count: u32, regions: [*]const BufferImageCopy) callconv(call_convention) void,
+    vkCmdCopyImage: *const fn (buffer: CommandBuffer, source: Image, source_layout: ImageLayout, destination: Image, destination_layout: ImageLayout, count: u32, regions: [*]const ImageCopy) callconv(call_convention) void,
+    vkCmdBlitImage: *const fn (buffer: CommandBuffer, source: Image, source_layout: ImageLayout, destination: Image, destination_layout: ImageLayout, count: u32, regions: [*]const ImageBlit, filter: Filter) callconv(call_convention) void,
     vkCmdFillBuffer: *const fn (buffer: CommandBuffer, destination: Buffer, offset: DeviceSize, size: DeviceSize, data: u32) callconv(call_convention) void,
     vkCmdClearColorImage: *const fn (buffer: CommandBuffer, image: Image, layout: ImageLayout, color: *const ClearColorValue, count: u32, ranges: [*]const ImageSubresourceRange) callconv(call_convention) void,
     vkCmdBeginRendering: *const fn (buffer: CommandBuffer, info: *const RenderingInfo) callconv(call_convention) void,
@@ -1178,4 +1320,9 @@ test "the structs the driver fills are the size the header gives them on 64-bit 
     try std.testing.expectEqual(240, @sizeOf(PhysicalDeviceFeatures2));
     try std.testing.expectEqual(208, @sizeOf(PhysicalDeviceVulkan12Features));
     try std.testing.expectEqual(80, @sizeOf(PhysicalDeviceVulkan13Features));
+    try std.testing.expectEqual(52, @sizeOf(SurfaceCapabilitiesKHR));
+    try std.testing.expectEqual(104, @sizeOf(SwapchainCreateInfoKHR));
+    try std.testing.expectEqual(64, @sizeOf(PresentInfoKHR));
+    try std.testing.expectEqual(68, @sizeOf(ImageCopy));
+    try std.testing.expectEqual(80, @sizeOf(ImageBlit));
 }

@@ -232,7 +232,8 @@ minutes:
   changes, in a job from the root with Mesa's Vulkan drivers installed,
   where its tests draw on lavapipe with no GPU and no display:
   `test-all` and `check-all` with `-Dpackages=gpu/vulkan`, then
-  `check-all` for x86-64 Windows and for ARM64 macOS;
+  `check-all` for x86-64 Windows and for ARM64 macOS; its `conformance`,
+  which needs a display, is compiled by `check` but run only by hand;
 - `gpu/direct3d/`, the Direct3D 12 backend, when it or a package it
   names changes, in a job from the root on Windows, where its tests draw
   on WARP, the runner having no GPU: `test-all` and `check-all` with
@@ -461,6 +462,14 @@ The recipe the backends follow:
   `ReadBack(.scrgb_fp16)` hold a frame read back in either row order and
   answer `pixel` and `extendedPixel`, and `PolledRecord` is the record a
   host's own tests poll into;
+- a GPU backend's (`gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`) runs
+  `zui_gpu.expectGpuConforms` on a window's swapchain and draws every
+  scene of the test card into the window, read back before each present
+  and compared with its approved image; on Linux its window is a Wayland
+  surface, or an X11 window with `ZUI_HOST_BACKEND=x11`, opened through
+  the client libraries loaded at run time and never shown. A run's
+  result is cached by its build, not its environment, so a second run
+  under another variable takes a `-Dtest-filter` to run again;
 - CI runs `zig build conformance`, under `xvfb-run --auto-servernum` on
   Linux when the backend needs a window for its graphics context;
 - a backend whose test step needs no display adds `conformance` to

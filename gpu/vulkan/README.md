@@ -2,9 +2,9 @@
 
 zui's GPU backend on Vulkan 1.3 (SPEC.md §16.8): `Vulkan`, which keeps
 the GPU contract of `zui_gpu` and draws the drawing stage's pipelines,
-`zui_gpu.pipelines`, from their SPIR-V, into textures of its own. It is
-what Linux and Android will draw with first once it presents to windows
-and the GPU renderer names it.
+`zui_gpu.pipelines`, from their SPIR-V, into textures of its own, and
+presents them to Wayland and X11 windows. It is what Linux and Android
+will draw with first once the GPU renderer names it.
 
 ```zig
 const zui_gpu = @import("zui_gpu");
@@ -60,7 +60,8 @@ the same size; and a texture of transparent black and a range of zeros,
 at every slot and range a draw leaves unbound. Every texture and buffer
 has memory of its own, held in a table reserved at start, and is
 destroyed once the last execute that uses it has finished, so nothing
-waits for the queue to empty outside `zuiStop`.
+waits for the queue to empty outside `zuiStop` but a window's swapchain
+resized or destroyed.
 
 A write is copied into the current frame's upload region and recorded as
 a copy, which runs before the next execute's passes; a write past the
@@ -86,15 +87,55 @@ waits for each band.
 | | |
 |---|---|
 | `Capabilities` | `api` `.vulkan`; `adapter` the device's name; textures to 16,384 on a side, or the device's largest; the formats the device samples, and draws into with blending, in optimal tiling, as `vkGetPhysicalDeviceFormatProperties` reports them, `rgba8_unorm` and `rg8_unorm` required; `scrgb_fp16` output where it draws into `rgba16_float`; `read_back`; every corner shape; no `sharing` |
-| surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. Any other surface is `error.SurfaceUnsupported`, saying so |
+| surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. `wayland` and `x11`: a swapchain of the window's, below. Any other surface is `error.SurfaceUnsupported`, saying so |
+
+## Presenting to windows
+
+The instance is made with `VK_KHR_surface`, `VK_KHR_wayland_surface`,
+`VK_KHR_xlib_surface` and `VK_EXT_swapchain_colorspace`, each where the
+loader offers it, and the device with `VK_KHR_swapchain` where it offers
+it; a window whose extension is missing is `error.SurfaceUnsupported`,
+`failureMessage()` naming it. A Wayland window's surface is made from
+libwayland's `wl_display` and `wl_surface`, an X11 window's from Xlib's
+`Display` and the window's XID, as `zui.Surface` carries them.
+
+`zuiCreateSwapchain` makes the surface, checks that the device's
+graphics queue presents to it, and makes the swapchain, everything it
+holds reserved there: up to 8 images, a semaphore for each to present
+after, and one more than that to acquire with. A window's swapchain
+draws into a texture of its own, as an `offscreen` one does, and a
+present copies it into the window's image: an `sdr` swapchain takes
+`rgba8_unorm` in sRGB where the window offers it, copied as it is, and
+otherwise `bgra8_unorm`, blitted; an `scrgb_fp16` one takes
+`rgba16_float` in extended linear sRGB, and is refused where the window
+does not offer it. A transparent swapchain's alpha is premultiplied, or
+inherited where that is what the window takes; a window that blends no
+alpha, such as an X11 window of a 24-bit visual, is presented opaque.
+Mailbox is chosen where the window offers it, and FIFO elsewhere, as the
+host's frame clock paces presents. The window's size sets the
+swapchain's where it has one (X11); on Wayland, the size given does.
+
+The first pass that targets a window's swapchain acquires its next
+image, which the submit that copies into it waits for, and the present
+waits for that submit's semaphore; every other wait is the backend's own
+timeline semaphore. `readSwapchain` copies into the acquired image and
+reads it back, before it is presented, where the window's images may be
+read and are the swapchain's size, and otherwise reads the texture. An
+image out of date, or not given within 5 s, leaves the swapchain
+`error.OutOfDate` at its next present, and a window that is gone
+`error.SurfaceLost`; neither presents, and a suboptimal one presents.
+`zuiResizeSwapchain` and `zuiDestroySwapchain` wait for every execute
+that uses the window's images, and resizing makes the swapchain again
+from the one before it.
 
 ## Limits
 
-- No window swapchains yet: `VK_KHR_wayland_surface` and
-  `VK_KHR_xlib_surface` come with `18-gpu:06-vulkan`'s next slice, and
-  with them a `conformance` step; Windows' `vulkan-1.dll` is not opened.
+- Windows' `vulkan-1.dll` is not opened, so there are no Win32
+  swapchains.
+- A window's present copies the drawn texture into its image, one copy
+  of the window a frame, rather than drawing into the image itself.
 - No renderer drives the backend yet: the GPU renderer's set of backends
-  names it once it presents to windows.
+  names it with `18-gpu:06-vulkan`'s next slice.
 - A lost device is reported as `DeviceLost`, with its reason in
   `failureMessage()`; recovering from it is
   `19-present:04-loss-and-resize`'s.
@@ -103,8 +144,9 @@ waits for each band.
   `31-compute:02-adopt-a-device`.
 - Every barrier covers every command before and after it, which is
   correct and not the narrowest.
-- `src/card_drawing.zig` repeats `gpu/gl/`'s and `gpu/direct3d/`'s; the
-  three should be merged.
+- `src/card_drawing.zig` repeats `gpu/gl/`'s and `gpu/direct3d/`'s, and
+  the windows of `src/conformance.zig` repeat `gpu/gl/`'s; they should
+  be merged.
 
 ## Development
 
@@ -112,8 +154,9 @@ Run from `gpu/vulkan/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
-| `zig build check` | compiles the tests; on Windows and macOS, where they would skip |
+| `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a Win32 window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
+| `zig build conformance` | the backend through `zui_gpu.expectGpuConforms` on a window's swapchain; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent window drawn and presented, and an scRGB one where the window offers it; and a window's swapchain resized. Wayland, or X11 with `ZUI_HOST_BACKEND=x11`, in a window no one sees, through the client libraries opened at run time; skipped where there is no display server or no Vulkan device |
+| `zig build check` | compiles the tests, the conformance among them on Linux; on Windows and macOS, where they would skip |
 | `zig build fmt` | formats the package |
 
 The tests draw on the device the loader lists first. To run them on
@@ -121,6 +164,7 @@ another, name its driver's manifest:
 
 ```sh
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json zig build test -Dtest-filter=e
+ZUI_HOST_BACKEND=x11 zig build conformance -Dtest-filter=e
 ```
 
 A run's result is cached by its build, not by the environment, so a

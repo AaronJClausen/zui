@@ -29,6 +29,16 @@ const max_layers = 64;
 const max_extensions = 128;
 const validation_layer = "VK_LAYER_KHRONOS_validation";
 const debug_utils_extension = "VK_EXT_debug_utils";
+const surface_extension = "VK_KHR_surface";
+const wayland_surface_extension = "VK_KHR_wayland_surface";
+const xlib_surface_extension = "VK_KHR_xlib_surface";
+const swapchain_colorspace_extension = "VK_EXT_swapchain_colorspace";
+const swapchain_extension = "VK_KHR_swapchain";
+const max_swapchain_images = 8;
+const max_surface_formats = 64;
+const max_present_modes = 16;
+/// Windows whose acquired images one submit may wait for.
+const max_pending_acquires = 4;
 const spirv_magic = 0x07230203;
 const texture_set = pipelines.vulkan_bindings.texture_set;
 const uniform_set = pipelines.vulkan_bindings.uniform_set;
@@ -50,8 +60,10 @@ const extended_color_attributes = vertexAttributes(.extended_color);
 /// zui's GPU backend on Vulkan 1.3, which opens the system's loader,
 /// `libvulkan.so.1`, at run time and links nothing of it: every other
 /// entry point comes through the `vkGetInstanceProcAddr` it finds there,
-/// then `vkGetDeviceProcAddr`. It draws into textures of its own, and an
-/// `offscreen` surface's swapchain is one; each pipeline is made from its
+/// then `vkGetDeviceProcAddr`. It draws into textures of its own: an
+/// `offscreen` surface's swapchain is one, and a Wayland or X11 window's
+/// swapchain presents copies of one, through `VK_KHR_wayland_surface` or
+/// `VK_KHR_xlib_surface` where the loader offers them; each pipeline is made from its
 /// `spirv` code with dynamic rendering, through one pipeline layout of
 /// the two descriptor sets `zui_gpu.pipelines.vulkan_bindings` names.
 /// Every object it makes is held in a table reserved at start and freed
@@ -65,7 +77,7 @@ pub const Vulkan = struct {
     const Self = @This();
 
     pub const zui_api: zui_gpu.Api = .vulkan;
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .wayland, .x11 });
 
     gpa: ?Allocator = null,
     device_state: enum { stopped, running, lost } = .stopped,
@@ -73,6 +85,13 @@ pub const Vulkan = struct {
     instance: ?vk.Instance = null,
     instance_functions: vk.InstanceFunctions = undefined,
     debug_utils: ?vk.DebugUtilsFunctions = null,
+    surface_functions: ?vk.SurfaceFunctions = null,
+    wayland_surface_functions: ?vk.WaylandSurfaceFunctions = null,
+    xlib_surface_functions: ?vk.XlibSurfaceFunctions = null,
+    /// Whether the instance has `VK_EXT_swapchain_colorspace`, which an
+    /// scRGB window needs.
+    extended_color_space: bool = false,
+    swapchain_functions: ?vk.SwapchainFunctions = null,
     messenger: vk.DebugUtilsMessenger = .null_handle,
     /// Where the validation layer's errors are counted; reserved at start
     /// only where the layer is enabled, so its address stays put.
@@ -102,6 +121,9 @@ pub const Vulkan = struct {
     /// What the current frame's command buffer holds while it records;
     /// null while it is not recording.
     recording: ?Recording = null,
+    /// The acquired window images the next submit waits for.
+    pending_acquires: [max_pending_acquires]*AcquireSemaphore = undefined,
+    pending_acquire_count: usize = 0,
     last_signaled: u64 = 0,
     textures: []?TextureObject = &.{},
     buffers: []?BufferObject = &.{},
@@ -185,8 +207,44 @@ pub const Vulkan = struct {
 
     const SwapchainObject = struct {
         description: zui_gpu.SwapchainDescription,
+        /// What its passes draw into; a window's image is a copy of it.
         image: ImageState,
+        window: ?WindowSwapchain = null,
         presented: u32 = 0,
+    };
+
+    /// A window's surface and its swapchain. An image is acquired by the
+    /// first pass that targets the swapchain, and waited for by the
+    /// submit that copies the drawn image into it.
+    const WindowSwapchain = struct {
+        surface: vk.SurfaceKHR,
+        surface_format: vk.SurfaceFormatKHR = undefined,
+        /// Null while the window has no area.
+        swapchain: vk.SwapchainKHR = .null_handle,
+        extent: vk.Extent2D = .{ .width = 0, .height = 0 },
+        /// Whether its images may be copied from, so the window is read
+        /// back from them.
+        readable: bool = false,
+        images: [max_swapchain_images]ImageState = undefined,
+        /// Signalled by the submit that leaves an image, by its index,
+        /// ready to present.
+        presentable: [max_swapchain_images]vk.Semaphore = @splat(.null_handle),
+        acquire_semaphores: [max_swapchain_images + 1]AcquireSemaphore = @splat(.{}),
+        next_acquire_semaphore: usize = 0,
+        acquired: ?AcquiredImage = null,
+        condition: enum { current, out_of_date, lost } = .current,
+    };
+
+    const AcquireSemaphore = struct {
+        semaphore: vk.Semaphore = .null_handle,
+        /// The timeline value of the last submit that waited for it.
+        waited_by: u64 = 0,
+    };
+
+    const AcquiredImage = struct {
+        index: u32,
+        semaphore: *AcquireSemaphore,
+        waited: bool = false,
     };
 
     const Retired = struct {
@@ -272,7 +330,7 @@ pub const Vulkan = struct {
         try self.openLoader();
         try self.makeInstance(gpa, options.validation);
         try self.pickPhysicalDevice(options.power);
-        try self.makeDevice();
+        try self.makeDevice(gpa);
         try self.reserveTables(gpa);
         try startStep(self.makeFrames());
         try startStep(self.makeLayouts());
@@ -316,14 +374,27 @@ pub const Vulkan = struct {
         const loader = &self.loader.?;
         const validated = validation and self.hasValidationLayer();
         const layers = [_][*:0]const u8{validation_layer};
-        const extensions = [_][*:0]const u8{debug_utils_extension};
+        const offered = self.offeredWindowExtensions();
+        const wanted = [_]struct { bool, [*:0]const u8 }{
+            .{ validated, debug_utils_extension },
+            .{ offered.surface, surface_extension },
+            .{ offered.surface and offered.wayland, wayland_surface_extension },
+            .{ offered.surface and offered.xlib, xlib_surface_extension },
+            .{ offered.surface and offered.swapchain_colorspace, swapchain_colorspace_extension },
+        };
+        var extensions: [wanted.len][*:0]const u8 = undefined;
+        var extension_count: u32 = 0;
+        for (wanted) |extension| if (extension[0]) {
+            extensions[extension_count] = extension[1];
+            extension_count += 1;
+        };
         const application: vk.ApplicationInfo = .{ .pEngineName = "zui", .apiVersion = required_version };
         var instance: ?vk.Instance = null;
         const result = loader.global.vkCreateInstance(&.{
             .pApplicationInfo = &application,
             .enabledLayerCount = if (validated) layers.len else 0,
             .ppEnabledLayerNames = &layers,
-            .enabledExtensionCount = if (validated) extensions.len else 0,
+            .enabledExtensionCount = extension_count,
             .ppEnabledExtensionNames = &extensions,
         }, null, &instance);
         if (!result.succeeded()) {
@@ -342,6 +413,38 @@ pub const Vulkan = struct {
         };
         self.instance = instance;
         if (validated) try self.listenToValidation(gpa);
+        if (offered.surface) self.loadWindowFunctions(offered);
+    }
+
+    const WindowExtensions = struct {
+        surface: bool = false,
+        wayland: bool = false,
+        xlib: bool = false,
+        swapchain_colorspace: bool = false,
+    };
+
+    fn offeredWindowExtensions(self: *Self) WindowExtensions {
+        var extensions: [max_extensions]vk.ExtensionProperties = undefined;
+        var count: u32 = extensions.len;
+        if (!self.loader.?.global.vkEnumerateInstanceExtensionProperties(null, &count, &extensions).succeeded()) return .{};
+        const listed = extensions[0..count];
+        return .{
+            .surface = hasExtension(listed, surface_extension),
+            .wayland = hasExtension(listed, wayland_surface_extension),
+            .xlib = hasExtension(listed, xlib_surface_extension),
+            .swapchain_colorspace = hasExtension(listed, swapchain_colorspace_extension),
+        };
+    }
+
+    /// A table whose entry points the instance lacks is left null, and
+    /// the windows that need it are refused.
+    fn loadWindowFunctions(self: *Self, offered: WindowExtensions) void {
+        const get = self.loader.?.get_instance_proc_addr;
+        var missing: []const u8 = "";
+        self.surface_functions = loadFunctions(vk.SurfaceFunctions, ?vk.Instance, get, self.instance, &missing) orelse return;
+        if (offered.wayland) self.wayland_surface_functions = loadFunctions(vk.WaylandSurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
+        if (offered.xlib) self.xlib_surface_functions = loadFunctions(vk.XlibSurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
+        self.extended_color_space = offered.swapchain_colorspace;
     }
 
     fn hasValidationLayer(self: *Self) bool {
@@ -356,9 +459,7 @@ pub const Vulkan = struct {
         var extensions: [max_extensions]vk.ExtensionProperties = undefined;
         var extension_count: u32 = extensions.len;
         if (!global.vkEnumerateInstanceExtensionProperties(validation_layer, &extension_count, &extensions).succeeded()) return false;
-        return for (extensions[0..extension_count]) |*extension| {
-            if (std.mem.eql(u8, vk.nameOf(&extension.extensionName), debug_utils_extension)) break true;
-        } else false;
+        return hasExtension(extensions[0..extension_count], debug_utils_extension);
     }
 
     fn listenToValidation(self: *Self, gpa: Allocator) zui_gpu.StartError!void {
@@ -489,8 +590,10 @@ pub const Vulkan = struct {
         };
     }
 
-    fn makeDevice(self: *Self) zui_gpu.StartError!void {
+    fn makeDevice(self: *Self, gpa: Allocator) zui_gpu.StartError!void {
         const physical_device = self.physical_device.?;
+        const presents = self.surface_functions != null and try self.deviceOffers(gpa, physical_device, swapchain_extension);
+        const device_extensions = [_][*:0]const u8{swapchain_extension};
         const family = graphicsQueueFamily(&self.instance_functions, physical_device).?;
         var vulkan13: vk.PhysicalDeviceVulkan13Features = .{ .synchronization2 = 1, .dynamicRendering = 1 };
         var vulkan12: vk.PhysicalDeviceVulkan12Features = .{ .pNext = &vulkan13, .timelineSemaphore = 1 };
@@ -501,6 +604,8 @@ pub const Vulkan = struct {
             .pNext = &vulkan12,
             .queueCreateInfoCount = queues.len,
             .pQueueCreateInfos = &queues,
+            .enabledExtensionCount = if (presents) device_extensions.len else 0,
+            .ppEnabledExtensionNames = &device_extensions,
         }, null, &device);
         if (!result.succeeded()) {
             if (result.isOutOfMemory()) return error.OutOfMemory;
@@ -518,12 +623,25 @@ pub const Vulkan = struct {
         };
         self.device = device;
         self.queue_family = family;
+        if (presents) self.swapchain_functions = loadFunctions(vk.SwapchainFunctions, vk.Device, self.instance_functions.vkGetDeviceProcAddr, device.?, &missing);
         var queue: ?vk.Queue = null;
         self.functions.vkGetDeviceQueue(device.?, family, 0, &queue);
         self.queue = queue;
         try startStep(self.check(self.functions.vkCreateSemaphore(device.?, &.{
             .pNext = &vk.SemaphoreTypeCreateInfo{ .semaphoreType = .timeline },
         }, null, &self.timeline), "making the timeline semaphore"));
+    }
+
+    /// Listed into memory of `gpa`'s, freed before it returns: a device
+    /// may offer hundreds of extensions.
+    fn deviceOffers(self: *Self, gpa: Allocator, physical_device: vk.PhysicalDevice, name: []const u8) Allocator.Error!bool {
+        const enumerate = self.instance_functions.vkEnumerateDeviceExtensionProperties;
+        var count: u32 = 0;
+        if (!enumerate(physical_device, null, &count, null).succeeded()) return false;
+        const extensions = try gpa.alloc(vk.ExtensionProperties, count);
+        defer gpa.free(extensions);
+        if (!enumerate(physical_device, null, &count, extensions.ptr).succeeded()) return false;
+        return hasExtension(extensions[0..@min(count, extensions.len)], name);
     }
 
     fn reserveTables(self: *Self, gpa: Allocator) Allocator.Error!void {
@@ -636,6 +754,9 @@ pub const Vulkan = struct {
         const gpa = self.gpa orelse return;
         if (self.device) |device| {
             const functions = &self.functions;
+            if (self.device_state == .running) {
+                for (self.swapchains) |*held| if (held.*) |*swapchain| if (swapchain.window) |*window| self.settleWindow(window) catch {};
+            }
             if (self.recording != null) {
                 _ = functions.vkEndCommandBuffer(self.frames[self.current_frame].command_buffer.?);
                 self.recording = null;
@@ -643,7 +764,10 @@ pub const Vulkan = struct {
             if (self.device_state == .running) self.waitFor(self.last_signaled) catch {};
             for (self.retired[0..self.retired_count]) |retired| self.destroyRetired(retired);
             for (self.textures) |held| if (held) |texture| self.destroyImage(texture.state);
-            for (self.swapchains) |held| if (held) |swapchain| self.destroyImage(swapchain.image);
+            for (self.swapchains) |*held| if (held.*) |*swapchain| {
+                if (swapchain.window) |*window| self.destroyWindowSwapchain(window);
+                self.destroyImage(swapchain.image);
+            };
             for (self.buffers) |held| if (held) |buffer| self.destroyBuffer(buffer.allocation);
             for (self.pipeline_objects) |held| if (held) |pipeline| functions.vkDestroyPipeline(device, pipeline.pipeline, null);
             if (self.unbound_texture) |image| self.destroyImage(image);
@@ -904,21 +1028,33 @@ pub const Vulkan = struct {
 
     /// An `offscreen` surface's swapchain is a texture of its own, read
     /// with `readSwapchain`: `rgba8_unorm` for `sdr`, `rgba16_float` for
-    /// `scrgb_fp16`. A window is not presented to yet.
+    /// `scrgb_fp16`. A Wayland or X11 window's swapchain draws into such
+    /// a texture too, copied into the window's image when it is presented:
+    /// `rgba8` or `bgra8` in sRGB for `sdr`, and `rgba16_float` in
+    /// extended linear sRGB for `scrgb_fp16`, where the window offers it.
+    /// A window whose format, alpha or queue does not fit is refused,
+    /// `failureMessage()` saying why.
     pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const index = @intFromEnum(swapchain);
         if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
         const slot = &self.swapchains[index];
         if (slot.* != null) violation("swapchain {d} is made twice", .{index});
-        switch (surface.kind()) {
-            .offscreen => {},
+        const native_window: ?zui.Surface.NativeWindow = switch (surface.kind()) {
+            .offscreen => null,
+            .wayland, .x11 => surface.nativeWindow().?,
             else => |kind| {
-                self.message.set("a {t} surface is not one Vulkan presents to yet", .{kind});
+                self.message.set("a {t} surface is not one Vulkan presents to", .{kind});
                 return error.SurfaceUnsupported;
             },
-        }
+        };
         slot.* = .{ .description = description, .image = try self.makeSwapchainImage(description) };
+        const window = native_window orelse return;
+        self.makeWindowSwapchain(&slot.*.?, window) catch |err| {
+            self.destroyImage(slot.*.?.image);
+            slot.* = null;
+            return err;
+        };
     }
 
     fn makeSwapchainImage(self: *Self, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!ImageState {
@@ -928,37 +1064,344 @@ pub const Vulkan = struct {
             self.message.set("a swapchain of {d} × {d} in {t} is past what the device draws into", .{ description.size[0], description.size[1], format });
             return error.SurfaceUnsupported;
         }
-        return self.makeImage(description.size, format, vk.image_usage.color_attachment | vk.image_usage.transfer_src | vk.image_usage.transfer_dst) catch |err| switch (err) {
+        return swapchainStep(self.makeImage(description.size, format, vk.image_usage.color_attachment | vk.image_usage.transfer_src | vk.image_usage.transfer_dst));
+    }
+
+    fn swapchainStep(made: anytype) zui_gpu.SwapchainError!@typeInfo(@TypeOf(made)).error_union.payload {
+        return made catch |err| switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             error.DeviceLost => error.DeviceLost,
             error.Refused => error.SurfaceUnsupported,
         };
     }
 
-    /// An `offscreen` swapchain's image is made again at `size`, the old
-    /// one destroyed once its last execute has finished.
+    fn makeWindowSwapchain(self: *Self, held: *SwapchainObject, native_window: zui.Surface.NativeWindow) zui_gpu.SwapchainError!void {
+        const surface_functions = self.surface_functions orelse {
+            self.message.set("the Vulkan loader offers no " ++ surface_extension, .{});
+            return error.SurfaceUnsupported;
+        };
+        if (self.swapchain_functions == null) {
+            self.message.set("{s} offers no " ++ swapchain_extension, .{self.adapter_name[0..self.adapter_name_len]});
+            return error.SurfaceUnsupported;
+        }
+        held.window = .{ .surface = try self.makeSurface(native_window) };
+        const window = &held.window.?;
+        errdefer {
+            self.destroyWindowSwapchain(window);
+            held.window = null;
+        }
+        var supported: vk.Bool32 = 0;
+        try self.surfaceCheck(surface_functions.vkGetPhysicalDeviceSurfaceSupportKHR(self.physical_device.?, self.queue_family, window.surface, &supported), "asking whether the queue presents to a window");
+        if (supported == 0) {
+            self.message.set("{s}'s graphics queue does not present to this {t} window", .{ self.adapter_name[0..self.adapter_name_len], native_window });
+            return error.SurfaceUnsupported;
+        }
+        window.surface_format = try self.chooseSurfaceFormat(window.surface, held.description.format);
+        const device = self.device.?;
+        for (&window.presentable) |*semaphore| try swapchainStep(self.check(self.functions.vkCreateSemaphore(device, &.{}, null, semaphore), "making a semaphore"));
+        for (&window.acquire_semaphores) |*acquire| try swapchainStep(self.check(self.functions.vkCreateSemaphore(device, &.{}, null, &acquire.semaphore), "making a semaphore"));
+        try self.buildWindowSwapchain(window, held.description);
+    }
+
+    fn makeSurface(self: *Self, native_window: zui.Surface.NativeWindow) zui_gpu.SwapchainError!vk.SurfaceKHR {
+        var surface: vk.SurfaceKHR = .null_handle;
+        const result = switch (native_window) {
+            .wayland => |wayland| made: {
+                const functions = self.wayland_surface_functions orelse {
+                    self.message.set("the Vulkan loader offers no " ++ wayland_surface_extension, .{});
+                    return error.SurfaceUnsupported;
+                };
+                break :made functions.vkCreateWaylandSurfaceKHR(self.instance.?, &.{ .display = wayland.display, .surface = wayland.surface }, null, &surface);
+            },
+            .x11 => |x11| made: {
+                const functions = self.xlib_surface_functions orelse {
+                    self.message.set("the Vulkan loader offers no " ++ xlib_surface_extension, .{});
+                    return error.SurfaceUnsupported;
+                };
+                break :made functions.vkCreateXlibSurfaceKHR(self.instance.?, &.{ .dpy = x11.display, .window = @intCast(x11.window) }, null, &surface);
+            },
+            .win32, .cocoa, .web => unreachable,
+        };
+        try self.surfaceCheck(result, "making a window's surface");
+        return surface;
+    }
+
+    /// The first the window offers of the formats `output` is drawn in
+    /// that the device copies into it: the drawn format itself, or one a
+    /// blit converts it to.
+    fn chooseSurfaceFormat(self: *Self, surface: vk.SurfaceKHR, output: zui.OutputFormat) zui_gpu.SwapchainError!vk.SurfaceFormatKHR {
+        var offered: [max_surface_formats]vk.SurfaceFormatKHR = undefined;
+        var count: u32 = offered.len;
+        try self.surfaceCheck(self.surface_functions.?.vkGetPhysicalDeviceSurfaceFormatsKHR(self.physical_device.?, surface, &count, &offered), "listing a window's formats");
+        const drawn = vulkanFormat(swapchainTextureFormat(output));
+        const wanted: []const vk.SurfaceFormatKHR = switch (output) {
+            .sdr => &.{ .{ .format = .r8g8b8a8_unorm, .colorSpace = .srgb_nonlinear }, .{ .format = .b8g8r8a8_unorm, .colorSpace = .srgb_nonlinear } },
+            .scrgb_fp16 => if (self.extended_color_space) &.{.{ .format = .r16g16b16a16_sfloat, .colorSpace = .extended_srgb_linear_ext }} else &.{},
+        };
+        for (wanted) |candidate| {
+            const is_offered = for (offered[0..count]) |format| {
+                if (format.format == candidate.format and format.colorSpace == candidate.colorSpace) break true;
+            } else false;
+            if (is_offered and self.copiesInto(drawn, candidate.format)) return candidate;
+        }
+        switch (output) {
+            .sdr => self.message.set("the window offers no rgba8 or bgra8 format in sRGB that {s} copies into", .{self.adapter_name[0..self.adapter_name_len]}),
+            .scrgb_fp16 => self.message.set("the window offers no rgba16_float format in extended linear sRGB{s}", .{if (self.extended_color_space) "" else ", as the Vulkan loader offers no " ++ swapchain_colorspace_extension}),
+        }
+        return error.SurfaceUnsupported;
+    }
+
+    fn copiesInto(self: *Self, source: vk.Format, destination: vk.Format) bool {
+        if (source == destination) return true;
+        const functions = &self.instance_functions;
+        var source_properties: vk.FormatProperties = undefined;
+        var destination_properties: vk.FormatProperties = undefined;
+        functions.vkGetPhysicalDeviceFormatProperties(self.physical_device.?, source, &source_properties);
+        functions.vkGetPhysicalDeviceFormatProperties(self.physical_device.?, destination, &destination_properties);
+        return source_properties.optimalTilingFeatures & vk.format_feature.blit_src != 0 and destination_properties.optimalTilingFeatures & vk.format_feature.blit_dst != 0;
+    }
+
+    /// Made at the window's size where the window has one, and otherwise
+    /// at `description.size` within the sizes it takes, retiring the
+    /// swapchain before it, whose images no execute may still use. The
+    /// host's frame clock paces presents, so mailbox is chosen where it is
+    /// offered, which never blocks, and FIFO elsewhere.
+    fn buildWindowSwapchain(self: *Self, window: *WindowSwapchain, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
+        const device = self.device.?;
+        const swapchain_functions = &self.swapchain_functions.?;
+        var capabilities: vk.SurfaceCapabilitiesKHR = undefined;
+        try self.surfaceCheck(self.surface_functions.?.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(self.physical_device.?, window.surface, &capabilities), "reading a window's capabilities");
+        const retired = window.swapchain;
+        defer if (retired != .null_handle) swapchain_functions.vkDestroySwapchainKHR(device, retired, null);
+        window.swapchain = .null_handle;
+        window.acquired = null;
+        window.condition = .current;
+        window.extent = if (capabilities.currentExtent.width == vk.SurfaceCapabilitiesKHR.special_extent) .{
+            .width = std.math.clamp(description.size[0], capabilities.minImageExtent.width, capabilities.maxImageExtent.width),
+            .height = std.math.clamp(description.size[1], capabilities.minImageExtent.height, capabilities.maxImageExtent.height),
+        } else capabilities.currentExtent;
+        if (window.extent.width == 0 or window.extent.height == 0) return;
+        if (capabilities.supportedUsageFlags & vk.image_usage.transfer_dst == 0) {
+            self.message.set("the window's images cannot be copied into", .{});
+            return error.SurfaceUnsupported;
+        }
+        window.readable = capabilities.supportedUsageFlags & vk.image_usage.transfer_src != 0;
+        const alpha = compositeAlpha(capabilities.supportedCompositeAlpha, description.transparent) orelse {
+            self.message.set("the window's compositor takes neither opaque nor premultiplied alpha", .{});
+            return error.SurfaceUnsupported;
+        };
+        if (capabilities.minImageCount > max_swapchain_images) {
+            self.message.set("the window's swapchain needs {d} images, and zui holds {d}", .{ capabilities.minImageCount, max_swapchain_images });
+            return error.SurfaceUnsupported;
+        }
+        var image_count = @min(capabilities.minImageCount + 1, max_swapchain_images);
+        if (capabilities.maxImageCount != 0) image_count = @min(image_count, capabilities.maxImageCount);
+        try self.surfaceCheck(swapchain_functions.vkCreateSwapchainKHR(device, &.{
+            .surface = window.surface,
+            .minImageCount = image_count,
+            .imageFormat = window.surface_format.format,
+            .imageColorSpace = window.surface_format.colorSpace,
+            .imageExtent = window.extent,
+            .imageUsage = vk.image_usage.transfer_dst | if (window.readable) vk.image_usage.transfer_src else 0,
+            .preTransform = capabilities.currentTransform,
+            .compositeAlpha = alpha,
+            .presentMode = try self.choosePresentMode(window.surface),
+            .oldSwapchain = retired,
+        }, null, &window.swapchain), "making a window's swapchain");
+        var images: [max_swapchain_images]vk.Image = undefined;
+        var listed_count: u32 = images.len;
+        const listed = swapchain_functions.vkGetSwapchainImagesKHR(device, window.swapchain, &listed_count, &images);
+        if (listed == .incomplete) {
+            self.message.set("the window's swapchain has more than {d} images", .{max_swapchain_images});
+            return error.SurfaceUnsupported;
+        }
+        try self.surfaceCheck(listed, "listing a window's images");
+        for (images[0..listed_count], window.images[0..listed_count]) |image, *state| state.* = .{ .image = image, .memory = .null_handle, .view = .null_handle };
+    }
+
+    fn choosePresentMode(self: *Self, surface: vk.SurfaceKHR) zui_gpu.SwapchainError!vk.PresentModeKHR {
+        var modes: [max_present_modes]vk.PresentModeKHR = undefined;
+        var count: u32 = modes.len;
+        try self.surfaceCheck(self.surface_functions.?.vkGetPhysicalDeviceSurfacePresentModesKHR(self.physical_device.?, surface, &count, &modes), "listing a window's present modes");
+        return if (std.mem.indexOfScalar(vk.PresentModeKHR, modes[0..count], .mailbox) != null) .mailbox else .fifo;
+    }
+
+    /// A transparent window its compositor cannot blend by alpha, such
+    /// as an X11 window of a 24-bit visual, is presented opaque.
+    fn compositeAlpha(supported: vk.Flags, transparent: bool) ?vk.Flags {
+        const alpha = vk.composite_alpha;
+        const preferred: []const vk.Flags = if (transparent) &.{ alpha.pre_multiplied, alpha.inherit, alpha.@"opaque" } else &.{ alpha.@"opaque", alpha.inherit, alpha.pre_multiplied };
+        for (preferred) |mode| if (supported & mode != 0) return mode;
+        return null;
+    }
+
+    fn surfaceCheck(self: *Self, result: vk.Result, comptime what: []const u8) zui_gpu.SwapchainError!void {
+        if (result.succeeded()) return;
+        if (result.isOutOfMemory()) return error.OutOfMemory;
+        if (result == .error_device_lost) return self.lose(what, result);
+        self.message.set(what ++ " failed ({f})", .{result});
+        self.appendValidationMessages();
+        return if (result == .error_surface_lost_khr) error.SurfaceLost else error.SurfaceUnsupported;
+    }
+
+    /// The window's next image, where none is acquired yet; one the
+    /// window does not give within 5 s, or gives out of date, leaves the
+    /// swapchain out of date until it is resized.
+    fn acquireImage(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
+        if (window.acquired != null or window.condition != .current or window.swapchain == .null_handle) return;
+        const acquire = &window.acquire_semaphores[window.next_acquire_semaphore];
+        try self.waitFor(acquire.waited_by);
+        var image_index: u32 = 0;
+        const result = self.swapchain_functions.?.vkAcquireNextImageKHR(self.device.?, window.swapchain, frame_wait_nanoseconds, acquire.semaphore, .null_handle, &image_index);
+        switch (result) {
+            .success, .suboptimal_khr => {},
+            .error_out_of_date_khr, .timeout, .not_ready => {
+                self.message.set("acquiring a window's image failed ({f})", .{result});
+                window.condition = .out_of_date;
+                return;
+            },
+            .error_surface_lost_khr => {
+                self.message.set("the swapchain's window is gone", .{});
+                window.condition = .lost;
+                return;
+            },
+            else => return self.lose("acquiring a window's image", result),
+        }
+        window.next_acquire_semaphore = (window.next_acquire_semaphore + 1) % window.acquire_semaphores.len;
+        window.images[image_index].layout = .undefined;
+        window.acquired = .{ .index = image_index, .semaphore = acquire };
+    }
+
+    /// Records the copy of the drawn image into the acquired one, which
+    /// the next submit waits for.
+    fn recordCopyIntoWindow(self: *Self, held: *SwapchainObject, window: *WindowSwapchain) error{DeviceLost}!*ImageState {
+        const acquired = &window.acquired.?;
+        try self.waitInNextSubmit(acquired);
+        const command_buffer = try self.record();
+        const destination = &window.images[acquired.index];
+        const use = self.pendingValue();
+        var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
+        barriers.transition(&held.image, .transfer_src_optimal, use);
+        barriers.transition(destination, .transfer_dst_optimal, use);
+        barriers.flush();
+        const extent: vk.Extent3D = .{ .width = @min(held.description.size[0], window.extent.width), .height = @min(held.description.size[1], window.extent.height) };
+        if (window.surface_format.format == vulkanFormat(swapchainTextureFormat(held.description.format))) {
+            const region = [1]vk.ImageCopy{.{ .extent = extent }};
+            self.functions.vkCmdCopyImage(command_buffer, held.image.image, .transfer_src_optimal, destination.image, .transfer_dst_optimal, region.len, &region);
+        } else {
+            const corners: [2]vk.Offset3D = .{ .{}, .{ .x = @intCast(extent.width), .y = @intCast(extent.height), .z = 1 } };
+            const region = [1]vk.ImageBlit{.{ .srcOffsets = corners, .dstOffsets = corners }};
+            self.functions.vkCmdBlitImage(command_buffer, held.image.image, .transfer_src_optimal, destination.image, .transfer_dst_optimal, region.len, &region, .nearest);
+        }
+        return destination;
+    }
+
+    fn waitInNextSubmit(self: *Self, acquired: *AcquiredImage) error{DeviceLost}!void {
+        if (acquired.waited) return;
+        if (self.pending_acquire_count == self.pending_acquires.len) try self.submit();
+        _ = try self.record();
+        self.pending_acquires[self.pending_acquire_count] = acquired.semaphore;
+        self.pending_acquire_count += 1;
+        acquired.waited = true;
+    }
+
+    /// Leaves no image acquired and no execute using the window's
+    /// images, so its swapchain may be made again or destroyed.
+    fn settleWindow(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
+        if (window.acquired) |*acquired| try self.waitInNextSubmit(acquired);
+        window.acquired = null;
+        if (self.recording != null) try self.submit();
+        try self.waitFor(self.last_signaled);
+    }
+
+    fn destroyWindowSwapchain(self: *Self, window: *WindowSwapchain) void {
+        const device = self.device.?;
+        if (window.swapchain != .null_handle) self.swapchain_functions.?.vkDestroySwapchainKHR(device, window.swapchain, null);
+        for (window.presentable) |semaphore| if (semaphore != .null_handle) self.functions.vkDestroySemaphore(device, semaphore, null);
+        for (window.acquire_semaphores) |acquire| if (acquire.semaphore != .null_handle) self.functions.vkDestroySemaphore(device, acquire.semaphore, null);
+        self.surface_functions.?.vkDestroySurfaceKHR(self.instance.?, window.surface, null);
+    }
+
+    /// The image is made again at `size`, the old one destroyed once its
+    /// last execute has finished; a window's swapchain is made again once
+    /// every execute that uses its images has.
     pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
+        if (held.window) |*window| if (window.condition == .lost) return error.SurfaceLost;
         var description = held.description;
         description.size = size;
         const resized = try self.makeSwapchainImage(description);
         self.retire(.{ .image = held.image, .last_use = held.image.last_use });
         held.image = resized;
         held.description = description;
+        if (held.window) |*window| {
+            try self.settleWindow(window);
+            try self.buildWindowSwapchain(window, description);
+        }
     }
 
     pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
-        const held = self.swapchainAt(swapchain).*;
+        const held = self.swapchainAt(swapchain);
+        if (held.window) |*window| {
+            if (self.device_state == .running) self.settleWindow(window) catch {};
+            self.destroyWindowSwapchain(window);
+        }
+        const image = held.image;
         self.swapchains[@intFromEnum(swapchain)] = null;
-        self.retire(.{ .image = held.image, .last_use = held.image.last_use });
+        self.retire(.{ .image = image, .last_use = image.last_use });
     }
 
     /// An `offscreen` swapchain's image is drawn once its execute runs, so
-    /// presenting it only counts it.
+    /// presenting it only counts it. A window's acquired image is drawn,
+    /// copied from the swapchain's own, and queued to present once that
+    /// submit has run, its wait the API's own; a window with no area
+    /// presents nothing. A swapchain the window no longer fits is
+    /// `error.OutOfDate` until it is resized, and one whose window is gone
+    /// `error.SurfaceLost`; neither presents.
     pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
-        self.swapchainAt(swapchain).presented += 1;
+        const held = self.swapchainAt(swapchain);
+        if (held.window) |*window| try self.presentWindow(held, window);
+        held.presented += 1;
+    }
+
+    fn presentWindow(self: *Self, held: *SwapchainObject, window: *WindowSwapchain) zui_gpu.PresentError!void {
+        try self.acquireImage(window);
+        switch (window.condition) {
+            .current => {},
+            .out_of_date => return error.OutOfDate,
+            .lost => return error.SurfaceLost,
+        }
+        if (window.swapchain == .null_handle) return;
+        const image = try self.recordCopyIntoWindow(held, window);
+        const index = window.acquired.?.index;
+        var barriers: Barriers = .{ .backend = self, .command_buffer = try self.record() };
+        barriers.transition(image, .present_src_khr, self.pendingValue());
+        barriers.flush();
+        try self.submitSignalling(window.presentable[index]);
+        window.acquired = null;
+        const result = self.swapchain_functions.?.vkQueuePresentKHR(self.queue.?, &.{
+            .waitSemaphoreCount = 1,
+            .pWaitSemaphores = (&window.presentable[index])[0..1],
+            .swapchainCount = 1,
+            .pSwapchains = (&window.swapchain)[0..1],
+            .pImageIndices = (&index)[0..1],
+        });
+        switch (result) {
+            .success, .suboptimal_khr => {},
+            .error_out_of_date_khr => {
+                self.message.set("the window no longer fits its swapchain", .{});
+                window.condition = .out_of_date;
+                return error.OutOfDate;
+            },
+            .error_surface_lost_khr => {
+                self.message.set("the swapchain's window is gone", .{});
+                window.condition = .lost;
+                return error.SurfaceLost;
+            },
+            else => return self.lose("presenting a window's image", result),
+        }
     }
 
     pub fn presentedCount(self: *const Self, swapchain: Swapchain) u32 {
@@ -966,11 +1409,25 @@ pub const Vulkan = struct {
     }
 
     /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
-    /// reads a texture.
+    /// reads a texture. A window's is copied into its acquired image and
+    /// read from there, before it is presented, where its images may be
+    /// read and are the swapchain's size.
     pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
-        try self.readTexels(&held.image, held.description.size, swapchainTextureFormat(held.description.format), region, into);
+        const format = swapchainTextureFormat(held.description.format);
+        if (held.window) |*window| if (window.readable and window.extent.width == held.description.size[0] and window.extent.height == held.description.size[1]) {
+            try self.acquireImage(window);
+            if (window.acquired != null) {
+                const image = try self.recordCopyIntoWindow(held, window);
+                try self.readTexels(image, held.description.size, format, region, into);
+                if (window.surface_format.format == .b8g8r8a8_unorm) {
+                    for (std.mem.bytesAsSlice([4]u8, into)) |*texel| std.mem.swap(u8, &texel[0], &texel[2]);
+                }
+                return;
+            }
+        };
+        try self.readTexels(&held.image, held.description.size, format, region, into);
     }
 
     /// Waits for every execute before it, through the backend's own
@@ -1039,6 +1496,10 @@ pub const Vulkan = struct {
     }
 
     fn recordPass(self: *Self, command_buffer: vk.CommandBuffer, pass: *const zui_gpu.Pass) error{DeviceLost}!void {
+        switch (pass.target) {
+            .swapchain => |swapchain| if (self.swapchainAt(swapchain).window) |*window| try self.acquireImage(window),
+            .texture => {},
+        }
         const use = self.pendingValue();
         const target = self.targetOf(pass.target);
         var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
@@ -1165,22 +1626,38 @@ pub const Vulkan = struct {
         return command_buffer;
     }
 
-    /// Ends and submits what was recorded with a signal of the timeline
-    /// semaphore, and moves to the next frame.
     fn submit(self: *Self) error{DeviceLost}!void {
+        return self.submitSignalling(null);
+    }
+
+    /// Ends and submits what was recorded, after the window images it
+    /// copies into are acquired, with a signal of the timeline semaphore
+    /// and of `presentable` where there is one, and moves to the next
+    /// frame.
+    fn submitSignalling(self: *Self, presentable: ?vk.Semaphore) error{DeviceLost}!void {
         const frame = &self.frames[self.current_frame];
         self.recording = null;
         try self.lostOnFailure(self.functions.vkEndCommandBuffer(frame.command_buffer.?), "recording the commands");
         const value = self.pendingValue();
         const command_buffers = [1]vk.CommandBufferSubmitInfo{.{ .commandBuffer = frame.command_buffer.? }};
-        const signals = [1]vk.SemaphoreSubmitInfo{.{ .semaphore = self.timeline, .value = value, .stageMask = vk.pipeline_stage_2.all_commands }};
+        const acquires = self.pending_acquires[0..self.pending_acquire_count];
+        var waits: [max_pending_acquires]vk.SemaphoreSubmitInfo = undefined;
+        for (acquires, waits[0..acquires.len]) |acquire, *wait| wait.* = .{ .semaphore = acquire.semaphore, .value = 0, .stageMask = vk.pipeline_stage_2.all_commands };
+        const signals = [2]vk.SemaphoreSubmitInfo{
+            .{ .semaphore = self.timeline, .value = value, .stageMask = vk.pipeline_stage_2.all_commands },
+            .{ .semaphore = presentable orelse .null_handle, .value = 0, .stageMask = vk.pipeline_stage_2.all_commands },
+        };
         const submits = [1]vk.SubmitInfo2{.{
+            .waitSemaphoreInfoCount = @intCast(acquires.len),
+            .pWaitSemaphoreInfos = &waits,
             .commandBufferInfoCount = command_buffers.len,
             .pCommandBufferInfos = &command_buffers,
-            .signalSemaphoreInfoCount = signals.len,
+            .signalSemaphoreInfoCount = if (presentable != null) 2 else 1,
             .pSignalSemaphoreInfos = &signals,
         }};
         try self.lostOnFailure(self.functions.vkQueueSubmit2(self.queue.?, submits.len, &submits, .null_handle), "submitting the commands");
+        for (acquires) |acquire| acquire.waited_by = value;
+        self.pending_acquire_count = 0;
         self.last_signaled = value;
         frame.submitted_value = value;
         self.current_frame = (self.current_frame + 1) % self.frames.len;
@@ -1432,6 +1909,12 @@ fn loadFunctions(comptime Table: type, comptime Handle: type, get: anytype, hand
         @field(table, field.name) = @ptrCast(found);
     }
     return table;
+}
+
+fn hasExtension(extensions: []const vk.ExtensionProperties, name: []const u8) bool {
+    return for (extensions) |*extension| {
+        if (std.mem.eql(u8, vk.nameOf(&extension.extensionName), name)) break true;
+    } else false;
 }
 
 /// `code` as SPIR-V's words, or null where it is not whole words starting
