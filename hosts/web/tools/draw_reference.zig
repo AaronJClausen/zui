@@ -10,7 +10,8 @@
 //! in pixels (u32 each), its RGBA pixels, and for each pixel the tolerance
 //! of the kinds that drew it (u8), 255 where nothing did, and the index of
 //! the kind drawn last (u8). Rows are bottom first, as WebGL reads them
-//! back.
+//! back. A backdrop blur's region is not compared: the browser blurs what
+//! lies beneath it, and the reference draws its tint alone.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -106,7 +107,7 @@ pub fn main(init: std.process.Init) !void {
             kept[kept_count] = command;
             kept_count += 1;
         };
-        builder.build(kept[0..kept_count], frame.params, &fonts, .{ .extended_range = false, .materials = false });
+        builder.build(kept[0..kept_count], frame.params, &fonts, .{ .extended_range = false, .materials = false, .backdrop_blurs = true });
         const scene = builder.scene();
         try scene.diagnostics.check();
         const size = scene.target_size;
@@ -119,6 +120,10 @@ pub fn main(init: std.process.Init) !void {
         const map: zui_draw.reference.KindMap = .{ .kinds = kinds.items, .width = size[0], .height = size[1] };
         map.clear();
         zui_draw.reference.markKinds(scene, map, NoImages{});
+        for (scene.batches) |batch| {
+            if (batch.backdrop_blur_command == null or batch.primitive_count == 0) continue;
+            leaveOutBlurredRegion(scene, &scene.primitives[batch.first_primitive], map);
+        }
 
         try out.writeInt(u64, frame.number, .little);
         try out.writeInt(u32, size[0], .little);
@@ -139,6 +144,22 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     try out.flush();
+}
+
+/// The pixels the browser blurs beneath `tint`, as its renderer finds them.
+fn leaveOutBlurredRegion(scene: anytype, tint: anytype, map: zui_draw.reference.KindMap) void {
+    const bounds = tint.rectangle.bounds;
+    const device = if (tint.header.transform == 0)
+        bounds
+    else
+        zui_draw.deviceBoundingBox(bounds, scene.transforms[tint.header.transform].to_device);
+    const width: f32 = @floatFromInt(map.width);
+    const height: f32 = @floatFromInt(map.height);
+    const left: u32 = @intFromFloat(std.math.clamp(@floor(device[0]), 0, width));
+    const top: u32 = @intFromFloat(std.math.clamp(@floor(device[1]), 0, height));
+    const right: u32 = @intFromFloat(std.math.clamp(@ceil(device[2]), 0, width));
+    const bottom: u32 = @intFromFloat(std.math.clamp(@ceil(device[3]), 0, height));
+    for (top..bottom) |row| @memset(map.kinds[row * map.width ..][left..right], .none);
 }
 
 fn toleranceAndTopmost(drawn: zui_draw.reference.PixelKinds) struct { u8, u8 } {

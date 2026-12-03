@@ -84,15 +84,17 @@ twice: with one sample per pixel and text, and with four samples and no
 text. The reference also says, for each pixel, the renderer suite's
 tolerance for the kinds of primitive that drew it
 (`zui_testing.reference_tolerances`) and the kind drawn last, and each
-pixel the reference drew is compared with the page's. Its pixels are the
-same on every machine, so nothing depends on the machine's rasterizer.
-Any pixel beyond its kind's tolerance fails the frame, as does a frame
-whose scene or glyph atlas was full. Each kind is reported, per frame
-and over every frame, as its largest difference and how many pixels lie
-beyond its tolerance: with the page drawing `zui_draw`'s primitives, the
-largest is 1 level, at a rectangle's interior, a border or a glyph, with
-one sample or four. It also reports the bytes the page uploaded and the
-draw calls it made a frame.
+pixel the reference drew is compared with the page's, but for those in a
+backdrop blur's region: the page blurs what lies beneath it, and the
+reference draws its tint alone. Its pixels are the same on every
+machine, so nothing depends on the machine's rasterizer. Any pixel
+beyond its kind's tolerance fails the frame, as does a frame whose scene
+or glyph atlas was full. Each kind is reported, per frame and over every
+frame, as its largest difference and how many pixels lie beyond its
+tolerance: with the page drawing `zui_draw`'s primitives, the largest is
+1 level, at a rectangle's interior, a border or a glyph, with one sample
+or four. It also reports the bytes the page uploaded and the draw calls
+it made a frame.
 
 **Input** goes back the other way. `web/input_recorder.mjs` turns a
 canvas's pointer, wheel, key and text events, its size and
@@ -262,19 +264,21 @@ loses and restores its context on Settings, draw Settings again, at most
 the worker must hear the page's first settings; an emulated dark scheme
 must darken the canvas's mean luminance and a light one lighten it, each
 by at least 20 of 255; more contrast must change at least 0.5% of
-Settings and a right-to-left document at least 5%, each back within 2%
-when undone; reduced transparency and a changed `navigator.language`,
-which the tour does not show, must reach the worker; another tab in
-front must hide the page and take its focus, and the worker draw no
-frame in 1.5 s, and the page brought to the front again draw Settings as
-before; and on Sea state 9, which "make waves" typed into the command
-palette shows and whose wall moves, reduced motion must leave the worker
-at most 3 turns in 2 s. The tour target times the tour's frames on the
-worker's `performance.now()` (`zui_web.worker.millisecondsNow`), since
-the `SteppedIo`'s clock stands still for all of a turn, and exports what
-its strip shows (`zuiTourNewestFrameMicroseconds`); `zui_web.worker`
-exports the tasks started and finished (`zuiWebTasksStarted`,
-`zuiWebTasksFinished`), for the checks.
+Settings, back within 2% when undone; a right-to-left document must
+reach the worker and change at most 2% of Settings, since the tour reads
+in the language it shows, English; reduced transparency and a changed
+`navigator.language`, which the tour does not show, must reach the
+worker; another tab in front must hide the page and take its focus, and
+the worker draw no frame in 1.5 s, and the page brought to the front
+again draw Settings as before; and on Sea state 9, which "make waves"
+typed into the command palette shows and whose wall moves, reduced
+motion must leave the worker at most 3 turns in 2 s. The tour target
+times the tour's frames on the worker's `performance.now()`
+(`zui_web.worker.millisecondsNow`), since the `SteppedIo`'s clock stands
+still for all of a turn, and exports what its strip shows
+(`zuiTourNewestFrameMicroseconds`); `zui_web.worker` exports the tasks
+started and finished (`zuiWebTasksStarted`, `zuiWebTasksFinished`), for
+the checks.
 
 The review target, `examples/review.zig`, runs
 [the appearance review](../../apps/review/README.md) the same way, on
