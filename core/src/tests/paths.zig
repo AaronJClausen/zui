@@ -280,20 +280,258 @@ test "a builder that outgrows the columns leaves its path out whole, and the pat
     try testing.expectEqual(1, pathsOf(frame).len);
 }
 
-test "a renderer that does not draw paths gets none, and the frame says they were lowered" {
+fn rectanglesOf(frame: anytype, buffer: []zui.Rect) []zui.Rect {
+    var count: usize = 0;
+    for (frame.commands()) |command| if (command.payload == .rectangle) {
+        buffer[count] = command.bounds;
+        count += 1;
+    };
+    return buffer[0..count];
+}
+
+test "a renderer that does not draw paths gets each stroke as dots every half width along it, the frame saying it was lowered" {
     var ui: LoweringUi = try .init(testing.allocator, testing.io);
     defer ui.deinit(testing.allocator);
     beginFrame(&ui);
-    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(50) } }, .decoration = .{ .background = .white } });
-    ui.path(&sparkline, .{ .stroke = .{ .color = ink } });
+    openPanel(&ui);
+    ui.path(&.{ .{ 0, 0 }, .{ 10, 0 } }, .{ .stroke = .{ .width = 2, .color = ink } });
     ui.close();
     const frame = ui.endFrame();
     defer ui.release(frame);
     try frame.diagnostics.check();
 
-    try testing.expectEqual(1, frame.commands().len);
     try testing.expectEqual(zui.CommandSet.initOne(.path), frame.diagnostics.lowered);
-    try testing.expectEqual(3, frame.paths().points.len);
+    const commands = frame.commands();
+    try testing.expectEqual(11, commands.len);
+    for (commands, 0..) |command, index| {
+        try testing.expectEqual(zui.Rect{ .x = 9 + @as(f32, @floatFromInt(index)), .y = 5, .width = 2, .height = 2 }, command.bounds);
+        try testing.expectEqual(ink, command.payload.rectangle.color);
+        try testing.expectEqual(zui.CornerRadius.all(1), command.payload.rectangle.corner_radius);
+        try testing.expectEqual(zui.Id.of("panel").hash, command.id);
+    }
+    try testing.expectEqual(2, frame.paths().points.len);
+}
+
+test "a lowered fill is a rectangle one device step tall for each run of a row inside it" {
+    var ui: LoweringUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    openPanel(&ui);
+    ui.path(&.{ .{ 0, 0 }, .{ 4, 0 }, .{ 4, 3 }, .{ 0, 3 } }, .{ .fill = .{ .color = wash } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+
+    var buffer: [8]zui.Rect = undefined;
+    try testing.expectEqualSlices(zui.Rect, &.{
+        .{ .x = 10, .y = 6, .width = 4, .height = 1 },
+        .{ .x = 10, .y = 7, .width = 4, .height = 1 },
+        .{ .x = 10, .y = 8, .width = 4, .height = 1 },
+    }, rectanglesOf(frame, &buffer));
+    try testing.expectEqual(wash, frame.commands()[0].payload.rectangle.color);
+}
+
+fn squareWithHole(ui: anytype, rule: zui.FillRule) void {
+    var shape = ui.beginPath(.{ .fill = .{ .color = wash, .rule = rule } });
+    for ([_][2][2]f32{ .{ .{ 0, 0 }, .{ 6, 6 } }, .{ .{ 2, 2 }, .{ 4, 4 } } }) |square| {
+        const low = square[0];
+        const high = square[1];
+        shape.moveTo(low);
+        shape.lineTo(.{ high[0], low[1] });
+        shape.lineTo(high);
+        shape.lineTo(.{ low[0], high[1] });
+        shape.close();
+    }
+    shape.end();
+}
+
+test "a lowered fill keeps its rule: a hole wound the same way is filled by non_zero and left by even_odd" {
+    var ui: LoweringUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    var buffer: [16]zui.Rect = undefined;
+
+    beginFrame(&ui);
+    openPanel(&ui);
+    squareWithHole(&ui, .non_zero);
+    ui.close();
+    const non_zero = ui.endFrame();
+    try non_zero.diagnostics.check();
+    const filled = rectanglesOf(non_zero, &buffer);
+    try testing.expectEqual(6, filled.len);
+    for (filled) |row| try testing.expectEqual(6, row.width);
+    ui.release(non_zero);
+
+    beginFrame(&ui);
+    openPanel(&ui);
+    squareWithHole(&ui, .even_odd);
+    ui.close();
+    const even_odd = ui.endFrame();
+    defer ui.release(even_odd);
+    try even_odd.diagnostics.check();
+    const holed = rectanglesOf(even_odd, &buffer);
+    try testing.expectEqual(8, holed.len);
+    try testing.expectEqual(zui.Rect{ .x = 10, .y = 8, .width = 2, .height = 1 }, holed[2]);
+    try testing.expectEqual(zui.Rect{ .x = 14, .y = 8, .width = 2, .height = 1 }, holed[3]);
+}
+
+test "a lowered stroke's dots follow its dashes" {
+    var ui: LoweringUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    openPanel(&ui);
+    ui.path(&.{ .{ 0, 0 }, .{ 10, 0 } }, .{ .stroke = .{ .color = ink, .dashes = .of(&.{ 2, 2 }) } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+
+    var buffer: [32]zui.Rect = undefined;
+    const dots = rectanglesOf(frame, &buffer);
+    try testing.expectEqual(12, dots.len);
+    const centres = [_]f32{ 0, 0.5, 1, 1.5, 4, 4.5, 5, 5.5, 8, 8.5, 9, 9.5 };
+    for (dots, centres) |dot, centre| try testing.expectEqual(@round(10 + centre - 0.5), dot.x);
+}
+
+test "a lowered trail's dots take its width and color at each point" {
+    const TrailLoweringUi = zui.Context(.{ .limits = path_limits, .features = .{ .trails = true } });
+    var ui: TrailLoweringUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    openPanel(&ui);
+    ui.path(&.{ .{ 0, 0 }, .{ 10, 0 } }, .{ .stroke = .{ .color = ink, .widths = &.{ 1, 3 }, .colors = &.{ ink, wash } } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+
+    const commands = frame.commands();
+    const first = commands[0];
+    const last = commands[commands.len - 1];
+    try testing.expectEqual(1, first.bounds.width);
+    try testing.expectEqual(ink, first.payload.rectangle.color);
+    try testing.expectEqual(3, last.bounds.width);
+    try testing.expectEqual(wash, last.payload.rectangle.color);
+    const middle = commands[commands.len / 2].payload.rectangle.color;
+    try testing.expect(middle.r != ink.r and middle.r != wash.r);
+}
+
+test "a lowered path of one point is a dot when its cap is round, and nothing otherwise" {
+    var ui: LoweringUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    openPanel(&ui);
+    ui.path(&.{.{ 5, 5 }}, .{ .stroke = .{ .width = 4, .color = ink, .cap = .round } });
+    ui.path(&.{.{ 5, 5 }}, .{ .stroke = .{ .width = 4, .color = ink } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+
+    var buffer: [4]zui.Rect = undefined;
+    try testing.expectEqualSlices(zui.Rect, &.{.{ .x = 13, .y = 9, .width = 4, .height = 4 }}, rectanglesOf(frame, &buffer));
+}
+
+test "a lowered path whose rectangles do not all fit is left out whole, and a later one that fits is drawn" {
+    const TightUi = zui.Context(.{ .limits = .{ .max_elements = 32, .max_render_commands = 16, .max_path_points = 16, .max_paths = 4 } });
+    var ui: TightUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    ui.open(.{ .id = .of("panel"), .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(50) } }, .decoration = .{ .background = .white } });
+    ui.path(&.{ .{ 0, 0 }, .{ 20, 0 } }, .{ .stroke = .{ .color = ink } });
+    ui.path(&.{.{ 5, 5 }}, .{ .stroke = .{ .color = wash, .cap = .round } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+
+    try testing.expect(frame.diagnostics.exceeded.contains(.max_render_commands));
+    try testing.expect(frame.diagnostics.needed.get(.max_render_commands) >= 1 + 41 + 1);
+    const commands = frame.commands();
+    try testing.expectEqual(2, commands.len);
+    try testing.expectEqual(zui.Color.white, commands[0].payload.rectangle.color);
+    try testing.expectEqual(wash, commands[1].payload.rectangle.color);
+}
+
+const HitUi = zui.Context(.{ .limits = path_limits, .commands = .initOne(.path) });
+const edge: zui.Id = .of("edge");
+
+const HitScene = struct {
+    points: []const [2]f32,
+    hit: zui.PathHit,
+    clips: bool = false,
+};
+
+/// Declares the scene twice with the pointer at `pointer`, and answers
+/// whether the second frame finds the edge hovered, as the first drew it.
+fn hoversEdge(scene: HitScene, pointer: [2]f32) !bool {
+    var ui: HitUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    var sampler: zui.InputSampler = .{};
+    var events: [8]zui.Event = undefined;
+    var hovered = false;
+    for (1..3) |frame_number| {
+        const now = zui.Instant.zero.addNanoseconds(frame_number * support.frame_interval_ns);
+        ui.beginFrame(&support.record(now, sampler.sample(now, .{ .pointer = pointer }, &events)));
+        hovered = ui.hovered(edge);
+        ui.open(.{ .id = edge, .interactive = true, .clip = if (scene.clips) .both else .none, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(50) } } });
+        ui.path(scene.points, .{ .stroke = .{ .color = ink, .width = 2 }, .hit = scene.hit });
+        ui.close();
+        const frame = ui.endFrame();
+        try frame.diagnostics.check();
+        ui.release(frame);
+    }
+    return hovered;
+}
+
+test "an element hit along its stroke is hit within reach of its line and not elsewhere in its box" {
+    const line: HitScene = .{ .points = &.{ .{ 10, 25 }, .{ 90, 25 } }, .hit = .{ .stroke = 4 } };
+    try testing.expect(try hoversEdge(line, .{ 50, 27 }));
+    try testing.expect(try hoversEdge(line, .{ 50, 21.5 }));
+    try testing.expect(!try hoversEdge(line, .{ 50, 40 }));
+    try testing.expect(try hoversEdge(line, .{ 7, 25 }));
+    try testing.expect(!try hoversEdge(line, .{ 5, 25 }));
+
+    const across_box: HitScene = .{ .points = line.points, .hit = .none };
+    try testing.expect(try hoversEdge(across_box, .{ 50, 40 }));
+}
+
+test "a stroke hit at a join reaches round its outside and stops short inside the bend" {
+    const bend: HitScene = .{ .points = &.{ .{ 10, 10 }, .{ 50, 40 }, .{ 90, 10 } }, .hit = .{ .stroke = 4 } };
+    try testing.expect(try hoversEdge(bend, .{ 50, 43 }));
+    try testing.expect(!try hoversEdge(bend, .{ 50, 46 }));
+    try testing.expect(try hoversEdge(bend, .{ 50, 35.5 }));
+    try testing.expect(!try hoversEdge(bend, .{ 50, 34 }));
+}
+
+test "a stroke hit reaches past its element's box, but not past its clip" {
+    const long: HitScene = .{ .points = &.{ .{ 10, 25 }, .{ 150, 25 } }, .hit = .{ .stroke = 4 } };
+    try testing.expect(try hoversEdge(long, .{ 120, 25 }));
+    const clipped: HitScene = .{ .points = long.points, .hit = long.hit, .clips = true };
+    try testing.expect(!try hoversEdge(clipped, .{ 120, 25 }));
+    try testing.expect(try hoversEdge(clipped, .{ 80, 25 }));
+}
+
+test "a stroke hit follows a curve as it is flattened" {
+    const points: [3][2]f32 = .{ .{ 10, 40 }, .{ 50, 0 }, .{ 90, 40 } };
+    var ui: HitUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    var sampler: zui.InputSampler = .{};
+    var events: [8]zui.Event = undefined;
+    const apex: [2]f32 = .{ 50, 20 };
+    for (1..3) |frame_number| {
+        const now = zui.Instant.zero.addNanoseconds(frame_number * support.frame_interval_ns);
+        ui.beginFrame(&support.record(now, sampler.sample(now, .{ .pointer = apex }, &events)));
+        if (frame_number == 2) try testing.expect(ui.hovered(edge));
+        ui.open(.{ .id = edge, .interactive = true, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(50) } } });
+        var arch = ui.beginPath(.{ .stroke = .{ .color = ink }, .hit = .{ .stroke = 1 } });
+        arch.moveTo(points[0]);
+        arch.quadraticTo(points[1], points[2]);
+        arch.end();
+        ui.close();
+        const frame = ui.endFrame();
+        try frame.diagnostics.check();
+        ui.release(frame);
+    }
 }
 
 test "a path outside its element's clip is culled by its own bounds" {

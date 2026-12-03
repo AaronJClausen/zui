@@ -17,7 +17,9 @@ const semantics = @import("semantics.zig");
 const chrome = @import("chrome.zig");
 const exit = @import("exit.zig");
 const sweeps = @import("sweeps.zig");
-const paths = @import("paths.zig");
+/// The core's flattening of paths, which its hit test and its lowering to
+/// rectangles use, and the scene builder draws through.
+pub const paths = @import("paths.zig");
 
 pub const Context = context.Context;
 pub const Config = context.Config;
@@ -350,4 +352,5 @@ test {
     _ = @import("tests/borders.zig");
     _ = @import("tests/focus_ring.zig");
     _ = @import("tests/paths.zig");
+    _ = @import("tests/flattening.zig");
 }

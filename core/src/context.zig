@@ -479,7 +479,7 @@ pub fn Context(comptime config: Config) type {
         /// renderer drawing transforms is hit-tested through.
         pub const draws_transforms = config.commands.contains(.transform) and limits.max_effects != 0;
         pub const max_spaces = if (draws_transforms) limits.max_effects else 0;
-        pub const Results = interaction.Results(limits.max_elements, id_table_slots, features.gestures, max_spaces);
+        pub const Results = interaction.Results(limits.max_elements, id_table_slots, features.gestures, max_spaces, limits.max_path_points, if (has_paths) limits.max_paths else 0);
         const InputState = interaction.State(limits.max_input_contacts, limits.max_depth + 1, limits.max_events_per_frame, limits.max_text_input_bytes, limits.max_dropped_path_bytes, features.gestures, features.semantics);
         /// Semantic labels and text values share the text bytes.
         const keeps_text_bytes = has_text or features.semantics;

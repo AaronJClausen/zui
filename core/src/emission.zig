@@ -339,6 +339,41 @@ fn lowerLayer(comptime Ui: type) fn (void, Ui.RenderCommand, Ui.RenderCommand) b
     }.lessThan;
 }
 
+/// A stroke's dashes along its line, or null from `of` when the line is
+/// drawn whole: no lengths, one not finite or below 0, or none above 0.
+const DashPattern = struct {
+    lengths: [2 * paths.Dashes.max_lengths]f32,
+    count: u8,
+    period: f32,
+    offset: f32,
+
+    fn of(dashes: paths.Dashes, offset: f32) ?DashPattern {
+        if (dashes.count == 0) return null;
+        var pattern: DashPattern = .{ .lengths = undefined, .count = dashes.count, .period = 0, .offset = if (std.math.isFinite(offset)) offset else 0 };
+        for (dashes.lengths[0..dashes.count], 0..) |length, index| {
+            if (!(length >= 0) or !std.math.isFinite(length)) return null;
+            pattern.lengths[index] = length;
+            pattern.period += length;
+        }
+        if (dashes.count % 2 == 1) {
+            @memcpy(pattern.lengths[dashes.count..][0..dashes.count], dashes.lengths[0..dashes.count]);
+            pattern.count *= 2;
+            pattern.period *= 2;
+        }
+        if (!(pattern.period > 0) or !std.math.isFinite(pattern.period)) return null;
+        return pattern;
+    }
+
+    fn isOn(self: DashPattern, along: f32) bool {
+        var into = @mod(along + self.offset, self.period);
+        for (self.lengths[0..self.count], 0..) |length, index| {
+            if (into < length) return index % 2 == 0;
+            into -= length;
+        }
+        return false;
+    }
+};
+
 fn Emitter(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -784,7 +819,10 @@ fn Emitter(comptime Ui: type) type {
                     self.push(.{ .bounds = self.snap(level.clip), .id = element_id, .z = level.z, .payload = .{ .clip_begin = self.snap(level.clip) } });
                 }
             }
-            if (comptime Ui.has_paths) if (Ui.firstPathOf(frame, element)) |first_path| self.emitPaths(element, element_id, first_path, bounds, level.clip, level.z, space);
+            if (comptime Ui.has_paths) if (Ui.firstPathOf(frame, element)) |first_path| {
+                self.emitPaths(element, element_id, first_path, bounds, level.clip, level.z, space);
+                if (level.region != parent.region) self.keepStrokeHits(element, first_path, bounds, level.clip, level.region, space);
+            };
             const has_border = if (frame.decorationOf(element)) |decoration| decoration.border != null else false;
             const transforms = if (comptime Ui.draws_transforms) transform_ends.own != .none else false;
             if (!level.pushed_clip and !has_border and !floating and !flags.isolate and level.region == parent.region and !flags.focus_scope and !transforms and exit_candidate == null) return null;
@@ -1019,12 +1057,10 @@ fn Emitter(comptime Ui: type) type {
         }
 
         /// Each path of the element in the order declared, its fill's
-        /// command before its stroke's, culled by its own bounds.
+        /// command before its stroke's, culled by its own bounds; lowered
+        /// to rectangles for a renderer that does not draw paths.
         fn emitPaths(self: *Self, element: Ui.Index, element_id: u64, first_path: u32, bounds: style.Rect, clip: style.Rect, z: i16, space: if (Ui.draws_transforms) u32 else void) void {
-            if (comptime !Ui.RenderCommand.draws_paths) {
-                self.frame.diagnostics.lowered.insert(.path);
-                return;
-            }
+            if (comptime !Ui.RenderCommand.draws_paths) self.frame.diagnostics.lowered.insert(.path);
             const list = Ui.pathListOf(self.frame);
             const origin = self.contentOrigin(element, bounds);
             const tolerance = self.pathTolerance(space);
@@ -1033,13 +1069,332 @@ fn Emitter(comptime Ui: type) type {
                 const record = &list.records[path_index];
                 const box = finiteBox(list.points[record.first_point..][0..record.point_count]) orelse continue;
                 const placed: style.Rect = .{ .x = origin[x] + box.x, .y = origin[y] + box.y, .width = box.width, .height = box.height };
+                if (comptime !Ui.RenderCommand.draws_paths) {
+                    self.lowerPath(element_id, list, record, origin, tolerance, placed, clip, z);
+                    continue;
+                }
                 if (record.fill_paint != Ui.no_paint) self.emitPathPaint(element_id, record, record.fill_paint, origin, tolerance, placed, clip, z);
                 if (record.stroke_paint != Ui.no_paint) {
                     const reach = strokeReach(list, record, list.paints[record.stroke_paint].stroke);
-                    const grown: style.Rect = .{ .x = placed.x - reach, .y = placed.y - reach, .width = placed.width + 2 * reach, .height = placed.height + 2 * reach };
-                    self.emitPathPaint(element_id, record, record.stroke_paint, origin, tolerance, grown, clip, z);
+                    self.emitPathPaint(element_id, record, record.stroke_paint, origin, tolerance, grownByReach(placed, reach), clip, z);
                 }
             }
+        }
+
+        fn grownByReach(rect: style.Rect, reach: f32) style.Rect {
+            return .{ .x = rect.x - reach, .y = rect.y - reach, .width = rect.width + 2 * reach, .height = rect.height + 2 * reach };
+        }
+
+        fn flatteningOf(list: anytype, record: *const Ui.PathRecord, options: paths.FlatteningOptions) paths.Flattening {
+            return .init(
+                list.points[record.first_point..][0..record.point_count],
+                list.verbs[record.first_verb..][0..record.verb_count],
+                list.weights[record.first_weight..][0..weightCount(list.verbs[record.first_verb..][0..record.verb_count])],
+                options,
+            );
+        }
+
+        fn weightCount(verbs: []const paths.PathVerb) u32 {
+            var count: u32 = 0;
+            for (verbs) |verb| count += switch (verb) {
+                .conic => 1,
+                .rational_cubic => 2,
+                else => 0,
+            };
+            return count;
+        }
+
+        fn flatteningOptions(self: *const Self, origin: [2]f32, tolerance: f32) paths.FlatteningOptions {
+            return .{ .origin = origin, .tolerance = tolerance, .pixels_per_unit = @max(self.steps_per_unit[x], self.steps_per_unit[y]) };
+        }
+
+        /// Keeps the element's paths that declare a stroke hit for the next
+        /// frame's input, and makes its region hit along them alone.
+        fn keepStrokeHits(self: *Self, element: Ui.Index, first_path: u32, bounds: style.Rect, clip: style.Rect, region: u32, space: if (Ui.draws_transforms) u32 else void) void {
+            const list = Ui.pathListOf(self.frame);
+            const kept = &self.results.stroke_hits;
+            var first: u32 = interaction.no_stroke_hit;
+            var last: u32 = interaction.no_stroke_hit;
+            var declares_stroke_hit = false;
+            const origin = self.contentOrigin(element, bounds);
+            const options = self.flatteningOptions(origin, self.pathTolerance(space));
+            var path_index = first_path;
+            while (path_index != Ui.no_path) : (path_index = list.records[path_index].next) {
+                const record = &list.records[path_index];
+                const reach = switch (record.hit) {
+                    .none => continue,
+                    .stroke => |declared_reach| declared_reach,
+                };
+                declares_stroke_hit = true;
+                if (!(reach >= 0) or !std.math.isFinite(reach)) continue;
+                const box = finiteBox(list.points[record.first_point..][0..record.point_count]) orelse continue;
+                const placed: style.Rect = .{ .x = origin[x] + box.x, .y = origin[y] + box.y, .width = box.width, .height = box.height };
+                const reachable = grownByReach(placed, reach).intersect(clip);
+                if (reachable.isEmpty()) continue;
+                const flattening = flatteningOf(list, record, options);
+                const index = kept.keep(flattening.points, flattening.verbs, flattening.weights, .{
+                    .reachable = reachable,
+                    .clip = clip,
+                    .reach = reach,
+                    .flattening = flattening.options,
+                    .first_point = 0,
+                    .point_count = 0,
+                    .first_verb = 0,
+                    .verb_count = 0,
+                    .first_weight = 0,
+                    .weight_count = 0,
+                    .next = interaction.no_stroke_hit,
+                }) orelse continue;
+                if (last == interaction.no_stroke_hit) first = index else kept.paths[last].next = index;
+                last = index;
+            }
+            if (declares_stroke_hit) self.results.regions[region].stroke_hits = first;
+        }
+
+        /// A path as rectangles, for a renderer that does not draw paths:
+        /// its fill a rectangle one device step tall for each run of a row
+        /// inside it, its stroke dots along each piece. Left out whole when
+        /// they do not all fit.
+        fn lowerPath(self: *Self, element_id: u64, list: anytype, record: *const Ui.PathRecord, origin: [2]f32, tolerance: f32, placed: style.Rect, clip: style.Rect, z: i16) void {
+            const frame = self.frame;
+            const first_command = frame.command_count;
+            const attempted_before = self.attempted_commands;
+            const lowering: Lowering = .{ .emitter = self, .id = element_id, .z = z, .clip = clip };
+            var options = self.flatteningOptions(origin, tolerance);
+            if (record.fill_paint != Ui.no_paint) {
+                const fill = list.paints[record.fill_paint].fill;
+                options.closes_subpaths = true;
+                lowering.fill(flatteningOf(list, record, options), fill.rule, fill.color, placed);
+            }
+            if (record.stroke_paint != Ui.no_paint) {
+                const stroke = list.paints[record.stroke_paint].stroke;
+                const reach = strokeReach(list, record, stroke);
+                options.closes_subpaths = false;
+                if (!grownByReach(placed, reach).intersect(clip).isEmpty()) lowering.stroke(flatteningOf(list, record, options), stroke, .{
+                    .widths = if (stroke.trail == .widths or stroke.trail == .widths_and_colors) list.widths[record.first_point..][0..record.point_count] else &.{},
+                    .colors = if (stroke.trail == .colors or stroke.trail == .widths_and_colors) list.colors[record.first_point..][0..record.point_count] else &.{},
+                });
+            }
+            if (self.attempted_commands - attempted_before != frame.command_count - first_command) frame.command_count = first_command;
+        }
+
+        const Trail = struct {
+            widths: []const f32,
+            colors: []const Ui.CommandColor,
+        };
+
+        const Lowering = struct {
+            emitter: *Self,
+            id: u64,
+            z: i16,
+            clip: style.Rect,
+
+            fn fill(self: Lowering, flattening: paths.Flattening, rule: paths.FillRule, color: Ui.CommandColor, placed: style.Rect) void {
+                const top = @max(placed.y, self.clip.y);
+                const bottom = @min(placed.y + placed.height, self.clip.y + self.clip.height);
+                if (!(bottom > top)) return;
+                const steps_per_unit = self.emitter.steps_per_unit[y];
+                const units_per_step = self.emitter.units_per_step[y];
+                var row = @floor(top * steps_per_unit);
+                const end_row = @ceil(bottom * steps_per_unit);
+                while (row < end_row) : (row += 1) self.fillRow(flattening, rule, color, row * units_per_step, units_per_step);
+            }
+
+            /// Takes the row's crossings in order of x, each found by a walk
+            /// of the whole outline, so lowering needs no memory of its own.
+            fn fillRow(self: Lowering, flattening: paths.Flattening, rule: paths.FillRule, color: Ui.CommandColor, row_top: f32, row_height: f32) void {
+                const middle = row_top + row_height * 0.5;
+                var winding: i32 = 0;
+                var run_start: f32 = 0;
+                var previous: ?Crossing = null;
+                while (nextCrossing(flattening, middle, previous)) |crossing| {
+                    const was_inside = isInside(winding, rule);
+                    winding += crossing.direction;
+                    const is_inside = isInside(winding, rule);
+                    if (!was_inside and is_inside) run_start = crossing.x;
+                    if (was_inside and !is_inside) self.push(.{ .x = run_start, .y = row_top, .width = crossing.x - run_start, .height = row_height }, color, .zero);
+                    previous = crossing;
+                }
+            }
+
+            fn isInside(winding: i32, rule: paths.FillRule) bool {
+                return switch (rule) {
+                    .non_zero => winding != 0,
+                    .even_odd => @mod(winding, 2) != 0,
+                };
+            }
+
+            const Crossing = struct {
+                x: f32,
+                /// Which piece of the outline, so crossings at the same x
+                /// are each taken once.
+                piece: u32,
+                direction: i32,
+
+                fn isAfter(self: Crossing, other: Crossing) bool {
+                    return self.x > other.x or (self.x == other.x and self.piece > other.piece);
+                }
+            };
+
+            /// The first crossing of the line `y = middle` after `previous`,
+            /// each piece counted from its lower end up to but not including
+            /// its upper one.
+            fn nextCrossing(template: paths.Flattening, middle: f32, previous: ?Crossing) ?Crossing {
+                var flattening = template;
+                var from: [2]f32 = undefined;
+                var piece: u32 = 0;
+                var best: ?Crossing = null;
+                while (flattening.next()) |step| switch (step) {
+                    .start => |start| from = start.point,
+                    .line => |line| {
+                        const to = line.point;
+                        const direction: i32 = if (from[y] <= middle and to[y] > middle) 1 else if (to[y] <= middle and from[y] > middle) -1 else 0;
+                        if (direction != 0) {
+                            const crossing: Crossing = .{ .x = from[x] + (middle - from[y]) * (to[x] - from[x]) / (to[y] - from[y]), .piece = piece, .direction = direction };
+                            const follows = if (previous) |earlier| crossing.isAfter(earlier) else true;
+                            if (follows and (best == null or best.?.isAfter(crossing))) best = crossing;
+                        }
+                        from = to;
+                        piece += 1;
+                    },
+                    .end => {},
+                };
+                return best;
+            }
+
+            fn stroke(self: Lowering, template: paths.Flattening, paint: Ui.PathPaint.Stroke, trail: Trail) void {
+                var flattening = template;
+                var walk: StrokeWalk = .{ .lowering = self, .paint = paint, .trail = trail, .dashes = .of(paint.dashes, paint.dash_offset) };
+                var previous: paths.FlatPoint = undefined;
+                var pending: ?[2]paths.FlatPoint = null;
+                while (flattening.next()) |step| switch (step) {
+                    .start => |start| {
+                        previous = start;
+                        pending = null;
+                        walk.along = 0;
+                    },
+                    .line => |line| {
+                        if (pending) |piece| walk.piece(piece, false);
+                        pending = .{ previous, line };
+                        previous = line;
+                    },
+                    .end => {
+                        if (pending) |piece| walk.piece(piece, true) else if (paint.cap == .round) walk.dot(previous.point, walk.widthAt(previous), walk.colorAt(previous));
+                        pending = null;
+                    },
+                };
+            }
+
+            fn push(self: Lowering, rect: style.Rect, color: Ui.CommandColor, corner_radius: style.CornerRadius) void {
+                const snapped = self.emitter.snap(rect);
+                if (!(snapped.width > 0) or !(snapped.height > 0) or snapped.intersect(self.clip).isEmpty()) return;
+                self.emitter.push(.{ .bounds = snapped, .id = self.id, .z = self.z, .payload = .{ .rectangle = .{ .color = color, .corner_radius = corner_radius } } });
+            }
+        };
+
+        /// Dots along a stroke's pieces, each a square of the stroke's width
+        /// there, at least one device step, rounded into a disc, every half
+        /// width apart.
+        const StrokeWalk = struct {
+            lowering: Lowering,
+            paint: Ui.PathPaint.Stroke,
+            trail: Trail,
+            dashes: ?DashPattern,
+            /// From the subpath's start to the piece being walked.
+            along: f32 = 0,
+
+            fn piece(self: *StrokeWalk, ends: [2]paths.FlatPoint, includes_end: bool) void {
+                const from = ends[0].point;
+                const to = ends[1].point;
+                const length = @sqrt((to[x] - from[x]) * (to[x] - from[x]) + (to[y] - from[y]) * (to[y] - from[y]));
+                defer self.along += length;
+                const emitter = self.lowering.emitter;
+                const widest_reach = @max(self.widest(), @max(emitter.units_per_step[x], emitter.units_per_step[y])) * 0.5;
+                const inside = parameterRangeInside(from, to, grownByReach(self.lowering.clip, widest_reach)) orelse return;
+                var distance = inside[0] * length;
+                const last_distance = inside[1] * length;
+                while (distance < last_distance) {
+                    const size = self.dotAt(ends, distance / length, self.along + distance);
+                    distance += size * 0.5;
+                }
+                if (includes_end and inside[1] == 1) _ = self.dotAt(ends, 1, self.along + length);
+            }
+
+            /// Draws the dot at `amount` of the way along the piece, if its
+            /// dash is on there, and returns its size.
+            fn dotAt(self: *StrokeWalk, ends: [2]paths.FlatPoint, amount: f32, along: f32) f32 {
+                const from = ends[0].point;
+                const to = ends[1].point;
+                const width = std.math.lerp(self.widthAt(ends[0]), self.widthAt(ends[1]), amount);
+                const size = self.sizeOf(width);
+                const on = if (self.dashes) |dashes| dashes.isOn(along) else true;
+                if (on) {
+                    const color = if (self.trail.colors.len == 0) self.paint.color else self.colorAt(ends[0]).mixOklab(self.colorAt(ends[1]), amount);
+                    self.dotOfSize(.{ std.math.lerp(from[x], to[x], amount), std.math.lerp(from[y], to[y], amount) }, size, color);
+                }
+                return size;
+            }
+
+            fn dot(self: *StrokeWalk, centre: [2]f32, width: f32, color: Ui.CommandColor) void {
+                self.dotOfSize(centre, self.sizeOf(width), color);
+            }
+
+            fn dotOfSize(self: *StrokeWalk, centre: [2]f32, size: f32, color: Ui.CommandColor) void {
+                self.lowering.push(.{ .x = centre[x] - size * 0.5, .y = centre[y] - size * 0.5, .width = size, .height = size }, color, .all(size * 0.5));
+            }
+
+            fn sizeOf(self: *const StrokeWalk, width: f32) f32 {
+                const emitter = self.lowering.emitter;
+                return @max(width, @max(emitter.units_per_step[x], emitter.units_per_step[y]));
+            }
+
+            /// A width that is not finite or below 0 is 0; a point the trail
+            /// has no width for, as the start of a subpath opened at the
+            /// origin by a path with no points, takes the stroke's.
+            fn widthAt(self: *const StrokeWalk, point: paths.FlatPoint) f32 {
+                const widths = self.trail.widths;
+                const width = if (widths.len == 0 or point.to >= widths.len)
+                    self.paint.width
+                else
+                    std.math.lerp(widths[point.from], widths[point.to], point.amount);
+                return if (width >= 0 and std.math.isFinite(width)) width else 0;
+            }
+
+            fn colorAt(self: *const StrokeWalk, point: paths.FlatPoint) Ui.CommandColor {
+                const colors = self.trail.colors;
+                if (colors.len == 0 or point.to >= colors.len) return self.paint.color;
+                return colors[point.from].mixOklab(colors[point.to], point.amount);
+            }
+
+            fn widest(self: *const StrokeWalk) f32 {
+                if (self.trail.widths.len == 0) return self.sizeOf(self.paint.width);
+                var widest_width: f32 = 0;
+                for (self.trail.widths) |width| if (width > widest_width and std.math.isFinite(width)) {
+                    widest_width = width;
+                };
+                return widest_width;
+            }
+        };
+
+        /// The fractions of the piece from `from` to `to` between which it
+        /// lies inside `rect`, or null when it misses it.
+        fn parameterRangeInside(from: [2]f32, to: [2]f32, rect: style.Rect) ?[2]f32 {
+            var first_fraction: f32 = 0;
+            var last_fraction: f32 = 1;
+            const low: [2]f32 = .{ rect.x, rect.y };
+            const high: [2]f32 = .{ rect.x + rect.width, rect.y + rect.height };
+            for (0..2) |axis| {
+                const change = to[axis] - from[axis];
+                if (change == 0) {
+                    if (from[axis] < low[axis] or from[axis] > high[axis]) return null;
+                    continue;
+                }
+                const at_low = (low[axis] - from[axis]) / change;
+                const at_high = (high[axis] - from[axis]) / change;
+                first_fraction = @max(first_fraction, @min(at_low, at_high));
+                last_fraction = @min(last_fraction, @max(at_low, at_high));
+            }
+            return if (first_fraction <= last_fraction) .{ first_fraction, last_fraction } else null;
         }
 
         fn emitPathPaint(self: *Self, element_id: u64, record: *const Ui.PathRecord, paint: u32, origin: [2]f32, tolerance: f32, bounds: style.Rect, clip: style.Rect, z: i16) void {
@@ -1247,6 +1602,7 @@ fn Emitter(comptime Ui: type) type {
                     style.larger(0, frame.content_size[element][0] - frame.size[element][0]),
                     style.larger(0, frame.content_size[element][1] - frame.size[element][1]),
                 },
+                .stroke_hits = if (Ui.has_paths) interaction.hit_across_bounds else {},
             };
             self.results.region_count += 1;
             return index;

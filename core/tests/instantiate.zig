@@ -600,6 +600,64 @@ export fn zuiCheckPaths(sweep: f32) usize {
     return frame.commands().len + @as(usize, @intFromFloat(@max(0, renderer.drawn)));
 }
 
+export fn zuiCheckFlattening(tolerance: f32) usize {
+    const points = [_][2]f32{ .{ 0, 0 }, .{ 10, 0 }, .{ 15, 5 }, .{ 20, 0 }, .{ 25, 5 }, .{ 30, 0 }, .{ 35, 5 }, .{ 40, 0 }, .{ 45, 5 } };
+    const verbs = [_]zui.PathVerb{ .move, .line, .quadratic, .conic, .cubic, .close };
+    const options: zui.paths.FlatteningOptions = .{ .origin = .{ 1, 2 }, .tolerance = tolerance, .pixels_per_unit = 2, .closes_subpaths = true };
+    var flattening: zui.paths.Flattening = .init(&points, &verbs, &.{0.5}, options);
+    var reached: usize = 0;
+    while (flattening.next()) |step| reached += switch (step) {
+        .start => |start| start.from,
+        .line => |line| line.to + @as(usize, @intFromFloat(@max(0, line.amount + line.point[0]))),
+        .end => |end| @intFromBool(end.closed),
+    };
+    var hit: zui.paths.Flattening = .init(&points, &verbs, &.{0.5}, options);
+    const controls = points[2..5];
+    const weights = [_]f32{ 1, 1, 1 };
+    const pieces = zui.paths.pieceCount(controls, &weights, tolerance);
+    const middle = zui.paths.curvePoint(controls, &weights, 0.5);
+    const distance = zui.paths.distanceToPieceSquared(middle, points[0], points[1]);
+    return reached + pieces + @intFromBool(hit.reaches(middle, 1)) + zui.paths.most_pieces + @as(usize, @intFromFloat(@max(0, distance)));
+}
+
+const LoweringRenderer = struct {
+    pub const zui_commands: zui.CommandSet = .initEmpty();
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+
+    pub fn zuiSubmit(_: *LoweringRenderer, _: zui.Surface, _: anytype) !void {}
+};
+
+const LoweringUi = zui.Context(.{
+    .limits = .{ .max_elements = 16, .max_path_points = 64, .max_paths = 8 },
+    .commands = LoweringRenderer.zui_commands,
+    .features = .{ .trails = true },
+});
+
+var lowering_memory: [LoweringUi.required_bytes]u8 align(LoweringUi.buffer_alignment) = undefined;
+
+export fn zuiCheckLoweredPaths(pointer: f32) usize {
+    comptime zui.checkRenderer(LoweringRenderer);
+    var ui = LoweringUi.initBuffer(&lowering_memory, undefined) catch return 0;
+    var hovered: usize = 0;
+    for (0..2) |_| {
+        const move: zui.Event = .{ .pointer_move = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ pointer, pointer }, .at = .zero } } };
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } }, .events = &.{move} });
+        hovered += @intFromBool(ui.hovered(.of("wire")));
+        ui.open(.{ .id = .of("wire"), .interactive = true, .layout = .{ .sizing = .grow_both } });
+        ui.path(&.{ .{ 0, 0 }, .{ 50, 50 }, .{ 90, 0 } }, .{
+            .fill = .{ .color = .white, .rule = .even_odd },
+            .stroke = .{ .width = 3, .color = .black, .cap = .round, .dashes = .of(&.{ 6, 2 }), .widths = &.{ 1, 4, 1 }, .colors = &.{ .black, .white, .black } },
+            .closed = true,
+            .hit = .{ .stroke = 4 },
+        });
+        ui.close();
+        const frame = ui.endFrame();
+        hovered += frame.commands().len;
+        ui.release(frame);
+    }
+    return hovered;
+}
+
 fn ExtendedColorUi(comptime renderer_draws_extended_color: bool) type {
     return zui.Context(.{
         .limits = .{ .max_elements = 16, .exit_ghost_commands = 16 },

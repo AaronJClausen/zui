@@ -188,6 +188,352 @@ pub const Arc = struct {
     }
 };
 
+/// The most pieces one curve is cut into, however tight its tolerance.
+pub const most_pieces = 1024;
+
+/// How many pieces flatten a curve of 3 or 4 controls within
+/// `tolerance`: Wang's formula, with every weight 1 for a polynomial
+/// curve, and for a rational one bounded by its lightest weight and how
+/// its weights bend. The curve stays within the tolerance of its pieces
+/// below `most_pieces`.
+pub fn pieceCount(controls: []const [2]f32, weights: []const f32, tolerance: f32) u32 {
+    var low = controls[0];
+    var high = controls[0];
+    for (controls[1..]) |control| {
+        low = .{ @min(low[0], control[0]), @min(low[1], control[1]) };
+        high = .{ @max(high[0], control[0]), @max(high[1], control[1]) };
+    }
+    const centre: [2]f32 = .{ (low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5 };
+    var reach: f32 = 0;
+    var lightest = weights[0];
+    for (controls, weights) |control, weight| {
+        const from_centre: [2]f32 = .{ control[0] - centre[0], control[1] - centre[1] };
+        reach = @max(reach, @sqrt(from_centre[0] * from_centre[0] + from_centre[1] * from_centre[1]));
+        lightest = @min(lightest, weight);
+    }
+    var bend: f32 = 0;
+    for (0..controls.len - 2) |i| {
+        var second: [2]f32 = undefined;
+        for (0..2) |axis| second[axis] = (weights[i] * (controls[i][axis] - centre[axis]) -
+            2 * (weights[i + 1] * (controls[i + 1][axis] - centre[axis]))) +
+            weights[i + 2] * (controls[i + 2][axis] - centre[axis]);
+        const weight_second = (weights[i] - 2 * weights[i + 1]) + weights[i + 2];
+        bend = @max(bend, @sqrt(second[0] * second[0] + second[1] * second[1]) + reach * @abs(weight_second));
+    }
+    const degree: f32 = @floatFromInt(controls.len - 1);
+    const count = @ceil(@sqrt((degree * (degree - 1)) * bend / ((8 * tolerance) * lightest)));
+    // A NaN, from a tolerance of 0 on a straight curve, takes one piece.
+    if (!(count >= 1)) return 1;
+    return @intFromFloat(@min(count, most_pieces));
+}
+
+/// The point at `t` of a rational Bézier curve of 3 or 4 controls.
+pub fn curvePoint(controls: []const [2]f32, weights: []const f32, t: f32) [2]f32 {
+    const s = 1 - t;
+    const basis: [4]f32 = if (controls.len == 3)
+        .{ s * s, 2 * (s * t), t * t, 0 }
+    else
+        .{ (s * s) * s, 3 * ((s * s) * t), 3 * (s * (t * t)), (t * t) * t };
+    var x: f32 = 0;
+    var y: f32 = 0;
+    var w: f32 = 0;
+    for (controls, weights, 0..) |control, weight, i| {
+        const b = basis[i] * weight;
+        x += b * control[0];
+        y += b * control[1];
+        w += b;
+    }
+    return .{ x / w, y / w };
+}
+
+/// How a `Flattening` reads a path, besides its columns.
+pub const FlatteningOptions = struct {
+    /// Added to every point first, as a `path` command's `origin` is.
+    origin: [2]f32 = .{ 0, 0 },
+    /// How far a piece may stray from its curve, in the points' units.
+    tolerance: f32,
+    /// Device pixels per unit of the points: a point within 1/1024 of a
+    /// pixel of the one before it is dropped, and a coordinate past ±2²⁴
+    /// pixels ends its subpath.
+    pixels_per_unit: f32,
+    /// Ends every subpath with a piece back to its start, as a fill does.
+    closes_subpaths: bool = false,
+};
+
+/// A point a `Flattening` reaches, and where a trail's width and color
+/// there come from: `amount` of the way from the path's point `from` to
+/// its point `to`, each an index into the path's points.
+pub const FlatPoint = struct {
+    point: [2]f32,
+    from: u32,
+    to: u32,
+    amount: f32,
+};
+
+/// One step of a flattened path: a subpath starts at a point, goes on to
+/// the next point in a straight piece, or ends.
+pub const FlatStep = union(enum) {
+    start: FlatPoint,
+    line: FlatPoint,
+    end: struct { closed: bool },
+};
+
+/// A path's verbs cut into straight pieces, one step at a time, with no
+/// memory but its own: each curve into `pieceCount` pieces of equal
+/// parameter, a piece shorter than 1/1024 of a pixel dropped, and a
+/// coordinate or a weight that is not usable ending its subpath before
+/// its verb, the next verb that is starting a new subpath at its end
+/// point. A subpath left with one point, as a `move` alone, is a
+/// `start` and its `end`, which a stroke with round caps draws as a dot.
+///
+/// ```zig
+/// var flattening: zui.paths.Flattening = .init(points, verbs, weights, .{ .tolerance = path.tolerance, .pixels_per_unit = scale, .origin = path.origin });
+/// var previous: [2]f32 = undefined;
+/// while (flattening.next()) |step| switch (step) {
+///     .start => |start| previous = start.point,
+///     .line => |line| {
+///         drawLine(previous, line.point);
+///         previous = line.point;
+///     },
+///     .end => {},
+/// };
+/// ```
+pub const Flattening = struct {
+    points: []const [2]f32,
+    verbs: []const PathVerb,
+    weights: []const f32,
+    options: FlatteningOptions,
+    shortest_squared: f32,
+    farthest: f32,
+    next_verb: u32 = 0,
+    next_point: u32 = 0,
+    next_weight: u32 = 0,
+    subpath: Subpath = .none,
+    current: [2]f32 = .{ 0, 0 },
+    current_index: u32 = 0,
+    subpath_start: [2]f32 = .{ 0, 0 },
+    subpath_start_index: u32 = 0,
+    last_kept: [2]f32 = .{ 0, 0 },
+    curve: Curve = .{},
+    queued: [queue_capacity]FlatStep = undefined,
+    queued_first: u8 = 0,
+    queued_count: u8 = 0,
+
+    /// A closing piece and an end, then a start and its first piece.
+    const queue_capacity = 4;
+
+    const Subpath = enum(u8) {
+        none,
+        /// A point or weight that is not usable ended it: the next verb
+        /// starts a new one at its end point rather than drawing to it.
+        broken,
+        open,
+    };
+
+    const Curve = struct {
+        controls: [4][2]f32 = undefined,
+        weights: [4]f32 = undefined,
+        control_count: u8 = 0,
+        piece_count: u32 = 0,
+        next_piece: u32 = 0,
+        from: u32 = 0,
+        to: u32 = 0,
+    };
+
+    /// `points`, `verbs` and `weights` are one path's, as a `path`
+    /// command's ranges of `Frame.paths()` are.
+    pub fn init(points: []const [2]f32, verbs: []const PathVerb, weights: []const f32, options: FlatteningOptions) Flattening {
+        const shortest = 1.0 / (1024.0 * options.pixels_per_unit);
+        return .{
+            .points = points,
+            .verbs = verbs,
+            .weights = weights,
+            .options = options,
+            .shortest_squared = shortest * shortest,
+            .farthest = (1 << 24) / options.pixels_per_unit,
+        };
+    }
+
+    /// The next step, or null once the path's verbs are spent.
+    pub fn next(self: *Flattening) ?FlatStep {
+        while (true) {
+            if (self.queued_count != 0) {
+                const step = self.queued[self.queued_first];
+                self.queued_first = (self.queued_first + 1) % queue_capacity;
+                self.queued_count -= 1;
+                return step;
+            }
+            if (self.curve.next_piece != 0) {
+                self.nextCurvePiece();
+                continue;
+            }
+            if (self.next_verb == self.verbs.len) {
+                if (self.subpath != .open) return null;
+                self.endSubpath();
+                continue;
+            }
+            self.readVerb();
+        }
+    }
+
+    /// Whether `point` lies within `reach` of any piece or lone point.
+    pub fn reaches(self: *Flattening, point: [2]f32, reach: f32) bool {
+        const reach_squared = reach * reach;
+        var previous: [2]f32 = undefined;
+        while (self.next()) |step| switch (step) {
+            .start => |start| {
+                previous = start.point;
+                if (distanceSquared(point, previous) <= reach_squared) return true;
+            },
+            .line => |line| {
+                if (distanceToPieceSquared(point, previous, line.point) <= reach_squared) return true;
+                previous = line.point;
+            },
+            .end => {},
+        };
+        return false;
+    }
+
+    fn readVerb(self: *Flattening) void {
+        const verb = self.verbs[self.next_verb];
+        const point_count: u32 = switch (verb) {
+            .move, .line => 1,
+            .quadratic, .conic => 2,
+            .cubic, .rational_cubic => 3,
+            .close => 0,
+        };
+        const weight_count: u32 = switch (verb) {
+            .conic => 1,
+            .rational_cubic => 2,
+            else => 0,
+        };
+        if (point_count > self.points.len - self.next_point or weight_count > self.weights.len - self.next_weight) {
+            self.next_verb = @intCast(self.verbs.len);
+            return;
+        }
+        const first_point = self.next_point;
+        const first_weight = self.next_weight;
+        self.next_verb += 1;
+        self.next_point += point_count;
+        self.next_weight += weight_count;
+
+        if (verb == .close) return self.closeSubpath();
+        var controls: [3][2]f32 = undefined;
+        for (controls[0..point_count], self.points[first_point..][0..point_count]) |*control, point| control.* = self.placed(point);
+        const weights = self.weights[first_weight..][0..weight_count];
+        if (!self.usable(controls[0..point_count], weights)) {
+            self.endSubpath();
+            self.subpath = .broken;
+            return;
+        }
+        const end_index = first_point + point_count - 1;
+        const end = controls[point_count - 1];
+        if (verb == .move or self.subpath == .broken) {
+            self.endSubpath();
+            self.openSubpath(end, end_index);
+            return;
+        }
+        if (self.subpath == .none) self.openSubpath(self.options.origin, first_point);
+        if (verb == .line) {
+            self.addPoint(.{ .point = end, .from = self.current_index, .to = end_index, .amount = 1 });
+            self.current = end;
+            self.current_index = end_index;
+            return;
+        }
+        const curve = &self.curve;
+        curve.control_count = @intCast(point_count + 1);
+        curve.controls[0] = self.current;
+        @memcpy(curve.controls[1..][0..point_count], controls[0..point_count]);
+        curve.weights = @splat(1);
+        if (weight_count != 0) @memcpy(curve.weights[1..][0..weight_count], weights);
+        curve.piece_count = pieceCount(curve.controls[0..curve.control_count], curve.weights[0..curve.control_count], self.options.tolerance);
+        curve.next_piece = 1;
+        curve.from = self.current_index;
+        curve.to = end_index;
+    }
+
+    fn nextCurvePiece(self: *Flattening) void {
+        const curve = &self.curve;
+        const last = curve.controls[curve.control_count - 1];
+        if (curve.next_piece == curve.piece_count) {
+            self.addPoint(.{ .point = last, .from = curve.from, .to = curve.to, .amount = 1 });
+            curve.next_piece = 0;
+            self.current = last;
+            self.current_index = curve.to;
+            return;
+        }
+        const amount = @as(f32, @floatFromInt(curve.next_piece)) / @as(f32, @floatFromInt(curve.piece_count));
+        const point = curvePoint(curve.controls[0..curve.control_count], curve.weights[0..curve.control_count], amount);
+        self.addPoint(.{ .point = point, .from = curve.from, .to = curve.to, .amount = amount });
+        curve.next_piece += 1;
+    }
+
+    fn placed(self: *const Flattening, point: [2]f32) [2]f32 {
+        return .{ self.options.origin[0] + point[0], self.options.origin[1] + point[1] };
+    }
+
+    fn usable(self: *const Flattening, points: []const [2]f32, weights: []const f32) bool {
+        for (points) |point| for (point) |coordinate| {
+            if (!(@abs(coordinate) <= self.farthest)) return false;
+        };
+        for (weights) |weight| if (!(weight > 0) or !std.math.isFinite(weight)) return false;
+        return true;
+    }
+
+    fn openSubpath(self: *Flattening, start: [2]f32, start_index: u32) void {
+        self.subpath = .open;
+        self.last_kept = start;
+        self.queue(.{ .start = .{ .point = start, .from = start_index, .to = start_index, .amount = 0 } });
+        self.current = start;
+        self.current_index = start_index;
+        self.subpath_start = start;
+        self.subpath_start_index = start_index;
+    }
+
+    fn closeSubpath(self: *Flattening) void {
+        if (self.subpath == .broken) return;
+        if (self.subpath == .none) self.openSubpath(self.options.origin, self.next_point -| 1);
+        self.addPoint(.{ .point = self.subpath_start, .from = self.current_index, .to = self.subpath_start_index, .amount = 1 });
+        self.queue(.{ .end = .{ .closed = true } });
+        self.subpath = .none;
+    }
+
+    fn endSubpath(self: *Flattening) void {
+        if (self.subpath != .open) {
+            self.subpath = .none;
+            return;
+        }
+        if (self.options.closes_subpaths) self.addPoint(.{ .point = self.subpath_start, .from = self.current_index, .to = self.subpath_start_index, .amount = 1 });
+        self.queue(.{ .end = .{ .closed = self.options.closes_subpaths } });
+        self.subpath = .none;
+    }
+
+    fn addPoint(self: *Flattening, reached: FlatPoint) void {
+        if (distanceSquared(reached.point, self.last_kept) < self.shortest_squared) return;
+        self.last_kept = reached.point;
+        self.queue(.{ .line = reached });
+    }
+
+    fn queue(self: *Flattening, step: FlatStep) void {
+        self.queued[(self.queued_first + self.queued_count) % queue_capacity] = step;
+        self.queued_count += 1;
+    }
+};
+
+fn distanceSquared(a: [2]f32, b: [2]f32) f32 {
+    const along: [2]f32 = .{ a[0] - b[0], a[1] - b[1] };
+    return along[0] * along[0] + along[1] * along[1];
+}
+
+/// From `point` to the nearest point of the piece from `from` to `to`.
+pub fn distanceToPieceSquared(point: [2]f32, from: [2]f32, to: [2]f32) f32 {
+    const piece: [2]f32 = .{ to[0] - from[0], to[1] - from[1] };
+    const length_squared = piece[0] * piece[0] + piece[1] * piece[1];
+    if (length_squared == 0) return distanceSquared(point, from);
+    const along = std.math.clamp(((point[0] - from[0]) * piece[0] + (point[1] - from[1]) * piece[1]) / length_squared, 0, 1);
+    return distanceSquared(point, .{ from[0] + piece[0] * along, from[1] + piece[1] * along });
+}
+
 test "an arc is a conic for each quarter turn or less of its sweep" {
     try std.testing.expectEqual(1, Arc.of(.{ 0, 0 }, .{ 1, 1 }, 0, 0).conic_count);
     try std.testing.expectEqual(1, Arc.of(.{ 0, 0 }, .{ 1, 1 }, 0, std.math.pi / 2.0).conic_count);

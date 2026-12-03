@@ -88,8 +88,34 @@ that setup, so 2%) calls no change: no scenario's interval lies wholly
 beyond its band. The largest medians are
 `4096 interactive, clicked every frame, declare` at +2.7% (+1.2% to
 +3.7%) and `1000 cells, nested overlays` at +2.2% (+2.0% to +2.6%), at
-the band's edge, and a calibrated run would settle those two. Next: the
-core's flattening (`zui.paths`), a path lowered to rectangles for a
-renderer without `.path`, and the hit test along a stroke; then
-`zui_curves`, the builder's segments, bands and edge table, the
-reference's coverage, the bench rows and the test card's scene.
+the band's edge, and a calibrated run would settle those two.
+
+Slice 2 is done: the core's flattening, `zui.paths`, is `pieceCount` and
+`curvePoint` as SPEC.md §13.6.2 writes them and `Flattening`, an
+iterator that needs no memory of its own, turning a path's verbs into
+subpaths of straight pieces with, at each point, where a trail's width
+and color come from; a piece under 1/1024 of a pixel is dropped, a point
+that is not finite or past 2²⁴ pixels, or a weight that is not finite
+and above 0, ends its subpath, and a fill's subpaths are closed. Its
+tests sample each kind of curve, conics of weight 0.05 to 20 among them,
+at scales of 1, 2 and 3.5 and find it within its tolerance, and a
+quarter circle of radius 100 takes the 15 pieces, and at weights of 0.01
+and 50 the 119, that §13.6.2 gives. A renderer without `.path` now gets
+each path as §13.3's rectangles: a fill's rows, one device step tall,
+each run where its rule finds the winding inside, found crossing by
+crossing so lowering keeps no memory either; a stroke's dots every half
+width, at least a device step, along each piece, following its dashes
+and a trail's widths and colors, and a lone point a dot when its cap is
+round; a path whose rectangles do not all fit `max_render_commands` is
+left out whole and counted. An interactive element with
+`.hit = .{ .stroke = reach }` is hit within reach of its flattened line
+inside its clip, in place of its box: `interaction.Results` keeps those
+paths' columns, at most `max_path_points`, so a region in a context with
+paths grows by 4 bytes and one without paths not at all. 24 new tests,
+and `core/tests/instantiate.zig` drives the flattening and a lowered,
+hit-tested path. `bench-compare` was not run in this slice: the machine
+is not in benchmarking mode and other work was compiling; a frame with
+no paths runs no new code, the lowering and the kept columns being
+behind `Config.limits.max_path_points`. Next: `zui_curves`, the
+builder's segments, bands and edge table on `zui.paths`, the reference's
+coverage, the bench rows and the test card's scene.

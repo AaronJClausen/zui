@@ -3,6 +3,7 @@ const style = @import("style.zig");
 const input = @import("input.zig");
 const Instant = @import("record.zig").Instant;
 const semantics = @import("semantics.zig");
+const paths = @import("paths.zig");
 
 pub const WidgetState = enum { idle, hovered, pressed, focused, disabled };
 
@@ -29,6 +30,11 @@ pub const RegionFlags = packed struct(u8) {
 
 pub const no_region = std.math.maxInt(u32);
 pub const no_space = std.math.maxInt(u32);
+/// A region's `stroke_hits` when it is hit across its bounds.
+pub const hit_across_bounds = std.math.maxInt(u32);
+/// The end of a region's list of stroke hits; first, a region hit along
+/// paths of which none can be reached.
+pub const no_stroke_hit = std.math.maxInt(u32) - 1;
 
 /// The units a transformed element's subtree was laid out in, for finding
 /// where a pointer lands in them.
@@ -107,8 +113,93 @@ pub const Gestures = packed struct(u8) {
     }
 };
 
+/// The paths regions are hit along, copied out of a frame: at most
+/// `max_points` of their points, verbs and weights, as many as the frame
+/// can hold, and `max_paths` of them.
+pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
+    return struct {
+        const Self = @This();
+
+        points: [max_points][2]f32,
+        verbs: [max_points]paths.PathVerb,
+        weights: [max_points]f32,
+        paths: [max_paths]Path,
+        point_count: u32 = 0,
+        verb_count: u32 = 0,
+        weight_count: u32 = 0,
+        path_count: u32 = 0,
+
+        /// One path kept, and where its columns are.
+        pub const Path = struct {
+            /// Where the pointer can reach it: its points' box, controls
+            /// included, grown by `reach` and inside `clip`.
+            reachable: style.Rect,
+            clip: style.Rect,
+            reach: f32,
+            flattening: paths.FlatteningOptions,
+            first_point: u32,
+            point_count: u32,
+            first_verb: u32,
+            verb_count: u32,
+            first_weight: u32,
+            weight_count: u32,
+            /// Of the same region, or `no_stroke_hit`.
+            next: u32,
+        };
+
+        /// Forgets every path, before a frame's are kept.
+        pub fn clear(self: *Self) void {
+            self.point_count = 0;
+            self.verb_count = 0;
+            self.weight_count = 0;
+            self.path_count = 0;
+        }
+
+        /// Copies one path's columns, returning its index, or null when
+        /// they do not fit.
+        pub fn keep(self: *Self, points: []const [2]f32, verbs: []const paths.PathVerb, weights: []const f32, path: Path) ?u32 {
+            if (self.path_count == max_paths or points.len > max_points - self.point_count or
+                verbs.len > max_points - self.verb_count or weights.len > max_points - self.weight_count) return null;
+            var kept = path;
+            kept.first_point = self.point_count;
+            kept.point_count = @intCast(points.len);
+            kept.first_verb = self.verb_count;
+            kept.verb_count = @intCast(verbs.len);
+            kept.first_weight = self.weight_count;
+            kept.weight_count = @intCast(weights.len);
+            @memcpy(self.points[self.point_count..][0..points.len], points);
+            @memcpy(self.verbs[self.verb_count..][0..verbs.len], verbs);
+            @memcpy(self.weights[self.weight_count..][0..weights.len], weights);
+            self.point_count += kept.point_count;
+            self.verb_count += kept.verb_count;
+            self.weight_count += kept.weight_count;
+            self.paths[self.path_count] = kept;
+            self.path_count += 1;
+            return self.path_count - 1;
+        }
+
+        /// Whether `point` is within reach of the line of any path in the
+        /// list from `first`, inside its clip.
+        pub fn reachesAny(self: *const Self, first: u32, point: [2]f32) bool {
+            var index = first;
+            while (index != no_stroke_hit) : (index = self.paths[index].next) {
+                const path = &self.paths[index];
+                if (!path.reachable.contains(point) or !path.clip.contains(point)) continue;
+                var flattening: paths.Flattening = .init(
+                    self.points[path.first_point..][0..path.point_count],
+                    self.verbs[path.first_verb..][0..path.verb_count],
+                    self.weights[path.first_weight..][0..path.weight_count],
+                    path.flattening,
+                );
+                if (flattening.reaches(point, path.reach)) return true;
+            }
+            return false;
+        }
+    };
+}
+
 /// A part of the last frame the pointer can hit, in paint order.
-pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool) type {
+pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool, comptime has_stroke_hits: bool) type {
     return struct {
         hash: u64,
         /// The element's rectangle, clipped by its ancestors, in its space's
@@ -127,6 +218,9 @@ pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool) type {
         gestures: if (has_gestures) Gestures else void,
         /// For scroll containers: the largest offset per axis.
         max_scroll: [2]f32,
+        /// In a context with paths: the first of the paths it is hit along,
+        /// in `Results.stroke_hits`, or `hit_across_bounds`.
+        stroke_hits: if (has_stroke_hits) u32 else void,
 
         pub fn zooms(self: *const @This()) bool {
             return has_gestures and self.gestures.zoom and !self.flags.disabled;
@@ -161,10 +255,12 @@ pub const Focusable = struct {
 /// What zui keeps of the previous frame for interaction queries. It lives in
 /// the Context, not in a frame, because with `frames_in_flight = 1` the
 /// previous frame's memory is reused before the queries run.
-pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime has_gestures: bool, comptime max_spaces: u32) type {
+pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime has_gestures: bool, comptime max_spaces: u32, comptime max_path_points: u32, comptime max_paths: u32) type {
     return struct {
         const Self = @This();
-        pub const Region = RegionOf(has_gestures, max_spaces != 0);
+        const has_stroke_hits = max_path_points != 0;
+        pub const Region = RegionOf(has_gestures, max_spaces != 0, has_stroke_hits);
+        pub const StrokeHits = StrokeHitsOf(max_path_points, max_paths);
 
         pub const Entry = struct {
             hash: u64,
@@ -192,6 +288,10 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
         focusable_count: u32,
         spaces: [max_spaces]Space,
         space_count: u32,
+        /// The paths of the frame's regions hit along their strokes, kept
+        /// since the frame's own columns may be reused before the next
+        /// frame's input is read.
+        stroke_hits: if (has_stroke_hits) StrokeHits else void,
 
         pub fn reset(self: *Self) void {
             @memset(&self.entry_of_slot, empty_slot);
@@ -199,6 +299,7 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             self.region_count = 0;
             self.focusable_count = 0;
             self.space_count = 0;
+            if (has_stroke_hits) self.stroke_hits.clear();
             self.has_frame = false;
         }
 
@@ -208,15 +309,16 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             self.region_count = 0;
             self.focusable_count = 0;
             self.space_count = 0;
+            if (has_stroke_hits) self.stroke_hits.clear();
         }
 
         /// Whether `point`, in the window, lies on the region where it was
         /// drawn: inside its bounds in its own space, and inside the clip
         /// of every transformed element around it.
         pub fn hits(self: *const Self, region: *const Region, point: [2]f32) bool {
-            if (comptime max_spaces == 0) return region.bounds.contains(point);
-            if (region.space == no_space) return region.bounds.contains(point);
-            if (!region.bounds.contains(self.spaces[region.space].from_window.apply(point))) return false;
+            if (comptime max_spaces == 0) return self.hitsInSpace(region, point);
+            if (region.space == no_space) return self.hitsInSpace(region, point);
+            if (!self.hitsInSpace(region, self.spaces[region.space].from_window.apply(point))) return false;
             var space = region.space;
             while (space != no_space) {
                 const entered = &self.spaces[space];
@@ -225,6 +327,13 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
                 space = entered.parent;
             }
             return true;
+        }
+
+        /// Within its bounds, or along the paths it is hit along, for
+        /// `point` in the region's own space.
+        inline fn hitsInSpace(self: *const Self, region: *const Region, point: [2]f32) bool {
+            if (comptime has_stroke_hits) if (region.stroke_hits != hit_across_bounds) return self.stroke_hits.reachesAny(region.stroke_hits, point);
+            return region.bounds.contains(point);
         }
 
         /// After the region it names, if any, is added.
