@@ -15,8 +15,8 @@ with its state; a blinking caret redraws its own rectangle.
 
 **Status.** In progress: the present contract is in the spec and the
 host contract (`19-present:01-contract`), and `zui_app` runs each window
-by its frame clock (`19-present:02-the-app-loop`); the Wayland host
-keeps time, and the other hosts do not yet
+by its frame clock (`19-present:02-the-app-loop`); the Linux host keeps
+time on Wayland and X11, and the other hosts do not yet
 (`19-present:03-hosts-keep-time`).
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
@@ -27,6 +27,6 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `19-present:03-hosts-keep-time` Every host keeps time | in progress: slice 1 (Wayland) done; slice 2 (X11) next |
+| `19-present:03-hosts-keep-time` Every host keeps time | in progress: slices 1 (Wayland) and 2 (X11) done; the terminal, the web and Windows next |
 | `19-present:04-loss-and-resize` Loss and resize | not started |
 | `19-present:05-damage` Damage | not started |

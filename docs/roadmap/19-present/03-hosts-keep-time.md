@@ -56,22 +56,42 @@ only for the Windows slice.
 **Spec.** §6.6, §16.3; the frame clock as `19-present:01-contract`
 writes it.
 
-**Status.** In progress: slice 1 (Wayland) done. The Wayland host keeps
-a frame clock for each window: it binds `wp_presentation`, asks in
-`zuiPresenting` for the frame callback and a feedback (up to four in
-flight, the rest counted) carried by the frame's commit, reports
-`shown`, `refresh_ns` and `predicted` (the first refresh after now) in
-`zuiFrameClock` and each record, holds `ready` while its last frame is
-unanswered (past 100 ms, as for a hidden window, ready only for input),
-ends `zuiWait(.next_display_frame)` at the answer or the predicted
-refresh, and appends one `.redraw` on a configure; the Linux `Host`
-forwards both calls, X11 reporting the defaults. The gated test
-(`ZUI_HOST_TEST_SHOWN_WINDOW`) passes `findPacingViolation` on Hyprland
-at 143.975 Hz. Remaining: slice 2, X11 through the Present extension;
-then the terminal, the web and Windows; acknowledging a configure in the
-commit of the frame drawn at its size, with `unacknowledged_size`
-(possibly with `19-present:04-loss-and-resize`); two displays at
-different rates; and the jitter, before and after. A hidden window
-beside an idle one wakes the wait at each predicted refresh, since the
-loop asks `.next_display_frame` for the hidden one; an idle
-application's CPU is to be measured with the other hosts.
+**Status.** In progress: slices 1 (Wayland) and 2 (X11) done. The
+Wayland host keeps a frame clock for each window: it binds
+`wp_presentation`, asks in `zuiPresenting` for the frame callback and a
+feedback (up to four in flight, the rest counted) carried by the frame's
+commit, reports `shown`, `refresh_ns` and `predicted` (the first refresh
+after now) in `zuiFrameClock` and each record, holds `ready` while its
+last frame is unanswered (past 100 ms, as for a hidden window, ready
+only for input), ends `zuiWait(.next_display_frame)` at the answer or
+the predicted refresh, and appends one `.redraw` on a configure. The X11
+host does the same through the Present extension, opening
+`libxcb-present.so.0` at run time (nothing more linked): each window
+selects `PresentCompleteNotify`, `zuiPresenting` sends a
+`PresentNotifyMSC` for the blank after the last one reported (up to four
+in flight, the rest counted), whose report names the frame `shown`; the
+refresh is the smoothed interval between blanks reported at most four
+apart and 50 ms each; it holds `ready` and the wait as Wayland does, and
+appends one `.redraw` on an `Expose` or a new size. Without the
+extension it reports the defaults, as before. Xwayland completes a
+`NotifyMSC` one blank before its target, so the host asks it for one
+more (it knows Xwayland by its `XWAYLAND` extension), and its count
+moves only as the window's frames are shown through Present, as a GPU
+swapchain's are; a window drawn by core requests, as the CPU renderer's
+`PutImage`, gets immediate reports there, measures no refresh and so
+predicts nothing. The Linux `Host` forwards both clocks. The gated tests
+(`ZUI_HOST_TEST_SHOWN_WINDOW`) pass `findPacingViolation` on Hyprland at
+143.975 Hz (Wayland), and on its Xwayland 24.1.14
+(`ZUI_HOST_BACKEND=x11`), presenting pixmaps through Present, with a
+refresh measured at 143.98 Hz and 240 frames paced by
+`.next_display_frame` in 1.667 s, 143.98 frames a second (another run,
+137.7, a few frames taking two blanks); the X11 conformance suite gains
+ten tests, nine of them driving the blanks by hand. Remaining: the
+terminal, the web and Windows; acknowledging a configure in the commit
+of the frame drawn at its size, with `unacknowledged_size` (possibly
+with `19-present:04-loss-and-resize`); two displays at different rates;
+on real Xorg, a check that a `NotifyMSC` is not reported a blank late;
+and the jitter, before and after. A hidden window beside an idle one
+wakes the wait at each predicted refresh, since the loop asks
+`.next_display_frame` for the hidden one; an idle application's CPU is
+to be measured with the other hosts.

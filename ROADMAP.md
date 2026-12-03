@@ -175,7 +175,7 @@ last package has landed.
 | `17-draw:13-gpu-paths` | `gpu/` | `17-draw:12-reference-paths`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:14-views-on-paths` | `core/zui_widgets_views/`, `renderers/terminal/` | `17-draw:13-gpu-paths` | |
 | `17-draw:16-anchored-shapes` | `SPEC.md`, `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths`, `17-draw:08-stacking-contexts` | |
-| `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | in progress: slice 1 (Wayland) done; slice 2, X11 through the Present extension, next |
+| `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | in progress: slices 1 (Wayland) and 2 (X11) done; the terminal, the web and Windows next |
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
 | `18-gpu:06-vulkan` | `gpu/vulkan/` | `18-gpu:03-direct3d`, `19-present:02-the-app-loop` | in progress: slices 1 and 2, Vulkan 1.3 through `libvulkan.so.1` loaded at run time, offscreen and in Wayland and X11 windows, passing the contract's suite and the test card's scenes on NVIDIA, anv and lavapipe (`conformance` by hand); next first in `renderers/gpu`'s `default_backends` |

@@ -1644,8 +1644,9 @@ gives at once, and `requestFrameAt` schedules a wake-up. When nothing
 asks, `nextFrame` returns `.on_event` and the host sleeps until input
 arrives or a source publishes. When the platform asks for the window
 again, as after it was uncovered, a host appends a `.redraw` event, and
-the frame for it is declared and drawn like any other; zui's own hosts
-do not append it yet.
+the frame for it is declared and drawn like any other; zui's Linux host
+appends it, on Wayland for a configure and on X11 for an `Expose` or a
+new size, and its other hosts do not yet.
 
 `src/ui/import_progress.zig`
 

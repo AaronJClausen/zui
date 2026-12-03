@@ -216,20 +216,17 @@ pub const Host = struct {
         }
     }
 
-    /// Wayland's frame clock, `WaylandHost.zuiFrameClock`; on X11, the
-    /// defaults, which predict nothing.
+    /// See `WaylandHost.zuiFrameClock` and `X11Host.zuiFrameClock`.
     pub fn zuiFrameClock(self: *Host, id: zui.WindowId) zui.FrameClock {
         return switch (self.backend) {
-            .wayland => |*chosen| chosen.zuiFrameClock(id),
-            .x11 => .{},
+            inline else => |*chosen| chosen.zuiFrameClock(id),
         };
     }
 
-    /// See `WaylandHost.zuiPresenting`; nothing on X11.
+    /// See `WaylandHost.zuiPresenting` and `X11Host.zuiPresenting`.
     pub fn zuiPresenting(self: *Host, id: zui.WindowId, frame: zui.PresentedFrame) void {
         switch (self.backend) {
-            .wayland => |*chosen| chosen.zuiPresenting(id, frame),
-            .x11 => {},
+            inline else => |*chosen| chosen.zuiPresenting(id, frame),
         }
     }
 

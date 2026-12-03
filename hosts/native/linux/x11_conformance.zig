@@ -343,6 +343,222 @@ test "on X11 the server resizing the window is its new size at the next poll" {
     try testing.expect(window_host.now().secondsSince(polled.builder.params.now) >= 0.04);
 }
 
+fn skipWithoutPresent(window_host: *X11Host) !void {
+    if (window_host.present != null) return;
+    std.debug.print("skipped: the X server or the system offers no Present extension\n", .{});
+    return error.SkipZigTest;
+}
+
+/// A window whose blanks the test reports by hand: the server's own
+/// reports name another event id, so they are ignored.
+fn openWithBlanksByHand(window: *UnmappedWindow) !*X11Host.Window {
+    try window.open(1);
+    errdefer window.close();
+    try skipWithoutPresent(window.host());
+    const main = mainOf(window.host());
+    main.present_event_id = 0;
+    return main;
+}
+
+fn presentFrame(window_host: *X11Host, frame: u64) void {
+    window_host.zuiPresenting(.main, .{ .frame = frame, .pixel_size = .{ 320, 240 } });
+}
+
+fn instantBefore(window_host: *X11Host, nanoseconds: u64) zui.Instant {
+    return .fromNanoseconds(window_host.now().nanoseconds - nanoseconds);
+}
+
+fn secondsWaitedFor(window_host: *X11Host, next: zui.NextFrame) f64 {
+    const started = window_host.now();
+    window_host.zuiWait(next);
+    return window_host.now().secondsSince(started);
+}
+
+test "on X11 the blank reported after a frame shows it, the refresh is measured between blanks, and the refresh after now is predicted" {
+    var window: UnmappedWindow = .{};
+    const main = try openWithBlanksByHand(&window);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(?zui.Instant, null), polled.builder.params.predicted);
+
+    const refresh_ns = 16 * std.time.ns_per_ms;
+    const first_blank_at = instantBefore(window_host, 72 * std.time.ns_per_ms);
+    presentFrame(window_host, 7);
+    main.onBlankReported(7, 100, first_blank_at);
+    var clock = window_host.zuiFrameClock(.main);
+    try testing.expectEqual(zui.FrameShown{ .frame = 7, .at = first_blank_at }, clock.shown.?);
+    try testing.expectEqual(@as(u64, 0), clock.refresh_ns);
+    try testing.expectEqual(@as(?zui.Instant, null), clock.predicted);
+
+    const second_blank_at = first_blank_at.addNanoseconds(2 * refresh_ns);
+    presentFrame(window_host, 8);
+    main.onBlankReported(8, 102, second_blank_at);
+    clock = window_host.zuiFrameClock(.main);
+    try testing.expectEqual(@as(u64, 8), clock.shown.?.frame);
+    try testing.expectEqual(@as(u64, refresh_ns), clock.refresh_ns);
+
+    _ = polled.poll(window_host);
+    const polled_at = polled.builder.params.now;
+    const predicted = polled.builder.params.predicted.?;
+    try testing.expect(polled_at.isBefore(predicted));
+    try testing.expect(predicted.nanoseconds - polled_at.nanoseconds <= refresh_ns);
+    try testing.expectEqual(@as(u64, 0), (predicted.nanoseconds - second_blank_at.nanoseconds) % refresh_ns);
+}
+
+test "on X11 a blank reported for a frame not awaiting one changes nothing" {
+    var window: UnmappedWindow = .{};
+    const main = try openWithBlanksByHand(&window);
+    defer window.close();
+    const window_host = window.host();
+    presentFrame(window_host, 1);
+    main.onBlankReported(1, 10, window_host.now());
+    main.onBlankReported(1, 11, window_host.now());
+    main.onBlankReported(2, 12, window_host.now());
+    const clock = window_host.zuiFrameClock(.main);
+    try testing.expectEqual(@as(u64, 1), clock.shown.?.frame);
+    try testing.expectEqual(@as(u64, 0), clock.refresh_ns);
+}
+
+test "on X11 blanks far apart in time or in count, as Xwayland's still count gives after an idle spell, measure no refresh" {
+    var window: UnmappedWindow = .{};
+    const main = try openWithBlanksByHand(&window);
+    defer window.close();
+    const window_host = window.host();
+    presentFrame(window_host, 1);
+    main.onBlankReported(1, 10, instantBefore(window_host, 900 * std.time.ns_per_ms));
+    presentFrame(window_host, 2);
+    main.onBlankReported(2, 11, instantBefore(window_host, 300 * std.time.ns_per_ms));
+    presentFrame(window_host, 3);
+    main.onBlankReported(3, 20, window_host.now());
+    try testing.expectEqual(@as(u64, 0), window_host.zuiFrameClock(.main).refresh_ns);
+}
+
+test "on X11 a frame presented while every notification is in flight is given none, and counted" {
+    var window: UnmappedWindow = .{};
+    const main = try openWithBlanksByHand(&window);
+    defer window.close();
+    for (1..X11Host.Window.notification_capacity + 3) |frame| presentFrame(window.host(), frame);
+    try testing.expectEqual(@as(u32, 2), main.frames_without_notification);
+}
+
+test "on X11 a window is not ready while the blank after its frame is unreported, and once the report is overdue, ready only for input" {
+    var window: UnmappedWindow = .{};
+    const main = try openWithBlanksByHand(&window);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    presentFrame(window_host, 1);
+    try testing.expect(window_host.zuiFrameClock(.main).ready);
+
+    main.onBlankReported(1, 10, window_host.now());
+    presentFrame(window_host, 2);
+    try testing.expect(!window_host.zuiFrameClock(.main).ready);
+    main.onBlankReported(2, 11, window_host.now());
+    try testing.expect(window_host.zuiFrameClock(.main).ready);
+
+    presentFrame(window_host, 3);
+    try testing.io.sleep(.fromNanoseconds(120 * std.time.ns_per_ms), .awake);
+    try testing.expect(!window_host.zuiFrameClock(.main).ready);
+    window_host.onPointerMotion(.{ 1, 1 });
+    try testing.expect(window_host.zuiFrameClock(.main).ready);
+}
+
+test "on X11 input that arrives while the blank after the last frame is unreported waits for it, at most until the report is overdue" {
+    var window: UnmappedWindow = .{};
+    const main = try openWithBlanksByHand(&window);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    presentFrame(window_host, 1);
+    try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
+
+    main.onBlankReported(1, 10, window_host.now());
+    presentFrame(window_host, 2);
+    window_host.onPointerMotion(.{ 1, 1 });
+    const waited = secondsWaitedFor(window_host, .on_event);
+    try testing.expect(waited >= 0.09 and waited < 0.5);
+
+    _ = polled.poll(window_host);
+    main.onBlankReported(2, 11, window_host.now());
+    presentFrame(window_host, 3);
+    main.onBlankReported(3, 12, window_host.now());
+    window_host.onPointerMotion(.{ 2, 2 });
+    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+}
+
+test "on X11 with no frame awaiting its blank, a wait for the next display frame lasts until the refresh the clock predicts" {
+    var window: UnmappedWindow = .{};
+    const main = try openWithBlanksByHand(&window);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    try testing.expect(secondsWaitedFor(window_host, .next_display_frame) < 0.05);
+
+    presentFrame(window_host, 1);
+    main.onBlankReported(1, 10, instantBefore(window_host, 80 * std.time.ns_per_ms));
+    presentFrame(window_host, 2);
+    main.onBlankReported(2, 12, window_host.now());
+    const waited = secondsWaitedFor(window_host, .next_display_frame);
+    try testing.expect(waited >= 0.03 and waited < 0.3);
+}
+
+test "on X11 without the Present extension the clock reports the defaults and a wait for the next display frame ends at once" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const present = window_host.present;
+    window_host.present = null;
+    defer window_host.present = present;
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    for (1..4) |frame| presentFrame(window_host, frame);
+    try testing.expectEqual(zui.FrameClock{}, window_host.zuiFrameClock(.main));
+    try testing.expect(secondsWaitedFor(window_host, .next_display_frame) < 0.05);
+    try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
+}
+
+fn exposeEvent(window: x11.Window) x11.GenericEvent {
+    var event = std.mem.zeroes(x11.GenericEvent);
+    const exposed: *x11.ExposeEvent = @ptrCast(&event);
+    exposed.* = .{ .response_type = x11.expose, .pad0 = 0, .sequence = 0, .window = window, .x = 0, .y = 0, .width = 320, .height = 240, .count = 0, .pad1 = @splat(0) };
+    return event;
+}
+
+test "on X11 an Expose or a new size appends one redraw to the next record, however many come before it, and a move none" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const main = mainOf(window_host);
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 0), countOf(&polled, .redraw));
+
+    var exposed = exposeEvent(main.x_window);
+    window_host.dispatch(&exposed);
+    window_host.dispatch(&exposed);
+    main.onConfigure(400, 300);
+    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 1), countOf(&polled, .redraw));
+
+    main.onConfigure(400, 300);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 0), countOf(&polled, .redraw));
+}
+
 test "on X11 Xft.dpi in the resource manager is the scale, 96 being 1, and without it the scale is 1" {
     var window: UnmappedWindow = .{};
     try window.open(null);
@@ -2233,4 +2449,98 @@ test "on X11, against the real desktop, a window with a material holds alpha exa
     const blurs = window_host.blur_offers.blurs();
     try testing.expectEqual(blurs, holdsAlpha(window_host, .main));
     try testing.expectEqual(blurs, systemMaterialOf(&window.polled).?);
+}
+
+const Rectangle = extern struct { x: i16, y: i16, width: u16, height: u16 };
+extern "xcb" fn xcb_create_pixmap(connection: *x11.Connection, depth: u8, pixmap: u32, drawable: x11.Window, width: u16, height: u16) callconv(.c) x11.VoidCookie;
+extern "xcb" fn xcb_free_pixmap(connection: *x11.Connection, pixmap: u32) callconv(.c) x11.VoidCookie;
+extern "xcb" fn xcb_create_gc(connection: *x11.Connection, gc: u32, drawable: x11.Window, value_mask: u32, values: ?*const anyopaque) callconv(.c) x11.VoidCookie;
+extern "xcb" fn xcb_free_gc(connection: *x11.Connection, gc: u32) callconv(.c) x11.VoidCookie;
+extern "xcb" fn xcb_poly_fill_rectangle(connection: *x11.Connection, drawable: u32, gc: u32, count: u32, rectangles: [*]const Rectangle) callconv(.c) x11.VoidCookie;
+const PresentPixmap = fn (connection: *x11.Connection, window: x11.Window, pixmap: u32, serial: u32, valid: u32, update: u32, x_offset: i16, y_offset: i16, target_crtc: u32, wait_fence: u32, idle_fence: u32, options: u32, target_msc: u64, divisor: u64, remainder: u64, notifies_count: u32, notifies: ?*const anyopaque) callconv(.c) x11.VoidCookie;
+extern "xcb" fn xcb_change_gc(connection: *x11.Connection, gc: u32, value_mask: u32, values: ?*const anyopaque) callconv(.c) x11.VoidCookie;
+const gc_foreground = 4;
+
+/// Presents a pixmap of one color, then of another, through the Present
+/// extension, as a GPU renderer's swapchain does on X11, so the server
+/// shows each frame at a blank.
+const PacedWindow = struct {
+    window_host: *X11Host,
+    present_pixmap: *const PresentPixmap,
+    pixmaps: [2]u32,
+    presented: u32 = 0,
+
+    fn init(window_host: *X11Host) !PacedWindow {
+        const connection = window_host.connection;
+        const main = mainOf(window_host);
+        const present_pixmap = window_host.present.?.library.lookup(*const PresentPixmap, "xcb_present_pixmap") orelse return error.NoPresentPixmap;
+        const gc = x11.xcb_generate_id(connection);
+        _ = xcb_create_gc(connection, gc, main.x_window, 0, null);
+        defer _ = xcb_free_gc(connection, gc);
+        var pixmaps: [2]u32 = undefined;
+        const whole: Rectangle = .{ .x = 0, .y = 0, .width = @intCast(main.size[0]), .height = @intCast(main.size[1]) };
+        for (&pixmaps, [_]u32{ 0x00203040, 0x00c0d0e0 }) |*pixmap, color| {
+            pixmap.* = x11.xcb_generate_id(connection);
+            _ = xcb_create_pixmap(connection, window_host.screen.root_depth, pixmap.*, main.x_window, whole.width, whole.height);
+            _ = xcb_change_gc(connection, gc, gc_foreground, &color);
+            _ = xcb_poly_fill_rectangle(connection, pixmap.*, gc, 1, &.{whole});
+        }
+        _ = x11.xcb_flush(connection);
+        return .{ .window_host = window_host, .present_pixmap = present_pixmap, .pixmaps = pixmaps };
+    }
+
+    fn deinit(self: *PacedWindow) void {
+        for (self.pixmaps) |pixmap| _ = xcb_free_pixmap(self.window_host.connection, pixmap);
+    }
+
+    pub fn host(self: *PacedWindow) *X11Host {
+        return self.window_host;
+    }
+
+    pub fn present(self: *PacedWindow, _: zui.WindowId, _: zui.PresentedFrame) void {
+        const connection = self.window_host.connection;
+        self.presented +%= 1;
+        _ = self.present_pixmap(connection, mainOf(self.window_host).x_window, self.pixmaps[self.presented % 2], self.presented, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null);
+        _ = x11.xcb_flush(connection);
+    }
+};
+
+test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the X11 host passes the pacing checks" {
+    _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
+    var window_host: X11Host = undefined;
+    window_host.forced_scale = 1;
+    window_host.bus_addresses = no_buses;
+    window_host.service_fake = null;
+    window_host.forced_window_manager_support = null;
+    window_host.input_method_bus = null;
+    window_host.system_material_unavailable = false;
+    window_host.forced_blur_offers = .{};
+    window_host.init(testing.io, .{ .title = "zui host suite on X11: pacing", .size = .{ 320, 240 } }) catch |err| switch (err) {
+        error.NoX11Display => return skipWithoutServer(),
+        else => return err,
+    };
+    defer window_host.deinit();
+    try skipWithoutPresent(&window_host);
+    var harness: PacedWindow = try .init(&window_host);
+    defer harness.deinit();
+
+    // The checks read the display's refresh before presenting, and the
+    // server's blanks measure it only once two have been reported.
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    const deadline = window_host.now().addSeconds(2);
+    var frame: u64 = 0;
+    while (window_host.zuiFrameClock(.main).refresh_ns == 0) {
+        if (!window_host.now().isBefore(deadline)) return error.NoRefreshMeasured;
+        _ = polled.poll(&window_host);
+        frame += 1;
+        const drawn: zui.PresentedFrame = .{ .frame = frame, .pixel_size = mainOf(&window_host).size };
+        window_host.zuiPresenting(.main, drawn);
+        harness.present(.main, drawn);
+        window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.01) });
+    }
+    if (try zui_testing.findPacingViolation(X11Host, &harness, .{ .io = testing.io })) |violation| {
+        std.debug.print("{s}\n", .{violation.description()});
+        return violation.kind;
+    }
 }

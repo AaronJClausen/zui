@@ -80,9 +80,10 @@ The tests and examples need a Wayland compositor or an X server on Linux
 its window open until it is closed. The tests that play the desktop
 portal and the notification daemon need a session bus of their own,
 named by `ZUI_HOST_TEST_SESSION_BUS` (see *The Linux host*): with it,
-`zig build test --summary all` skips only the two tests that need
-`ZUI_HOST_TEST_SHOWN_WINDOW`, and without it, five. Its links on Linux
-print `warning(link): unexpected LLD stderr` and still succeed.
+`zig build test --summary all` skips only the tests that need
+`ZUI_HOST_TEST_SHOWN_WINDOW`, and without it, those that need the bus
+too. Its links on Linux print `warning(link): unexpected LLD stderr` and
+still succeed.
 
 ## The Windows host
 
@@ -401,11 +402,11 @@ input and the wait goes on reading the display, answering the
 compositor's pings. A window left unanswered for longer than 100 ms
 stops holding the frames of the others, and a surface never answered, as
 one without a role, holds none. A configure appends `.redraw` to the
-window's next record. The X11 host keeps no clock yet: `zuiFrameClock`
-reports the defaults, which predict nothing. The services have a
-connection to the session bus of their own, which reads nothing while no
-call waits for an answer. Low memory, reduced transparency from the
-desktop, the input method's composing text are still to come.
+window's next record. The X11 host keeps its clock through the Present
+extension (see *On X11*). The services have a connection to the session
+bus of their own, which reads nothing while no call waits for an answer.
+Low memory, reduced transparency from the desktop, the input method's
+composing text are still to come.
 
 It passes zui's host suite (`zui_testing.expectHostConforms`) against
 windows the compositor never shows, two of them for its many-windows
@@ -545,6 +546,27 @@ events on the thread that polls it. So far it:
 - reports the desktop's environment, the lifecycle events and the
   services as the Wayland host does, through the same D-Bus clients, and
   watches directories through the same inotify watches;
+- keeps a frame clock for each window through the Present extension,
+  where the server offers it and `libxcb-present.so.0` loads, which is
+  opened at run time, so nothing more is linked: `zuiPresenting`, called
+  just before the renderer presents a frame, asks the server
+  (`PresentNotifyMSC`) to report the vertical blank after the last one
+  reported, at which the frame is reported `shown`. The display's
+  `refresh_ns` is measured between the blanks reported, a few apart and
+  no longer than 50 ms each, and each record's `predicted` is the first
+  refresh after it was polled; up to four frames await their blank, and
+  a frame presented past them gets none, counted. Once a blank has been
+  reported, a window whose last frame awaits its blank is not `ready`,
+  and a due frame waits in `zuiWait` for the report, as on Wayland,
+  including the 100 ms after which a window stops holding the others'.
+  Xwayland reports a `NotifyMSC` a blank before its target, so the host
+  asks it for one more, and its count advances only as a window's frames
+  are shown, which a GPU renderer's swapchain does through Present; for
+  a window drawn with core requests, as the CPU renderer's `PutImage`,
+  its reports come at once and measure no refresh, and the clock then
+  predicts nothing. Without the extension the clock reports the
+  defaults, and `.next_display_frame` waits as `.immediately`. An
+  `Expose` or a new size appends `.redraw` to the window's next record;
 - waits as `nextFrame` says, on the connection, the desktop's buses, the
   watches, the input method and the wake.
 
@@ -572,9 +594,12 @@ unconsumed one typing, committed text typed once, keys unanswered past
 the bound typed in order, and an input method that leaves the bus, or
 none at all, leaving typing to the keymap; with
 `ZUI_HOST_TEST_SHOWN_WINDOW` set, a shown window types through the
-session's own input method. Without an X server to connect to, they are
-skipped with a message. Under Wayland they run against Xwayland when
-`DISPLAY` is set, and CI runs them under Xvfb.
+session's own input method, and another presents pixmaps through Present
+to pass the suite's pacing checks (`zui_testing.findPacingViolation`),
+the frame clock otherwise tested with the server's blanks reported by
+hand. Without an X server to connect to, they are skipped with a
+message. Under Wayland they run against Xwayland when `DISPLAY` is set,
+and CI runs them under Xvfb.
 
 ## Accessibility
 

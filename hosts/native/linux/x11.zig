@@ -21,6 +21,7 @@ pub const TranslateCoordinatesCookie = extern struct { sequence: c_uint };
 pub const ListPropertiesCookie = extern struct { sequence: c_uint };
 pub const GetGeometryCookie = extern struct { sequence: c_uint };
 pub const GetWindowAttributesCookie = extern struct { sequence: c_uint };
+pub const QueryExtensionCookie = extern struct { sequence: c_uint };
 
 pub const Screen = extern struct {
     root: Window,
@@ -39,6 +40,17 @@ pub const Screen = extern struct {
     save_unders: u8,
     root_depth: u8,
     allowed_depths_len: u8,
+};
+
+pub const QueryExtensionReply = extern struct {
+    response_type: u8,
+    pad0: u8,
+    sequence: u16,
+    length: u32,
+    present: u8,
+    major_opcode: u8,
+    first_event: u8,
+    first_error: u8,
 };
 
 pub const ScreenIterator = extern struct { data: ?*Screen, rem: c_int, index: c_int };
@@ -409,6 +421,9 @@ pub const selection_clear = 29;
 pub const selection_request = 30;
 pub const selection_notify = 31;
 pub const client_message = 33;
+/// An extension's event of more than 32 bytes, its first byte after the
+/// code naming the extension by its major opcode.
+pub const ge_generic = 35;
 
 pub const property_new_value = 0;
 pub const current_time = 0;
@@ -522,6 +537,9 @@ pub extern "xcb" fn xcb_send_event(connection: *Connection, propagate: u8, desti
 pub extern "xcb" fn xcb_translate_coordinates(connection: *Connection, source: Window, destination: Window, x: i16, y: i16) callconv(.c) TranslateCoordinatesCookie;
 pub extern "xcb" fn xcb_translate_coordinates_reply(connection: *Connection, cookie: TranslateCoordinatesCookie, err: ?*?*GenericError) callconv(.c) ?*TranslateCoordinatesReply;
 pub extern "xcb" fn xcb_free_cursor(connection: *Connection, cursor: u32) callconv(.c) VoidCookie;
+pub extern "xcb" fn xcb_query_extension(connection: *Connection, name_len: u16, name: [*]const u8) callconv(.c) QueryExtensionCookie;
+pub extern "xcb" fn xcb_query_extension_reply(connection: *Connection, cookie: QueryExtensionCookie, err: ?*?*GenericError) callconv(.c) ?*QueryExtensionReply;
+pub extern "xcb" fn xcb_get_extension_data(connection: *Connection, extension: *anyopaque) callconv(.c) ?*const QueryExtensionReply;
 pub extern "xcb" fn xcb_flush(connection: *Connection) callconv(.c) c_int;
 pub extern "xcb" fn xcb_poll_for_event(connection: *Connection) callconv(.c) ?*GenericEvent;
 pub extern "xcb" fn xcb_get_file_descriptor(connection: *Connection) callconv(.c) c_int;
@@ -645,6 +663,13 @@ pub fn holdsProperty(connection: *Connection, window: Window, property: Atom) bo
     defer free(reply);
     const count: usize = @intCast(@max(xcb_list_properties_atoms_length(reply), 0));
     return std.mem.indexOfScalar(Atom, xcb_list_properties_atoms(reply)[0..count], property) != null;
+}
+
+/// Whether the server offers the extension named `name`.
+pub fn offersExtension(connection: *Connection, name: []const u8) bool {
+    const reply = xcb_query_extension_reply(connection, xcb_query_extension(connection, @intCast(name.len), name.ptr), null) orelse return false;
+    defer free(reply);
+    return reply.present != 0;
 }
 
 /// Whether a client owns `selection`.
