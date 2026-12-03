@@ -91,7 +91,7 @@ Stop and ask the user instead of guessing when:
 | the test card | `apps/test_card/src/`, the `zui_test_card` module, which the root re-exports: `zui_test_card.App(.{ .Host, .Renderer, .Text, .renderer_name })` is the application `zui_app` runs. The card and its scenes are `apps/test_card/src/card.zig`: seven regions at 640×384 units, each with an id, in six scenes, each a pure function of its state, whose input the card makes itself. It imports no renderer, host or font system, and compiles for `wasm32-freestanding`. Its headless test is `apps/test_card/src/tests.zig`, its compile errors `apps/test_card/tests/compile_errors/<case>.zig` with a row in `compile_error_cases` in `apps/test_card/build.zig` |
 | a target: a `main` that runs an app on a host, a renderer and a font system | `examples/<app>.zig` in the renderer's or host's package (`renderers/terminal/`, `hosts/native/`; sokol's are `hosts/native/`'s), built as the step named after the app, `tour` or `test-card`. It names the app, the host, the renderer and the font system at one place, and adds only what its host or its flags need, such as screenshots or `--dump` |
 | the design vocabulary: roles, tiers, `Design`, `Tokens`, the appearance contract | `core/src/design.zig`, exported as `zui.design`; its check in `core/src/contracts.zig` |
-| an OS design language | `themes/src/<design language>.zig`, exported from `themes/src/root.zig` (the `zui_themes` module), with its tests beside it. It is a `zui.design.Design`, data the widgets reach through `zui_widgets.DesignSkin`: it imports only `zui`, its tests also `zui_design`, and it holds no drawing or OS code |
+| an OS design language | `themes/src/<design language>.zig`, exported from `themes/src/root.zig` (the `zui_themes` module), with its tests beside it. It is a `zui.design.Design`, data the widgets reach through `zui_widgets.DesignSkin`: it imports only `zui`, its tests also `zui_design`, and it holds no drawing or OS code. It re-creates the language from its values, never its vendor's assets (see *Rules the code keeps*) |
 | the review of a component's permutations, and the workbench | `apps/review/`, the `zui_review` module, an app like the tour, generic over host, renderer and font system |
 | the template project | `examples/template/`, a package of its own, so it can be copied out as a new app |
 | a sample | `examples/samples/<name>/`, built and tested from `examples/build.zig` and imported from the `test` block of `examples/samples/root.zig`. A sample uses only the public APIs of zui, its modules, and the renderers and hosts, as a user would |
@@ -272,6 +272,21 @@ container, for a failure that shows only there.
   type that is `void`, generates no code.
 - **Names over comments.** Comment only what is not obvious from the
   code, and do not reference other files or the spec in comments.
+- **Re-create a look, never its vendor's assets.** A design, theme,
+  screen or sample that follows an OS or another product (Fluent,
+  libadwaita, Breeze, macOS, a Settings app) is rebuilt from its values:
+  colors, sizes, spacing, corners, motion and layout, taken from public
+  documentation. Never bundle, embed, trace, extract or recreate a
+  vendor's fonts (Segoe UI, SF Pro), icons, images, sounds, wording or
+  code, nor anything pulled from an OS or its SDKs, even when it is easy
+  to reach; use zui's bundled fonts and icons instead, or a replacement
+  under a licence that allows redistribution, kept in `text/fonts/`
+  beside its licence. Never use a vendor's logo, or name zui or an app
+  built on it so it reads as the vendor's or endorsed by it; a vendor's
+  name only says which language a design follows. zui does not endorse
+  such recreation, and its documents say so (`themes/README.md`,
+  *Independence*). When an item seems to need one of these, stop and ask
+  the owner.
 - LF line endings everywhere.
 
 ## Packages and the build

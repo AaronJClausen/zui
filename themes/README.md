@@ -155,6 +155,20 @@ directory in the application's `build.zig.zon`, and its module is
 - macOS's design is `14-macos:03-macos-skin`; decorated designs, with
   bevels and textures, are `11-polish:50-decorated-designs`.
 
+## Independence
+
+Every design here is an independent re-creation, made from the
+languages' public documentation and open-source stylesheets, measured
+and written in zui's own vocabulary. zui is not affiliated with or
+endorsed by Microsoft, GNOME or KDE; Windows, Fluent, Segoe, GNOME,
+libadwaita, Adwaita, KDE, Plasma and Breeze are trademarks of their
+owners, named only to say which language a design follows.
+
+No design ships or draws anything of theirs: no font, icon, image,
+sound, text or code copied from a vendor, and nothing extracted from an
+operating system or its SDKs. A look is reproduced from its values (its
+colors, sizes, spacing, corners and motion), never from its assets.
+
 ## Building
 
 ```sh
