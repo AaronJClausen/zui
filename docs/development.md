@@ -59,6 +59,7 @@ Run these from the root:
 | `zig build fmt-md-check` | fail if any Markdown file is not formatted, as the `pre-commit` hook does for what is staged |
 | `zig build gate` | check what the working tree changes since its upstream branch, natively and in Debug: formatting, `check` for this machine, Windows and macOS, and the tests of the packages it reaches (see *CI on this machine*, below); `-- --help` lists its options |
 | `zig build ci` | rerun CI's Linux jobs for what `HEAD` changes since its upstream branch in a container, and its Windows and macOS legs as cross-checks (see *CI on this machine*, below); no longer what a push runs; `-- --help` lists its options |
+| `zig build clean` | delete every package's `zig-out`, `.zig-cache` and `zig-pkg`, which the next build makes again, keeping the noise bands `bench-compare -- --calibrate` saved in the root's `.zig-cache/bench-compare`; it skips a package a `zig` process is running in. `-- --ci` also deletes local CI's caches in `.git/local-ci` (see *CI on this machine*, below) unless a local CI or gate run is using them, `-- --trim` deletes only what is past its limits, a package's `.zig-cache` with no build for 14 days or over 20 GiB and local CI's caches as a run trims them, and `-- --dry-run` names what it would delete. It runs `tools/clean.py`, which needs only Python 3 and runs on its own as `python3 tools/clean.py` |
 | `zig build hooks` | have git run the hooks in `.githooks/` (sets `core.hooksPath`), and `git blame` skip the commits in `.git-blame-ignore-revs`; run it once per clone |
 
 ## Markdown
@@ -365,16 +366,19 @@ It tests a commit, never the working tree, in a worktree of its own at
 `.git/local-ci/worktree`, kept between runs so its caches stay warm, and
 keeps the last runs' logs in `.git/local-ci/runs/`; a failing leg's log
 ends the report. Zig never deletes from its cache, and each run builds a
-new commit, so before a run starts, a cache past 10 GiB, one of the
-containers' or a package's `.zig-cache` in the worktree, is deleted
-whole, as setup-zig empties one past its limit: with only some entries
-deleted, Zig can take a manifest for a hit whose output is gone.
-`-- --all` runs every job, `-- --only <regex>` the legs whose names
-match, `-- --list` names them without running them, and
-`-- --base <commit> --head <commit>` tests another change. Stopped by
-Ctrl+C or SIGTERM, as the hook's `timeout` stops it, it stops every leg
-it started. It needs uv and Docker, which the user must be able to reach
-without `sudo`.
+new commit, so before a run starts, the containers' local cache of a
+directory that is no longer a package is deleted, and then, while the
+containers' caches and the packages' `.zig-cache` in the worktrees of
+local CI and the gate hold over 20 GiB together, the least recently
+built of them. A cache is deleted whole, as setup-zig empties one past
+its limit: with only some entries deleted, Zig can take a manifest for a
+hit whose output is gone. `zig build clean -- --trim` trims them the
+same way between runs. `-- --all` runs every job, `-- --only <regex>`
+the legs whose names match, `-- --list` names them without running them,
+and `-- --base <commit> --head <commit>` tests another change. Stopped
+by Ctrl+C or SIGTERM, as the hook's `timeout` stops it, it stops every
+leg it started. It needs uv and Docker, which the user must be able to
+reach without `sudo`.
 
 Why the benchmarks are trusted, and how to profile, quiet the machine
 and compare machines, is in [benchmarking.md](benchmarking.md).

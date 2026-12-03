@@ -34,6 +34,7 @@ import time
 import yaml
 
 from exclusive_lock import hold_exclusive_lock
+from zig_caches import Removal, container_cache_name, trim_local_ci_caches
 
 WORKFLOW = pathlib.Path(".github/workflows/ci.yml")
 DOCKERFILE = pathlib.Path(__file__).resolve().parent / "Dockerfile"
@@ -48,7 +49,6 @@ CROSS_CHECKS_NEEDING_AN_SDK = {
 }
 FAILED_LOG_LINES = 40
 RUNS_KEPT = 5
-ZIG_CACHE_LIMIT_BYTES = 10 * 1024**3
 IMAGE = "zui-local-ci"
 
 
@@ -338,8 +338,7 @@ def local_cache_in_container(working_directory):
     """Zig keys a local cache's entries by paths relative to the package, so
     packages sharing one, each with its own `src/root.zig`, overwrite each
     other's entries and every run rebuilds them."""
-    name = re.sub(r"[^A-Za-z0-9]+", "-", os.path.normpath(working_directory)).strip("-") or "root"
-    return f"/cache/zig-local/{name}"
+    return f"/cache/zig-local/{container_cache_name(working_directory)}"
 
 
 def driver_script(leg, leg_directory, worktree):
@@ -451,38 +450,6 @@ class Docker:
         )
 
 
-def disk_usage(directory):
-    total = 0
-    with os.scandir(directory) as entries:
-        for entry in entries:
-            total += entry.stat(follow_symlinks=False).st_blocks * 512
-            if entry.is_dir(follow_symlinks=False):
-                total += disk_usage(entry.path)
-    return total
-
-
-def delete_cache_over_limit(cache, limit_bytes=ZIG_CACHE_LIMIT_BYTES):
-    """Zig never deletes from its cache, so one past `limit_bytes` is deleted
-    whole: with only some entries deleted, Zig can take a manifest for a hit
-    whose output is gone."""
-    if not cache.is_dir():
-        return
-    size = disk_usage(cache)
-    if size > limit_bytes:
-        shutil.rmtree(cache)
-        print(f"local CI: deleted {cache}, which had grown to {size / 1024**3:.1f} GiB", flush=True)
-
-
-def zig_caches(state):
-    """The containers' global cache and their local cache of each package, and
-    the cache of each package in the worktree, where the cross-checks build."""
-    worktree = state / "worktree"
-    build_files = git("ls-files", ":(glob)**/build.zig", cwd=worktree).splitlines() if (worktree / ".git").exists() else []
-    local_caches = state / "container-cache" / "zig-local"
-    containers_local = sorted(local_caches.iterdir()) if local_caches.is_dir() else []
-    return [state / "container-cache" / "zig", *containers_local, *(worktree / pathlib.Path(build_file).parent / ".zig-cache" for build_file in build_files)]
-
-
 def prepare_worktree(state, head):
     """A worktree of this repository's own, kept between runs so its build caches stay warm."""
     worktree = state / "worktree"
@@ -550,8 +517,7 @@ def main():
     state = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "local-ci"
     state.mkdir(exist_ok=True)
     lock = hold_exclusive_lock(state / "lock", "local CI: waiting for another run, which uses the same worktree")
-    for cache in zig_caches(state):
-        delete_cache_over_limit(cache)
+    trim_local_ci_caches(state, pathlib.Path.cwd(), Removal(dry_run=False, prefix="local CI: "))
     head = git("rev-parse", "--verify", f"{arguments.head}^{{commit}}")
     base = "" if arguments.all else git("rev-parse", "--verify", f"{arguments.base}^{{commit}}") if arguments.base else default_base()
     if base and subprocess.run(["git", "merge-base", "--is-ancestor", base, head]).returncode != 0:

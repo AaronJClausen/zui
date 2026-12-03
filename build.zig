@@ -136,6 +136,13 @@ pub fn build(b: *std.Build) void {
     gate.has_side_effects = true;
     b.step("gate", "Check what the working tree changes since its upstream, natively: formatting, check for this machine, Windows and macOS, and the Debug tests of the packages it reaches (`-- --help`)").dependOn(&gate.step);
 
+    const clean = b.addSystemCommand(&.{"python3"});
+    clean.addFileArg(b.path("tools/clean.py"));
+    if (b.args) |arguments| clean.addArgs(arguments);
+    clean.setCwd(b.path("."));
+    clean.has_side_effects = true;
+    b.step("clean", "Delete every package's zig-out, .zig-cache and zig-pkg, keeping bench-compare's noise bands; --ci also local CI's caches (`-- --help`)").dependOn(&clean.step);
+
     const formatted_paths = [_][]const u8{ "build.zig", "build.zig.zon", "tests" } ++ packages;
     var excluded_paths: [2 * packages.len + generated_sources.len][]const u8 = undefined;
     for (packages, 0..) |package, index| {
