@@ -216,11 +216,11 @@ const thread_ids_are_available = std.Thread.use_pthreads or switch (@import("bui
 /// A thread id that an atomic can hold before any thread has recorded one.
 const RecordedThread = struct {
     const none = 0;
-    stored: std.atomic.Value(u64) = .init(none),
+    stored: std.atomic.Value(usize) = .init(none),
 
     fn recordCurrent(self: *RecordedThread) void {
         if (!thread_ids_are_available) return;
-        self.stored.store(@as(u64, std.Thread.getCurrentId()) +% 1, .monotonic);
+        self.stored.store(@as(usize, @intCast(std.Thread.getCurrentId())) +% 1, .monotonic);
     }
 
     fn read(self: *const RecordedThread) ?std.Thread.Id {
