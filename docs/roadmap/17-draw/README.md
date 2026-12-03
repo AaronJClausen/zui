@@ -18,8 +18,8 @@ calls sokol_gl, and raylib is gone.
 
 **Status.** In progress: `17-draw:01-primitives-in-spec`,
 `17-draw:02-scene-builder`, `17-draw:03-cpu-reference`,
-`17-draw:04-conformance-on-the-reference` and
-`17-draw:10-vector-research` are done.
+`17-draw:04-conformance-on-the-reference`,
+`17-draw:10-vector-research` and `17-draw:11-paths-in-spec` are done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -33,7 +33,6 @@ slices it then.
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |
-| `17-draw:11-paths-in-spec` Paths and their mathematics, in the spec | written; waiting on the owner: approval of the paths' budgets |
 | `17-draw:12-reference-paths` Paths in the scene builder and the CPU reference | not started |
 | `17-draw:13-gpu-paths` Paths in every backend | not started |
 | `17-draw:14-views-on-paths` The views drawn with paths | not started |

@@ -88,7 +88,7 @@ table, the coverage of each, the API, the limits and the budgets.
 
 **Done when.**
 
-- [ ] SPEC.md states each, with the owner's choices of 2026-12-02, and
+- [x] SPEC.md states each, with the owner's choices of 2026-12-02, and
   the owner has approved the budgets
 - [x] each of the review's findings (the report's §11) is settled in the
   coverage's code, the limits or what is not promised
@@ -100,7 +100,10 @@ table, the coverage of each, the API, the limits and the budgets.
 
 **Spec.** §4, §10, §13.1, §13.3, §13.6, §17.2, §20.2, §22.
 
-**Status.** SPEC.md written; the budgets wait for the owner. Documents
+**Status.** Done. The owner approved the budgets as provisional and kept
+`max_path_points` at 0 by default and `zui_curves` on 2026-12-02;
+`17-draw:12-reference-paths` confirms or revises the budgets in
+benchmarking mode, and takes over the third box. Documents
 only, as `17-draw:01-primitives-in-spec` was: no code, so nothing was
 measured in Zig. SPEC.md now states paths as content of an element
 (§10.4): `ui.path` with a slice, `ui.beginPath` and its builder, arcs
@@ -137,3 +140,14 @@ precedent did, no stubs were added: `core/tests/instantiate.zig` and the
 compile-error cases for `path()`, `beginPath()`, `Stroke.widths` and
 `colors`, `Dashes.of` and `zui_curves.nurbs` come with the code in
 `17-draw:12-reference-paths`, so the third box stays open until then.
+
+**Changes.** The API's stubs, its exercise in `core/tests/instantiate.zig`
+and the compile-error cases were not written, as
+`17-draw:01-primitives-in-spec` wrote none; they come with the code in
+`17-draw:12-reference-paths`, whose *Done when* now names them.
+`Limits.max_path_points` is 0 by default, where the report proposed
+65,536, so an application that declares no path reserves nothing.
+NURBS, Catmull-Rom and Hermite curves are converted onto the builder's
+verbs by a planned module, `zui_curves` (SPEC.md §19.16), rather than
+by the core. An edge is 16 bytes, one `RGBA32F` texel, rather than 32,
+since fills are flattened as strokes are.

@@ -58,6 +58,11 @@ every machine and in every optimize mode.
 - [ ] a path past a limit is left out whole and counted
 - [ ] a frame of no paths builds in the same time as before, by
   `bench-compare`
+- [ ] every new public API of paths is exercised in
+  `core/tests/instantiate.zig`, and each configuration mistake's message
+  SPEC.md quotes for paths pinned by a compile-error case (`path()`,
+  `beginPath()`, `Stroke.widths` and `colors`, `Dashes.of`,
+  `zui_curves.nurbs`), as `17-draw:11-paths-in-spec` left them
 
 **Waits for** `17-draw:11-paths-in-spec`.
 
