@@ -365,7 +365,7 @@ fn addManyWindowsExample(b: *std.Build, target: std.Build.ResolvedTarget, optimi
     b.installArtifact(many_windows);
     const run_many_windows = b.addRunArtifact(many_windows);
     if (b.args) |arguments| run_many_windows.addArgs(arguments);
-    b.step("many-windows", "Run one application in two windows, each with its own UI (`-- --check` clicks and closes them and quits, hidden on Windows; `--measure-idle`, `--measure-animation`)").dependOn(&run_many_windows.step);
+    b.step("many-windows", "Run one application in two windows, each with its own UI (`-- --check` clicks and closes them and quits, hidden on Windows; `--measure-idle`, `--measure-animation`, `--measure-pointer` on Windows)").dependOn(&run_many_windows.step);
     check_step.dependOn(&many_windows.step);
 }
 

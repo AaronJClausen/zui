@@ -604,6 +604,15 @@ display refresh and no more.
   for a surface with none in flight. It waits no longer than that, and a
   hidden surface, which takes no frames, waits as for `.on_event`. A
   host without a frame clock treats it as `.immediately`.
+- **Input waits for the surface.** Input draws no faster than the
+  display shows frames. While a surface cannot take a frame, because the
+  frame before is not yet shown, input that arrives for it stays in its
+  record, moves merged as §7.1 coalesces them, and ends the wait only
+  when the surface can take a frame, whatever `NextFrame` the wait was
+  given (§16.3). With no frame in flight, any input, a press, a release,
+  a key or text as much as a move, ends an idle wait at once, so input
+  is never shown more than one refresh late; a press and a release that
+  arrive within one refresh are one record and still make a click.
 - **The soonest of several.** A loop that waits on more than one, as a
   host with many windows does, or a host that folds in when its `Io`'s
   tasks next wake (§16.3), keeps `sooner` of them. The next display
@@ -3418,6 +3427,17 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
   `.at`, and on input or a wake for `.on_event`. Its wake is sticky: it
   clears the wake after the wait returns, never before, so a wake
   between `nextFrame` and the wait ends the wait.
+
+  Input ends a wait only when the surface it came to can take a frame
+  (§6.6). While that surface's last frame is not yet shown, its input
+  stays in its record, moves merged (§7.1), and the wait goes on until
+  the surface can take a frame, or until the host has waited as long as
+  it expects the platform to answer a frame, so a platform that never
+  answers stalls no input; then the wait ends. With no frame in flight,
+  input ends the wait at once. A host whose surface's present itself
+  waits for the display, as a swap with a sync interval of one on the
+  thread that polls does, keeps this rule by that present: the turn that
+  draws cannot begin the next before the display has taken the frame.
 
 - **`zuiRun(self, io, window, driver) !void`**, or `noreturn` on a
   platform whose loop never returns (`[NSApp run]`), is the whole life

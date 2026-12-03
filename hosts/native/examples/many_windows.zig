@@ -9,6 +9,7 @@
 //! zig build many-windows -- --check              # open, click and close windows, then quit
 //! zig build many-windows -- --measure-idle       # CPU time of two idle windows over 10 s
 //! zig build many-windows -- --measure-animation  # frame rates of one, then two, windows animating
+//! zig build many-windows -- --measure-pointer    # frame rate of one window animating, then under 1,000 moves a second (Windows)
 //! ```
 
 const std = @import("std");
@@ -38,7 +39,7 @@ pub fn main(init: std.process.Init) !void {
     var mode: Mode = .interactive;
     for (arguments[1..]) |argument| {
         mode = std.meta.stringToEnum(Mode, argument) orelse {
-            std.debug.print("unknown argument \"{s}\"; expected --check, --measure-idle or --measure-animation\n", .{argument});
+            std.debug.print("unknown argument \"{s}\"; expected --check, --measure-idle, --measure-animation or --measure-pointer\n", .{argument});
             return error.UnknownArgument;
         };
     }
@@ -60,7 +61,7 @@ pub fn main(init: std.process.Init) !void {
     if (mode == .@"--check") std.debug.print("many-windows check: two windows opened, each took only its own clicks, the shared count reached both, and the first drew on after the second closed\n", .{});
 }
 
-const Mode = enum { interactive, @"--check", @"--measure-idle", @"--measure-animation" };
+const Mode = enum { interactive, @"--check", @"--measure-idle", @"--measure-animation", @"--measure-pointer" };
 
 /// What each open window has: its id, its sources and its own count.
 const Slot = struct {
@@ -89,6 +90,7 @@ const ManyWindowsApp = struct {
     idle: ?IdleMeasurement = null,
     idle_settle_until: ?zui.Instant = null,
     animation: Animation = .{},
+    pointer: PointerMeasurement = .{},
     failure: ?[]const u8 = null,
 
     pub fn init(app: *ManyWindowsApp, start: zui_app.Start(ManyWindowsApp)) !void {
@@ -103,6 +105,7 @@ const ManyWindowsApp = struct {
         switch (mode) {
             .interactive, .@"--measure-idle", .@"--measure-animation" => try app.openWindow(true),
             .@"--check" => {},
+            .@"--measure-pointer" => if (comptime builtin.os.tag != .windows) return error.MeasurePointerNeedsWindows,
         }
     }
 
@@ -133,6 +136,7 @@ const ManyWindowsApp = struct {
         if (ui.source(.shared_count).get()) |count| slot.shared_shown = count;
         if (app.mode == .@"--check" or (app.mode == .@"--measure-animation" and app.animation.animates(window))) ui.requestFrame();
         if (app.mode == .@"--measure-idle" and window == .main) app.measureIdle(ui);
+        if (app.mode == .@"--measure-pointer") app.pointer.declare(ui);
 
         ui.open(.{
             .id = ids.root,
@@ -165,6 +169,7 @@ const ManyWindowsApp = struct {
         switch (app.mode) {
             .@"--check" => app.stepCheck(ui, window),
             .@"--measure-animation" => app.animation.step(app, ui, window),
+            .@"--measure-pointer" => app.pointer.step(app, ui),
             else => {},
         }
     }
@@ -343,6 +348,80 @@ const Animation = struct {
         self.phase = phase;
         self.phase_started = now;
         self.frames = .{ 0, 0 };
+    }
+};
+
+/// Counts frames while one window animates for three seconds, then while
+/// another thread posts it about 1,000 pointer moves a second for three
+/// seconds and nothing asks for a frame, and reports both rates: moves
+/// should draw no faster than the animation, which the display paces.
+const PointerMeasurement = struct {
+    phase: enum { settling, animating, moving, done } = .settling,
+    phase_started: zui.Instant = .zero,
+    frames: u32 = 0,
+    animation_rate: f32 = 0,
+    mover: ?std.Thread = null,
+    stop_moving: std.atomic.Value(bool) = .init(false),
+    moves_posted: std.atomic.Value(u32) = .init(0),
+
+    const settle_seconds = 1;
+    const phase_seconds = 3;
+    const move_interval_100ns = 10_000;
+
+    fn declare(self: *PointerMeasurement, ui: *Ui) void {
+        switch (self.phase) {
+            .settling, .animating => ui.requestFrame(),
+            .moving => ui.requestFrameAt(self.phase_started.addSeconds(phase_seconds)),
+            .done => {},
+        }
+    }
+
+    fn step(self: *PointerMeasurement, app: *ManyWindowsApp, ui: *const Ui) void {
+        const now = ui.now();
+        if (self.phase_started.nanoseconds == 0) self.phase_started = now;
+        self.frames += 1;
+        const elapsed = now.secondsSince(self.phase_started);
+        switch (self.phase) {
+            .settling => if (elapsed >= settle_seconds) self.startPhase(.animating, now),
+            .animating => if (elapsed >= phase_seconds) {
+                self.animation_rate = @as(f32, @floatFromInt(self.frames)) / elapsed;
+                const hwnd = (app.host.windowById(.main) orelse return app.fail("the window closed")).hwnd;
+                self.mover = std.Thread.spawn(.{}, postPointerMoves, .{ hwnd, &self.stop_moving, &self.moves_posted }) catch return app.fail("could not start the thread that moves the pointer");
+                self.startPhase(.moving, now);
+            },
+            .moving => if (elapsed >= phase_seconds) {
+                self.stop_moving.store(true, .release);
+                if (self.mover) |mover| mover.join();
+                std.debug.print("pointer: animating at {d:.1} frames a second; {d:.0} moves a second posted, drawing {d:.1} frames a second\n", .{
+                    self.animation_rate,
+                    @as(f32, @floatFromInt(self.moves_posted.load(.acquire))) / elapsed,
+                    @as(f32, @floatFromInt(self.frames)) / elapsed,
+                });
+                self.phase = .done;
+                app.windows.close(.main);
+            },
+            .done => {},
+        }
+    }
+
+    fn startPhase(self: *PointerMeasurement, phase: @TypeOf(self.phase), now: zui.Instant) void {
+        self.phase = phase;
+        self.phase_started = now;
+        self.frames = 0;
+    }
+
+    fn postPointerMoves(hwnd: win32.HWND, stop: *const std.atomic.Value(bool), posted: *std.atomic.Value(u32)) void {
+        const timer = win32.CreateWaitableTimerExW(null, null, win32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, win32.TIMER_ALL_ACCESS) orelse return;
+        defer _ = win32.CloseHandle(timer);
+        const due: i64 = -move_interval_100ns;
+        var x: i16 = 100;
+        while (!stop.load(.acquire)) {
+            x = if (x >= 300) 100 else x + 1;
+            _ = win32.PostMessageW(hwnd, win32.WM_MOUSEMOVE, 0, win32.lparamFromPoint(x, 100));
+            _ = posted.fetchAdd(1, .monotonic);
+            if (win32.SetWaitableTimer(timer, &due, 0, null, null, 0) == 0) return;
+            _ = win32.WaitForSingleObject(timer, win32.INFINITE);
+        }
     }
 };
 

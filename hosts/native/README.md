@@ -819,6 +819,7 @@ zig build many-windows                         # interactive windows
 zig build many-windows -- --check              # open, click and close windows, then quit
 zig build many-windows -- --measure-idle       # CPU time of two idle windows over 10 s
 zig build many-windows -- --measure-animation  # frame rates of one, then two, windows animating
+zig build many-windows -- --measure-pointer    # frame rate of one window animating, then under pointer moves (Windows)
 ```
 
 `--check` opens a second window, clicks its buttons through the host,
@@ -832,6 +833,12 @@ frames a second, as one alone holds 144, and two idle windows use no
 CPU. On Linux under Hyprland at 144 Hz, one window alone and each of two
 draw 144 frames a second, as the one-window tour does there, and two
 idle windows use 0.9 to 21 ms of CPU over 10 s.
+
+`--measure-pointer`, on Windows, counts one window's frames while it
+animates for 3 s, then while another thread posts it about 1,000
+`WM_MOUSEMOVE` a second for 3 s with no frame asked for: on a 144 Hz
+monitor both are 144 a second, since the present on the thread that
+polls waits for the display, so input draws no faster than it.
 
 ## The tour on a native host
 

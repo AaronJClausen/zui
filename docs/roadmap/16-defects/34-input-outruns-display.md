@@ -54,7 +54,7 @@ rest to `19-present:03-hosts-keep-time`'s frame clocks.
 - [ ] the X11 and Windows hosts are measured the same way, and fixed or
   shown to be bounded
 - [ ] an idle tour still uses no CPU
-- [ ] SPEC.md §6.6 and §16.3 say what input does while a surface cannot
+- [x] SPEC.md §6.6 and §16.3 say what input does while a surface cannot
   take a frame
 
 **Waits for** nothing.
@@ -62,4 +62,41 @@ rest to `19-present:03-hosts-keep-time`'s frame clocks.
 **Spec.** §6.6, §16.3, §7.1's coalescing of moves.
 
 **Status.** Opened 2026-12-02 from the owner's profiled run of the tour.
-Not started.
+Waiting on Linux: the Windows half and the spec are done (2026-12-02);
+the Wayland and X11 hosts, the Wayland conformance case and the tour's
+measurement on Wayland remain, for a session with a compositor and an X
+server.
+
+- **Windows is bounded by its present, unchanged.** Both the tour and
+  `many-windows` submit on the UI thread there (the sokol renderer
+  declares no `zui_render_thread`), and the composition swapchain's
+  present with a sync interval of one blocks that thread until the
+  display takes the frame, so a turn cannot draw faster than the display
+  however soon input ends the wait. On a 143 Hz display (an RTX 2060
+  SUPER): `zig build many-windows -- --measure-pointer`, new for this
+  item, measured an animating window at 144.0 frames a second and the
+  same window under 636 posted moves a second, asking for no frame, at
+  144.0. The tour, driven by a script posting 1,000 `WM_MOUSEMOVE` a
+  second to its window for 5 s after 3 s idle, drew 724 frames (2 in 3 s
+  with no input, so about 144 a second while moving); with `--zui-debug`
+  724, with `--watch` 750. No host or core code changed.
+- **A click within one refresh** still counts on Windows:
+  `many-windows -- --check` (and the host suite's many-windows steps)
+  send a move, a press and a release in a row and expect one click.
+- **Idle:** `zig build tour -- --measure-idle` used 31.3 ms of CPU over
+  10 s (0.31% of one core), 6 frames and 5 wakes, before, and 0.0 ms, 6
+  frames and 5 wakes after, with no code of the tour's path changed
+  between.
+- **The spec:** §6.6 *Input waits for the surface* and §16.3's `zuiWait`
+  say that input ends a wait only when the surface can take a frame,
+  merged meanwhile, ends an idle wait at once with no frame in flight,
+  and that a present that waits for the display, as Windows', keeps the
+  rule. ARCHITECTURE.md §7 keeps the difference for
+  `hosts/native/linux/`.
+- **Remains, on Linux:** the Wayland host holds input while a frame
+  callback is outstanding, for any `NextFrame`, up to
+  `answer_expected_within_ns` (`frameHold`); the X11 host is measured
+  and fixed or shown bounded; the conformance case of many moves within
+  one refresh; the tour with its inspector open measured with
+  `zui-profile` before and after; the click and idle boxes checked again
+  there.

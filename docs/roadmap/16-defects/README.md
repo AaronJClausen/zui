@@ -29,7 +29,8 @@ done; `16-defects:19-cells-audit`, added on 2026-11-29, is done; and
 `16-defects:20-pipeline-in-stages`, added on 2026-11-29 from an audit of
 the testing and CI pipeline, is planned and not started;
 `16-defects:34-input-outruns-display`, added on 2026-12-02 from a
-profiled run of the tour, is not started.
+profiled run of the tour, waits on Linux: its Windows half and the spec
+are done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -42,4 +43,4 @@ slices it then.
 | `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:31-gate-on-windows` The gate runs on Windows | waiting on Linux: the gate run to its end there; Windows passes |
-| `16-defects:34-input-outruns-display` Input draws frames faster than the display shows them | not started |
+| `16-defects:34-input-outruns-display` Input draws frames faster than the display shows them | waiting on Linux: the Wayland and X11 hosts and the Wayland case; Windows is bounded by its present and the spec is written |
