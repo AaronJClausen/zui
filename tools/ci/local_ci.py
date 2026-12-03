@@ -341,7 +341,24 @@ def local_cache_in_container(working_directory):
     return f"/cache/zig-local/{container_cache_name(working_directory)}"
 
 
-def driver_script(leg, leg_directory, worktree):
+def zig_with_seed(directory, test_seed):
+    """A `zig` that gives every `zig build` the seed, put first on a leg's PATH; the directory it is in."""
+    directory.mkdir(parents=True, exist_ok=True)
+    wrapper = directory / "zig"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        'PATH=$(printf "%s" "$PATH" | tr ":" "\\n" | grep -vxF "$(dirname "$0")" | paste -sd: -)\n'
+        'if [ "${1-}" = build ]; then\n'
+        "    shift\n"
+        f'    exec zig build --seed {test_seed:#x} "$@"\n'
+        "fi\n"
+        'exec zig "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    return directory
+
+
+def driver_script(leg, leg_directory, worktree, test_seed):
     """One shell script that runs a leg's steps in order, as a runner would,
     carrying what each step appends to `$GITHUB_ENV` into the next."""
     lines = [
@@ -352,6 +369,7 @@ def driver_script(leg, leg_directory, worktree):
         f"export GITHUB_OUTPUT={shlex.quote(str(leg_directory / 'github-output'))}",
         f"export GITHUB_STEP_SUMMARY={shlex.quote(str(leg_directory / 'step-summary.md'))}",
         "mkdir -p \"$RUNNER_TEMP\" && : > \"$GITHUB_ENV\"",
+        *([f"export PATH={shlex.quote(str(zig_with_seed(leg_directory / 'zig-with-seed', test_seed)))}:\"$PATH\""] if test_seed is not None else []),
         *(f"export {key}={expanding(value)}" for key, value in leg.env.items()),
     ]
     for index, step in enumerate(leg.steps):
@@ -466,9 +484,9 @@ def prepare_worktree(state, head):
 leg_process_groups = set()
 
 
-def run_leg(leg, leg_directory, worktree, docker, image):
+def run_leg(leg, leg_directory, worktree, docker, image, test_seed):
     leg_directory.mkdir(parents=True)
-    driver = driver_script(leg, leg_directory, worktree)
+    driver = driver_script(leg, leg_directory, worktree, test_seed)
     container = f"zui-local-ci-{os.getpid()}-{leg_directory.name}"
     command = docker.run_arguments(image, driver, container, leg_directory / "temp") if leg.in_container else ["bash", str(driver)]
     log = leg_directory.with_suffix(".log")
@@ -500,6 +518,12 @@ def parse_arguments():
     parser.add_argument("--all", action="store_true", help="run every job, as for a change to the workflow")
     parser.add_argument("--only", help="run only the legs whose names this regular expression matches")
     parser.add_argument("--list", action="store_true", help="print the legs that would run, and run none")
+    parser.add_argument(
+        "--seed",
+        type=lambda text: int(text, 0),
+        help="give every zig build in a leg this seed, so a test whose binary has not changed is not run again; CI's own runs pick a new one each time",
+    )
+    parser.add_argument("--build-image", action="store_true", help="build the container image the legs run in, if it is not built yet, and run no leg")
     parser.add_argument("--jobs", "-j", type=int, default=max(2, (os.cpu_count() or 4) // 4), help="legs run at once")
     return parser.parse_args()
 
@@ -528,6 +552,9 @@ def main():
     worktree = prepare_worktree(state, head)
     os.chdir(worktree)
     workflow = yaml.safe_load(WORKFLOW.read_text())
+    if arguments.build_image:
+        print(f"local CI: the container image is {Docker(state).image(workflow)}", flush=True)
+        return 0
     if base and (not changed_files or ignored_by_workflow(workflow, changed_files)):
         print("local CI: nothing CI would run changed", flush=True)
         return 0
@@ -560,20 +587,20 @@ def main():
     print_lock, failures, started = threading.Lock(), [], time.monotonic()
 
     def run_and_report(index, leg):
-        passed, seconds, log = run_leg(leg, run_directory / f"{index:02}-{leg.slug()}", worktree, docker, image)
+        passed, seconds, log = run_leg(leg, run_directory / f"{index:02}-{leg.slug()}", worktree, docker, image, arguments.seed)
         with print_lock:
             print(f"  {'pass' if passed else 'FAIL'} {seconds:6.1f} s  {leg.name}", flush=True)
             if not passed:
                 failures.append((leg, log))
 
-    # The pre-push hook's `timeout` sends SIGTERM, which would otherwise leave every leg's container running.
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    # A stop arrives twice, from the terminal or `timeout` and again from uv, which forwards what it
+    # receives; raised as an exception, the second would cut short the stopping of the legs the first began.
+    stop_requested = threading.Event()
+    for stop_signal in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(stop_signal, lambda signal_number, frame: stop_requested.set())
     pool = concurrent.futures.ThreadPoolExecutor(arguments.jobs)
-    try:
-        for future in [pool.submit(run_and_report, index, leg) for index, leg in enumerate(legs)]:
-            future.result()
-    # A broken pipe is the reader of this report gone, as `zig build ci` is when `timeout` stops it.
-    except (KeyboardInterrupt, BrokenPipeError):
+
+    def stop_every_leg():
         pool.shutdown(wait=False, cancel_futures=True)
         for container in list(docker.running_containers if docker else []):
             docker.kill(container)
@@ -583,6 +610,19 @@ def main():
             except ProcessLookupError:
                 pass
         os._exit(130)
+
+    futures = [pool.submit(run_and_report, index, leg) for index, leg in enumerate(legs)]
+    try:
+        while not stop_requested.wait(0.2) and not all(future.done() for future in futures):
+            pass
+        if stop_requested.is_set():
+            print("\nlocal CI: stopping every leg", flush=True)
+            stop_every_leg()
+        for future in futures:
+            future.result()
+    # A broken pipe is the reader of this report gone, as `zig build ci` is when `timeout` stops it.
+    except BrokenPipeError:
+        stop_every_leg()
     pool.shutdown()
     git("worktree", "prune")
 

@@ -84,21 +84,33 @@ def reached_by_change(directory, base, head):
     return reached, lines["root-build"] == "true", len(reached) == len(every_package)
 
 
-def gate_commands(reached, every_package_reached):
+def root_build_commands(core_reached):
+    commands = [["zig", "build", "check"]]
+    if core_reached:
+        commands.append(["zig", "build", "check", "-Dtarget=wasm32-freestanding"])
+        commands.append(["zig", "build", "check", "-Dtarget=powerpc-linux"])
+    return commands
+
+
+def package_commands(reached, every_package_reached):
     def in_packages(packages):
         return [] if every_package_reached and packages == reached else [f"-Dpackages={','.join(packages)}"]
 
-    commands = [["zig", "build", "fmt-check"], ["zig", "build", "check"]]
-    if CORE in reached:
-        commands.append(["zig", "build", "check", "-Dtarget=wasm32-freestanding"])
-        commands.append(["zig", "build", "check", "-Dtarget=powerpc-linux"])
+    commands = [
+        ["zig", "build", "check-all", *in_packages(reached)],
+        ["zig", "build", "check-all", *in_packages(reached), "-Dtarget=x86_64-windows"],
+    ]
+    checked_for_macos = [package for package in reached if package not in PACKAGES_NOT_CHECKED_FOR_MACOS_FROM_HERE]
+    if checked_for_macos:
+        commands.append(["zig", "build", "check-all", *in_packages(checked_for_macos), "-Dtarget=aarch64-macos"])
+    commands.append(["zig", "build", "test-all", *in_packages(reached)])
+    return commands
+
+
+def gate_commands(reached, every_package_reached):
+    commands = [["zig", "build", "fmt-check"], *root_build_commands(CORE in reached)]
     if reached:
-        commands.append(["zig", "build", "check-all", *in_packages(reached)])
-        commands.append(["zig", "build", "check-all", *in_packages(reached), "-Dtarget=x86_64-windows"])
-        checked_for_macos = [package for package in reached if package not in PACKAGES_NOT_CHECKED_FOR_MACOS_FROM_HERE]
-        if checked_for_macos:
-            commands.append(["zig", "build", "check-all", *in_packages(checked_for_macos), "-Dtarget=aarch64-macos"])
-        commands.append(["zig", "build", "test-all", *in_packages(reached)])
+        commands += package_commands(reached, every_package_reached)
     return commands
 
 

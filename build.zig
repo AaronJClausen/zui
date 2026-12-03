@@ -143,6 +143,13 @@ pub fn build(b: *std.Build) void {
     clean.has_side_effects = true;
     b.step("clean", "Delete every package's zig-out, .zig-cache and zig-pkg, keeping bench-compare's noise bands; --ci also local CI's caches (`-- --help`)").dependOn(&clean.step);
 
+    const warm = b.addSystemCommand(&.{"python3"});
+    warm.addFileArg(b.path("tools/warm.py"));
+    if (b.args) |arguments| warm.addArgs(arguments);
+    warm.setCwd(b.path("."));
+    warm.has_side_effects = true;
+    b.step("warm", "Build what the gate builds in every package, a package at a time, so that a gate after clean starts warm; --ci also local CI's legs (`-- --help`)").dependOn(&warm.step);
+
     const formatted_paths = [_][]const u8{ "build.zig", "build.zig.zon", "tests" } ++ packages;
     var excluded_paths: [2 * packages.len + generated_sources.len][]const u8 = undefined;
     for (packages, 0..) |package, index| {
@@ -266,6 +273,8 @@ fn runInPackage(b: *std.Build, package: []const u8, package_step: []const u8) *s
             else => {},
         }
     }
+    // A test's run is cached under its seed, so a package given a seed of its own would run its tests again.
+    run.addArgs(&.{ "--seed", b.fmt("0x{x}", .{b.graph.random_seed}) });
     // A local cache named outside the checkout is shared by every checkout.
     run.removeEnvironmentVariable("ZIG_LOCAL_CACHE_DIR");
     run.setCwd(b.path(package));
