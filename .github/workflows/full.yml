@@ -108,6 +108,7 @@ jobs:
           - draw
           - gpu
           - gpu/gl
+          - gpu/direct3d
           - themes
           - examples
           - renderers/webgl

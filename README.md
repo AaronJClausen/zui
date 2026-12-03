@@ -193,6 +193,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; no renderer draws through it yet |
 | `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU |
 | `zui_gpu_gl` | [gpu/gl/](gpu/gl/README.md) | zui's GPU backends on OpenGL 3.3 core and OpenGL ES 3.0, through EGL opened at run time, drawing the drawing stage's pipelines into textures of its own and into Wayland and X11 windows; no renderer drives it yet |
+| `zui_gpu_direct3d` | [gpu/direct3d/](gpu/direct3d/README.md) | zui's GPU backend on Direct3D 12, through `d3d12.dll` opened at run time, drawing the drawing stage's pipelines into textures of its own on a GPU or WARP; no window and no renderer yet |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system, reading and rasterizing TrueType fonts in Zig, and the bundled typefaces |
 | `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |
 | `zui_terminal` | [renderers/terminal/](renderers/terminal/README.md) | a renderer and host on the terminal, in 24-bit-color cells |

@@ -11,15 +11,13 @@ Windows draws through zui's own backend.
   one struct that makes the device, keeps a swapchain per window,
   tessellates, draws text and presents. An image handle is a sokol id,
   so an application calls sokol_gfx to make one
-  (`renderers/sokol/src/root.zig:21`).
-- **F-04: Overflow and failure in the renderer are silent.** sokol_gl is
-  set up for 524,288 vertices and 16,384 commands
-  (`renderers/sokol/src/renderer.zig:136`) and nothing reads its error,
-  so the rest of a frame past either is not drawn. The glyph atlas is
-  `create(...) catch null` (`:139`), so text disappears if it fails.
-  Present and resize results are discarded
-  (`renderers/sokol/src/composition.zig:75`, `:105`). There is no path
-  for a lost device.
+  (`renderers/sokol/src/root.zig:22`, confirmed at `532670d`).
+- **F-04: Overflow and failure in the renderer are silent.** Present and
+  resize results are discarded
+  (`renderers/sokol/src/composition.zig:75`, `:105`, confirmed at
+  `532670d`). There is no path for a lost device. (The audit's sokol_gl
+  limits and glyph atlas `catch null` are gone since the renderer draws
+  through `zui_draw`, `17-draw:05-renderers-on-draw`.)
 
 **Plan.** Port `renderers/sokol/src/composition.c` into Zig as the
 backend's swapchain: composition with alpha for system materials, and
@@ -53,4 +51,27 @@ its calls is `31-compute:02-adopt-a-device`'s, and later items'.
 **Spec.** §16.4; the GPU contract, to be written by
 `18-gpu:01-contract`.
 
-**Status.** Not started.
+**Status.** In progress. It started on `18-gpu:02-shaders`' slice 3, the
+HLSL compiled to DXBC, while that item is still in progress (its
+remainder, a macOS CI run and removing sokol-shdc, comes after
+Direct3D), as the owner decided on 2026-12-02. Slice 1 is done: the
+package `gpu/direct3d/`, the module `zui_gpu_direct3d`, whose
+`Direct3D12` loads `d3d12.dll` and `dxgi.dll` at run time and links only
+kernel32, picks a hardware adapter by `StartOptions.power` at feature
+level 11_0 and WARP where none starts (`ZUI_DIRECT3D12_ADAPTER=warp`
+forces it), reserves every object at `zuiStart` in tables `zuiStop`
+frees, waits only on its own fence, and draws offscreen; a window's
+swapchain is refused, saying why. Its tests pass with the debug layer on
+and reporting no error, on an NVIDIA GeForce RTX 2060 SUPER and on WARP:
+`zui_gpu.expectGpuConforms` with the primitive pipeline of either color,
+every pipeline of the drawing stage made from its DXBC, the present,
+blur and sheen checks, and every scene of the test card within SPEC.md
+§16.2's tolerance (largest difference 2 levels, on a glyph's or a
+rectangle's interior pixel, on both adapters). CI runs them on WARP in
+the `gpu-direct3d` job on `windows-latest`.
+`gpu/direct3d/src/card_drawing.zig` copies `gpu/gl/`'s, which imports
+the test card, `zui_draw` and `zui_testing`, so it fits neither
+`zui_gpu` nor `zui_testing`; the two copies should be merged. Next,
+slice 2: the window swapchain, `renderers/sokol/src/composition.c`
+ported (DirectComposition with alpha, scRGB for HDR), a failed resize
+and a removed device handled as the contract says.

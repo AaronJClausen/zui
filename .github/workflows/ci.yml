@@ -44,6 +44,7 @@ jobs:
       draw: ${{ steps.affected.outputs.draw }}
       gpu: ${{ steps.affected.outputs.gpu }}
       gpu-gl: ${{ steps.affected.outputs.gpu-gl }}
+      gpu-direct3d: ${{ steps.affected.outputs.gpu-direct3d }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
@@ -398,6 +399,22 @@ jobs:
       - run: zig build check-all -Dpackages=gpu/gl
       - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=gpu/gl
       - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/gl
+
+  # The runner has no GPU, so the backend's tests draw on WARP, the
+  # software adapter every Windows has, rather than skip.
+  gpu-direct3d:
+    name: "gpu/direct3d: Direct3D 12 on WARP, tests and checks"
+    needs: changes
+    if: needs.changes.outputs.gpu-direct3d == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: zig build test-all -Dpackages=gpu/direct3d
+      - run: zig build check-all -Dpackages=gpu/direct3d
+      - run: zig build check-all -Dtarget=x86_64-linux -Dpackages=gpu/direct3d
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/direct3d
 
   # The test card's snapshots are compared exactly, so its tests run where
   # each OS's own float and libm code would show a difference. The review's

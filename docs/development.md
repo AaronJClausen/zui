@@ -22,6 +22,7 @@ README lists its steps and what they need:
 [the drawing stage](../draw/README.md#development),
 [the GPU contract](../gpu/README.md#development),
 [the OpenGL backend](../gpu/gl/README.md#development),
+[the Direct3D backend](../gpu/direct3d/README.md#development),
 [the text packages](../text/README.md#development),
 [the template project](../examples/template/README.md#build-and-run) and
 [`zui-profile`](../profile/README.md#development).
@@ -223,6 +224,11 @@ minutes:
   with `-Dpackages=gpu/gl`, then `check-all` for x86-64 Windows and for
   ARM64 macOS; its `conformance`, which needs a display, is compiled by
   `check` but run only by hand;
+- `gpu/direct3d/`, the Direct3D 12 backend, when it or a package it
+  names changes, in a job from the root on Windows, where its tests draw
+  on WARP, the runner having no GPU: `test-all` and `check-all` with
+  `-Dpackages=gpu/direct3d`, then `check-all` for x86-64 Linux and for
+  ARM64 macOS;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there, for `wasm32-freestanding` and with
