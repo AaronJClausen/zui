@@ -264,8 +264,8 @@ its reasons.
   unnamed. Its reports there name the trace's zones, but no function,
   call site or global variable, and the tests that need a function's
   name skip there. A wait's call stack is recorded there, as it is on
-  Linux, through Windows' own unwinding, so its call sites are addresses,
-  unnamed until the PDB is read.
+  Linux, through Windows' own unwinding, so its call sites are
+  addresses, unnamed until the PDB is read.
 - The frame interval is the default 16.667 ms, since the trace does not
   record `Config.frame_interval_ns`.
 - A global variable is named from the ELF's symbol table; a

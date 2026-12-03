@@ -103,18 +103,18 @@ table, the coverage of each, the API, the limits and the budgets.
 **Status.** Done. The owner approved the budgets as provisional and kept
 `max_path_points` at 0 by default and `zui_curves` on 2026-12-02;
 `17-draw:12-reference-paths` confirms or revises the budgets in
-benchmarking mode, and takes over the third box. Documents
-only, as `17-draw:01-primitives-in-spec` was: no code, so nothing was
-measured in Zig. SPEC.md now states paths as content of an element
-(§10.4): `ui.path` with a slice, `ui.beginPath` and its builder, arcs
-written as conics, `.hit = .{ .stroke = reach }` on the path's style,
-trails behind `Config.features.trails`, and `zui_curves` (§19.16), a
-module that converts NURBS, Catmull-Rom and Hermite curves onto the
-builder's verbs. It also states the `path` command and the frame's
-columns (§13.1), how a path is lowered to rectangles (§13.3), and the
-limits: `Limits.max_path_points`, 0 by default so that an application
-with no paths reserves nothing and calling `path` is a compile error,
-and `max_paths` (§4). In §13.6.2 it defines the `segment` and `fill`
+benchmarking mode, and takes over the third box. Documents only, as
+`17-draw:01-primitives-in-spec` was: no code, so nothing was measured in
+Zig. SPEC.md now states paths as content of an element (§10.4):
+`ui.path` with a slice, `ui.beginPath` and its builder, arcs written as
+conics, `.hit = .{ .stroke = reach }` on the path's style, trails behind
+`Config.features.trails`, and `zui_curves` (§19.16), a module that
+converts NURBS, Catmull-Rom and Hermite curves onto the builder's verbs.
+It also states the `path` command and the frame's columns (§13.1), how a
+path is lowered to rectangles (§13.3), and the limits:
+`Limits.max_path_points`, 0 by default so that an application with no
+paths reserves nothing and calling `path` is a compile error, and
+`max_paths` (§4). In §13.6.2 it defines the `segment` and `fill`
 records. A segment's two ends are in its header's spare bytes. The
 builder chooses mitre or bevel, so the record holds no mitre limit, and
 its 8 spare bytes hold the neighbours' half widths. The edge table holds
@@ -141,13 +141,13 @@ compile-error cases for `path()`, `beginPath()`, `Stroke.widths` and
 `colors`, `Dashes.of` and `zui_curves.nurbs` come with the code in
 `17-draw:12-reference-paths`, so the third box stays open until then.
 
-**Changes.** The API's stubs, its exercise in `core/tests/instantiate.zig`
-and the compile-error cases were not written, as
-`17-draw:01-primitives-in-spec` wrote none; they come with the code in
-`17-draw:12-reference-paths`, whose *Done when* now names them.
-`Limits.max_path_points` is 0 by default, where the report proposed
-65,536, so an application that declares no path reserves nothing.
-NURBS, Catmull-Rom and Hermite curves are converted onto the builder's
-verbs by a planned module, `zui_curves` (SPEC.md §19.16), rather than
-by the core. An edge is 16 bytes, one `RGBA32F` texel, rather than 32,
-since fills are flattened as strokes are.
+**Changes.** The API's stubs, its exercise in
+`core/tests/instantiate.zig` and the compile-error cases were not
+written, as `17-draw:01-primitives-in-spec` wrote none; they come with
+the code in `17-draw:12-reference-paths`, whose *Done when* now names
+them. `Limits.max_path_points` is 0 by default, where the report
+proposed 65,536, so an application that declares no path reserves
+nothing. NURBS, Catmull-Rom and Hermite curves are converted onto the
+builder's verbs by a planned module, `zui_curves` (SPEC.md §19.16),
+rather than by the core. An edge is 16 bytes, one `RGBA32F` texel,
+rather than 32, since fills are flattened as strokes are.
