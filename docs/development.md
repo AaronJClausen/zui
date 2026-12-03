@@ -23,6 +23,7 @@ README lists its steps and what they need:
 [the GPU contract](../gpu/README.md#development),
 [the OpenGL backend](../gpu/gl/README.md#development),
 [the Direct3D backend](../gpu/direct3d/README.md#development),
+[the WebGL 2 backend](../gpu/webgl/README.md#development),
 [the CPU renderer](../renderers/cpu/README.md#development),
 [the text packages](../text/README.md#development),
 [the template project](../examples/template/README.md#build-and-run) and
@@ -200,15 +201,16 @@ minutes:
   `profile/`, `zui-profile`, a native program of the standard library
   alone: on Linux, in three jobs from the root, `apps/tour/`; the test
   card, the review and `draw/`; and the small packages, `text/glyphs/`,
-  `text/fonts/`, `text/truetype/`, `gpu/`, `themes/`, `examples/`,
-  `renderers/webgl/`, `profile/` and `apps/profile/`, the profile
-  viewer. Each job takes the packages of its list that the change
-  reaches, from `changes`' `--list`, and runs `test-all` and `check-all`
-  with `-Dpackages` naming them, then `check-all` for x86-64 Windows and
-  for ARM64 macOS. `apps/test_card/`'s tests, which compare its scenes'
-  committed snapshots exactly, and `apps/review/`'s, which compare a
-  scripted review's verdicts and report with its snapshots exactly, also
-  run on Windows and macOS, as `test-all` with `-Dpackages`;
+  `text/fonts/`, `text/truetype/`, `gpu/`, `gpu/webgl/`, `themes/`,
+  `examples/`, `renderers/webgl/`, `profile/` and `apps/profile/`, the
+  profile viewer. Each job takes the packages of its list that the
+  change reaches, from `changes`' `--list`, and runs `test-all` and
+  `check-all` with `-Dpackages` naming them, then `check-all` for x86-64
+  Windows and for ARM64 macOS. `apps/test_card/`'s tests, which compare
+  its scenes' committed snapshots exactly, and `apps/review/`'s, which
+  compare a scripted review's verdicts and report with its snapshots
+  exactly, also run on Windows and macOS, as `test-all` with
+  `-Dpackages`;
 - `gpu/`'s shaders, when `gpu/` changes, in a job from `gpu/` with the
   Khronos tools installed: `shaders-check-glsl`, which validates each
   GLSL and GLSL ES stage and each committed SPIR-V file, then
@@ -275,8 +277,9 @@ minutes:
 - `hosts/web/`: on Linux, three jobs. One runs its tests in Debug with
   `check` there and for x86-64 Windows and ARM64 macOS. One runs, one
   after another, `test-demo` in Node, `test-input` in headless Google
-  Chrome, and `test-draw`, in headless Google Chrome with no display,
-  its reference drawn by the CPU reference and compared at every pixel
+  Chrome, `test-gpu`, `gpu/webgl/`'s suite in headless Google Chrome,
+  and `test-draw`, in headless Google Chrome with no display, its
+  reference drawn by the CPU reference and compared at every pixel
   within each kind's tolerance, keeping the frames that do not match as
   the run's artifacts. And one runs `test-host`, the tour and the
   appearance review on the web host, then `test-site`, the published

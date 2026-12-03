@@ -15,9 +15,10 @@ compiles for `wasm32-freestanding`.
 ## Development
 
 Run from `hosts/web/`. `test-demo` needs Node on the `PATH`, with
-`worker_threads`; `test-draw`, `test-input`, `test-site` and `test-host`
-also need Chromium or Google Chrome (`chromium` on the `PATH`, or
-`-Dbrowser=<path>`), run headless, and none of them needs a display:
+`worker_threads`; `test-draw`, `test-gpu`, `test-input`, `test-site` and
+`test-host` also need Chromium or Google Chrome (`chromium` on the
+`PATH`, or `-Dbrowser=<path>`), run headless, and none of them needs a
+display:
 
 | Command | What it does |
 |---|---|
@@ -26,6 +27,7 @@ also need Chromium or Google Chrome (`chromium` on the `PATH`, or
 | `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run or draw the tour |
 | `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one the tour draws natively |
 | `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium, with one sample per pixel and with four, and check each against the CPU reference's drawing of it, failing on any pixel beyond its kind's tolerance and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
+| `zig build test-gpu` | run [`zui_gpu_webgl`](../../gpu/webgl/README.md)'s browser suite in headless Chromium, a test at a time, printing each test's outcome and what it printed: the WebGL 2 backend through the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, and a broken stage and a canvas refused |
 | `zig build test-input` | give the page input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records the client wrote of it, and check the tour took them and the page shows the cursor it asks for |
 | `zig build site` | write the published page, the tour on the web host, to `zig-out/site`: its page, the scripts of its page and worker, the frame drawer, `zui-tour.wasm` and its fonts' licences; serve that directory over HTTP (or HTTPS, off `localhost`) to run the tour in a browser |
 | `zig build test-site` | serve the site without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input |
@@ -38,6 +40,7 @@ Each check covers what it exercises: `test-demo`, also with
 worker (`src/tour_*.zig`, `src/stepped_io.zig`, `web/tour_*.mjs`), core,
 `text/` and `apps/tour/`; `test-draw` how the client builds frames and
 the page draws them (`renderers/webgl/`), `text/` and `apps/tour/`;
+`test-gpu` the WebGL 2 backend and its executor (`gpu/webgl/`);
 `test-input` how the client writes records and the page reads input and
 applies host requests; `test-site`, and
 `zig build site -Doptimize=ReleaseSmall` with `test-site` in

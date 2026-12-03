@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>zui_gpu_webgl check</title>
+<script type="module">
+  import { webgl2Imports } from "./webgl2_backend.mjs";
+
+  const decoder = new TextDecoder();
+  let instance = null;
+  const memory = () => instance.exports.memory;
+  const textAt = (address, length) => decoder.decode(new Uint8Array(memory().buffer, address >>> 0, length >>> 0));
+
+  let running = null;
+  const testImports = {
+    zuiTestStarted: (name, length) => {
+      running = { name: textAt(name, length), outcome: null, printed: "" };
+    },
+    zuiTestFinished: (outcome, length) => {
+      running.outcome = textAt(outcome, length);
+    },
+    zuiTestPanicked: (message, length) => {
+      running.outcome = `panicked: ${textAt(message, length)}`;
+    },
+    zuiTestPrinted: (text, length) => {
+      running.printed += textAt(text, length);
+    },
+  };
+  ({ instance } = await WebAssembly.instantiate(await (await fetch("browser_tests.wasm")).arrayBuffer(), { ...webgl2Imports(memory), zui_test: testImports }));
+
+  // Runs test `index`, and answers its name, how it ended and what it
+  // printed; a test that panics leaves the instance unusable.
+  window.runTest = (index) => {
+    running = null;
+    try {
+      instance.exports.zuiRunTest(index);
+    } catch (error) {
+      running ??= { name: `test ${index}`, outcome: null, printed: "" };
+      running.outcome ??= `trapped: ${error.message}`;
+      running.trapped = true;
+    }
+    return running;
+  };
+  window.testCount = instance.exports.zuiTestCount();
+  window.ready = true;
+</script>

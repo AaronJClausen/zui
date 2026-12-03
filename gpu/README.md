@@ -13,9 +13,10 @@ them.
 `gpu/gl/` (`zui_gpu_gl`) draws through OpenGL 3.3 and OpenGL ES 3.0 into
 textures of its own and into Wayland and X11 windows, and
 `gpu/direct3d/` (`zui_gpu_direct3d`) through Direct3D 12 into textures
-of its own, its window swapchain to come with `18-gpu:03-direct3d`.
-zui's own backends for WebGL 2, Vulkan, WebGPU and Metal come with
-`18-gpu:05-webgl2` to `18-gpu:07-webgpu` and `14-macos:05-metal`, each
+of its own, its window swapchain to come with `18-gpu:03-direct3d`;
+`gpu/webgl/` (`zui_gpu_webgl`) through WebGL 2 into textures of its own,
+in a page. zui's own backends for Vulkan, WebGPU and Metal come with
+`18-gpu:06-vulkan` to `18-gpu:07-webgpu` and `14-macos:05-metal`, each
 in a directory of its own here, and the GPU renderer that drives them
 with `17-draw:05-renderers-on-draw`.
 

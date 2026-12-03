@@ -77,7 +77,7 @@ jobs:
           python3 .github/scripts/affected_packages.py "$BASE" \
             --list packages-tour=apps/tour \
             --list packages-drawn=apps/test_card,apps/review,draw \
-            --list packages-small=text/glyphs,text/fonts,text/truetype,gpu,themes,examples,renderers/webgl,profile,apps/profile \
+            --list packages-small=text/glyphs,text/fonts,text/truetype,gpu,gpu/webgl,themes,examples,renderers/webgl,profile,apps/profile \
             --list packages-snapshots=apps/test_card,apps/review \
             | tee -a "$GITHUB_OUTPUT"
 
@@ -672,6 +672,7 @@ jobs:
       - run: google-chrome --version
       - run: zig build test-demo
       - run: zig build test-input -Dbrowser=google-chrome
+      - run: zig build test-gpu -Dbrowser=google-chrome
       - run: zig build test-draw -Dbrowser=google-chrome
         env:
           ZUI_WEB_DRAW_FAILURES: ${{ runner.temp }}/draw-failures

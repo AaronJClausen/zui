@@ -12,6 +12,7 @@
         .zui_tour = .{ .path = "../../apps/tour" },
         .zui_review = .{ .path = "../../apps/review" },
         .zui_draw = .{ .path = "../../draw" },
+        .zui_gpu_webgl = .{ .path = "../../gpu/webgl" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "tools", "web", "examples" },
 }

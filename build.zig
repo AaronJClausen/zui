@@ -15,6 +15,7 @@ const packages = [_][]const u8{
     "gpu",
     "gpu/gl",
     "gpu/direct3d",
+    "gpu/webgl",
     "themes",
     "examples",
     "examples/template",

@@ -1,0 +1,123 @@
+# zui_gpu_webgl
+
+zui's GPU backend on WebGL 2 (SPEC.md §16.8): `WebGl2`, which keeps the
+GPU contract of `zui_gpu` and draws the drawing stage's pipelines,
+`zui_gpu.pipelines`, from their GLSL ES 3.00 code, into textures of its
+own, for WebAssembly in a page. It is what the page draws with until
+WebGPU passes, and what a browser without WebGPU falls back to.
+
+```zig
+const zui_gpu = @import("zui_gpu");
+const zui_gpu_webgl = @import("zui_gpu_webgl");
+
+var gpu: zui_gpu.Gpu(.{ zui_gpu_webgl.WebGl2, zui_gpu.Recording(.{}) }) = .{};
+try gpu.start(gpa, .{ .pipelines = &.{ zui_gpu.pipelines.primitives(.{}), zui_gpu.pipelines.present(.{}) } });
+defer gpu.stop();
+// gpu.report().startedApi() is .webgl2 in a page with WebGL 2
+```
+
+The page instantiates the module with the executor's imports, from
+`web/webgl2_backend.mjs`, served beside the layout module it imports,
+`webgl2_layout.mjs`:
+
+```js
+import { webgl2Imports } from "./webgl2_backend.mjs";
+
+const { instance } = await WebAssembly.instantiate(bytes, {
+  ...webgl2Imports(() => instance.exports.memory),
+  // the module's other imports
+});
+```
+
+## The executor
+
+The Zig side keeps the contract: the tables of textures, buffers,
+pipelines and swapchains, sized by `Capacities` and reserved at
+`zuiStart` with an array of pass records and one of draw records, the
+staging count, the fences in flight and the lost device. Every check of
+a caller's mistake is there, a `violation` panic as on the other
+backends. It calls the executor through `extern "zui_webgl2"` imports,
+and an execute is two calls: it packs each pass and each draw into its
+records, `PassRecord` and `DrawRecord` in `src/records.zig`, and hands
+the executor their address.
+
+The executor, `webgl2Imports(memory)`, is a thin layer of JavaScript.
+Each `zuiStart` makes a context of its own on an `OffscreenCanvas`, with
+`powerPreference` from `StartOptions.power`; each `zuiStop` deletes its
+objects and loses the context (`WEBGL_lose_context`), so a page that
+starts many backends keeps under the browser's count of live contexts.
+It holds WebGL's objects in tables by the indices the backend hands out,
+and answers each call with a `Status`, from `getError`, `isContextLost`
+and `webglcontextlost`.
+
+No constant is written in both languages. `zig build check` runs
+`tools/write_layout.zig`, which writes `webgl2_layout.mjs` from the
+backend's Zig: each record's size and field offsets, each status and
+enumeration, the WebGL names of each texture format, buffer use, blend
+and instance attribute, `zui_gpu.pipelines.opengl_names`, and the
+contract's binding counts and uniform alignment. The package publishes
+it as the named path `webgl2_layout`.
+
+## What it draws
+
+Every texture is a texture of its own (`texStorage2D`), with a
+framebuffer when it is drawn into or read back; a pass binds its
+target's and clears it or keeps it; a draw binds its pipeline's program,
+the textures of its slots to the units of the same number, its uniform
+ranges to the uniform blocks of the same binding and its instances to
+the one vertex array, and draws an instanced triangle strip. An integer
+attribute a draw without instances leaves unbound is given an integer
+value, as WebGL requires. Each pipeline is compiled and linked when it
+is made, never while drawing, its samplers and blocks bound by
+`zui_gpu.pipelines.opengl_names`; a stage that does not compile is
+`error.PipelineRejected`, its log in `failureMessage()`.
+`zuiReadTexture` is `readPixels`, synchronous. An execute ends with a
+fence, and the next past `Capacities.frames_in_flight` waits for the
+oldest. WebGL cannot block on a fence (`clientWaitSync` waits at most
+`MAX_CLIENT_WAIT_TIMEOUT_WEBGL`, often 0), so the executor polls it, and
+calls `finish` when it is not yet reached. A lost context, or memory
+running out where a call has no other way to say so, loses the device:
+every later call returns `error.DeviceLost`.
+
+| | |
+|---|---|
+| `Capabilities` | `api` `.webgl2`; `adapter` the context's `RENDERER`; every format sampled; `rgba8_unorm` and `rg8_unorm` drawn into, `rgba16_float` and `scrgb_fp16` output with `EXT_color_buffer_float`, and `rgba32_float` with `EXT_float_blend` too; `read_back`; every corner shape; no `sharing` |
+| surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. Any other surface, a `.web` canvas among them, is refused with `error.SurfaceUnsupported` and its reason |
+
+## Limits
+
+- A `.web` canvas's swapchain is a later slice of `18-gpu:05-webgl2`;
+  until then the page's window is drawn by `renderers/webgl/`.
+- A 32-bit float texture is sampled from the nearest texel without
+  `OES_texture_float_linear`, which the shaders' texel fetches read
+  alike. `rg8_unorm` and `rgba16_float` textures are read back as RGBA a
+  piece of a row at a time, in bytes or floats, narrowed into their
+  bytes.
+- Uniform blocks must bind at 256 bytes, and hold at least 16,384; a
+  device that cannot is `error.FeatureMissing`.
+- Off WebAssembly, `zuiStart` returns `error.DriverMissing`.
+- No `zui_sharing`: WebGL 2 shares nothing between contexts.
+- `StartOptions.validation` is not read: WebGL validates every call.
+- Writes reach WebGL when they are made, so no staging memory is
+  reserved; `Capacities.staging_bytes` still bounds them.
+
+## Development
+
+Run from `gpu/webgl/`:
+
+| Command | What it does |
+|---|---|
+| `zig build test` | natively: the backend keeps `zui.checkGpu`, does not start off WebAssembly and allocates nothing then, `zui_gpu.Gpu` starts the next backend in its place, and the records keep their size and offsets |
+| `zig build check` | compiles the tests natively and the browser's suite for `wasm32-freestanding`, and writes the layout module |
+| `zig build fmt` | formats the package |
+
+The browser's suite, `src/browser_tests.zig`, runs in `hosts/web/`,
+which holds the headless browser: `zig build test-gpu` there loads it in
+headless Chromium on SwiftShader, through `src/browser_test_runner.zig`,
+a test at a time, with what each prints. It runs the backend through
+`zui_gpu.expectGpuConforms` with the primitive pipeline of either color,
+into `rgba8_unorm` and, where it can, `rgba16_float`; `zui_gpu.Gpu`
+starting it with the drawing stage's pipelines and the sheen material;
+every pipeline of the drawing stage made; a broken one refused with its
+log; a canvas refused and an `offscreen` swapchain drawn; and the
+present pass copying an SDR scene exactly and decoding into scRGB.
