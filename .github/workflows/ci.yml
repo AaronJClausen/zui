@@ -45,6 +45,7 @@ jobs:
       gpu: ${{ steps.affected.outputs.gpu }}
       gpu-gl: ${{ steps.affected.outputs.gpu-gl }}
       gpu-direct3d: ${{ steps.affected.outputs.gpu-direct3d }}
+      renderers-cpu: ${{ steps.affected.outputs.renderers-cpu }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
@@ -419,6 +420,24 @@ jobs:
       - run: zig build check-all -Dpackages=gpu/direct3d
       - run: zig build check-all -Dtarget=x86_64-linux -Dpackages=gpu/direct3d
       - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/direct3d
+
+  # Presenting through GDI needs a Win32 window, which the runner makes
+  # without a display; Linux and macOS are only compiled for.
+  renderers-cpu:
+    name: "renderers/cpu: the CPU renderer through GDI, tests and checks"
+    needs: changes
+    if: needs.changes.outputs.renderers-cpu == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: zig build test-all -Dpackages=renderers/cpu
+      - run: zig build conformance
+        working-directory: renderers/cpu
+      - run: zig build check-all -Dpackages=renderers/cpu
+      - run: zig build check-all -Dtarget=x86_64-linux -Dpackages=renderers/cpu
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=renderers/cpu
 
   # The test card's snapshots are compared exactly, so its tests run where
   # each OS's own float and libm code would show a difference. The review's

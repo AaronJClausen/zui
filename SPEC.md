@@ -191,7 +191,7 @@ does not exist yet; the stage that adds it is named.
 | `apps/` | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer and host runs |
 | `themes/` | the OS design languages as `Design`s (`zui_themes`) |
 | `examples/` | samples and the template project |
-| `renderers/` | renderers, one package each: today `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: one for each output family, the GPU renderer and the CPU renderer beside the terminal's; `sokol/` leaves with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
+| `renderers/` | renderers, one package each: today `cpu/` (`zui_cpu_renderer`, the CPU reference presenting into a window), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`) and `webgl/` (`zui_webgl`, the browser's drawing). Planned: the GPU renderer beside them; `sokol/` leaves with `18-gpu:08-retire-sokol`, and `webgl/` becomes a GPU backend with `18-gpu:05-webgl2` |
 | `profile/` *(planned: stage 26)* | `zui-profile`, the profiler's analyzer, a native program; the collector it reads is the module `zui_profile`, in `core/zui_profile/` (§19.12) |
 | `agent/` *(planned: stage 29)* | `zui-agent`, the agents' program, which starts and attaches to applications, sends them requests, runs and exports scripts, audits and serves MCP tools, and the headless targets of zui's apps; the side inside the application is the module `zui_agent`, in `core/zui_agent/` (§19.14) |
 | `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-wire`, `21-windowing:05-x11-wire`), and the mobile hosts join it (stage 24) |
@@ -4635,7 +4635,8 @@ pub const ChildPlacement = struct { parent: WindowId, origin: [2]i32, size: [2]u
 
 | Path | The renderer | Who commits |
 |---|---|---|
-| `native_window` | makes a swapchain on the window's handle (§16.8) and draws into it | the renderer, by the GPU API's present, carrying what the host prepared in `zuiPresenting` (§16.3) |
+| `native_window` | a GPU renderer makes a swapchain on the window's handle (§16.8) and draws into it | the renderer, by the GPU API's present, carrying what the host prepared in `zuiPresenting` (§16.3) |
+| `native_window`, by a CPU renderer | draws into pixels of its own and writes them into the window with the platform's own 2D call: GDI's `SetDIBitsToDevice` on Windows, `XPutImage` (MIT-SHM where offered) on X11, a `wl_shm` buffer on Wayland | the renderer, by that call, which commits the frame as a GPU API's present does |
 | `host_buffers` | draws into the buffer the host lends for the frame | the host, which then owns the commit, the scale and the frame callback in one place |
 | `cells` | writes the grid's cells through the host's writer | the host, flushing the writer inside the terminal's synchronized output |
 | `wire` | writes the frame to the connection | the other process, which shows it and reports it back |
@@ -11106,14 +11107,3 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    stream's newer frame, declaring nothing, which saves the declaration
    but makes a frame that no record made and that a replay cannot
    reproduce (`docs/roadmap/decisions.md`, *Open*).
-
-4. **How a CPU renderer reaches a native window.** The CPU renderer, the
-   GPU renderer's fallback where no backend starts (§16.8), has no
-   swapchain to make on a window's handle (§16.4), and no host lends
-   buffers on the `host_buffers` path. Planned: on the `native_window`
-   path, the renderer writes the window's pixels with the platform's own
-   2D call and commits them itself, a line added to §16.4's table. The
-   other option has each host offer `host_buffers` beside
-   `native_window`, and the renderer that falls back ask for buffers
-   instead, a change to the host contract (`docs/roadmap/decisions.md`,
-   *Open*).

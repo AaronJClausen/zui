@@ -112,6 +112,7 @@ jobs:
           - themes
           - examples
           - renderers/webgl
+          - renderers/cpu
           - profile
           - apps/profile
         leg: [tests ReleaseSafe, tests ReleaseFast]

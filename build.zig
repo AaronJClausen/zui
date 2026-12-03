@@ -18,6 +18,7 @@ const packages = [_][]const u8{
     "themes",
     "examples",
     "examples/template",
+    "renderers/cpu",
     "renderers/terminal",
     "renderers/sokol",
     "renderers/webgl",

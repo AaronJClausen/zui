@@ -195,6 +195,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_gpu_gl` | [gpu/gl/](gpu/gl/README.md) | zui's GPU backends on OpenGL 3.3 core and OpenGL ES 3.0, through EGL opened at run time, drawing the drawing stage's pipelines into textures of its own and into Wayland and X11 windows; no renderer drives it yet |
 | `zui_gpu_direct3d` | [gpu/direct3d/](gpu/direct3d/README.md) | zui's GPU backend on Direct3D 12, through `d3d12.dll` opened at run time, drawing the drawing stage's pipelines into textures of its own on a GPU or WARP; no window and no renderer yet |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system, reading and rasterizing TrueType fonts in Zig, and the bundled typefaces |
+| `zui_cpu_renderer` | [renderers/cpu/](renderers/cpu/README.md) | the CPU renderer: zui's CPU reference presenting every frame into a Win32 window through GDI, opened at run time, with `zui_gpu.Image`s for images; X11 and Wayland to come |
 | `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |
 | `zui_terminal` | [renderers/terminal/](renderers/terminal/README.md) | a renderer and host on the terminal, in 24-bit-color cells |
 | `zui_webgl` | [renderers/webgl/](renderers/webgl/README.md) | the browser's drawing of a frame through WebGL 2 |

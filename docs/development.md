@@ -23,6 +23,7 @@ README lists its steps and what they need:
 [the GPU contract](../gpu/README.md#development),
 [the OpenGL backend](../gpu/gl/README.md#development),
 [the Direct3D backend](../gpu/direct3d/README.md#development),
+[the CPU renderer](../renderers/cpu/README.md#development),
 [the text packages](../text/README.md#development),
 [the template project](../examples/template/README.md#build-and-run) and
 [`zui-profile`](../profile/README.md#development).
@@ -229,6 +230,11 @@ minutes:
   on WARP, the runner having no GPU: `test-all` and `check-all` with
   `-Dpackages=gpu/direct3d`, its `conformance` in `gpu/direct3d/` with
   `ZUI_DIRECT3D12_ADAPTER=warp`, which draws into a Win32 window never
+  shown, then `check-all` for x86-64 Linux and for ARM64 macOS;
+- `renderers/cpu/`, the CPU renderer, when it or a package it names
+  changes, in a job from the root on Windows: `test-all` and `check-all`
+  with `-Dpackages=renderers/cpu`, its `conformance` in
+  `renderers/cpu/`, which presents through GDI into a Win32 window never
   shown, then `check-all` for x86-64 Linux and for ARM64 macOS;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its

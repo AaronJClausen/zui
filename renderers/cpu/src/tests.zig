@@ -1,0 +1,186 @@
+const std = @import("std");
+const builtin = @import("builtin");
+const zui = @import("zui");
+const zui_glyphs = @import("zui_glyphs");
+const zui_testing = @import("zui_testing");
+const zui_gpu = @import("zui_gpu");
+const gdi = @import("gdi.zig");
+const RendererWith = @import("renderer.zig").RendererWith;
+const ImageTable = @import("image_table.zig").ImageTable;
+
+const testing = std.testing;
+const is_windows = builtin.os.tag == .windows;
+
+const SmallRenderer = RendererWith(.{ .target_size_limit = .{ 64, 48 }, .images = .{ .count = 4, .texels = 64 } });
+const Ui = zui.Context(.{
+    .Text = zui_testing.FixedMetricsText(u16),
+    .commands = SmallRenderer.zui_commands,
+    .ImageHandle = SmallRenderer.ImageHandle,
+    .extended_color = true,
+    .Color = zui.ExtendedColor,
+});
+
+fn solidRgba(comptime count: usize, texel: [4]u8) [count * 4]u8 {
+    var rgba: [count * 4]u8 = undefined;
+    for (0..count) |index| rgba[index * 4 ..][0..4].* = texel;
+    return rgba;
+}
+
+test "the image table keeps each image's pixels in the first run of texels that fits, and reuses what an image destroyed freed" {
+    var table: ImageTable = try .init(testing.allocator, .{ .count = 3, .texels = 16 });
+    defer table.deinit(testing.allocator);
+    const red = try table.make(.{ .size = .{ 2, 2 }, .rgba = &solidRgba(4, .{ 255, 0, 0, 255 }) });
+    const green = try table.make(.{ .size = .{ 4, 2 }, .rgba = &solidRgba(8, .{ 0, 255, 0, 255 }) });
+    try testing.expectError(error.CapacityExceeded, table.make(.{ .size = .{ 3, 2 }, .rgba = &solidRgba(6, .{ 0, 0, 255, 255 }) }));
+    table.destroy(red);
+    const blue = try table.make(.{ .size = .{ 2, 1 }, .rgba = &solidRgba(2, .{ 0, 0, 255, 255 }) });
+    try testing.expectEqual(red.texture, blue.texture);
+    try testing.expectEqual([4]u8{ 0, 0, 255, 255 }, table.imageOf(blue).texels[1]);
+    try testing.expectEqual([4]u8{ 0, 255, 0, 255 }, table.imageOf(green).texels[7]);
+    try testing.expectEqual(2, table.liveCount());
+
+    try table.update(green, .{ .x = 1, .y = 1, .width = 2, .height = 1 }, &solidRgba(2, .{ 9, 9, 9, 9 }));
+    const updated = table.imageOf(green);
+    try testing.expectEqual([4]u8{ 0, 255, 0, 255 }, updated.texels[4]);
+    try testing.expectEqual([4]u8{ 9, 9, 9, 9 }, updated.texels[5]);
+    try testing.expectEqual([4]u8{ 9, 9, 9, 9 }, updated.texels[6]);
+    try testing.expectEqual([4]u8{ 0, 255, 0, 255 }, updated.texels[7]);
+}
+
+test "an image destroyed, or a handle the table never made, draws as one transparent texel and is not updated" {
+    var table: ImageTable = try .init(testing.allocator, .{ .count = 2, .texels = 8 });
+    defer table.deinit(testing.allocator);
+    const image = try table.make(.{ .size = .{ 2, 2 }, .rgba = &solidRgba(4, .{ 1, 2, 3, 4 }) });
+    table.destroy(image);
+    table.destroy(image);
+    const stale = table.imageOf(image);
+    try testing.expectEqual(1, stale.width);
+    try testing.expectEqual([4]u8{ 0, 0, 0, 0 }, stale.texels[0]);
+    try testing.expectError(error.UnknownImage, table.update(image, .whole(.{ 2, 2 }), &solidRgba(4, .{ 0, 0, 0, 0 })));
+    const never_made: zui_gpu.Image = .{ .texture = @enumFromInt(7), .size = .{ 1, 1 } };
+    try testing.expectEqual(1, table.imageOf(never_made).width);
+    try testing.expectEqual(0, table.liveCount());
+}
+
+test "every slot taken is a capacity exceeded, and so is an image larger than every texel" {
+    var table: ImageTable = try .init(testing.allocator, .{ .count = 1, .texels = 4 });
+    defer table.deinit(testing.allocator);
+    try testing.expectError(error.CapacityExceeded, table.make(.{ .size = .{ 5, 1 }, .rgba = &solidRgba(5, .{ 0, 0, 0, 0 }) }));
+    _ = try table.make(.{ .size = .{ 1, 1 }, .rgba = &solidRgba(1, .{ 0, 0, 0, 0 }) });
+    try testing.expectError(error.CapacityExceeded, table.make(.{ .size = .{ 1, 1 }, .rgba = &solidRgba(1, .{ 0, 0, 0, 0 }) }));
+}
+
+/// A frame of `size` filled with `image` stretched over it, on `background`.
+fn declareImageFrame(ui: *Ui, size: [2]u32, image: zui_gpu.Image) *const Ui.Frame {
+    const width: f32 = @floatFromInt(size[0]);
+    const height: f32 = @floatFromInt(size[1]);
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ width, height } } });
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) }, .padding = .all(4) } });
+    ui.image(.{ .handle = image }, .{ .layout = .{ .sizing = .{ .width = .fixed(8), .height = .fixed(8) } } });
+    ui.close();
+    return ui.endFrame();
+}
+
+test "a frame drawn offscreen draws the renderer's images and its clear color, allocating nothing after init" {
+    var failing: std.testing.FailingAllocator = .init(testing.allocator, .{});
+    var boxes: zui_glyphs.testing.BoxFonts = .{};
+    var renderer: SmallRenderer = undefined;
+    try renderer.init(.{ .gpa = failing.allocator(), .io = testing.io, .surface = null }, &boxes);
+    defer renderer.deinit();
+    const allocations_at_init = failing.allocations;
+    renderer.clear_color = .rgb(0x203040);
+
+    var measuring: zui_testing.FixedMetricsText(u16) = .{};
+    var ui: Ui = try .init(testing.allocator, testing.io, &measuring);
+    defer ui.deinit(testing.allocator);
+    const orange = try renderer.makeImage(.{ .size = .{ 2, 2 }, .rgba = &solidRgba(4, .{ 255, 128, 0, 255 }) });
+    for ([_][2]u32{ .{ 32, 24 }, .{ 64, 48 }, .{ 16, 16 } }) |size| {
+        const frame = declareImageFrame(&ui, size, orange);
+        defer ui.release(frame);
+        try renderer.zuiSubmit(.offscreen(.{ .pixel_size = size }), frame);
+        try renderer.diagnostics.check();
+        try testing.expectEqual(size, renderer.drawnSize());
+        try testing.expectEqual(zui.Color.rgb(0x203040), renderer.pixel(0, 0));
+        try testing.expectEqual(zui.Color.rgb(0xff8000), renderer.pixel(6, 6));
+    }
+    renderer.destroyImage(orange);
+    try testing.expectEqual(allocations_at_init, failing.allocations);
+}
+
+test "a surface the renderer does not draw is refused, at init and at submit" {
+    var boxes: zui_glyphs.testing.BoxFonts = .{};
+    var renderer: SmallRenderer = undefined;
+    var discarded: [16]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&discarded);
+    try testing.expectError(error.UnsupportedSurface, renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = .cells(.main, 4, 4, &writer) }, &boxes));
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &boxes);
+    defer renderer.deinit();
+    var measuring: zui_testing.FixedMetricsText(u16) = .{};
+    var ui: Ui = try .init(testing.allocator, testing.io, &measuring);
+    defer ui.deinit(testing.allocator);
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 16, 16 } } });
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.embedded(.{ .pixel_size = .{ 16, 16 } }), frame));
+    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.cells(.main, 4, 4, &writer), frame));
+    try testing.expectError(error.OutputFormatNotReserved, renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 16, 16 }, .format = .scrgb_fp16 }), frame));
+    try testing.expectError(error.TargetTooLarge, renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 65, 16 } }), frame));
+}
+
+test "GDI reads the reference's pixels, alpha included, in rows from the top, at any size up to the reserved one, and leaves them as they were" {
+    if (!is_windows) return error.SkipZigTest;
+    var missing: gdi.Missing = undefined;
+    const library = gdi.WindowLibrary.load(&missing) orelse return error.LibraryMissing;
+    defer library.unload();
+    const size: [2]u32 = .{ 3, 2 };
+    var bitmap: MemoryBitmap = try .init(size);
+    defer bitmap.deinit();
+    @memset(bitmap.blue_first_texels[0..6], .{ 7, 7, 7, 7 });
+    const drawn = [_][4]u8{
+        .{ 255, 0, 0, 255 },  .{ 0, 128, 0, 128 }, .{ 0, 0, 255, 255 },
+        .{ 10, 20, 30, 255 }, .{ 0, 0, 0, 0 },     .{ 70, 80, 90, 200 },
+    };
+    var presented = drawn;
+    try library.writePixels(bitmap.device_context, presented[0..4], .{ 2, 2 });
+    _ = memory_gdi.GdiFlush();
+    try testing.expectEqual([4]u8{ 255, 0, 0, 255 }, bitmap.blue_first_texels[3]);
+    try testing.expectEqual([4]u8{ 7, 7, 7, 7 }, bitmap.blue_first_texels[5]);
+    try library.writePixels(bitmap.device_context, &presented, size);
+    _ = memory_gdi.GdiFlush();
+    try testing.expectEqualSlices([4]u8, &drawn, &presented);
+    for (drawn, bitmap.blue_first_texels[0..6]) |red_first, blue_first| {
+        try testing.expectEqual([4]u8{ red_first[2], red_first[1], red_first[0], red_first[3] }, blue_first);
+    }
+}
+
+/// A bitmap GDI draws into, which the test reads: 32 bits a pixel, blue
+/// first, rows from the top.
+const MemoryBitmap = struct {
+    device_context: *anyopaque,
+    bitmap: *anyopaque,
+    blue_first_texels: [*][4]u8,
+
+    fn init(size: [2]u32) !MemoryBitmap {
+        const device_context = memory_gdi.CreateCompatibleDC(null) orelse return error.NoDeviceContext;
+        errdefer _ = memory_gdi.DeleteDC(device_context);
+        const info: gdi.BitmapInfoHeader = .{ .biWidth = @intCast(size[0]), .biHeight = -@as(i32, @intCast(size[1])), .biBitCount = 32, .biCompression = 0 };
+        var bits: ?*anyopaque = null;
+        const bitmap = memory_gdi.CreateDIBSection(device_context, &info, 0, &bits, null, 0) orelse return error.NoBitmap;
+        _ = memory_gdi.SelectObject(device_context, bitmap);
+        return .{ .device_context = device_context, .bitmap = bitmap, .blue_first_texels = @ptrCast(@alignCast(bits.?)) };
+    }
+
+    fn deinit(memory: *MemoryBitmap) void {
+        _ = memory_gdi.DeleteDC(memory.device_context);
+        _ = memory_gdi.DeleteObject(memory.bitmap);
+    }
+};
+
+const memory_gdi = if (is_windows) struct {
+    extern "gdi32" fn CreateCompatibleDC(device_context: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+    extern "gdi32" fn DeleteDC(device_context: *anyopaque) callconv(.winapi) i32;
+    extern "gdi32" fn CreateDIBSection(device_context: ?*anyopaque, info: *const gdi.BitmapInfoHeader, usage: u32, bits: *?*anyopaque, section: ?*anyopaque, offset: u32) callconv(.winapi) ?*anyopaque;
+    extern "gdi32" fn SelectObject(device_context: *anyopaque, object: *anyopaque) callconv(.winapi) ?*anyopaque;
+    extern "gdi32" fn DeleteObject(object: *anyopaque) callconv(.winapi) i32;
+    extern "gdi32" fn GdiFlush() callconv(.winapi) i32;
+} else struct {};

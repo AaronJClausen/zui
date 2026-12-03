@@ -38,4 +38,4 @@ slices it then.
 | `17-draw:14-views-on-paths` The views drawn with paths | not started |
 | `17-draw:15-outline-icons` Icons from outlines | not started |
 | `17-draw:16-anchored-shapes` Shapes between elements | not started |
-| `17-draw:17-cpu-renderer` The CPU renderer | not started |
+| `17-draw:17-cpu-renderer` The CPU renderer | in progress: Windows done, presenting through GDI, every scene of the test card identical to its approved image in a window and the renderer suite passing through it; next, Wayland and X11 on Linux |

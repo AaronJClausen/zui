@@ -1,0 +1,174 @@
+const std = @import("std");
+const builtin = @import("builtin");
+const zui = @import("zui");
+const zui_draw = @import("zui_draw");
+const zui_gpu = @import("zui_gpu");
+const zui_glyphs = @import("zui_glyphs");
+const gdi = @import("gdi.zig");
+const image_table = @import("image_table.zig");
+
+const ImageTable = image_table.ImageTable;
+const is_windows = builtin.os.tag == .windows;
+
+pub const Options = struct {
+    /// The largest surface it draws, on each side, in pixels. A window
+    /// larger is drawn from its top-left as far as this reaches, and
+    /// counted in `Presentation.cropped_frames`.
+    target_size_limit: [2]u32 = .{ 3840, 2160 },
+    capacities: zui_draw.Capacities = .{},
+    images: image_table.ImageCapacities = .{},
+};
+
+/// What presenting into windows left out, beside what building the
+/// frames did, which is `diagnostics`.
+pub const Presentation = struct {
+    /// Frames presented into a window.
+    presented_frames: u64 = 0,
+    /// Frames of a window larger than `Options.target_size_limit`, drawn
+    /// only as far as it reaches.
+    cropped_frames: u64 = 0,
+    /// Frames of a `.scrgb_fp16` window, drawn in SDR, which is all GDI
+    /// shows.
+    sdr_in_place_of_scrgb: u64 = 0,
+};
+
+/// `RendererWith` its defaults: windows up to 3840 by 2160 pixels, and 64
+/// images of 4 MiB of pixels together.
+pub const Renderer = RendererWith(.{});
+
+/// The CPU reference presenting each frame into a window, for a machine
+/// where no GPU backend starts: every frame built into a scene and
+/// executed into pixels reserved at `init`, the same pixels the approved
+/// images hold, then written into the window with the platform's own 2D
+/// call, which commits them. On Windows that is GDI's
+/// `SetDIBitsToDevice`, reading the pixels where the reference drew them,
+/// their alpha with them; `gdi32.dll` and `user32.dll` are opened at
+/// `init`. Every window is drawn in SDR. Its images are
+/// `zui_gpu.Image`s, their pixels kept in a table reserved at `init`, so
+/// an application that names the GPU renderer names no other handle.
+/// Nothing is allocated after `init`.
+///
+/// ```zig
+/// const Ui = zui.Context(zui_app.contextConfig(zui_cpu_renderer.Renderer, .{ .Text = MyText }));
+/// var renderer: zui_cpu_renderer.Renderer = undefined;
+/// try renderer.init(.{ .gpa = gpa, .io = io, .surface = host.zuiSurface(.main) }, &text);
+/// defer renderer.deinit();
+/// const logo = try renderer.makeImage(.{ .size = .{ 64, 64 }, .rgba = &logo_rgba });
+/// try renderer.zuiSubmit(host.zuiSurface(.main), frame);
+/// ```
+pub fn RendererWith(comptime options: Options) type {
+    return struct {
+        const Self = @This();
+        const Drawing = zui_draw.CpuRendererOf(ImageTable, .{});
+        const WindowLibrary = if (is_windows) gdi.WindowLibrary else void;
+
+        pub const zui_surfaces: zui.SurfaceKinds = if (is_windows) .initMany(&.{ .win32, .offscreen }) else .initOne(.offscreen);
+        pub const zui_commands: zui.CommandSet = Drawing.zui_commands;
+        pub const zui_corner_shapes: zui.CornerShapeSet = Drawing.zui_corner_shapes;
+        pub const zui_extended_color = true;
+        pub const zui_render_thread = true;
+        pub const ImageHandle = zui_gpu.Image;
+        pub const glyph_placement: zui_glyphs.Placement = Drawing.glyph_placement;
+        pub const target_size_limit = options.target_size_limit;
+
+        /// What every frame is cleared to before it is drawn.
+        clear_color: zui.Color = .black,
+        gpa: std.mem.Allocator,
+        drawing: Drawing,
+        images: ImageTable,
+        window_library: WindowLibrary,
+        /// What building the last frame left out, culled and lowered.
+        diagnostics: zui_draw.Diagnostics = .{},
+        presentation: Presentation = .{},
+        /// What did not load, when `init` returned `error.LibraryMissing`.
+        missing_library: gdi.Missing = .{ .library = "" },
+
+        /// Reserves the pixels it draws into, the scene builder's memory and
+        /// the image table from `setup.gpa`, and on Windows opens GDI.
+        /// `text` is what the frames are measured with, or anything
+        /// `zui_glyphs.Fonts.of` erases, and outlives the renderer.
+        pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
+            if (setup.surface) |surface| if (!zui_surfaces.contains(surface.kind())) return error.UnsupportedSurface;
+            self.gpa = setup.gpa;
+            self.diagnostics = .{};
+            self.presentation = .{};
+            self.images = try .init(setup.gpa, options.images);
+            errdefer self.images.deinit(setup.gpa);
+            self.drawing = try .init(setup.gpa, text, .{ .target_size_limit = options.target_size_limit, .capacities = options.capacities });
+            errdefer self.drawing.deinit(setup.gpa);
+            self.drawing.images = self.images;
+            if (is_windows) self.window_library = WindowLibrary.load(&self.missing_library) orelse return error.LibraryMissing;
+        }
+
+        pub fn deinit(self: *Self) void {
+            if (is_windows) self.window_library.unload();
+            self.drawing.deinit(self.gpa);
+            self.images.deinit(self.gpa);
+        }
+
+        /// Draws `frame`, a `*const Ui.Frame`, cleared to `clear_color`
+        /// first: into the window `surface` names, presented before it
+        /// returns, or into its own pixels for an `offscreen` surface, read
+        /// with `pixel`. A window that is gone is `error.SurfaceLost`.
+        pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
+            self.drawing.clear_color = self.clear_color;
+            switch (surface.path) {
+                .target => |target| if (target == .offscreen) {
+                    defer self.diagnostics = self.drawing.diagnostics;
+                    return self.drawing.zuiSubmit(surface, frame);
+                },
+                .native_window => |window| switch (window) {
+                    .win32 => |win32| if (is_windows) return self.presentIntoWindow(win32.hwnd, surface, frame),
+                    else => {},
+                },
+                else => {},
+            }
+            return error.UnsupportedSurface;
+        }
+
+        fn presentIntoWindow(self: *Self, window: gdi.Handle, surface: zui.Surface, frame: anytype) !void {
+            const drawn_size: [2]u32 = .{ @min(surface.pixel_size[0], target_size_limit[0]), @min(surface.pixel_size[1], target_size_limit[1]) };
+            if (drawn_size[0] == 0 or drawn_size[1] == 0) return;
+            if (!std.mem.eql(u32, &drawn_size, &surface.pixel_size)) self.presentation.cropped_frames += 1;
+            if (surface.format == .scrgb_fp16) self.presentation.sdr_in_place_of_scrgb += 1;
+            try self.drawing.zuiSubmit(.offscreen(.{ .window = surface.window, .pixel_size = drawn_size, .scale = surface.scale }), frame);
+            self.diagnostics = self.drawing.diagnostics;
+            try self.window_library.writeWindowPixels(window, self.drawing.sdrTarget().texels, drawn_size);
+            self.presentation.presented_frames += 1;
+        }
+
+        /// The size of the last frame drawn, window or offscreen.
+        pub fn drawnSize(self: *const Self) [2]u32 {
+            return self.drawing.drawn_size;
+        }
+
+        /// The color drawn at `x`, `y` of the last frame, as it was
+        /// presented: its color premultiplied by its alpha.
+        pub fn pixel(self: *Self, x: u32, y: u32) zui.Color {
+            return self.drawing.pixel(x, y);
+        }
+
+        /// The last frame's pixels, `drawnSize()` of them in rows from the
+        /// top, as they were presented.
+        pub fn drawnTexels(self: *Self) []const [4]u8 {
+            return self.drawing.sdrTarget().texels;
+        }
+
+        /// An image holding `pixels`, sRGB-encoded with straight alpha, in
+        /// the table reserved at `init`.
+        pub fn makeImage(self: *Self, pixels: zui_gpu.ImagePixels) error{CapacityExceeded}!zui_gpu.Image {
+            return self.images.make(pixels);
+        }
+
+        /// Replaces a region of `image` with `rgba`, as `makeImage` takes it.
+        pub fn updateImage(self: *Self, image: zui_gpu.Image, region: zui_gpu.PixelRegion, rgba: []const u8) error{UnknownImage}!void {
+            return self.images.update(image, region, rgba);
+        }
+
+        /// Frees `image`'s slot and texels; a frame that still names it draws
+        /// nothing there.
+        pub fn destroyImage(self: *Self, image: zui_gpu.Image) void {
+            self.images.destroy(image);
+        }
+    };
+}

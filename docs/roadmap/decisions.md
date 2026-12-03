@@ -207,6 +207,7 @@ item that raised it.
 | The curves zui takes (`17-draw:10-vector-research`) | chosen by the owner on 2026-12-02: lines, quadratic and cubic Béziers, conics and arcs, Catmull-Rom, Hermite and B-splines converted to cubics, and NURBS, split at their knots into rational cubics that the scene builder flattens. Not taken: leaving NURBS out, which the research had planned since no view or design needs them |
 | The paths' budgets and defaults (`17-draw:11-paths-in-spec`) | approved by the owner on 2026-12-02: SPEC.md §20.2's budgets for paths, provisional until `17-draw:12-reference-paths` confirms or revises them in benchmarking mode, and its GPU targets for `17-draw:13-gpu-paths`. `Limits.max_path_points` is 0 by default, so an application that declares no path reserves nothing and calling `path` is a compile error [65,536, the report's figure]. NURBS, Catmull-Rom and Hermite curves are converted onto the path builder's verbs by a module, `zui_curves` [the core converting them] |
 | Runs and the wire (`12-font-system:01-contract`) | the item's *To settle*, taken on its default when SPEC.md §9.4 was written: `zui_wire` sends a text command's bytes, style and line and not its run, and the side that draws shapes them again with its own fonts into a run cache of its own, guarded by the stream's fingerprint as before, which now covers whatever changes a run: the fonts, their order, their placement and the shaper's version. A run costs a frame on the wire about 20 bytes a glyph against one a byte, and a remote renderer has fonts to draw with in any case. Not taken: runs on the wire, which would let a drawing side draw without shaping |
+| How a CPU renderer reaches a native window (`17-draw:17-cpu-renderer`) | chosen by the owner on 2026-12-03, the planned option: on the `native_window` path the CPU renderer writes the window's pixels with the platform's own 2D call, GDI on Windows, `XPutImage` (MIT-SHM where offered) on X11 and a `wl_shm` buffer on Wayland, and commits them itself, as a GPU renderer's present does, so a GPU renderer and the CPU renderer it falls back to take the same present paths; SPEC.md §16.4's table has a line for it. The host contract does not change. Not taken: each host offering `host_buffers` beside `native_window`, and the renderer that falls back asking for buffers instead, which needed a way for a renderer to change a window's path after `init` |
 
 ## Open
 
@@ -251,16 +252,3 @@ the spec.
    scene again with the newer frame, declaring nothing, which a replay
    cannot reproduce. `28-embed:02-shared-textures` measures it and takes
    the planned option unless the cost of a declaration says otherwise.
-
-5. **How a CPU renderer reaches a native window** (SPEC.md §22). The CPU
-   renderer (`17-draw:17-cpu-renderer`), the GPU renderer's fallback
-   where no backend starts, has no swapchain to make on the window's
-   handle, and no host lends buffers. Planned: on the `native_window`
-   path, the renderer writes the window's pixels with the platform's own
-   2D call (GDI on Windows, `XPutImage`, `wl_shm`) and commits them
-   itself, as a GPU renderer's present does, which adds a line to
-   SPEC.md §16.4's table. The other option has each host offer
-   `host_buffers` beside `native_window`, and the renderer that falls
-   back ask for buffers instead, a change to the host contract. The
-   owner left it open on 2026-12-02; `17-draw:17-cpu-renderer` waits on
-   it.
