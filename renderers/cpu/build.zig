@@ -14,19 +14,40 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    const test_step = b.step("test", "Draw frames offscreen through the renderer, its images among them, and on Windows present them through GDI into a bitmap read back, with an allocator that fails after init");
+    const test_step = b.step("test", "Draw frames offscreen through the renderer, its images among them, with an allocator that fails after init; write and read back windows' pixel layouts and an X server's setup; and on Windows present through GDI into a bitmap read back");
     const check_step = b.step("check", "Compile the tests without running them");
 
     const unit_tests_module = b.createModule(rendererModuleOptions(b, target, optimize, core_options));
     unit_tests_module.addImport("zui_testing", coreModule(b, target, optimize, core_options, "zui_testing"));
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = unit_tests_module });
+    linkThroughLlvmOnLinux(unit_tests);
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     check_step.dependOn(&unit_tests.step);
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-cpu-renderer-conformance", .root_module = conformanceModule(b, target, optimize, core_options, renderer_module) });
-    const conformance_step = b.step("conformance", "On Windows, draw every scene of the test card into a Win32 window through GDI, each presented frame identical to its approved image, run zui's renderer suite through the window against the CPU reference, and resize and destroy the window, with an allocator that fails after init; skipped on any other system");
-    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+    linkThroughLlvmOnLinux(conformance_tests);
+    const conformance_step = b.step("conformance", "Present every scene of the test card into a window never shown, through GDI on Windows, wl_shm on Wayland, or MIT-SHM and PutImage on X11 with ZUI_HOST_BACKEND=x11, each read back identical to its approved image; run zui's renderer suite through the window against the CPU reference; resize, add and destroy windows, with an allocator that fails after init; skipped without a display server");
+    const conformance_run = b.addRunArtifact(conformance_tests);
+    // Its outcome is the display server's, which ZUI_HOST_BACKEND names and the cache does not see.
+    conformance_run.has_side_effects = true;
+    conformance_step.dependOn(&conformance_run.step);
     check_step.dependOn(&conformance_tests.step);
+}
+
+/// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the
+/// `.sframe` section that GCC 16's crt1.o carries, and LLD crashes the
+/// compiler unless the LLVM backend produced the objects.
+fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
+    if (compile.rootModuleTarget().os.tag == .linux) {
+        compile.use_llvm = true;
+        compile.use_lld = true;
+    }
+}
+
+/// The Wayland and X11 client libraries are opened at run time, through
+/// libc's loader.
+fn linksLibcOn(target: std.Build.ResolvedTarget) ?bool {
+    return if (target.result.os.tag == .linux) true else null;
 }
 
 fn rendererModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
@@ -40,6 +61,7 @@ fn rendererModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimi
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = linksLibcOn(target),
         .imports = imports,
     };
 }
@@ -81,6 +103,7 @@ fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/conformance.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = linksLibcOn(target),
         .imports = &.{
             .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
             .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },

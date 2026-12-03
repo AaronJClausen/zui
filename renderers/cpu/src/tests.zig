@@ -5,6 +5,9 @@ const zui_glyphs = @import("zui_glyphs");
 const zui_testing = @import("zui_testing");
 const zui_gpu = @import("zui_gpu");
 const gdi = @import("gdi.zig");
+const PixelLayout = @import("pixel_layout.zig").PixelLayout;
+const PresentedPixels = @import("pixel_layout.zig").PresentedPixels;
+const ServerFormats = @import("x11.zig").ServerFormats;
 const RendererWith = @import("renderer.zig").RendererWith;
 const ImageTable = @import("image_table.zig").ImageTable;
 
@@ -184,3 +187,76 @@ const memory_gdi = if (is_windows) struct {
     extern "gdi32" fn DeleteObject(object: *anyopaque) callconv(.winapi) i32;
     extern "gdi32" fn GdiFlush() callconv(.winapi) i32;
 } else struct {};
+
+test "the renderer presents into each kind of native window its platform has" {
+    const surfaces = SmallRenderer.zui_surfaces;
+    try testing.expect(surfaces.contains(.offscreen));
+    try testing.expectEqual(is_windows, surfaces.contains(.win32));
+    const is_linux = builtin.os.tag == .linux;
+    try testing.expectEqual(is_linux, surfaces.contains(.wayland));
+    try testing.expectEqual(is_linux, surfaces.contains(.x11));
+}
+
+test "a window's pixel layout writes the reference's texels as its channel masks and byte order say, and reads them back" {
+    const texels = [_][4]u8{ .{ 0x11, 0x22, 0x33, 0x44 }, .{ 0xff, 0x80, 0x00, 0xc0 }, .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 } };
+    const blue_first: PixelLayout = .blue_first;
+    try testing.expectEqual([4]u8{ 0x33, 0x22, 0x11, 0x44 }, blue_first.encode(texels[0]));
+    try testing.expectEqual(blue_first, PixelLayout.ofMasks(0xff0000, 0x00ff00, 0x0000ff, .little).?);
+    const red_first_big = PixelLayout.ofMasks(0x0000ff, 0x00ff00, 0xff0000, .big).?;
+    try testing.expectEqual(@as(u5, 24), red_first_big.alpha_shift);
+    try testing.expectEqual([4]u8{ 0x44, 0x33, 0x22, 0x11 }, red_first_big.encode(texels[0]));
+    try testing.expectEqual(null, PixelLayout.ofMasks(0xf800, 0x07e0, 0x001f, .little));
+
+    var bytes: [3 * 2 * 4]u8 = @splat(0xaa);
+    blue_first.encodeRows(&texels, .{ 2, 2 }, &bytes, 3 * 4);
+    try testing.expectEqualSlices(u8, &.{ 0xaa, 0xaa, 0xaa, 0xaa }, bytes[8..12]);
+    const presented: PresentedPixels = .{ .bytes = &bytes, .size = .{ 2, 2 }, .stride = 3 * 4, .layout = blue_first, .through = .x11_shared_memory };
+    for (0..2) |y| for (0..2) |x| {
+        try testing.expectEqual(texels[y * 2 + x], presented.texel(@intCast(x), @intCast(y)));
+    };
+    red_first_big.encodeRows(&texels, .{ 2, 2 }, &bytes, 3 * 4);
+    try testing.expectEqual(texels[3], (PresentedPixels{ .bytes = &bytes, .size = .{ 2, 2 }, .stride = 3 * 4, .layout = red_first_big, .through = .x11_put_image }).texel(1, 1));
+}
+
+/// An X server's connection setup: the vendor `zui`, depths 24 and 32 at
+/// 32 bits a pixel and 16 at 16, and one screen with a 24-bit visual 0x21
+/// and a 16-bit visual 0x22.
+fn testSetup() [8 + 4 * 41]u8 {
+    var setup: [8 + 4 * 41]u8 = @splat(0);
+    const native = builtin.cpu.arch.endian();
+    std.mem.writeInt(u16, setup[6..8], 41, native);
+    std.mem.writeInt(u16, setup[24..26], 3, native);
+    std.mem.writeInt(u16, setup[26..28], 0xffff, native);
+    setup[28] = 1;
+    setup[29] = 3;
+    setup[30] = if (native == .little) 0 else 1;
+    @memcpy(setup[40..43], "zui");
+    const formats = [_][2]u8{ .{ 24, 32 }, .{ 32, 32 }, .{ 16, 16 } };
+    for (formats, 0..) |format, index| setup[44 + index * 8 ..][0..2].* = format;
+    const screen = 44 + 3 * 8;
+    setup[screen + 39] = 2;
+    var offset: usize = screen + 40;
+    const visuals = [_]struct { depth: u8, id: u32, masks: [3]u32 }{
+        .{ .depth = 24, .id = 0x21, .masks = .{ 0xff0000, 0x00ff00, 0x0000ff } },
+        .{ .depth = 16, .id = 0x22, .masks = .{ 0xf800, 0x07e0, 0x001f } },
+    };
+    for (visuals) |visual| {
+        setup[offset] = visual.depth;
+        std.mem.writeInt(u16, setup[offset + 2 ..][0..2], 1, native);
+        offset += 8;
+        std.mem.writeInt(u32, setup[offset..][0..4], visual.id, native);
+        for (visual.masks, 0..) |mask, index| std.mem.writeInt(u32, setup[offset + 8 + index * 4 ..][0..4], mask, native);
+        offset += 24;
+    }
+    return setup;
+}
+
+test "an X server's setup says the layout of a 32-bit visual's pixels and its largest request, and no layout for any other" {
+    const setup = testSetup();
+    const server = ServerFormats.of(&setup);
+    try testing.expectEqual(0xffff * 4, server.max_request_bytes);
+    try testing.expectEqual(PixelLayout.ofMasks(0xff0000, 0x00ff00, 0x0000ff, builtin.cpu.arch.endian()).?, server.layoutOf(24, 0x21).?);
+    try testing.expectEqual(null, server.layoutOf(16, 0x22));
+    try testing.expectEqual(null, server.layoutOf(24, 0x99));
+    try testing.expectEqual(null, ServerFormats.parse(setup[0..60]).layoutOf(24, 0x21));
+}

@@ -6,9 +6,16 @@ const zui_gpu = @import("zui_gpu");
 const zui_glyphs = @import("zui_glyphs");
 const gdi = @import("gdi.zig");
 const image_table = @import("image_table.zig");
+const library = @import("library.zig");
+const window_table = @import("window_table.zig");
+const pixel_layout = @import("pixel_layout.zig");
 
 const ImageTable = image_table.ImageTable;
 const is_windows = builtin.os.tag == .windows;
+const is_linux = builtin.os.tag == .linux;
+
+/// What a window was last given, as `RendererWith(…).presented` reads it.
+pub const PresentedPixels = pixel_layout.PresentedPixels;
 
 pub const Options = struct {
     /// The largest surface it draws, on each side, in pixels. A window
@@ -27,9 +34,13 @@ pub const Presentation = struct {
     /// Frames of a window larger than `Options.target_size_limit`, drawn
     /// only as far as it reaches.
     cropped_frames: u64 = 0,
-    /// Frames of a `.scrgb_fp16` window, drawn in SDR, which is all GDI
-    /// shows.
+    /// Frames of a `.scrgb_fp16` window, drawn in SDR, which is all the
+    /// platforms' 2D calls show.
     sdr_in_place_of_scrgb: u64 = 0,
+    /// Frames drawn but not presented, as the compositor still held every
+    /// buffer of the window, or the X server had not read the last frame,
+    /// within the bound the renderer waits.
+    skipped_frames: u64 = 0,
 };
 
 /// `RendererWith` its defaults: windows up to 3840 by 2160 pixels, and 64
@@ -43,7 +54,11 @@ pub const Renderer = RendererWith(.{});
 /// call, which commits them. On Windows that is GDI's
 /// `SetDIBitsToDevice`, reading the pixels where the reference drew them,
 /// their alpha with them; `gdi32.dll` and `user32.dll` are opened at
-/// `init`. Every window is drawn in SDR. Its images are
+/// `init`. On Wayland the pixels are copied into a `wl_shm` buffer that is
+/// attached and committed, and on X11 put with MIT-SHM where the server
+/// offers it and `PutImage` otherwise, through the client libraries the
+/// host has loaded, opened at the first window of their kind. Every window
+/// is drawn in SDR. Its images are
 /// `zui_gpu.Image`s, their pixels kept in a table reserved at `init`, so
 /// an application that names the GPU renderer names no other handle.
 /// Nothing is allocated after `init`.
@@ -61,8 +76,13 @@ pub fn RendererWith(comptime options: Options) type {
         const Self = @This();
         const Drawing = zui_draw.CpuRendererOf(ImageTable, .{});
         const WindowLibrary = if (is_windows) gdi.WindowLibrary else void;
+        const Windows = if (is_linux) window_table.WindowTable(max_surfaces) else void;
 
-        pub const zui_surfaces: zui.SurfaceKinds = if (is_windows) .initMany(&.{ .win32, .offscreen }) else .initOne(.offscreen);
+        pub const zui_surfaces: zui.SurfaceKinds = switch (builtin.os.tag) {
+            .windows => .initMany(&.{ .win32, .offscreen }),
+            .linux => .initMany(&.{ .wayland, .x11, .offscreen }),
+            else => .initOne(.offscreen),
+        };
         pub const zui_commands: zui.CommandSet = Drawing.zui_commands;
         pub const zui_corner_shapes: zui.CornerShapeSet = Drawing.zui_corner_shapes;
         pub const zui_extended_color = true;
@@ -70,6 +90,9 @@ pub fn RendererWith(comptime options: Options) type {
         pub const ImageHandle = zui_gpu.Image;
         pub const glyph_placement: zui_glyphs.Placement = Drawing.glyph_placement;
         pub const target_size_limit = options.target_size_limit;
+        /// Wayland and X11 windows presented into at once, each with memory
+        /// of `target_size_limit` mapped when it is attached.
+        pub const max_surfaces = 8;
 
         /// What every frame is cleared to before it is drawn.
         clear_color: zui.Color = .black,
@@ -77,14 +100,20 @@ pub fn RendererWith(comptime options: Options) type {
         drawing: Drawing,
         images: ImageTable,
         window_library: WindowLibrary,
+        windows: Windows,
+        /// Whether an X11 window attached after it is set is presented
+        /// through MIT-SHM where the X server offers it.
+        x11_shared_memory: bool = true,
         /// What building the last frame left out, culled and lowered.
         diagnostics: zui_draw.Diagnostics = .{},
         presentation: Presentation = .{},
         /// What did not load, when `init` returned `error.LibraryMissing`.
-        missing_library: gdi.Missing = .{ .library = "" },
+        missing_library: library.Missing = .{ .library = "" },
 
         /// Reserves the pixels it draws into, the scene builder's memory and
-        /// the image table from `setup.gpa`, and on Windows opens GDI.
+        /// the image table from `setup.gpa`; on Windows opens GDI, and for a
+        /// Wayland or X11 `setup.surface` opens its client libraries and
+        /// attaches it.
         /// `text` is what the frames are measured with, or anything
         /// `zui_glyphs.Fonts.of` erases, and outlives the renderer.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
@@ -92,16 +121,21 @@ pub fn RendererWith(comptime options: Options) type {
             self.gpa = setup.gpa;
             self.diagnostics = .{};
             self.presentation = .{};
+            self.x11_shared_memory = true;
+            if (is_linux) self.windows = .{};
+            errdefer if (is_linux) self.windows.deinit();
             self.images = try .init(setup.gpa, options.images);
             errdefer self.images.deinit(setup.gpa);
             self.drawing = try .init(setup.gpa, text, .{ .target_size_limit = options.target_size_limit, .capacities = options.capacities });
             errdefer self.drawing.deinit(setup.gpa);
             self.drawing.images = self.images;
             if (is_windows) self.window_library = WindowLibrary.load(&self.missing_library) orelse return error.LibraryMissing;
+            if (setup.surface) |surface| if (is_linux and presentsTo(surface)) try self.zuiAttachSurface(surface);
         }
 
         pub fn deinit(self: *Self) void {
             if (is_windows) self.window_library.unload();
+            if (is_linux) self.windows.deinit();
             self.drawing.deinit(self.gpa);
             self.images.deinit(self.gpa);
         }
@@ -117,23 +151,63 @@ pub fn RendererWith(comptime options: Options) type {
                     defer self.diagnostics = self.drawing.diagnostics;
                     return self.drawing.zuiSubmit(surface, frame);
                 },
-                .native_window => |window| switch (window) {
-                    .win32 => |win32| if (is_windows) return self.presentIntoWindow(win32.hwnd, surface, frame),
-                    else => {},
-                },
+                .native_window => if (presentsTo(surface)) return self.presentIntoWindow(surface, frame),
                 else => {},
             }
             return error.UnsupportedSurface;
         }
 
-        fn presentIntoWindow(self: *Self, window: gdi.Handle, surface: zui.Surface, frame: anytype) !void {
+        /// Prepares a Wayland or X11 window to be presented into: a pool of
+        /// buffers shared with the compositor, or memory the X server maps and
+        /// a GC, of `target_size_limit`, mapped now rather than taken from the
+        /// allocator. One already attached is left as it is. Up to
+        /// `max_surfaces` are kept at once, past which it returns
+        /// `error.TooManySurfaces`. A Win32 window needs nothing.
+        pub fn zuiAttachSurface(self: *Self, surface: zui.Surface) !void {
+            if (!presentsTo(surface)) return error.UnsupportedSurface;
+            if (is_linux) _ = try self.windows.attach(surface, target_size_limit, &self.missing_library, self.x11_shared_memory);
+        }
+
+        /// Frees what the renderer keeps for `surface`'s window, before the
+        /// window closes.
+        pub fn zuiDetachSurface(self: *Self, surface: zui.Surface) void {
+            if (is_linux) self.windows.detach(surface.window);
+        }
+
+        fn presentsTo(surface: zui.Surface) bool {
+            const kind = surface.kind();
+            return kind != .offscreen and zui_surfaces.contains(kind);
+        }
+
+        /// What `window` was last given, as its compositor or X server reads
+        /// it; null for a window not attached, and on Windows, where GDI
+        /// keeps nothing.
+        pub fn presented(self: *Self, window: zui.WindowId) ?PresentedPixels {
+            return if (is_linux) self.windows.presented(window) else null;
+        }
+
+        fn presentIntoWindow(self: *Self, surface: zui.Surface, frame: anytype) !void {
             const drawn_size: [2]u32 = .{ @min(surface.pixel_size[0], target_size_limit[0]), @min(surface.pixel_size[1], target_size_limit[1]) };
             if (drawn_size[0] == 0 or drawn_size[1] == 0) return;
             if (!std.mem.eql(u32, &drawn_size, &surface.pixel_size)) self.presentation.cropped_frames += 1;
             if (surface.format == .scrgb_fp16) self.presentation.sdr_in_place_of_scrgb += 1;
             try self.drawing.zuiSubmit(.offscreen(.{ .window = surface.window, .pixel_size = drawn_size, .scale = surface.scale }), frame);
             self.diagnostics = self.drawing.diagnostics;
-            try self.window_library.writeWindowPixels(window, self.drawing.sdrTarget().texels, drawn_size);
+            const texels = self.drawing.sdrTarget().texels;
+            switch (surface.nativeWindow().?) {
+                .win32 => |win32| if (is_windows) try self.window_library.writeWindowPixels(win32.hwnd, texels, drawn_size) else unreachable,
+                .wayland, .x11 => if (is_linux) {
+                    const slot = try self.windows.attach(surface, target_size_limit, &self.missing_library, self.x11_shared_memory);
+                    slot.present(texels, drawn_size) catch |err| switch (err) {
+                        error.EveryBufferHeld, error.PreviousFrameUnread => {
+                            self.presentation.skipped_frames += 1;
+                            return;
+                        },
+                        else => |other| return other,
+                    };
+                } else unreachable,
+                else => unreachable,
+            }
             self.presentation.presented_frames += 1;
         }
 

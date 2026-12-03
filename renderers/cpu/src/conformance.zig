@@ -8,13 +8,19 @@ const zui_cpu_renderer = @import("zui_cpu_renderer");
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
 const approved = @import("test_card_approved_images");
+const linux_test_windows = @import("linux_test_windows.zig");
 
 const testing = std.testing;
 const is_windows = builtin.os.tag == .windows;
+const is_linux = builtin.os.tag == .linux;
 const card_size = test_card.window_size;
 
+/// A window no one sees: a Win32 window never shown, a Wayland surface with
+/// no role, or an X11 window never mapped.
+const Window = if (is_linux) LinuxWindow else Win32Window;
+
 /// A Win32 window of a class of its own, never shown.
-const Window = struct {
+const Win32Window = struct {
     handle: ?*anyopaque,
     instance: ?*anyopaque,
 
@@ -22,7 +28,7 @@ const Window = struct {
     const popup_style = 0x80000000;
 
     /// Skips the test, saying why, on any system but Windows.
-    fn open(size: [2]u32) !Window {
+    fn open(size: [2]u32) !Win32Window {
         if (!is_windows) {
             std.debug.print("skipped, as a Win32 window is Windows' own\n", .{});
             return error.SkipZigTest;
@@ -35,26 +41,78 @@ const Window = struct {
         return .{ .handle = handle, .instance = instance };
     }
 
-    fn surface(window: *const Window, size: [2]u32, format: zui.OutputFormat) zui.Surface {
+    fn surface(window: *const Win32Window, size: [2]u32, format: zui.OutputFormat) zui.Surface {
         return .{ .window = .main, .pixel_size = size, .scale = 1, .format = format, .path = .{ .native_window = .{ .win32 = .{ .hwnd = window.handle.? } } } };
     }
 
     /// The window's size changed, as its user would drag it.
-    fn resize(window: *const Window, size: [2]u32) !void {
+    fn resize(window: *const Win32Window, size: [2]u32) !void {
         if (!is_windows) unreachable;
         const no_move_no_z_order_no_activate = 0x2 | 0x4 | 0x10;
         if (user32.SetWindowPos(window.handle.?, null, 0, 0, @intCast(size[0]), @intCast(size[1]), no_move_no_z_order_no_activate) == 0) return error.WindowNotResized;
     }
 
-    fn destroy(window: *Window) void {
+    fn canBeDestroyedUnderRenderer(_: *const Win32Window) bool {
+        return true;
+    }
+
+    fn destroy(window: *Win32Window) void {
         if (!is_windows) unreachable;
         if (window.handle) |handle| _ = user32.DestroyWindow(handle);
     }
 
-    fn close(window: *Window) void {
+    fn close(window: *Win32Window) void {
         if (!is_windows) unreachable;
         if (window.handle) |handle| if (user32.IsWindow(handle) != 0) window.destroy();
         _ = user32.UnregisterClassW(class_name, window.instance);
+    }
+};
+
+/// A window on the display server the native host would choose, on a
+/// connection of its own, which the renderer presents into through the same
+/// client libraries.
+const LinuxWindow = struct {
+    display: *linux_test_windows.Display,
+    window: linux_test_windows.Window,
+
+    /// Skips the test, saying why, where there is no display server.
+    fn open(size: [2]u32) !LinuxWindow {
+        const display = try testing.allocator.create(linux_test_windows.Display);
+        errdefer testing.allocator.destroy(display);
+        display.* = try linux_test_windows.Display.open() orelse return error.SkipZigTest;
+        errdefer display.close();
+        return .{ .display = display, .window = try display.openWindow(size) };
+    }
+
+    /// Another window on the same connection, which `closeAnother` closes.
+    fn openAnother(window: *const LinuxWindow, size: [2]u32) !linux_test_windows.Window {
+        return window.display.openWindow(size);
+    }
+
+    fn surface(window: *const LinuxWindow, size: [2]u32, format: zui.OutputFormat) zui.Surface {
+        return surfaceOf(.main, &window.window, size, format);
+    }
+
+    fn surfaceOf(id: zui.WindowId, window: *const linux_test_windows.Window, size: [2]u32, format: zui.OutputFormat) zui.Surface {
+        return .{ .window = id, .pixel_size = size, .scale = 1, .format = format, .path = .{ .native_window = window.native(false) } };
+    }
+
+    fn resize(window: *const LinuxWindow, size: [2]u32) !void {
+        window.window.resize(size);
+    }
+
+    fn canBeDestroyedUnderRenderer(window: *const LinuxWindow) bool {
+        return window.window.canBeDestroyedUnderRenderer();
+    }
+
+    fn destroy(window: *LinuxWindow) void {
+        window.window.destroy();
+    }
+
+    fn close(window: *LinuxWindow) void {
+        window.window.destroy();
+        window.display.close();
+        testing.allocator.destroy(window.display);
     }
 };
 
@@ -117,19 +175,46 @@ const CardInWindow = struct {
     }
 };
 
-/// Null when what the renderer presented is `scene`'s approved image,
-/// pixel for pixel; otherwise how many pixels differ and the first.
-fn differenceFromApproved(renderer: *CardRenderer, approved_png: []const u8) !?struct { count: usize, first: [2]u32 } {
+/// What `window` was last given, read back from the memory the compositor
+/// or X server reads on Linux; on Windows, where GDI copies the pixels and
+/// keeps none, the pixels the renderer handed it.
+const ReadBack = struct {
+    presented: ?zui_cpu_renderer.PresentedPixels,
+    drawn: []const [4]u8,
+    size: [2]u32,
+
+    fn of(renderer: anytype, window: zui.WindowId) !ReadBack {
+        const presented = renderer.presented(window);
+        if (is_linux) {
+            const pixels = presented orelse return error.NothingPresented;
+            try testing.expectEqual(renderer.drawnSize(), pixels.size);
+        }
+        return .{ .presented = presented, .drawn = renderer.drawnTexels(), .size = renderer.drawnSize() };
+    }
+
+    fn texel(read_back: ReadBack, x: u32, y: u32) [4]u8 {
+        if (read_back.presented) |pixels| return pixels.texel(x, y);
+        return read_back.drawn[@as(usize, y) * read_back.size[0] + x];
+    }
+};
+
+/// Null when what the renderer presented into `window` is `scene`'s
+/// approved image, pixel for pixel; otherwise how many pixels differ and
+/// the first.
+fn differenceFromApproved(renderer: *CardRenderer, window: zui.WindowId, approved_png: []const u8) !?struct { count: usize, first: [2]u32 } {
     const decoded = try zui_draw.png.read(testing.allocator, approved_png);
     defer decoded.deinit(testing.allocator);
     const expected = decoded.pixels();
     try testing.expectEqual(card_size, renderer.drawnSize());
     try testing.expectEqual(card_size, [2]u32{ expected.width, expected.height });
+    const read_back: ReadBack = try .of(renderer, window);
     var count: usize = 0;
     var first: [2]u32 = .{ 0, 0 };
-    for (renderer.drawnTexels(), expected.texels, 0..) |presented, wanted, index| {
-        if (std.mem.eql(u8, &presented, &wanted)) continue;
-        if (count == 0) first = .{ @intCast(index % card_size[0]), @intCast(index / card_size[0]) };
+    for (expected.texels, 0..) |wanted, index| {
+        const x: u32 = @intCast(index % card_size[0]);
+        const y: u32 = @intCast(index / card_size[0]);
+        if (std.mem.eql(u8, &read_back.texel(x, y), &wanted)) continue;
+        if (count == 0) first = .{ x, y };
         count += 1;
     }
     return if (count == 0) null else .{ .count = count, .first = first };
@@ -139,31 +224,72 @@ fn differenceFromApproved(renderer: *CardRenderer, approved_png: []const u8) !?s
 /// `expected`, pixel for pixel: the scene, its layout at the card's size,
 /// kept as far as the window reaches.
 fn expectApprovedFromTopLeft(renderer: *CardRenderer, expected: zui_draw.png.Pixels, drawn: [2]u32) !void {
-    const presented = renderer.drawnTexels();
+    const read_back: ReadBack = try .of(renderer, .main);
+    try testing.expectEqual(drawn, read_back.size);
     for (0..drawn[1]) |row| {
-        const presented_row = presented[row * drawn[0] ..][0..drawn[0]];
-        const expected_row = expected.texels[row * expected.width ..][0..drawn[0]];
-        try testing.expectEqualSlices([4]u8, expected_row, presented_row);
+        for (0..drawn[0]) |column| {
+            const wanted = expected.texels[row * expected.width + column];
+            try testing.expectEqual(wanted, read_back.texel(@intCast(column), @intCast(row)));
+        }
     }
 }
 
-test "every scene of the test card, presented into a window through GDI, is its approved image, pixel for pixel" {
+/// How the renderer reached `window`, for the log.
+fn pathName(renderer: anytype, window: zui.WindowId) []const u8 {
+    const presented = renderer.presented(window) orelse return "GDI's SetDIBitsToDevice";
+    return @tagName(presented.through);
+}
+
+/// The X11 window presented through each way the renderer has, MIT-SHM's
+/// segment and `PutImage` requests; a Wayland surface or a Win32 window
+/// through its one.
+fn presentingModes(window: *const Window) []const bool {
+    if (is_linux and window.window == .x11) return &.{ true, false };
+    return &.{true};
+}
+
+/// The mean time of `repeats` frames of the rest scene drawn into `surface`.
+fn meanFrameNanoseconds(card: *CardInWindow, surface: zui.Surface, repeats: u32) !u64 {
+    const started = monotonicNanoseconds();
+    for (0..repeats) |_| try card.present(.rest, surface);
+    return @intCast(@divFloor(monotonicNanoseconds() - started, repeats));
+}
+
+fn monotonicNanoseconds() i128 {
+    if (!is_linux) return 0;
+    var time: std.os.linux.timespec = undefined;
+    _ = std.os.linux.clock_gettime(.MONOTONIC, &time);
+    return @as(i128, time.sec) * std.time.ns_per_s + time.nsec;
+}
+
+test "every scene of the test card, presented into a window, is its approved image, pixel for pixel" {
     var window = try Window.open(card_size);
     defer window.close();
-    const card = try testing.allocator.create(CardInWindow);
-    defer testing.allocator.destroy(card);
-    try card.init(testing.allocator, testing.allocator, &window);
-    defer card.deinit();
     var failed = false;
-    inline for (comptime std.enums.values(test_card.Scene)) |scene| {
-        try card.present(scene, window.surface(card_size, .sdr));
-        if (try differenceFromApproved(&card.renderer, approved.of(@tagName(scene)))) |difference| {
-            failed = true;
-            std.debug.print("the test card's {t} scene, presented into a window, differs from its approved image in {d} pixels, first at ({d}, {d})\n", .{ scene, difference.count, difference.first[0], difference.first[1] });
+    for (presentingModes(&window)) |shared_memory| {
+        const card = try testing.allocator.create(CardInWindow);
+        defer testing.allocator.destroy(card);
+        try card.init(testing.allocator, testing.allocator, &window);
+        defer card.deinit();
+        card.renderer.zuiDetachSurface(window.surface(card_size, .sdr));
+        card.renderer.x11_shared_memory = shared_memory;
+        inline for (comptime std.enums.values(test_card.Scene)) |scene| {
+            try card.present(scene, window.surface(card_size, .sdr));
+            if (try differenceFromApproved(&card.renderer, .main, approved.of(@tagName(scene)))) |difference| {
+                failed = true;
+                std.debug.print("the test card's {t} scene, presented into a window through {s}, differs from its approved image in {d} pixels, first at ({d}, {d})\n", .{ scene, pathName(&card.renderer, .main), difference.count, difference.first[0], difference.first[1] });
+            }
+        }
+        try testing.expectEqual(std.enums.values(test_card.Scene).len, card.renderer.presentation.presented_frames);
+        if (is_linux) {
+            const repeats = 30;
+            const into_window = try meanFrameNanoseconds(card, window.surface(card_size, .sdr), repeats);
+            const offscreen = try meanFrameNanoseconds(card, .offscreen(.{ .pixel_size = card_size }), repeats);
+            std.debug.print("presented through {s}: the rest scene at {d} by {d}, {d} µs a frame into the window, {d} µs offscreen, skipped {d}\n", .{ pathName(&card.renderer, .main), card_size[0], card_size[1], into_window / std.time.ns_per_us, offscreen / std.time.ns_per_us, card.renderer.presentation.skipped_frames });
+            try testing.expectEqual(0, card.renderer.presentation.skipped_frames);
         }
     }
     if (failed) return error.TestUnexpectedResult;
-    try testing.expectEqual(std.enums.values(test_card.Scene).len, card.renderer.presentation.presented_frames);
 }
 
 test "a window resized, past the size reserved and back, is drawn at each size the host gives, allocating nothing after init" {
@@ -206,9 +332,53 @@ test "a window destroyed is a surface lost, and a window of no size is drawn not
     try testing.expectEqual(0, card.renderer.presentation.presented_frames);
     try card.present(.rest, window.surface(card_size, .sdr));
     try testing.expectEqual(1, card.renderer.presentation.presented_frames);
+    if (!window.canBeDestroyedUnderRenderer()) return;
     window.destroy();
+    // An X server says a window is gone in answer to the frame put into it.
+    const presents_before_lost: u64 = if (is_linux) 1 else 0;
+    for (0..presents_before_lost) |_| try card.present(.rest, window.surface(card_size, .sdr));
     try testing.expectError(error.SurfaceLost, card.present(.rest, window.surface(card_size, .sdr)));
-    try testing.expectEqual(1, card.renderer.presentation.presented_frames);
+    try testing.expectEqual(1 + presents_before_lost, card.renderer.presentation.presented_frames);
+}
+
+test "a second window attached is presented into beside the first, and detached, keeps nothing; past the most kept, attaching is refused" {
+    if (!is_linux) return error.SkipZigTest;
+    var window = try Window.open(card_size);
+    defer window.close();
+    var failing: std.testing.FailingAllocator = .init(testing.allocator, .{});
+    const card = try testing.allocator.create(CardInWindow);
+    defer testing.allocator.destroy(card);
+    try card.init(testing.allocator, failing.allocator(), &window);
+    defer card.deinit();
+    const allocations_at_init = failing.allocations;
+    var second = try window.openAnother(card_size);
+    defer second.destroy();
+    const second_id: zui.WindowId = @enumFromInt(1);
+    const second_surface = LinuxWindow.surfaceOf(second_id, &second, card_size, .sdr);
+    try card.renderer.zuiAttachSurface(second_surface);
+    try card.renderer.zuiAttachSurface(second_surface);
+    try testing.expectEqual(2, card.renderer.windows.attachedCount());
+    try card.present(.rest, window.surface(card_size, .sdr));
+    try card.present(.rest, second_surface);
+    try testing.expectEqual(null, try differenceFromApproved(&card.renderer, second_id, approved.of("rest")));
+    try card.present(.rest, window.surface(card_size, .sdr));
+    try testing.expectEqual(null, try differenceFromApproved(&card.renderer, .main, approved.of("rest")));
+    card.renderer.zuiDetachSurface(second_surface);
+    try testing.expectEqual(null, card.renderer.presented(second_id));
+    try testing.expectEqual(1, card.renderer.windows.attachedCount());
+
+    var others: [CardRenderer.max_surfaces]linux_test_windows.Window = undefined;
+    var opened: usize = 0;
+    defer for (others[0..opened]) |*other| other.destroy();
+    for (1..CardRenderer.max_surfaces + 1) |index| {
+        others[opened] = try window.openAnother(.{ 16, 16 });
+        opened += 1;
+        const other = LinuxWindow.surfaceOf(@enumFromInt(index), &others[opened - 1], .{ 16, 16 }, .sdr);
+        if (index < CardRenderer.max_surfaces) try card.renderer.zuiAttachSurface(other) else try testing.expectError(error.TooManySurfaces, card.renderer.zuiAttachSurface(other));
+    }
+    for (1..CardRenderer.max_surfaces) |index| card.renderer.zuiDetachSurface(LinuxWindow.surfaceOf(@enumFromInt(index), &others[index - 1], .{ 16, 16 }, .sdr));
+    try testing.expectEqual(1, card.renderer.windows.attachedCount());
+    try testing.expectEqual(allocations_at_init, failing.allocations);
 }
 
 const SuiteRenderer = zui_cpu_renderer.RendererWith(.{ .target_size_limit = zui_testing.largest_reference_target, .images = .{ .count = 2, .texels = 16 } });
@@ -261,7 +431,9 @@ const WindowHarness = struct {
     }
 
     pub fn pixel(harness: *WindowHarness, x: u32, y: u32) zui.Color {
-        return harness.drawn.pixel(x, y);
+        const read_back = ReadBack.of(&harness.drawn, .main) catch |err| std.debug.panic("nothing was presented: {t}", .{err});
+        const texel = read_back.texel(x, y);
+        return .{ .r = texel[0], .g = texel[1], .b = texel[2], .a = texel[3] };
     }
 
     pub fn image(harness: *WindowHarness, color: zui.Color) SuiteRenderer.ImageHandle {

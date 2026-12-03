@@ -4636,7 +4636,7 @@ pub const ChildPlacement = struct { parent: WindowId, origin: [2]i32, size: [2]u
 | Path | The renderer | Who commits |
 |---|---|---|
 | `native_window` | a GPU renderer makes a swapchain on the window's handle (§16.8) and draws into it | the renderer, by the GPU API's present, carrying what the host prepared in `zuiPresenting` (§16.3) |
-| `native_window`, by a CPU renderer | draws into pixels of its own and writes them into the window with the platform's own 2D call: GDI's `SetDIBitsToDevice` on Windows, `XPutImage` (MIT-SHM where offered) on X11, a `wl_shm` buffer on Wayland | the renderer, by that call, which commits the frame as a GPU API's present does |
+| `native_window`, by a CPU renderer | draws into pixels of its own and writes them into the window with the platform's own 2D call: GDI's `SetDIBitsToDevice` on Windows, the `PutImage` request (MIT-SHM's `ShmPutImage` where offered) through the XCB connection under the host's `Display` on X11, a `wl_shm` buffer on Wayland | the renderer, by that call, which commits the frame as a GPU API's present does |
 | `host_buffers` | draws into the buffer the host lends for the frame | the host, which then owns the commit, the scale and the frame callback in one place |
 | `cells` | writes the grid's cells through the host's writer | the host, flushing the writer inside the terminal's synchronized output |
 | `wire` | writes the frame to the connection | the other process, which shows it and reports it back |

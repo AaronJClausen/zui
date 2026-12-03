@@ -5,8 +5,9 @@ every frame and presenting it into a window with the platform's own 2D
 call, for a machine where no GPU backend starts (SPEC.md §16.2, §16.4).
 Its pixels are the reference's, the same on every machine and in every
 optimize mode, so a window shows exactly what the test card's approved
-images hold. Windows is done; X11 (`XPutImage`, MIT-SHM where offered)
-and Wayland (`wl_shm`) come with `17-draw:17-cpu-renderer`'s next slice.
+images hold. It presents into Win32 windows through GDI, Wayland windows
+through `wl_shm` buffers and X11 windows through MIT-SHM where the
+server offers it and `PutImage` otherwise.
 
 ```zig
 const zui_cpu_renderer = @import("zui_cpu_renderer");
@@ -35,8 +36,8 @@ compile time, the largest surface it draws (`target_size_limit`, 3840 by
 MiB). It draws what the CPU reference draws: every optional command,
 every corner shape, gradients, shadows, transforms and extended colors,
 its text on the pixel grid in the fonts `init` is given. Its surfaces
-are `win32` windows and `offscreen` images of its own, read with `pixel`
-and `drawnTexels`.
+are `win32` windows on Windows, `wayland` and `x11` windows on Linux,
+and `offscreen` images of its own, read with `pixel` and `drawnTexels`.
 
 On a `win32` window, `zuiSubmit` draws the frame into pixels reserved at
 `init` and writes them into the window's client area with GDI's
@@ -47,6 +48,32 @@ in place for GDI's byte order and back after, so the window receives the
 alpha drawn too, which a bitmap described by channel masks would have
 zeroed. A window whose frame DWM has not extended into its client area
 shows them opaque.
+
+On a `wayland` window, `zuiSubmit` copies the drawn pixels into one of
+two `wl_buffer`s of a `wl_shm` pool the compositor does not hold, in
+`ARGB8888` for a `transparent` window and `XRGB8888` otherwise, and
+attaches, damages and commits it on the host's `wl_surface`. The
+renderer binds `wl_shm` on an event queue of its own, so it never
+dispatches the host's, and learns that a buffer is free from its
+`release` event on that queue.
+
+On an `x11` window, `zuiSubmit` copies them into memory the X server
+maps too, attached as an MIT-SHM segment by its descriptor (MIT-SHM
+1.2), and puts them with `ShmPutImage`; where the server has no MIT-SHM,
+or `x11_shared_memory` is false when the window is attached, it sends
+them in `PutImage` requests, as many rows to a request as the server
+takes. It speaks to the server through the XCB connection under the
+host's `Display`, and draws into the window's depth and visual, so a
+32-bit window keeps the alpha drawn. Before it writes a frame, the
+server has answered a request sent after the last one, so the memory is
+never written while the server may still read it.
+
+`zuiAttachSurface` prepares a Wayland or X11 window: its memory, mapped
+for `target_size_limit` rather than taken from the allocator, and only
+committed where written, and its pool or GC. `zuiSubmit` attaches a
+window it has not seen, and `zuiDetachSurface` frees what a window kept.
+A Win32 window needs nothing. `presented(window)` reads back what a
+Wayland or X11 window was last given, from that memory.
 
 `ImageHandle` is `zui_gpu.Image`, the GPU renderer's, so an application
 that names the GPU renderer, which falls back to this one, names no
@@ -60,9 +87,12 @@ A frame that names an image destroyed draws nothing there.
 Nothing of GDI or user32 is linked: `init` opens `gdi32.dll` and
 `user32.dll` with `LoadLibraryW` and finds `SetDIBitsToDevice`, `GetDC`,
 `ReleaseDC` and `IsWindow` with `GetProcAddress`, so the module calls
-only kernel32. A library or entry point missing is
-`error.LibraryMissing`, and `missing_library` says which. On any system
-but Windows it draws `offscreen` surfaces alone.
+only kernel32. On Linux it links libc alone, and opens the client
+libraries the host has loaded the first time a window of their kind is
+attached: `libwayland-client.so.0` for Wayland, and `libX11-xcb.so.1`,
+`libxcb.so.1` and, where it loads, `libxcb-shm.so.0` for X11. A library
+or entry point missing is `error.LibraryMissing`, and `missing_library`
+says which. On any other system it draws `offscreen` surfaces alone.
 
 ## Limits
 
@@ -74,27 +104,38 @@ window's resize included.
   window's whole size, and counted in `presentation.cropped_frames`. An
   `offscreen` surface larger is refused with `error.TargetTooLarge`, as
   the reference refuses it. A window of no size is not drawn.
-- **SDR alone.** GDI shows 8 bits a channel, so the renderer declares no
-  `zui_output_formats` and a host opens its windows in SDR. A
-  `.scrgb_fp16` window it is handed anyway, as a GPU renderer that falls
-  back would hand it one, is drawn in SDR and counted in
-  `presentation.sdr_in_place_of_scrgb`; an `offscreen` surface of that
-  format is refused with `error.OutputFormatNotReserved`.
+- **Eight windows.** `max_surfaces` Wayland and X11 windows are kept at
+  once; one more is `error.TooManySurfaces`.
+- **Bounded waits.** A frame waits at most 100 ms for the compositor to
+  release a buffer or the X server to read the last frame; past it the
+  frame is drawn, not presented, and counted in
+  `presentation.skipped_frames`. Attaching waits at most 5 s for the
+  compositor's or server's answers.
+- **SDR alone.** GDI, `wl_shm` and the X server show 8 bits a channel,
+  so the renderer declares no `zui_output_formats` and a host opens its
+  windows in SDR. A `.scrgb_fp16` window it is handed anyway, as a GPU
+  renderer that falls back would hand it one, is drawn in SDR and
+  counted in `presentation.sdr_in_place_of_scrgb`; an `offscreen`
+  surface of that format is refused with
+  `error.OutputFormatNotReserved`.
 - **The system's material is not tested.** A host that shows Mica or
   Acrylic extends the window's frame into its client area, where DWM
   composes the alpha a window holds. The renderer writes the alpha it
   draws, premultiplied, as DWM composes it, but its tests draw into a
   window that is never shown, so nothing yet checks how such a window
   looks; no layered window (`UpdateLayeredWindow`) is used.
-- **A window gone** is `error.SurfaceLost`. A failed write is
+- **A window gone** is `error.SurfaceLost`: at once for a Win32 window,
+  at the frame after for an X11 window, as the server answers the frame
+  put into it, and for a Wayland window only when the connection fails,
+  as the host detaches a surface before destroying it. A failed write is
   `error.PresentFailed`.
 - **Images.** Every slot taken, or no run of free texels long enough, is
   `error.CapacityExceeded` from `makeImage`; an image destroyed is
   `error.UnknownImage` from `updateImage`.
 - **Diagnostics.** `diagnostics` is what building the last frame left
   out, culled and lowered (`zui_draw.Diagnostics`); `presentation`
-  counts the frames presented, cropped and drawn in SDR in place of
-  scRGB.
+  counts the frames presented, cropped, skipped and drawn in SDR in
+  place of scRGB.
 
 ## Development
 
@@ -102,7 +143,7 @@ Run from `renderers/cpu/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | the image table making, updating, reusing and refusing images; frames drawn offscreen through the renderer, with an image and its clear color, with an allocator that fails after `init`; the surfaces it refuses; and, on Windows, GDI writing the reference's pixels into a bitmap, read back with their alpha, at a size below the one reserved, and leaving them as they were |
-| `zig build conformance` | in a Win32 window that is never shown: every scene of the test card presented into it, each identical to its approved image, `apps/test_card/snapshots/<scene>.reference.png`, pixel for pixel; `zui_testing.expectRendererConforms` through the window, resized to each size the suite draws, compared with the CPU reference at scales of 1, 1.25, 1.5 and 2; the window resized smaller, past the size reserved and back, and an scRGB surface, each drawn as the approved image's top-left, with an allocator that fails after `init`; and a window destroyed, `error.SurfaceLost`. Skipped on any system but Windows |
-| `zig build check` | compiles the tests and the conformance harness; on Linux and macOS, where the window's tests would skip |
+| `zig build test` | the image table making, updating, reusing and refusing images; frames drawn offscreen through the renderer, with an image and its clear color, with an allocator that fails after `init`; the surfaces it refuses and the windows it presents into; a window's pixels written in the layout its channel masks and byte order say and read back; an X server's setup read for a visual's layout; and, on Windows, GDI writing the reference's pixels into a bitmap, read back with their alpha, at a size below the one reserved, and leaving them as they were |
+| `zig build conformance` | in a window that is never shown, a Win32 window, a Wayland surface with no role or, with `ZUI_HOST_BACKEND=x11`, an X11 window never mapped: every scene of the test card presented into it, each identical to its approved image, `apps/test_card/snapshots/<scene>.reference.png`, pixel for pixel, read back on Linux from the memory the compositor or X server reads, on X11 through MIT-SHM and `PutImage` both, with each way's time a frame; `zui_testing.expectRendererConforms` through the window, resized to each size the suite draws, compared with the CPU reference at scales of 1, 1.25, 1.5 and 2; the window resized smaller, past the size reserved and back, and an scRGB surface, each drawn as the approved image's top-left, with an allocator that fails after `init`; on Linux, a second window attached, presented into and detached, and one past `max_surfaces` refused; and a Win32 or X11 window destroyed, `error.SurfaceLost`. Skipped, saying why, without a display server, and on macOS. It reruns every time, as its outcome is the display server's |
+| `zig build check` | compiles the tests and the conformance harness, with `-Dtarget` for another system's |
 | `zig build fmt` | formats the package |

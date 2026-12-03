@@ -57,7 +57,7 @@ to change a window's path after `init`, a change to the host contract.
 - [ ] the tour and the test card run on the Windows host with every GPU
   backend made to fail, saying so
 - [ ] the same on Wayland and X11, a machine without EGL among them
-- [ ] no allocation after `init`, a window's resize included
+- [x] no allocation after `init`, a window's resize included
 
 **Waits for** `17-draw:03-cpu-reference`, `19-present:01-contract`, and
 the owner's choice of how it reaches a window, made on 2026-12-03; the
@@ -66,30 +66,58 @@ fallback.
 
 **Spec.** §13.6, §16.2, §16.4.
 
-**Status.** In progress: Windows is done; next, Wayland and X11 on a
-Linux machine. The package `renderers/cpu/`, `zui_cpu_renderer`:
-`Renderer` (`RendererWith(options)`) is `zui_draw.CpuRendererOf` on
-`win32` and `offscreen` surfaces, presenting a window's frame with GDI's
-`SetDIBitsToDevice` straight from the pixels the reference drew,
-`gdi32.dll` and `user32.dll` opened at `init` and only kernel32 linked;
-its images are `zui_gpu.Image`s in an image table reserved at `init`,
-with `makeImage`, `updateImage` and `destroyImage`. Measured: in its
-`conformance` step, all six scenes of the test card presented into a
-Win32 window never shown are identical to their approved images, pixel
-for pixel, and `zui_testing.expectRendererConforms` passes through the
-window at scales of 1, 1.25, 1.5 and 2; with an allocator that fails
-after `init`, every scene, a resize to 320 by 200, one past the 640 by
-384 reserved (drawn from the top-left as far as it reaches, counted in
-`presentation.cropped_frames`) and back, and an scRGB surface (drawn in
-SDR, counted) allocate nothing, each drawing the approved image's
-top-left exactly. Two departures from the Plan: no layered window. GDI
-writes the alpha drawn when the bitmap is in its own byte order (the red
-and blue of the reference's pixels are swapped in place and back), while
-a bitmap described by masks has its alpha zeroed, which a test shows; so
-a window whose frame the host extended for the system's material gets
-the premultiplied alpha DWM composes, but no test sees a shown window
-yet. And no `zuiAttachSurface`: GDI copies the pixels before it returns,
-so one set of pixels serves every window and a window keeps nothing.
-Remaining: Wayland (`wl_shm`) and X11 (`XPutImage`, MIT-SHM where
-offered), waiting on Linux; the tour and the test card with every GPU
-backend made to fail, waiting on `18-gpu:09-gpu-renderer`'s slice 5.
+**Status.** In progress: Windows, Wayland and X11 are done; the tour and
+the test card with every GPU backend made to fail remain, waiting on
+`18-gpu:09-gpu-renderer`'s slice 5, the fallback, on all three. The
+package `renderers/cpu/`, `zui_cpu_renderer`: `Renderer`
+(`RendererWith(options)`) is `zui_draw.CpuRendererOf` on `win32`,
+`wayland`, `x11` and `offscreen` surfaces. On Windows it presents a
+window's frame with GDI's `SetDIBitsToDevice` straight from the pixels
+the reference drew, `gdi32.dll` and `user32.dll` opened at `init` and
+only kernel32 linked. On Wayland it copies them into one of two
+`wl_buffer`s of a `wl_shm` pool (`ARGB8888` for a transparent window,
+`XRGB8888` otherwise) and attaches, damages and commits it on the host's
+`wl_surface`, binding `wl_shm` on an event queue of its own and taking a
+buffer only after its `release`. On X11 it copies them into memory the
+server maps as an MIT-SHM 1.2 segment by descriptor and puts them with
+`ShmPutImage`, or sends them in `PutImage` requests where the server has
+no MIT-SHM, in the window's depth and visual. Linux links libc alone:
+`libwayland-client.so.0`, `libX11-xcb.so.1`, `libxcb.so.1` and
+`libxcb-shm.so.0` are opened at the first window of their kind. A
+window's memory is mapped for `target_size_limit` at `zuiAttachSurface`,
+which the renderer now has on every system, its windows kept in a table
+of `max_surfaces` (8), and `zuiDetachSurface` frees it; every wait on
+the compositor or server is bounded (100 ms a frame, counted in
+`presentation.skipped_frames` when it passes; 5 s to attach). Its images
+are `zui_gpu.Image`s in an image table reserved at `init`. Measured: in
+its `conformance` step, all six scenes of the test card are identical to
+their approved images, pixel for pixel, presented into a Win32 window
+never shown, into a Wayland surface with no role on Hyprland, and into
+an X11 window never mapped on Xwayland through both MIT-SHM (which
+Xwayland offers, and the renderer uses) and `PutImage`, each read back
+on Linux from the memory the compositor or server reads;
+`zui_testing.expectRendererConforms` passes through each window at
+scales of 1, 1.25, 1.5 and 2; with an allocator that fails after `init`,
+every scene, a resize to 320 by 200, one past the 640 by 384 reserved
+(drawn from the top-left, counted in `presentation.cropped_frames`) and
+back, an scRGB surface (drawn in SDR, counted), and on Linux a second
+window attached, presented into and detached, allocate nothing; a ninth
+window is `error.TooManySurfaces`; a destroyed Win32 or X11 window is
+`error.SurfaceLost`. On this machine (an i9-10900K, Hyprland, other
+builds running), in ReleaseFast, the test card's rest scene at 640 by
+384 takes 21.1 ms a frame into the Wayland window against 20.8 ms
+offscreen, and 21.5 ms (MIT-SHM) and 22.1 ms (`PutImage`) into the X11
+window against 21.3 and 21.8 ms offscreen: presenting costs under 0.4
+ms, and no frame was skipped. The conformance binary needs only libc and
+the loader. Departures from the Plan: on Windows no layered window, as
+GDI writes the alpha drawn when the bitmap is in its own byte order (the
+red and blue of the reference's pixels are swapped in place and back),
+so a window whose frame the host extended for the system's material gets
+the premultiplied alpha DWM composes, though no test sees a shown
+window; and on X11, the XCB connection under the host's `Display` in
+place of Xlib's `XPutImage`, since the native host gives XCB the event
+queue and only XCB's replies can be waited on with a bound, which
+SPEC.md §16.4's table now says. Remaining: the tour and the test card
+with every GPU backend made to fail, saying so, on Windows, Wayland and
+X11 (a machine without EGL among them), waiting on
+`18-gpu:09-gpu-renderer`'s slice 5.

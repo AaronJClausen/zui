@@ -7,11 +7,7 @@ const is_windows = builtin.os.tag == .windows;
 pub const Handle = *anyopaque;
 const Bool = i32;
 
-/// What a library or an entry point that did not load was called.
-pub const Missing = union(enum) {
-    library: []const u8,
-    entry_point: []const u8,
-};
+pub const Missing = @import("library.zig").Missing;
 
 /// GDI and user32, opened at run time, which write pixels into a window's
 /// device context and say whether a window is still there.
