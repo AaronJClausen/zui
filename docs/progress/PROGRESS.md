@@ -276,6 +276,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:27-lint-job-name`](16-defects/27-lint-job-name.md) The lint job is named for what it runs | done: the name lists the scripts' tests |
 | [`16-defects:28-gate-caches`](16-defects/28-gate-caches.md) The gate and test-all share no cache between checkouts and fetch nothing | done: each package uses its own `.zig-cache`; the gate's worktree uses the environment's global cache |
 | [`16-defects:29-sampled-loads-under-load`](16-defects/29-sampled-loads-under-load.md) core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
+| [`16-defects:32-windows-profile-tests`](16-defects/32-windows-profile-tests.md) profile's tests that name functions fail on Windows | done: 35 pass, 16 skip, none fails on Windows; waits' call stacks walked there with `RtlCaptureStackBackTrace`, an unwalkable platform no longer counted as cut short |
 | [`16-defects:33-render-thread-tests-under-load`](16-defects/33-render-thread-tests-under-load.md) zui_app's and zui_testing's timing tests fail on a loaded machine | done: 800 runs in 800 of each under load, from 78, 41 and 9 failures |
 
 ## 17-draw: Drawing

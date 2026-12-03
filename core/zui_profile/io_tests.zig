@@ -10,12 +10,6 @@ const Off = zui_profile.Collector(false);
 const ids = zui_profile.zone_ids;
 const Trace = tests.Trace;
 
-const frames_walked = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) {
-    .x86, .aarch64 => true,
-    .x86_64 => builtin.os.tag != .windows,
-    else => false,
-};
-
 /// One ring's records, in the order its thread wrote them.
 const RingRecords = struct {
     records: [8192]format.Record = undefined,
@@ -128,7 +122,7 @@ test "a frame that awaits a slow read shows the spawn, the task's read, and the 
     try testing.expect(task_ended.ticks > frame.all()[await_began].ticks);
     try testing.expect(task_began.ticks >= frame.all()[spawned].ticks);
 
-    if (!frames_walked) return;
+    if (!Profiler.can_walk_frames) return;
     const awaiting_function = @intFromPtr(&awaitManifest);
     var at_the_call_site = false;
     var position: u8 = 0;
@@ -141,6 +135,55 @@ test "a frame that awaits a slow read shows the spawn, the task's read, and the 
     }
     try testing.expect(position > 0);
     try testing.expect(at_the_call_site);
+}
+
+const Answer = @typeInfo(@TypeOf(answerAfter)).@"fn".return_type.?;
+
+noinline fn awaitThroughTheVtable(io: std.Io, answer: *std.Io.Future(Answer)) struct { after_the_await: usize } {
+    io.vtable.await(io.userdata, answer.any_future.?, @ptrCast(&answer.result), .of(Answer));
+    answer.any_future = null;
+    return .{ .after_the_await = addressAfterTheCall() };
+}
+
+test "a wait's first address is where the wrapped await returns to, not a frame of the recorder" {
+    var trace_bytes: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer trace_bytes.deinit();
+    try startRun(&trace_bytes, .{ .records_per_ring = 1 << 12, .max_threads = 8 });
+    const io = Profiler.Io(testing.io);
+    var answer = io.concurrent(answerAfter, .{ io, 7 }) catch {
+        Profiler.deinit();
+        return error.SkipZigTest;
+    };
+    const after_the_await = awaitThroughTheVtable(io, &answer).after_the_await;
+    Profiler.deinit();
+    try testing.expectEqual(@as(u32, 7), try answer.result);
+
+    if (!Profiler.can_walk_frames) return;
+    const trace: Trace = try .read(trace_bytes.written());
+    const frame = RingRecords.of(&trace, 0);
+    const await_began = frame.find(.await_begin, ids.io("await"), null).?;
+    const first = frame.all()[await_began + 1];
+    try testing.expectEqual(format.Kind.address, first.kind);
+    try testing.expectEqual(@as(u8, 0), first.detail);
+    try testing.expect(first.ticks > @intFromPtr(&awaitThroughTheVtable) and first.ticks <= after_the_await);
+}
+
+test "a wait deeper than wait_frames is counted as cut short, and a platform that cannot walk frames counts none" {
+    var trace_bytes: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer trace_bytes.deinit();
+    try startRun(&trace_bytes, .{ .records_per_ring = 1 << 12, .max_threads = 8, .wait_frames = 1 });
+    const io = Profiler.Io(testing.io);
+    var answer = io.concurrent(answerAfter, .{ io, 7 }) catch {
+        Profiler.deinit();
+        return error.SkipZigTest;
+    };
+    _ = awaitThroughTheVtable(io, &answer);
+    Profiler.deinit();
+
+    const trace: Trace = try .read(trace_bytes.written());
+    const row = trace.limitRow(.wait_frames, format.whole_run).?;
+    try testing.expectEqual(@as(u64, if (Profiler.can_walk_frames) 1 else 0), row.high_water);
+    try testing.expectEqual(@as(u64, if (Profiler.can_walk_frames) 1 else 0), row.dropped);
 }
 
 test "two reads one after the other, neither waiting for the other, are in series on one thread" {

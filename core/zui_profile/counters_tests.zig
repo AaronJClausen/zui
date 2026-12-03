@@ -10,11 +10,6 @@ const format = zui_profile.format;
 const Profiler = zui_profile.Collector(true);
 const Trace = tests.Trace;
 
-const frames_walked = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) {
-    .x86, .x86_64, .aarch64 => true,
-    else => false,
-};
-
 fn lacking(trace: *const Trace, capability: format.Capability) ?[]const u8 {
     var payload: format.Payload = .{ .bytes = trace.last(.capabilities).?.payload };
     _ = payload.int(u32);
@@ -404,7 +399,7 @@ test "a function no zone marks appears in the sampled call stacks, beneath its c
         std.debug.print("{d} cycle samples in all, none in spinUnmarked\n", .{countSamplesOfKind(&trace, .cycles)});
         return failed;
     };
-    if (frames_walked) try testing.expect(beneath_its_caller > 0);
+    if (Profiler.can_walk_frames) try testing.expect(beneath_its_caller > 0);
     const depth = trace.limitRow(.sampling_stack_depth, format.whole_run).?;
     try testing.expect(depth.high_water >= 1 and depth.high_water <= 64);
 }

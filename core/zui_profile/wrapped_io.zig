@@ -25,7 +25,7 @@ pub const Slot = struct {
 /// fn endTask(task: u32, previous: u32) void
 /// fn rememberPending(future: usize, task: u32) void
 /// fn takePending(future: usize) u32             // 0 for a future it does not hold
-/// fn beginAwait(id: u16, task: u32, frame_address: usize) void
+/// fn beginAwait(id: u16, task: u32, frame_address: usize, return_address: usize) void
 /// fn endAwait(id: u16, task: u32) void
 /// fn taskUnfollowed() void                      // a task run without its begin and end
 /// ```
@@ -262,7 +262,7 @@ pub fn Wrapper(comptime Recorder: type) type {
                 const inner = innerOf(userdata);
                 const id = comptime Recorder.operationId("await");
                 const task = Recorder.takePending(@intFromPtr(any_future));
-                Recorder.beginAwait(id, task, @frameAddress());
+                Recorder.beginAwait(id, task, @frameAddress(), @returnAddress());
                 inner.vtable.await(inner.userdata, any_future, result, result_alignment);
                 Recorder.endAwait(id, task);
             }
@@ -271,7 +271,7 @@ pub fn Wrapper(comptime Recorder: type) type {
                 const inner = innerOf(userdata);
                 const id = comptime Recorder.operationId("cancel");
                 const task = Recorder.takePending(@intFromPtr(any_future));
-                Recorder.beginAwait(id, task, @frameAddress());
+                Recorder.beginAwait(id, task, @frameAddress(), @returnAddress());
                 inner.vtable.cancel(inner.userdata, any_future, result, result_alignment);
                 Recorder.endAwait(id, task);
             }
@@ -315,7 +315,7 @@ pub fn Wrapper(comptime Recorder: type) type {
             fn groupAwait(userdata: ?*anyopaque, group: *std.Io.Group, token: *anyopaque) std.Io.Cancelable!void {
                 const inner = innerOf(userdata);
                 const id = comptime Recorder.operationId("groupAwait");
-                Recorder.beginAwait(id, 0, @frameAddress());
+                Recorder.beginAwait(id, 0, @frameAddress(), @returnAddress());
                 defer Recorder.endAwait(id, 0);
                 return inner.vtable.groupAwait(inner.userdata, group, token);
             }
@@ -323,7 +323,7 @@ pub fn Wrapper(comptime Recorder: type) type {
             fn groupCancel(userdata: ?*anyopaque, group: *std.Io.Group, token: *anyopaque) void {
                 const inner = innerOf(userdata);
                 const id = comptime Recorder.operationId("groupCancel");
-                Recorder.beginAwait(id, 0, @frameAddress());
+                Recorder.beginAwait(id, 0, @frameAddress(), @returnAddress());
                 defer Recorder.endAwait(id, 0);
                 inner.vtable.groupCancel(inner.userdata, group, token);
             }

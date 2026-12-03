@@ -275,13 +275,24 @@ pub fn Collector(comptime enabled: bool) type {
         /// The task the calling thread runs, 0 for none.
         threadlocal var current_task: u32 = 0;
 
-        /// x86-64 Windows keeps a frame pointer at an offset into its frame
-        /// rather than at the saved one, so its frames do not chain.
-        const can_walk_frames = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) {
-            .x86, .aarch64 => true,
-            .x86_64 => builtin.os.tag != .windows,
+        /// Windows on x86-64 keeps a frame pointer at an offset into its
+        /// frame rather than at the saved one, so its frames do not chain;
+        /// Windows unwinds them for the collector instead.
+        const unwinds_through_ntdll = builtin.os.tag == .windows and switch (builtin.cpu.arch) {
+            .x86_64, .aarch64 => true,
             else => false,
         };
+        const chains_frame_pointers = !builtin.omit_frame_pointer and switch (builtin.cpu.arch) {
+            .x86, .x86_64, .aarch64 => true,
+            else => false,
+        };
+        /// Whether a wait's call stack is recorded. Where it is not, a
+        /// wait records no addresses, and none is counted as cut short.
+        pub const can_walk_frames = unwinds_through_ntdll or chains_frame_pointers;
+        const most_wait_frames = 32;
+        /// The frames of the collector between the capture of a stack and
+        /// the wrapped function that began the wait.
+        const most_recorder_frames = 8;
         /// A frame further than this from the one inside it is taken for
         /// the end of the stack.
         const most_frame_bytes = 1 << 20;
@@ -385,22 +396,26 @@ pub fn Collector(comptime enabled: bool) type {
                 return 0;
             }
 
-            pub fn beginAwait(id: u16, task: u32, frame_address: usize) void {
+            pub fn beginAwait(id: u16, task: u32, frame_address: usize, return_address: usize) void {
                 const ring = record(id, .await_begin, 0, task, true) orelse return;
-                recordCallStack(ring, id, frame_address);
+                recordCallStack(ring, id, frame_address, return_address);
             }
 
             pub fn endAwait(id: u16, task: u32) void {
                 _ = record(id, .await_end, 0, task, false);
             }
 
-            fn recordCallStack(ring: *Ring, id: u16, frame_address: usize) void {
+            fn recordCallStack(ring: *Ring, id: u16, frame_address: usize, return_address: usize) void {
                 const wanted = run.config.wait_frames;
-                if (wanted == 0) return;
-                if (!can_walk_frames) {
-                    _ = run.waits_cut_short.fetchAdd(1, .monotonic);
-                    return;
-                }
+                if (wanted == 0 or !can_walk_frames) return;
+                const kept = if (unwinds_through_ntdll)
+                    recordUnwoundStack(ring, id, wanted, return_address)
+                else
+                    recordChainedFrames(ring, id, wanted, frame_address);
+                _ = run.deepest_wait.fetchMax(kept, .monotonic);
+            }
+
+            fn recordChainedFrames(ring: *Ring, id: u16, wanted: u8, frame_address: usize) u8 {
                 var frame = frame_address;
                 var kept: u8 = 0;
                 while (frame != 0 and std.mem.isAligned(frame, @alignOf(usize))) {
@@ -417,7 +432,21 @@ pub fn Collector(comptime enabled: bool) type {
                     if (outer <= frame or outer - frame > most_frame_bytes) break;
                     frame = outer;
                 }
-                _ = run.deepest_wait.fetchMax(kept, .monotonic);
+                return kept;
+            }
+
+            fn recordUnwoundStack(ring: *Ring, id: u16, wanted: u8, return_address: usize) u8 {
+                var captured: [most_recorder_frames + most_wait_frames + 1]usize = undefined;
+                const to_capture: u32 = most_recorder_frames + @as(u32, wanted) + 1;
+                const count = std.os.windows.ntdll.RtlCaptureStackBackTrace(0, to_capture, @ptrCast(&captured), null);
+                const waiter_index = std.mem.indexOfScalar(usize, captured[0..count], return_address) orelse return 0;
+                const outward = captured[waiter_index..count];
+                const kept: u8 = @intCast(@min(outward.len, wanted));
+                for (outward[0..kept], 0..) |address, position| {
+                    ring.push(.{ .ticks = address, .zone = id, .kind = .address, .detail = @intCast(position) });
+                }
+                if (outward.len > wanted) _ = run.waits_cut_short.fetchAdd(1, .monotonic);
+                return kept;
             }
         };
 

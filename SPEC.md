@@ -7015,8 +7015,9 @@ task started by `async` or `concurrent` is a `spawn` where it was
 started, and a `task_begin` and `task_end` where it ran, so the analyzer
 links work to what started it. An await records an `await_begin` and an
 `await_end`, followed by up to `wait_frames` `address` records, its call
-stack read by walking frame pointers, where they chain (not on x86-64
-Windows, whose waits are counted as cut short); an await whose task
+stack read by walking frame pointers where they chain, and on Windows
+by the system's unwinder; where neither is possible, a wait records no
+addresses and is not counted as cut short; an await whose task
 ended after it began is a wait, so blocking is shown however
 asynchronous the code meant to be. Up to `max_wrapped_ios` `Io`s are
 wrapped; past it, `Io` returns `inner` and counts it. On Linux, the
