@@ -29,7 +29,7 @@ const packages = [_][]const u8{
 const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts" };
 
 /// Core's options that every package on core declares and passes on.
-const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy", "zui-profile" };
+const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy", "zui-profile", "zui-profile-commit" };
 
 const generated_sources = generated: {
     const sokol_generated_paths = @import("zui_sokol").generated_paths;
@@ -67,6 +67,7 @@ pub fn build(b: *std.Build) void {
     const debug = b.option(bool, "zui-debug", "Keep id names for diagnostics");
     const tracy = b.option(bool, "zui-tracy", "Link Tracy's client, so zui_tracy.Tracer traces into the Tracy profiler");
     const profile = b.option(bool, "zui-profile", "Build zui_profile's collector, so zui_profile.Tracer and zone(@src()) record into a trace");
+    const profile_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it");
     const core = b.dependency("zui_core", .{
         .target = target,
         .optimize = optimize,
@@ -74,6 +75,7 @@ pub fn build(b: *std.Build) void {
         .@"zui-debug" = debug,
         .@"zui-tracy" = tracy,
         .@"zui-profile" = profile,
+        .@"zui-profile-commit" = profile_commit,
         .@"bench-layout-seed" = b.option(u64, "bench-layout-seed", "Move every function of the benchmark by a seed-chosen offset, as bench-compare's layouts do"),
     });
     for (core_modules) |name| b.modules.put(b.graph.arena, name, core.module(name)) catch @panic("OOM");
@@ -81,7 +83,7 @@ pub fn build(b: *std.Build) void {
         b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize }).module(name)) catch @panic("OOM");
     }
     for (pure_zig_packages_on_core) |name| {
-        b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize, .@"zui-sanitize-thread" = sanitize_thread, .@"zui-debug" = debug, .@"zui-tracy" = tracy, .@"zui-profile" = profile }).module(name)) catch @panic("OOM");
+        b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize, .@"zui-sanitize-thread" = sanitize_thread, .@"zui-debug" = debug, .@"zui-tracy" = tracy, .@"zui-profile" = profile, .@"zui-profile-commit" = profile_commit }).module(name)) catch @panic("OOM");
     }
 
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any");

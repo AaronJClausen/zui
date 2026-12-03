@@ -45,6 +45,7 @@ pub fn build(b: *std.Build) void {
 
     var profiled_options = core_options;
     profiled_options.profile = true;
+    profiled_options.profile_commit = false;
     const profiled_tour_module = b.createModule(tourModuleOptions(b, target, optimize, profiled_options));
     check_step.dependOn(&addTourTests(b, target, optimize, profiled_options, profiled_tour_module, test_filters).step);
 
@@ -126,6 +127,7 @@ const CoreOptions = struct {
     sanitize_thread: ?bool,
     tracy: ?bool,
     profile: ?bool,
+    profile_commit: ?bool,
 
     fn declare(b: *std.Build) CoreOptions {
         return .{
@@ -133,12 +135,13 @@ const CoreOptions = struct {
             .sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)"),
             .tracy = b.option(bool, "zui-tracy", "Link Tracy's client into zui, so zui_tracy.Tracer traces into the Tracy profiler"),
             .profile = b.option(bool, "zui-profile", "Build zui_profile's collector into zui, so zui_profile.Tracer and zone(@src()) record into a trace"),
+            .profile_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it"),
         };
     }
 
     /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
-        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile };
+        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }
 
     const DependencyArguments = struct {
@@ -148,5 +151,6 @@ const CoreOptions = struct {
         @"zui-sanitize-thread": ?bool,
         @"zui-tracy": ?bool,
         @"zui-profile": ?bool,
+        @"zui-profile-commit": ?bool,
     };
 };

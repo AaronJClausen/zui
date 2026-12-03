@@ -283,11 +283,12 @@ Zig 0.16's package manager behaves in ways that are easy to get wrong:
   leaving it `null` otherwise, never an explicit default such as
   `.@"zui-tracy" = false`. Two option sets instantiate core twice, and
   the build fails with "file exists in modules 'zui' and 'zui0'". So
-  every package on core declares `zui-debug`, `zui-sanitize-thread` and
-  `zui-tracy` (its build's `CoreOptions`) and passes all three to each
-  package on core it depends on, and the root passes them to the
-  packages it re-exports; the root's `check` compiles
-  `tests/reexports.zig`, which imports `zui` and the apps together.
+  every package on core declares `zui-debug`, `zui-sanitize-thread`,
+  `zui-tracy`, `zui-profile` and `zui-profile-commit` (its build's
+  `CoreOptions`) and passes them all to each package on core it depends
+  on, and the root passes them to the packages it re-exports; the root's
+  `check` compiles `tests/reexports.zig`, which imports `zui` and the
+  apps together.
 - **A renderer's or host's entry in the root `build.zig.zon` is not
   lazy.** With `.lazy = true`, `zui.builder.dependency(…)` panics ("must
   use the lazyDependency function"); a `.path` dependency fetches

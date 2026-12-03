@@ -338,7 +338,9 @@ pub fn build(b: *std.Build) void {
 
     const profile_module = modules.get("zui_profile");
     const profiling = b.option(bool, "zui-profile", "Build zui_profile's collector, so zui_profile.Tracer and zone(@src()) record into a trace") orelse false;
-    profile_module.addImport("zui_profile_options", profileOptions(b, profiling, if (profiling) .read(b) else .not_read));
+    const stamping_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it") orelse true;
+    const commit: BuildCommit = if (!profiling) .not_read else if (!stamping_commit) .not_stamped else .read(b);
+    profile_module.addImport("zui_profile_options", profileOptions(b, profiling, commit));
 
     const test_step = b.step("test", "Run the unit tests and the compile-error tests, and compile the benchmark tools");
     const unit_test_step = b.step("test-unit", "Run the unit tests, in the selected optimize mode");
@@ -557,6 +559,7 @@ const BuildCommit = struct {
     unknown_because: []const u8 = "",
 
     const not_read: BuildCommit = .{ .unknown_because = "the build ran without -Dzui-profile, so it read no commit" };
+    const not_stamped: BuildCommit = .{ .unknown_because = "the build ran with -Dzui-profile-commit=false, so it read no commit" };
 
     /// `git rev-parse` in the build's working directory, with `-dirty`
     /// when a tracked file has changed since.
