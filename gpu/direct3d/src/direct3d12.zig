@@ -22,6 +22,7 @@ const placement_alignment = 512;
 const widest_row_pitch = max_texture_side * 16;
 const max_shader_visible_descriptors = 1_000_000;
 const textures_parameter = 0;
+const window_buffer_count = 2;
 const first_uniforms_parameter = 1;
 /// Set to "warp" to skip the hardware adapters and draw on WARP, the
 /// software rasterizer every Windows has.
@@ -32,7 +33,9 @@ const extended_color_inputs = inputElements(.extended_color);
 
 /// zui's GPU backend on Direct3D 12, which loads `d3d12.dll` and
 /// `dxgi.dll` at run time and links nothing of either. It draws into
-/// textures of its own, and an `offscreen` surface's swapchain is one;
+/// textures of its own, and an `offscreen` surface's swapchain is one; a
+/// `win32` window's is shown through DirectComposition, `dcomp.dll` also
+/// loaded at run time;
 /// each pipeline is made from its `hlsl` code, DXBC compiled ahead of
 /// time, through one root signature laid out as
 /// `zui_gpu.pipelines.direct3d_registers` says. Every object it makes is
@@ -47,11 +50,13 @@ pub const Direct3D12 = struct {
     const Self = @This();
 
     pub const zui_api: zui_gpu.Api = .direct3d12;
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .win32 });
 
     gpa: ?Allocator = null,
     device_state: enum { stopped, running, lost } = .stopped,
     library: ?d3d12.Library = null,
+    window_library: ?d3d12.WindowLibrary = null,
+    factory: ?*d3d12.Factory6 = null,
     device: ?*d3d12.Device = null,
     info_queue: ?*d3d12.InfoQueue = null,
     queue: ?*d3d12.CommandQueue = null,
@@ -76,7 +81,7 @@ pub const Direct3D12 = struct {
     textures: []?TextureObject = &.{},
     buffers: []?BufferObject = &.{},
     pipeline_states: []?PipelineObject = &.{},
-    swapchains: []?SwapchainImage = &.{},
+    swapchains: []?SwapchainObject = &.{},
     /// Resources destroyed while an execute that uses them may still run.
     retired: []Retired = &.{},
     retired_count: usize = 0,
@@ -162,14 +167,51 @@ pub const Direct3D12 = struct {
         target_format: zui_gpu.TextureFormat,
     };
 
-    const SwapchainImage = struct {
+    const SwapchainObject = struct {
         description: zui_gpu.SwapchainDescription,
-        image: TextureObject,
+        images: SwapchainImages,
         presented: u32 = 0,
     };
 
+    const SwapchainImages = union(enum) {
+        offscreen: TextureObject,
+        window: WindowSwapchain,
+    };
+
+    /// Its parts are null only while it is made, or, for its buffers,
+    /// while they are resized.
+    const WindowSwapchain = struct {
+        window: d3d12.Handle,
+        swapchain: ?*d3d12.SwapChain3 = null,
+        composition: ?*d3d12.CompositionDevice = null,
+        target: ?*d3d12.CompositionTarget = null,
+        visual: ?*d3d12.CompositionVisual = null,
+        buffers: [window_buffer_count]?Tracked = @splat(null),
+        /// Its first buffer's view in the render target heap.
+        first_descriptor: u32,
+        /// The window's client size when the swapchain was made or last
+        /// resized.
+        client_size: [2]u32,
+
+        fn currentIndex(window: *const WindowSwapchain) u32 {
+            return window.swapchain.?.currentBackBufferIndex();
+        }
+
+        fn currentBuffer(window: *WindowSwapchain) *Tracked {
+            return &window.buffers[window.currentIndex()].?;
+        }
+
+        fn release(window: *WindowSwapchain) void {
+            if (window.visual) |visual| d3d12.release(visual);
+            if (window.target) |target| d3d12.release(target);
+            if (window.composition) |composition| d3d12.release(composition);
+            for (window.buffers) |held| if (held) |buffer| d3d12.release(buffer.resource);
+            if (window.swapchain) |swapchain| d3d12.release(swapchain);
+        }
+    };
+
     const Retired = struct {
-        resource: *d3d12.Resource,
+        object: *d3d12.Unknown,
         last_use: u64,
     };
 
@@ -273,7 +315,7 @@ pub const Direct3D12 = struct {
             self.message.set("DXGI 1.6 did not start (0x{x:0>8})", .{d3d12.bitsOf(result)});
             return error.DriverMissing;
         }
-        defer d3d12.release(factory.?);
+        self.factory = factory;
         if (!d3d12.environmentIs(forced_adapter_variable, "warp")) {
             const preference: d3d12.GpuPreference = switch (power) {
                 .default => .unspecified,
@@ -314,10 +356,10 @@ pub const Direct3D12 = struct {
         self.textures = try reserveTable(TextureObject, gpa, capacities.textures);
         self.buffers = try reserveTable(BufferObject, gpa, capacities.buffers);
         self.pipeline_states = try reserveTable(PipelineObject, gpa, capacities.pipelines);
-        self.swapchains = try reserveTable(SwapchainImage, gpa, capacities.swapchains);
+        self.swapchains = try reserveTable(SwapchainObject, gpa, capacities.swapchains);
         self.frames = try gpa.alloc(Frame, @max(1, capacities.frames_in_flight));
         @memset(self.frames, .{});
-        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + capacities.swapchains + 1);
+        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + @as(usize, capacities.swapchains) * (window_buffer_count + 1) + 1);
     }
 
     fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
@@ -368,15 +410,19 @@ pub const Direct3D12 = struct {
     fn makeDescriptorHeaps(self: *Self) zui_gpu.StartError!void {
         const device = self.device.?;
         const heaps = &self.heaps;
-        const targets: u32 = self.capacities.textures + self.capacities.swapchains;
+        const render_targets = @as(u64, self.capacities.textures) + @as(u64, self.capacities.swapchains) * window_buffer_count;
+        if (render_targets > std.math.maxInt(u32)) {
+            self.message.set("{d} textures and {d} swapchains of {d} buffers each need {d} render target views, past a heap's", .{ self.capacities.textures, self.capacities.swapchains, window_buffer_count, render_targets });
+            return error.FeatureMissing;
+        }
         heaps.tables_per_frame = @max(1, self.capacities.draws);
         const shader_visible = @as(u64, self.frames.len) * heaps.tables_per_frame * zui_gpu.max_texture_bindings;
         if (shader_visible > max_shader_visible_descriptors) {
             self.message.set("{d} draws in each of {d} frames bind {d} texture views, past the {d} a shader-visible heap holds", .{ heaps.tables_per_frame, self.frames.len, shader_visible, max_shader_visible_descriptors });
             return error.FeatureMissing;
         }
-        try self.startCheck(device.createDescriptorHeap(.{ .Type = .rtv, .NumDescriptors = @max(1, targets) }, &heaps.render_targets), "making the render target heap");
-        try self.startCheck(device.createDescriptorHeap(.{ .Type = .cbv_srv_uav, .NumDescriptors = targets + 1 }, &heaps.views), "making the view heap");
+        try self.startCheck(device.createDescriptorHeap(.{ .Type = .rtv, .NumDescriptors = @max(1, @as(u32, @intCast(render_targets))) }, &heaps.render_targets), "making the render target heap");
+        try self.startCheck(device.createDescriptorHeap(.{ .Type = .cbv_srv_uav, .NumDescriptors = self.capacities.textures + 1 }, &heaps.views), "making the view heap");
         try self.startCheck(device.createDescriptorHeap(.{ .Type = .cbv_srv_uav, .NumDescriptors = @intCast(shader_visible), .Flags = d3d12.descriptor_heap_flag_shader_visible }, &heaps.shader_visible), "making the shader-visible heap");
         heaps.render_target_increment = device.descriptorIncrement(.rtv);
         heaps.view_increment = device.descriptorIncrement(.cbv_srv_uav);
@@ -384,7 +430,7 @@ pub const Direct3D12 = struct {
         heaps.view_start = heaps.views.?.cpuStart();
         heaps.shader_visible_cpu_start = heaps.shader_visible.?.cpuStart();
         heaps.shader_visible_gpu_start = heaps.shader_visible.?.gpuStart();
-        heaps.null_view = targets;
+        heaps.null_view = self.capacities.textures;
         const null_view: d3d12.ShaderResourceViewDesc = .{ .Format = .r8g8b8a8_unorm };
         device.createShaderResourceView(null, &null_view, heaps.view(heaps.null_view));
     }
@@ -436,9 +482,12 @@ pub const Direct3D12 = struct {
             self.recording = null;
         }
         if (self.device_state == .running) self.waitFor(self.last_signaled) catch {};
-        for (self.retired[0..self.retired_count]) |retired| d3d12.release(retired.resource);
+        for (self.retired[0..self.retired_count]) |retired| d3d12.release(retired.object);
         for (self.textures) |held| if (held) |texture| d3d12.release(texture.tracked.resource);
-        for (self.swapchains) |held| if (held) |swapchain| d3d12.release(swapchain.image.tracked.resource);
+        for (self.swapchains) |*held| if (held.*) |*swapchain| switch (swapchain.images) {
+            .offscreen => |image| d3d12.release(image.tracked.resource),
+            .window => |*window| window.release(),
+        };
         for (self.buffers) |held| if (held) |buffer| d3d12.release(buffer.tracked.resource);
         for (self.pipeline_states) |held| if (held) |pipeline| d3d12.release(pipeline.state);
         if (self.unbound_uniforms) |resource| d3d12.release(resource);
@@ -455,6 +504,8 @@ pub const Direct3D12 = struct {
         if (self.queue) |queue| d3d12.release(queue);
         if (self.info_queue) |info_queue| d3d12.release(info_queue);
         if (self.device) |device| d3d12.release(device);
+        if (self.factory) |factory| d3d12.release(factory);
+        if (self.window_library) |*library| library.unload();
         if (self.library) |*library| library.unload();
         gpa.free(self.textures);
         gpa.free(self.buffers);
@@ -572,7 +623,7 @@ pub const Direct3D12 = struct {
     pub fn zuiWriteTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
         const held = self.textureAt(texture);
-        expectRegion(held.description, region, texels.len);
+        expectRegion(held.description.size, held.description.format, region, texels.len);
         try self.countStaged(texels.len);
         if (region.width == 0 or region.height == 0) return;
         const format = held.description.format;
@@ -661,80 +712,251 @@ pub const Direct3D12 = struct {
         self.retire(held.tracked);
     }
 
-    /// Only an `offscreen` surface's swapchain is made: a texture of its
-    /// own, read with `readSwapchain`. A window's is refused, and
-    /// `failureMessage()` says why.
+    /// An `offscreen` surface's swapchain is a texture of its own, read
+    /// with `readSwapchain`. A `win32` window's is a flip-model swapchain
+    /// of `window_buffer_count` buffers on the backend's queue, shown
+    /// through a DirectComposition visual, which keeps its alpha where it is
+    /// `transparent`; `dcomp.dll` and `user32.dll` are opened with the
+    /// first. An `sdr` swapchain is `rgba8_unorm`, a `scrgb_fp16` one
+    /// `rgba16_float` in linear scRGB.
     pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
-        switch (surface.kind()) {
-            .offscreen => {},
-            .win32 => {
-                self.message.set("a win32 window's swapchain is not made yet: Direct3D 12 draws offscreen alone", .{});
-                return error.SurfaceUnsupported;
-            },
-            else => |kind| {
-                self.message.set("a {t} surface is not one Direct3D 12 presents to", .{kind});
-                return error.SurfaceUnsupported;
-            },
-        }
         const index = @intFromEnum(swapchain);
         if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
         const slot = &self.swapchains[index];
         if (slot.* != null) violation("swapchain {d} is made twice", .{index});
-        const image = try self.makeSwapchainImage(description, index);
-        slot.* = .{ .description = description, .image = image };
+        const images: SwapchainImages = switch (surface.kind()) {
+            .offscreen => .{ .offscreen = try self.makeSwapchainImage(description, index) },
+            .win32 => .{ .window = try self.makeWindowSwapchain(surface.path.native_window.win32.hwnd, description, index) },
+            else => |kind| {
+                self.message.set("a {t} surface is not one Direct3D 12 presents to", .{kind});
+                return error.SurfaceUnsupported;
+            },
+        };
+        slot.* = .{ .description = description, .images = images };
     }
 
     fn makeSwapchainImage(self: *Self, description: zui_gpu.SwapchainDescription, index: usize) zui_gpu.SwapchainError!TextureObject {
-        const format: zui_gpu.TextureFormat = switch (description.format) {
-            .sdr => .rgba8_unorm,
-            .scrgb_fp16 => .rgba16_float,
-        };
-        const texture: zui_gpu.TextureDescription = .{ .size = description.size, .format = format, .uses = .initMany(&.{ .render_target, .read_back }) };
+        const texture: zui_gpu.TextureDescription = .{ .size = description.size, .format = swapchainTextureFormat(description.format), .uses = .initMany(&.{ .render_target, .read_back }) };
         if (!self.zuiCapabilities().allows(texture)) {
             self.message.set("a swapchain of {d} × {d} is past the largest texture", .{ description.size[0], description.size[1] });
             return error.SurfaceUnsupported;
         }
-        return self.makeTexture(texture, @intCast(self.textures.len + index)) catch |err| switch (err) {
+        return self.makeTexture(texture, self.firstSwapchainDescriptor(index)) catch |err| switch (err) {
             error.Unsupported => error.SurfaceUnsupported,
             error.OutOfMemory => error.OutOfMemory,
             error.DeviceLost => error.DeviceLost,
         };
     }
 
+    fn firstSwapchainDescriptor(self: *const Self, index: usize) u32 {
+        return @intCast(self.textures.len + index * window_buffer_count);
+    }
+
+    fn makeWindowSwapchain(self: *Self, window: d3d12.Handle, description: zui_gpu.SwapchainDescription, index: usize) zui_gpu.SwapchainError!WindowSwapchain {
+        const library = try self.windowLibrary();
+        try self.expectWindow(window);
+        try self.expectWindowSize(description.size);
+        var made: WindowSwapchain = .{ .window = window, .first_descriptor = self.firstSwapchainDescriptor(index), .client_size = library.clientSize(window) orelse .{ 0, 0 } };
+        errdefer made.release();
+        const swapchain_description: d3d12.SwapChainDesc1 = .{
+            .Width = description.size[0],
+            .Height = description.size[1],
+            .Format = dxgiFormat(swapchainTextureFormat(description.format)),
+            .BufferCount = window_buffer_count,
+            .AlphaMode = if (description.transparent) .premultiplied else .ignore,
+        };
+        var first_interface: ?*d3d12.SwapChain3 = null;
+        try self.swapchainCheck(self.factory.?.createSwapChainForComposition(self.queue.?, &swapchain_description, &first_interface), "making a window's swapchain");
+        defer d3d12.release(first_interface.?);
+        try self.swapchainCheck(first_interface.?.queryThird(&made.swapchain), "asking a window's swapchain for IDXGISwapChain3");
+        const swapchain = made.swapchain.?;
+        if (description.format == .scrgb_fp16) try self.swapchainCheck(swapchain.setColorSpace(.rgb_full_g10_none_p709), "setting a window's swapchain to scRGB");
+        try self.swapchainCheck(library.createDevice(&made.composition), "making a DirectComposition device");
+        const composition = made.composition.?;
+        const targeted = composition.createTargetForWindow(window, &made.target);
+        if (!d3d12.succeeded(targeted)) try self.expectWindow(window);
+        try self.swapchainCheck(targeted, "making the window a DirectComposition target");
+        try self.swapchainCheck(composition.createVisual(&made.visual), "making a DirectComposition visual");
+        try self.swapchainCheck(made.visual.?.setContent(swapchain), "showing a swapchain in a DirectComposition visual");
+        try self.swapchainCheck(made.target.?.setRoot(made.visual.?), "showing a DirectComposition visual in the window");
+        try self.swapchainCheck(composition.commit(), "committing the window's DirectComposition");
+        try self.takeBuffers(&made);
+        return made;
+    }
+
+    /// DirectComposition and user32, opened with the first window's
+    /// swapchain and kept until `zuiStop`.
+    fn windowLibrary(self: *Self) error{SurfaceUnsupported}!*const d3d12.WindowLibrary {
+        if (self.window_library == null) {
+            var missing: d3d12.Library.Missing = undefined;
+            self.window_library = d3d12.WindowLibrary.load(&missing) orelse {
+                switch (missing) {
+                    .library => |name| self.message.set("{s} did not load, so no window's swapchain is made", .{name}),
+                    .entry_point => |name| self.message.set("the system has no {s}, so no window's swapchain is made", .{name}),
+                }
+                return error.SurfaceUnsupported;
+            };
+        }
+        return &self.window_library.?;
+    }
+
+    fn expectWindow(self: *Self, window: d3d12.Handle) error{SurfaceLost}!void {
+        if (self.window_library.?.windowExists(window)) return;
+        self.message.set("the swapchain's window is gone", .{});
+        return error.SurfaceLost;
+    }
+
+    fn expectWindowSize(self: *Self, size: [2]u32) error{SurfaceUnsupported}!void {
+        if (size[0] != 0 and size[1] != 0 and size[0] <= max_texture_side and size[1] <= max_texture_side) return;
+        self.message.set("a window's swapchain of {d} × {d} is empty or past the largest texture", .{ size[0], size[1] });
+        return error.SurfaceUnsupported;
+    }
+
+    /// Each buffer of the swapchain, with its render target view.
+    fn takeBuffers(self: *Self, window: *WindowSwapchain) zui_gpu.SwapchainError!void {
+        for (&window.buffers, 0..) |*held, buffer| {
+            var resource: ?*d3d12.Resource = null;
+            try self.swapchainCheck(window.swapchain.?.buffer(@intCast(buffer), &resource), "taking a window's swapchain's buffer");
+            held.* = .{ .resource = resource.? };
+            self.device.?.createRenderTargetView(resource.?, self.heaps.renderTarget(window.first_descriptor + @as(u32, @intCast(buffer))));
+        }
+    }
+
+    fn swapchainCheck(self: *Self, result: d3d12.HRESULT, comptime what: []const u8) zui_gpu.SwapchainError!void {
+        if (d3d12.succeeded(result)) return;
+        if (d3d12.isDeviceRemoval(result)) return self.lose(what, result);
+        self.message.set(what ++ " failed (0x{x:0>8})", .{d3d12.bitsOf(result)});
+        self.appendDriverMessages();
+        return if (result == d3d12.E_OUTOFMEMORY) error.OutOfMemory else error.SurfaceUnsupported;
+    }
+
+    /// An `offscreen` swapchain's image is made again at `size`. A
+    /// window's waits for its own buffers' last executes and presents
+    /// alone, never for the queue to empty, and resizes its buffers; one
+    /// DXGI refuses keeps its old size and is still drawn into, saying why.
     pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
-        var description = held.description;
-        description.size = size;
-        const image = try self.makeSwapchainImage(description, @intFromEnum(swapchain));
-        self.retire(held.image.tracked);
-        held.* = .{ .description = description, .image = image, .presented = held.presented };
+        switch (held.images) {
+            .offscreen => |*image| {
+                var description = held.description;
+                description.size = size;
+                const resized = try self.makeSwapchainImage(description, @intFromEnum(swapchain));
+                self.retire(image.tracked);
+                image.* = resized;
+            },
+            .window => |*window| try self.resizeWindow(window, held.description.format, size),
+        }
+        held.description.size = size;
     }
 
+    fn resizeWindow(self: *Self, window: *WindowSwapchain, output: zui.OutputFormat, size: [2]u32) zui_gpu.SwapchainError!void {
+        try self.expectWindow(window.window);
+        try self.expectWindowSize(size);
+        if (self.recording != null) try self.submit();
+        var last_use: u64 = 0;
+        for (window.buffers) |held| last_use = @max(last_use, held.?.last_use);
+        try self.waitFor(last_use);
+        for (&window.buffers) |*held| {
+            d3d12.release(held.*.?.resource);
+            held.* = null;
+        }
+        const result = window.swapchain.?.resizeBuffers(size, dxgiFormat(swapchainTextureFormat(output)));
+        if (d3d12.isDeviceRemoval(result)) return self.lose("resizing a window's swapchain", result);
+        if (!d3d12.succeeded(result)) {
+            self.message.set("resizing a window's swapchain to {d} × {d} failed (0x{x:0>8})", .{ size[0], size[1], d3d12.bitsOf(result) });
+            self.appendDriverMessages();
+        }
+        self.takeBuffers(window) catch {
+            self.device_state = .lost;
+            return error.DeviceLost;
+        };
+        if (!d3d12.succeeded(result)) return if (result == d3d12.E_OUTOFMEMORY) error.OutOfMemory else error.SurfaceUnsupported;
+        window.client_size = self.window_library.?.clientSize(window.window) orelse .{ 0, 0 };
+    }
+
+    /// Released once the last execute or present that uses it has finished.
     pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
         const held = self.swapchainAt(swapchain).*;
         self.swapchains[@intFromEnum(swapchain)] = null;
-        self.retire(held.image.tracked);
+        switch (held.images) {
+            .offscreen => |image| self.retire(image.tracked),
+            .window => |window| {
+                d3d12.release(window.visual.?);
+                d3d12.release(window.target.?);
+                d3d12.release(window.composition.?);
+                var last_use: u64 = 0;
+                for (window.buffers) |held_buffer| if (held_buffer) |buffer| {
+                    last_use = @max(last_use, buffer.last_use);
+                    self.retire(buffer);
+                };
+                self.retireObject(d3d12.Unknown.of(window.swapchain.?), last_use);
+            },
+        }
     }
 
     /// An `offscreen` swapchain's image is drawn once its execute runs, so
-    /// presenting it only counts it.
+    /// presenting it only counts it. A window's current buffer is presented
+    /// at the display's next refresh; then the window's size is compared
+    /// with its size when the swapchain was made or last resized, and
+    /// `error.OutOfDate` returned where it changed. A window that is gone
+    /// is `error.SurfaceLost`, and nothing is presented.
     pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
-        self.swapchainAt(swapchain).presented += 1;
+        const held = self.swapchainAt(swapchain);
+        switch (held.images) {
+            .offscreen => held.presented += 1,
+            .window => |*window| {
+                try self.expectWindow(window.window);
+                try self.presentWindow(window);
+                held.presented += 1;
+                const client_size = self.window_library.?.clientSize(window.window) orelse {
+                    self.message.set("the swapchain's window is gone", .{});
+                    return error.SurfaceLost;
+                };
+                if (!std.mem.eql(u32, &client_size, &window.client_size)) {
+                    self.message.set("the window is {d} × {d}, and was {d} × {d} when its swapchain was made or resized", .{ client_size[0], client_size[1], window.client_size[0], window.client_size[1] });
+                    return error.OutOfDate;
+                }
+            },
+        }
+    }
+
+    /// The current buffer back in the state a present takes, presented
+    /// with the display's refresh, and the fence signalled after it, so a
+    /// resize waits for this present alone.
+    fn presentWindow(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
+        const tracked = window.currentBuffer();
+        if (self.recording != null or tracked.state != resource_state.common) {
+            const list = try self.record();
+            var barriers: Barriers = .{ .list = list };
+            barriers.transition(tracked, resource_state.common, self.pendingValue());
+            barriers.flush();
+            try self.submit();
+        }
+        try self.check(window.swapchain.?.present(1), "presenting a window's swapchain");
+        const value = self.pendingValue();
+        try self.check(self.queue.?.signal(self.fence.?, value), "signalling the fence after a present");
+        self.last_signaled = value;
+        tracked.last_use = value;
     }
 
     pub fn presentedCount(self: *const Self, swapchain: Swapchain) u32 {
         return self.swapchainAt(swapchain).presented;
     }
 
-    /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
-    /// reads a texture.
+    /// What was last drawn into `swapchain`'s image, or a window's
+    /// current buffer before it is presented, as `zuiReadTexture` reads a
+    /// texture.
     pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
-        try self.readTexels(&held.image, region, into);
+        const tracked = switch (held.images) {
+            .offscreen => |*image| &image.tracked,
+            .window => |*window| window.currentBuffer(),
+        };
+        try self.readTexels(tracked, held.description.size, swapchainTextureFormat(held.description.format), region, into);
     }
 
     /// Waits for every execute before it, through the backend's own fence.
@@ -742,15 +964,14 @@ pub const Direct3D12 = struct {
         try self.expectRunning();
         const held = self.textureAt(texture);
         if (!held.description.uses.contains(.read_back)) violation("texture {d} is read back without .read_back", .{@intFromEnum(texture)});
-        try self.readTexels(held, region, into);
+        try self.readTexels(&held.tracked, held.description.size, held.description.format, region, into);
     }
 
     /// Copied into the readback buffer as many rows at a time as it holds,
     /// each band waited for.
-    fn readTexels(self: *Self, texture: *TextureObject, region: PixelRegion, into: []u8) error{DeviceLost}!void {
-        expectRegion(texture.description, region, into.len);
+    fn readTexels(self: *Self, tracked: *Tracked, size: [2]u32, format: zui_gpu.TextureFormat, region: PixelRegion, into: []u8) error{DeviceLost}!void {
+        expectRegion(size, format, region, into.len);
         if (region.width == 0 or region.height == 0) return;
-        const format = texture.description.format;
         const row_bytes = region.width * format.bytesPerTexel();
         const row_pitch = std.mem.alignForward(u32, row_bytes, row_pitch_alignment);
         const rows_per_band: u32 = @intCast(self.slot_bytes / row_pitch);
@@ -760,11 +981,11 @@ pub const Direct3D12 = struct {
             const rows = @min(region.height - row, rows_per_band);
             const list = try self.record();
             var barriers: Barriers = .{ .list = list };
-            barriers.transition(&texture.tracked, resource_state.copy_source, self.pendingValue());
+            barriers.transition(tracked, resource_state.copy_source, self.pendingValue());
             barriers.flush();
             const footprint: d3d12.PlacedSubresourceFootprint = .{ .Offset = 0, .Footprint = .{ .Format = dxgiFormat(format), .Width = region.width, .Height = rows, .RowPitch = row_pitch } };
             const band: d3d12.Box = .{ .left = region.x, .top = region.y + row, .right = region.x + region.width, .bottom = region.y + row + rows };
-            list.copyTextureRegion(.placed(readback.resource, footprint), 0, 0, .subresource(texture.tracked.resource), band);
+            list.copyTextureRegion(.placed(readback.resource, footprint), 0, 0, .subresource(tracked.resource), band);
             try self.submit();
             try self.waitFor(self.last_signaled);
             for (0..rows) |band_row| {
@@ -929,23 +1150,27 @@ pub const Direct3D12 = struct {
     /// Released at once where no execute that may still run uses it, and
     /// otherwise once its last has finished.
     fn retire(self: *Self, tracked: Tracked) void {
-        if (self.device_state != .running or tracked.last_use <= self.fence.?.completedValue()) {
-            d3d12.release(tracked.resource);
+        self.retireObject(d3d12.Unknown.of(tracked.resource), tracked.last_use);
+    }
+
+    fn retireObject(self: *Self, object: *d3d12.Unknown, last_use: u64) void {
+        if (self.device_state != .running or last_use <= self.fence.?.completedValue()) {
+            d3d12.release(object);
             return;
         }
         if (self.retired_count == self.retired.len) self.drainRetired();
         if (self.device_state != .running) {
-            d3d12.release(tracked.resource);
+            d3d12.release(object);
             return;
         }
-        self.retired[self.retired_count] = .{ .resource = tracked.resource, .last_use = tracked.last_use };
+        self.retired[self.retired_count] = .{ .object = object, .last_use = last_use };
         self.retired_count += 1;
     }
 
     fn drainRetired(self: *Self) void {
         if (self.recording != null) self.submit() catch {};
         if (self.device_state == .running) self.waitFor(self.last_signaled) catch {};
-        for (self.retired[0..self.retired_count]) |retired| d3d12.release(retired.resource);
+        for (self.retired[0..self.retired_count]) |retired| d3d12.release(retired.object);
         self.retired_count = 0;
     }
 
@@ -954,7 +1179,7 @@ pub const Direct3D12 = struct {
         var kept: usize = 0;
         for (self.retired[0..self.retired_count]) |retired| {
             if (retired.last_use <= completed) {
-                d3d12.release(retired.resource);
+                d3d12.release(retired.object);
             } else {
                 self.retired[kept] = retired;
                 kept += 1;
@@ -1028,7 +1253,7 @@ pub const Direct3D12 = struct {
         violation("pipeline {d} was not made", .{index});
     }
 
-    fn swapchainAt(self: *const Self, swapchain: Swapchain) *SwapchainImage {
+    fn swapchainAt(self: *const Self, swapchain: Swapchain) *SwapchainObject {
         const index = @intFromEnum(swapchain);
         if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
         if (self.swapchains[index]) |*held| return held;
@@ -1036,15 +1261,22 @@ pub const Direct3D12 = struct {
     }
 
     fn targetOf(self: *const Self, target: zui_gpu.Target) RenderTarget {
-        const texture = switch (target) {
-            .swapchain => |swapchain| &self.swapchainAt(swapchain).image,
-            .texture => |texture| texture: {
+        switch (target) {
+            .swapchain => |swapchain| {
+                const held = self.swapchainAt(swapchain);
+                const size = held.description.size;
+                const format = swapchainTextureFormat(held.description.format);
+                return switch (held.images) {
+                    .offscreen => |*image| .{ .tracked = &image.tracked, .size = size, .format = format, .view = self.heaps.renderTarget(image.descriptor) },
+                    .window => |*window| .{ .tracked = window.currentBuffer(), .size = size, .format = format, .view = self.heaps.renderTarget(window.first_descriptor + window.currentIndex()) },
+                };
+            },
+            .texture => |texture| {
                 const held = self.textureAt(texture);
                 if (!held.description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
-                break :texture held;
+                return .{ .tracked = &held.tracked, .size = held.description.size, .format = held.description.format, .view = self.heaps.renderTarget(held.descriptor) };
             },
-        };
-        return .{ .tracked = &texture.tracked, .size = texture.description.size, .format = texture.description.format, .view = self.heaps.renderTarget(texture.descriptor) };
+        }
     }
 
     fn expectRange(self: *const Self, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) *BufferObject {
@@ -1056,15 +1288,22 @@ pub const Direct3D12 = struct {
     }
 
     /// A region within the texture, with exactly its texels' bytes.
-    fn expectRegion(description: zui_gpu.TextureDescription, region: PixelRegion, byte_count: usize) void {
-        if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
-        if (byte_count != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(description.format) });
+    fn expectRegion(size: [2]u32, format: zui_gpu.TextureFormat, region: PixelRegion, byte_count: usize) void {
+        if (!region.fitsIn(size)) violation("a region outside its texture", .{});
+        if (byte_count != region.byteCount(format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(format) });
     }
 
     fn violation(comptime format: []const u8, arguments: anytype) noreturn {
         std.debug.panic("zui_gpu_direct3d.Direct3D12: " ++ format ++ ", which the GPU contract forbids", arguments);
     }
 };
+
+fn swapchainTextureFormat(format: zui.OutputFormat) zui_gpu.TextureFormat {
+    return switch (format) {
+        .sdr => .rgba8_unorm,
+        .scrgb_fp16 => .rgba16_float,
+    };
+}
 
 fn dxgiFormat(format: zui_gpu.TextureFormat) d3d12.Format {
     return switch (format) {

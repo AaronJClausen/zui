@@ -227,8 +227,9 @@ minutes:
 - `gpu/direct3d/`, the Direct3D 12 backend, when it or a package it
   names changes, in a job from the root on Windows, where its tests draw
   on WARP, the runner having no GPU: `test-all` and `check-all` with
-  `-Dpackages=gpu/direct3d`, then `check-all` for x86-64 Linux and for
-  ARM64 macOS;
+  `-Dpackages=gpu/direct3d`, its `conformance` in `gpu/direct3d/` with
+  `ZUI_DIRECT3D12_ADAPTER=warp`, which draws into a Win32 window never
+  shown, then `check-all` for x86-64 Linux and for ARM64 macOS;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there, for `wasm32-freestanding` and with

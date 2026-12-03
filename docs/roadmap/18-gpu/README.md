@@ -14,8 +14,8 @@ no sokol anywhere in the repository.
 **Status.** In progress: `18-gpu:01-contract` is done; the shaders are
 in GLSL, GLSL ES, SPIR-V, HLSL (DXBC), WGSL and MSL; OpenGL 3.3 and
 OpenGL ES 3.0 draw them offscreen and in windows (`18-gpu:04-opengl`)
-and Direct3D 12 offscreen (`18-gpu:03-direct3d`, slice 1); the other
-backends are next.
+and Direct3D 12 offscreen and in Win32 windows through DirectComposition
+(`18-gpu:03-direct3d`, slice 2); the other backends are next.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and

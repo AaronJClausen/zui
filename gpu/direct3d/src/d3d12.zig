@@ -69,6 +69,19 @@ pub fn release(object: anytype) void {
     _ = object.vtable.Release(object);
 }
 
+/// Any COM interface, kept only to be released.
+pub const Unknown = extern struct {
+    vtable: *const extern struct {
+        QueryInterface: Placeholder,
+        AddRef: Placeholder,
+        Release: *const fn (*Unknown) callconv(winapi) u32,
+    },
+
+    pub fn of(object: anytype) *Unknown {
+        return @ptrCast(object);
+    }
+};
+
 pub const Format = enum(i32) {
     unknown = 0,
     r32g32b32a32_float = 2,
@@ -110,7 +123,9 @@ pub const Factory6 = extern struct {
         QueryInterface: Placeholder,
         AddRef: Placeholder,
         Release: *const fn (*Factory6) callconv(winapi) u32,
-        object_to_enum_adapter_by_luid: [24]Placeholder,
+        object_to_unregister_occlusion_status: [21]Placeholder,
+        CreateSwapChainForComposition: *const fn (*Factory6, *CommandQueue, *const SwapChainDesc1, ?*anyopaque, *?*SwapChain3) callconv(winapi) HRESULT,
+        creation_flags_to_enum_adapter_by_luid: [2]Placeholder,
         EnumWarpAdapter: *const fn (*Factory6, *const Guid, Out) callconv(winapi) HRESULT,
         CheckFeatureSupport: Placeholder,
         EnumAdapterByGpuPreference: *const fn (*Factory6, u32, GpuPreference, *const Guid, Out) callconv(winapi) HRESULT,
@@ -122,6 +137,146 @@ pub const Factory6 = extern struct {
 
     pub fn enumWarpAdapter(factory: *Factory6, adapter: *?*Adapter1) HRESULT {
         return factory.vtable.EnumWarpAdapter(factory, &Adapter1.iid, @ptrCast(adapter));
+    }
+
+    /// A swapchain presented on `queue`, shown by the DirectComposition
+    /// visual it is set on; what it returns is an `IDXGISwapChain1`, to
+    /// be asked for `SwapChain3`.
+    pub fn createSwapChainForComposition(factory: *Factory6, queue: *CommandQueue, desc: *const SwapChainDesc1, swapchain: *?*SwapChain3) HRESULT {
+        return factory.vtable.CreateSwapChainForComposition(factory, queue, desc, null, swapchain);
+    }
+};
+
+pub const usage_render_target_output: u32 = 0x20;
+
+pub const AlphaMode = enum(i32) { unspecified = 0, premultiplied = 1, straight = 2, ignore = 3 };
+
+pub const ColorSpace = enum(i32) { rgb_full_g22_none_p709 = 0, rgb_full_g10_none_p709 = 1 };
+
+pub const SwapChainDesc1 = extern struct {
+    Width: u32,
+    Height: u32,
+    Format: Format,
+    Stereo: Bool = 0,
+    SampleDesc: SampleDesc = .{},
+    BufferUsage: u32 = usage_render_target_output,
+    BufferCount: u32,
+    Scaling: i32 = scaling_stretch,
+    SwapEffect: i32 = swap_effect_flip_sequential,
+    AlphaMode: AlphaMode,
+    Flags: u32 = 0,
+
+    const scaling_stretch = 0;
+    const swap_effect_flip_sequential = 3;
+};
+
+pub const SwapChain3 = extern struct {
+    vtable: *const VTable,
+
+    pub const iid: Guid = .parse("94d99bdb-f1f8-4ab0-b236-7da0170edab1");
+
+    const VTable = extern struct {
+        QueryInterface: *const fn (*SwapChain3, *const Guid, Out) callconv(winapi) HRESULT,
+        AddRef: Placeholder,
+        Release: *const fn (*SwapChain3) callconv(winapi) u32,
+        object_to_get_device: [5]Placeholder,
+        Present: *const fn (*SwapChain3, u32, u32) callconv(winapi) HRESULT,
+        GetBuffer: *const fn (*SwapChain3, u32, *const Guid, Out) callconv(winapi) HRESULT,
+        fullscreen_state_to_get_desc: [3]Placeholder,
+        ResizeBuffers: *const fn (*SwapChain3, u32, u32, u32, Format, u32) callconv(winapi) HRESULT,
+        resize_target_to_get_matrix_transform: [22]Placeholder,
+        GetCurrentBackBufferIndex: *const fn (*SwapChain3) callconv(winapi) u32,
+        CheckColorSpaceSupport: Placeholder,
+        SetColorSpace1: *const fn (*SwapChain3, ColorSpace) callconv(winapi) HRESULT,
+    };
+
+    /// The same swapchain as a `SwapChain3`, which every swapchain of
+    /// DXGI 1.4 is; `swapchain` is kept.
+    pub fn queryThird(swapchain: *SwapChain3, third: *?*SwapChain3) HRESULT {
+        return swapchain.vtable.QueryInterface(swapchain, &iid, @ptrCast(third));
+    }
+
+    pub fn present(swapchain: *SwapChain3, sync_interval: u32) HRESULT {
+        return swapchain.vtable.Present(swapchain, sync_interval, 0);
+    }
+
+    pub fn buffer(swapchain: *SwapChain3, index: u32, resource: *?*Resource) HRESULT {
+        return swapchain.vtable.GetBuffer(swapchain, index, &Resource.iid, @ptrCast(resource));
+    }
+
+    /// Every buffer at `size` in `format`, keeping their count; no
+    /// reference to any may be held.
+    pub fn resizeBuffers(swapchain: *SwapChain3, size: [2]u32, format: Format) HRESULT {
+        return swapchain.vtable.ResizeBuffers(swapchain, 0, size[0], size[1], format, 0);
+    }
+
+    pub fn currentBackBufferIndex(swapchain: *SwapChain3) u32 {
+        return swapchain.vtable.GetCurrentBackBufferIndex(swapchain);
+    }
+
+    pub fn setColorSpace(swapchain: *SwapChain3, color_space: ColorSpace) HRESULT {
+        return swapchain.vtable.SetColorSpace1(swapchain, color_space);
+    }
+};
+
+pub const CompositionDevice = extern struct {
+    vtable: *const VTable,
+
+    pub const iid: Guid = .parse("c37ea93a-e7aa-450d-b16f-9746cb0407f3");
+
+    const VTable = extern struct {
+        QueryInterface: Placeholder,
+        AddRef: Placeholder,
+        Release: *const fn (*CompositionDevice) callconv(winapi) u32,
+        Commit: *const fn (*CompositionDevice) callconv(winapi) HRESULT,
+        WaitForCommitCompletion: Placeholder,
+        GetFrameStatistics: Placeholder,
+        CreateTargetForHwnd: *const fn (*CompositionDevice, Handle, Bool, *?*CompositionTarget) callconv(winapi) HRESULT,
+        CreateVisual: *const fn (*CompositionDevice, *?*CompositionVisual) callconv(winapi) HRESULT,
+    };
+
+    pub fn commit(device: *CompositionDevice) HRESULT {
+        return device.vtable.Commit(device);
+    }
+
+    /// The window's content, shown above its own drawing.
+    pub fn createTargetForWindow(device: *CompositionDevice, window: Handle, target: *?*CompositionTarget) HRESULT {
+        return device.vtable.CreateTargetForHwnd(device, window, 1, target);
+    }
+
+    pub fn createVisual(device: *CompositionDevice, visual: *?*CompositionVisual) HRESULT {
+        return device.vtable.CreateVisual(device, visual);
+    }
+};
+
+pub const CompositionTarget = extern struct {
+    vtable: *const VTable,
+
+    const VTable = extern struct {
+        QueryInterface: Placeholder,
+        AddRef: Placeholder,
+        Release: *const fn (*CompositionTarget) callconv(winapi) u32,
+        SetRoot: *const fn (*CompositionTarget, ?*CompositionVisual) callconv(winapi) HRESULT,
+    };
+
+    pub fn setRoot(target: *CompositionTarget, visual: ?*CompositionVisual) HRESULT {
+        return target.vtable.SetRoot(target, visual);
+    }
+};
+
+pub const CompositionVisual = extern struct {
+    vtable: *const VTable,
+
+    const VTable = extern struct {
+        QueryInterface: Placeholder,
+        AddRef: Placeholder,
+        Release: *const fn (*CompositionVisual) callconv(winapi) u32,
+        offset_x_to_clip: [12]Placeholder,
+        SetContent: *const fn (*CompositionVisual, ?*anyopaque) callconv(winapi) HRESULT,
+    };
+
+    pub fn setContent(visual: *CompositionVisual, swapchain: *SwapChain3) HRESULT {
+        return visual.vtable.SetContent(visual, swapchain);
     }
 };
 
@@ -931,6 +1086,71 @@ pub const Library = struct {
     }
 };
 
+/// What a window's swapchain needs besides Direct3D and DXGI, opened at
+/// run time with the first: DirectComposition, which shows a swapchain
+/// with its alpha, and user32, which says whether a window is still there
+/// and how large it is.
+pub const WindowLibrary = struct {
+    dcomp: Handle,
+    user32: Handle,
+    createCompositionDevice: *const fn (?*anyopaque, *const Guid, Out) callconv(winapi) HRESULT,
+    isWindow: *const fn (?Handle) callconv(winapi) Bool,
+    getClientRect: *const fn (Handle, *Rect) callconv(winapi) Bool,
+
+    const EntryPoint = struct { field: []const u8, in_user32: bool, symbol: [:0]const u8 };
+    const entry_points = [_]EntryPoint{
+        .{ .field = "createCompositionDevice", .in_user32 = false, .symbol = "DCompositionCreateDevice2" },
+        .{ .field = "isWindow", .in_user32 = true, .symbol = "IsWindow" },
+        .{ .field = "getClientRect", .in_user32 = true, .symbol = "GetClientRect" },
+    };
+
+    pub fn load(missing: *Library.Missing) ?WindowLibrary {
+        if (!is_windows) unreachable;
+        const dcomp = kernel32.LoadLibraryW(std.unicode.utf8ToUtf16LeStringLiteral("dcomp.dll")) orelse {
+            missing.* = .{ .library = "dcomp.dll" };
+            return null;
+        };
+        const user32 = kernel32.LoadLibraryW(std.unicode.utf8ToUtf16LeStringLiteral("user32.dll")) orelse {
+            _ = kernel32.FreeLibrary(dcomp);
+            missing.* = .{ .library = "user32.dll" };
+            return null;
+        };
+        var library: WindowLibrary = .{ .dcomp = dcomp, .user32 = user32, .createCompositionDevice = undefined, .isWindow = undefined, .getClientRect = undefined };
+        inline for (entry_points) |entry_point| {
+            const address = kernel32.GetProcAddress(if (entry_point.in_user32) user32 else dcomp, entry_point.symbol) orelse {
+                library.unload();
+                missing.* = .{ .entry_point = entry_point.symbol };
+                return null;
+            };
+            @field(library, entry_point.field) = @ptrCast(address);
+        }
+        return library;
+    }
+
+    pub fn unload(library: *const WindowLibrary) void {
+        if (!is_windows) unreachable;
+        _ = kernel32.FreeLibrary(library.user32);
+        _ = kernel32.FreeLibrary(library.dcomp);
+    }
+
+    /// A device that makes no surfaces of its own, only targets and visuals
+    /// that show a swapchain.
+    pub fn createDevice(library: *const WindowLibrary, device: *?*CompositionDevice) HRESULT {
+        return library.createCompositionDevice(null, &CompositionDevice.iid, @ptrCast(device));
+    }
+
+    pub fn windowExists(library: *const WindowLibrary, window: Handle) bool {
+        return library.isWindow(window) != 0;
+    }
+
+    /// Null where the window is gone.
+    pub fn clientSize(library: *const WindowLibrary, window: Handle) ?[2]u32 {
+        var rect: Rect = undefined;
+        if (library.getClientRect(window, &rect) == 0) return null;
+        return .{ @intCast(@max(0, rect.right - rect.left)), @intCast(@max(0, rect.bottom - rect.top)) };
+    }
+};
+
 /// An event a fence sets, waited for with a bound.
 pub const Event = struct {
     handle: Handle,
@@ -991,5 +1211,12 @@ comptime {
         std.debug.assert(@offsetOf(CommandQueue.VTable, "Signal") == 14 * 8);
         std.debug.assert(@offsetOf(Resource.VTable, "GetGPUVirtualAddress") == 11 * 8);
         std.debug.assert(@offsetOf(InfoQueue.VTable, "GetNumStoredMessages") == 8 * 8);
+        std.debug.assert(@offsetOf(Factory6.VTable, "CreateSwapChainForComposition") == 24 * 8);
+        std.debug.assert(@sizeOf(SwapChainDesc1) == 48);
+        std.debug.assert(@offsetOf(SwapChain3.VTable, "ResizeBuffers") == 13 * 8);
+        std.debug.assert(@offsetOf(SwapChain3.VTable, "GetCurrentBackBufferIndex") == 36 * 8);
+        std.debug.assert(@offsetOf(SwapChain3.VTable, "SetColorSpace1") == 38 * 8);
+        std.debug.assert(@offsetOf(CompositionDevice.VTable, "CreateVisual") == 7 * 8);
+        std.debug.assert(@offsetOf(CompositionVisual.VTable, "SetContent") == 15 * 8);
     }
 }

@@ -65,15 +65,15 @@ test "zui_gpu.Gpu starts the backend before the next, with the drawing stage's p
     gpu.destroyImage(image);
 }
 
-test "a window's swapchain is refused with a reason, as is a surface it cannot draw to" {
+test "a swapchain for a window that is no window is lost, and one for a surface it cannot draw to is refused with a reason" {
     var backend: Direct3D12 = .{};
     try startOrSkip(&backend, testing.allocator, capacities);
     defer backend.zuiStop();
     var window_stand_in: u8 = 0;
     const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .win32 = .{ .hwnd = &window_stand_in } } } };
     const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
-    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, window, .of(window)));
-    try testing.expectEqualStrings("a win32 window's swapchain is not made yet: Direct3D 12 draws offscreen alone", backend.failureMessage());
+    try testing.expectError(error.SurfaceLost, backend.zuiCreateSwapchain(swapchain, window, .of(window)));
+    try testing.expectEqualStrings("the swapchain's window is gone", backend.failureMessage());
     const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 1 } } } };
     try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, canvas, .of(canvas)));
     try testing.expectEqualStrings("a web surface is not one Direct3D 12 presents to", backend.failureMessage());

@@ -3,8 +3,8 @@
 zui's GPU backend on Direct3D 12 (SPEC.md §16.8): `Direct3D12`, which
 keeps the GPU contract of `zui_gpu` and draws the drawing stage's
 pipelines, `zui_gpu.pipelines`, from their DXBC, into textures of its
-own. It is what Windows will draw with once a renderer drives it and its
-window swapchain comes (`18-gpu:03-direct3d`, slice 2).
+own and into Win32 windows, shown through DirectComposition. It is what
+Windows will draw with once a renderer drives it.
 
 ```zig
 const zui_gpu = @import("zui_gpu");
@@ -21,8 +21,10 @@ defer gpu.stop();
 Nothing of Direct3D or DXGI is linked: `zuiStart` opens `d3d12.dll` and
 `dxgi.dll` with `LoadLibraryW` and finds `D3D12CreateDevice`,
 `D3D12GetDebugInterface`, `D3D12SerializeRootSignature` and
-`CreateDXGIFactory2` with `GetProcAddress`; the module calls only
-kernel32 besides. Its COM interfaces are written by hand in
+`CreateDXGIFactory2` with `GetProcAddress`, and the first window's
+swapchain opens `dcomp.dll` and `user32.dll` for
+`DCompositionCreateDevice2`, `IsWindow` and `GetClientRect`; the module
+calls only kernel32 besides. Its COM interfaces are written by hand in
 `src/d3d12.zig`, each vtable in the SDK headers' order. It asks DXGI 1.6
 for the hardware adapters in the order `StartOptions.power` gives
 (`EnumAdapterByGpuPreference`) and keeps the first that makes a device
@@ -75,16 +77,39 @@ waits for the oldest, at most 5 s before the device is taken as lost; so
 does a removed device. `zuiReadTexture` copies into the readback buffer
 as many rows at a time as it holds and waits for each band.
 
+A `win32` window's swapchain is `composition.c`'s of the sokol renderer,
+ported: a flip-model swapchain of two buffers on the backend's queue,
+made for composition and shown through a DirectComposition device,
+target and visual of its own, so the window's system backdrop shows
+through its alpha where `SwapchainDescription.transparent` asks for it
+(premultiplied), and its alpha is ignored otherwise. An `sdr` swapchain
+is `rgba8_unorm`, a `scrgb_fp16` one `rgba16_float` in scRGB's color
+space; each buffer's render target view is in the heap reserved at
+start, two for each of `Capacities.swapchains`. A pass draws into the
+current buffer, and `readSwapchain` reads it before it is presented.
+`zuiPresent` returns the buffer to the present state, presents it with
+the display's refresh and signals the fence after it; then a window
+whose client size differs from its size when the swapchain was made or
+last resized is `error.OutOfDate`, and a window that is gone is
+`error.SurfaceLost`, nothing presented. `zuiResizeSwapchain` waits only
+for its own buffers' last executes and presents, and a resize DXGI
+refuses keeps the old size, still drawn into, saying why in
+`failureMessage()`. A removed device, from a present or a resize, is
+`DeviceLost`.
+
 | | |
 |---|---|
 | `Capabilities` | `api` `.direct3d12`; `adapter` the adapter's description; textures to 16,384 on a side; every format sampled and drawn into; `sdr` and `scrgb_fp16` output; `read_back`; every corner shape; no `sharing` |
-| surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it |
+| surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. `win32`: a DirectComposition swapchain of the window, `sdr` or `scrgb_fp16`, opaque or transparent |
 
 ## Limits
 
-- A window's swapchain is refused with `error.SurfaceUnsupported`, and
-  `failureMessage()` saying why: the DirectComposition swapchain, with
-  alpha and scRGB, is `18-gpu:03-direct3d`'s next slice.
+- A `win32` surface carries no transparency, so
+  `SwapchainDescription.of` makes an opaque swapchain for it; a
+  transparent one is asked for in the description itself.
+- No renderer drives the backend yet: the Windows host still draws
+  through the sokol renderer and `composition.c` until the GPU renderer,
+  `18-gpu:09-gpu-renderer`.
 - A removed device is reported as `DeviceLost`, with its reason in
   `failureMessage()`; recovering from it is not done yet.
 - No `zui_sharing`: content drawn elsewhere (SPEC.md §16.9) waits for
@@ -99,7 +124,8 @@ Run from `gpu/direct3d/`:
 | Command | What it does |
 |---|---|
 | `zig build test` | with the debug layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it; a window's swapchain refused, with its reason, as is a surface it cannot draw to; every pipeline of the drawing stage made, a broken one refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the debug layer reports. Where no adapter starts, they are skipped, saying why |
-| `zig build check` | compiles the tests; on Linux and macOS, where they would skip |
+| `zig build conformance` | with the debug layer where it is installed, in a Win32 window of the test card's size that is never shown: `zui_gpu.expectGpuConforms` on the window's swapchain; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent swapchain keeping its alpha through a resize; an scRGB swapchain holding the half floats the present pass decodes; `error.OutOfDate` once the window is resized behind its swapchain's back, until the swapchain is resized, and `error.SurfaceLost` once it is destroyed. Skipped on any system but Windows, and where no adapter starts |
+| `zig build check` | compiles the tests and the conformance harness; on Linux and macOS, where they would skip |
 | `zig build fmt` | formats the package |
 
 The tests draw on the first hardware adapter. To run them on WARP
@@ -107,6 +133,7 @@ instead, as CI's runner, which has no GPU, does:
 
 ```sh
 ZUI_DIRECT3D12_ADAPTER=warp zig build test -Dtest-filter=e
+ZUI_DIRECT3D12_ADAPTER=warp zig build conformance -Dtest-filter=e
 ```
 
 A run's result is cached by its build, not by the environment, so a

@@ -412,6 +412,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
       - run: zig build test-all -Dpackages=gpu/direct3d
+      - run: zig build conformance
+        working-directory: gpu/direct3d
+        env:
+          ZUI_DIRECT3D12_ADAPTER: warp
       - run: zig build check-all -Dpackages=gpu/direct3d
       - run: zig build check-all -Dtarget=x86_64-linux -Dpackages=gpu/direct3d
       - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/direct3d

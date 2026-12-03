@@ -11,11 +11,11 @@ Windows draws through zui's own backend.
   one struct that makes the device, keeps a swapchain per window,
   tessellates, draws text and presents. An image handle is a sokol id,
   so an application calls sokol_gfx to make one
-  (`renderers/sokol/src/root.zig:22`, confirmed at `532670d`).
+  (`renderers/sokol/src/root.zig:22`, confirmed at `29389bd`).
 - **F-04: Overflow and failure in the renderer are silent.** Present and
   resize results are discarded
   (`renderers/sokol/src/composition.zig:75`, `:105`, confirmed at
-  `532670d`). There is no path for a lost device. (The audit's sokol_gl
+  `29389bd`). There is no path for a lost device. (The audit's sokol_gl
   limits and glyph atlas `catch null` are gone since the renderer draws
   through `zui_draw`, `17-draw:05-renderers-on-draw`.)
 
@@ -64,10 +64,35 @@ every pipeline of the drawing stage made from its DXBC, the present,
 blur and sheen checks, and every scene of the test card within SPEC.md
 §16.2's tolerance (largest difference 2 levels, on a glyph's or a
 rectangle's interior pixel, on both adapters). CI runs them on WARP in
-the `gpu-direct3d` job on `windows-latest`.
-`gpu/direct3d/src/card_drawing.zig` copies `gpu/gl/`'s, which imports
-the test card, `zui_draw` and `zui_testing`, so it fits neither
-`zui_gpu` nor `zui_testing`; the two copies should be merged. Next,
-slice 2: the window swapchain, `renderers/sokol/src/composition.c`
-ported (DirectComposition with alpha, scRGB for HDR), a failed resize
-and a removed device handled as the contract says.
+the `gpu-direct3d` job on `windows-latest`. Slice 2 is done: a `win32`
+window's swapchain, `composition.c` ported without its multisampled
+target, depth buffer and SDR white: a flip-model swapchain of two
+buffers made on the backend's queue for composition, shown through a
+DirectComposition device made with no rendering device
+(`DCompositionCreateDevice2`), premultiplied where the description is
+transparent and opaque otherwise, `rgba8_unorm` for `sdr` and
+`rgba16_float` with scRGB's color space for `scrgb_fp16`; `dcomp.dll`
+and `user32.dll` are opened at run time with the first, so the module
+still links only kernel32. A present is `error.OutOfDate` once the
+window's client size differs from its size when the swapchain was made
+or last resized, `error.SurfaceLost` once the window is gone, and
+`DeviceLost` on a removed device; a resize waits for its own buffers'
+last executes and presents alone, and one DXGI refuses keeps the old
+size. Its `conformance` step draws into a Win32 window that is never
+shown, with the debug layer on and reporting no error, on the RTX 2060
+SUPER and on WARP: `zui_gpu.expectGpuConforms` on the window, a
+transparent swapchain's alpha kept through a resize, an scRGB swapchain
+holding the present pass's half floats, `OutOfDate` and `SurfaceLost`,
+and every scene of the test card within SPEC.md §16.2's tolerance. Each
+scene's largest difference is the same offscreen and in the window, on
+both adapters: 2 levels, on a glyph's pixel at (53, 6) in `rest`,
+`hovered`, `pressed`, `focused` and `scrolled`, and on a rectangle's
+interior pixel at (80, 7) in `dialog`. The `gpu-direct3d` job runs the
+step on WARP, unverified until CI runs it. What remains: the renderer
+suite of `17-draw:04-conformance-on-the-reference`, in SDR and in scRGB,
+which needs a renderer to drive the backend, `18-gpu:09-gpu-renderer`.
+The tour and the test card on the Windows host with no sokol moved to
+that item, and `composition.c`'s removal to `18-gpu:08-retire-sokol`.
+`gpu/direct3d/src/card_drawing.zig` still copies `gpu/gl/`'s; the two
+give way to the renderer's tests on each backend, and are not merged
+before it.

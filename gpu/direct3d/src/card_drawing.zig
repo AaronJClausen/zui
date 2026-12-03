@@ -65,6 +65,11 @@ pub fn CardOn(comptime Backend: type) type {
         target: Target = .texture,
         drawn: [][4]u8 = &.{},
 
+        const window_rows_count_up = switch (Backend.zui_api) {
+            .opengl, .opengl_es, .webgl2 => true,
+            else => false,
+        };
+
         /// Skips the test where no adapter starts.
         pub fn init(card: *CardOnBackend, gpa: std.mem.Allocator, io: std.Io, target: Target) !void {
             card.* = .{ .target = target };
@@ -143,7 +148,7 @@ pub fn CardOn(comptime Backend: type) type {
             for (built.batches, draws[0..built.batches.len], 0..) |*batch, *batch_draw, index| {
                 var uniforms: pipelines.DrawUniforms = .{
                     .target_size = .{ @floatFromInt(card_size[0]), @floatFromInt(card_size[1]) },
-                    .rows_count_up = if (card.target == .window) 1 else 0,
+                    .rows_count_up = if (card.target == .window and window_rows_count_up) 1 else 0,
                 };
                 const uniforms_offset: u32 = @intCast(index * zui_gpu.uniform_alignment);
                 batch_draw.* = .{

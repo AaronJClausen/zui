@@ -26,6 +26,11 @@ pub fn build(b: *std.Build) void {
     const card_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-direct3d-test-card", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/test_card_tests.zig") });
     test_step.dependOn(&b.addRunArtifact(card_tests).step);
     check_step.dependOn(&card_tests.step);
+
+    const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-direct3d-conformance", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig") });
+    const conformance_step = b.step("conformance", "On Direct3D 12, run the GPU contract's conformance suite on a Win32 window's swapchain, draw every scene of the test card into the window, read back before each present and compared with its approved image, and check a transparent and an scRGB swapchain, a window resized behind its swapchain's back and one destroyed; skipped on any system but Windows and where no adapter starts");
+    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+    check_step.dependOn(&conformance_tests.step);
 }
 
 fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
