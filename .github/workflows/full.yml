@@ -112,6 +112,7 @@ jobs:
           - examples
           - renderers/webgl
           - profile
+          - apps/profile
         leg: [tests ReleaseSafe, tests ReleaseFast]
         include:
           - { leg: tests ReleaseSafe, run: zig build test -Doptimize=ReleaseSafe }
