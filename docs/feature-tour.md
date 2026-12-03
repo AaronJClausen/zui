@@ -3709,6 +3709,20 @@ A host whose platform owns the loop, as AppKit's or a browser page's
 does, declares `zuiRun` instead, and `run` hands it a `zui.Driver` to
 call from the platform's callbacks.
 
+zui starts no thread of its own: the render task runs through the `Io`
+you gave the session, which decides where it runs. To keep your own work
+off zui's threads, read `session.threads()` once frames have run. It is
+a `zui_app.Threads`, the thread the UI task (your `step`) and the render
+task last ran on, as the OS numbers them. `render` stays null while
+frames are submitted on the UI thread.
+
+`src/scheduling.zig`
+
+```zig
+const threads = session.threads();
+if (threads.render) |render_thread| scheduler.keepOff(render_thread);
+```
+
 <a id="contracts"></a>
 
 ## 06. The backend contracts

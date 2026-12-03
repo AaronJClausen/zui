@@ -196,6 +196,40 @@ pub const Accessibility = enum {
     not_bridged,
 };
 
+/// The threads `zui_app`'s tasks last ran on, as the OS numbers them, for a
+/// program that keeps its own work off them. `zui_app` starts no thread: the
+/// program's `Io` decides where each task runs.
+pub const Threads = struct {
+    /// The thread that last stepped the session; null before its first step.
+    ui: ?std.Thread.Id,
+    /// The thread the render task last ran on. Null until that task has run,
+    /// and for ever when frames are submitted on the UI thread (see
+    /// `Submission`), where there is no render task.
+    render: ?std.Thread.Id,
+};
+
+const thread_ids_are_available = std.Thread.use_pthreads or switch (@import("builtin").os.tag) {
+    .windows, .linux, .wasi => true,
+    else => false,
+};
+
+/// A thread id that an atomic can hold before any thread has recorded one.
+const RecordedThread = struct {
+    const none = 0;
+    stored: std.atomic.Value(u64) = .init(none),
+
+    fn recordCurrent(self: *RecordedThread) void {
+        if (!thread_ids_are_available) return;
+        self.stored.store(@as(u64, std.Thread.getCurrentId()) +% 1, .monotonic);
+    }
+
+    fn read(self: *const RecordedThread) ?std.Thread.Id {
+        const stored = self.stored.load(.monotonic);
+        if (stored == none) return null;
+        return @intCast(stored -% 1);
+    }
+};
+
 pub const Submission = union(enum) {
     render_thread,
     ui_thread: Reason,
@@ -684,6 +718,8 @@ pub fn Session(comptime App: type) type {
         pending: std.Io.Queue(Pending),
         surface_changes: [surface_change_capacity]SurfaceChange,
         render_task: std.Io.Group,
+        ui_thread_recorded: RecordedThread,
+        render_thread_recorded: RecordedThread,
         /// True until `stop` has seen the render thread finish.
         render_thread_started: bool,
         render_thread_finished: std.Io.Event,
@@ -729,6 +765,8 @@ pub fn Session(comptime App: type) type {
             self.notify = options.notify;
             self.noticed = .{};
             self.render_task = .init;
+            self.ui_thread_recorded = .{};
+            self.render_thread_recorded = .{};
             self.render_thread_started = false;
             self.render_thread_finished = .unset;
             self.render_thread_released_frame = .unset;
@@ -872,6 +910,12 @@ pub fn Session(comptime App: type) type {
             return .render_thread;
         }
 
+        /// The threads the UI task and the render task last ran on. Safe to
+        /// call from any thread, and after `stop`.
+        pub fn threads(self: *const Self) Threads {
+            return .{ .ui = self.ui_thread_recorded.read(), .render = self.render_thread_recorded.read() };
+        }
+
         /// One turn, which never blocks: polls each window, runs
         /// `zuiRecord`, and declares, ends and submits each window that is
         /// due. Returns when the next turn is wanted, or null once every
@@ -898,6 +942,7 @@ pub fn Session(comptime App: type) type {
         /// `max_frame_retries` in a row is returned, as is
         /// `error.OutOfMemory` at once, which ends the run.
         pub fn step(self: *Self) !?zui.NextFrame {
+            self.ui_thread_recorded.recordCurrent();
             if (self.surfaces_suspended) return .on_event;
             if (windowed) return self.stepEveryWindow();
 
@@ -1349,6 +1394,7 @@ pub fn Session(comptime App: type) type {
         }
 
         fn submitPending(self: *Self) void {
+            self.render_thread_recorded.recordCurrent();
             defer self.render_thread_finished.set(self.io);
             while (self.pending.getOneUncancelable(self.io)) |pending| {
                 switch (pending) {

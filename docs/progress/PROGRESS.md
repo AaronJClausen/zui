@@ -377,3 +377,4 @@ In progress: [the group](../roadmap/31-compute/README.md).
 | Item | Status |
 |---|---|
 | [`31-compute:01-in-spec`](31-compute/01-in-spec.md) Sharing the GPU, in the spec | done |
+| [`31-compute:07-threads`](31-compute/07-threads.md) The threads zui runs on | done |

@@ -365,6 +365,83 @@ test "frames are submitted on the UI thread, with the reason reported, when a re
         try testing.expectEqual(zui_app.Submission{ .ui_thread = case[3] }, session.report.submission);
         try testing.expectEqual(@as(u32, 2), try runToClose(&session));
         for (session.renderer.threads[0..2]) |thread| try testing.expectEqual(std.Thread.getCurrentId(), thread);
+        try testing.expectEqual(@as(?std.Thread.Id, std.Thread.getCurrentId()), session.threads().ui);
+        try testing.expectEqual(@as(?std.Thread.Id, null), session.threads().render);
+    }
+}
+
+/// `testing.io` with every task of a group recorded as it starts, with the
+/// thread it runs on, so a test can tell which threads the program's `Io`
+/// ran and that no other ran work for zui.
+const TaskRecordingIo = struct {
+    const max_context_bytes = 64;
+    const max_recorded_threads = 8;
+
+    const RecordedStart = struct {
+        start: *const fn (context: *const anyopaque) void,
+        context: [max_context_bytes]u8 align(16),
+    };
+
+    var vtable: std.Io.VTable = undefined;
+    var tasks_started: std.atomic.Value(usize) = .init(0);
+    var threads_of_tasks: [max_recorded_threads]std.Thread.Id = undefined;
+
+    fn io() std.Io {
+        vtable = testing.io.vtable.*;
+        vtable.groupAsync = groupAsyncRecording;
+        vtable.groupConcurrent = groupConcurrentRecording;
+        tasks_started.store(0, .monotonic);
+        return .{ .userdata = testing.io.userdata, .vtable = &vtable };
+    }
+
+    fn threadsOfTasks() []const std.Thread.Id {
+        return threads_of_tasks[0..@min(tasks_started.load(.monotonic), max_recorded_threads)];
+    }
+
+    fn wrapped(context: []const u8, context_alignment: std.mem.Alignment, start: *const fn (context: *const anyopaque) void) RecordedStart {
+        std.debug.assert(context.len <= max_context_bytes and context_alignment.toByteUnits() <= 16);
+        var result: RecordedStart = .{ .start = start, .context = undefined };
+        @memcpy(result.context[0..context.len], context);
+        return result;
+    }
+
+    fn groupAsyncRecording(userdata: ?*anyopaque, group: *std.Io.Group, context: []const u8, context_alignment: std.mem.Alignment, start: *const fn (context: *const anyopaque) void) void {
+        const recorded = wrapped(context, context_alignment, start);
+        testing.io.vtable.groupAsync(userdata, group, std.mem.asBytes(&recorded), .of(RecordedStart), recordThenStart);
+    }
+
+    fn groupConcurrentRecording(userdata: ?*anyopaque, group: *std.Io.Group, context: []const u8, context_alignment: std.mem.Alignment, start: *const fn (context: *const anyopaque) void) std.Io.ConcurrentError!void {
+        const recorded = wrapped(context, context_alignment, start);
+        return testing.io.vtable.groupConcurrent(userdata, group, std.mem.asBytes(&recorded), .of(RecordedStart), recordThenStart);
+    }
+
+    fn recordThenStart(context: *const anyopaque) void {
+        const recorded: *const RecordedStart = @ptrCast(@alignCast(context));
+        const slot = tasks_started.fetchAdd(1, .monotonic);
+        if (slot < max_recorded_threads) threads_of_tasks[slot] = std.Thread.getCurrentId();
+        recorded.start(&recorded.context);
+    }
+};
+
+test "zui starts no thread: the UI task is the caller's and the render task runs on one the program's Io ran it on" {
+    const App = FramesApp(TestRenderer(true), 2, 12);
+    var session: zui_app.Session(App) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = TaskRecordingIo.io() }, .{ .notify = Notices.record });
+    errdefer stopRenderThreadAfterFailure(&session);
+    try testing.expectEqual(zui_app.Submission.render_thread, session.report.submission);
+    try testing.expectEqual(@as(?std.Thread.Id, null), session.threads().ui);
+    try testing.expectEqual(@as(u32, 12), try runToClose(&session));
+    session.stop();
+
+    const caller: std.Thread.Id = std.Thread.getCurrentId();
+    const threads = session.threads();
+    try testing.expectEqual(@as(?std.Thread.Id, caller), threads.ui);
+    try testing.expectEqual(@as(usize, 1), TaskRecordingIo.tasks_started.load(.monotonic));
+    try testing.expectEqual(@as(?std.Thread.Id, TaskRecordingIo.threadsOfTasks()[0]), threads.render);
+    try testing.expect(threads.render.? != caller);
+    for (session.renderer.threads[0..session.renderer.submitted]) |thread| {
+        try testing.expect(thread == caller or std.mem.indexOfScalar(std.Thread.Id, TaskRecordingIo.threadsOfTasks(), thread) != null);
+        try testing.expectEqual(threads.render.?, thread);
     }
 }
 

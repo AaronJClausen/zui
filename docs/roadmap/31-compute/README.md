@@ -33,6 +33,5 @@ rather than changed to afterwards.
 | `31-compute:04-frame-budget` Each frame's budget | not started |
 | `31-compute:05-record-into` Drawing into the program's frame | not started |
 | `31-compute:06-compute-streams` Streams a compute kernel writes | not started |
-| `31-compute:07-threads` The threads zui runs on | not started |
 | `31-compute:08-adopted-loss` Losing a device zui adopted | not started |
 | `31-compute:09-sample` The compute sample | not started |

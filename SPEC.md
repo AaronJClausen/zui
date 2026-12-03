@@ -5680,6 +5680,9 @@ as the OS numbers it:
 pub const Threads = struct { ui: ?std.Thread.Id, render: ?std.Thread.Id };
 ```
 
+Each is null until its task has run; `render` stays null while frames
+are submitted on the UI thread, where there is no render task.
+
 A graphics driver may start threads of its own inside a backend; zui
 does not name them.
 

@@ -2748,6 +2748,11 @@ pub fn runPanel(editor: *Editor, gpa: std.mem.Allocator, io: std.Io) !void {
 }
 </script>
         <p>A host whose platform owns the loop, as AppKit's or a browser page's does, declares <code class="z">zuiRun</code> instead, and <code class="z">run</code> hands it a <code class="z">zui.Driver</code> to call from the platform's callbacks.</p>
+        <p>zui starts no thread of its own: the render task runs through the <code class="z">Io</code> you gave the session, which decides where it runs. To keep your own work off zui's threads, read <code class="z">session.threads()</code> once frames have run. It is a <code class="z">zui_app.Threads</code>, the thread the UI task (your <code class="z">step</code>) and the render task last ran on, as the OS numbers them. <code class="z">render</code> stays null while frames are submitted on the UI thread.</p>
+<script type="text/x-zig" data-file="src/scheduling.zig">
+const threads = session.threads();
+if (threads.render) |render_thread| scheduler.keepOff(render_thread);
+</script>
       </article>
     </section>
 
