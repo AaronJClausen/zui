@@ -1,5 +1,5 @@
-//! zui's test card on this host, drawn by the sokol renderer in TrueType
-//! fonts, as the tour is.
+//! zui's test card on this host in TrueType fonts, drawn by the renderer
+//! the tour is drawn by.
 //!
 //! ```sh
 //! zig build test-card                          # interactive window, at rest
@@ -15,18 +15,18 @@ const zui_app = @import("zui_app");
 const zui_host = @import("zui_host");
 const zui_truetype = @import("zui_truetype");
 const zui_test_card = @import("zui_test_card");
-const SokolRenderer = @import("sokol_renderer.zig").SokolRenderer;
+const window_renderer = @import("window_renderer.zig");
 
 const App = zui_test_card.App(.{
     .Host = zui_host.Host,
-    .Renderer = SokolRenderer,
+    .Renderer = window_renderer.WindowRenderer,
     .Text = zui_truetype.Text,
-    .renderer_name = "sokol",
+    .renderer_name = window_renderer.name,
     .host_name = "zui_host",
     .ScriptDriver = if (builtin.os.tag == .linux) ScriptThroughDisplayServerEvents else void,
 });
 
-/// The window is always shown, `--hidden` or not: the sokol renderer
+/// The window is always shown, `--hidden` or not, as the sokol renderer
 /// draws only into a window the compositor shows.
 pub fn main(init: std.process.Init) !void {
     const options = try zui_test_card.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
@@ -34,7 +34,7 @@ pub fn main(init: std.process.Init) !void {
         std.log.err("this host's test card saves no screenshot", .{});
         return error.UnknownArgument;
     }
-    try zui_test_card.run(App, init, .{ .title = "zui test card (zui_host, sokol)", .size = zui_test_card.window_size, .resizable = false });
+    try zui_test_card.run(App, init, .{ .title = "zui test card (zui_host, " ++ window_renderer.name ++ ")", .size = zui_test_card.window_size, .resizable = false });
 }
 
 /// The script as the compositor's or the X server's events would arrive:

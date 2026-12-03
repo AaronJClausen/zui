@@ -148,16 +148,16 @@ Slices, Windows first, as the owner asks:
   on Direct3D 12 (a GPU and WARP), OpenGL and OpenGL ES, compared with
   the CPU reference within `zui_testing.reference_tolerances` at scales
   of 1, 1.25, 1.5 and 2, backdrop blurs and materials included
-- [ ] a build naming two backends starts the second when the first
+- [x] a build naming two backends starts the second when the first
   fails, and its report names the first's error
-- [ ] the tour (`--frames 300 --cycle 30` and `--visit-every-screen 30`)
+- [x] the tour (`--frames 300 --cycle 30` and `--visit-every-screen 30`)
   and the test card (`--frames 6`) run on the Windows host in Debug and
   ReleaseSafe with no `zui_sokol` in their module graph, ending with no
   overflow and their diagnostics ok
 - [ ] the same on Wayland and X11 through OpenGL
-- [ ] the tour's draws and bytes uploaded a frame are counted, as
+- [x] the tour's draws and bytes uploaded a frame are counted, as
   `17-draw:05-renderers-on-draw` counted the sokol renderer's
-- [ ] no allocation after `init`, checked by a test that draws every
+- [x] no allocation after `init`, checked by a test that draws every
   scene of the test card with an allocator that fails after it
 - [ ] with no backend starting, the CPU renderer draws and the renderer
   says why each backend failed
@@ -171,30 +171,77 @@ slice 1 needs only what is done: `18-gpu:01-contract`,
 
 **Spec.** §3.2, §16.2, §16.4, §16.8.
 
-**Status.** In progress: slice 1 done. `renderers/gpu/`, the module
-`zui_gpu_renderer`, draws `offscreen` surfaces in `.sdr` and
+**Status.** In progress: slices 1 and 2 done. `renderers/gpu/`, the
+module `zui_gpu_renderer`, draws `offscreen` surfaces in `.sdr` and
 `.scrgb_fp16` (a half-float texture) through `zui_gpu.Gpu`, with images
 (`makeImage`, `updateImage`, `destroyImage`), materials by their
 pipeline when the frame's colors and output are
 `Options.material_target`'s and as counted fallbacks otherwise, the
 glyph atlas written only when it changed, and backdrop blurs through the
-blur's two pipelines; every surface's state sits in a table of
-`max_surfaces` reserved at `init`, so windows are an addition. Its
-`conformance` step passes the renderer suite on Direct3D 12 with the
-debug layer and no validation error: at a scale of 1 with backdrop blurs
-and materials drawn and none lowered, and against the CPU reference at
-scales of 1, 1.25, 1.5 and 2, in `.sdr` and `.scrgb_fp16`. The largest
-difference from the reference, in levels, at the four scales: on an
-NVIDIA GeForce RTX 2060 SUPER, 2, 2, 2, 2 in `.sdr` and 0.39, 1.33,
-0.39, 0.39 in `.scrgb_fp16`; on WARP (`ZUI_DIRECT3D12_ADAPTER=warp`), 2,
-2, 2, 2 and 0.39, 0.39, 0.39, 0.39. Its tests start Direct3D 12 after a
-recording backend made to fail, the report reading
+blur's two pipelines. Its tests start Direct3D 12 after a recording
+backend made to fail, the report reading
 `direct3d12 started, after recording failed with error.DriverMissing`,
 and draw every scene of the test card within the approved images'
 tolerance with an allocator that fails after `init`, none failing.
+
+Slice 2 presents to Win32 windows. `zui_surfaces` is `offscreen` and the
+native windows a backend named presents to, `win32` alone so far. The
+window `init` is given gets its swapchain there, each later one at
+`zuiAttachSurface`, freed at `zuiDetachSurface`, in the table of
+`max_surfaces` reserved at `init`. Every frame is drawn into the
+surface's texture and copied into the swapchain by the present pipeline
+in a pass of its own, an `.scrgb_fp16` window's at the monitor's SDR
+white, read from Windows' display configuration at most every half
+second. A swapchain is resized, or made again for another format, before
+a frame of another size is drawn, so the frame acknowledges the size the
+host gave; a present that returns `error.OutOfDate` resizes the
+swapchain, executes the frame's passes again and presents once more,
+counted in `presents_out_of_date`; `SurfaceLost` and `DeviceLost` are
+returned. A Win32 swapchain is always premultiplied, as the host lays
+its system material behind the window without saying so. `readOffscreen`
+became `readFrame`, which reads any surface's last frame, and
+`swapchainOf` names a window's swapchain. Its `conformance` step, with
+the debug layer and no validation error, on an NVIDIA GeForce RTX 2060
+SUPER and on WARP (`ZUI_DIRECT3D12_ADAPTER=warp`): the renderer suite at
+a scale of 1 with backdrop blurs and materials drawn and none lowered;
+against the CPU reference at scales of 1, 1.25, 1.5 and 2, offscreen and
+presented to a Win32 window never shown, resized to each frame, in
+`.sdr` and `.scrgb_fp16`, the largest differences the same in both, in
+levels: 2, 2, 2, 2 in `.sdr` on either adapter, and 0.39, 1.33, 0.39,
+0.39 in `.scrgb_fp16` on the GPU and 0.39 at every scale on WARP; a
+second window, in scRGB, attached, drawn and detached and the first
+resized, with an allocator that fails after `init` and none failing; the
+swapchain read back after two presents, holding the frame the present
+pass copied, an scRGB one's white at 3.5 times scRGB's 1.0 on this
+monitor; and a window resized behind the renderer's back answered by one
+more present, and one destroyed returning `error.SurfaceLost`.
+
+The native host's `tour` and `test-card` draw through it on Windows:
+`hosts/native/examples/window_renderer.zig` picks the renderer, the GPU
+renderer on Windows and the sokol renderer on Linux, and
+`windowRenderer` in `hosts/native/build.zig` adds its package, so the
+two executables' compile lines for Windows name `zui_gpu_renderer` and
+no `zui_sokol` (`zig build tour test-card --verbose`). On Windows 11
+with the RTX 2060 SUPER, the tour's `--frames 300 --cycle 30` and
+`--visit-every-screen 30` (420 frames) and the test card's `--frames 6`
+end in Debug and in ReleaseSafe with 0 layer overflows, 0 glyph atlas
+overflows and their diagnostics ok, and `smoke` passes. The host's
+`conformance` draws through no renderer, so it is unchanged. The Harbour
+map draws its materials as their fallbacks, as `zui_gpu.Material` offers
+no patterns. The tour, `--frames 300 --cycle 30` in Debug at 1440 × 900,
+counted from `Renderer.last_frame`, which counts the present's draw:
+
+| | draws, in all | most in a frame | bytes uploaded, in all | most in a frame |
+|---|---|---|---|---|
+| the GPU renderer, Direct3D 12 | 720 (2.4 a frame) | 6 | 51.5 MB (172 KB a frame) | 2.2 MB, the frame the atlas is uploaded |
+
+To compile the test card on the renderer, `zui_design.hashCommands` now
+hashes a non-exhaustive enum, such as `zui_gpu.Texture` in an image
+handle, by its integer.
+
 `init` returns `error.NoBackendStarted` with the report until slice 5.
-Waiting on Linux: the same suite through OpenGL and OpenGL ES, which
+Waiting on Linux: the suite through OpenGL and OpenGL ES, which
 `Default` names there and `check` compiles for x86-64 Linux but which
 has not run. `card_drawing.zig` stays in `gpu/direct3d/` and `gpu/gl/`
-until the renderer's tests replace it on each backend. Next, slice 2,
-Windows' windows.
+until the renderer's tests replace it on each backend. Next, slice 3,
+Wayland and X11 windows through OpenGL, on Linux.

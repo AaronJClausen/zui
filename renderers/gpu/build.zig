@@ -29,7 +29,7 @@ pub fn build(b: *std.Build) void {
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-renderer-conformance", .root_module = testCardModule(b, target, optimize, core_options, renderer_module, "src/conformance.zig") });
     linkThroughLlvmOnLinux(conformance_tests);
-    const conformance_step = b.step("conformance", "On Direct3D 12, run zui's renderer suite through the renderer into offscreen surfaces, with backdrop blurs and materials, and compared with the CPU reference at every scale of the suite in either format; skipped where no adapter, WARP among them, starts");
+    const conformance_step = b.step("conformance", "On Direct3D 12, run zui's renderer suite through the renderer into offscreen surfaces, with backdrop blurs and materials, and compared with the CPU reference at every scale of the suite in either format, offscreen and presented to a Win32 window never shown; attach, resize, detach and lose windows; skipped where no adapter, WARP among them, starts");
     conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
     check_step.dependOn(&conformance_tests.step);
 }

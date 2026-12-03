@@ -83,11 +83,9 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     }
 }
 
-/// zui's tour on this host, drawn by the sokol renderer: on
-/// Windows through a Direct3D 11 swapchain that DirectComposition composes
-/// over the window's backdrop, on Linux with OpenGL through EGL.
+/// zui's tour on this host, drawn by `windowRenderer`'s renderer.
 fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+    const window_renderer = windowRenderer(b, target, optimize, core_options) orelse return null;
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const tour = b.addExecutable(.{
         .name = "zui-host-tour",
@@ -99,7 +97,7 @@ fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
                 .{ .name = "zui_host", .module = host_module },
                 .{ .name = "zui", .module = core.module("zui") },
                 .{ .name = "zui_app", .module = core.module("zui_app") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
                 .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") },
             },
@@ -114,9 +112,9 @@ fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
     return tour;
 }
 
-/// zui's test card on this host, drawn by the sokol renderer as the tour is.
+/// zui's test card on this host, drawn by the renderer the tour is.
 fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+    const window_renderer = windowRenderer(b, target, optimize, core_options) orelse return null;
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const test_card = b.addExecutable(.{
         .name = "zui-host-test-card",
@@ -128,7 +126,7 @@ fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
                 .{ .name = "zui_host", .module = host_module },
                 .{ .name = "zui", .module = core.module("zui") },
                 .{ .name = "zui_app", .module = core.module("zui_app") },
-                .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") },
+                window_renderer,
                 .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
                 .{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.on(target, optimize)).module("zui_test_card") },
             },
@@ -494,6 +492,17 @@ fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
     if (b.args) |arguments| run_accessible.addArgs(arguments);
     b.step("accessible", "Show zui_widgets controls to UI Automation, for Narrator and Accessibility Insights (`-- --frames 30` quits)").dependOn(&run_accessible.step);
     check_step.dependOn(&accessible.step);
+}
+
+/// The renderer's module `examples/window_renderer.zig` draws the tour's
+/// and the test card's windows with: the GPU renderer on Windows, the sokol
+/// renderer on Linux, null until sokol's libraries are fetched.
+fn windowRenderer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) ?std.Build.Module.Import {
+    if (target.result.os.tag == .windows) {
+        return .{ .name = "zui_gpu_renderer", .module = b.dependency("zui_gpu_renderer", core_options.on(target, optimize)).module("zui_gpu_renderer") };
+    }
+    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
+    return .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") };
 }
 
 /// The sokol renderer's package, once it has declared `module_name`: until its

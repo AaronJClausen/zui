@@ -233,3 +233,17 @@ test "negative zero and every NaN hash as zero and one NaN, and a changed field 
     const at_comptime = comptime zui_design.hashCommands(&[_]Command{rectangle});
     try testing.expectEqual(at_comptime, zui_design.hashCommands(&[_]Command{rectangle}));
 }
+
+const Texture = enum(u32) { _ };
+
+/// An image handle as a GPU renderer's: a texture of a non-exhaustive enum.
+const TextureImage = struct { texture: Texture, size: [2]u32 };
+
+test "a command holding a non-exhaustive enum hashes it by its integer" {
+    const Command = zui.Context(.{ .limits = .{ .max_elements = 4 }, .Text = HalfEmText, .ImageHandle = TextureImage }).RenderCommand;
+    const first: Command = .{ .bounds = .{ .x = 0, .y = 0, .width = 8, .height = 8 }, .id = 1, .payload = .{ .image = .{ .handle = .{ .texture = @enumFromInt(3), .size = .{ 8, 8 } } } } };
+    var other_texture = first;
+    other_texture.payload.image.handle.texture = @enumFromInt(4);
+    try testing.expectEqual(zui_design.hashCommands(&[_]Command{first}), zui_design.hashCommands(&[_]Command{first}));
+    try testing.expect(zui_design.hashCommands(&[_]Command{first}) != zui_design.hashCommands(&[_]Command{other_texture}));
+}

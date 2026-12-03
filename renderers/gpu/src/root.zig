@@ -35,5 +35,6 @@ pub const Default = Renderer(.{ .backends = default_backends });
 test {
     _ = renderer;
     _ = @import("drawing_pipelines.zig");
+    _ = @import("sdr_white.zig");
     _ = @import("tests.zig");
 }

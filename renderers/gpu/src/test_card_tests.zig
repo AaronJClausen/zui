@@ -60,7 +60,7 @@ const CardThroughRenderer = struct {
         try card.reference.draw(frame, card_size, .sdr);
         try card.renderer.zuiSubmit(.offscreen(.{ .pixel_size = card_size }), frame);
         try card.renderer.diagnostics.check();
-        try card.renderer.readOffscreen(.main, std.mem.sliceAsBytes(&card.drawn));
+        try card.renderer.readFrame(.main, std.mem.sliceAsBytes(&card.drawn));
     }
 };
 

@@ -30,7 +30,7 @@ renderer.clear_color = background;
 const logo = try renderer.makeImage(.{ .size = .{ 64, 64 }, .rgba = logo_rgba });
 // ... declare the UI, ui.image(logo, ...) among it ...
 try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
-try renderer.readOffscreen(.main, pixels);
+try renderer.readFrame(.main, pixels);
 ```
 
 ## What it draws
@@ -64,15 +64,47 @@ transforms, extended colors, backdrop blurs and materials.
   `makeImage`, changed by `updateImage` and freed by `destroyImage`, up
   to `Options.max_images`; `MaterialHandle` is `zui_gpu.Material`.
 
+## Windows
+
+`zui_surfaces` holds `offscreen` and the native windows the backends
+named present to: `win32` through Direct3D 12 so far; Wayland and X11
+come with `18-gpu:09-gpu-renderer`'s slice 3. The window `init` is given
+in `setup.surface` gets its swapchain there, each later one at
+`zuiAttachSurface`, and `zuiDetachSurface` frees it, all within
+`max_surfaces`.
+
+- A window's frame is drawn into its texture, then copied into its
+  swapchain by the present pipeline; `readFrame` reads the frame before
+  it was presented, and `swapchainOf` names the swapchain, for reading
+  back what it shows.
+- A swapchain is resized, or made again in another output format, before
+  a frame of another size or format is drawn, so the frame acknowledges
+  the size the host gave. A present that returns `error.OutOfDate`
+  resizes it and presents the frame again, counted in
+  `presents_out_of_date`; `error.SurfaceLost` and `error.DeviceLost` are
+  returned from `zuiSubmit`.
+- An `.scrgb_fp16` window is presented at the monitor's SDR white, read
+  from Windows' display configuration at most every half second.
+- A Win32 swapchain is premultiplied, so a system material the host lays
+  behind the window shows where the frame is transparent.
+
+```zig
+try renderer.init(.{ .gpa = gpa, .io = io, .surface = main_window }, &text);
+try renderer.zuiAttachSurface(inspector_window);
+try renderer.zuiSubmit(inspector_window, inspector_frame);
+renderer.zuiDetachSurface(inspector_window);
+```
+
 What building a scene left out is in `diagnostics` and
 `frames_left_out`, the backend's in `gpuDiagnostics()`, and each frame's
 passes, draws and bytes uploaded in `last_frame`.
 
 ## Limits
 
-- It draws `offscreen` surfaces alone; a window is
-  `error.UnsupportedSurface` until `18-gpu:09-gpu-renderer`'s slices 2
-  and 3.
+- It presents to Win32 windows alone; a Wayland or X11 window is
+  `error.UnsupportedSurface` until `18-gpu:09-gpu-renderer`'s slice 3.
+- `zui_gpu.Material` offers no patterns, so the tour's Harbour map draws
+  its materials as their fallbacks.
 - With no backend starting, `init` returns `error.NoBackendStarted` and
   `startReport()` says why each failed; drawing through the CPU renderer
   instead comes with the item's slice 5.
@@ -91,8 +123,12 @@ From this directory:
   debug layer, offscreen, at a scale of 1 with backdrop blurs and a
   material of its own (`src/solid_material.zig`), and against the CPU
   reference at scales of 1, 1.25, 1.5 and 2 in `.sdr` and `.scrgb_fp16`,
-  printing the largest difference at each. `ZUI_DIRECT3D12_ADAPTER=warp`
-  runs both on WARP.
+  offscreen and presented to a Win32 window never shown, printing the
+  largest difference at each; a second window attached, drawn and
+  detached and the first resized with an allocator that fails after
+  `init`; the swapchain read back after the present pass, an scRGB one's
+  at the SDR white; and a window resized behind the renderer's back,
+  then destroyed. `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP.
 - `zig build check`, `zig build fmt`.
 
 The solid material's DXBC is `src/solid_material.frag.hlsl` compiled by

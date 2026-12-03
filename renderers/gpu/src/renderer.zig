@@ -4,6 +4,7 @@ const zui_gpu = @import("zui_gpu");
 const zui_draw = @import("zui_draw");
 const zui_glyphs = @import("zui_glyphs");
 const drawing_pipelines = @import("drawing_pipelines.zig");
+const SdrWhite = @import("sdr_white.zig").SdrWhite;
 
 const pipelines = zui_gpu.pipelines;
 const Colors = pipelines.Colors;
@@ -54,9 +55,12 @@ pub const FrameCounts = struct {
 /// the CPU reference's within `zui_testing.reference_tolerances`. It
 /// draws every corner shape the device draws, gradients, shadows,
 /// transforms, images, backdrop blurs in two passes, materials by their
-/// pipelines, and colors past SDR white into a `.scrgb_fp16` target. An
-/// `.offscreen` surface is drawn into a texture of its own, which
-/// `readOffscreen` reads back. Everything it holds is reserved at `init`.
+/// pipelines, and colors past SDR white into a `.scrgb_fp16` target.
+/// Every surface's frame is drawn into a texture of its own, which
+/// `readFrame` reads back; a native window's is then presented through
+/// its swapchain, made for the window given to `init` and for each
+/// attached after it, and resized to the size the host gives before a
+/// frame is drawn at it. Everything it holds is reserved at `init`.
 ///
 /// ```zig
 /// const Renderer = zui_gpu_renderer.Renderer(.{ .backends = &.{zui_gpu_direct3d.Direct3D12}, .materials = &.{aurora} });
@@ -74,7 +78,7 @@ pub fn Renderer(comptime options: Options) type {
 
         /// The backends named, of which the first that starts draws.
         pub const Gpu = BackendsGpu;
-        pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+        pub const zui_surfaces: zui.SurfaceKinds = surfacesDrawnThrough(options.backends);
         pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur, .transform, .material });
         pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
         pub const zui_extended_color = true;
@@ -92,9 +96,10 @@ pub fn Renderer(comptime options: Options) type {
         const batch_uniforms_bytes = scene_capacities.batches * uniform_alignment;
         /// Each batch's `DrawUniforms`, then what a pass reads besides: each
         /// material's parameters and each blur's taps.
-        const uniform_bytes_capacity = 2 * batch_uniforms_bytes + @as(u32, options.max_backdrop_blurs) * blur_uniforms_stride;
-        const pass_capacity = 1 + 2 * @as(u16, options.max_backdrop_blurs);
-        const draw_capacity = scene_capacities.batches + 2 * @as(u32, options.max_backdrop_blurs);
+        const uniform_bytes_capacity = 2 * batch_uniforms_bytes + @as(u32, options.max_backdrop_blurs) * blur_uniforms_stride + present_uniforms_bytes;
+        const present_uniforms_bytes = std.mem.alignForward(u32, @sizeOf(pipelines.DrawUniforms), uniform_alignment) + uniform_alignment;
+        const pass_capacity = 2 + 2 * @as(u16, options.max_backdrop_blurs);
+        const draw_capacity = scene_capacities.batches + 2 * @as(u32, options.max_backdrop_blurs) + 1;
         const largest_primitive = @sizeOf(zui_draw.Primitives(zui.ExtendedColor).Primitive);
         const glyph_atlas_side = zui_draw.GlyphAtlas.side;
 
@@ -118,10 +123,27 @@ pub fn Renderer(comptime options: Options) type {
             uniforms: zui_gpu.Buffer,
         };
 
-        /// What a surface is drawn into, made at its first frame and again
-        /// when its size or format changes.
-        const SurfaceTarget = struct {
+        /// What the renderer keeps for one window: the swapchain a native
+        /// window is presented through, and what its frames are drawn into.
+        const SurfaceState = struct {
             window: zui.WindowId,
+            target: ?SurfaceTarget = null,
+            swapchain: ?WindowSwapchain = null,
+        };
+
+        const WindowSwapchain = struct {
+            handle: zui_gpu.Swapchain,
+            size: [2]u32,
+            format: zui.OutputFormat,
+            /// A present found the window resized after the swapchain was,
+            /// so the next frame resizes it even at the size it has.
+            resize_due: bool = false,
+            sdr_white: SdrWhite = .{},
+        };
+
+        /// What a surface's frame is drawn into, made at its first frame
+        /// and again when its size or format changes.
+        const SurfaceTarget = struct {
             size: [2]u32,
             format: zui.OutputFormat,
             scene: zui_gpu.Texture,
@@ -141,7 +163,7 @@ pub fn Renderer(comptime options: Options) type {
         uniform_bytes: []align(16) u8 = &.{},
         passes: []zui_gpu.Pass = &.{},
         draws: []zui_gpu.Draw = &.{},
-        surfaces: [max_surfaces]?SurfaceTarget = @splat(null),
+        surfaces: [max_surfaces]?SurfaceState = @splat(null),
         glyph_atlas_written: bool = false,
         /// What building the last frame's scene left out and lowered.
         diagnostics: zui_draw.Diagnostics = .{},
@@ -151,15 +173,21 @@ pub fn Renderer(comptime options: Options) type {
         /// `Options.max_backdrop_blurs` in a frame.
         backdrop_blurs_lowered: u32 = 0,
         last_frame: FrameCounts = .{},
+        /// Presents that found their window's size changed since its
+        /// swapchain was sized, each answered by resizing the swapchain and
+        /// presenting the frame again.
+        presents_out_of_date: u32 = 0,
 
         /// Reserves the scene's memory and every table, and starts the first
         /// of the backends that starts, with the drawing stage's pipelines
         /// and the application's materials, logging which started and why
-        /// each before it did not. `text` is the text contract frames are
-        /// measured with, or anything `zui_glyphs.Fonts.of` erases, and
-        /// outlives the renderer. Nothing is allocated after it. With no
-        /// backend starting it returns `error.NoBackendStarted`, and
-        /// `startReport()` says why each failed.
+        /// each before it did not, then makes the swapchain of
+        /// `setup.surface` when it is a native window. `text` is the text
+        /// contract frames are measured with, or anything
+        /// `zui_glyphs.Fonts.of` erases, and outlives the renderer. Nothing
+        /// is allocated after it. With no backend starting it returns
+        /// `error.NoBackendStarted`, and `startReport()` says why each
+        /// failed.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             const gpa = setup.gpa;
             self.* = .{ .gpa = gpa, .fonts = .of(text) };
@@ -189,6 +217,7 @@ pub fn Renderer(comptime options: Options) type {
             };
             log.info("{f}", .{ReportText{ .report = self.gpu.report() }});
             self.tables = try self.makeTables();
+            if (setup.surface) |surface| if (presentsTo(surface)) try self.zuiAttachSurface(surface);
         }
 
         fn makeTables(self: *Self) !Tables {
@@ -252,15 +281,84 @@ pub fn Renderer(comptime options: Options) type {
             self.gpu.destroyImage(image);
         }
 
+        /// Makes the swapchain of another native window, so `zuiSubmit` can
+        /// present into it; one already made is left as it is. Up to
+        /// `max_surfaces` surfaces are kept at once, past which it returns
+        /// `error.TooManySurfaces`.
+        pub fn zuiAttachSurface(self: *Self, surface: zui.Surface) !void {
+            if (!presentsTo(surface)) return error.UnsupportedSurface;
+            if (!self.gpu.isStarted()) return error.RendererNotStarted;
+            const state = try self.stateFor(surface.window);
+            if (state.swapchain != null) return;
+            state.swapchain = self.makeSwapchain(surface) catch |err| {
+                if (state.target == null) self.forget(state);
+                return err;
+            };
+        }
+
+        /// Frees what the renderer keeps for `surface`'s window, its
+        /// swapchain and the textures its frames were drawn into, before the
+        /// window closes.
+        pub fn zuiDetachSurface(self: *Self, surface: zui.Surface) void {
+            if (!self.gpu.isStarted()) return;
+            const state = self.stateOf(surface.window) orelse return;
+            self.forget(state);
+        }
+
+        fn presentsTo(surface: zui.Surface) bool {
+            const kind = surface.kind();
+            return kind != .offscreen and zui_surfaces.contains(kind);
+        }
+
+        fn stateOf(self: *Self, window: zui.WindowId) ?*SurfaceState {
+            for (&self.surfaces) |*slot| if (slot.*) |*state| if (state.window == window) return state;
+            return null;
+        }
+
+        fn stateFor(self: *Self, window: zui.WindowId) error{TooManySurfaces}!*SurfaceState {
+            if (self.stateOf(window)) |state| return state;
+            for (&self.surfaces) |*slot| if (slot.* == null) {
+                slot.* = .{ .window = window };
+                return &slot.*.?;
+            };
+            return error.TooManySurfaces;
+        }
+
+        fn forget(self: *Self, state: *SurfaceState) void {
+            if (state.target) |target| self.releaseTargets(target);
+            if (state.swapchain) |swapchain| self.gpu.destroySwapchain(swapchain.handle);
+            for (&self.surfaces) |*slot| if (slot.*) |*held| if (held == state) {
+                slot.* = null;
+                return;
+            };
+        }
+
+        fn makeSwapchain(self: *Self, surface: zui.Surface) !WindowSwapchain {
+            var description: zui_gpu.SwapchainDescription = .of(surface);
+            // A Win32 host lays its system material behind the window without saying so, and it shows only through a premultiplied swapchain.
+            if (surface.kind() == .win32) description.transparent = true;
+            const handle = try self.gpu.createSwapchain(surface, description);
+            return .{ .handle = handle, .size = surface.pixel_size, .format = surface.format };
+        }
+
         /// Draws `frame`, a `*const Ui.Frame`, into `surface`, cleared to
-        /// `clear_color`. An error from the device, `error.DeviceLost` among
-        /// them, is returned, and the frame is not drawn.
+        /// `clear_color`, and presents it to a native window, whose
+        /// swapchain is made or resized first where it is not the size and
+        /// format of `surface`. A present that finds the window resized since
+        /// is answered by resizing the swapchain and presenting the frame
+        /// again. An error from the device, `error.DeviceLost` among them, or
+        /// `error.SurfaceLost` for a window that is gone, is returned.
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
-            if (surface.kind() != .offscreen) return error.UnsupportedSurface;
+            if (surface.kind() != .offscreen and !presentsTo(surface)) return error.UnsupportedSurface;
             if (!self.gpu.isStarted()) return error.RendererNotStarted;
             if (self.gpu.lost()) return error.DeviceLost;
-            if (surface.pixel_size[0] == 0 or surface.pixel_size[1] == 0) return;
-            const target = try self.targetFor(surface);
+            if (surface.pixel_size[0] == 0 or surface.pixel_size[1] == 0) {
+                self.last_frame = .{};
+                return;
+            }
+            const state = try self.stateFor(surface.window);
+            const swapchain = try self.swapchainFor(state, surface);
+            const target = try self.targetFor(state, surface);
 
             const commands = frame.commands();
             const Builder = zui_draw.SceneBuilder(@typeInfo(@TypeOf(commands)).pointer.child);
@@ -279,11 +377,14 @@ pub fn Renderer(comptime options: Options) type {
 
             var counts: FrameCounts = .{};
             try self.writeScene(scene, &counts);
-            const recorded = try self.recordPasses(scene, commands, target, colors, &counts);
-            try self.gpu.execute(self.passes[0..recorded.passes]);
+            const presented_to: ?PresentedTo = if (swapchain) |held| .{ .swapchain = held, .window = surface.nativeWindow().? } else null;
+            const recorded = try self.recordPasses(scene, commands, target, colors, presented_to, &counts);
+            const passes = self.passes[0..recorded.passes];
+            try self.gpu.execute(passes);
             counts.passes = recorded.passes;
             counts.draws = recorded.draws;
             self.last_frame = counts;
+            if (swapchain) |held| try self.present(held, passes);
         }
 
         fn drawsMaterials(colors: Colors, output: zui.OutputFormat) bool {
@@ -291,24 +392,57 @@ pub fn Renderer(comptime options: Options) type {
             return options.materials.len > 0 and colors == target.colors and output == target.output;
         }
 
-        fn targetFor(self: *Self, surface: zui.Surface) !*SurfaceTarget {
-            const slot = for (&self.surfaces) |*slot| {
-                if (slot.*) |held| if (held.window == surface.window) break slot;
-            } else for (&self.surfaces) |*slot| {
-                if (slot.* == null) break slot;
-            } else return error.TooManySurfaces;
-            if (slot.*) |held| {
-                if (std.mem.eql(u32, &held.size, &surface.pixel_size) and held.format == surface.format) return &slot.*.?;
+        /// The swapchain `surface` is presented through, of its size and
+        /// format, or null for an offscreen surface, whose window's swapchain
+        /// is freed.
+        fn swapchainFor(self: *Self, state: *SurfaceState, surface: zui.Surface) !?*WindowSwapchain {
+            if (!presentsTo(surface)) {
+                if (state.swapchain) |held| self.gpu.destroySwapchain(held.handle);
+                state.swapchain = null;
+                return null;
+            }
+            if (state.swapchain) |held| if (held.format != surface.format) {
+                self.gpu.destroySwapchain(held.handle);
+                state.swapchain = null;
+            };
+            if (state.swapchain == null) state.swapchain = try self.makeSwapchain(surface);
+            const held = &state.swapchain.?;
+            if (held.resize_due or !std.mem.eql(u32, &held.size, &surface.pixel_size)) {
+                try self.gpu.resizeSwapchain(held.handle, surface.pixel_size);
+                held.size = surface.pixel_size;
+                held.resize_due = false;
+            }
+            return held;
+        }
+
+        fn present(self: *Self, swapchain: *WindowSwapchain, passes: []const zui_gpu.Pass) !void {
+            self.gpu.present(swapchain.handle) catch |err| switch (err) {
+                error.OutOfDate => {
+                    self.presents_out_of_date += 1;
+                    try self.gpu.resizeSwapchain(swapchain.handle, swapchain.size);
+                    try self.gpu.execute(passes);
+                    self.gpu.present(swapchain.handle) catch |again| switch (again) {
+                        error.OutOfDate => swapchain.resize_due = true,
+                        else => |other| return other,
+                    };
+                },
+                else => |other| return other,
+            };
+        }
+
+        fn targetFor(self: *Self, state: *SurfaceState, surface: zui.Surface) !*SurfaceTarget {
+            if (state.target) |held| {
+                if (std.mem.eql(u32, &held.size, &surface.pixel_size) and held.format == surface.format) return &state.target.?;
                 self.releaseTargets(held);
-                slot.* = null;
+                state.target = null;
             }
             const scene = try self.gpu.createTexture(.{
                 .size = surface.pixel_size,
                 .format = drawing_pipelines.textureFormatOf(surface.format),
                 .uses = .initMany(&.{ .render_target, .sampled, .read_back }),
             });
-            slot.* = .{ .window = surface.window, .size = surface.pixel_size, .format = surface.format, .scene = scene };
-            return &slot.*.?;
+            state.target = .{ .size = surface.pixel_size, .format = surface.format, .scene = scene };
+            return &state.target.?;
         }
 
         fn releaseTargets(self: *Self, target: SurfaceTarget) void {
@@ -343,9 +477,16 @@ pub fn Renderer(comptime options: Options) type {
 
         const Recorded = struct { passes: u32, draws: u32 };
 
+        /// The window a frame is presented to, and its swapchain.
+        const PresentedTo = struct {
+            swapchain: *WindowSwapchain,
+            window: zui.Surface.NativeWindow,
+        };
+
         /// One pass of the scene's batches, broken at each backdrop blur by
-        /// the blur's pass along rows; each batch's uniforms written once.
-        fn recordPasses(self: *Self, scene: anytype, commands: anytype, target: *SurfaceTarget, colors: Colors, counts: *FrameCounts) !Recorded {
+        /// the blur's pass along rows, then a window's present pass; each
+        /// batch's uniforms written once.
+        fn recordPasses(self: *Self, scene: anytype, commands: anytype, target: *SurfaceTarget, colors: Colors, presented_to: ?PresentedTo, counts: *FrameCounts) !Recorded {
             const tables = self.tables.?;
             const Primitive = @typeInfo(@TypeOf(scene.primitives)).pointer.child;
             const scene_target: zui_gpu.Target = .{ .texture = target.scene };
@@ -407,9 +548,24 @@ pub fn Renderer(comptime options: Options) type {
                 };
                 recorder.add(batch_draw);
             }
+            if (presented_to) |presented| recordPresent(&recorder, &uniforms, target, presented);
             recorder.end();
             counts.bytes_uploaded += try uniforms.flush(&self.gpu, scene.batches.len);
             return .{ .passes = recorder.pass_count, .draws = recorder.draw_count };
+        }
+
+        /// The scene copied into the window's swapchain, an `.scrgb_fp16`
+        /// one's at the monitor's SDR white.
+        fn recordPresent(recorder: *PassRecorder, uniforms: *UniformWriter, target: *const SurfaceTarget, presented: PresentedTo) void {
+            const swapchain_size: [2]f32 = .{ @floatFromInt(target.size[0]), @floatFromInt(target.size[1]) };
+            var copy: zui_gpu.Draw = .{ .pipeline = drawing_pipelines.present(target.format), .vertex_count = pipelines.vertex_count };
+            copy.textures[pipelines.texture_slots.source] = target.scene;
+            copy.uniforms[pipelines.uniform_ranges.draw] = uniforms.writePass(pipelines.DrawUniforms{ .target_size = swapchain_size });
+            if (target.format == .scrgb_fp16) {
+                copy.uniforms[pipelines.uniform_ranges.pass] = uniforms.writePass(pipelines.PresentUniforms{ .sdr_white = presented.swapchain.sdr_white.of(presented.window) });
+            }
+            recorder.begin(.{ .target = .{ .swapchain = presented.swapchain.handle }, .load = .{ .clear = @splat(0) } });
+            recorder.add(copy);
         }
 
         fn bindTables(draw: *zui_gpu.Draw, tables: Tables) void {
@@ -417,14 +573,21 @@ pub fn Renderer(comptime options: Options) type {
             draw.textures[pipelines.texture_slots.transforms] = tables.transforms;
         }
 
-        /// The last frame drawn into the offscreen surface of `window`, read
-        /// back whole into `into`, rows from the top, premultiplied: 4 bytes
-        /// a pixel for `.sdr`, holding sRGB's encoding, or 4 half floats for
-        /// `.scrgb_fp16`, holding it extended past SDR white.
-        pub fn readOffscreen(self: *Self, window: zui.WindowId, into: []u8) !void {
-            const target = for (&self.surfaces) |*slot| {
-                if (slot.*) |*held| if (held.window == window) break held;
-            } else return error.NothingDrawn;
+        /// The swapchain the native window `window` is presented through,
+        /// for reading back what it shows, or null for none.
+        pub fn swapchainOf(self: *Self, window: zui.WindowId) ?zui_gpu.Swapchain {
+            const state = self.stateOf(window) orelse return null;
+            return if (state.swapchain) |held| held.handle else null;
+        }
+
+        /// The last frame drawn for the surface of `window`, before a native
+        /// window's was presented, read back whole into `into`, rows from
+        /// the top, premultiplied: 4 bytes a pixel for `.sdr`, holding sRGB's
+        /// encoding, or 4 half floats for `.scrgb_fp16`, holding it extended
+        /// past SDR white.
+        pub fn readFrame(self: *Self, window: zui.WindowId, into: []u8) !void {
+            const state = self.stateOf(window) orelse return error.NothingDrawn;
+            const target = state.target orelse return error.NothingDrawn;
             return self.gpu.readTexture(target.scene, .whole(target.size), into);
         }
 
@@ -517,6 +680,16 @@ fn tupleOf(comptime types: []const type) @Tuple(&@as([types.len]type, @splat(typ
     var tuple: @Tuple(&@as([types.len]type, @splat(type))) = undefined;
     inline for (types, 0..) |T, index| tuple[index] = T;
     return tuple;
+}
+
+/// The native windows a renderer presents to, where one of its backends
+/// does too.
+const presented_window_kinds: zui.SurfaceKinds = .initOne(.win32);
+
+fn surfacesDrawnThrough(comptime backends: []const type) zui.SurfaceKinds {
+    var kinds: zui.SurfaceKinds = .initOne(.offscreen);
+    for (backends) |Backend| kinds.setUnion(Backend.zui_surfaces.intersectWith(presented_window_kinds));
+    return kinds;
 }
 
 fn everyBackendDeclaresRenderThread(comptime backends: []const type) bool {

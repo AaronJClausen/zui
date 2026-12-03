@@ -38,7 +38,7 @@ its calls is `31-compute:02-adopt-a-device`'s, and later items'.
 
 **Done when.**
 
-- [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
+- [x] the backend passes `17-draw:04-conformance-on-the-reference`'s
   suite, in SDR and in scRGB
 
 **Waits for** `18-gpu:02-shaders`,
@@ -88,11 +88,16 @@ scene's largest difference is the same offscreen and in the window, on
 both adapters: 2 levels, on a glyph's pixel at (53, 6) in `rest`,
 `hovered`, `pressed`, `focused` and `scrolled`, and on a rectangle's
 interior pixel at (80, 7) in `dialog`. The `gpu-direct3d` job runs the
-step on WARP, unverified until CI runs it. What remains: the renderer
-suite of `17-draw:04-conformance-on-the-reference`, in SDR and in scRGB,
-which needs a renderer to drive the backend, `18-gpu:09-gpu-renderer`.
-The tour and the test card on the Windows host with no sokol moved to
-that item, and `composition.c`'s removal to `18-gpu:08-retire-sokol`.
+step on WARP, unverified until CI runs it. The renderer suite of
+`17-draw:04-conformance-on-the-reference` now runs through the GPU
+renderer of `18-gpu:09-gpu-renderer` on Direct3D 12, on the RTX 2060
+SUPER and on WARP, offscreen and presented to a Win32 window never
+shown, in SDR and in scRGB, within the CPU reference's tolerances at
+scales of 1, 1.25, 1.5 and 2 (largest differences 2 levels in SDR, at
+most 1.33 in scRGB), so its *Done when* is met here; CI's run of it on
+WARP, in the `renderers/gpu/` job, is unverified until CI runs it. The
+tour and the test card on the Windows host with no sokol moved to that
+item, and `composition.c`'s removal to `18-gpu:08-retire-sokol`.
 `gpu/direct3d/src/card_drawing.zig` still copies `gpu/gl/`'s; the two
 give way to the renderer's tests on each backend, and are not merged
 before it.

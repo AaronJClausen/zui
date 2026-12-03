@@ -428,8 +428,8 @@ pub const PermutationKey = struct {
 /// every build mode and on every target: each command's fields in their
 /// declared order, integers little-endian at fixed widths, floats by their
 /// bits with `-0` taken as `0` and every NaN as one, enums and union tags by
-/// name and text by its bytes; never padding or a pointer. It runs at
-/// comptime too.
+/// name, a non-exhaustive enum, such as a handle, by its integer, and text
+/// by its bytes; never padding or a pointer. It runs at comptime too.
 ///
 /// ```zig
 /// const frame = ui.endFrame();
@@ -457,7 +457,7 @@ fn hashValue(hasher: *std.hash.Wyhash, value: anytype) void {
             const normalized: T = if (std.math.isNan(value)) std.math.nan(T) else if (value == 0) 0 else value;
             hashValue(hasher, @as(Bits, @bitCast(normalized)));
         },
-        .@"enum" => hashName(hasher, @tagName(value)),
+        .@"enum" => |enumeration| if (enumeration.is_exhaustive) hashName(hasher, @tagName(value)) else hashValue(hasher, @intFromEnum(value)),
         .optional => if (value) |present| {
             hasher.update(&.{1});
             hashValue(hasher, present);

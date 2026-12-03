@@ -26,10 +26,10 @@ slices it then.
 | Item | Status |
 |---|---|
 | `18-gpu:02-shaders` The shaders | in progress, waiting on CI |
-| `18-gpu:03-direct3d` Direct3D | in progress |
+| `18-gpu:03-direct3d` Direct3D | in progress: *Done when* met here, the renderer suite in SDR and scRGB through `18-gpu:09-gpu-renderer`; waiting on CI's WARP run |
 | `18-gpu:04-opengl` OpenGL and OpenGL ES | in progress |
 | `18-gpu:05-webgl2` WebGL 2 | not started |
 | `18-gpu:06-vulkan` Vulkan | not started |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |
-| `18-gpu:09-gpu-renderer` The GPU renderer | in progress: slice 1, offscreen on Direct3D 12 (a GPU and WARP), done; OpenGL and OpenGL ES waiting on Linux; next, slice 2, Windows' windows |
+| `18-gpu:09-gpu-renderer` The GPU renderer | in progress: slices 1 and 2, offscreen and Win32 windows on Direct3D 12 (a GPU and WARP), and the native host's tour and test card on it on Windows, done; OpenGL and OpenGL ES waiting on Linux; next, slice 3, Wayland and X11 windows |

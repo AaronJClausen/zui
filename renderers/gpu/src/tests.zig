@@ -110,7 +110,7 @@ test "a frame with a backdrop blur is drawn in three passes, the blur's two draw
     try testing.expect(renderer.last_frame.bytes_uploaded > 0);
     try testing.expectEqual(0, renderer.backdrop_blurs_lowered);
     var drawn: [100 * 60 * 4]u8 = undefined;
-    try renderer.readOffscreen(.main, &drawn);
+    try renderer.readFrame(.main, &drawn);
 
     const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 100, 60 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
     try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(window, frame));

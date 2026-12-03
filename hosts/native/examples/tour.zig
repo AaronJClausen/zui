@@ -1,6 +1,6 @@
-//! zui's tour on this host, drawn by the sokol renderer in TrueType fonts:
-//! on Windows through a Direct3D 11 swapchain composed over the window's
-//! backdrop, on Linux with OpenGL through EGL.
+//! zui's tour on this host in TrueType fonts, drawn on Windows by the GPU
+//! renderer through a Direct3D 12 swapchain composed over the window's
+//! backdrop, and on Linux by the sokol renderer with OpenGL through EGL.
 //!
 //! ```sh
 //! zig build tour                               # interactive window
@@ -19,17 +19,17 @@ const zui_app = @import("zui_app");
 const zui_host = @import("zui_host");
 const zui_truetype = @import("zui_truetype");
 const zui_tour = @import("zui_tour");
-const SokolRenderer = @import("sokol_renderer.zig").SokolRenderer;
+const window_renderer = @import("window_renderer.zig");
 const capture = @import("capture.zig");
 
-const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text, .renderer_name = window_renderer.name });
 
-/// The window is always shown: the sokol renderer draws only into a window
-/// the compositor shows.
+/// The window is always shown, as the sokol renderer draws only into a
+/// window the compositor shows.
 pub fn main(init: std.process.Init) !void {
     const options = try zui_tour.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
     if (options.list_screens) return listOfferedScreens(init.io);
-    try zui_tour.run(TourOnHost, init, .{ .title = "zui tour (zui_host, sokol)", .size = .{ 1440, 900 }, .title_bar = .custom });
+    try zui_tour.run(TourOnHost, init, .{ .title = "zui tour (zui_host, " ++ window_renderer.name ++ ")", .size = .{ 1440, 900 }, .title_bar = .custom });
 }
 
 /// `--list-screens`: the screens this target is offered, one a line, on
