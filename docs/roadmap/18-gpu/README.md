@@ -32,4 +32,4 @@ slices it then.
 | `18-gpu:06-vulkan` Vulkan | not started |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |
-| `18-gpu:09-gpu-renderer` The GPU renderer | in progress: slices 1 and 2, offscreen and Win32 windows on Direct3D 12 (a GPU and WARP), and the native host's tour and test card on it on Windows, done; OpenGL and OpenGL ES waiting on Linux; next, slice 3, Wayland and X11 windows |
+| `18-gpu:09-gpu-renderer` The GPU renderer | in progress: slices 1 to 3, offscreen, Win32 windows on Direct3D 12 (a GPU and WARP) and Wayland and X11 windows on OpenGL and OpenGL ES, and the native host's tour and test card on it on Windows and Linux, done; next, slice 4, every other target of `hosts/native/` |

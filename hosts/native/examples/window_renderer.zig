@@ -1,14 +1,11 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const zui = @import("zui");
 
-/// The renderer the tour and the test card draw this host's windows with:
-/// the GPU renderer on Windows, the sokol renderer on Linux until the GPU
-/// renderer presents to Wayland and X11 windows.
-pub const WindowRenderer = if (builtin.os.tag == .windows) GpuRenderer else @import("sokol_renderer.zig").SokolRenderer;
+/// The renderer the tour and the test card draw this host's windows with.
+pub const WindowRenderer = GpuRenderer;
 
 /// The name the tour and the test card show `WindowRenderer` by.
-pub const name = if (builtin.os.tag == .windows) "gpu" else "sokol";
+pub const name = "gpu";
 
 /// `zui_gpu_renderer.Default` as `zui_app` opens one on this host, with
 /// the frames that left a command out counted for the tour's strip, and

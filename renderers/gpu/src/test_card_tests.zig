@@ -4,14 +4,14 @@ const zui_gpu = @import("zui_gpu");
 const zui_draw = @import("zui_draw");
 const zui_testing = @import("zui_testing");
 const zui_gpu_direct3d = @import("zui_gpu_direct3d");
+const zui_gpu_gl = @import("zui_gpu_gl");
 const zui_gpu_renderer = @import("zui_gpu_renderer");
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
 const approved = @import("test_card_approved_images");
+const backend_under_test = @import("backend_under_test.zig");
 
 const testing = std.testing;
-const OnDirect3D12 = zui_gpu_renderer.Renderer(.{ .backends = &.{zui_gpu_direct3d.Direct3D12} });
-const Harness = headless.Harness(OnDirect3D12);
 const card_size = test_card.window_size;
 
 /// The card draws no image, so the reference resolves none.
@@ -23,62 +23,55 @@ const NoImages = struct {
     }
 };
 
-/// The card's scenes drawn through the renderer, whose allocator fails
-/// once `init` is done, beside the CPU reference that says what drew each
-/// pixel. It keeps pointers into itself, so it is initialized where it
-/// stays.
-const CardThroughRenderer = struct {
-    harness: Harness = .{},
-    reference: zui_draw.ConformanceReferenceOf(NoImages) = undefined,
-    failing_after_init: std.testing.FailingAllocator = undefined,
-    renderer: OnDirect3D12 = .{},
-    drawn: [card_size[0] * card_size[1]][4]u8 = undefined,
+/// The card's scenes drawn through the renderer on `Backend` alone, whose
+/// allocator fails once `init` is done, beside the CPU reference that says
+/// what drew each pixel. It keeps pointers into itself, so it is
+/// initialized where it stays.
+fn CardThroughRenderer(comptime Backend: type) type {
+    return struct {
+        const Card = @This();
+        const OnBackend = zui_gpu_renderer.Renderer(.{ .backends = &.{Backend} });
 
-    fn init(card: *CardThroughRenderer, gpa: std.mem.Allocator) !void {
-        card.* = .{ .failing_after_init = .init(gpa, .{}) };
-        try card.harness.init(gpa, testing.io);
-        errdefer card.harness.deinit();
-        try card.reference.init(gpa, &card.harness.text, card_size, .{});
-        errdefer card.reference.deinit(gpa);
-        card.reference.drawn.clear_color = card.harness.card.background();
-        try initOrSkip(&card.renderer, card.failing_after_init.allocator(), &card.harness.text);
-        card.renderer.clear_color = card.harness.card.background();
-        card.failing_after_init.fail_index = card.failing_after_init.alloc_index;
-        card.failing_after_init.resize_fail_index = card.failing_after_init.resize_index;
-    }
+        harness: headless.Harness(OnBackend) = .{},
+        reference: zui_draw.ConformanceReferenceOf(NoImages) = undefined,
+        failing_after_init: std.testing.FailingAllocator = undefined,
+        renderer: OnBackend = .{},
+        drawn: [card_size[0] * card_size[1]][4]u8 = undefined,
 
-    fn deinit(card: *CardThroughRenderer, gpa: std.mem.Allocator) void {
-        card.renderer.deinit();
-        card.reference.deinit(gpa);
-        card.harness.deinit();
-    }
-
-    fn draw(card: *CardThroughRenderer, scene: test_card.Scene) !void {
-        const frame = card.harness.heldFrame(scene);
-        defer card.harness.ui.release(frame);
-        try frame.diagnostics.check();
-        try card.reference.draw(frame, card_size, .sdr);
-        try card.renderer.zuiSubmit(.offscreen(.{ .pixel_size = card_size }), frame);
-        try card.renderer.diagnostics.check();
-        try card.renderer.readFrame(.main, std.mem.sliceAsBytes(&card.drawn));
-    }
-};
-
-/// Started with the debug layer where it is installed, or the test
-/// skipped, saying why, where no adapter, WARP among them, starts.
-fn initOrSkip(renderer: *OnDirect3D12, gpa: std.mem.Allocator, text: anytype) !void {
-    renderer.init(.{ .gpa = gpa, .io = testing.io, .surface = null, .preferences = .{ .validation = true } }, text) catch |err| {
-        const outcome = renderer.startReport().attempts[0].outcome;
-        if (outcome == .failed and (outcome.failed == error.DriverMissing or outcome.failed == error.NoSuitableAdapter)) {
-            std.debug.print("skipped, as Direct3D 12 did not start ({t})\n", .{outcome.failed});
-            return error.SkipZigTest;
+        fn init(card: *Card, gpa: std.mem.Allocator) !void {
+            card.* = .{ .failing_after_init = .init(gpa, .{}) };
+            try card.harness.init(gpa, testing.io);
+            errdefer card.harness.deinit();
+            try card.reference.init(gpa, &card.harness.text, card_size, .{});
+            errdefer card.reference.deinit(gpa);
+            card.reference.drawn.clear_color = card.harness.card.background();
+            try backend_under_test.initOrSkip(&card.renderer, card.failing_after_init.allocator(), testing.io, null, &card.harness.text);
+            card.renderer.clear_color = card.harness.card.background();
+            card.failing_after_init.fail_index = card.failing_after_init.alloc_index;
+            card.failing_after_init.resize_fail_index = card.failing_after_init.resize_index;
         }
-        return err;
+
+        fn deinit(card: *Card, gpa: std.mem.Allocator) void {
+            card.renderer.deinit();
+            card.reference.deinit(gpa);
+            card.harness.deinit();
+        }
+
+        fn draw(card: *Card, scene: test_card.Scene) !void {
+            const frame = card.harness.heldFrame(scene);
+            defer card.harness.ui.release(frame);
+            try frame.diagnostics.check();
+            try card.reference.draw(frame, card_size, .sdr);
+            try card.renderer.zuiSubmit(.offscreen(.{ .pixel_size = card_size }), frame);
+            try card.renderer.diagnostics.check();
+            try card.renderer.readFrame(.main, std.mem.sliceAsBytes(&card.drawn));
+        }
     };
 }
 
-test "every scene of the test card, drawn through the renderer on Direct3D 12 with an allocator that fails after init, is its approved image within the reference's tolerance for each kind" {
-    const card = try testing.allocator.create(CardThroughRenderer);
+fn expectEverySceneApproved(comptime Backend: type) !void {
+    if (comptime !backend_under_test.isTriedHere(Backend)) return backend_under_test.skipNotTried(Backend);
+    const card = try testing.allocator.create(CardThroughRenderer(Backend));
     defer testing.allocator.destroy(card);
     try card.init(testing.allocator);
     defer card.deinit(testing.allocator);
@@ -93,7 +86,19 @@ test "every scene of the test card, drawn through the renderer on Direct3D 12 wi
     }
     try testing.expect(!card.failing_after_init.has_induced_failure);
     if (failed) return error.TestUnexpectedResult;
-    try testing.expectEqual(0, card.renderer.gpu.backendAt(0).?.validationErrorCount());
+    try backend_under_test.expectNoValidationErrors(&card.renderer);
+}
+
+test "every scene of the test card, drawn through the renderer on Direct3D 12 with an allocator that fails after init, is its approved image within the reference's tolerance for each kind" {
+    try expectEverySceneApproved(zui_gpu_direct3d.Direct3D12);
+}
+
+test "every scene of the test card, drawn through the renderer on OpenGL with an allocator that fails after init, is its approved image within the reference's tolerance for each kind" {
+    try expectEverySceneApproved(zui_gpu_gl.OpenGl);
+}
+
+test "every scene of the test card, drawn through the renderer on OpenGL ES with an allocator that fails after init, is its approved image within the reference's tolerance for each kind" {
+    try expectEverySceneApproved(zui_gpu_gl.OpenGlEs);
 }
 
 /// Prints each scene's distance from its approved image, which a

@@ -144,7 +144,7 @@ Slices, Windows first, as the owner asks:
 
 **Done when.**
 
-- [ ] `zui_testing.expectRendererConforms` passes through the renderer
+- [x] `zui_testing.expectRendererConforms` passes through the renderer
   on Direct3D 12 (a GPU and WARP), OpenGL and OpenGL ES, compared with
   the CPU reference within `zui_testing.reference_tolerances` at scales
   of 1, 1.25, 1.5 and 2, backdrop blurs and materials included
@@ -154,7 +154,7 @@ Slices, Windows first, as the owner asks:
   and the test card (`--frames 6`) run on the Windows host in Debug and
   ReleaseSafe with no `zui_sokol` in their module graph, ending with no
   overflow and their diagnostics ok
-- [ ] the same on Wayland and X11 through OpenGL
+- [x] the same on Wayland and X11 through OpenGL
 - [x] the tour's draws and bytes uploaded a frame are counted, as
   `17-draw:05-renderers-on-draw` counted the sokol renderer's
 - [x] no allocation after `init`, checked by a test that draws every
@@ -171,7 +171,7 @@ slice 1 needs only what is done: `18-gpu:01-contract`,
 
 **Spec.** §3.2, §16.2, §16.4, §16.8.
 
-**Status.** In progress: slices 1 and 2 done. `renderers/gpu/`, the
+**Status.** In progress: slices 1, 2 and 3 done. `renderers/gpu/`, the
 module `zui_gpu_renderer`, draws `offscreen` surfaces in `.sdr` and
 `.scrgb_fp16` (a half-float texture) through `zui_gpu.Gpu`, with images
 (`makeImage`, `updateImage`, `destroyImage`), materials by their
@@ -239,9 +239,69 @@ To compile the test card on the renderer, `zui_design.hashCommands` now
 hashes a non-exhaustive enum, such as `zui_gpu.Texture` in an image
 handle, by its integer.
 
+Slice 3 presents to Wayland and X11 windows through OpenGL and OpenGL
+ES. `zui_surfaces` gains `wayland` and `x11` where a backend named
+presents to them; the window `init` is given is `StartOptions.surface`,
+so OpenGL starts on that window's EGL display. A Wayland or X11 window
+keeps its alpha only when its surface says `transparent`; Win32's stays
+premultiplied always. OpenGL's window holds its rows from the bottom up,
+so the present pass's `DrawUniforms.rows_count_up` is set for a window
+on OpenGL, OpenGL ES or WebGL 2: without it every window's frame was
+presented upside down, which the presented-frame test caught. OpenGL
+presents `.sdr` windows alone, so an `.scrgb_fp16` window is refused
+with the backend's `error.SurfaceUnsupported` and its reason, from
+`zuiAttachSurface` or `zuiSubmit`, and the window is drawn again once
+asked in `.sdr`; the Linux host offers `.sdr` alone, so `zui_app` never
+asks for one.
+
+The renderer's tests now run on each backend `Default` names on the
+target. `zig build test` draws every scene of the test card through the
+renderer on OpenGL and OpenGL ES with an allocator that fails after
+`init`, each within its approved image's tolerance. `conformance`
+(`src/conformance.zig`, its windows opened by
+`src/conformance_windows.zig` through `libwayland-client.so.0` and
+`libX11.so.6` at run time, every wait bounded at 5 s, the Wayland and
+X11 parts a copy of `gpu/gl/src/conformance.zig`'s, with a second window
+on one connection and an X11 resize added) reruns every time, and runs
+the renderer suite offscreen with backdrop blurs and materials, none
+lowered; against the CPU reference at scales of 1, 1.25, 1.5 and 2,
+offscreen in `.sdr` and `.scrgb_fp16` and presented to a Wayland surface
+with no role, or with `ZUI_HOST_BACKEND=x11` an X11 window never mapped,
+resized to each frame; a second window attached, drawn and detached and
+the first resized, with an allocator that fails after `init`; the
+present pass's copy read back from the window's back buffer before its
+present, upright and equal to the frame; and an scRGB window refused.
+The largest differences, in levels, at scales of 1, 1.25, 1.5 and 2, the
+same through OpenGL and OpenGL ES and on Wayland and X11:
+
+| | offscreen `.sdr` | offscreen `.scrgb_fp16` | a window, `.sdr` |
+|---|---|---|---|
+| NVIDIA GeForce RTX 2060 SUPER, its driver | 2, 2, 2, 2 | 0.39, 1.33, 0.39, 0.39 | 2, 2, 2, 2 |
+| Mesa's llvmpipe (LLVM 23.1.3) | 2, 2, 2, 2 | 0.63, 0.39, 0.39, 0.66 | 2, 2, 2, 2 |
+
+The native host's `tour` and `test-card` draw through it on Linux too:
+`WindowRenderer` is the GPU renderer on every OS, and `windowRenderer`
+no longer declares sokol for them, so their Linux compile lines name
+`zui_gpu_renderer` and no `zui_sokol`. On Hyprland and on Xwayland
+(`ZUI_HOST_BACKEND=x11`), with the RTX 2060 SUPER in Debug and
+ReleaseSafe and with llvmpipe in ReleaseSafe, OpenGL starting each time,
+the tour's `--frames 300 --cycle 30` and `--visit-every-screen 30` (420
+frames) and the test card's `--frames 6` end with 0 layer overflows, 0
+glyph atlas overflows and their diagnostics ok, and `smoke` passes. The
+tour, `--frames 300 --cycle 30`, its window at the size Hyprland's
+tiling gave it:
+
+| | draws, in all | most in a frame | bytes uploaded, in all | most in a frame |
+|---|---|---|---|---|
+| the GPU renderer, OpenGL, Wayland | 720 (2.4 a frame) | 6 | 46.0 MB (153 KB a frame) | 2.2 MB, the frame the atlas is uploaded |
+| the GPU renderer, OpenGL, X11 | 720 (2.4 a frame) | 6 | 46.1 MB (154 KB a frame) | 2.2 MB |
+
+The tour's content follows its clock, so its counts vary between runs:
+the first two Debug runs here, one on Wayland and one on X11, drew no
+frame with a backdrop blur, 600 draws and 19.8 MB in all, and three
+later Debug and ReleaseSafe runs 720.
+
 `init` returns `error.NoBackendStarted` with the report until slice 5.
-Waiting on Linux: the suite through OpenGL and OpenGL ES, which
-`Default` names there and `check` compiles for x86-64 Linux but which
-has not run. `card_drawing.zig` stays in `gpu/direct3d/` and `gpu/gl/`
-until the renderer's tests replace it on each backend. Next, slice 3,
-Wayland and X11 windows through OpenGL, on Linux.
+`card_drawing.zig` stays in `gpu/direct3d/` and `gpu/gl/`, whose own
+tests still draw through it. Next, slice 4: every other target of
+`hosts/native/` on the GPU renderer.

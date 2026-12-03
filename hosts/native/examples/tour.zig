@@ -1,6 +1,6 @@
-//! zui's tour on this host in TrueType fonts, drawn on Windows by the GPU
-//! renderer through a Direct3D 12 swapchain composed over the window's
-//! backdrop, and on Linux by the sokol renderer with OpenGL through EGL.
+//! zui's tour on this host in TrueType fonts, drawn by the GPU renderer:
+//! on Windows through a Direct3D 12 swapchain composed over the window's
+//! backdrop, on Linux with OpenGL, or OpenGL ES, through EGL.
 //!
 //! ```sh
 //! zig build tour                               # interactive window
@@ -24,8 +24,6 @@ const capture = @import("capture.zig");
 
 const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text, .renderer_name = window_renderer.name });
 
-/// The window is always shown, as the sokol renderer draws only into a
-/// window the compositor shows.
 pub fn main(init: std.process.Init) !void {
     const options = try zui_tour.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
     if (options.list_screens) return listOfferedScreens(init.io);

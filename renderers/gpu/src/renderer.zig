@@ -346,8 +346,11 @@ pub fn Renderer(comptime options: Options) type {
         /// swapchain is made or resized first where it is not the size and
         /// format of `surface`. A present that finds the window resized since
         /// is answered by resizing the swapchain and presenting the frame
-        /// again. An error from the device, `error.DeviceLost` among them, or
-        /// `error.SurfaceLost` for a window that is gone, is returned.
+        /// again. An error from the device, `error.DeviceLost` among them,
+        /// `error.SurfaceLost` for a window that is gone, or
+        /// `error.SurfaceUnsupported` for a window in a format its backend
+        /// presents no swapchain in, such as `.scrgb_fp16` on OpenGL, is
+        /// returned.
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
             if (surface.kind() != .offscreen and !presentsTo(surface)) return error.UnsupportedSurface;
             if (!self.gpu.isStarted()) return error.RendererNotStarted;
@@ -377,7 +380,7 @@ pub fn Renderer(comptime options: Options) type {
 
             var counts: FrameCounts = .{};
             try self.writeScene(scene, &counts);
-            const presented_to: ?PresentedTo = if (swapchain) |held| .{ .swapchain = held, .window = surface.nativeWindow().? } else null;
+            const presented_to: ?PresentedTo = if (swapchain) |held| .{ .swapchain = held, .window = surface.nativeWindow().?, .rows_count_up = windowRowsCountUp(capabilities.api) } else null;
             const recorded = try self.recordPasses(scene, commands, target, colors, presented_to, &counts);
             const passes = self.passes[0..recorded.passes];
             try self.gpu.execute(passes);
@@ -481,6 +484,7 @@ pub fn Renderer(comptime options: Options) type {
         const PresentedTo = struct {
             swapchain: *WindowSwapchain,
             window: zui.Surface.NativeWindow,
+            rows_count_up: bool,
         };
 
         /// One pass of the scene's batches, broken at each backdrop blur by
@@ -560,7 +564,7 @@ pub fn Renderer(comptime options: Options) type {
             const swapchain_size: [2]f32 = .{ @floatFromInt(target.size[0]), @floatFromInt(target.size[1]) };
             var copy: zui_gpu.Draw = .{ .pipeline = drawing_pipelines.present(target.format), .vertex_count = pipelines.vertex_count };
             copy.textures[pipelines.texture_slots.source] = target.scene;
-            copy.uniforms[pipelines.uniform_ranges.draw] = uniforms.writePass(pipelines.DrawUniforms{ .target_size = swapchain_size });
+            copy.uniforms[pipelines.uniform_ranges.draw] = uniforms.writePass(pipelines.DrawUniforms{ .target_size = swapchain_size, .rows_count_up = @floatFromInt(@intFromBool(presented.rows_count_up)) });
             if (target.format == .scrgb_fp16) {
                 copy.uniforms[pipelines.uniform_ranges.pass] = uniforms.writePass(pipelines.PresentUniforms{ .sdr_white = presented.swapchain.sdr_white.of(presented.window) });
             }
@@ -684,12 +688,21 @@ fn tupleOf(comptime types: []const type) @Tuple(&@as([types.len]type, @splat(typ
 
 /// The native windows a renderer presents to, where one of its backends
 /// does too.
-const presented_window_kinds: zui.SurfaceKinds = .initOne(.win32);
+const presented_window_kinds: zui.SurfaceKinds = .initMany(&.{ .win32, .wayland, .x11 });
 
 fn surfacesDrawnThrough(comptime backends: []const type) zui.SurfaceKinds {
     var kinds: zui.SurfaceKinds = .initOne(.offscreen);
     for (backends) |Backend| kinds.setUnion(Backend.zui_surfaces.intersectWith(presented_window_kinds));
     return kinds;
+}
+
+/// Whether a window's framebuffer on `api` holds its rows from the bottom
+/// up, as OpenGL's does.
+fn windowRowsCountUp(api: zui_gpu.Api) bool {
+    return switch (api) {
+        .opengl, .opengl_es, .webgl2 => true,
+        .direct3d12, .vulkan, .metal, .webgpu, .recording => false,
+    };
 }
 
 fn everyBackendDeclaresRenderThread(comptime backends: []const type) bool {

@@ -26,8 +26,7 @@ const App = zui_test_card.App(.{
     .ScriptDriver = if (builtin.os.tag == .linux) ScriptThroughDisplayServerEvents else void,
 });
 
-/// The window is always shown, `--hidden` or not, as the sokol renderer
-/// draws only into a window the compositor shows.
+/// The window is always shown, `--hidden` or not.
 pub fn main(init: std.process.Init) !void {
     const options = try zui_test_card.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
     if (options.screenshot_path != null) {

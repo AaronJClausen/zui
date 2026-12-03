@@ -67,11 +67,12 @@ transforms, extended colors, backdrop blurs and materials.
 ## Windows
 
 `zui_surfaces` holds `offscreen` and the native windows the backends
-named present to: `win32` through Direct3D 12 so far; Wayland and X11
-come with `18-gpu:09-gpu-renderer`'s slice 3. The window `init` is given
-in `setup.surface` gets its swapchain there, each later one at
-`zuiAttachSurface`, and `zuiDetachSurface` frees it, all within
-`max_surfaces`.
+named present to: `win32` through Direct3D 12, `wayland` and `x11`
+through OpenGL and OpenGL ES. The window `init` is given in
+`setup.surface` is the one a backend that needs a display starts on, as
+OpenGL starts on that window's EGL display, and gets its swapchain
+there; each later one, on the same display, at `zuiAttachSurface`, and
+`zuiDetachSurface` frees it, all within `max_surfaces`.
 
 - A window's frame is drawn into its texture, then copied into its
   swapchain by the present pipeline; `readFrame` reads the frame before
@@ -84,9 +85,16 @@ in `setup.surface` gets its swapchain there, each later one at
   `presents_out_of_date`; `error.SurfaceLost` and `error.DeviceLost` are
   returned from `zuiSubmit`.
 - An `.scrgb_fp16` window is presented at the monitor's SDR white, read
-  from Windows' display configuration at most every half second.
+  from Windows' display configuration at most every half second, on
+  Direct3D 12. OpenGL presents `.sdr` windows alone: an `.scrgb_fp16`
+  one is `error.SurfaceUnsupported`, from `zuiAttachSurface` or
+  `zuiSubmit`, the backend's `failureMessage()` saying why.
 - A Win32 swapchain is premultiplied, so a system material the host lays
-  behind the window shows where the frame is transparent.
+  behind the window shows where the frame is transparent. A Wayland or
+  X11 window keeps its alpha when its surface says `transparent`, and is
+  opaque otherwise.
+- OpenGL's window holds its rows from the bottom up, which the present
+  pass is told, so the frame is shown upright.
 
 ```zig
 try renderer.init(.{ .gpa = gpa, .io = io, .surface = main_window }, &text);
@@ -101,14 +109,14 @@ passes, draws and bytes uploaded in `last_frame`.
 
 ## Limits
 
-- It presents to Win32 windows alone; a Wayland or X11 window is
-  `error.UnsupportedSurface` until `18-gpu:09-gpu-renderer`'s slice 3.
+- OpenGL and OpenGL ES present no scRGB window (see *Windows*).
+- A window on another display than the one the backend started on is
+  refused by OpenGL with `error.SurfaceUnsupported`.
 - `zui_gpu.Material` offers no patterns, so the tour's Harbour map draws
   its materials as their fallbacks.
 - With no backend starting, `init` returns `error.NoBackendStarted` and
   `startReport()` says why each failed; drawing through the CPU renderer
   instead comes with the item's slice 5.
-- Through OpenGL and OpenGL ES it compiles but has not yet been run.
 
 ## Development
 
@@ -116,19 +124,32 @@ From this directory:
 
 - `zig build test`: its unit tests, on `Default` and on a recording
   backend, among them a recording backend made to fail before Direct3D
-  12 starts; and every scene of the test card drawn on Direct3D 12 with
-  an allocator that fails after `init`, compared with its approved
-  image. Where Direct3D 12 does not start, the tests that need it skip.
-- `zig build conformance`: the renderer suite on Direct3D 12 with the
-  debug layer, offscreen, at a scale of 1 with backdrop blurs and a
-  material of its own (`src/solid_material.zig`), and against the CPU
-  reference at scales of 1, 1.25, 1.5 and 2 in `.sdr` and `.scrgb_fp16`,
-  offscreen and presented to a Win32 window never shown, printing the
-  largest difference at each; a second window attached, drawn and
-  detached and the first resized with an allocator that fails after
-  `init`; the swapchain read back after the present pass, an scRGB one's
-  at the SDR white; and a window resized behind the renderer's back,
-  then destroyed. `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP.
+  12 starts; and every scene of the test card drawn on each backend
+  `Default` names here (Direct3D 12 on Windows, OpenGL and OpenGL ES on
+  Linux) with an allocator that fails after `init`, compared with its
+  approved image. Where a backend does not start, the tests that need it
+  skip.
+- `zig build conformance`, on each backend `Default` names here, with
+  its debug layer where it has one: the renderer suite offscreen, at a
+  scale of 1 with backdrop blurs and a material of its own
+  (`src/solid_material.zig`), and against the CPU reference at scales of
+  1, 1.25, 1.5 and 2, offscreen in `.sdr` and `.scrgb_fp16` and
+  presented to a window never shown in each format the backend presents
+  (a Win32 window; a Wayland surface with no role, or an X11 window
+  never mapped with `ZUI_HOST_BACKEND=x11`), printing the largest
+  difference at each; a second window attached, drawn and detached and
+  the first resized with an allocator that fails after `init`; the
+  swapchain read back after the present pass, upright, an scRGB one's at
+  the SDR white; an scRGB window refused where the backend presents
+  none; and, on Direct3D 12, a window resized behind the renderer's
+  back, then destroyed. It reruns every time, since what it checks
+  depends on the display the environment names.
+  `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP; on Linux, Mesa's
+  llvmpipe is reached with
+  `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1`.
+  The windows are opened through `libwayland-client.so.0` and
+  `libX11.so.6`, loaded at run time, so it links nothing for them, and
+  each wait for the display server is bounded at 5 s.
 - `zig build check`, `zig build fmt`.
 
 The solid material's DXBC is `src/solid_material.frag.hlsl` compiled by

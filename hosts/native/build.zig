@@ -85,7 +85,7 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
 
 /// zui's tour on this host, drawn by `windowRenderer`'s renderer.
 fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
-    const window_renderer = windowRenderer(b, target, optimize, core_options) orelse return null;
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const tour = b.addExecutable(.{
         .name = "zui-host-tour",
@@ -114,7 +114,7 @@ fn addTour(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
 
 /// zui's test card on this host, drawn by the renderer the tour is.
 fn addTestCard(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, check_step: *std.Build.Step, core_options: CoreOptions) ?*std.Build.Step.Compile {
-    const window_renderer = windowRenderer(b, target, optimize, core_options) orelse return null;
+    const window_renderer = windowRenderer(b, target, optimize, core_options);
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const test_card = b.addExecutable(.{
         .name = "zui-host-test-card",
@@ -495,14 +495,9 @@ fn addWindowsExamples(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
 }
 
 /// The renderer's module `examples/window_renderer.zig` draws the tour's
-/// and the test card's windows with: the GPU renderer on Windows, the sokol
-/// renderer on Linux, null until sokol's libraries are fetched.
-fn windowRenderer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) ?std.Build.Module.Import {
-    if (target.result.os.tag == .windows) {
-        return .{ .name = "zui_gpu_renderer", .module = b.dependency("zui_gpu_renderer", core_options.on(target, optimize)).module("zui_gpu_renderer") };
-    }
-    const zui_sokol_dependency = sokolDeclaring(b, core_options.on(target, optimize), "zui_sokol") orelse return null;
-    return .{ .name = "zui_sokol", .module = zui_sokol_dependency.module("zui_sokol") };
+/// and the test card's windows with: the GPU renderer.
+fn windowRenderer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.Import {
+    return .{ .name = "zui_gpu_renderer", .module = b.dependency("zui_gpu_renderer", core_options.on(target, optimize)).module("zui_gpu_renderer") };
 }
 
 /// The sokol renderer's package, once it has declared `module_name`: until its

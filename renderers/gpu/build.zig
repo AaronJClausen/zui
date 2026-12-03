@@ -29,8 +29,11 @@ pub fn build(b: *std.Build) void {
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-renderer-conformance", .root_module = testCardModule(b, target, optimize, core_options, renderer_module, "src/conformance.zig") });
     linkThroughLlvmOnLinux(conformance_tests);
-    const conformance_step = b.step("conformance", "On Direct3D 12, run zui's renderer suite through the renderer into offscreen surfaces, with backdrop blurs and materials, and compared with the CPU reference at every scale of the suite in either format, offscreen and presented to a Win32 window never shown; attach, resize, detach and lose windows; skipped where no adapter, WARP among them, starts");
-    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+    const conformance_step = b.step("conformance", "On each backend this target tries (Direct3D 12 on Windows, OpenGL and OpenGL ES on Linux), run zui's renderer suite through the renderer into offscreen surfaces, with backdrop blurs and materials, and compared with the CPU reference at every scale of the suite, offscreen in either format and presented to a window never shown in each format the backend presents (Win32; Wayland, or X11 with ZUI_HOST_BACKEND=x11); attach, resize and detach windows, with an allocator that fails after init; lose a Win32 window; skipped where no backend or no display server is reachable");
+    const run_conformance = b.addRunArtifact(conformance_tests);
+    // What it checks depends on the display server and driver the environment names, which the cache does not see.
+    run_conformance.has_side_effects = true;
+    conformance_step.dependOn(&run_conformance.step);
     check_step.dependOn(&conformance_tests.step);
 }
 
@@ -106,6 +109,7 @@ fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
             .{ .name = "zui_gpu", .module = b.dependency("zui_gpu", core_options.on(target, optimize)).module("zui_gpu") },
             .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
             .{ .name = "zui_gpu_direct3d", .module = b.dependency("zui_gpu_direct3d", core_options.on(target, optimize)).module("zui_gpu_direct3d") },
+            .{ .name = "zui_gpu_gl", .module = b.dependency("zui_gpu_gl", core_options.on(target, optimize)).module("zui_gpu_gl") },
             .{ .name = "zui_truetype", .module = zui_truetype },
             .{ .name = "zui_gpu_renderer", .module = renderer_module },
             .{ .name = "zui_test_card", .module = test_card_module },

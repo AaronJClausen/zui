@@ -42,8 +42,7 @@ too, or after it with `Host.fakeServices(fake)`, before the first
 service call.
 
 The tour and the test card are drawn by the GPU renderer
-(`renderers/gpu/`) on Windows and by the sokol renderer on Linux; the
-other examples below by the sokol renderer.
+(`renderers/gpu/`); the other examples below by the sokol renderer.
 
 ## Development
 
@@ -60,7 +59,7 @@ and for the examples sokol's
 | `zig build conformance` | only the host suite and the host's own tests |
 | `zig build terminate-check` | run an application whose window is never shown in a process of its own and end it by SIGTERM, then by SIGINT, failing unless each ends within a second (Linux; skipped without a display server) |
 | `zig build check` | compile the host, its tests and the examples; add `-Dtarget=x86_64-windows` or `aarch64-windows` to cross-compile |
-| `zig build tour` | run the tour, drawn on Windows by the GPU renderer on Direct3D 12, on Linux by the sokol renderer with OpenGL through EGL on Wayland or X11; `-- --visit-every-screen 30` shows every screen the host offers for 30 frames each and quits, failing unless every frame was clean, `-- --list-screens` prints them, `-- --measure-idle` reports the CPU used over 10 idle seconds |
+| `zig build tour` | run the tour, drawn by the GPU renderer, on Direct3D 12 on Windows and on OpenGL, or OpenGL ES, through EGL on Wayland or X11 on Linux; `-- --visit-every-screen 30` shows every screen the host offers for 30 frames each and quits, failing unless every frame was clean, `-- --list-screens` prints them, `-- --measure-idle` reports the CPU used over 10 idle seconds |
 | `zig build smoke` | run the theme's check, the tour through every screen, the test card's scenes and, on Linux, its script, the review, and the profile viewer through every screen on its test's trace, one after another, each in a window and each rerun every time; needs a display |
 | `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the renderer the tour is; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits, failing unless every frame was clean, and `-- --script` runs its [script](../../apps/test_card/README.md#the-script) and quits, exiting with an error at the first step that fails (Linux; on Windows it says the host cannot run it and quits without failing) |
 | `zig build review` | run the [appearance review](../../apps/review/README.md), drawn by the sokol renderer; `-- --frames 60` draws and quits, `-- --verdicts <path>` keeps the verdicts, `-- --images <dir> --report <dir>` saves an image of each permutation, drawn by the CPU reference, and the report beside them, `-- --workbench <component> --design <path>` opens the workbench, restyled when the file is saved, and `-- --screenshot <path>` saves the window (Windows) |
@@ -851,12 +850,12 @@ answered the window's last frame, which the host suite checks.
 
 `zig build tour` runs [the tour](../../apps/tour/README.md) on this
 host, and `zig build test-card` runs the test card the same way
-(`hosts/native/examples/test_card.zig`). On Windows the GPU renderer
-draws them, presenting to a `win32` window through a Direct3D 12
-swapchain that DirectComposition composes, and neither has `zui_sokol`
-in its build; on Linux the sokol renderer draws them into a `wayland`
-surface or an `x11` window with OpenGL through EGL, without sokol_app.
-`examples/window_renderer.zig` picks the renderer for the OS, and
+(`hosts/native/examples/test_card.zig`). The GPU renderer draws them,
+and neither has `zui_sokol` in its build: on Windows it presents to a
+`win32` window through a Direct3D 12 swapchain that DirectComposition
+composes; on Linux to a `wayland` surface or an `x11` window through
+OpenGL, or OpenGL ES where OpenGL does not start, on the window's EGL
+display. `examples/window_renderer.zig` names the renderer, and
 `windowRenderer` in `build.zig` adds its package.
 `hosts/native/examples/tour.zig` is the target: it names the tour, this
 host, that renderer and the font system, and adds the screenshot this
@@ -868,9 +867,8 @@ const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.
 
 `WindowRenderer` opens the renderer on the host's window as `zui_app`
 opens a renderer, and counts the frames that left a command out for the
-tour's strip; on Windows it logs, when it stops, the draws and bytes
-uploaded its frames sent the GPU. The window is always shown, since the
-sokol renderer draws only into a window the compositor shows.
+tour's strip, and logs, when it stops, the draws and bytes uploaded its
+frames sent the GPU. The window is always shown.
 
 ```sh
 zig build tour                               # interactive window
