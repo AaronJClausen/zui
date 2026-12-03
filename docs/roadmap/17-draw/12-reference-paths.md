@@ -28,10 +28,12 @@ every machine and in every optimize mode.
    and, for a trail, widths and colors, each a pool fixed at `init`; a
    path past a limit left out whole and counted.
 2. The builder: curves flattened by Wang's formula within a quarter of a
-   device pixel, each piece a `segment` with its neighbours, a mitre or
-   bevel join clipping both pieces at its bisector; a NURBS split at its
-   knots into rational cubics before it is flattened; a fill cut into
-   bands 8 pixels wide, its edges in the frame's edge table; dashes
+   device pixel, and conics and rational cubics within the bound of
+   SPEC.md §13.6.2, each piece a `segment` with its neighbours, a mitre
+   past its limit made a bevel; `zui_curves` (SPEC.md §19.16), a module
+   converting a NURBS at its knots, and Catmull-Rom and Hermite curves,
+   onto the builder's verbs when they are declared; a fill cut into
+   bands 8 device rows tall, its edges in the frame's edge table; dashes
    split; a piece of two equal points dropped and a non-finite point
    ending its subpath; on a device that draws no path, the path lowered
    into rectangles and counted in `lowered`.

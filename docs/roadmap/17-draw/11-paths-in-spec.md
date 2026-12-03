@@ -90,7 +90,7 @@ table, the coverage of each, the API, the limits and the budgets.
 
 - [ ] SPEC.md states each, with the owner's choices of 2026-12-02, and
   the owner has approved the budgets
-- [ ] each of the review's findings (the report's §11) is settled in the
+- [x] each of the review's findings (the report's §11) is settled in the
   coverage's code, the limits or what is not promised
 - [ ] every new public API is exercised in `core/tests/instantiate.zig`,
   and each configuration mistake's message pinned by a compile-error
@@ -100,4 +100,40 @@ table, the coverage of each, the API, the limits and the budgets.
 
 **Spec.** §4, §10, §13.1, §13.3, §13.6, §17.2, §20.2, §22.
 
-**Status.** Not started.
+**Status.** SPEC.md written; the budgets wait for the owner. Documents
+only, as `17-draw:01-primitives-in-spec` was: no code, so nothing was
+measured in Zig. SPEC.md now states paths as content of an element
+(§10.4): `ui.path` with a slice, `ui.beginPath` and its builder, arcs
+written as conics, `.hit = .{ .stroke = reach }` on the path's style,
+trails behind `Config.features.trails`, and `zui_curves` (§19.16), a
+module that converts NURBS, Catmull-Rom and Hermite curves onto the
+builder's verbs. It also states the `path` command and the frame's
+columns (§13.1), how a path is lowered to rectangles (§13.3), and the
+limits: `Limits.max_path_points`, 0 by default so that an application
+with no paths reserves nothing and calling `path` is a compile error,
+and `max_paths` (§4). In §13.6.2 it defines the `segment` and `fill`
+records. A segment's two ends are in its header's spare bytes. The
+builder chooses mitre or bevel, so the record holds no mitre limit, and
+its 8 spare bytes hold the neighbours' half widths. The edge table holds
+straight edges of 16 bytes, one `RGBA32F` texel, because fills are
+flattened as strokes are. §13.6.2 also gives the flattening: Wang's
+formula, and for conics and rational cubics a bound from the lightest
+weight. It gives the bands and the capacities: `Capacities.edges`,
+segments sharing `primitives`, and `Diagnostics.peak_needed`. §13.6.4
+gives the coverage of each kind as code: exact polygon clipping of the
+pixel for segments, and an exact signed area of each edge for bands.
+§13.6.4 also has a tolerance table, measured by a binary64 model of that
+code against 64 × 64 samples, and what a path does not promise. The
+review's findings are settled as follows: 1, in what is not promised; 2,
+by `earlierSide`; 3, by the owner covering the whole joint; 4, by
+clipping, exact for a hairline; 5, by tilted sides touching each end's
+disc and a divider offset by the taper; 6, by `pieceCount`'s rational
+bound; 10, by `peak_needed` and the shared capacity; 11, in *A path's
+primitives*; 12, in the records. 7 to 9 are `17-draw:12`'s and
+`17-draw:13`'s to measure. §20.2 gains the report's budgets, marked
+provisional for the owner's approval, which `17-draw:12-reference-paths`
+confirms in benchmarking mode. No open question was raised. As the
+precedent did, no stubs were added: `core/tests/instantiate.zig` and the
+compile-error cases for `path()`, `beginPath()`, `Stroke.widths` and
+`colors`, `Dashes.of` and `zui_curves.nurbs` come with the code in
+`17-draw:12-reference-paths`, so the third box stays open until then.

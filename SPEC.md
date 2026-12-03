@@ -290,6 +290,8 @@ pub const Limits = struct {
     parallel_measure_capacity: u32 = 4096,  // distinct misses one cold frame can batch
     exit_ghost_commands: u32 = 0,           // commands kept for exit animations, with up to max_text_bytes of their text; 0 compiles them out
     max_streams: u8 = 8,                    // content streams placed per frame (§16.9); ignored without stream_paths
+    max_path_points: u32 = 0,               // points of all paths per frame, with as many verbs and weights, and kept for hit testing (§10.4); 0 compiles paths out
+    max_paths: u32 = 256,                   // paths per frame (§10.4); ignored without max_path_points
 };
 
 pub const Features = struct {
@@ -299,6 +301,7 @@ pub const Features = struct {
     chrome_regions: bool = false,                     // `Frame.chromeRegions()`, a custom title bar (§13.4)
     safety_sweeps: bool = std.debug.runtime_safety,   // invariant checks at the end of `endFrame` (§20.1)
     nested_corners: bool = false,                     // `Decoration.nested_corners` (§18.7)
+    trails: bool = false,                             // `Stroke.widths` and `Stroke.colors`, a width and a color at each point (§10.4)
     /// The tracer contract (§16.5). `void` compiles tracing out.
     Tracer: type = void,
 };
@@ -312,7 +315,7 @@ pub const Features = struct {
 | memory plan | every limit, every payload type | the offset of every array in the reservation, and `required_bytes`, as constants (§5) |
 | `RenderCommand` | `commands`, `ImageHandle`, `CustomData`, `MaterialHandle`, `Color`, `stream_paths` | a union with exactly the variants this renderer draws (§13.1) |
 | `FrameRecord`, `Deliveries`, `SourceField` | `Sources` | one delivery field per source, and a `FieldEnum` for `ui.source` (§14) |
-| API surface | payload types, `Text`, `stream_paths`, features | `image`, `custom`, `stream`, `streamInput`, `text`, `semantics`, `chromeRegions`, `wrapChildren` and the gesture queries exist only when their type, paths or feature is set; calling one that does not is a compile error naming the field to set |
+| API surface | payload types, `Text`, `stream_paths`, `max_path_points`, features | `image`, `custom`, `stream`, `streamInput`, `path`, `beginPath`, `text`, `semantics`, `chromeRegions`, `wrapChildren` and the gesture queries exist only when their type, paths, limit or feature is set; calling one that does not is a compile error naming the field to set |
 | contract checks | `Text`, `Sources`, `Tracer` | run once, at instantiation, with exact messages (§16.1) |
 
 ### 4.2 Validation
@@ -330,6 +333,13 @@ compile-error test:
   likewise `streamInput()`, and the rules of `stream_paths` (§16.9.8);
 - `"zui: Decoration.nested_corners needs Config.features.nested_corners = true"`,
   inside Zig's error for the struct initialization (§18.7);
+- `"zui: path() needs Config.limits.max_path_points above 0"`, likewise
+  `beginPath()` (§10.4);
+- `"zui: Stroke.widths needs Config.features.trails = true"`, likewise
+  `Stroke.colors`, inside Zig's error for the struct initialization
+  (§10.4);
+- `"zui: a dash pattern has at most 8 lengths, got 9"`, from `Dashes.of`
+  (§10.4);
 - each API whose feature is off, naming the field to set:
   `"zui: semantics() needs Config.features.semantics = true"`,
   `"zui: manipulation() needs Config.features.gestures = true"`,
@@ -1908,6 +1918,164 @@ the frame arena or to static memory. The extra width on 64-bit targets
 is paid for by never copying a static config; the box tree's declaration
 budget (§20.2) is measured with it.
 
+### 10.4 Paths
+
+*Planned: `17-draw:12-reference-paths` builds what this section says;
+until it does, no context has these declarations.*
+
+A path is content of an element, as its text is: lines, curves, shapes
+and trails drawn in the element's content box, in its units, from the
+box's top left. The element's layout sizes it and a path never sizes its
+element; its clip, its transform and its stacking context hold for the
+path as for everything it draws. Paths exist only in a context whose
+`Config.limits.max_path_points` is above 0 (§4), which reserves their
+memory; in any other, `path` and `beginPath` are compile errors naming
+the limit.
+
+```zig
+pub fn path(self: *Self, points: []const [2]f32, style: PathStyle) void   // limits.max_path_points > 0
+pub fn beginPath(self: *Self, style: PathStyle) PathBuilder               // limits.max_path_points > 0
+
+pub const PathStyle = struct {         // Ui.PathStyle: its colors are the context's
+    fill: ?PathFill = null,            // painted first
+    stroke: ?Stroke = null,            // painted over the fill
+    closed: bool = false,              // `path` only: a last piece from the last point back to the first
+    hit: PathHit = .none,
+};
+
+pub const PathFill = struct {
+    color: config.Color,
+    rule: FillRule = .non_zero,
+};
+
+pub const FillRule = enum(u8) { non_zero, even_odd };
+
+pub const Stroke = struct {            // Ui.Stroke
+    width: f32 = 1,                    // layout units, centred on the line
+    color: config.Color,
+    join: Join = .round,
+    mitre_limit: f32 = 4,              // the longest mitre, in widths; a longer one is drawn as a bevel
+    cap: Cap = .butt,                  // at each end of an open subpath, and of each dash
+    dashes: Dashes = .none,
+    dash_offset: f32 = 0,              // layout units into the pattern where each subpath starts
+    widths: []const f32 = &.{},        // features.trails: a width at each point of `path`
+    colors: []const config.Color = &.{}, // features.trails: a color at each point of `path`
+};
+
+pub const Join = enum(u8) { round, mitre, bevel };
+pub const Cap = enum(u8) { butt, round, square };
+
+pub const Dashes = struct {
+    lengths: [8]f32 = @splat(0),       // layout units: on, off, on, …; an odd count is repeated once
+    count: u8 = 0,                     // 0 draws the line whole
+    pub const none: Dashes = .{};
+    pub fn of(comptime lengths: []const f32) Dashes   // .dashes = .of(&.{ 4, 2 })
+};
+
+pub const PathHit = union(enum) {
+    none,
+    stroke: f32,                       // the element is hit within this many layout units of the line
+};
+```
+
+`ui.path` copies a slice of points into the frame with one copy: a
+polyline, or with `closed` a polygon. `ui.beginPath` returns a builder
+that writes each verb straight into the frame's columns, for curves,
+arcs and more than one subpath; `end` finishes the path:
+
+```zig
+ui.open(.{ .id = .of("p95"), .semantics = .{ .role = .image, .label = "p95 latency" }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(32) } } });
+ui.path(history_points, .{ .stroke = .{ .width = 1.5, .color = line } });
+ui.close();
+
+var edge = ui.beginPath(.{ .stroke = .{ .width = 2, .color = wire, .cap = .round }, .hit = .{ .stroke = 4 } });
+edge.moveTo(output);
+edge.cubicTo(.{ output[0] + reach, output[1] }, .{ input[0] - reach, input[1] }, input);
+edge.end();
+```
+
+```zig
+pub const PathBuilder = struct {       // Ui.PathBuilder
+    pub fn moveTo(self: *PathBuilder, point: [2]f32) void
+    pub fn lineTo(self: *PathBuilder, point: [2]f32) void
+    pub fn quadraticTo(self: *PathBuilder, control: [2]f32, point: [2]f32) void
+    pub fn cubicTo(self: *PathBuilder, first: [2]f32, second: [2]f32, point: [2]f32) void
+    pub fn conicTo(self: *PathBuilder, control: [2]f32, point: [2]f32, weight: f32) void
+    pub fn rationalCubicTo(self: *PathBuilder, first: [2]f32, second: [2]f32, point: [2]f32, weights: [2]f32) void
+    pub fn arc(self: *PathBuilder, centre: [2]f32, radii: [2]f32, start: f32, sweep: f32) void
+    pub fn close(self: *PathBuilder) void
+    pub fn end(self: *PathBuilder) void
+};
+```
+
+- **The verbs.** A path is the frame's columns of points, a `[2]f32`
+  each, verbs, a `zui.PathVerb` byte each (`move`, `line`, `quadratic`,
+  `cubic`, `conic`, `rational_cubic`, `close`), and weights, an `f32`
+  each, which only `conic` and `rational_cubic` take. A `move` takes one
+  point and starts a subpath; a `line` one; a `quadratic` and a `conic`
+  two, the control and the end, and a conic one weight, its control's,
+  its ends' being 1; a `cubic` and a `rational_cubic` three, and a
+  rational cubic two weights, its inner controls', its ends' being 1; a
+  `close` none, joining the subpath's last point to its first. A verb
+  other than `move` with no subpath open starts one at the origin. A
+  `rational_cubic` is a rational Bézier in that standard form, so any
+  positive weights of a cubic are written as it, each weight divided by
+  `w₀^((3 − i)/3) · w₃^(i/3)` for control i, which keeps its curve.
+- **Arcs are conics.** `arc` draws the elliptical arc about `centre`
+  with `radii`, from the angle `start`, in radians clockwise from the
+  positive x axis (y down), through `sweep`, clamped to ±2π. It begins
+  with a `line` from the current point to its start, or a `move` when no
+  subpath is open, and is written as n = @max(1, @ceil(@abs(sweep) / (π
+  / 2))) conics, so an application never writes a weight: with θ = sweep
+  / n and αₖ = start + k·θ, conic k ends at
+  `centre + radii · (cos αₖ₊₁, sin αₖ₊₁)`, its control is
+  `centre + radii · (cos(αₖ + θ/2), sin(αₖ + θ/2)) / cos(θ/2)` and its
+  weight is `cos(θ/2)`. Its sines and cosines are `@sin` and `@cos`,
+  which a build that links a C library may take from the platform's, so
+  an arc's points may differ in their last bit there, as a mixed color
+  may (§13.6.1).
+- **The other curves are converted** on the public API by `zui_curves`
+  (§19.16) into these verbs, so the frame and the scene builder know no
+  more kinds: a NURBS curve split at its knots into lines, conics or
+  rational cubics, and Catmull-Rom, Hermite and uniform B-spline spans
+  into cubics, each exactly.
+- **A trail** is a `path` whose stroke gives a width at each point,
+  `widths`, a color at each point, `colors`, or both, one for each of
+  its points, which replace `width` and `color` there; between two
+  points a piece's width changes linearly and its color as
+  `zui.Gradient` mixes, in OKLab. Its joins are round whatever `join`
+  says. Only with `Config.features.trails` is a stroke given them:
+  without it the two fields are zero-sized, and setting one is a compile
+  error naming the feature.
+- **Hit testing a stroke.** On an interactive element, a path with
+  `.hit = .{ .stroke = reach }` makes the element's hit region the
+  points within `reach` layout units of its line, as the previous frame
+  flattened it (§13.6.2), inside the element's clip, in place of its
+  box; with more than one such path, within reach of any. Its dashes are
+  ignored. The core tests a pointer against each such path's bounds
+  grown by its reach first, then against its pieces, so a node graph's
+  500 edges cost a lookup of bounds. The points are kept from one frame
+  to the next for it, at most `max_path_points` of them (§4).
+- **Semantics.** A path has no role of its own: its element's semantics
+  name it, as a chart's `.image` and label do.
+- **Paint order.** An element's paths paint after its background and
+  gradient and before its children, in the order they were declared,
+  each path's fill before its stroke. A path is clipped by its element's
+  clips and culled by its own bounds, not by its element's box. A shape
+  between elements (`17-draw:16-anchored-shapes`) is a path of the
+  element that declares it, so it paints in that element's stacking
+  context at its place in it (`docs/roadmap/decisions.md`, *Made*).
+- **Precision.** Points are `f32` in the element's units from its
+  content box's top left, so a chart maps its domain to units in `f64`
+  before it declares a point: a Unix time in seconds as an `f32` is
+  minutes off.
+- **What is left out.** A path whose points, verbs or weights do not fit
+  the frame's columns, or past `max_paths`, is left out whole and
+  counted by the limit's name (§17.2); the paths after it are still
+  drawn if they fit. A path that is open when its element closes, or
+  when another is begun, is a programmer error (§17.1). A `path` or
+  `beginPath` with no element open is too.
+
 ---
 
 ## 11. Interaction
@@ -2193,12 +2361,56 @@ and corner radius, as declared (§10.1); a `stream` its stream's id, its
 corners and the path it takes this frame (§16.9.2). **Optional
 commands** exist only when `Config.commands` includes them: `gradient`,
 `shadow`, `backdrop_blur`, `transform_begin`/`transform_end`,
-`material`.
+`material`, `path`.
 
 `Payload` is a union built with `@Union` from exactly those variants, so
 a renderer's exhaustive `switch` covers what it draws and nothing else.
 Adding an optional command to zui never breaks an existing renderer;
 adding a base command always does, at compile time.
+
+A `path` (§10.4) carries no points itself. Its payload says where its
+data starts in the frame's columns, which `Frame.paths()` returns, and
+its bounds are the box of its points, controls included, grown by its
+stroke's reach: half its width, or a trail's largest, times the larger
+of √2 and, with mitre joins, its `mitre_limit`. They are layout units
+and not snapped. A path with a fill and a stroke is two commands, the
+fill's first.
+
+```zig
+pub const Path = struct {             // RenderCommand.Path
+    origin: [2]f32,                   // the element's snapped content box's top left; every point is from here
+    tolerance: f32,                   // layout units a flattened piece may stray from its curve (§13.6.2)
+    first_point: u32,                 // into PathData.points, and a trail's widths and colors
+    point_count: u32,
+    first_verb: u32,
+    verb_count: u32,
+    first_weight: u32,
+    paint: u32,                       // into PathData.paints
+};
+
+pub const PathData = struct {         // Frame.paths(): the columns every path of the frame shares
+    points: []const [2]f32,
+    verbs: []const PathVerb,          // enum(u8) { move, line, quadratic, cubic, conic, rational_cubic, close }
+    weights: []const f32,
+    widths: []const f32,              // features.trails; empty otherwise
+    colors: []const Color,            // features.trails; empty otherwise
+    paints: []const PathPaint,
+};
+
+pub const PathPaint = union(enum) {
+    fill: struct { color: Color, rule: FillRule },
+    stroke: struct {
+        width: f32,
+        color: Color,
+        join: Join,
+        mitre_limit: f32,
+        cap: Cap,
+        dashes: Dashes,
+        dash_offset: f32,
+        trail: enum(u8) { none, widths, colors, widths_and_colors },
+    },
+};
+```
 
 ### 13.2 Order and snapping
 
@@ -2223,7 +2435,10 @@ shadow's offset and spread. A line's width is at least one step across
 its axis, so a hairline at a fractional scale still shows, and a
 one-unit divider in a terminal is one cell. `Ui.pixelsPerUnit()` lets a
 widget do the same, as the scrollbar rounds its thumb's thickness and
-inset.
+inset. A path is not snapped: its points, its widths and its bounds stay
+as declared, and a stroke is as wide as it says, however thin, so one a
+quarter of a pixel wide covers a quarter of each pixel it crosses
+(§13.6.4).
 
 ### 13.3 Lowering
 
@@ -2239,6 +2454,18 @@ never sees it:
 | material | the element's fallback background |
 | a corner shape outside `Config.corner_shapes` | the same corners, round, listed in `Diagnostics.lowered_corner_shapes` |
 | `ExtendedColor` without `zui_extended_color` | the color clamped to `Color`, and `Diagnostics.clamped_colors` set when that changed it |
+| path | rectangles: dots along each stroke, rows across each fill |
+
+A path is lowered through the flattening the scene builder uses
+(§13.6.2), at the frame's scale. Each piece of a stroke becomes dots,
+rectangles of side s = max(its width, one device step) and corner radius
+s / 2, centred at its start and every s / 2 along it to its end, in its
+color there, a trail's width and color at that point. A fill becomes,
+for each row of device steps its outline crosses, a rectangle one step
+tall from each crossing of the row's middle to the next where its rule
+finds the winding inside, in its color. A path whose rectangles do not
+all fit `max_render_commands` is left out whole and counted on it
+(§17.2).
 
 Capabilities are comptime-known, so lowering costs nothing when the
 renderer supports everything, and each lowering is listed in the frame's
@@ -2250,7 +2477,9 @@ no font for draws none and counts it, with `ui.countMissingIcon()`, in
 
 Hit regions carry the id, rectangle, clip, layer, flags and accepted
 gestures of every interactive element, and of every floating element
-with `capture = true`.
+with `capture = true`. An element with a path that declares
+`.hit = .{ .stroke = reach }` is hit along that path instead of across
+its rectangle (§10.4).
 
 *With `features.chrome_regions`.* A window opened with
 `WindowOptions.title_bar = .custom` leaves its title bar to the
@@ -2462,13 +2691,13 @@ this way; ARCHITECTURE.md §7 lists how each differs.
 A primitive is one record, the same size for every kind, so one array
 holds a frame's primitives in paint order and one draw can execute a run
 of any kinds. Each is an `extern struct`, 4-byte aligned, and a
-`Primitive` is the `extern union` of the four. Its colors are the
+`Primitive` is the `extern union` of the six. Its colors are the
 context's color type as declared (§18.4): `zui.Color`, 4 bytes, makes a
 record 64 bytes; `zui.ExtendedColor`, 8 bytes, makes it 72. Every byte a
 kind does not name is zero.
 
 ```zig
-pub const Kind = enum(u8) { rectangle, glyph, image, shadow };
+pub const Kind = enum(u8) { rectangle, glyph, image, shadow, segment, fill };
 pub const Fill = enum(u8) { solid, linear_gradient };
 
 pub const Header = extern struct {          // 8 bytes, at offset 0 of every kind
@@ -2518,6 +2747,44 @@ pub const Shadow = extern struct {
     reserved: [12]u8 = @splat(0),           // 44
     color: Color,                           // 56
 };
+
+/// How a segment ends at `from` or at `to`: a cap, where its line or
+/// one of its dashes ends, or a joint with the piece before or after it.
+pub const End = enum(u8) { butt, round, square, round_join, mitre_join, bevel_join };
+
+pub const SegmentHeader = extern struct {   // Header's layout, its bytes 1 and 2 the ends
+    kind: Kind,                             // segment
+    start: End,                             // at from
+    finish: End,                            // at to
+    reserved: u8 = 0,
+    clip: u16,
+    transform: u16,
+};
+
+pub const Segment = extern struct {
+    header: SegmentHeader,
+    points: [4][2]f32,                      // 8: before, from, to, after; before is zero when start is a cap, after when finish is
+    half_widths: [4]f32,                    // 40: at each of points, zero at one that is zero
+    from_color: Color,                      // 56
+    to_color: Color,                        // 56 + @sizeOf(Color)
+};
+
+pub const FillHeader = extern struct {      // Header's layout, its byte 1 the rule
+    kind: Kind,                             // fill
+    rule: zui.FillRule,                     // non_zero 0, even_odd 1
+    reserved: [2]u8 = @splat(0),
+    clip: u16,
+    transform: u16 = 0,                     // always 0: a band's edges are on the device
+};
+
+pub const FillBand = extern struct {
+    header: FillHeader,
+    bounds: [4]f32,                         // 8: the band, on whole device pixels
+    first_edge: u32,                        // 24: into the frame's edges
+    edge_count: u32,                        // 28
+    reserved: [24]u8 = @splat(0),           // 32
+    color: Color,                           // 56
+};
 ```
 
 Beside the primitives, a frame has three tables, each indexed by a
@@ -2530,7 +2797,10 @@ the frame draws, each image handle given an entry the first time it is
 drawn, and the content streams it draws, each an entry naming the
 stream, which the executor binds to the stream's newest finished frame
 when it executes, its source mapped to the part that frame drew
-(§16.9.4).
+(§16.9.4). A fourth table, indexed by a `u32`, holds the frame's
+**edges**, each a `[4]f32` x0, y0, x1, y1: one straight edge of a fill's
+outline in device pixels, 16 bytes, one `RGBA32F` texel, which a band
+reads as the run from `first_edge`, `edge_count` long.
 
 **What the builder guarantees,** so an executor checks none of it:
 
@@ -2543,7 +2813,15 @@ when it executes, its source mapped to the part that frame drew
   primitive;
 - each radius is at least 0 and at most half the shorter side of its
   bounds; border widths and blurs are at least 0;
-- every index names an entry of its table;
+- every index names an entry of its table, and a band's run of edges
+  lies in the edge table;
+- a segment's four points are each at least 1/1024 of a pixel from the
+  next that is not zero, its half widths are from 0 to 16,384, and the
+  two records of a joint hold the same three points, the same half
+  widths at them and the same end there; every segment and band of a
+  path has its clip, and every segment its transform;
+- a band's bounds lie on whole pixels, at most 8 rows apart, and none of
+  its edges is horizontal;
 - a primitive whose touched pixels (§13.6.4) are empty, or whose colors
   are all transparent, is not made; that is culling, not overflow.
 
@@ -2562,16 +2840,164 @@ when it executes, its source mapped to the part that frame drew
 | `backdrop_blur` | on a device whose `zui_draw.Device.backdrop_blurs` is true, a batch of its own: one solid rectangle, its tint first, even a clear one, its corners, clip and transform, naming its command, beneath which the renderer first draws what lies there blurred, inside the same shape; on any other device the same rectangle among the others, listed as lowered |
 | `material` | a batch of its own: one solid rectangle, its fallback first, its corners, clip and transform, which the material's pipeline draws in its place (§16.8); on a device whose `zui_draw.Device.materials` is false, the same rectangle among the others, listed as lowered |
 | `custom` | a batch boundary that hands the command to the renderer in its place |
+| `path` | a fill's bands, then a stroke's segments, as *A path's primitives* says below; on a device whose `zui_draw.Device.paths` is false, the rectangles of §13.3's lowering, listed as lowered |
 | `stream` | by its path (§16.9.2): `texture`, an image of the stream's texture entry, tint white, its corners, source 0, 0, 1, 1; `layer_below`, a batch of its own, one solid rectangle, transparent, square, over its bounds, which the renderer draws with `replace` blending, so the window's pixels there are cleared; `layer_above`, none |
 
+**A path's primitives.** A path (§10.4) is drawn as **segments**, one
+for each straight piece of its stroke, and **bands**, `fill` primitives,
+each a strip of its fill 8 device pixels tall. A segment holds the
+points before and after its piece on its line, so it knows its two
+joints and covers its side of each; a band reads its edges from the
+frame's edge table. The builder makes them so:
+
+1. **Points.** Each point is `origin + point` in layout units. A
+   coordinate that is not finite, or whose pixels pass ±2²⁴, and a
+   weight that is not finite and above 0, end the subpath before the
+   verb that names it, and the next verb whose end point is finite
+   starts a new subpath there, as a `move` does: a gap in a series.
+2. **Flattening.** Every curve is cut into straight pieces of equal
+   parameter, `pieceCount` of them, each from `curvePoint` at k / count
+   to (k + 1) / count, within the command's `tolerance`, in layout
+   units; then each point is multiplied by the frame's `scale × zoom`,
+   into the primitive's own pixels. The core computes the tolerance when
+   it emits the path, 0.25 / (scale × zoom × `stretch` of the linear
+   part of the transforms around the element, composed, or 1 with none):
+   a quarter of a device pixel. It is the core's own flattening,
+   `zui.paths`, which its hit test (§10.4) and its lowering (§13.3) also
+   use, so a stroke is hit and lowered where it is drawn. A point within
+   1/1024 of a pixel of the one before it on its subpath is dropped, so
+   every piece has a length; a subpath left with one point draws a dot,
+   a disc of the stroke's width, when its cap is round, and nothing
+   otherwise; a fill's subpath of fewer than three points fills nothing.
+
+```zig
+const most_pieces = 1024;
+
+/// How many pieces flatten a curve of 3 or 4 controls within
+/// `tolerance`: Wang's formula, with every weight 1 for a polynomial
+/// curve, and for a rational one bounded by its lightest weight and how
+/// its weights bend. The curve stays within the tolerance of its pieces
+/// below `most_pieces`.
+fn pieceCount(controls: []const [2]f32, weights: []const f32, tolerance: f32) u32 {
+    var low = controls[0];
+    var high = controls[0];
+    for (controls[1..]) |control| {
+        low = .{ @min(low[0], control[0]), @min(low[1], control[1]) };
+        high = .{ @max(high[0], control[0]), @max(high[1], control[1]) };
+    }
+    const centre: [2]f32 = .{ (low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5 };
+    var reach: f32 = 0;
+    var lightest = weights[0];
+    for (controls, weights) |control, weight| {
+        const from_centre: [2]f32 = .{ control[0] - centre[0], control[1] - centre[1] };
+        reach = @max(reach, @sqrt(from_centre[0] * from_centre[0] + from_centre[1] * from_centre[1]));
+        lightest = @min(lightest, weight);
+    }
+    var bend: f32 = 0;
+    for (0..controls.len - 2) |i| {
+        var second: [2]f32 = undefined;
+        for (0..2) |axis| second[axis] = (weights[i] * (controls[i][axis] - centre[axis]) -
+            2 * (weights[i + 1] * (controls[i + 1][axis] - centre[axis]))) +
+            weights[i + 2] * (controls[i + 2][axis] - centre[axis]);
+        const weight_second = (weights[i] - 2 * weights[i + 1]) + weights[i + 2];
+        bend = @max(bend, @sqrt(second[0] * second[0] + second[1] * second[1]) + reach * @abs(weight_second));
+    }
+    const degree: f32 = @floatFromInt(controls.len - 1);
+    const count = @ceil(@sqrt((degree * (degree - 1)) * bend / ((8 * tolerance) * lightest)));
+    return @intFromFloat(clamp(count, 1, most_pieces));
+}
+
+/// The point at t of a rational Bézier curve of 3 or 4 controls.
+fn curvePoint(controls: []const [2]f32, weights: []const f32, t: f32) [2]f32 {
+    const s = 1 - t;
+    const basis: [4]f32 = if (controls.len == 3)
+        .{ s * s, 2 * (s * t), t * t, 0 }
+    else
+        .{ (s * s) * s, 3 * ((s * s) * t), 3 * (s * (t * t)), (t * t) * t };
+    var x: f32 = 0;
+    var y: f32 = 0;
+    var w: f32 = 0;
+    for (controls, weights, 0..) |control, weight, i| {
+        const b = basis[i] * weight;
+        x += b * control[0];
+        y += b * control[1];
+        w += b;
+    }
+    return .{ x / w, y / w };
+}
+
+/// How far a linear map stretches any length: its largest singular
+/// value, for (x, y) to (a·x + c·y, b·x + d·y).
+fn stretch(a: f32, b: f32, c: f32, d: f32) f32 {
+    const p = a * a + b * b;
+    const q = c * c + d * d;
+    const r = a * c + b * d;
+    return @sqrt((p + q + @sqrt((p - q) * (p - q) + 4 * (r * r))) * 0.5);
+}
+```
+
+The bound is Wang's for a polynomial curve, and for a rational one it
+holds because the curve is the projection of a polynomial curve in (w·x,
+w·y, w): its chord's error there is at most count⁻² · degree·(degree −
+1\) / 8 times the largest second difference of the weighted controls,
+with the origin anywhere in the controls' hull, which `reach` bounds,
+and projecting divides it by a weight no smaller than the lightest. A
+quarter of a circle of radius 100 pixels, a conic of weight √½, takes 15
+pieces and strays 0.15 pixels; the same controls at a weight of 0.01 or
+of 50 take 119. 3. **Strokes.** Each piece is a segment, with the points
+before and after it on its subpath, a closed subpath's last piece
+followed by its first. An end of an open subpath, and each end of a
+dash, is the stroke's cap; every other end is its join, the same in both
+records of a joint: `round_join`, `mitre_join`, or `bevel_join` for a
+bevel and for a mitre past its limit, where @sqrt(dot(s, s)) ×
+`mitre_limit` < 2 for s the sum of the two pieces' unit directions; a
+trail's are `round_join`. Its half widths are half the width, or a
+trail's width at each point, times `scale × zoom`, a width that is not
+finite or below 0 taken as 0, at most 16,384; its colors are the
+stroke's, or a trail's at each point. Dashes are measured along the
+flattened line in layout units times `scale × zoom`, from each subpath's
+start, `dash_offset` into the pattern, each piece's length added in
+order; a dash's ends split the pieces they fall in, and a dash of length
+0 is a dot when the cap is round and nothing otherwise. A pattern with a
+length that is not finite or below 0, or that sums to 0, draws the line
+whole. A segment's painted area is the box of `from` and `to` grown by
+the larger of its two half widths times the larger of √2 and, at each
+`mitre_join` end, 2 / @sqrt(dot(s, s)). 4. **Fills.** Every subpath is
+closed, flattened, and each point taken through `to_device` onto the
+device. Each piece is an edge, but for one with no height, which crosses
+nothing. Rows 8k to 8k + 8 of the device, for each k from the outline's
+top to its bottom, are each a band: its edges are those whose rows
+overlap it, in the order the pieces were made, an edge crossing several
+bands stored once in each; its bounds are, left and right, the least and
+greatest x of those edges within its rows, rounded out to whole pixels,
+and top and bottom its rows within the outline's, rounded out. A band
+with no edges is not made. Its painted area is its bounds.
+
 **Limits.** The builder's memory is fixed at `init`: its primitives,
-clips, transforms, textures and batches each have a capacity, the tables
-at most 65,535. A command whose primitives do not all fit is left out
-whole, a line of text with all its glyphs, and counted in the frame's
-diagnostics by the capacity's name (§17.2); the commands after it are
-still drawn if they fit. A clip or a transform that does not fit leaves
-out every command inside it, counted the same way, so nothing is drawn
-outside its clip.
+clips, transforms, textures, batches and edges each have a capacity, the
+tables but edges at most 65,535. A command whose primitives do not all
+fit is left out whole, a line of text with all its glyphs, and counted
+in the frame's diagnostics by the capacity's name (§17.2); the commands
+after it are still drawn if they fit. A clip or a transform that does
+not fit leaves out every command inside it, counted the same way, so
+nothing is drawn outside its clip.
+
+A path is a command like any other: its segments, bands and edges all
+fit, or it is left out whole. `zui_draw.Capacities.edges` is 65,536 by
+default, 1 MiB, and a builder whose command type has no `path` reserves
+no edge table. Segments share `Capacities.primitives`, 65,536 by
+default, with every other kind, and a curve's pieces grow with the
+square root of the scale, as Wang's formula does: the node graph's 500
+edges are 19,350 segments at a scale of 1 and 27,267 at 2, and the
+sparklines' areas 26,800 edges and 33,200. So which paths fit can depend
+on the display, and on the order they were declared in: an application
+sizes its capacities for its densest display, from
+`zui_draw.Diagnostics.peak_needed`, the most each capacity was asked of
+by any frame since `init`, at whatever scale, beside `needed`, this
+frame's, and `segments` and `bands`, the primitives this frame's paths
+made. A device whose `zui_draw.Device.paths` is false, as a GPU
+backend's before `17-draw:13-gpu-paths`, gets each path as the
+rectangles of §13.3, listed in `Diagnostics.lowered` as `path`.
 
 #### 13.6.3 Batches and layers
 
@@ -2592,6 +3018,9 @@ outside its clip.
   ends a batch; nor does a transform, a kind, a corner shape or a color.
   A batch's clip would end it at every clip the frame begins and ends,
   and a scrolling list begins one for each of its containers.
+- **The edge table is bound with every batch,** as the clip and
+  transform tables are, so a band ends no batch, and a frame's paths
+  share its batches.
 - So a frame with one atlas page and no image, material, backdrop blur
   or custom command is one batch, one draw.
 
@@ -2602,11 +3031,12 @@ its shape covers, from 0 to 1, computed from the shape at the pixel's
 centre, then multiplied by the clip's and quantized to 8 bits.
 
 **The pixels touched.** A primitive's painted area is its bounds, a
-blurred shadow's grown by its reach (below). Its touched pixels are
-those whose centre lies in the device bounding box of the painted area
-through `to_device`, grown by one pixel on every side, rounded out to
-whole pixels, and intersected with its clip and the target. Every other
-pixel's coverage is 0, so a GPU's quad and the reference's loop agree.
+blurred shadow's grown by its reach (below), and a segment's as §13.6.2
+says. Its touched pixels are those whose centre lies in the device
+bounding box of the painted area through `to_device`, grown by one pixel
+on every side, rounded out to whole pixels, and intersected with its
+clip and the target. Every other pixel's coverage is 0, so a GPU's quad
+and the reference's loop agree.
 
 **The local point and distances.** p is the pixel's centre through
 `to_local`, or the centre itself when the transform is 0. Every distance
@@ -2758,6 +3188,332 @@ fn shadowDistance(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerSha
 }
 ```
 
+- **A segment** is one straight piece of a stroke, and the pixels on its
+  side of each of its joints. Its coverage is the exact area of the
+  pixel inside the stroke there, found by clipping the pixel, as a
+  polygon, by the straight edges of the piece and of its two neighbours:
+  their sides, their ends, the line between two pieces at each joint and
+  a bevel's cut. A round end, a cap or a join, is a disc, whose edge is
+  the line touching it nearest the pixel's centre, as `edgeCoverage`
+  takes a round corner's. Each pixel near a joint belongs to one of its
+  two pieces, by the side of the line between them its centre is on, and
+  that piece covers the whole stroke there, its neighbour's part and the
+  join's included, so the two never both or neither draw it, and a
+  mitre's or a bevel's two pieces meet with no seam. Far from its ends a
+  piece of half width w covers
+  `edgeCoverage(d − w, n) − edgeCoverage(d + w, n)`, d the distance of
+  the pixel's centre from its line and n its normal: a strip's exact
+  area, so a stroke narrower than a pixel keeps its weight. A piece
+  whose half widths differ, a trail's, has straight sides touching the
+  discs at its two ends, the exact outline of a capsule whose width
+  changes along it.
+
+```zig
+/// A half-plane: the points r, measured from the pixel's centre, with
+/// dot(normal, r) ≤ offset.
+const Plane = struct { normal: [2]f32, offset: f32 };
+
+fn dot(a: [2]f32, b: [2]f32) f32 {
+    return a[0] * b[0] + a[1] * b[1];
+}
+
+fn through(normal: [2]f32, point: [2]f32, outset: f32) Plane {
+    return .{ .normal = normal, .offset = dot(normal, point) + outset };
+}
+
+fn flipped(plane: Plane) Plane {
+    return .{ .normal = .{ -plane.normal[0], -plane.normal[1] }, .offset = -plane.offset };
+}
+
+/// The fraction of the pixel inside every plane of `planes`, then of
+/// `cuts`, in that order, at most 8 in all: the pixel's corners from its
+/// centre, clipped by each plane in turn, and the area of what is left.
+/// `pixel` is (−0.5, −0.5), (0.5, −0.5), (0.5, 0.5), (−0.5, 0.5), each
+/// through to_local's linear part when the transform is not 0, and
+/// `area_scale` 1, or 1 / @abs(m[0] * m[3] − m[2] * m[1]) of to_local's m.
+fn clippedArea(pixel: [4][2]f32, area_scale: f32, planes: []const Plane, cuts: []const Plane) f32 {
+    var polygon: [12][2]f32 = undefined;
+    @memcpy(polygon[0..4], &pixel);
+    var count: usize = 4;
+    for (0..planes.len + cuts.len) |index| {
+        const plane = if (index < planes.len) planes[index] else cuts[index - planes.len];
+        var clipped: [12][2]f32 = undefined;
+        var kept: usize = 0;
+        for (0..count) |i| {
+            const p = polygon[i];
+            const q = polygon[if (i + 1 == count) 0 else i + 1];
+            const p_outside = dot(plane.normal, p) - plane.offset;
+            const q_outside = dot(plane.normal, q) - plane.offset;
+            if (p_outside <= 0) {
+                clipped[kept] = p;
+                kept += 1;
+            }
+            if ((p_outside < 0 and q_outside > 0) or (p_outside > 0 and q_outside < 0)) {
+                const t = p_outside / (p_outside - q_outside);
+                clipped[kept] = .{ p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t };
+                kept += 1;
+            }
+        }
+        if (kept < 3) return 0;
+        polygon = clipped;
+        count = kept;
+    }
+    var twice_area: f32 = 0;
+    for (0..count) |i| {
+        const p = polygon[i];
+        const q = polygon[if (i + 1 == count) 0 else i + 1];
+        twice_area += p[0] * q[1] - q[0] * p[1];
+    }
+    return @abs(twice_area) * 0.5 * area_scale;
+}
+
+/// A piece from a to b, from the pixel's centre, with its half widths.
+const Piece = struct {
+    a: [2]f32,
+    b: [2]f32,
+    half_width_a: f32,
+    half_width_b: f32,
+    along: [2]f32,
+    across: [2]f32,
+    /// The sine of the angle its sides lean in by toward b.
+    tilt: f32,
+
+    fn of(a: [2]f32, b: [2]f32, half_width_a: f32, half_width_b: f32) Piece {
+        const d: [2]f32 = .{ b[0] - a[0], b[1] - a[1] };
+        const length = @sqrt(dot(d, d));
+        const along: [2]f32 = .{ d[0] / length, d[1] / length };
+        return .{
+            .a = a,
+            .b = b,
+            .half_width_a = half_width_a,
+            .half_width_b = half_width_b,
+            .along = along,
+            .across = .{ -along[1], along[0] },
+            .tilt = clamp((half_width_a - half_width_b) / length, -1, 1),
+        };
+    }
+};
+
+/// The earlier piece's side of the line between two pieces at their
+/// joint, later.a. The pixel belongs to the earlier piece when its
+/// centre is strictly inside, offset > 0, and to the later otherwise.
+/// Both records compute it from the same three points and half widths,
+/// in this order, so one and only one of them takes each pixel.
+fn earlierSide(earlier: Piece, later: Piece) Plane {
+    const sum: [2]f32 = .{ earlier.along[0] + later.along[0], earlier.along[1] + later.along[1] };
+    const length = @sqrt(dot(sum, sum));
+    const normal: [2]f32 = if (length < 0x1p-12) later.along else .{ sum[0] / length, sum[1] / length };
+    return through(normal, later.a, later.half_width_a * ((earlier.tilt + later.tilt) * 0.5));
+}
+
+/// A bevel's cut: the line through the joint's two outer corners, or
+/// none where the pieces do not turn.
+fn bevelCut(earlier: Piece, later: Piece) ?Plane {
+    const turn: [2]f32 = .{ earlier.along[0] - later.along[0], earlier.along[1] - later.along[1] };
+    const length = @sqrt(dot(turn, turn));
+    if (length < 0x1p-12) return null;
+    const sum: [2]f32 = .{ earlier.along[0] + later.along[0], earlier.along[1] + later.along[1] };
+    return through(.{ turn[0] / length, turn[1] / length }, later.a, later.half_width_a * (@sqrt(dot(sum, sum)) * 0.5));
+}
+
+/// A disc's edge near the pixel: the line touching it at the point
+/// nearest the pixel's centre.
+fn discEdge(centre: [2]f32, radius: f32) Plane {
+    const distance = @sqrt(dot(centre, centre));
+    const normal: [2]f32 = if (distance < 0x1p-10) .{ 1, 0 } else .{ -centre[0] / distance, -centre[1] / distance };
+    return through(normal, centre, radius);
+}
+
+const EndShape = enum { butt, square, round, open };
+
+fn endShape(end: End) EndShape {
+    return switch (end) {
+        .butt => .butt,
+        .square => .square,
+        .round, .round_join => .round,
+        .mitre_join, .bevel_join => .open,
+    };
+}
+
+/// The area of the pixel inside a piece: between its sides, ended at
+/// each end as `start` and `finish` say, and inside each of `cuts`.
+fn pieceArea(pixel: [4][2]f32, area_scale: f32, piece: Piece, start: EndShape, finish: EndShape, cuts: []const Plane) f32 {
+    if (@abs(piece.tilt) == 1) {
+        const larger_a = piece.half_width_a >= piece.half_width_b;
+        const centre = if (larger_a) piece.a else piece.b;
+        const radius = if (larger_a) piece.half_width_a else piece.half_width_b;
+        return clippedArea(pixel, area_scale, &.{discEdge(centre, radius)}, cuts);
+    }
+    const lean = @sqrt(1 - piece.tilt * piece.tilt);
+    const back: [2]f32 = .{ -piece.along[0], -piece.along[1] };
+    const outward: [2]f32 = .{ -piece.across[0], -piece.across[1] };
+    var planes: [4]Plane = undefined;
+    planes[0] = through(.{ piece.along[0] * piece.tilt + piece.across[0] * lean, piece.along[1] * piece.tilt + piece.across[1] * lean }, piece.a, piece.half_width_a);
+    planes[1] = through(.{ piece.along[0] * piece.tilt - piece.across[0] * lean, piece.along[1] * piece.tilt - piece.across[1] * lean }, piece.a, piece.half_width_a);
+    var count: usize = 2;
+    var discs: f32 = 0;
+    switch (start) {
+        .butt => {
+            planes[count] = through(back, piece.a, 0);
+            count += 1;
+        },
+        .square => {
+            planes[count] = through(back, piece.a, piece.half_width_a);
+            count += 1;
+        },
+        .round => {
+            planes[count] = through(back, piece.a, -piece.half_width_a * piece.tilt);
+            count += 1;
+            discs += clippedArea(pixel, area_scale, &.{
+                through(piece.along, piece.a, piece.half_width_a * piece.tilt),
+                through(piece.across, piece.a, piece.half_width_a),
+                through(outward, piece.a, piece.half_width_a),
+                discEdge(piece.a, piece.half_width_a),
+            }, cuts);
+        },
+        .open => {},
+    }
+    switch (finish) {
+        .butt => {
+            planes[count] = through(piece.along, piece.b, 0);
+            count += 1;
+        },
+        .square => {
+            planes[count] = through(piece.along, piece.b, piece.half_width_b);
+            count += 1;
+        },
+        .round => {
+            planes[count] = through(piece.along, piece.b, piece.half_width_b * piece.tilt);
+            count += 1;
+            discs += clippedArea(pixel, area_scale, &.{
+                through(back, piece.b, -piece.half_width_b * piece.tilt),
+                through(piece.across, piece.b, piece.half_width_b),
+                through(outward, piece.b, piece.half_width_b),
+                discEdge(piece.b, piece.half_width_b),
+            }, cuts);
+        },
+        .open => {},
+    }
+    return clippedArea(pixel, area_scale, planes[0..count], cuts) + discs;
+}
+
+fn isJoin(end: End) bool {
+    return end == .round_join or end == .mitre_join or end == .bevel_join;
+}
+
+/// A segment's coverage. `p` is the pixel's centre through to_local,
+/// and every point is taken from it.
+fn segmentCoverage(segment: Segment, p: [2]f32, pixel: [4][2]f32, area_scale: f32) f32 {
+    var points: [4][2]f32 = undefined;
+    for (segment.points, 0..) |point, i| points[i] = .{ point[0] - p[0], point[1] - p[1] };
+    const half_widths = segment.half_widths;
+    const start = segment.header.start;
+    const finish = segment.header.finish;
+    const own: Piece = .of(points[1], points[2], half_widths[1], half_widths[2]);
+    var own_cuts: [4]Plane = undefined;
+    var own_cut_count: usize = 0;
+    var earlier_area: f32 = 0;
+    var later_area: f32 = 0;
+    if (isJoin(start)) {
+        const earlier: Piece = .of(points[0], points[1], half_widths[0], half_widths[1]);
+        const side = earlierSide(earlier, own);
+        if (side.offset > 0) return 0;
+        var cuts: [2]Plane = .{ side, undefined };
+        var cut_count: usize = 1;
+        own_cuts[own_cut_count] = flipped(side);
+        own_cut_count += 1;
+        if (start == .bevel_join) if (bevelCut(earlier, own)) |cut| {
+            cuts[1] = cut;
+            cut_count = 2;
+            own_cuts[own_cut_count] = cut;
+            own_cut_count += 1;
+        };
+        earlier_area = pieceArea(pixel, area_scale, earlier, .round, endShape(start), cuts[0..cut_count]);
+    }
+    if (isJoin(finish)) {
+        const later: Piece = .of(points[2], points[3], half_widths[2], half_widths[3]);
+        const side = earlierSide(own, later);
+        if (!(side.offset > 0)) return 0;
+        var cuts: [2]Plane = .{ flipped(side), undefined };
+        var cut_count: usize = 1;
+        own_cuts[own_cut_count] = side;
+        own_cut_count += 1;
+        if (finish == .bevel_join) if (bevelCut(own, later)) |cut| {
+            cuts[1] = cut;
+            cut_count = 2;
+            own_cuts[own_cut_count] = cut;
+            own_cut_count += 1;
+        };
+        later_area = pieceArea(pixel, area_scale, later, endShape(finish), .round, cuts[0..cut_count]);
+    }
+    const own_area = pieceArea(pixel, area_scale, own, endShape(start), endShape(finish), own_cuts[0..own_cut_count]);
+    return @min(1, (own_area + earlier_area) + later_area);
+}
+```
+
+Its color at the pixel is `from_color` where the two colors are equal,
+and otherwise `from_color.mixOklab(to_color, t)` in the context's color
+type, as a gradient's is, with t = clamp(dot(p − from, along) / length,
+0, 1). A neighbour's far end is taken as round, which matters only where
+a line turns back within its width (below).
+
+- **A fill** is one band of a filled path: rows 8 pixels tall on the
+  device, crossed by the straight edges of the path's outline that the
+  band names in the frame's edge table. Its coverage is the mean, over
+  the pixel, of the outline's winding, summed edge by edge in the
+  table's order from the exact area each edge's crossings make, and then
+  the fill rule: non-zero takes its magnitude, at most 1, and even-odd
+  its distance from the nearest even number. Its pixels are on the
+  device, so it has no transform and `pixel_left` and `pixel_top` are
+  the pixel's own (i, j).
+
+```zig
+/// The mean over a line from u0 to u1 of clamp(u, 0, 1): the part of a
+/// pixel's row left of an edge whose distance from the row's left side
+/// runs from u0 to u1.
+fn meanCovered(u0: f32, u1: f32) f32 {
+    if (u0 >= 1 and u1 >= 1) return 1;
+    if (u0 <= 0 and u1 <= 0) return 0;
+    if (@abs(u1 - u0) < 0x1p-12) return clamp((u0 + u1) * 0.5, 0, 1);
+    return (rampIntegral(u1) - rampIntegral(u0)) / (u1 - u0);
+}
+
+fn rampIntegral(u: f32) f32 {
+    if (u <= 0) return 0;
+    if (u >= 1) return u - 0.5;
+    return u * u * 0.5;
+}
+
+/// The winding an edge adds to the pixel, averaged over its area: each
+/// point of the pixel whose rightward ray crosses the edge counts +1 for
+/// an edge going down and −1 for one going up.
+fn edgeWinding(pixel_left: f32, pixel_top: f32, edge: [4]f32) f32 {
+    const x0, const y0, const x1, const y1 = edge;
+    if (y0 == y1) return 0;
+    const direction: f32 = if (y1 > y0) 1 else -1;
+    const upper = @max(@min(y0, y1), pixel_top);
+    const lower = @min(@max(y0, y1), pixel_top + 1);
+    if (!(upper < lower)) return 0;
+    const run = (x1 - x0) / (y1 - y0);
+    const at_upper = (x0 + (upper - y0) * run) - pixel_left;
+    const at_lower = (x0 + (lower - y0) * run) - pixel_left;
+    return direction * ((lower - upper) * meanCovered(at_upper, at_lower));
+}
+
+fn fillCoverage(band: FillBand, pixel_left: f32, pixel_top: f32) f32 {
+    var winding: f32 = 0;
+    for (edges[band.first_edge..][0..band.edge_count]) |edge| winding += edgeWinding(pixel_left, pixel_top, edge);
+    return switch (band.header.rule) {
+        .non_zero => @min(@abs(winding), 1),
+        .even_odd => @abs(winding - 2 * @floor(winding * 0.5 + 0.5)),
+    };
+}
+```
+
+Its color is its one color. A fill's loop is bounded by its record's
+count, and a segment's has none but the fixed clipping above, so a
+shading language runs both as written.
+
 **The clip** covers the overlap of the pixel and its rectangle, in
 device pixels, at the pixel's centre c: the product of
 `clamp(@min(c.x + 0.5, right) - @max(c.x - 0.5, left), 0, 1)` and the
@@ -2782,10 +3538,32 @@ for each case against 64 × 64 samples of the pixel (itself within
 | a continuous corner | 0.08 at r = 1, 0.12 at 2, 0.07 at 4, 0.033 at 8, 0.016 at 16, 0.008 at 64 |
 | a chamfered corner | 0.051, at the ends of its cut; none along it |
 | a border | at most the sum of its outer and inner edges', at their radii |
+| a segment's sides, butt and square caps, and mitre and bevel joins, at any angle and width | none: the pixel is clipped by them exactly |
+| a stroke narrower than a pixel, away from its ends | none, even at a quarter of a pixel |
+| a round cap or join, by its half width w in pixels | 0.10 at w ≤ 0.5, 0.034 at 2, 0.011 at 8 |
+| a trail's tapered piece | its sides none; its round ends and joins as a round join's |
+| a fill's band | none where the winding across the pixel is 0 and one other value; where its edges cross inside the pixel, its mean winding: 0.17 non-zero and 0.35 even-odd at a star's crossings |
 
 A shadow's and a gradient's coverage and color are defined as their
 value at the centre, and a glyph's and an image's as their bilinear
 sample, so they have no tolerance of their own.
+
+A segment's and a band's rows were measured by a model of this code in
+binary64, on 250 pixels near each of 5 turns, from 10° to 170°, at 4
+widths, against 64 × 64 samples; `17-draw:12-reference-paths` measures
+the reference itself.
+
+**What a path does not promise.** A pixel near a joint belongs to one of
+its two pieces, and that piece covers its neighbours' parts there, so a
+line blends once at every joint. A piece sees only its two neighbours,
+so where a line turns back within its own width over a few pieces, as a
+dense series zig-zags, pieces further apart along it each cover their
+part of the same pixels, and a translucent line blends twice there;
+where a line crosses itself, both crossings draw, as two layers do. The
+joint's line and each piece's own edges are computed in the same order
+on every device, but a GPU and the reference may still round them
+differently: each draws a joint watertight, and the two agree within the
+renderer suite's tolerance, not to the bit.
 
 #### 13.6.5 Blending
 
@@ -2853,8 +3631,8 @@ pipeline draws (§16.8). Each covers its shape with the same
 `shapeCoverage` and clip as any rectangle. `17-draw:07-vocabulary` adds
 group opacity, rounded and rotated clips, more gradient stops, radial
 gradients and image source rectangles, which `Image.source` already
-carries, and paths, each as a field, a fill or a kind with its own
-coverage written here first.
+carries, each as a field, a fill or a kind with its own coverage written
+here first. Paths are §13.6.2's segments and bands.
 
 ---
 
@@ -4043,9 +4821,9 @@ with `.{}` and starts it.
   pipelines draw, `read_back` and its `sharing`. The renderer makes it
   the scene builder's `zui_draw.Device` (§13.6): `corner_shapes` as
   given, `extended_range` when it draws into `rgba16_float`, and
-  `materials` when the materials' pipelines were made, so what this
-  device cannot draw is lowered at run time and listed in `Diagnostics`
-  (D-04).
+  `materials` when the materials' pipelines were made, and `paths` when
+  its drawing pipelines draw segments and bands, so what this device
+  cannot draw is lowered at run time and listed in `Diagnostics` (D-04).
 - **A lost device.** Every call that can fail has `DeviceLost` in its
   error set. Once a backend returns it, every later call returns it too
   and the calls that return nothing do nothing, until `zuiStop`; the
@@ -4966,21 +5744,26 @@ per frame, with full context.
 | `exit` without an id | panic | no exit animation |
 | `ui.source` outside a frame | panic | panic: zui holds no sources between frames (§14.3) |
 | a record builder handed back to an earlier origin (§7.5) | panic naming both origins | ignored: what follows keeps the later origin |
+| a path left open when its element closes or another path begins (§10.4) | panic naming the element | ended where it stands; reported |
+| `path` or `beginPath` with no element open | panic | left out; reported |
+| a trail's `widths` or `colors` not one for each point | panic naming both counts | drawn at the stroke's `width` and `color` |
+| a NURBS curve whose weights or knots do not match its points and degree (§19.16) | panic naming the counts | left out |
 
 With `-Dzui-debug`, ids keep their names, so messages read
 `zui: duplicate id "save" (0x…) in one frame`.
 
 ### 17.2 Limits
 
-Elements, depth, text bytes, commands, state slots, cache entries,
-events, pointers, ghost commands and source capacities all fail the same
-way:
+Elements, depth, text bytes, commands, path points and paths, state
+slots, cache entries, events, pointers, ghost commands and source
+capacities all fail the same way:
 
 1. The part that fits is kept. Overflowing elements are dropped, their
    subtrees skipped cheaply with depth still tracked, so `close` pairs
    up. Past the command limit, the last commands kept make way for the
    end of every clip and transform still open, so each one that begins
-   ends.
+   ends. A path is kept whole or left out whole, and so are the points
+   kept for hit testing it.
 2. `frame.diagnostics` records which limit, by how much, the peak
    needed, and the id where it first happened.
 3. `frame.diagnostics.check()` returns `error.CapacityExceeded` for
@@ -7035,20 +7818,20 @@ task started by `async` or `concurrent` is a `spawn` where it was
 started, and a `task_begin` and `task_end` where it ran, so the analyzer
 links work to what started it. An await records an `await_begin` and an
 `await_end`, followed by up to `wait_frames` `address` records, its call
-stack read by walking frame pointers where they chain, and on Windows
-by the system's unwinder; where neither is possible, a wait records no
-addresses and is not counted as cut short; an await whose task
-ended after it began is a wait, so blocking is shown however
-asynchronous the code meant to be. Up to `max_wrapped_ios` `Io`s are
-wrapped; past it, `Io` returns `inner` and counts it. On Linux, the
-scheduler's switches (`perf_event_open`'s `context-switches`, with call
-stacks where the kernel allows samples in its own mode,
-`perf_event_paranoid` 1 or less) give the time each thread spent off the
-processor and where it stopped, as `SAMP` records of kinds 1 and 2. The
-analyzer joins them: each frame's waits on the UI thread, the I/O each
-frame waited for, and work that ran in series though nothing made it
-depend on the work before it. A task started in a `Group` is followed
-the same way, and `groupAwait` and `groupCancel` are awaits of task 0.
+stack read by walking frame pointers where they chain, and on Windows by
+the system's unwinder; where neither is possible, a wait records no
+addresses and is not counted as cut short; an await whose task ended
+after it began is a wait, so blocking is shown however asynchronous the
+code meant to be. Up to `max_wrapped_ios` `Io`s are wrapped; past it,
+`Io` returns `inner` and counts it. On Linux, the scheduler's switches
+(`perf_event_open`'s `context-switches`, with call stacks where the
+kernel allows samples in its own mode, `perf_event_paranoid` 1 or less)
+give the time each thread spent off the processor and where it stopped,
+as `SAMP` records of kinds 1 and 2. The analyzer joins them: each
+frame's waits on the UI thread, the I/O each frame waited for, and work
+that ran in series though nothing made it depend on the work before it.
+A task started in a `Group` is followed the same way, and `groupAwait`
+and `groupCancel` are awaits of task 0.
 
 **Counters.** Each zone's begin and end read the counters of
 `Config.counters`, a set of `Counter`: `cycles` (0), `instructions` (1),
@@ -9841,6 +10624,47 @@ frame's semantic nodes; a run costs its domains taken twice, as plain
 data, whose schema is written once, or by the application's own pair,
 and their difference, item by item, once.
 
+### 19.16 `zui_curves` *(planned: `17-draw:12-reference-paths`)*
+
+The curves a path's verbs do not name (§10.4), each converted exactly, a
+span at a time, onto a `Ui.PathBuilder`, so the frame and the scene
+builder know no more kinds. A module on the public API (§3.3), it
+imports only `zui`.
+
+```zig
+pub const Nurbs = struct {
+    points: []const [2]f32,
+    weights: []const f32,              // one for each point, above 0
+    knots: []const f32,                // points.len + degree + 1, never decreasing
+};
+
+pub fn nurbs(builder: anytype, comptime degree: u8, curve: Nurbs) void        // a *Ui.PathBuilder
+pub fn catmullRom(builder: anytype, points: []const [2]f32) void             // through points[1] to points[len - 2]
+pub fn hermite(builder: anytype, points: []const [2]f32, tangents: []const [2]f32) void
+```
+
+- **NURBS** of degree 1, 2 or 3; any other is a compile error,
+  `"zui_curves: a NURBS curve's degree is 1, 2 or 3, got 4"`. Its domain
+  is `knots[degree]` to `knots[points.len]`. It is split at its knots by
+  Piegl and Tiller's `DecomposeCurve` (*The NURBS Book*, A5.6) in
+  homogeneous coordinates (w·x, w·y, w), in `f32` and that algorithm's
+  order, after the knots at both ends of the domain are inserted to full
+  multiplicity. Each span of non-zero length becomes, from its
+  homogeneous controls' points Pᵢ and weights wᵢ: at degree 1, a
+  `lineTo`; at 2, `conicTo(P₁, P₂, w₁ / @sqrt(w₀ · w₂))`; at 3,
+  `rationalCubicTo(P₁, P₂, P₃, .{ w₁ / (c₀ · c₀ · c₃), w₂ / (c₀ · c₃ · c₃) })`
+  with cᵢ = `std.math.cbrt(wᵢ)`. The first span begins with a `moveTo`,
+  or a `lineTo` when a subpath is open. A curve whose counts do not
+  match its degree is a programmer error (§17.1); a weight that is not
+  above 0 reaches the scene builder, which ends the subpath there as it
+  does at a non-finite point (§13.6.2). A uniform B-spline is a NURBS
+  curve with weights of 1 and evenly spaced knots.
+- **Catmull-Rom**, uniform: the span from P₁ to P₂ of four points in a
+  row is `cubicTo(P₁ + (P₂ − P₀) / 6, P₂ − (P₃ − P₁) / 6, P₂)`, and the
+  first begins with a `moveTo` or `lineTo` to `points[1]`.
+- **Hermite:** the span from Pᵢ, leaving along Tᵢ, to Pᵢ₊₁, arriving
+  along Tᵢ₊₁, is `cubicTo(Pᵢ + Tᵢ / 3, Pᵢ₊₁ − Tᵢ₊₁ / 3, Pᵢ₊₁)`.
+
 ---
 
 ## 20. Verification and budgets
@@ -9915,6 +10739,14 @@ same clock as every comparison:
 | 1,000 texts of ~40 bytes, warm caches: building primitives, one for each glyph | < 150 µs |
 | a primitive | 64 bytes; 72 with `ExtendedColor` |
 | a frame with one atlas page and no image, material, backdrop blur or custom command | one batch |
+| a segment *(provisional)* | one primitive, 64 bytes; 72 with `ExtendedColor` |
+| a chart of 16 series of 2,000 points: building primitives *(provisional)* | < 150 µs |
+| 500 node-graph edges: building primitives *(provisional)* | < 250 µs |
+| 200 sparklines with their areas: building primitives *(provisional)* | < 150 µs |
+| 300 icons of 4 outlines, warm atlas: building primitives *(provisional)* | < 15 µs |
+| a trail of 1,000 points: building primitives *(provisional)* | < 10 µs |
+| 100 shapes between elements: resolving anchors and building primitives *(provisional)* | < 40 µs |
+| each of the six scenes of paths *(provisional)* | one batch |
 | 133 pointer moves in one frame | one hover hit test per pointer |
 | a frame with 10 idle sources | no more instructions than with none |
 | a zone of `zui_profile` without counters, its begin and end recorded | < 20 ns |
@@ -9929,6 +10761,19 @@ a lookup of each glyph in a warm atlas and one record written, held to
 the core's own time for the same text, under 4 ns a byte. Today a
 rounded rectangle is 108 vertices built on the CPU; a primitive is one
 record, and the GPU computes its pixels.
+
+The rows marked provisional are the paths' (§10.4, §13.6.2), proposed by
+`17-draw:10-vector-research` from prototypes measured with Turbo Boost
+on, without the builder's lookups of clips and transforms and without
+building bands, and await the owner's approval; the six scenes are
+`draw/bench/vector_scenes.zig`'s, built by `zig build bench-vector` in
+`draw/` at a scale of 1. `17-draw:12-reference-paths` measures them in
+benchmarking mode, through the scene builder with its lookups and the
+bands built, and confirms or revises each before it holds. Beside them,
+also provisional, `17-draw:13-gpu-paths` holds the GPU's time on an RTX
+2060 SUPER at a scale of 2: the chart under 0.25 ms, the sparklines
+under 0.6 ms, the node graph under 0.5 ms, and the icons, the trail and
+the shapes between elements each under 0.1 ms.
 
 ### 20.3 Measuring
 

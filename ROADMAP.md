@@ -172,7 +172,7 @@ last package has landed.
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | waiting on `18-gpu:08-retire-sokol` |
 | `28-embed:02-shared-textures` | `core/src/`, `draw/`, `gpu/`, `renderers/` | `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
-| `17-draw:11-paths-in-spec` | `SPEC.md` | `17-draw:10-vector-research` | |
+| `17-draw:11-paths-in-spec` | `SPEC.md` | `17-draw:10-vector-research` | waiting on the owner: approval of the paths' budgets |
 | `17-draw:12-reference-paths` | `core/src/`, `draw/`, `apps/test_card/` | `17-draw:11-paths-in-spec` | |
 | `17-draw:15-outline-icons` | `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths` | |
 | `17-draw:13-gpu-paths` | `gpu/` | `17-draw:12-reference-paths`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
