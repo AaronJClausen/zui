@@ -110,6 +110,7 @@ jobs:
           - gpu/gl
           - gpu/direct3d
           - gpu/webgl
+          - gpu/vulkan
           - themes
           - examples
           - renderers/webgl

@@ -1,0 +1,15 @@
+.{
+    .name = .zui_gpu_vulkan,
+    .version = "0.1.0",
+    .fingerprint = 0xede78123348bf389, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .zui_core = .{ .path = "../../core" },
+        .zui_gpu = .{ .path = ".." },
+        .zui_draw = .{ .path = "../../draw" },
+        .zui_glyphs = .{ .path = "../../text/glyphs" },
+        .zui_truetype = .{ .path = "../../text/truetype" },
+        .zui_test_card = .{ .path = "../../apps/test_card" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "README.md" },
+}

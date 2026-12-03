@@ -1,0 +1,127 @@
+# zui_gpu_vulkan
+
+zui's GPU backend on Vulkan 1.3 (SPEC.md §16.8): `Vulkan`, which keeps
+the GPU contract of `zui_gpu` and draws the drawing stage's pipelines,
+`zui_gpu.pipelines`, from their SPIR-V, into textures of its own. It is
+what Linux and Android will draw with first once it presents to windows
+and the GPU renderer names it.
+
+```zig
+const zui_gpu = @import("zui_gpu");
+const zui_gpu_vulkan = @import("zui_gpu_vulkan");
+
+var gpu: zui_gpu.Gpu(.{ zui_gpu_vulkan.Vulkan, zui_gpu.Recording(.{}) }) = .{};
+try gpu.start(gpa, .{ .pipelines = &.{ zui_gpu.pipelines.primitives(.{}), zui_gpu.pipelines.present(.{}) } });
+defer gpu.stop();
+// gpu.report().startedApi() is .vulkan where a device of Vulkan 1.3 starts
+```
+
+## What it needs at run time
+
+Nothing of Vulkan is linked: the module links libc alone, and `zuiStart`
+opens the system's loader, `libvulkan.so.1`, with `std.DynLib` and finds
+`vkGetInstanceProcAddr` there; every other entry point comes through it,
+then through `vkGetDeviceProcAddr` for the device's. Its types, enums
+and function-pointer tables are written by hand in `src/vk.zig`, from
+`vulkan_core.h`; no third-party binding is used.
+
+It needs Vulkan 1.3, of the loader and of the device, and the device's
+dynamic rendering, synchronization2 and timeline semaphores, each
+checked rather than assumed, so it makes no render pass or framebuffer.
+It lists the physical devices in the order `StartOptions.power` gives
+(`high_performance` a discrete GPU first, `low_power` an integrated one,
+`default` the loader's order with a CPU device last), passes over any
+below 1.3 or lacking a feature, and makes one graphics queue on the
+first left. `Capabilities.adapter` is the device's name.
+
+`StartOptions.validation` makes the instance with
+`VK_LAYER_KHRONOS_validation` and `VK_EXT_debug_utils` where both are
+installed, counts the layer's errors in `validationErrorCount()` and
+adds them to `failureMessage()` when a call fails; where they are not,
+the backend starts without them. A missing loader or entry point, or an
+instance the loader refuses, is `error.DriverMissing`; no physical
+device is `error.NoSuitableAdapter`; and devices that all fall short are
+`error.FeatureMissing`, `failureMessage()` saying why for each. On any
+system but Linux and the BSDs the module compiles and `zuiStart` returns
+`error.DriverMissing`.
+
+## What it draws
+
+Everything is reserved at `zuiStart`: one graphics queue and one
+timeline semaphore of its own, signalled with each execute's value; a
+command pool, its command buffer and a descriptor pool for each of
+`Capacities.frames_in_flight`, the pool holding a set of each layout for
+every draw of an execute; one pipeline layout of two set layouts, as
+`zui_gpu.pipelines.vulkan_bindings` says, 16 sampled images and the
+bilinear clamping sampler, immutable, at binding 16 of set 0, and four
+uniform buffers in set 1; an upload buffer of `Capacities.staging_bytes`
+for each frame (at least 256 KiB, the widest row); a readback buffer of
+the same size; and a texture of transparent black and a range of zeros,
+at every slot and range a draw leaves unbound. Every texture and buffer
+has memory of its own, held in a table reserved at start, and is
+destroyed once the last execute that uses it has finished, so nothing
+waits for the queue to empty outside `zuiStop`.
+
+A write is copied into the current frame's upload region and recorded as
+a copy, which runs before the next execute's passes; a write past the
+region is submitted in parts. A pass moves its target and every texture
+its draws read into their layouts behind one barrier over every command
+before it, begins dynamic rendering, clears its target or keeps it, and
+records each draw: its pipeline, its scissor, its textures and uniform
+ranges as descriptor sets of the frame's own (a range is bound 16 KiB
+long, and a uniform buffer is made that much longer, so none reaches
+past it), its instances as the one vertex buffer, and an instanced
+triangle strip. Each pipeline is made by `zuiCreatePipeline`, never
+while drawing, from its `spirv` code, the SPIR-V committed in
+`gpu/src/shaders/spirv/`, its vertex input from
+`zui_gpu.pipelines.instanceAttributes`, blending as its `Blend` says,
+`replace` among them; code that is not SPIR-V, or that the device
+refuses, is `error.PipelineRejected`, saying which pipeline. An execute
+ends with a signal of the timeline semaphore, and the next past
+`Capacities.frames_in_flight` waits for the oldest, at most 5 s before
+the device is taken as lost; so does a lost device. `zuiReadTexture`
+copies into the readback buffer as many rows at a time as it holds and
+waits for each band.
+
+| | |
+|---|---|
+| `Capabilities` | `api` `.vulkan`; `adapter` the device's name; textures to 16,384 on a side, or the device's largest; the formats the device samples, and draws into with blending, in optimal tiling, as `vkGetPhysicalDeviceFormatProperties` reports them, `rgba8_unorm` and `rg8_unorm` required; `scrgb_fp16` output where it draws into `rgba16_float`; `read_back`; every corner shape; no `sharing` |
+| surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. Any other surface is `error.SurfaceUnsupported`, saying so |
+
+## Limits
+
+- No window swapchains yet: `VK_KHR_wayland_surface` and
+  `VK_KHR_xlib_surface` come with `18-gpu:06-vulkan`'s next slice, and
+  with them a `conformance` step; Windows' `vulkan-1.dll` is not opened.
+- No renderer drives the backend yet: the GPU renderer's set of backends
+  names it once it presents to windows.
+- A lost device is reported as `DeviceLost`, with its reason in
+  `failureMessage()`; recovering from it is
+  `19-present:04-loss-and-resize`'s.
+- No `zui_sharing`: content drawn elsewhere (SPEC.md §16.9) waits for
+  stage 28, and adopting a program's device (SPEC.md §16.10) for
+  `31-compute:02-adopt-a-device`.
+- Every barrier covers every command before and after it, which is
+  correct and not the narrowest.
+- `src/card_drawing.zig` repeats `gpu/gl/`'s and `gpu/direct3d/`'s; the
+  three should be merged.
+
+## Development
+
+Run from `gpu/vulkan/`:
+
+| Command | What it does |
+|---|---|
+| `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
+| `zig build check` | compiles the tests; on Windows and macOS, where they would skip |
+| `zig build fmt` | formats the package |
+
+The tests draw on the device the loader lists first. To run them on
+another, name its driver's manifest:
+
+```sh
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json zig build test -Dtest-filter=e
+```
+
+A run's result is cached by its build, not by the environment, so a
+filter (here, every test whose name holds an "e") makes it run again.

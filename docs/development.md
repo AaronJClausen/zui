@@ -24,6 +24,7 @@ README lists its steps and what they need:
 [the OpenGL backend](../gpu/gl/README.md#development),
 [the Direct3D backend](../gpu/direct3d/README.md#development),
 [the WebGL 2 backend](../gpu/webgl/README.md#development),
+[the Vulkan backend](../gpu/vulkan/README.md#development),
 [the CPU renderer](../renderers/cpu/README.md#development),
 [the text packages](../text/README.md#development),
 [the template project](../examples/template/README.md#build-and-run) and
@@ -227,6 +228,11 @@ minutes:
   with `-Dpackages=gpu/gl`, then `check-all` for x86-64 Windows and for
   ARM64 macOS; its `conformance`, which needs a display, is compiled by
   `check` but run only by hand;
+- `gpu/vulkan/`, the Vulkan backend, when it or a package it names
+  changes, in a job from the root with Mesa's Vulkan drivers installed,
+  where its tests draw on lavapipe with no GPU and no display:
+  `test-all` and `check-all` with `-Dpackages=gpu/vulkan`, then
+  `check-all` for x86-64 Windows and for ARM64 macOS;
 - `gpu/direct3d/`, the Direct3D 12 backend, when it or a package it
   names changes, in a job from the root on Windows, where its tests draw
   on WARP, the runner having no GPU: `test-all` and `check-all` with

@@ -45,6 +45,7 @@ jobs:
       gpu: ${{ steps.affected.outputs.gpu }}
       gpu-gl: ${{ steps.affected.outputs.gpu-gl }}
       gpu-direct3d: ${{ steps.affected.outputs.gpu-direct3d }}
+      gpu-vulkan: ${{ steps.affected.outputs.gpu-vulkan }}
       renderers-cpu: ${{ steps.affected.outputs.renderers-cpu }}
       renderers-gpu: ${{ steps.affected.outputs.renderers-gpu }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
@@ -401,6 +402,23 @@ jobs:
       - run: zig build check-all -Dpackages=gpu/gl
       - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=gpu/gl
       - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/gl
+
+  # Mesa's lavapipe is a Vulkan 1.3 device with no GPU and no display, so
+  # the backend's tests run here rather than skip.
+  gpu-vulkan:
+    name: "gpu/vulkan: Vulkan on lavapipe, tests and checks"
+    needs: changes
+    if: needs.changes.outputs.gpu-vulkan == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
+      - run: zig build test-all -Dpackages=gpu/vulkan
+      - run: zig build check-all -Dpackages=gpu/vulkan
+      - run: zig build check-all -Dtarget=x86_64-windows -Dpackages=gpu/vulkan
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/vulkan
 
   # The runner has no GPU, so the backend's tests draw on WARP, the
   # software adapter every Windows has, rather than skip.
