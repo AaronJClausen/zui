@@ -236,6 +236,13 @@ minutes:
   with `-Dpackages=renderers/cpu`, its `conformance` in
   `renderers/cpu/`, which presents through GDI into a Win32 window never
   shown, then `check-all` for x86-64 Linux and for ARM64 macOS;
+- `renderers/gpu/`, the GPU renderer, when it or a package it names
+  changes, in a job from the root on Windows, where it draws on WARP,
+  the runner having no GPU: `test-all` with `-Dpackages=renderers/gpu`,
+  its `conformance` in `renderers/gpu/` with
+  `ZUI_DIRECT3D12_ADAPTER=warp`, the renderer suite against the CPU
+  reference offscreen, then `check-all` natively, for x86-64 Linux and
+  for ARM64 macOS;
 - `renderers/sokol/`: its tests and `check` on Windows and macOS, and
   its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
   tests, its `check` there, for `wasm32-freestanding` and with

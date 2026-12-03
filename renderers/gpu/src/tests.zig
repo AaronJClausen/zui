@@ -1,0 +1,117 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_gpu = @import("zui_gpu");
+const zui_gpu_direct3d = @import("zui_gpu_direct3d");
+const zui_glyphs = @import("zui_glyphs");
+const root = @import("root.zig");
+
+const testing = std.testing;
+const Renderer = root.Renderer;
+
+/// The second recording holds every texture and buffer the renderer
+/// makes.
+const OnRecording = Renderer(.{ .backends = &.{
+    zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing }),
+    zui_gpu.Recording(.{ .api = .vulkan, .memory_bytes = 16 << 20 }),
+} });
+
+/// Measures every byte as 8 by 16 units, for a test that draws no glyphs.
+const FixedWidthText = struct {
+    pub fn zuiMeasure(_: *FixedWidthText, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
+        return .{ @as(f32, @floatFromInt(run.len)) * 8, key.size };
+    }
+};
+
+fn ContextOf(comptime R: type) type {
+    return zui.Context(.{
+        .Text = FixedWidthText,
+        .commands = R.zui_commands,
+        .extended_color = R.zui_extended_color,
+        .corner_shapes = R.zui_corner_shapes,
+        .ImageHandle = R.ImageHandle,
+        .MaterialHandle = R.MaterialHandle,
+        .limits = .{ .max_elements = 32 },
+    });
+}
+
+fn setupOf(gpa: std.mem.Allocator) zui.RendererSetup {
+    return .{ .gpa = gpa, .io = testing.io, .surface = null };
+}
+
+test "the renderer keeps the renderer contract, on this target's backends and on any set" {
+    comptime zui.checkRenderer(root.Default);
+    comptime zui.checkRenderer(OnRecording);
+    try testing.expect(OnRecording.zui_render_thread);
+    try testing.expect(!Renderer(.{ .backends = &.{zui_gpu_direct3d.Direct3D12} }).zui_render_thread);
+}
+
+test "a renderer naming a backend that fails starts the next, and its report names the first's error" {
+    var renderer: OnRecording = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    const report = renderer.startReport();
+    try testing.expectEqual(zui_gpu.Api.vulkan, report.startedApi().?);
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.DriverMissing }, report.attempts[0].outcome);
+}
+
+test "a build naming a recording backend made to fail before Direct3D 12 starts Direct3D 12, and its report names the first's error" {
+    var renderer: Renderer(.{ .backends = &.{ zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing }), zui_gpu_direct3d.Direct3D12 } }) = .{};
+    renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none) catch |err| {
+        const outcome = renderer.startReport().attempts[1].outcome;
+        if (outcome == .failed and (outcome.failed == error.DriverMissing or outcome.failed == error.NoSuitableAdapter)) {
+            std.debug.print("skipped, as Direct3D 12 did not start ({t})\n", .{outcome.failed});
+            return error.SkipZigTest;
+        }
+        return err;
+    };
+    defer renderer.deinit();
+    const report = renderer.startReport();
+    try testing.expectEqual(zui_gpu.Api.direct3d12, report.startedApi().?);
+    var buffer: [128]u8 = undefined;
+    const written = try std.fmt.bufPrint(&buffer, "{f}", .{root.ReportText{ .report = report }});
+    try testing.expectEqualStrings("direct3d12 started, after recording failed with error.DriverMissing", written);
+}
+
+test "with no backend starting, init returns the error and the report says why each failed" {
+    var renderer: Renderer(.{ .backends = &.{
+        zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing }),
+        zui_gpu.Recording(.{ .api = .opengl, .fail_at_start = error.FeatureMissing }),
+    } }) = .{};
+    try testing.expectError(error.NoBackendStarted, renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none));
+    const report = renderer.startReport();
+    try testing.expectEqual(null, report.started);
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.FeatureMissing }, report.attempts[1].outcome);
+}
+
+test "a frame with a backdrop blur is drawn in three passes, the blur's two drawn around the scene's, and a surface of another kind is refused" {
+    const Ui = ContextOf(OnRecording);
+    var renderer: OnRecording = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    var text: FixedWidthText = .{};
+    var ui: Ui = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 60 } } });
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(60) } } });
+    ui.box(.{ .decoration = .{ .background = .rgb(0x00ff00) }, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(60) } } });
+    ui.box(.{ .floating = .{}, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(40) } }, .effects = &.{
+        .backdrop_blur = .{ .radius = 4, .tint = .rgba(0xffffff80) },
+    } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 100, 60 } }), frame);
+    try renderer.diagnostics.check();
+    try testing.expectEqual(3, renderer.last_frame.passes);
+    try testing.expectEqual(4, renderer.last_frame.draws);
+    try testing.expect(renderer.last_frame.bytes_uploaded > 0);
+    try testing.expectEqual(0, renderer.backdrop_blurs_lowered);
+    var drawn: [100 * 60 * 4]u8 = undefined;
+    try renderer.readOffscreen(.main, &drawn);
+
+    const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 100, 60 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
+    try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(window, frame));
+}

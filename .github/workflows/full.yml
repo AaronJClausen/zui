@@ -113,6 +113,7 @@ jobs:
           - examples
           - renderers/webgl
           - renderers/cpu
+          - renderers/gpu
           - profile
           - apps/profile
         leg: [tests ReleaseSafe, tests ReleaseFast]

@@ -32,4 +32,4 @@ slices it then.
 | `18-gpu:06-vulkan` Vulkan | not started |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |
-| `18-gpu:09-gpu-renderer` The GPU renderer | not started |
+| `18-gpu:09-gpu-renderer` The GPU renderer | in progress: slice 1, offscreen on Direct3D 12 (a GPU and WARP), done; OpenGL and OpenGL ES waiting on Linux; next, slice 2, Windows' windows |

@@ -46,6 +46,7 @@ jobs:
       gpu-gl: ${{ steps.affected.outputs.gpu-gl }}
       gpu-direct3d: ${{ steps.affected.outputs.gpu-direct3d }}
       renderers-cpu: ${{ steps.affected.outputs.renderers-cpu }}
+      renderers-gpu: ${{ steps.affected.outputs.renderers-gpu }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
@@ -420,6 +421,26 @@ jobs:
       - run: zig build check-all -Dpackages=gpu/direct3d
       - run: zig build check-all -Dtarget=x86_64-linux -Dpackages=gpu/direct3d
       - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=gpu/direct3d
+
+  # The GPU renderer draws through Direct3D 12 on Windows, so its tests and
+  # the renderer suite run there, on WARP as the backend's do.
+  renderers-gpu:
+    name: "renderers/gpu: the GPU renderer on Direct3D 12 on WARP, tests, suite and checks"
+    needs: changes
+    if: needs.changes.outputs.renderers-gpu == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - run: zig build test-all -Dpackages=renderers/gpu
+      - run: zig build conformance
+        working-directory: renderers/gpu
+        env:
+          ZUI_DIRECT3D12_ADAPTER: warp
+      - run: zig build check-all -Dpackages=renderers/gpu
+      - run: zig build check-all -Dtarget=x86_64-linux -Dpackages=renderers/gpu
+      - run: zig build check-all -Dtarget=aarch64-macos -Dpackages=renderers/gpu
 
   # Presenting through GDI needs a Win32 window, which the runner makes
   # without a display; Linux and macOS are only compiled for.

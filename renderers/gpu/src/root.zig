@@ -1,0 +1,39 @@
+//! zui's GPU renderer: every frame built by `zui_draw` and drawn through
+//! zui's own backends, the first of those named that starts on the
+//! machine.
+//!
+//! ```zig
+//! const zui_gpu_renderer = @import("zui_gpu_renderer");
+//! const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = zui_truetype.Text }));
+//! var renderer: zui_gpu_renderer.Default = .{};
+//! try renderer.init(.{ .gpa = gpa, .io = io, .surface = null }, &text);
+//! defer renderer.deinit();
+//! ```
+
+const builtin = @import("builtin");
+const zui_gpu_direct3d = @import("zui_gpu_direct3d");
+const zui_gpu_gl = @import("zui_gpu_gl");
+const renderer = @import("renderer.zig");
+
+pub const Renderer = renderer.Renderer;
+pub const Options = renderer.Options;
+pub const MaterialTarget = renderer.MaterialTarget;
+pub const FrameCounts = renderer.FrameCounts;
+pub const ReportText = renderer.ReportText;
+
+/// This target's backends, in the order they are tried: Direct3D 12 on
+/// Windows; OpenGL, then OpenGL ES, elsewhere, where EGL opens.
+pub const default_backends: []const type = if (builtin.os.tag == .windows)
+    &.{zui_gpu_direct3d.Direct3D12}
+else
+    &.{ zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs };
+
+/// The renderer on `default_backends`, with no materials of the
+/// application's.
+pub const Default = Renderer(.{ .backends = default_backends });
+
+test {
+    _ = renderer;
+    _ = @import("drawing_pipelines.zig");
+    _ = @import("tests.zig");
+}
