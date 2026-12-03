@@ -250,3 +250,16 @@ the spec.
    scene again with the newer frame, declaring nothing, which a replay
    cannot reproduce. `28-embed:02-shared-textures` measures it and takes
    the planned option unless the cost of a declaration says otherwise.
+
+5. **How a CPU renderer reaches a native window** (SPEC.md §22). The CPU
+   renderer (`17-draw:17-cpu-renderer`), the GPU renderer's fallback
+   where no backend starts, has no swapchain to make on the window's
+   handle, and no host lends buffers. Planned: on the `native_window`
+   path, the renderer writes the window's pixels with the platform's own
+   2D call (GDI on Windows, `XPutImage`, `wl_shm`) and commits them
+   itself, as a GPU renderer's present does, which adds a line to
+   SPEC.md §16.4's table. The other option has each host offer
+   `host_buffers` beside `native_window`, and the renderer that falls
+   back ask for buffers instead, a change to the host contract. The
+   owner left it open on 2026-12-02; `17-draw:17-cpu-renderer` waits on
+   it.

@@ -18,8 +18,8 @@ calls sokol_gl, and raylib is gone.
 
 **Status.** In progress: `17-draw:01-primitives-in-spec`,
 `17-draw:02-scene-builder`, `17-draw:03-cpu-reference`,
-`17-draw:04-conformance-on-the-reference`,
-`17-draw:10-vector-research` and `17-draw:11-paths-in-spec` are done.
+`17-draw:04-conformance-on-the-reference`, `17-draw:10-vector-research`
+and `17-draw:11-paths-in-spec` are done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -38,3 +38,4 @@ slices it then.
 | `17-draw:14-views-on-paths` The views drawn with paths | not started |
 | `17-draw:15-outline-icons` Icons from outlines | not started |
 | `17-draw:16-anchored-shapes` Shapes between elements | not started |
+| `17-draw:17-cpu-renderer` The CPU renderer | not started |

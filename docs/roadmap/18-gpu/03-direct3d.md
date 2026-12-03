@@ -40,10 +40,6 @@ its calls is `31-compute:02-adopt-a-device`'s, and later items'.
 
 - [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
   suite, in SDR and in scRGB
-- [ ] the tour and the test card run on the Windows host with no sokol
-  in the build
-- [ ] `composition.c` is gone, and the repository's only C is what
-  `12-font-system:02-own-face` removes
 
 **Waits for** `18-gpu:02-shaders`,
 `17-draw:04-conformance-on-the-reference`.

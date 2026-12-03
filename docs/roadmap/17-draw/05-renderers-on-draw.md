@@ -27,11 +27,12 @@ sokol_gl and raylib are gone.
 It carries D-14 (*The raylib adapter*), under *Made* in
 `docs/roadmap/decisions.md`.
 
-**Plan.** A bridge, not the destination. The sokol renderer draws the
-primitives through sokol_gfx alone, and the page's drawer draws the same
-primitives through WebGL 2. The raylib renderer and its adapter host are
-removed with their package, CI legs and documents. Every target keeps
-running.
+**Plan.** A bridge, not the destination, which is the GPU renderer
+(`18-gpu:09-gpu-renderer`) and the CPU renderer
+(`17-draw:17-cpu-renderer`). The sokol renderer draws the primitives
+through sokol_gfx alone, and the page's drawer draws the same primitives
+through WebGL 2. The raylib renderer and its adapter host are removed
+with their package, CI legs and documents. Every target keeps running.
 
 **Done when.**
 

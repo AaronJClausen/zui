@@ -34,12 +34,14 @@ Look again at the Linux link workaround, LLVM and LLD for the system's
 - [ ] `renderers/sokol/` and every mention of sokol in a `build.zig.zon`
   are gone
 - [ ] `zui.Surface` has no `library`
+- [ ] `composition.c` is gone, and the repository's only C is what
+  `12-font-system:02-own-face` removes
 - [ ] an empty-cache build of every package fetches nothing of sokol's
 - [ ] README.md, ARCHITECTURE.md §8 and `docs/development.md` describe
   the renderers that exist
 
 **Waits for** `18-gpu:03-direct3d`, `18-gpu:04-opengl`,
-`18-gpu:05-webgl2`, `19-present:01-contract`.
+`18-gpu:05-webgl2`, `18-gpu:09-gpu-renderer`, `19-present:01-contract`.
 
 **Spec.** §3.2, §16.4.
 

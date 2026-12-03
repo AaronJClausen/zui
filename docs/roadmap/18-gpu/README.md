@@ -32,3 +32,4 @@ slices it then.
 | `18-gpu:06-vulkan` Vulkan | not started |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |
+| `18-gpu:09-gpu-renderer` The GPU renderer | not started |

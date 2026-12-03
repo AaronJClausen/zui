@@ -4670,9 +4670,9 @@ graphics API: it starts a device, keeps the textures, buffers,
 swapchains and pipelines it is told to make, and runs passes of draws.
 It holds no drawing of its own: the scene builder has already made the
 primitives, and the shaders (`18-gpu:02-shaders`) compute their pixels.
-The GPU renderer (`17-draw:05-renderers-on-draw`) drives a set of
-backends through `zui_gpu.Gpu`, below. Nothing is here that the drawing
-stage does not need.
+The GPU renderer (`18-gpu:09-gpu-renderer`) drives a set of backends
+through `zui_gpu.Gpu`, below. Nothing is here that the drawing stage
+does not need.
 
 The contract's vocabulary is the module `zui_gpu` (`gpu/`), and its
 check is the core's: `zui.checkGpu(Backend, zui_gpu)`. The core never
@@ -10944,3 +10944,14 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    stream's newer frame, declaring nothing, which saves the declaration
    but makes a frame that no record made and that a replay cannot
    reproduce (`docs/roadmap/decisions.md`, *Open*).
+
+4. **How a CPU renderer reaches a native window.** The CPU renderer, the
+   GPU renderer's fallback where no backend starts (§16.8), has no
+   swapchain to make on a window's handle (§16.4), and no host lends
+   buffers on the `host_buffers` path. Planned: on the `native_window`
+   path, the renderer writes the window's pixels with the platform's own
+   2D call and commits them itself, a line added to §16.4's table. The
+   other option has each host offer `host_buffers` beside
+   `native_window`, and the renderer that falls back ask for buffers
+   instead, a change to the host contract (`docs/roadmap/decisions.md`,
+   *Open*).
