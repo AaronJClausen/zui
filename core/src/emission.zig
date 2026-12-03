@@ -4,6 +4,7 @@ const interaction = @import("interaction.zig");
 const layout = @import("layout.zig");
 const exit_module = @import("exit.zig");
 const Instant = @import("record.zig").Instant;
+const paths = @import("paths.zig");
 
 /// An open element whose subtree is drawn differently from its parent's:
 /// it clips, has a border to draw after its children, floats, is a hit
@@ -186,7 +187,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
             next_exit_element = if (next_exit < exit_list.count) exit_list.elements[next_exit] else Ui.none_index;
             break :taken candidate;
         } else null;
-        if (!frame.flags[element].emits() and frame.decorationOf(element) == null and frame.kindOf(element) == .none and effects == null and exit_candidate == null) continue;
+        if (!frame.flags[element].emits() and frame.decorationOf(element) == null and frame.kindOf(element) == .none and effects == null and exit_candidate == null and ((comptime !Ui.has_paths) or Ui.firstPathOf(frame, element) == null)) continue;
         if (emitter.enter(element, levels[depth], viewport, effects, effect_index, exit_candidate)) |level| {
             depth += 1;
             levels[depth] = level;
@@ -783,6 +784,7 @@ fn Emitter(comptime Ui: type) type {
                     self.push(.{ .bounds = self.snap(level.clip), .id = element_id, .z = level.z, .payload = .{ .clip_begin = self.snap(level.clip) } });
                 }
             }
+            if (comptime Ui.has_paths) if (Ui.firstPathOf(frame, element)) |first_path| self.emitPaths(element, element_id, first_path, bounds, level.clip, level.z, space);
             const has_border = if (frame.decorationOf(element)) |decoration| decoration.border != null else false;
             const transforms = if (comptime Ui.draws_transforms) transform_ends.own != .none else false;
             if (!level.pushed_clip and !has_border and !floating and !flags.isolate and level.region == parent.region and !flags.focus_scope and !transforms and exit_candidate == null) return null;
@@ -856,6 +858,7 @@ fn Emitter(comptime Ui: type) type {
             const frame = self.frame;
             for (commands) |command| {
                 var drawn = command;
+                if (comptime Ui.RenderCommand.draws_paths) if (drawn.payload == .path) continue;
                 if (fades) exit_module.fadeCommand(Ui.RenderCommand, &drawn, opacity);
                 if (Ui.has_text and drawn.payload == .text) {
                     const content = drawn.payload.text.content;
@@ -1013,6 +1016,95 @@ fn Emitter(comptime Ui: type) type {
                 .corner_radius = corners.radius,
                 .corner_shape = corners.shape,
             } } });
+        }
+
+        /// Each path of the element in the order declared, its fill's
+        /// command before its stroke's, culled by its own bounds.
+        fn emitPaths(self: *Self, element: Ui.Index, element_id: u64, first_path: u32, bounds: style.Rect, clip: style.Rect, z: i16, space: if (Ui.draws_transforms) u32 else void) void {
+            if (comptime !Ui.RenderCommand.draws_paths) {
+                self.frame.diagnostics.lowered.insert(.path);
+                return;
+            }
+            const list = Ui.pathListOf(self.frame);
+            const origin = self.contentOrigin(element, bounds);
+            const tolerance = self.pathTolerance(space);
+            var path_index = first_path;
+            while (path_index != Ui.no_path) : (path_index = list.records[path_index].next) {
+                const record = &list.records[path_index];
+                const box = finiteBox(list.points[record.first_point..][0..record.point_count]) orelse continue;
+                const placed: style.Rect = .{ .x = origin[x] + box.x, .y = origin[y] + box.y, .width = box.width, .height = box.height };
+                if (record.fill_paint != Ui.no_paint) self.emitPathPaint(element_id, record, record.fill_paint, origin, tolerance, placed, clip, z);
+                if (record.stroke_paint != Ui.no_paint) {
+                    const reach = strokeReach(list, record, list.paints[record.stroke_paint].stroke);
+                    const grown: style.Rect = .{ .x = placed.x - reach, .y = placed.y - reach, .width = placed.width + 2 * reach, .height = placed.height + 2 * reach };
+                    self.emitPathPaint(element_id, record, record.stroke_paint, origin, tolerance, grown, clip, z);
+                }
+            }
+        }
+
+        fn emitPathPaint(self: *Self, element_id: u64, record: *const Ui.PathRecord, paint: u32, origin: [2]f32, tolerance: f32, bounds: style.Rect, clip: style.Rect, z: i16) void {
+            if (bounds.intersect(clip).isEmpty()) return;
+            self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .path = .{
+                .origin = origin,
+                .tolerance = tolerance,
+                .first_point = record.first_point,
+                .point_count = record.point_count,
+                .first_verb = record.first_verb,
+                .verb_count = record.verb_count,
+                .first_weight = record.first_weight,
+                .paint = paint,
+            } } });
+        }
+
+        /// The element's content box's top left, snapped: where its paths'
+        /// points are measured from.
+        fn contentOrigin(self: *const Self, element: Ui.Index, bounds: style.Rect) [2]f32 {
+            const padding = self.frame.layoutOf(element).padding;
+            const left_inset = if (self.frame.flags[element].mirrored) padding.right else padding.left;
+            const snapped = self.snap(.{ .x = bounds.x + left_inset, .y = bounds.y + padding.top });
+            return .{ snapped.x, snapped.y };
+        }
+
+        /// A quarter of a device pixel in the element's own units, through
+        /// the transforms around it.
+        fn pathTolerance(self: *const Self, space: if (Ui.draws_transforms) u32 else void) f32 {
+            const steps_per_unit = @max(self.steps_per_unit[x], self.steps_per_unit[y]);
+            const transform_stretch: f32 = if (comptime Ui.draws_transforms) self.stretchOf(space) else 1;
+            return 0.25 / (steps_per_unit * transform_stretch);
+        }
+
+        fn stretchOf(self: *const Self, space: u32) f32 {
+            if (space == no_space) return 1;
+            const to_window = self.results.spaces[space].from_window.inverse() orelse return 1;
+            return paths.stretch(to_window.x_axis[0], to_window.x_axis[1], to_window.y_axis[0], to_window.y_axis[1]);
+        }
+
+        /// The box of the finite points, controls included; null when none
+        /// is.
+        fn finiteBox(points: []const [2]f32) ?style.Rect {
+            var low: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
+            var high: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
+            for (points) |point| {
+                if (!std.math.isFinite(point[x]) or !std.math.isFinite(point[y])) continue;
+                low = .{ @min(low[x], point[x]), @min(low[y], point[y]) };
+                high = .{ @max(high[x], point[x]), @max(high[y], point[y]) };
+            }
+            if (low[x] > high[x]) return null;
+            return .{ .x = low[x], .y = low[y], .width = high[x] - low[x], .height = high[y] - low[y] };
+        }
+
+        /// How far past its points a stroke may paint: half its width, or a
+        /// trail's widest, times √2, or with mitre joins its `mitre_limit`
+        /// when that is larger. A trail's joins are round.
+        fn strokeReach(list: anytype, record: *const Ui.PathRecord, stroke: Ui.PathPaint.Stroke) f32 {
+            var width = stroke.width;
+            if (stroke.trail == .widths or stroke.trail == .widths_and_colors) {
+                width = 0;
+                for (list.widths[record.first_point..][0..record.point_count]) |point_width| width = @max(width, point_width);
+            }
+            if (!(width > 0) or !std.math.isFinite(width)) return 0;
+            const corner = if (stroke.join == .mitre and stroke.trail == .none) @max(std.math.sqrt2, stroke.mitre_limit) else std.math.sqrt2;
+            return width / 2 * corner;
         }
 
         fn emitGradient(self: *Self, element: Ui.Index, bounds: style.Rect, z: i16, gradient: *const Ui.Gradient) void {

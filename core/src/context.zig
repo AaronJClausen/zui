@@ -18,6 +18,7 @@ const semantics_module = @import("semantics.zig");
 const chrome_module = @import("chrome.zig");
 const exit_module = @import("exit.zig");
 const sweeps = @import("sweeps.zig");
+const paths_module = @import("paths.zig");
 
 const Id = id_module.Id;
 const Instant = record_types.Instant;
@@ -89,6 +90,9 @@ pub const Features = struct {
     /// `Decoration.nested_corners`: corners concentric with the nearest
     /// decorated ancestor's, resolved at emission.
     nested_corners: bool = false,
+    /// `Stroke.widths` and `Stroke.colors`: a width and a color at each
+    /// point of a path.
+    trails: bool = false,
     /// The tracer contract: a type with `zuiBegin` and `zuiEnd`, which
     /// sees each step of `beginFrame` and `endFrame` as a zone. `void`
     /// compiles tracing out.
@@ -135,6 +139,11 @@ pub const Limits = struct {
     /// `max_text_bytes` of the text they draw. 0 compiles exit animations
     /// out.
     exit_ghost_commands: u32 = 0,
+    /// Points of all paths per frame, with as many verbs and weights. 0
+    /// compiles paths out: `path` and `beginPath` are then compile errors.
+    max_path_points: u32 = 0,
+    /// Paths per frame; ignored while `max_path_points` is 0.
+    max_paths: u32 = 256,
 };
 
 /// Names a limit by its `Limits` field, so a diagnostic can never name a
@@ -150,9 +159,9 @@ pub const Diagnostics = struct {
     needed: std.EnumArray(Limit, u32) = .initFill(0),
     /// The first element dropped because a limit was reached.
     first_dropped_id: u64 = 0,
-    /// Saturates at 65535, which keeps `Diagnostics` within 96 bytes: one
-    /// byte more moved every array of the frame after it, and made
-    /// declaration up to 3.4% slower.
+    /// Saturates at 65535, so it takes two bytes: at 96 bytes, one byte
+    /// more in `Diagnostics` moved every array of the frame after it, and
+    /// made declaration up to 3.4% slower.
     duplicate_ids: u16 = 0,
     unbalanced: bool = false,
     /// Publishes that full sources refused since their previous swap,
@@ -160,7 +169,7 @@ pub const Diagnostics = struct {
     refused_publishes: u32 = 0,
     /// The `Sources` field that refused first, e.g. "quotes": the one
     /// whose capacity to raise. Empty when none refused. A pointer rather
-    /// than a slice keeps `Diagnostics` within 96 bytes.
+    /// than a slice keeps `Diagnostics` eight bytes smaller.
     first_refusing_source: [*:0]const u8 = "",
     /// Optional commands this frame declared but the renderer does not
     /// draw, so emission replaced them: a gradient by a rectangle in its
@@ -402,6 +411,7 @@ pub fn Context(comptime config: Config) type {
             .MaterialHandle = config.MaterialHandle,
             .commands = config.commands,
             .corner_shapes = config.corner_shapes,
+            .paths = has_paths,
         });
         /// The focused element's border, as emission keeps it for the end
         /// of its stacking context.
@@ -490,6 +500,41 @@ pub fn Context(comptime config: Config) type {
         pub const Style = style.StyleWith(Decoration);
         pub const Element = ElementWith(Decoration);
         const default_layout: style.Layout = .{};
+
+        /// `path` and `beginPath` exist, and each frame reserves their
+        /// columns.
+        pub const has_paths = limits.max_path_points != 0;
+        pub const PathVerb = paths_module.PathVerb;
+        pub const PathFill = paths_module.PathFillWith(Color);
+        pub const Stroke = paths_module.StrokeWith(Color, features.trails);
+        pub const PathStyle = paths_module.PathStyleWith(Color, features.trails);
+        /// What `Frame.paths()` returns, in the commands' colors.
+        pub const PathData = RenderCommand.PathData;
+        pub const PathPaint = paths_module.PathPaintWith(CommandColor);
+        pub const no_path: u32 = std.math.maxInt(u32);
+        pub const no_paint: u32 = std.math.maxInt(u32);
+
+        /// One path of the frame: where its verbs, points and weights start
+        /// in the columns, its paints, and the next path of its element.
+        pub const PathRecord = struct {
+            element: Index,
+            first_point: u32,
+            point_count: u32,
+            first_verb: u32,
+            verb_count: u32,
+            first_weight: u32,
+            fill_paint: u32,
+            stroke_paint: u32,
+            hit: paths_module.PathHit,
+            next: u32,
+        };
+
+        const PathCounts = struct {
+            points: u32 = 0,
+            verbs: u32 = 0,
+            weights: u32 = 0,
+            paths: u32 = 0,
+        };
 
         pub const TextRecord = struct {
             element: Index,
@@ -641,6 +686,23 @@ pub fn Context(comptime config: Config) type {
                 comptime requireFeature(.chrome_regions, "chromeRegions()");
                 const list = &self.frameSlot().chrome_list;
                 return list.regions[0..list.region_count];
+            }
+
+            /// The columns every `path` command of the frame indexes, valid
+            /// until the frame is released; empty in a context without
+            /// paths.
+            pub fn paths(self: *const Frame) PathData {
+                if (!has_paths) return .empty;
+                const list = &self.frameSlot().path_list;
+                const trail_points = if (features.trails) list.used.points else 0;
+                return .{
+                    .points = list.points[0..list.used.points],
+                    .verbs = list.verbs[0..list.used.verbs],
+                    .weights = list.weights[0..list.used.weights],
+                    .widths = list.widths[0..trail_points],
+                    .colors = list.colors[0..trail_points],
+                    .paints = list.paints[0..list.paint_count],
+                };
             }
 
             /// The first invariant the frame breaks, or null. With
@@ -821,6 +883,12 @@ pub fn Context(comptime config: Config) type {
                     chrome_list.region_count = 0;
                 }
                 if (keeps_exit_ghosts) self.mutableFrameSlot().exit_list.count = 0;
+                if (has_paths) {
+                    const list = &self.mutableFrameSlot().path_list;
+                    list.used = .{};
+                    list.asked = .{};
+                    list.paint_count = 0;
+                }
                 self.diagnostics = .{};
                 self.host_requests = .{};
                 self.pixels_per_unit = .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
@@ -836,7 +904,46 @@ pub fn Context(comptime config: Config) type {
             semantic_list: SemanticList,
             chrome_list: ChromeList,
             exit_list: ExitList,
+            path_list: PathList,
         };
+
+        /// Each element's paths are chained in declaration order from
+        /// `first_path_of`, which is never cleared: an entry counts only
+        /// where the path it names was declared this frame for that element.
+        const PathList = if (has_paths) struct {
+            points: [limits.max_path_points][2]f32,
+            verbs: [limits.max_path_points]PathVerb,
+            weights: [limits.max_path_points]f32,
+            widths: [if (features.trails) limits.max_path_points else 0]f32,
+            colors: [if (features.trails) limits.max_path_points else 0]CommandColor,
+            paints: [2 * limits.max_paths]PathPaint,
+            records: [limits.max_paths]PathRecord,
+            first_path_of: [max_elements]u32,
+            last_path_of: [max_elements]u32,
+            used: PathCounts,
+            /// What the frame's paths asked of each column and of
+            /// `max_paths`, those left out included.
+            asked: PathCounts,
+            paint_count: u32,
+
+            fn firstPathOf(self: *const @This(), element: Index) ?u32 {
+                const first = self.first_path_of[element];
+                if (first < self.used.paths and self.records[first].element == element) return first;
+                return null;
+            }
+        } else struct {};
+
+        /// The paths `frame` declared, for emission.
+        pub fn pathListOf(frame: *const Frame) *const PathList {
+            return &frame.frameSlot().path_list;
+        }
+
+        /// The first path declared for `element` in `frame`, whose
+        /// `PathRecord.next` leads to the rest.
+        pub inline fn firstPathOf(frame: *const Frame, element: Index) ?u32 {
+            if (!has_paths) return null;
+            return frame.frameSlot().path_list.firstPathOf(element);
+        }
 
         const ExitList = if (keeps_exit_ghosts) struct {
             elements: [max_elements]Index,
@@ -922,6 +1029,7 @@ pub fn Context(comptime config: Config) type {
         /// again where it lands.
         emit_space_effects: [max_spaces]u32 = undefined,
         emit_kept_ring: KeptRing = .{},
+        open_path: if (has_paths) OpenPath else void = if (has_paths) .{} else {},
 
         frame_released: std.Io.Event = .unset,
         now_instant: Instant = .zero,
@@ -1174,12 +1282,18 @@ pub fn Context(comptime config: Config) type {
             const frame = self.current orelse @panic("zui: endFrame() called without beginFrame()");
             const zone = Tracing.begin(.end_frame);
             defer zone.end();
+            if (has_paths and self.open_path.active) self.endPathLeftOpen(frame);
             if (self.depth != 1 or self.dropped_depth != 0) self.reportUnbalanced(frame);
             frame.subtree_end[root_index] = @intCast(frame.element_count);
             const needed = &frame.diagnostics.needed;
             needed.set(.max_elements, needed.get(.max_elements) + frame.element_count);
             needed.set(.max_text_bytes, needed.get(.max_text_bytes) + frame.text_bytes_used);
             needed.set(.max_effects, needed.get(.max_effects) + frame.effect_count);
+            if (has_paths) {
+                const asked = &frame.frameSlot().path_list.asked;
+                needed.set(.max_path_points, @max(asked.points, asked.verbs, asked.weights));
+                needed.set(.max_paths, asked.paths);
+            }
 
             layout.run(Self, self, frame);
             @call(.never_inline, emission.run, .{ Self, self, frame });
@@ -1450,6 +1564,7 @@ pub fn Context(comptime config: Config) type {
                 frame.diagnostics.unbalanced = true;
                 return;
             }
+            if (has_paths and self.open_path.active and self.open_path.element == self.open_stack[self.depth - 1]) self.endPathLeftOpen(frame);
             self.depth -= 1;
             frame.subtree_end[self.open_stack[self.depth]] = @intCast(frame.element_count);
         }
@@ -1533,6 +1648,301 @@ pub fn Context(comptime config: Config) type {
                 frame.customs[record_index] = data;
                 frame.custom_count += 1;
             }
+        }
+
+        /// Draws `points` in the open element's content box, in its units
+        /// from the box's top left: a polyline, or with `closed` a polygon,
+        /// copied into the frame at once. It paints after the element's
+        /// background and before its children, and never sizes the element.
+        ///
+        /// ```zig
+        /// ui.open(.{ .id = .of("p95"), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(32) } } });
+        /// ui.path(history_points, .{ .stroke = .{ .width = 1.5, .color = line } });
+        /// ui.close();
+        /// ```
+        pub fn path(self: *Self, points: []const [2]f32, path_style: PathStyle) void {
+            if (!has_paths) @compileError("zui: path() needs Config.limits.max_path_points above 0");
+            const frame = self.declaring();
+            const element = self.pathElement(frame, "path()") orelse return;
+            const list = &frame.mutableFrameSlot().path_list;
+            const closes = path_style.closed and points.len != 0;
+            const point_count: u32 = @intCast(points.len);
+            const verb_count: u32 = point_count + @intFromBool(closes);
+            list.asked.points += point_count;
+            list.asked.verbs += verb_count;
+            list.asked.paths += 1;
+            if (list.used.paths >= limits.max_paths) return self.recordOverflow(frame, .max_paths, frame.element_id[element]);
+            if (columnsLack(list, point_count, verb_count, 0)) return self.recordOverflow(frame, .max_path_points, frame.element_id[element]);
+            const first_point = list.used.points;
+            const first_verb = list.used.verbs;
+            @memcpy(list.points[first_point..][0..point_count], points);
+            const verbs = list.verbs[first_verb..][0..verb_count];
+            if (point_count != 0) {
+                verbs[0] = .move;
+                @memset(verbs[1..point_count], .line);
+            }
+            if (closes) verbs[point_count] = .close;
+            list.used.points += point_count;
+            list.used.verbs += verb_count;
+            finishPath(frame, list, element, path_style, first_point, first_verb, list.used.weights);
+        }
+
+        /// Starts a path of curves, arcs or more than one subpath in the
+        /// open element, whose builder writes each verb straight into the
+        /// frame; `end` finishes it, before the element closes and before
+        /// another path begins.
+        ///
+        /// ```zig
+        /// var edge = ui.beginPath(.{ .stroke = .{ .width = 2, .color = wire, .cap = .round } });
+        /// edge.moveTo(output);
+        /// edge.cubicTo(.{ output[0] + reach, output[1] }, .{ input[0] - reach, input[1] }, input);
+        /// edge.end();
+        /// ```
+        pub fn beginPath(self: *Self, path_style: PathStyle) PathBuilder {
+            if (!has_paths) @compileError("zui: beginPath() needs Config.limits.max_path_points above 0");
+            const frame = self.declaring();
+            const element = self.pathElement(frame, "beginPath()");
+            const serial = self.open_path.serial +% 1;
+            self.open_path.serial = serial;
+            const builder: PathBuilder = .{ .context = self, .serial = serial };
+            const drawn_in = element orelse return builder;
+            const list = &frame.mutableFrameSlot().path_list;
+            list.asked.paths += 1;
+            self.open_path = .{
+                .serial = serial,
+                .active = true,
+                .element = drawn_in,
+                .style = path_style,
+                .first_point = list.used.points,
+                .first_verb = list.used.verbs,
+                .first_weight = list.used.weights,
+                .exceeded = if (list.used.paths >= limits.max_paths) .max_paths else null,
+            };
+            return builder;
+        }
+
+        /// Writes one path's verbs into the frame's columns, from
+        /// `beginPath` to `end`. Points are in the element's units from
+        /// its content box's top left. A verb other than `moveTo` with no
+        /// subpath open starts one at that origin. Once the path has ended,
+        /// its builder writes nothing.
+        pub const PathBuilder = struct {
+            context: *Self,
+            serial: u32,
+
+            /// Starts a subpath at `point`.
+            pub fn moveTo(self: *PathBuilder, point: [2]f32) void {
+                self.context.appendVerb(self.serial, .move, &.{point}, &.{});
+            }
+
+            pub fn lineTo(self: *PathBuilder, point: [2]f32) void {
+                self.context.appendVerb(self.serial, .line, &.{point}, &.{});
+            }
+
+            pub fn quadraticTo(self: *PathBuilder, control: [2]f32, point: [2]f32) void {
+                self.context.appendVerb(self.serial, .quadratic, &.{ control, point }, &.{});
+            }
+
+            pub fn cubicTo(self: *PathBuilder, first: [2]f32, second: [2]f32, point: [2]f32) void {
+                self.context.appendVerb(self.serial, .cubic, &.{ first, second, point }, &.{});
+            }
+
+            /// A rational quadratic whose control weighs `weight` and its
+            /// ends 1: an arc of a circle, an ellipse or a hyperbola.
+            pub fn conicTo(self: *PathBuilder, control: [2]f32, point: [2]f32, weight: f32) void {
+                self.context.appendVerb(self.serial, .conic, &.{ control, point }, &.{weight});
+            }
+
+            /// A rational cubic whose inner controls weigh `weights` and its
+            /// ends 1.
+            pub fn rationalCubicTo(self: *PathBuilder, first: [2]f32, second: [2]f32, point: [2]f32, weights: [2]f32) void {
+                self.context.appendVerb(self.serial, .rational_cubic, &.{ first, second, point }, &weights);
+            }
+
+            /// The elliptical arc about `centre` with `radii`, from the
+            /// angle `start`, in radians clockwise from the positive x axis,
+            /// through `sweep`, clamped to a whole turn: a line from the
+            /// current point to its start, or a move with no subpath open,
+            /// then a conic for each quarter turn or less.
+            pub fn arc(self: *PathBuilder, centre: [2]f32, radii: [2]f32, start: f32, sweep: f32) void {
+                const context = self.context;
+                const conics: paths_module.Arc = .of(centre, radii, start, sweep);
+                context.appendVerb(self.serial, if (context.open_path.subpath_open) .line else .move, &.{conics.startPoint()}, &.{});
+                for (0..conics.conic_count) |index| {
+                    const conic = conics.conic(@intCast(index));
+                    context.appendVerb(self.serial, .conic, &.{ conic.control, conic.end }, &.{conic.weight});
+                }
+            }
+
+            /// Joins the subpath's last point to its first.
+            pub fn close(self: *PathBuilder) void {
+                self.context.appendVerb(self.serial, .close, &.{}, &.{});
+            }
+
+            /// Finishes the path, or leaves it out whole if it did not fit.
+            pub fn end(self: *PathBuilder) void {
+                const context = self.context;
+                if (!context.open_path.active or context.open_path.serial != self.serial) return;
+                context.endPath(context.current.?);
+            }
+        };
+
+        const OpenPath = struct {
+            /// Which builder may write: each `beginPath` makes a new one.
+            serial: u32 = 0,
+            active: bool = false,
+            element: Index = root_index,
+            style: PathStyle = .{},
+            first_point: u32 = 0,
+            first_verb: u32 = 0,
+            first_weight: u32 = 0,
+            subpath_open: bool = false,
+            /// The limit the path stopped fitting, which leaves it out
+            /// whole when it ends.
+            exceeded: ?Limit = null,
+        };
+
+        /// The innermost open element, which a path begun now is drawn in,
+        /// or null when there is none.
+        fn pathElement(self: *Self, frame: *Frame, comptime api: []const u8) ?Index {
+            if (self.open_path.active) {
+                if (std.debug.runtime_safety) std.debug.panic("zui: " ++ api ++ " while a path of {f} is still open; end() it first", .{nameOf(frame, self.open_path.element)});
+                frame.diagnostics.unbalanced = true;
+                self.endPath(frame);
+            }
+            if (self.dropped_depth > 0) return null;
+            if (self.depth <= 1) {
+                if (std.debug.runtime_safety) @panic("zui: " ++ api ++ " needs an element open to draw in");
+                frame.diagnostics.unbalanced = true;
+                return null;
+            }
+            return self.open_stack[self.depth - 1];
+        }
+
+        fn columnsLack(list: *const PathList, point_count: u32, verb_count: u32, weight_count: u32) bool {
+            const room = limits.max_path_points;
+            return point_count > room - list.used.points or verb_count > room - list.used.verbs or weight_count > room - list.used.weights;
+        }
+
+        fn appendVerb(self: *Self, serial: u32, verb: PathVerb, points: []const [2]f32, weights: []const f32) void {
+            const open_path = &self.open_path;
+            if (!open_path.active or open_path.serial != serial) return;
+            const list = &self.current.?.mutableFrameSlot().path_list;
+            const point_count: u32 = @intCast(points.len);
+            const weight_count: u32 = @intCast(weights.len);
+            list.asked.points += point_count;
+            list.asked.verbs += 1;
+            list.asked.weights += weight_count;
+            open_path.subpath_open = verb != .close;
+            if (open_path.exceeded != null) return;
+            if (columnsLack(list, point_count, 1, weight_count)) {
+                open_path.exceeded = .max_path_points;
+                return;
+            }
+            @memcpy(list.points[list.used.points..][0..point_count], points);
+            @memcpy(list.weights[list.used.weights..][0..weight_count], weights);
+            list.verbs[list.used.verbs] = verb;
+            list.used.points += point_count;
+            list.used.weights += weight_count;
+            list.used.verbs += 1;
+        }
+
+        fn endPath(self: *Self, frame: *Frame) void {
+            const open_path = &self.open_path;
+            open_path.active = false;
+            const list = &frame.mutableFrameSlot().path_list;
+            if (open_path.exceeded) |limit| {
+                list.used.points = open_path.first_point;
+                list.used.verbs = open_path.first_verb;
+                list.used.weights = open_path.first_weight;
+                self.recordOverflow(frame, limit, frame.element_id[open_path.element]);
+                return;
+            }
+            finishPath(frame, list, open_path.element, open_path.style, open_path.first_point, open_path.first_verb, open_path.first_weight);
+        }
+
+        fn endPathLeftOpen(self: *Self, frame: *Frame) void {
+            if (std.debug.runtime_safety) std.debug.panic("zui: a path of {f} is still open as its element closes; end() it first", .{nameOf(frame, self.open_path.element)});
+            frame.diagnostics.unbalanced = true;
+            self.endPath(frame);
+        }
+
+        /// Keeps the path's paints and links it after its element's other
+        /// paths, once its verbs fit the columns.
+        fn finishPath(frame: *Frame, list: *PathList, element: Index, path_style: PathStyle, first_point: u32, first_verb: u32, first_weight: u32) void {
+            const point_count = list.used.points - first_point;
+            var fill_paint = no_paint;
+            if (path_style.fill) |fill| {
+                fill_paint = list.paint_count;
+                list.paints[fill_paint] = .{ .fill = .{ .color = commandColorOf(frame, fill.color), .rule = fill.rule } };
+                list.paint_count += 1;
+            }
+            var stroke_paint = no_paint;
+            if (path_style.stroke) |stroke| {
+                stroke_paint = list.paint_count;
+                list.paints[stroke_paint] = .{ .stroke = .{
+                    .width = stroke.width,
+                    .color = commandColorOf(frame, stroke.color),
+                    .join = stroke.join,
+                    .mitre_limit = stroke.mitre_limit,
+                    .cap = stroke.cap,
+                    .dashes = stroke.dashes,
+                    .dash_offset = stroke.dash_offset,
+                    .trail = keepTrail(frame, list, element, stroke, first_point, point_count),
+                } };
+                list.paint_count += 1;
+            }
+            const path_index = list.used.paths;
+            list.records[path_index] = .{
+                .element = element,
+                .first_point = first_point,
+                .point_count = point_count,
+                .first_verb = first_verb,
+                .verb_count = list.used.verbs - first_verb,
+                .first_weight = first_weight,
+                .fill_paint = fill_paint,
+                .stroke_paint = stroke_paint,
+                .hit = path_style.hit,
+                .next = no_path,
+            };
+            if (list.firstPathOf(element) == null) {
+                list.first_path_of[element] = path_index;
+            } else {
+                list.records[list.last_path_of[element]].next = path_index;
+            }
+            list.last_path_of[element] = path_index;
+            list.used.paths += 1;
+        }
+
+        /// Copies a trail's widths and colors beside its points; one whose
+        /// count is not the points' is drawn at the stroke's own.
+        fn keepTrail(frame: *Frame, list: *PathList, element: Index, stroke: Stroke, first_point: u32, point_count: u32) PathPaint.Trail {
+            if (!features.trails) return .none;
+            const keeps_widths = trailFits(frame, element, "widths", stroke.widths.len, point_count);
+            const keeps_colors = trailFits(frame, element, "colors", stroke.colors.len, point_count);
+            if (keeps_widths) @memcpy(list.widths[first_point..][0..point_count], stroke.widths);
+            if (keeps_colors) for (stroke.colors, list.colors[first_point..][0..point_count]) |declared, *kept| {
+                kept.* = commandColorOf(frame, declared);
+            };
+            if (keeps_widths and keeps_colors) return .widths_and_colors;
+            if (keeps_widths) return .widths;
+            if (keeps_colors) return .colors;
+            return .none;
+        }
+
+        fn trailFits(frame: *Frame, element: Index, comptime field: []const u8, count: usize, point_count: u32) bool {
+            if (count == 0) return false;
+            if (count == point_count) return true;
+            if (std.debug.runtime_safety) std.debug.panic("zui: a trail of {f} has {d} " ++ field ++ " for {d} points", .{ nameOf(frame, element), count, point_count });
+            return false;
+        }
+
+        /// `color` itself, unless the renderer draws only `Color`, when an
+        /// `ExtendedColor` is clamped and the frame told if that changed it.
+        fn commandColorOf(frame: *Frame, color: Color) CommandColor {
+            if (comptime !clamps_colors) return color;
+            if (!color.isStandard()) frame.diagnostics.clamped_colors = true;
+            return color.toColor();
         }
 
         inline fn leaf(self: *Self, element: Element, kind: ContentKind, record_index: u32) bool {
@@ -2032,12 +2442,12 @@ pub fn Context(comptime config: Config) type {
             if (input_state.dropped_path_len + drop.path_list.len > limits.max_dropped_path_bytes) frame.diagnostics.exceeded.insert(.max_dropped_path_bytes);
             if (comptime limits.max_dropped_path_bytes == 0) return;
             const start = input_state.dropped_path_len;
-            var paths = drop.paths();
-            while (paths.next()) |path| {
-                if (path.len + 1 > limits.max_dropped_path_bytes - input_state.dropped_path_len) continue;
-                @memcpy(input_state.dropped_paths[input_state.dropped_path_len..][0..path.len], path);
-                input_state.dropped_paths[input_state.dropped_path_len + path.len] = 0;
-                input_state.dropped_path_len += @intCast(path.len + 1);
+            var file_paths = drop.paths();
+            while (file_paths.next()) |file_path| {
+                if (file_path.len + 1 > limits.max_dropped_path_bytes - input_state.dropped_path_len) continue;
+                @memcpy(input_state.dropped_paths[input_state.dropped_path_len..][0..file_path.len], file_path);
+                input_state.dropped_paths[input_state.dropped_path_len + file_path.len] = 0;
+                input_state.dropped_path_len += @intCast(file_path.len + 1);
             }
             if (input_state.dropped_path_len == start) return;
             var kept = drop;

@@ -538,6 +538,68 @@ export fn zuiCheckRenderer() usize {
     return renderer.drawn;
 }
 
+const PathRenderer = struct {
+    pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .path });
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+
+    drawn: f32 = 0,
+
+    pub fn zuiSubmit(self: *PathRenderer, _: zui.Surface, frame: anytype) !void {
+        const data: zui.PathData = frame.paths();
+        for (frame.commands()) |command| {
+            self.drawn += switch (command.payload) {
+                .rectangle, .border, .text, .clip_begin, .clip_end, .gradient => 1,
+                .path => |path| switch (data.paints[path.paint]) {
+                    .fill => |fill| @as(f32, @floatFromInt(fill.color.r)),
+                    .stroke => |stroke| stroke.width + @as(f32, @floatFromInt(@intFromEnum(stroke.trail))),
+                } + path.origin[0] + path.tolerance + data.points[path.first_point][0] + @as(f32, @floatFromInt(@intFromEnum(data.verbs[path.first_verb]))),
+            };
+        }
+        for (data.weights) |weight| self.drawn += weight;
+        for (data.widths) |width| self.drawn += width;
+        for (data.colors) |color| self.drawn += @floatFromInt(color.g);
+    }
+};
+
+const PathUi = zui.Context(.{
+    .limits = .{ .max_elements = 16, .max_path_points = 64, .max_paths = 8 },
+    .commands = PathRenderer.zui_commands,
+    .features = .{ .trails = true },
+});
+
+var path_memory: [PathUi.required_bytes]u8 align(PathUi.buffer_alignment) = undefined;
+
+export fn zuiCheckPaths(sweep: f32) usize {
+    comptime zui.checkRenderer(PathRenderer);
+    var ui = PathUi.initBuffer(&path_memory, undefined) catch return 0;
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .all(4) } });
+    const line: [3][2]f32 = .{ .{ 0, 0 }, .{ 10, 5 }, .{ 20, 0 } };
+    const style: PathUi.PathStyle = .{
+        .fill = .{ .color = .white, .rule = .even_odd },
+        .stroke = .{ .width = 2, .color = .black, .join = .mitre, .cap = .square, .dashes = .of(&.{ 4, 2 }), .widths = &.{ 1, 3, 1 }, .colors = &.{ .black, .white, .black } },
+        .closed = true,
+        .hit = .{ .stroke = 4 },
+    };
+    ui.path(&line, style);
+    var shape = ui.beginPath(.{ .stroke = .{ .color = .black, .dashes = zui.Dashes.none } });
+    shape.moveTo(.{ 0, 0 });
+    shape.lineTo(.{ 10, 0 });
+    shape.quadraticTo(.{ 15, 0 }, .{ 15, 5 });
+    shape.cubicTo(.{ 15, 10 }, .{ 10, 15 }, .{ 5, 15 });
+    shape.conicTo(.{ 0, 15 }, .{ 0, 10 }, 0.5);
+    shape.rationalCubicTo(.{ 0, 5 }, .{ 2, 2 }, .{ 3, 1 }, .{ 2, 3 });
+    shape.close();
+    shape.arc(.{ 50, 50 }, .{ 20, 10 }, 0, sweep);
+    shape.end();
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    var renderer: PathRenderer = .{};
+    renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 100, 100 } }), frame) catch return 0;
+    return frame.commands().len + @as(usize, @intFromFloat(@max(0, renderer.drawn)));
+}
+
 fn ExtendedColorUi(comptime renderer_draws_extended_color: bool) type {
     return zui.Context(.{
         .limits = .{ .max_elements = 16, .exit_ghost_commands = 16 },

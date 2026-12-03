@@ -60,7 +60,7 @@ test "a context in Color keeps zui's own types and commands, and clamps nothing"
         std.debug.assert(BaseUi.Effects == zui.Effects);
         std.debug.assert(BaseUi.Element == zui.Element);
         std.debug.assert(@sizeOf(zui.ExtendedColor) == 8);
-        if (@sizeOf(usize) == 8) std.debug.assert(@sizeOf(zui.Diagnostics) == 96);
+        if (@sizeOf(usize) == 8) std.debug.assert(@sizeOf(zui.Diagnostics) == 112);
     }
 }
 

@@ -1,5 +1,6 @@
 const std = @import("std");
 const style = @import("style.zig");
+const paths = @import("paths.zig");
 
 /// A command a renderer may declare in `zui_commands`. Emission lowers the
 /// ones it does not declare to base commands, so it never sees them.
@@ -10,6 +11,8 @@ pub const OptionalCommand = enum {
     /// `transform_begin` and `transform_end`.
     transform,
     material,
+    /// Only in a context with paths, `Config.limits.max_path_points` above 0.
+    path,
 };
 
 /// `.initMany(&.{ .gradient, .shadow })`
@@ -39,6 +42,9 @@ pub const CommandOptions = struct {
     /// With more than `round`, every payload with corners carries a
     /// `corner_shape`.
     corner_shapes: style.CornerShapeSet = .initOne(.round),
+    /// The context declares paths, so `.path` in `commands` adds the
+    /// variant; without them it would be a variant no frame ever holds.
+    paths: bool = false,
 };
 
 pub fn RenderCommand(comptime options: CommandOptions) type {
@@ -50,8 +56,9 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
         payload: Payload,
 
         /// The base commands, then `image` and `custom` when their payload
-        /// types are set, then each optional command in `commands`, so a
-        /// renderer's exhaustive `switch` covers exactly what it draws.
+        /// types are set, then each optional command in `commands`, `path`
+        /// only in a context with paths, so a renderer's exhaustive `switch`
+        /// covers exactly what it draws.
         pub const Payload = GeneratedPayload: {
             const all = [_]struct { name: []const u8, type: type, present: bool }{
                 .{ .name = "rectangle", .type = Rectangle, .present = true },
@@ -67,6 +74,7 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
                 .{ .name = "transform_begin", .type = Transform, .present = options.commands.contains(.transform) },
                 .{ .name = "transform_end", .type = void, .present = options.commands.contains(.transform) },
                 .{ .name = "material", .type = Material, .present = options.commands.contains(.material) },
+                .{ .name = "path", .type = Path, .present = draws_paths },
             };
             var names: [all.len][]const u8 = undefined;
             var types: [all.len]type = undefined;
@@ -83,6 +91,7 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
 
         pub const has_image = options.ImageHandle != void;
         pub const has_custom = options.CustomData != void;
+        pub const draws_paths = options.paths and options.commands.contains(.path);
         pub const commands = options.commands;
         pub const corner_shapes = options.corner_shapes;
         pub const carries_corner_shape = !corner_shapes.eql(.initOne(.round));
@@ -172,6 +181,36 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
             corner_radius: style.CornerRadius = .zero,
             corner_shape: CornerShape = round_corners,
         };
+
+        /// One paint of a path, its fill or its stroke, whose data is in
+        /// the frame's columns, `Frame.paths()`. Its bounds hold its points
+        /// and controls grown by the stroke's reach, in layout units, not
+        /// snapped.
+        ///
+        /// ```zig
+        /// .path => |path| {
+        ///     const data = frame.paths();
+        ///     const points = data.points[path.first_point..][0..path.point_count];
+        ///     drawPath(path.origin, points, data.verbs[path.first_verb..][0..path.verb_count], data.paints[path.paint]);
+        /// },
+        /// ```
+        pub const Path = struct {
+            /// The element's snapped content box's top left, which every
+            /// point is from.
+            origin: [2]f32,
+            /// Layout units a flattened piece may stray from its curve: a
+            /// quarter of a device pixel.
+            tolerance: f32,
+            first_point: u32,
+            point_count: u32,
+            first_verb: u32,
+            verb_count: u32,
+            first_weight: u32,
+            paint: u32,
+        };
+
+        /// What `Frame.paths()` returns.
+        pub const PathData = paths.PathDataWith(options.Color);
     };
 }
 
@@ -188,6 +227,13 @@ test "a renderer that declares nothing optional switches over the base commands 
         .clip_end => "clip_end",
     };
     try std.testing.expectEqualStrings("clip_end", name);
+}
+
+test "a renderer that declares paths has a path variant only in a context with paths" {
+    const Declared = RenderCommand(.{ .TextStyle = style.TextStyle(u16), .commands = .initOne(.path) });
+    try std.testing.expect(!@hasField(Declared.Payload, "path"));
+    const Drawn = RenderCommand(.{ .TextStyle = style.TextStyle(u16), .commands = .initOne(.path), .paths = true });
+    try std.testing.expect(@hasField(Drawn.Payload, "path"));
 }
 
 test "payload types and optional commands add their variants in order" {

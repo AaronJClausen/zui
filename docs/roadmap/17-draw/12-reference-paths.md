@@ -68,4 +68,24 @@ every machine and in every optimize mode.
 
 **Spec.** §13.6, §17.2, §20.2.
 
-**Status.** Not started.
+**Status.** In progress. Slice 1 is done: the core declares, stores and
+emits paths in a context whose `Config.limits.max_path_points` is above
+zero. `ui.path`, `ui.beginPath` and its builder, with every verb and
+`arc` written as conics, write into the frame's columns of points,
+verbs, weights and a trail's widths and colors, each fixed at `init` and
+zero-sized without paths; a path past `max_path_points` or `max_paths`
+is left out whole and counted; a renderer that declares `.path` gets
+each fill's command and then its stroke's, after the element's
+background and gradient and before its children, with its origin,
+tolerance and bounds, and `Frame.paths()`; one that does not gets
+nothing yet, listed in `Diagnostics.lowered`.
+`core/tests/instantiate.zig` exercises it all and five compile-error
+cases pin the messages of `path()`, `beginPath()`, `Stroke.widths`,
+`Stroke.colors` and `Dashes.of`. The two new limits grow `Diagnostics`
+from 96 to 112 bytes; whether a frame of no paths still declares in the
+same time, `zig build bench-compare -- 6c8fd8e` in benchmarking mode, is
+pending, for the orchestrator to run. Next: the core's flattening
+(`zui.paths`), a path lowered to rectangles for a renderer without
+`.path`, and the hit test along a stroke; then `zui_curves`, the
+builder's segments, bands and edge table, the reference's coverage, the
+bench rows and the test card's scene.

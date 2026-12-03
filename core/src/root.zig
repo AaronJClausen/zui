@@ -17,6 +17,7 @@ const semantics = @import("semantics.zig");
 const chrome = @import("chrome.zig");
 const exit = @import("exit.zig");
 const sweeps = @import("sweeps.zig");
+const paths = @import("paths.zig");
 
 pub const Context = context.Context;
 pub const Config = context.Config;
@@ -37,6 +38,23 @@ pub const SweepFailure = sweeps.SweepFailure;
 pub const OptionalCommand = commands.OptionalCommand;
 pub const CommandSet = commands.CommandSet;
 pub const cornerShapeOf = commands.cornerShapeOf;
+
+pub const PathVerb = paths.PathVerb;
+pub const FillRule = paths.FillRule;
+pub const Join = paths.Join;
+pub const Cap = paths.Cap;
+pub const Dashes = paths.Dashes;
+pub const PathHit = paths.PathHit;
+pub const PathFill = paths.PathFillWith(style.Color);
+pub const PathFillWith = paths.PathFillWith;
+pub const Stroke = paths.StrokeWith(style.Color, false);
+pub const StrokeWith = paths.StrokeWith;
+pub const PathStyle = paths.PathStyleWith(style.Color, false);
+pub const PathStyleWith = paths.PathStyleWith;
+pub const PathPaint = paths.PathPaintWith(style.Color);
+pub const PathPaintWith = paths.PathPaintWith;
+pub const PathData = paths.PathDataWith(style.Color);
+pub const PathDataWith = paths.PathDataWith;
 pub const Surface = surface.Surface;
 pub const RendererSetup = surface.RendererSetup;
 pub const RendererPreferences = surface.RendererPreferences;
@@ -293,6 +311,7 @@ pub const Momentum = interaction.Momentum;
 test {
     std.testing.refAllDecls(@This());
     _ = @import("commands.zig");
+    _ = @import("paths.zig");
     _ = @import("text.zig");
     _ = @import("input.zig");
     _ = @import("state.zig");
@@ -330,4 +349,5 @@ test {
     _ = @import("tests/corners.zig");
     _ = @import("tests/borders.zig");
     _ = @import("tests/focus_ring.zig");
+    _ = @import("tests/paths.zig");
 }

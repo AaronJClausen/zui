@@ -855,7 +855,11 @@ pub fn Session(comptime App: type) type {
         const hands_over_chrome = Ui.features.chrome_regions and @hasDecl(Host, "zuiChromeRegions");
         const window_semantics: zui.SemanticsCapacity = if (bridges_semantics) .{ .nodes = Ui.limits.max_elements, .text_bytes = Ui.limits.max_text_bytes } else .{};
         const accessibility: Accessibility = if (!Ui.features.semantics) .off else if (bridges_semantics) .bridged else .not_bridged;
-        const lowered = if (@hasDecl(Renderer, "zui_commands")) Renderer.zui_commands.complement() else zui.CommandSet.initFull();
+        const lowered = lowered: {
+            var not_drawn = if (@hasDecl(Renderer, "zui_commands")) Renderer.zui_commands.complement() else zui.CommandSet.initFull();
+            if (!Ui.has_paths) not_drawn.remove(.path);
+            break :lowered not_drawn;
+        };
         const missing_services = blk: {
             var missing: Services = .initEmpty();
             for (std.enums.values(Service)) |service| {
