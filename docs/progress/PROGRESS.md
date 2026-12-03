@@ -279,6 +279,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:29-sampled-loads-under-load`](16-defects/29-sampled-loads-under-load.md) core's sampled-loads test holds on a loaded machine | done: a precise-loads event that counted nothing is reported in `CAPS`; three side-by-side gates passed, `test-all` 102 to 107 s from 169 s |
 | [`16-defects:32-windows-profile-tests`](16-defects/32-windows-profile-tests.md) profile's tests that name functions fail on Windows | done: 35 pass, 16 skip, none fails on Windows; waits' call stacks walked there with `RtlCaptureStackBackTrace`, an unwalkable platform no longer counted as cut short |
 | [`16-defects:33-render-thread-tests-under-load`](16-defects/33-render-thread-tests-under-load.md) zui_app's and zui_testing's timing tests fail on a loaded machine | done: 800 runs in 800 of each under load, from 78, 41 and 9 failures |
+| [`16-defects:34-input-outruns-display`](16-defects/34-input-outruns-display.md) Input draws frames faster than the display shows them | done: the inspector-open tour under 1,000 moves a second on Wayland, 980 frames a second before, 144 after on 144 Hz; X11 and Windows bounded by their present |
 
 ## 17-draw: Drawing
 

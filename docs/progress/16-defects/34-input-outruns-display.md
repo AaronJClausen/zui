@@ -13,8 +13,8 @@ any pointer move draws a frame.
   any window ends the wait at once (`:980`, `:983`). For `.on_event`,
   the hold (`frameHold`, `:951`) is never asked.
 - `Session.step` draws whenever the host waited
-  (`core/zui_app/zui_app.zig:913`), and `isDue` is true for any record
-  with events in it (`:1027`).
+  (`core/zui_app/zui_app.zig:957` at `6d37d69`), and `isDue` is true for
+  any record with events in it (`:1072`).
 - The inbox merges a move into the move before it only between polls
   (`hosts/native/linux/inbox.zig:25`), so a mouse reporting at 1,000 Hz
   wakes the loop, and draws a frame, for each report.
@@ -28,8 +28,8 @@ any pointer move draws a frame.
   a frame. When hosts keep a frame clock
   (`19-present:03-hosts-keep-time`), `step` returns
   `.next_display_frame` without polling while the clock is not ready
-  (`core/zui_app/zui_app.zig:906`), and a wait that input ends at once
-  would then spin until the clock is ready.
+  (`core/zui_app/zui_app.zig:950` at `6d37d69`), and a wait that input
+  ends at once would then spin until the clock is ready.
 
 **Plan.** Input that arrives while a surface's last frame is not yet
 answered stays in its inbox, merged as it already is, and the wait ends
@@ -44,16 +44,16 @@ rest to `19-present:03-hosts-keep-time`'s frame clocks.
 
 **Done when.**
 
-- [ ] a conformance case sends many pointer moves within one refresh of
+- [x] a conformance case sends many pointer moves within one refresh of
   a Wayland window and sees at most one frame for each frame callback,
   the last move's position in it
-- [ ] a press and release within one refresh still make a click
-- [ ] the tour with its inspector open and the mouse moving draws no
+- [x] a press and release within one refresh still make a click
+- [x] the tour with its inspector open and the mouse moving draws no
   more frames a second than the display's rate on Wayland, measured with
   `zui-profile` before and after
-- [ ] the X11 and Windows hosts are measured the same way, and fixed or
+- [x] the X11 and Windows hosts are measured the same way, and fixed or
   shown to be bounded
-- [ ] an idle tour still uses no CPU
+- [x] an idle tour still uses no CPU
 - [x] SPEC.md §6.6 and §16.3 say what input does while a surface cannot
   take a frame
 
@@ -61,11 +61,9 @@ rest to `19-present:03-hosts-keep-time`'s frame clocks.
 
 **Spec.** §6.6, §16.3, §7.1's coalescing of moves.
 
-**Status.** Opened 2026-12-02 from the owner's profiled run of the tour.
-Waiting on Linux: the Windows half and the spec are done (2026-12-02);
-the Wayland and X11 hosts, the Wayland conformance case and the tour's
-measurement on Wayland remain, for a session with a compositor and an X
-server.
+**Status.** Done (2026-12-03). Opened 2026-12-02 from the owner's
+profiled run of the tour; the Windows half and the spec were done on
+2026-12-02, and the Linux half on 2026-12-03.
 
 - **Windows is bounded by its present, unchanged.** Both the tour and
   `many-windows` submit on the UI thread there (the sokol renderer
@@ -93,10 +91,44 @@ server.
   and that a present that waits for the display, as Windows', keeps the
   rule. ARCHITECTURE.md §7 keeps the difference for
   `hosts/native/linux/`.
-- **Remains, on Linux:** the Wayland host holds input while a frame
-  callback is outstanding, for any `NextFrame`, up to
-  `answer_expected_within_ns` (`frameHold`); the X11 host is measured
-  and fixed or shown bounded; the conformance case of many moves within
-  one refresh; the tour with its inspector open measured with
-  `zui-profile` before and after; the click and idle boxes checked again
-  there.
+- **The Wayland host holds input for the compositor.** Input that
+  arrives while a window's last frame is unanswered, within
+  `answer_expected_within_ns` (100 ms) of its drawing, no longer ends
+  `zuiWait`, whatever `NextFrame` it was given: it stays in the inbox,
+  moves merged, and the wait ends once the compositor answers (the frame
+  callback's `done`) or the hold runs out (`pollWantedAt` in
+  `hosts/native/linux/wayland_host.zig`). A close, a terminate request,
+  a signal and a wake still end it at once, and with no frame awaiting
+  an answer any input does. No core code changed, and ARCHITECTURE.md
+  §7's row for `hosts/native/linux/` is closed.
+- **Measured** on this machine (i9-10900K, RTX 2060 SUPER, Hyprland on a
+  143.98 Hz display, sokol renderer), the tour built with
+  `-Dzui-profile=true -Doptimize=ReleaseSafe` and `--zui-debug`, a
+  script moving the real pointer across the window through Hyprland's
+  `zwlr_virtual_pointer_v1` 1,000 times a second for 5 s after 3 s idle,
+  counted by `zui-profile report` (3 s idle alone draws 7 to 8 frames).
+  Wayland before: 4,909 and 4,913 frames, about 980 a second; after: 730
+  and 730, 144 a second. Without the inspector, before: 5,012.
+- **X11 is bounded by its present, unchanged.** The same tour under
+  Xwayland with `ZUI_HOST_BACKEND=x11`: 731 frames before and 730 after,
+  144 a second (one earlier run before drew 536).
+  `zig build many-windows -- --measure-pointer`, which now runs on X11,
+  sending `MotionNotify` 948 times a second from a connection of its
+  own: animating at 144.0 frames a second, and 144.0 under the moves. On
+  Wayland it exits with an error, since a client cannot send itself
+  input; the host suite's cases stand for it there.
+- **The cases:** the host suite (`hosts/native/linux/conformance.zig`)
+  sends 50 moves within one refresh of a window whose last frame is
+  unanswered and sees the wait held 90 to 500 ms for `.on_event`,
+  `.next_display_frame` and a far `.at`, then one move, the last; over
+  20 answered refreshes, one wait and one move, the last, for each; a
+  press and release with the moves, answered, arrive as one move, one
+  press and one release at the last position; and a press with no frame
+  awaiting an answer ends an idle wait at once.
+  `many-windows -- --check` still clicks on Wayland and X11.
+- **Idle:** `zig build tour -- --measure-idle` after: Wayland 13.6 and
+  32.0 ms of CPU over 10 s (0.14 to 0.32% of one core), 6 and 12 frames,
+  5 wakes, with the pointer off the window (52 frames with it resting on
+  the window); X11 14.4 ms, 6 frames, 5 wakes.
+- **Also fixed:** `many-windows` no longer compiled on Linux, its
+  Windows-only mover reaching `windowById(...).hwnd` there.

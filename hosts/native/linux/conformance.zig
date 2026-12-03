@@ -731,6 +731,89 @@ test "a window whose frame goes unanswered, as a hidden one's does, holds anothe
     try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
 }
 
+/// A window whose frames the compositor answers, its last frame drawn and
+/// not yet answered.
+fn drawUnansweredFrame(window: *UnshownWindow, polled: *zui_testing.PolledRecord) void {
+    const window_host = window.host();
+    window.main().onFrameDone();
+    _ = polled.poll(window_host);
+    window_host.zuiApply(.main, .{});
+}
+
+fn moveAcrossWithinOneRefresh(window_host: *Host, moves: u32) void {
+    for (0..moves) |index| window_host.onPointerMotion(.{ @floatFromInt(index), 10 });
+}
+
+test "moves within one refresh draw one frame for each answer, holding until it comes whatever the next frame, the last move's position in it" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+
+    for ([_]zui.NextFrame{ .on_event, .next_display_frame, .{ .at = window_host.now().addSeconds(60) } }) |next| {
+        drawUnansweredFrame(&window, &polled);
+        moveAcrossWithinOneRefresh(window_host, 50);
+        const held = secondsWaitedFor(window_host, next);
+        try testing.expect(held >= 0.09 and held < 0.5);
+        _ = polled.poll(window_host);
+        try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_move));
+        try testing.expectEqual([2]f32{ 49, 10 }, polled.find(.pointer_move).?.pointer.position);
+    }
+
+    for (0..20) |_| {
+        drawUnansweredFrame(&window, &polled);
+        moveAcrossWithinOneRefresh(window_host, 50);
+        window.main().onFrameDone();
+        try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+        _ = polled.poll(window_host);
+        try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_move));
+        try testing.expectEqual([2]f32{ 49, 10 }, polled.find(.pointer_move).?.pointer.position);
+    }
+}
+
+test "once the compositor answers the last frame, held moves end the wait at once, and a press and release within one refresh still click" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    drawUnansweredFrame(&window, &polled);
+
+    moveAcrossWithinOneRefresh(window_host, 50);
+    window_host.onPointerButton(keys.evdev_button_left, true);
+    window_host.onPointerButton(keys.evdev_button_left, false);
+    window.main().onFrameDone();
+    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_move));
+    try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_down));
+    try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_up));
+    try testing.expectEqual([2]f32{ 49, 10 }, polled.find(.pointer_down).?.pointer.position);
+    try testing.expectEqual([2]f32{ 49, 10 }, polled.find(.pointer_up).?.pointer.position);
+}
+
+test "with no frame awaiting an answer, a press ends an idle wait at once" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    drawUnansweredFrame(&window, &polled);
+    window.main().onFrameDone();
+
+    window_host.onPointerButton(keys.evdev_button_left, true);
+    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_down));
+}
+
 test "a modifier pressed while a key is held leaves it repeating; losing focus, or a rate of 0, stops it" {
     var window: UnshownWindow = .{};
     try window.open(1);

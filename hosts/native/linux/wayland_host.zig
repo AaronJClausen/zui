@@ -375,8 +375,8 @@ pub const WaylandHost = struct {
         /// A window that delivered a terminate request awaits the poll that
         /// reports it closed, or a wait after it would never end: a hidden
         /// window's frames are held until the compositor answers one.
-        fn awaitsPoll(self: *const Window) bool {
-            return self.in_use and (self.input_arrived or self.closed or self.terminate_delivered);
+        fn awaitsPollAtOnce(self: *const Window) bool {
+            return self.in_use and (self.closed or self.terminate_delivered);
         }
 
         fn deliverText(self: *Window, utf8: []const u8) void {
@@ -927,10 +927,22 @@ pub const WaylandHost = struct {
         return self.session.waker();
     }
 
-    /// Something reached a window since its last poll, or one closed.
-    fn anyWindowAwaitsPoll(self: *const Host) bool {
-        for (&self.windows) |*window| if (window.awaitsPoll()) return true;
-        return false;
+    /// When what reached the windows since their last polls ends a wait,
+    /// or null when nothing did: a close or a terminate request at once,
+    /// and input once no window's last frame is held for the compositor to
+    /// answer it, so a flood of moves merges in the inbox instead of
+    /// drawing frames the display never shows.
+    fn pollWantedAt(self: *const Host, now_instant: zui.Instant) ?zui.Instant {
+        var input_arrived = false;
+        for (&self.windows) |*window| {
+            if (window.awaitsPollAtOnce()) return now_instant;
+            if (window.in_use and window.input_arrived) input_arrived = true;
+        }
+        if (!input_arrived) return null;
+        return switch (self.frameHold(now_instant)) {
+            .until => |release_at| release_at,
+            .released, .until_answered => now_instant,
+        };
     }
 
     /// Long enough for a compositor that shows a window to answer its
@@ -964,12 +976,15 @@ pub const WaylandHost = struct {
         return if (any_open and every_window_waits) .until_answered else .released;
     }
 
-    /// Returns on a wake, input in any window, a key's repeat, a signal, or
-    /// a change of size, scale or environment, and for `.immediately` and
-    /// `.at` also once the instant has come and the frame is not held for
-    /// the compositor to answer the last one. The compositor's and the
-    /// buses' other messages, such as a ping or a buffer released after
-    /// each frame, are dispatched without ending it.
+    /// Returns on a wake, a signal or a window closing; on input in any
+    /// window, a key's repeat, or a change of size, scale or environment
+    /// once the frame is not held for the compositor to answer the last
+    /// one, or at once while no frame awaits an answer; and for
+    /// `.immediately` and `.at` also once the instant has come and the
+    /// frame is not held. Whatever `next` is, a held wait ends within
+    /// `answer_expected_within_ns` of the frame it holds for. The
+    /// compositor's and the buses' other messages, such as a ping or a
+    /// buffer released after each frame, are dispatched without ending it.
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
         const frame_at: ?zui.Instant = switch (next) {
@@ -977,11 +992,12 @@ pub const WaylandHost = struct {
             .on_event => null,
             .at => |instant| instant,
         };
-        while (!self.anyWindowAwaitsPoll() and self.display_error == null) {
+        while (self.display_error == null) {
             self.deliverDueRepeats();
             self.deliverTerminationSignal();
-            if (self.anyWindowAwaitsPoll()) return;
             const now_instant = self.now();
+            const poll_at = self.pollWantedAt(now_instant);
+            if (poll_at) |instant| if (!now_instant.isBefore(instant)) return;
             const hold = self.frameHold(now_instant);
             if (frame_at) |instant| if (hold == .released and !now_instant.isBefore(instant)) return;
             const frame_wake_at: ?zui.Instant = if (frame_at == null) null else switch (hold) {
@@ -989,7 +1005,7 @@ pub const WaylandHost = struct {
                 .until => |release_at| release_at,
                 .until_answered => null,
             };
-            const wake_at = earlier(earlier(frame_wake_at, self.nextRepeatAt()), self.data_device.nextDeadline());
+            const wake_at = earlier(earlier(earlier(frame_wake_at, poll_at), self.nextRepeatAt()), self.data_device.nextDeadline());
             const timeout_ns: ?u64 = if (wake_at) |instant| instant.nanoseconds -| now_instant.nanoseconds else null;
             if (self.waitForEvents(timeout_ns) == .woken) return;
         }
@@ -1016,9 +1032,16 @@ pub const WaylandHost = struct {
                 return .events;
             }
         }
-        if (timeout_ns != 0 and self.anyWindowAwaitsPoll()) {
-            wayland.wl_display_cancel_read(display);
-            return .events;
+        var wait_ns = timeout_ns;
+        if (timeout_ns != 0) {
+            const now_instant = self.now();
+            if (self.pollWantedAt(now_instant)) |instant| {
+                if (!now_instant.isBefore(instant)) {
+                    wayland.wl_display_cancel_read(display);
+                    return .events;
+                }
+                wait_ns = @min(timeout_ns orelse std.math.maxInt(u64), instant.nanoseconds - now_instant.nanoseconds);
+            }
         }
         _ = wayland.wl_display_flush(display);
         const first_session = 1;
@@ -1027,8 +1050,8 @@ pub const WaylandHost = struct {
             .{ .fd = wayland.wl_display_get_fd(display), .events = linux.POLL.IN, .revents = 0 },
         } ++ self.session.pollDescriptors() ++ self.data_device.descriptors();
         var timeout: linux.timespec = undefined;
-        if (timeout_ns) |nanoseconds| timeout = Session.timespecOf(nanoseconds);
-        const ready = linux.ppoll(&descriptors, descriptors.len, if (timeout_ns != null) &timeout else null, null);
+        if (wait_ns) |nanoseconds| timeout = Session.timespecOf(nanoseconds);
+        const ready = linux.ppoll(&descriptors, descriptors.len, if (wait_ns != null) &timeout else null, null);
         const polled = linux.errno(ready) == .SUCCESS;
         const display_events = descriptors[0].revents;
         if (polled and display_events & linux.POLL.IN != 0) {

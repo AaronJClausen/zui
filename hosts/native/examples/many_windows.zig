@@ -9,7 +9,7 @@
 //! zig build many-windows -- --check              # open, click and close windows, then quit
 //! zig build many-windows -- --measure-idle       # CPU time of two idle windows over 10 s
 //! zig build many-windows -- --measure-animation  # frame rates of one, then two, windows animating
-//! zig build many-windows -- --measure-pointer    # frame rate of one window animating, then under 1,000 moves a second (Windows)
+//! zig build many-windows -- --measure-pointer    # frame rate of one window animating, then under 1,000 moves a second (Windows, X11)
 //! ```
 
 const std = @import("std");
@@ -23,6 +23,7 @@ const zui_widgets = @import("zui_widgets");
 const zui_design = @import("zui_design");
 const zui = @import("zui");
 const win32 = zui_host.windows.win32;
+const x11 = zui_host.linux.x11;
 
 /// On Wayland a window the compositor never shows gets no frame callbacks,
 /// so a frame drawn into it would wait in its swap for ever; Windows draws
@@ -105,7 +106,12 @@ const ManyWindowsApp = struct {
         switch (mode) {
             .interactive, .@"--measure-idle", .@"--measure-animation" => try app.openWindow(true),
             .@"--check" => {},
-            .@"--measure-pointer" => if (comptime builtin.os.tag != .windows) return error.MeasurePointerNeedsWindows,
+            .@"--measure-pointer" => if (comptime builtin.os.tag == .linux) {
+                if (app.host.backend != .x11) {
+                    std.debug.print("--measure-pointer posts moves to its own window, which a Wayland client cannot; run it with ZUI_HOST_BACKEND=x11\n", .{});
+                    return error.MeasurePointerNeedsWindowsOrX11;
+                }
+            },
         }
     }
 
@@ -385,8 +391,8 @@ const PointerMeasurement = struct {
             .settling => if (elapsed >= settle_seconds) self.startPhase(.animating, now),
             .animating => if (elapsed >= phase_seconds) {
                 self.animation_rate = @as(f32, @floatFromInt(self.frames)) / elapsed;
-                const hwnd = (app.host.windowById(.main) orelse return app.fail("the window closed")).hwnd;
-                self.mover = std.Thread.spawn(.{}, postPointerMoves, .{ hwnd, &self.stop_moving, &self.moves_posted }) catch return app.fail("could not start the thread that moves the pointer");
+                const target = moveTarget(app) orelse return app.fail("the window closed");
+                self.mover = std.Thread.spawn(.{}, postPointerMoves, .{ target, &self.stop_moving, &self.moves_posted }) catch return app.fail("could not start the thread that moves the pointer");
                 self.startPhase(.moving, now);
             },
             .moving => if (elapsed >= phase_seconds) {
@@ -410,7 +416,21 @@ const PointerMeasurement = struct {
         self.frames = 0;
     }
 
-    fn postPointerMoves(hwnd: win32.HWND, stop: *const std.atomic.Value(bool), posted: *std.atomic.Value(u32)) void {
+    const MoveTarget = if (builtin.os.tag == .windows) win32.HWND else x11.Window;
+
+    fn moveTarget(app: *ManyWindowsApp) ?MoveTarget {
+        if (comptime builtin.os.tag == .windows) return (app.host.windowById(.main) orelse return null).hwnd;
+        return switch (app.host.backend) {
+            .x11 => |*x11_host| (x11_host.windowById(.main) orelse return null).x_window,
+            .wayland => null,
+        };
+    }
+
+    fn postPointerMoves(target: MoveTarget, stop: *const std.atomic.Value(bool), posted: *std.atomic.Value(u32)) void {
+        if (comptime builtin.os.tag == .windows) postWindowsPointerMoves(target, stop, posted) else postX11PointerMoves(target, stop, posted);
+    }
+
+    fn postWindowsPointerMoves(hwnd: win32.HWND, stop: *const std.atomic.Value(bool), posted: *std.atomic.Value(u32)) void {
         const timer = win32.CreateWaitableTimerExW(null, null, win32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, win32.TIMER_ALL_ACCESS) orelse return;
         defer _ = win32.CloseHandle(timer);
         const due: i64 = -move_interval_100ns;
@@ -421,6 +441,24 @@ const PointerMeasurement = struct {
             _ = posted.fetchAdd(1, .monotonic);
             if (win32.SetWaitableTimer(timer, &due, 0, null, null, 0) == 0) return;
             _ = win32.WaitForSingleObject(timer, win32.INFINITE);
+        }
+    }
+
+    /// Sends the window MotionNotify events over a connection of its own,
+    /// which the server delivers as it would the pointer's.
+    fn postX11PointerMoves(window: x11.Window, stop: *const std.atomic.Value(bool), posted: *std.atomic.Value(u32)) void {
+        const display = x11.XOpenDisplay(null) orelse return;
+        defer _ = x11.XCloseDisplay(display);
+        const connection = x11.XGetXCBConnection(display) orelse return;
+        const interval: std.os.linux.timespec = .{ .sec = 0, .nsec = move_interval_100ns * 100 };
+        var x: i16 = 100;
+        while (!stop.load(.acquire)) {
+            x = if (x >= 300) 100 else x + 1;
+            const motion: x11.InputEvent = .{ .response_type = x11.motion_notify, .detail = 0, .sequence = 0, .time = 0, .root = 0, .event = window, .child = 0, .root_x = x, .root_y = 100, .event_x = x, .event_y = 100, .state = 0, .same_screen = 1, .pad0 = 0 };
+            _ = x11.xcb_send_event(connection, 0, window, x11.event_mask_pointer_motion, @ptrCast(&motion));
+            _ = x11.xcb_flush(connection);
+            _ = posted.fetchAdd(1, .monotonic);
+            _ = std.os.linux.nanosleep(&interval, null);
         }
     }
 };
