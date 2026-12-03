@@ -12,13 +12,13 @@ struct Varyings {
     uint4 atlas_rectangle [[flat]];
 };
 
-constant uint kind_rectangle = 0u;
-constant uint kind_glyph = 1u;
-constant uint kind_image = 2u;
-constant uint kind_shadow = 3u;
-constant uint fill_linear_gradient = 1u;
-constant uint corner_continuous = 1u;
-constant uint corner_chamfer = 2u;
+constant uint kind_rectangle __attribute__((unused)) = 0u;
+constant uint kind_glyph __attribute__((unused)) = 1u;
+constant uint kind_image __attribute__((unused)) = 2u;
+constant uint kind_shadow __attribute__((unused)) = 3u;
+constant uint fill_linear_gradient __attribute__((unused)) = 1u;
+constant uint corner_continuous __attribute__((unused)) = 1u;
+constant uint corner_chamfer __attribute__((unused)) = 2u;
 
 float3 encodeSigned(float3 linear_rgb) {
     float3 magnitude = abs(linear_rgb);

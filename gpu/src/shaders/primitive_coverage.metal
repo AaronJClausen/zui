@@ -1,5 +1,5 @@
-constant float sqrt_half = 0.70710677;
-constant float chamfer_inset = 0.58578646;
+constant float sqrt_half __attribute__((unused)) = 0.70710677;
+constant float chamfer_inset __attribute__((unused)) = 0.58578646;
 
 bool hasTransform(thread const Varyings& varyings) {
     return varyings.to_local_offset_and_presence.z > 0.5;
