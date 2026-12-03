@@ -56,7 +56,7 @@ to change a window's path after `init`, a change to the host contract.
   identical to their approved images
 - [ ] the tour and the test card run on the Windows host with every GPU
   backend made to fail, saying so
-- [ ] the same on Wayland and X11, a machine without EGL among them
+- [x] the same on Wayland and X11, a machine without EGL among them
 - [x] no allocation after `init`, a window's resize included
 
 **Waits for** `17-draw:03-cpu-reference`, `19-present:01-contract`, and
@@ -66,10 +66,10 @@ fallback.
 
 **Spec.** §13.6, §16.2, §16.4.
 
-**Status.** In progress: Windows, Wayland and X11 are done; the tour and
-the test card with every GPU backend made to fail remain, waiting on
-`18-gpu:09-gpu-renderer`'s slice 5, the fallback, on all three. The
-package `renderers/cpu/`, `zui_cpu_renderer`: `Renderer`
+**Status.** In progress: Windows, Wayland and X11 are done, and the
+fallback with them; what remains is the tour and the test card on the
+Windows host with every GPU backend made to fail, waiting on Windows.
+The package `renderers/cpu/`, `zui_cpu_renderer`: `Renderer`
 (`RendererWith(options)`) is `zui_draw.CpuRendererOf` on `win32`,
 `wayland`, `x11` and `offscreen` surfaces. On Windows it presents a
 window's frame with GDI's `SetDIBitsToDevice` straight from the pixels
@@ -117,7 +117,17 @@ the premultiplied alpha DWM composes, though no test sees a shown
 window; and on X11, the XCB connection under the host's `Display` in
 place of Xlib's `XPutImage`, since the native host gives XCB the event
 queue and only XCB's replies can be waited on with a bound, which
-SPEC.md §16.4's table now says. Remaining: the tour and the test card
-with every GPU backend made to fail, saying so, on Windows, Wayland and
-X11 (a machine without EGL among them), waiting on
-`18-gpu:09-gpu-renderer`'s slice 5.
+SPEC.md §16.4's table now says. `18-gpu:09-gpu-renderer`'s slice 5 made
+it the GPU renderer's fallback: with no backend starting, or with
+`ZUI_GPU_BACKENDS=none`, the GPU renderer draws through it, logging that
+it does and why each backend failed. On Hyprland and on Xwayland, in
+Debug and ReleaseSafe, with `ZUI_GPU_BACKENDS=none`, the native host's
+tour (`--frames 300 --cycle 30` and `--visit-every-screen 30`) and test
+card (`--frames 6`) say so and end with 0 layer overflows, 0 glyph atlas
+overflows and their diagnostics ok; with EGL given no vendor
+(`__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent/vendor.json`), the machine
+without EGL, the test card on both falls back by itself, OpenGL and
+OpenGL ES failing with `error.NoSuitableAdapter`, and ends the same. The
+renderer gained `presentsAlpha` and `glyphOverflows`, which the GPU
+renderer forwards. Remaining: the same run on the Windows host, waiting
+on Windows; the code compiles for `x86_64-windows`.

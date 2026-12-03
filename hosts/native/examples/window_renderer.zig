@@ -9,7 +9,8 @@ pub const name = "gpu";
 
 /// `zui_gpu_renderer.Default` as `zui_app` opens one on this host, with
 /// the frames that left a command out counted for the tour's strip, and
-/// the draws and bytes each frame sent the GPU logged when it stops.
+/// the draws and bytes each frame sent the GPU logged when it stops, or
+/// the frames the CPU renderer drew where no backend started.
 const GpuRenderer = struct {
     const zui_gpu_renderer = @import("zui_gpu_renderer");
     const Gpu = zui_gpu_renderer.Default;
@@ -56,7 +57,9 @@ const GpuRenderer = struct {
 
     pub fn deinit(self: *GpuRenderer) void {
         const sent = self.sent;
-        if (sent.frames > 0) std.log.info("the GPU renderer drew {d} frames: {d} draws ({d} at most in a frame), {d} bytes uploaded ({d} at most in a frame)", .{
+        if (self.gpu.drawing_through == .cpu_renderer) {
+            std.log.info("the CPU renderer drew {d} frames, as no GPU backend started", .{sent.frames});
+        } else if (sent.frames > 0) std.log.info("the GPU renderer drew {d} frames: {d} draws ({d} at most in a frame), {d} bytes uploaded ({d} at most in a frame)", .{
             sent.frames, sent.draws, sent.most_draws, sent.bytes_uploaded, sent.most_bytes_uploaded,
         });
         self.gpu.deinit();

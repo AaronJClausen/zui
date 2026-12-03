@@ -1,6 +1,6 @@
 //! zui's GPU renderer: every frame built by `zui_draw` and drawn through
 //! zui's own backends, the first of those named that starts on the
-//! machine.
+//! machine, or through the CPU renderer where none does.
 //!
 //! ```zig
 //! const zui_gpu_renderer = @import("zui_gpu_renderer");
@@ -19,6 +19,7 @@ pub const Renderer = renderer.Renderer;
 pub const Options = renderer.Options;
 pub const MaterialTarget = renderer.MaterialTarget;
 pub const FrameCounts = renderer.FrameCounts;
+pub const DrawingThrough = renderer.DrawingThrough;
 pub const ReportText = renderer.ReportText;
 
 /// This target's backends, in the order they are tried: Direct3D 12 on
@@ -36,5 +37,6 @@ test {
     _ = renderer;
     _ = @import("drawing_pipelines.zig");
     _ = @import("sdr_white.zig");
+    _ = @import("backend_switch.zig");
     _ = @import("tests.zig");
 }

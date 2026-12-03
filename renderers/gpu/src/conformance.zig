@@ -10,6 +10,9 @@ const zui_gpu_renderer = @import("zui_gpu_renderer");
 const solid_material = @import("solid_material.zig");
 const backend_under_test = @import("backend_under_test.zig");
 const conformance_windows = @import("conformance_windows.zig");
+const test_card = @import("zui_test_card");
+const headless = @import("test_card_headless");
+const approved = @import("test_card_approved_images");
 
 const testing = std.testing;
 const Display = conformance_windows.Display;
@@ -574,3 +577,107 @@ fn Conformance(comptime Backend: type) type {
         }
     };
 }
+
+test "with every backend switched off, every scene of the test card is presented into a window through the CPU renderer, its approved image pixel for pixel, allocating nothing after init" {
+    const card_size = test_card.window_size;
+    const Fallback = zui_gpu_renderer.Default;
+    const Card = struct {
+        harness: headless.Harness(Fallback) = .{},
+        failing_after_init: std.testing.FailingAllocator = undefined,
+        renderer: Fallback = .{},
+        drawn: [card_size[0] * card_size[1]][4]u8 = undefined,
+    };
+    var display: Display = try .open();
+    defer display.close();
+    var window = try display.openWindow(card_size);
+    defer window.close();
+    const surface = window.surface(.main, card_size, .sdr);
+
+    const card = try testing.allocator.create(Card);
+    defer testing.allocator.destroy(card);
+    card.* = .{ .failing_after_init = .init(testing.allocator, .{}) };
+    try card.harness.init(testing.allocator, testing.io);
+    defer card.harness.deinit();
+    {
+        environment.switchBackendsOff();
+        defer environment.restoreBackends();
+        try card.renderer.init(.{ .gpa = card.failing_after_init.allocator(), .io = testing.io, .surface = surface }, &card.harness.text);
+    }
+    defer card.renderer.deinit();
+    card.failing_after_init.fail_index = card.failing_after_init.alloc_index;
+    card.failing_after_init.resize_fail_index = card.failing_after_init.resize_index;
+    card.renderer.clear_color = card.harness.card.background();
+    try testing.expectEqual(zui_gpu_renderer.DrawingThrough.cpu_renderer, card.renderer.drawing_through);
+    try testing.expect(card.renderer.backends_switched_off);
+
+    var failed = false;
+    inline for (comptime std.enums.values(test_card.Scene)) |scene| {
+        const frame = card.harness.heldFrame(scene);
+        defer card.harness.ui.release(frame);
+        try frame.diagnostics.check();
+        try card.renderer.zuiSubmit(surface, frame);
+        try card.renderer.diagnostics.check();
+        const decoded = try zui_draw.png.read(testing.allocator, approved.of(@tagName(scene)));
+        defer decoded.deinit(testing.allocator);
+        const differing = try differingFromPresented(&card.renderer, decoded.pixels(), &card.drawn);
+        if (differing > 0) {
+            failed = true;
+            std.debug.print("the test card's {t} scene, presented through the CPU renderer into a {t} window, differs from its approved image in {d} pixels\n", .{ scene, surface.kind(), differing });
+        }
+    }
+    const presentation = card.renderer.cpu_renderer.presentation;
+    try testing.expectEqual(std.enums.values(test_card.Scene).len, presentation.presented_frames);
+    try testing.expect(!card.failing_after_init.has_induced_failure);
+    if (failed) return error.TestUnexpectedResult;
+}
+
+/// Pixels of what the CPU renderer last gave the window that are not
+/// `expected`'s: read from the memory the compositor or X server reads on
+/// Linux, and on Windows, where GDI keeps nothing, the frame handed to it.
+fn differingFromPresented(renderer: anytype, expected: zui_draw.png.Pixels, drawn: [][4]u8) !usize {
+    var differing: usize = 0;
+    if (renderer.cpu_renderer.presented(.main)) |presented| {
+        try testing.expectEqual([2]u32{ expected.width, expected.height }, presented.size);
+        for (expected.texels, 0..) |wanted, index| {
+            const found = presented.texel(@intCast(index % expected.width), @intCast(index / expected.width));
+            differing += @intFromBool(!std.mem.eql(u8, &wanted, &found));
+        }
+        return differing;
+    }
+    try renderer.readFrame(.main, std.mem.sliceAsBytes(drawn));
+    for (expected.texels, drawn) |wanted, found| differing += @intFromBool(!std.mem.eql(u8, &wanted, &found));
+    return differing;
+}
+
+/// `ZUI_GPU_BACKENDS=none` set for the renderer's `init` alone, and unset
+/// after unless it was set before the test.
+const environment = struct {
+    const variable = "ZUI_GPU_BACKENDS";
+    var was_set = false;
+
+    fn switchBackendsOff() void {
+        if (is_windows) {
+            _ = kernel32.SetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral(variable), std.unicode.utf8ToUtf16LeStringLiteral("none"));
+            return;
+        }
+        was_set = std.c.getenv(variable) != null;
+        _ = libc.setenv(variable, "none", 1);
+    }
+
+    fn restoreBackends() void {
+        if (is_windows) {
+            _ = kernel32.SetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral(variable), null);
+            return;
+        }
+        if (!was_set) _ = libc.unsetenv(variable);
+    }
+
+    const is_windows = builtin.os.tag == .windows;
+    const kernel32 = if (is_windows) struct {
+        extern "kernel32" fn SetEnvironmentVariableW(name: [*:0]const u16, value: ?[*:0]const u16) callconv(.winapi) i32;
+    } else struct {};
+    const libc = struct {
+        extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+        extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+    };
+};

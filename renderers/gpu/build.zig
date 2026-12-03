@@ -14,7 +14,7 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    const test_step = b.step("test", "Test the renderer on recording backends, start Direct3D 12 after a backend that fails, and draw every scene of the test card through the renderer with an allocator that fails after init, compared with its approved image; Direct3D 12's tests skipped where no adapter, WARP among them, starts");
+    const test_step = b.step("test", "Test the renderer on recording backends, start Direct3D 12 after a backend that fails, and draw every scene of the test card through the renderer with an allocator that fails after init, compared with its approved image, and through the CPU renderer where a recording backend made to fail is the only one, identical to it; Direct3D 12's tests skipped where no adapter, WARP among them, starts");
     const check_step = b.step("check", "Compile the tests without running them");
 
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(rendererModuleOptions(b, target, optimize, core_options)) });
@@ -29,7 +29,7 @@ pub fn build(b: *std.Build) void {
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-renderer-conformance", .root_module = testCardModule(b, target, optimize, core_options, renderer_module, "src/conformance.zig") });
     linkThroughLlvmOnLinux(conformance_tests);
-    const conformance_step = b.step("conformance", "On each backend this target tries (Direct3D 12 on Windows, OpenGL and OpenGL ES on Linux), run zui's renderer suite through the renderer into offscreen surfaces, with backdrop blurs and materials, and compared with the CPU reference at every scale of the suite, offscreen in either format and presented to a window never shown in each format the backend presents (Win32; Wayland, or X11 with ZUI_HOST_BACKEND=x11); attach, resize and detach windows, with an allocator that fails after init; lose a Win32 window; skipped where no backend or no display server is reachable");
+    const conformance_step = b.step("conformance", "On each backend this target tries (Direct3D 12 on Windows, OpenGL and OpenGL ES on Linux), run zui's renderer suite through the renderer into offscreen surfaces, with backdrop blurs and materials, and compared with the CPU reference at every scale of the suite, offscreen in either format and presented to a window never shown in each format the backend presents (Win32; Wayland, or X11 with ZUI_HOST_BACKEND=x11); attach, resize and detach windows, with an allocator that fails after init; lose a Win32 window; with ZUI_GPU_BACKENDS=none, present every scene of the test card into a window through the CPU renderer, identical to its approved image; skipped where no backend or no display server is reachable");
     const run_conformance = b.addRunArtifact(conformance_tests);
     // What it checks depends on the display server and driver the environment names, which the cache does not see.
     run_conformance.has_side_effects = true;
@@ -55,6 +55,7 @@ fn rendererModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimi
         .{ .name = "zui_glyphs", .module = glyphsModule(b, target, optimize) },
         .{ .name = "zui_gpu_direct3d", .module = b.dependency("zui_gpu_direct3d", core_options.on(target, optimize)).module("zui_gpu_direct3d") },
         .{ .name = "zui_gpu_gl", .module = b.dependency("zui_gpu_gl", core_options.on(target, optimize)).module("zui_gpu_gl") },
+        .{ .name = "zui_cpu_renderer", .module = b.dependency("zui_cpu_renderer", core_options.on(target, optimize)).module("zui_cpu_renderer") },
     }) catch @panic("out of memory");
     return .{
         .root_source_file = b.path("src/root.zig"),

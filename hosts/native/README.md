@@ -42,7 +42,9 @@ too, or after it with `Host.fakeServices(fake)`, before the first
 service call.
 
 Every example below is drawn by the GPU renderer (`renderers/gpu/`),
-through `examples/window_renderer.zig`.
+through `examples/window_renderer.zig`, or by the CPU renderer it falls
+back to where no GPU backend starts, saying so; `ZUI_GPU_BACKENDS=none`
+makes every example draw that way.
 
 ## Development
 
@@ -868,13 +870,15 @@ const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.
 `WindowRenderer` opens the renderer on the host's window as `zui_app`
 opens a renderer, and counts the frames that left a command out for the
 tour's strip, and logs, when it stops, the draws and bytes uploaded its
-frames sent the GPU. The window is always shown.
+frames sent the GPU, or, where no backend started, the frames the CPU
+renderer drew. The window is always shown.
 
 ```sh
 zig build tour                               # interactive window
 zig build tour -- --screen incidents         # start on one screen
 zig build tour -- --watch                    # open the watch above the status bar
 zig build tour -- --visit-every-screen 30    # visit every screen, 30 frames each, then quit
+ZUI_GPU_BACKENDS=none zig build tour         # drawn by the CPU renderer, as where no GPU backend starts
 zig build tour -- --list-screens             # print the screens this host offers
 zig build tour -- --measure-idle             # report the CPU time used over 10 idle seconds
 zig build tour -- --screenshot tour.bmp      # save the window after a few frames, then quit

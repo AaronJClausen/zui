@@ -56,15 +56,13 @@ test "a renderer naming a backend that fails starts the next, and its report nam
 
 test "a build naming a recording backend made to fail before Direct3D 12 starts Direct3D 12, and its report names the first's error" {
     var renderer: Renderer(.{ .backends = &.{ zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing }), zui_gpu_direct3d.Direct3D12 } }) = .{};
-    renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none) catch |err| {
-        const outcome = renderer.startReport().attempts[1].outcome;
-        if (outcome == .failed and (outcome.failed == error.DriverMissing or outcome.failed == error.NoSuitableAdapter)) {
-            std.debug.print("skipped, as Direct3D 12 did not start ({t})\n", .{outcome.failed});
-            return error.SkipZigTest;
-        }
-        return err;
-    };
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
+    const outcome = renderer.startReport().attempts[1].outcome;
+    if (outcome == .failed and (outcome.failed == error.DriverMissing or outcome.failed == error.NoSuitableAdapter)) {
+        std.debug.print("skipped, as Direct3D 12 did not start ({t})\n", .{outcome.failed});
+        return error.SkipZigTest;
+    }
     const report = renderer.startReport();
     try testing.expectEqual(zui_gpu.Api.direct3d12, report.startedApi().?);
     var buffer: [128]u8 = undefined;
@@ -72,15 +70,33 @@ test "a build naming a recording backend made to fail before Direct3D 12 starts 
     try testing.expectEqualStrings("direct3d12 started, after recording failed with error.DriverMissing", written);
 }
 
-test "with no backend starting, init returns the error and the report says why each failed" {
+test "with no backend starting, the renderer draws through the CPU renderer, and the report says why each failed" {
     var renderer: Renderer(.{ .backends = &.{
         zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing }),
         zui_gpu.Recording(.{ .api = .opengl, .fail_at_start = error.FeatureMissing }),
     } }) = .{};
-    try testing.expectError(error.NoBackendStarted, renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none));
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try testing.expectEqual(root.DrawingThrough.cpu_renderer, renderer.drawing_through);
     const report = renderer.startReport();
     try testing.expectEqual(null, report.started);
     try testing.expectEqual(zui_gpu.Outcome{ .failed = error.FeatureMissing }, report.attempts[1].outcome);
+    var buffer: [128]u8 = undefined;
+    const written = try std.fmt.bufPrint(&buffer, "{f}", .{root.ReportText{ .report = report }});
+    try testing.expectEqualStrings("no backend started: recording failed with error.DriverMissing, opengl failed with error.FeatureMissing", written);
+
+    const image = try renderer.makeImage(.{ .size = .{ 1, 1 }, .rgba = &.{ 255, 0, 0, 255 } });
+    try renderer.updateImage(image, .{ .width = 1, .height = 1 }, &.{ 0, 255, 0, 255 });
+    renderer.destroyImage(image);
+    try testing.expectEqual(0, renderer.glyphOverflows());
+}
+
+test "a renderer that started a backend says so" {
+    var renderer: OnRecording = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try testing.expectEqual(root.DrawingThrough.gpu_backend, renderer.drawing_through);
+    try testing.expect(!renderer.backends_switched_off);
 }
 
 test "a frame with a backdrop blur is drawn in three passes, the blur's two drawn around the scene's, and a surface of another kind is refused" {

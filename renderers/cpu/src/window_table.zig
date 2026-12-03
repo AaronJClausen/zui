@@ -126,6 +126,10 @@ pub fn WindowTable(comptime max_windows: usize) type {
             };
         }
 
+        pub fn holds(table: *Self, window: zui.WindowId) bool {
+            return table.slotOf(window) != null;
+        }
+
         pub fn attachedCount(table: *const Self) usize {
             var count: usize = 0;
             for (table.slots) |slot| count += @intFromBool(slot != null);

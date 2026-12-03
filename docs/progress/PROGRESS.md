@@ -302,6 +302,8 @@ In progress: [the group](../roadmap/18-gpu/README.md).
 | Item | Status |
 |---|---|
 | [`18-gpu:01-contract`](18-gpu/01-contract.md) The GPU contract | done |
+| [`18-gpu:04-opengl`](18-gpu/04-opengl.md) OpenGL and OpenGL ES | done: OpenGL 3.3 and OpenGL ES 3 through EGL loaded at run time, offscreen and in Wayland and X11 windows, every test-card scene within 2 levels of the reference on NVIDIA and llvmpipe; without EGL the GPU renderer falls back to the CPU renderer; content streams moved to `28-embed:02-shared-textures` |
+| [`18-gpu:09-gpu-renderer`](18-gpu/09-gpu-renderer.md) The GPU renderer | done: Direct3D 12 on Windows, OpenGL and OpenGL ES on Wayland and X11, every `hosts/native/` target on it with no `zui_sokol`, and the CPU renderer when no backend starts (`ZUI_GPU_BACKENDS=none`) |
 
 ## 19-present: Presentation
 

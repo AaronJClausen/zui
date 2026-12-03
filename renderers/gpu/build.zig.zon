@@ -9,6 +9,7 @@
         .zui_gpu = .{ .path = "../../gpu" },
         .zui_gpu_direct3d = .{ .path = "../../gpu/direct3d" },
         .zui_gpu_gl = .{ .path = "../../gpu/gl" },
+        .zui_cpu_renderer = .{ .path = "../cpu" },
         .zui_glyphs = .{ .path = "../../text/glyphs" },
         .zui_truetype = .{ .path = "../../text/truetype" },
         .zui_test_card = .{ .path = "../../apps/test_card" },

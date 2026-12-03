@@ -27,9 +27,7 @@ slices it then.
 |---|---|
 | `18-gpu:02-shaders` The shaders | in progress, waiting on CI |
 | `18-gpu:03-direct3d` Direct3D | in progress: *Done when* met here, the renderer suite in SDR and scRGB through `18-gpu:09-gpu-renderer`; waiting on CI's WARP run |
-| `18-gpu:04-opengl` OpenGL and OpenGL ES | in progress |
 | `18-gpu:05-webgl2` WebGL 2 | not started |
 | `18-gpu:06-vulkan` Vulkan | not started |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |
-| `18-gpu:09-gpu-renderer` The GPU renderer | in progress: slices 1 to 3, offscreen, Win32 windows on Direct3D 12 (a GPU and WARP) and Wayland and X11 windows on OpenGL and OpenGL ES, and the native host's tour and test card on it on Windows and Linux, done; next, slice 4, every other target of `hosts/native/` |

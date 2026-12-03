@@ -7,7 +7,8 @@ Its pixels are the reference's, the same on every machine and in every
 optimize mode, so a window shows exactly what the test card's approved
 images hold. It presents into Win32 windows through GDI, Wayland windows
 through `wl_shm` buffers and X11 windows through MIT-SHM where the
-server offers it and `PutImage` otherwise.
+server offers it and `PutImage` otherwise. The GPU renderer
+(`renderers/gpu/`) draws through it when none of its backends starts.
 
 ```zig
 const zui_cpu_renderer = @import("zui_cpu_renderer");
@@ -135,7 +136,10 @@ window's resize included.
 - **Diagnostics.** `diagnostics` is what building the last frame left
   out, culled and lowered (`zui_draw.Diagnostics`); `presentation`
   counts the frames presented, cropped, skipped and drawn in SDR in
-  place of scRGB.
+  place of scRGB; `glyphOverflows()` the glyphs the atlas could not
+  hold, rasterize or fit. `presentsAlpha(surface)` says whether a window
+  is given the alpha drawn: every Win32 window, and a Wayland or X11
+  window attached whose surface asked to be `transparent`.
 
 ## Development
 

@@ -2,10 +2,11 @@
 
 The GPU renderer: `zui_gpu_renderer.Renderer(.{ .backends = … })` keeps
 zui's renderer contract (SPEC.md §16.2) on a `zui_gpu.Gpu` of the
-backends named, the first that starts on the machine drawing. Each frame
-is built into a `zui_draw` scene and its primitives drawn by the drawing
-stage's pipelines, `zui_gpu.pipelines`. It names no third-party library
-and fetches nothing.
+backends named, the first that starts on the machine drawing, or the CPU
+renderer where none does. Each frame is built into a `zui_draw` scene
+and its primitives drawn by the drawing stage's pipelines,
+`zui_gpu.pipelines`. It names no third-party library and fetches
+nothing.
 
 `zui_gpu_renderer.Default` names this target's backends: Direct3D 12
 (`zui_gpu_direct3d`) on Windows, OpenGL then OpenGL ES (`zui_gpu_gl`)
@@ -110,6 +111,37 @@ What building a scene left out is in `diagnostics` and
 `frames_left_out`, the backend's in `gpuDiagnostics()`, and each frame's
 passes, draws and bytes uploaded in `last_frame`.
 
+## With no backend starting
+
+When `Gpu.start` returns `error.NoBackendStarted`, `init` starts the CPU
+renderer (`renderers/cpu/`, `zui_cpu_renderer`) on the same `setup`
+instead, and every frame is drawn by the CPU reference and written into
+the same windows with the platform's own 2D call: GDI on Windows,
+`wl_shm` on Wayland, MIT-SHM or `PutImage` on X11. It logs a warning
+saying so, with why each backend failed, as `ReportText` writes the
+report:
+
+```text
+warning(zui_gpu_renderer): drawing through the CPU renderer: no backend started: opengl failed with error.NoSuitableAdapter, opengl_es failed with error.NoSuitableAdapter
+```
+
+`drawing_through` says which is drawing, `.gpu_backend` or
+`.cpu_renderer`, and `startReport()` still lists each attempt. Images
+are `zui_gpu.Image`s either way, so `makeImage`, `updateImage` and
+`destroyImage` go to whichever is drawing; materials and backdrop blurs
+are drawn as their fallbacks and tints, as the reference draws them,
+counted in `diagnostics`; `readFrame` reads the last frame drawn, for
+any window; `swapchainOf` is null. The CPU renderer's memory is reserved
+by `init` only when it is taken, and the GPU path's only when a backend
+starts, so nothing is allocated after `init` either way.
+
+`ZUI_GPU_BACKENDS=none` in the environment keeps `init` from trying any
+backend, so the fallback can be run on any machine:
+
+```sh
+ZUI_GPU_BACKENDS=none zig build tour    # in hosts/native/: drawing through the CPU renderer: every GPU backend switched off by ZUI_GPU_BACKENDS=none
+```
+
 ## Limits
 
 - OpenGL and OpenGL ES present no scRGB window (see *Windows*).
@@ -117,9 +149,11 @@ passes, draws and bytes uploaded in `last_frame`.
   refused by OpenGL with `error.SurfaceUnsupported`.
 - `zui_gpu.Material` offers no patterns, so the tour's Harbour map draws
   its materials as their fallbacks.
-- With no backend starting, `init` returns `error.NoBackendStarted` and
-  `startReport()` says why each failed; drawing through the CPU renderer
-  instead comes with the item's slice 5.
+- Through the CPU renderer, every window is drawn in SDR, an
+  `.scrgb_fp16` one counted in `cpu_renderer.presentation`, and an
+  `.scrgb_fp16` `offscreen` surface is refused
+  (`error.OutputFormatNotReserved`); the CPU renderer's own limits
+  apply.
 
 ## Development
 
@@ -131,7 +165,10 @@ From this directory:
   `Default` names here (Direct3D 12 on Windows, OpenGL and OpenGL ES on
   Linux) with an allocator that fails after `init`, compared with its
   approved image. Where a backend does not start, the tests that need it
-  skip.
+  skip. A build naming only a recording backend made to fail draws every
+  scene through the CPU renderer, each its approved image pixel for
+  pixel, with an allocator that fails after `init`, its report naming
+  the backend's error.
 - `zig build conformance`, on each backend `Default` names here, with
   its debug layer where it has one: the renderer suite offscreen, at a
   scale of 1 with backdrop blurs and a material of its own
@@ -145,10 +182,13 @@ From this directory:
   swapchain read back after the present pass, upright, an scRGB one's at
   the SDR white; an scRGB window refused where the backend presents
   none; and, on Direct3D 12, a window resized behind the renderer's
-  back, then destroyed. It reruns every time, since what it checks
-  depends on the display the environment names.
-  `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP; on Linux, Mesa's
-  llvmpipe is reached with
+  back, then destroyed. With `ZUI_GPU_BACKENDS=none` set for its `init`,
+  every scene of the test card presented into a window through the CPU
+  renderer, read back from what the compositor or X server reads, each
+  its approved image pixel for pixel, with an allocator that fails after
+  `init`. It reruns every time, since what it checks depends on the
+  display the environment names. `ZUI_DIRECT3D12_ADAPTER=warp` runs it
+  on WARP; on Linux, Mesa's llvmpipe is reached with
   `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1`.
   The windows are opened through `libwayland-client.so.0` and
   `libX11.so.6`, loaded at run time, so it links nothing for them, and

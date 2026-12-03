@@ -159,7 +159,7 @@ Slices, Windows first, as the owner asks:
   `17-draw:05-renderers-on-draw` counted the sokol renderer's
 - [x] no allocation after `init`, checked by a test that draws every
   scene of the test card with an allocator that fails after it
-- [ ] with no backend starting, the CPU renderer draws and the renderer
+- [x] with no backend starting, the CPU renderer draws and the renderer
   says why each backend failed
 - [x] no target of `hosts/native/` names `zui_sokol`
 
@@ -171,8 +171,10 @@ slice 1 needs only what is done: `18-gpu:01-contract`,
 
 **Spec.** §3.2, §16.2, §16.4, §16.8.
 
-**Status.** In progress: slices 1 to 4 done. `renderers/gpu/`, the
-module `zui_gpu_renderer`, draws `offscreen` surfaces in `.sdr` and
+**Status.** Slices 1 to 5 done, every *Done when* met; the fallback's
+run on the Windows host waits on Windows, under
+`17-draw:17-cpu-renderer`. `renderers/gpu/`, the module
+`zui_gpu_renderer`, draws `offscreen` surfaces in `.sdr` and
 `.scrgb_fp16` (a half-float texture) through `zui_gpu.Gpu`, with images
 (`makeImage`, `updateImage`, `destroyImage`), materials by their
 pipeline when the frame's colors and output are
@@ -342,5 +344,59 @@ most from save to the frame that showed it (the review's 50 ms bar).
 `zig build test` and `conformance` in `hosts/native/` (Wayland, and X11)
 and `renderers/gpu/`'s `check`, `test` and `conformance` on both display
 servers pass. `hdr`, `accessible` and `remote` run on Windows alone and
-were compiled for `x86_64-windows`, not run. Next, slice 5: the fallback
-to the CPU renderer, with `17-draw:17-cpu-renderer`.
+were compiled for `x86_64-windows`, not run.
+
+Slice 5 is the fallback. `renderers/gpu/` names `renderers/cpu/` by path
+and imports `zui_cpu_renderer`. When `Gpu.start` returns
+`error.NoBackendStarted`, `init` starts `Renderer.CpuRenderer`
+(`zui_cpu_renderer.RendererWith` the renderer's scene capacities and
+`max_images` slots) on the same `setup`, and logs a warning naming the
+CPU renderer and the report:
+`drawing through the CPU renderer: no backend started: opengl failed with error.NoSuitableAdapter, opengl_es failed with error.NoSuitableAdapter`.
+`drawing_through` (`.nothing`, `.gpu_backend`, `.cpu_renderer`) says
+which draws. `zuiSubmit`, `zuiAttachSurface`, `zuiDetachSurface`,
+`makeImage`, `updateImage`, `destroyImage`, `presentsAlpha`,
+`glyphOverflows` and `readFrame` go to it, its `diagnostics` becoming
+the renderer's; materials and backdrop blurs are drawn as the reference
+draws them, as fallbacks and tints, counted. The GPU path's scene memory
+and tables are now reserved after a backend starts, and the CPU
+renderer's only when it is taken, so neither is held for nothing.
+`ZUI_GPU_BACKENDS=none` (`src/backend_switch.zig`, read through `getenv`
+where libc is linked and `GetEnvironmentVariableW` on Windows) keeps
+`init` from trying any backend, saying
+`every GPU backend switched off by ZUI_GPU_BACKENDS=none`, on every OS.
+`zui_cpu_renderer` gained `presentsAlpha` and `glyphOverflows` for it.
+`backend_under_test.initOrSkip` treats a test's backend falling back as
+not started.
+
+`zig build test` (13 and 4 tests) now checks that a renderer whose two
+recording backends fail draws through the CPU renderer, its report
+`no backend started: recording failed with error.DriverMissing, opengl failed with error.FeatureMissing`,
+and that a build naming only a recording backend made to fail draws
+every scene of the test card offscreen through it, each identical to its
+approved image pixel for pixel, with an allocator that fails after
+`init` and none failing. `conformance` (10 tests) adds the same with
+`ZUI_GPU_BACKENDS=none` set for `init`, presented into a Wayland surface
+with no role and, with `ZUI_HOST_BACKEND=x11`, an X11 window never
+mapped, each scene read back from the memory the compositor or X server
+reads identical to its approved image, all six presented.
+
+With `ZUI_GPU_BACKENDS=none`, on Hyprland and on Xwayland, in Debug and
+ReleaseSafe, the native host's tour (`--frames 300 --cycle 30`, and
+`--visit-every-screen 30`, 420 frames) and test card (`--frames 6`) log
+`drawing through the CPU renderer`, end with 0 layer overflows, 0 glyph
+atlas overflows and their diagnostics ok, and log
+`the CPU renderer drew 300 frames` (420, 6) when they stop. With EGL
+given no vendor
+(`__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent/vendor.json`), the test
+card on Wayland and on X11 starts the CPU renderer by itself, OpenGL and
+OpenGL ES failing with `error.NoSuitableAdapter`, and ends the same. The
+tour's window, tiled by Hyprland to 3440 × 1440, is drawn at about 0.39
+s a frame in Debug and 0.1 s in ReleaseSafe on the i9-10900K (other
+builds running). Twice in Debug on Wayland the tour ended early, at 40
+and 266 frames, its window closed with no error logged, which no rerun
+repeated (three more Debug runs drew 300, 300 and 420); the window is
+shown on the owner's desktop, and a click on its title bar's close
+button would end it so. `check` passes for Linux, `x86_64-windows` and
+`aarch64-macos`, in `renderers/gpu/` and `hosts/native/`; the Windows
+host's run with every backend made to fail waits on Windows.

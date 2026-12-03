@@ -101,6 +101,52 @@ test "every scene of the test card, drawn through the renderer on OpenGL ES with
     try expectEverySceneApproved(zui_gpu_gl.OpenGlEs);
 }
 
+test "with no backend starting, every scene of the test card is drawn through the CPU renderer, its approved image pixel for pixel, allocating nothing after init, and the report names the backend's error" {
+    const OnFailingBackend = zui_gpu_renderer.Renderer(.{ .backends = &.{zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing })} });
+    const Card = struct {
+        harness: headless.Harness(OnFailingBackend) = .{},
+        failing_after_init: std.testing.FailingAllocator = undefined,
+        renderer: OnFailingBackend = .{},
+        drawn: [card_size[0] * card_size[1]][4]u8 = undefined,
+    };
+    const card = try testing.allocator.create(Card);
+    defer testing.allocator.destroy(card);
+    card.* = .{ .failing_after_init = .init(testing.allocator, .{}) };
+    try card.harness.init(testing.allocator, testing.io);
+    defer card.harness.deinit();
+    try card.renderer.init(.{ .gpa = card.failing_after_init.allocator(), .io = testing.io, .surface = null }, &card.harness.text);
+    defer card.renderer.deinit();
+    card.failing_after_init.fail_index = card.failing_after_init.alloc_index;
+    card.failing_after_init.resize_fail_index = card.failing_after_init.resize_index;
+    card.renderer.clear_color = card.harness.card.background();
+
+    try testing.expectEqual(zui_gpu_renderer.DrawingThrough.cpu_renderer, card.renderer.drawing_through);
+    var report_text: [128]u8 = undefined;
+    const written = try std.fmt.bufPrint(&report_text, "{f}", .{zui_gpu_renderer.ReportText{ .report = card.renderer.startReport() }});
+    try testing.expectEqualStrings("no backend started: recording failed with error.DriverMissing", written);
+
+    var failed = false;
+    inline for (comptime std.enums.values(test_card.Scene)) |scene| {
+        const frame = card.harness.heldFrame(scene);
+        defer card.harness.ui.release(frame);
+        try frame.diagnostics.check();
+        try card.renderer.zuiSubmit(.offscreen(.{ .pixel_size = card_size }), frame);
+        try card.renderer.diagnostics.check();
+        try card.renderer.readFrame(.main, std.mem.sliceAsBytes(&card.drawn));
+        const decoded = try zui_draw.png.read(testing.allocator, approved.of(@tagName(scene)));
+        defer decoded.deinit(testing.allocator);
+        var differing: usize = 0;
+        for (decoded.pixels().texels, card.drawn) |wanted, found| differing += @intFromBool(!std.mem.eql(u8, &wanted, &found));
+        if (differing > 0) {
+            failed = true;
+            std.debug.print("the test card's {t} scene, drawn through the CPU renderer, differs from its approved image in {d} pixels\n", .{ scene, differing });
+        }
+    }
+    try testing.expectEqual(0, card.renderer.last_frame.draws);
+    try testing.expect(!card.failing_after_init.has_induced_failure);
+    if (failed) return error.TestUnexpectedResult;
+}
+
 /// Prints each scene's distance from its approved image, which a
 /// passing test otherwise keeps quiet.
 const report_distances = false;

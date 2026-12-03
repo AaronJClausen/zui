@@ -211,6 +211,27 @@ pub fn RendererWith(comptime options: Options) type {
             self.presentation.presented_frames += 1;
         }
 
+        /// Whether `surface`'s window is presented with the alpha drawn, for
+        /// its compositor to blend the window by: on Windows every window, as
+        /// GDI writes the alpha with the pixels; on Wayland and X11 a window
+        /// attached whose surface asked to be transparent.
+        pub fn presentsAlpha(self: *Self, surface: zui.Surface) bool {
+            const window = surface.nativeWindow() orelse return false;
+            return switch (window) {
+                .win32 => is_windows,
+                .wayland, .x11 => is_linux and self.windows.holds(surface.window) and window.transparent(),
+                .cocoa, .web => false,
+            };
+        }
+
+        /// Times a frame needed more glyphs than the atlas holds, and glyphs
+        /// that could not be rasterized or were too large for it; those were
+        /// not drawn.
+        pub fn glyphOverflows(self: *const Self) u32 {
+            const atlas = self.drawing.storage.glyph_atlas;
+            return atlas.overflows + atlas.raster_refusals + atlas.oversize_glyphs;
+        }
+
         /// The size of the last frame drawn, window or offscreen.
         pub fn drawnSize(self: *const Self) [2]u32 {
             return self.drawing.drawn_size;

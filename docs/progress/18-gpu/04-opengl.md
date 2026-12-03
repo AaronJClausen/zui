@@ -35,7 +35,7 @@ window surface on a subsurface's `wl_surface` for a layer.
 - [x] the backend passes `17-draw:04-conformance-on-the-reference`'s
   suite on Wayland and X11
 - [x] it starts on OpenGL 3.3 and on OpenGL ES 3, each checked
-- [ ] a machine without EGL starts the CPU renderer and says so
+- [x] a machine without EGL starts the CPU renderer and says so
 
 **Waits for** `18-gpu:02-shaders`,
 `17-draw:04-conformance-on-the-reference`.
@@ -43,11 +43,13 @@ window surface on a subsurface's `wl_surface` for a layer.
 **Spec.** §16.4; the GPU contract, to be written by
 `18-gpu:01-contract`.
 
-**Status.** In progress: slices 1 to 3 are done. The Grounding holds at
-`ccdb9be`, and again at `021fa51`, its lines moved: OpenGL 4.3 is asked
-for at `renderers/sokol/src/egl.zig:158`, the host's Linux libraries are
-linked at `hosts/native/build.zig:26` and the renderer's EGL,
-wayland-egl and X11 at `renderers/sokol/build.zig:142`.
+**Status.** Every *Done when* met: slices 1 to 3 are done, and the
+fallback with `18-gpu:09-gpu-renderer`'s slice 5; content streams wait
+for stage 28. The Grounding holds at `ccdb9be`, and again at `021fa51`,
+its lines moved: OpenGL 4.3 is asked for at
+`renderers/sokol/src/egl.zig:158`, the host's Linux libraries are linked
+at `hosts/native/build.zig:26` and the renderer's EGL, wayland-egl and
+X11 at `renderers/sokol/build.zig:142`.
 
 `gpu/gl/` is a package of its own, the module `zui_gpu_gl`, whose
 `OpenGl` keeps the GPU contract on OpenGL 3.3 core and links libc alone:
@@ -190,8 +192,15 @@ glyph, (53, 6), in `rest`, `hovered`, `pressed`, `focused` and
 pixel beyond its tolerance and none off the background. `check` passes
 for Linux, x86-64 Windows and aarch64 macOS.
 
-Next: a machine without EGL starting the CPU renderer and saying so;
-and, with stage 28, content streams. The fallback waits for the CPU
-renderer, `17-draw:17-cpu-renderer`, which the GPU renderer of
-`18-gpu:09-gpu-renderer` turns to; the owner chose on 2026-12-02 not to
-build that renderer here.
+A machine without EGL starts the CPU renderer and says so, through
+`18-gpu:09-gpu-renderer`'s fallback: with EGL given no vendor
+(`__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent/vendor.json`), on Hyprland
+and on Xwayland, the native host's test card logs
+`drawing through the CPU renderer: no backend started: opengl failed with error.NoSuitableAdapter, opengl_es failed with error.NoSuitableAdapter`
+and draws its 6 frames with 0 overflows and its diagnostics ok; the tour
+and the test card do the same in Debug and ReleaseSafe with
+`ZUI_GPU_BACKENDS=none`. Next, with stage 28, content streams.
+
+**Changes.** Content streams, in the Plan, were not built here:
+`28-embed:02-shared-textures` asks each backend to draw a stream, OpenGL
+and OpenGL ES among them, and builds them there.

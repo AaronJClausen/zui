@@ -3,6 +3,8 @@ const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const zui_draw = @import("zui_draw");
 const zui_glyphs = @import("zui_glyphs");
+const zui_cpu_renderer = @import("zui_cpu_renderer");
+const backend_switch = @import("backend_switch.zig");
 const drawing_pipelines = @import("drawing_pipelines.zig");
 const SdrWhite = @import("sdr_white.zig").SdrWhite;
 
@@ -42,6 +44,16 @@ pub const Options = struct {
     frames_in_flight: u8 = 2,
 };
 
+/// What draws a renderer's frames, decided at `init`.
+pub const DrawingThrough = enum {
+    /// Not started, or stopped.
+    nothing,
+    /// The first of its backends that started.
+    gpu_backend,
+    /// The CPU renderer, as no backend started.
+    cpu_renderer,
+};
+
 /// What the last frame sent the GPU.
 pub const FrameCounts = struct {
     passes: u32 = 0,
@@ -61,6 +73,13 @@ pub const FrameCounts = struct {
 /// its swapchain, made for the window given to `init` and for each
 /// attached after it, and resized to the size the host gives before a
 /// frame is drawn at it. Everything it holds is reserved at `init`.
+///
+/// When no backend starts, or `ZUI_GPU_BACKENDS=none` keeps them all from
+/// being tried, it draws every frame through `zui_cpu_renderer` instead,
+/// the CPU reference presenting into the same windows, and logs why each
+/// backend failed; `drawing_through` says which is drawing. Its images are
+/// `zui_gpu.Image`s either way, and materials are drawn as their
+/// fallbacks, counted in `diagnostics`.
 ///
 /// ```zig
 /// const Renderer = zui_gpu_renderer.Renderer(.{ .backends = &.{zui_gpu_direct3d.Direct3D12}, .materials = &.{aurora} });
@@ -90,6 +109,11 @@ pub fn Renderer(comptime options: Options) type {
 
         /// Surfaces drawn into, each with targets of its own.
         pub const max_surfaces = 8;
+        /// What draws every frame when no backend starts.
+        pub const CpuRenderer = zui_cpu_renderer.RendererWith(.{
+            .capacities = options.scene_capacities,
+            .images = .{ .count = @min(options.max_images, std.math.maxInt(u16)) },
+        });
         pub const scene_capacities = options.scene_capacities;
 
         const uniform_alignment = zui_gpu.uniform_alignment;
@@ -156,6 +180,11 @@ pub fn Renderer(comptime options: Options) type {
         };
 
         gpu: Gpu = .{},
+        drawing_through: DrawingThrough = .nothing,
+        /// Holds a renderer only while `drawing_through` is `.cpu_renderer`.
+        cpu_renderer: CpuRenderer = undefined,
+        /// `ZUI_GPU_BACKENDS=none` kept every backend from being tried.
+        backends_switched_off: bool = false,
         gpa: ?std.mem.Allocator = null,
         /// The fonts of the text its frames were measured with.
         fonts: zui_glyphs.Fonts = .none,
@@ -188,17 +217,18 @@ pub fn Renderer(comptime options: Options) type {
         /// `setup.surface` when it is a native window. `text` is the text
         /// contract frames are measured with, or anything
         /// `zui_glyphs.Fonts.of` erases, and outlives the renderer. Nothing
-        /// is allocated after it. With no backend starting it returns
-        /// `error.NoBackendStarted`, and `startReport()` says why each
+        /// is allocated after it. With no backend starting, or with
+        /// `ZUI_GPU_BACKENDS=none`, it starts the CPU renderer on `setup`
+        /// instead and logs why, `startReport()` saying why each backend
         /// failed.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             const gpa = setup.gpa;
             self.* = .{ .gpa = gpa, .fonts = .of(text) };
             errdefer self.deinit();
-            self.scene_memory = try .init(gpa, scene_capacities);
-            self.uniform_bytes = try gpa.alignedAlloc(u8, .@"16", uniform_bytes_capacity);
-            self.passes = try gpa.alloc(zui_gpu.Pass, pass_capacity);
-            self.draws = try gpa.alloc(zui_gpu.Draw, draw_capacity);
+            if (backend_switch.everyBackendSwitchedOff()) {
+                self.backends_switched_off = true;
+                return self.drawThroughCpuRenderer(setup, text);
+            }
             self.gpu.start(gpa, .{
                 .start = .{
                     .capacities = gpu_capacities,
@@ -214,13 +244,31 @@ pub fn Renderer(comptime options: Options) type {
                     .format = drawing_pipelines.textureFormatOf(options.material_target.output),
                     .instance_stride = pipelines.instanceStride(options.material_target.colors),
                 },
-            }) catch |err| {
-                log.warn("{f}", .{ReportText{ .report = self.gpu.report() }});
-                return err;
+            }) catch |err| switch (err) {
+                error.NoBackendStarted => return self.drawThroughCpuRenderer(setup, text),
+                else => {
+                    log.warn("{f}", .{ReportText{ .report = self.gpu.report() }});
+                    return err;
+                },
             };
+            self.drawing_through = .gpu_backend;
             log.info("{f}", .{ReportText{ .report = self.gpu.report() }});
+            self.scene_memory = try .init(gpa, scene_capacities);
+            self.uniform_bytes = try gpa.alignedAlloc(u8, .@"16", uniform_bytes_capacity);
+            self.passes = try gpa.alloc(zui_gpu.Pass, pass_capacity);
+            self.draws = try gpa.alloc(zui_gpu.Draw, draw_capacity);
             self.tables = try self.makeTables();
             if (setup.surface) |surface| if (presentsTo(surface)) try self.zuiAttachSurface(surface);
+        }
+
+        fn drawThroughCpuRenderer(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
+            const why: FallbackText = .{ .report = self.gpu.report(), .backends_switched_off = self.backends_switched_off };
+            self.cpu_renderer.init(setup, text) catch |err| {
+                log.err("{f}; the CPU renderer did not start either: error.{t}", .{ why, err });
+                return err;
+            };
+            self.drawing_through = .cpu_renderer;
+            log.warn("drawing through the CPU renderer: {f}", .{why});
         }
 
         fn makeTables(self: *Self) !Tables {
@@ -238,16 +286,18 @@ pub fn Renderer(comptime options: Options) type {
         /// held, and everything `init` reserved.
         pub fn deinit(self: *Self) void {
             const gpa = self.gpa orelse return;
+            if (self.drawing_through == .cpu_renderer) self.cpu_renderer.deinit();
             self.gpu.stop();
             if (self.scene_memory) |*memory| memory.deinit(gpa);
             gpa.free(self.draws);
             gpa.free(self.passes);
             gpa.free(self.uniform_bytes);
             // The stopped Gpu keeps its attempts, so startReport() still says why none started.
-            self.* = .{ .gpu = self.gpu };
+            self.* = .{ .gpu = self.gpu, .backends_switched_off = self.backends_switched_off };
         }
 
-        /// Which backend started, and why each before it did not.
+        /// Which backend started, and why each before it did not; every
+        /// attempt `.not_tried` where `backends_switched_off`.
         pub fn startReport(self: *const Self) zui_gpu.StartReport {
             return self.gpu.report();
         }
@@ -263,6 +313,7 @@ pub fn Renderer(comptime options: Options) type {
         /// that could not be rasterized or were too large for it; those were
         /// not drawn.
         pub fn glyphOverflows(self: *const Self) u32 {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.glyphOverflows();
             const atlas = self.scene_memory.?.glyph_atlas;
             return atlas.overflows + atlas.raster_refusals + atlas.oversize_glyphs;
         }
@@ -270,17 +321,20 @@ pub fn Renderer(comptime options: Options) type {
         /// An image of `pixels`, sRGB-encoded with straight alpha, for the
         /// frames' `image` commands, until `destroyImage`.
         pub fn makeImage(self: *Self, pixels: zui_gpu.ImagePixels) !zui_gpu.Image {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.makeImage(pixels);
             return self.gpu.makeImage(pixels);
         }
 
         /// Replaces `region` of `image` with `rgba`, as `makeImage` takes it;
         /// frames drawn after it show it.
         pub fn updateImage(self: *Self, image: zui_gpu.Image, region: zui_gpu.PixelRegion, rgba: []const u8) !void {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.updateImage(image, region, rgba);
             return self.gpu.updateImage(image, region, rgba);
         }
 
         /// Frees `image`, which no frame drawn after it may name.
         pub fn destroyImage(self: *Self, image: zui_gpu.Image) void {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.destroyImage(image);
             self.gpu.destroyImage(image);
         }
 
@@ -289,6 +343,7 @@ pub fn Renderer(comptime options: Options) type {
         /// `max_surfaces` surfaces are kept at once, past which it returns
         /// `error.TooManySurfaces`.
         pub fn zuiAttachSurface(self: *Self, surface: zui.Surface) !void {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiAttachSurface(surface);
             if (!presentsTo(surface)) return error.UnsupportedSurface;
             if (!self.gpu.isStarted()) return error.RendererNotStarted;
             const state = try self.stateFor(surface.window);
@@ -303,6 +358,7 @@ pub fn Renderer(comptime options: Options) type {
         /// swapchain and the textures its frames were drawn into, before the
         /// window closes.
         pub fn zuiDetachSurface(self: *Self, surface: zui.Surface) void {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiDetachSurface(surface);
             if (!self.gpu.isStarted()) return;
             const state = self.stateOf(surface.window) orelse return;
             self.forget(state);
@@ -355,6 +411,7 @@ pub fn Renderer(comptime options: Options) type {
         /// presents no swapchain in, such as `.scrgb_fp16` on OpenGL, is
         /// returned.
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
+            if (self.drawing_through == .cpu_renderer) return self.submitThroughCpuRenderer(surface, frame);
             if (surface.kind() != .offscreen and !presentsTo(surface)) return error.UnsupportedSurface;
             if (!self.gpu.isStarted()) return error.RendererNotStarted;
             if (self.gpu.lost()) return error.DeviceLost;
@@ -391,6 +448,15 @@ pub fn Renderer(comptime options: Options) type {
             counts.draws = recorded.draws;
             self.last_frame = counts;
             if (swapchain) |held| try self.present(held, passes);
+        }
+
+        fn submitThroughCpuRenderer(self: *Self, surface: zui.Surface, frame: anytype) !void {
+            const cpu_renderer = &self.cpu_renderer;
+            cpu_renderer.clear_color = self.clear_color;
+            self.last_frame = .{};
+            try cpu_renderer.zuiSubmit(surface, frame);
+            self.diagnostics = cpu_renderer.diagnostics;
+            if (cpu_renderer.diagnostics.exceeded.count() > 0) self.frames_left_out += 1;
         }
 
         fn drawsMaterials(colors: Colors, output: zui.OutputFormat) bool {
@@ -587,6 +653,7 @@ pub fn Renderer(comptime options: Options) type {
         /// A backend whose display has no configuration with alpha falls
         /// back to one without, which this does not see.
         pub fn presentsAlpha(self: *Self, surface: zui.Surface) bool {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.presentsAlpha(surface);
             const state = self.stateOf(surface.window) orelse return false;
             const swapchain = state.swapchain orelse return false;
             return swapchain.keeps_alpha;
@@ -603,11 +670,22 @@ pub fn Renderer(comptime options: Options) type {
         /// window's was presented, read back whole into `into`, rows from
         /// the top, premultiplied: 4 bytes a pixel for `.sdr`, holding sRGB's
         /// encoding, or 4 half floats for `.scrgb_fp16`, holding it extended
-        /// past SDR white.
+        /// past SDR white. Through the CPU renderer, which keeps one frame and
+        /// draws every window in SDR, it is the last frame drawn for any
+        /// window.
         pub fn readFrame(self: *Self, window: zui.WindowId, into: []u8) !void {
+            if (self.drawing_through == .cpu_renderer) return self.readCpuRendererFrame(into);
             const state = self.stateOf(window) orelse return error.NothingDrawn;
             const target = state.target orelse return error.NothingDrawn;
             return self.gpu.readTexture(target.scene, .whole(target.size), into);
+        }
+
+        fn readCpuRendererFrame(self: *Self, into: []u8) error{ NothingDrawn, SizeMismatch }!void {
+            const size = self.cpu_renderer.drawnSize();
+            if (size[0] == 0 or size[1] == 0) return error.NothingDrawn;
+            const drawn = std.mem.sliceAsBytes(self.cpu_renderer.drawnTexels());
+            if (into.len != drawn.len) return error.SizeMismatch;
+            @memcpy(into, drawn);
         }
 
         /// Uniforms gathered for a frame and written to the GPU at once: each
@@ -666,6 +744,17 @@ pub const ReportText = struct {
             .not_tried, .started => {},
         };
         if (report.materials_unavailable > 0) try writer.print("; {d} materials drawn as their fallbacks", .{report.materials_unavailable});
+    }
+};
+
+/// Why a renderer draws through the CPU renderer, as a line of text.
+const FallbackText = struct {
+    report: zui_gpu.StartReport,
+    backends_switched_off: bool,
+
+    pub fn format(text: FallbackText, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        if (text.backends_switched_off) return writer.print("every GPU backend switched off by {s}=none", .{backend_switch.variable});
+        try writer.print("{f}", .{ReportText{ .report = text.report }});
     }
 };
 
