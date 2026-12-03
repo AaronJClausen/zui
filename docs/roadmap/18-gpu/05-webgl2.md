@@ -112,7 +112,16 @@ at every pixel, a second swapchain on it refused, resized to 4 × 2 and
 presented twice; a canvas whose context is lost (`WEBGL_lose_context`)
 answering `DeviceLost` on present and execute; and a canvas the backend
 did not start on and an unregistered one refused with their reasons.
-Next: `renderers/webgl` and `frame_drawer.mjs` moved onto the backend,
-drawing into the canvas's swapchain, images on the page, the backdrop
-blur's pixels through `zui_draw`, and the test card's scenes on the page
-and in `test-demo`.
+Slice 3 is built and parked on the branch
+`park/18-gpu-05-webgl2-slice-3` (`3a150a9`, on `680cf31`):
+`zui_webgl.Renderer` is the GPU renderer on `WebGl2`, presenting to the
+page's `.web` canvas, and `frame_drawer.mjs` and its GLSL are gone; its
+`test-draw` differs from the reference by at most 1 level, at a glyph.
+Under SwiftShader the primitive program costs 250 to 575 ms a tour frame
+against `frame_drawer.mjs`'s 47 ms, so `test-host` passed 2 of 5 runs,
+and it waits on `18-gpu:10-cheap-primitives`. It also draws materials as
+their fallback and runs `init` again after a lost context, which
+allocates after `init`; both are to be settled before it lands. Next:
+slice 3 rebased on `18-gpu:10-cheap-primitives`, then images on the
+page, the backdrop blur's pixels through `zui_draw`, and the test card's
+scenes on the page and in `test-demo`.
