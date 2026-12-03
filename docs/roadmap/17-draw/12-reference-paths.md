@@ -82,10 +82,14 @@ nothing yet, listed in `Diagnostics.lowered`.
 `core/tests/instantiate.zig` exercises it all and five compile-error
 cases pin the messages of `path()`, `beginPath()`, `Stroke.widths`,
 `Stroke.colors` and `Dashes.of`. The two new limits grow `Diagnostics`
-from 96 to 112 bytes; whether a frame of no paths still declares in the
-same time, `zig build bench-compare -- 6c8fd8e` in benchmarking mode, is
-pending, for the orchestrator to run. Next: the core's flattening
-(`zui.paths`), a path lowered to rectangles for a renderer without
-`.path`, and the hit test along a stroke; then `zui_curves`, the
-builder's segments, bands and edge table, the reference's coverage, the
-bench rows and the test card's scene.
+from 96 to 112 bytes. Against its parent, `bench-compare -- 6a7a1f6` in
+benchmarking mode (73 rounds on core 3, bands not yet calibrated for
+that setup, so 2%) calls no change: no scenario's interval lies wholly
+beyond its band. The largest medians are
+`4096 interactive, clicked every frame, declare` at +2.7% (+1.2% to
++3.7%) and `1000 cells, nested overlays` at +2.2% (+2.0% to +2.6%), at
+the band's edge, and a calibrated run would settle those two. Next: the
+core's flattening (`zui.paths`), a path lowered to rectangles for a
+renderer without `.path`, and the hit test along a stroke; then
+`zui_curves`, the builder's segments, bands and edge table, the
+reference's coverage, the bench rows and the test card's scene.
