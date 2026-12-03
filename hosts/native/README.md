@@ -43,8 +43,11 @@ service call.
 
 Every example below is drawn by the GPU renderer (`renderers/gpu/`),
 through `examples/window_renderer.zig`, or by the CPU renderer it falls
-back to where no GPU backend starts, saying so; `ZUI_GPU_BACKENDS=none`
-makes every example draw that way.
+back to where no GPU backend starts, saying so. On Linux the GPU
+renderer tries Vulkan, then OpenGL, then OpenGL ES; `ZUI_GPU_BACKENDS`
+switches backends off by name, `ZUI_GPU_BACKENDS=vulkan` drawing through
+OpenGL, and `ZUI_GPU_BACKENDS=none` makes every example draw through the
+CPU renderer.
 
 ## Development
 
@@ -917,6 +920,7 @@ zig build tour                               # interactive window
 zig build tour -- --screen incidents         # start on one screen
 zig build tour -- --watch                    # open the watch above the status bar
 zig build tour -- --visit-every-screen 30    # visit every screen, 30 frames each, then quit
+ZUI_GPU_BACKENDS=vulkan zig build tour       # drawn through OpenGL, as where Vulkan does not start (Linux)
 ZUI_GPU_BACKENDS=none zig build tour         # drawn by the CPU renderer, as where no GPU backend starts
 zig build tour -- --list-screens             # print the screens this host offers
 zig build tour -- --measure-idle             # report the CPU time used over 10 idle seconds

@@ -96,7 +96,6 @@ test "a renderer that started a backend says so" {
     try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
     try testing.expectEqual(root.DrawingThrough.gpu_backend, renderer.drawing_through);
-    try testing.expect(!renderer.backends_switched_off);
 }
 
 test "a frame with a backdrop blur is drawn in three passes, the blur's two drawn around the scene's, and a surface of another kind is refused" {

@@ -59,8 +59,14 @@ package.
 `Gpu(.{ ... })` names backends at comptime, in order; only those
 compile. `start` starts each in turn, making its pipelines, and keeps
 the first that starts; `report()` gives each attempt's API and outcome,
-`started` or the error, and which started. `Gpu` hands out the handles
-and reserves their tables at `start`: nothing is allocated after it.
+`started` or the error, and which started. A backend whose API is in
+`Options.switched_off` is not tried, as though the machine lacked it,
+and reported `switched_off`. `Gpu` hands out the handles and reserves
+their tables at `start`: nothing is allocated after it.
+
+```zig
+try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .switched_off = .initOne(.vulkan) });
+```
 
 ## What it reports
 

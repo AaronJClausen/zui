@@ -13,6 +13,7 @@
 const builtin = @import("builtin");
 const zui_gpu_direct3d = @import("zui_gpu_direct3d");
 const zui_gpu_gl = @import("zui_gpu_gl");
+const zui_gpu_vulkan = @import("zui_gpu_vulkan");
 const renderer = @import("renderer.zig");
 
 pub const Renderer = renderer.Renderer;
@@ -23,11 +24,13 @@ pub const DrawingThrough = renderer.DrawingThrough;
 pub const ReportText = renderer.ReportText;
 
 /// This target's backends, in the order they are tried: Direct3D 12 on
-/// Windows; OpenGL, then OpenGL ES, elsewhere, where EGL opens.
-pub const default_backends: []const type = if (builtin.os.tag == .windows)
-    &.{zui_gpu_direct3d.Direct3D12}
-else
-    &.{ zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs };
+/// Windows; Vulkan, then OpenGL, then OpenGL ES, on Linux; OpenGL, then
+/// OpenGL ES, elsewhere, where EGL opens.
+pub const default_backends: []const type = switch (builtin.os.tag) {
+    .windows => &.{zui_gpu_direct3d.Direct3D12},
+    .linux => &.{ zui_gpu_vulkan.Vulkan, zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs },
+    else => &.{ zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs },
+};
 
 /// The renderer on `default_backends`, with no materials of the
 /// application's.

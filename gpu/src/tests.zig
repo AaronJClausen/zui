@@ -51,6 +51,24 @@ test "a renderer built with two backends starts the second when the first fails,
     try testing.expect(gpu.backendAt(1) != null);
 }
 
+test "a backend switched off is not tried, the next is started, and the report says it was switched off" {
+    const vulkan = zui_gpu.Recording(.{ .api = .vulkan });
+    var gpu: zui_gpu.Gpu(.{ vulkan, opengl }) = .{};
+    try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines, .switched_off = .initOne(.vulkan) });
+    defer gpu.stop();
+    const report = gpu.report();
+    try testing.expectEqual(zui_gpu.Outcome.switched_off, report.attempts[0].outcome);
+    try testing.expectEqual(zui_gpu.Api.opengl, report.startedApi());
+}
+
+test "with every backend switched off, start says none started" {
+    var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{ .api = .vulkan }), opengl }) = .{};
+    try testing.expectError(error.NoBackendStarted, gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines, .switched_off = .initFull() }));
+    defer gpu.stop();
+    for (gpu.report().attempts) |attempt| try testing.expectEqual(zui_gpu.Outcome.switched_off, attempt.outcome);
+    try testing.expect(!gpu.isStarted());
+}
+
 test "a backend that refuses a drawing pipeline is stopped and the next one started" {
     const refusing = zui_gpu.Recording(.{ .api = .direct3d12, .reject_pipeline = "primitives" });
     var gpu: zui_gpu.Gpu(.{ refusing, opengl }) = .{};

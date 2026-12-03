@@ -34,7 +34,7 @@ later items'.
 
 - [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
   suite on Linux and Windows
-- [ ] with Vulkan made to fail, the same binary starts OpenGL, and with
+- [x] with Vulkan made to fail, the same binary starts OpenGL, and with
   both, the CPU renderer
 - [ ] a lost device is recovered through `19-present:04-loss-and-resize`
 
@@ -83,5 +83,29 @@ Debug and ReleaseSafe. On X11 anv's `vkCreateSwapchainKHR` fails with
 `error_initialization_failed` under this machine's Xwayland, which
 `vkcube` crashes on too, so the backend refuses the window with that
 reason. CI does not run `conformance`: it needs a job with Weston or
-Xvfb and Mesa's Vulkan drivers. Next, slice 3: Vulkan first in
-`renderers/gpu`'s `default_backends`.
+Xvfb and Mesa's Vulkan drivers. Slice 3 done: on Linux
+`zui_gpu_renderer.default_backends` is Vulkan, then OpenGL, then OpenGL
+ES (Windows keeps Direct3D 12, other targets OpenGL), so every target of
+the native host starts Vulkan here. `zui_gpu.Gpu` takes
+`Options.switched_off`, a set of APIs it does not try, each reported
+`.switched_off`, and `ZUI_GPU_BACKENDS` names them as a comma-separated
+list (`none` still every one, an unknown name logged as a warning). Its
+tests: with Vulkan switched off `Default` starts OpenGL, and with
+Vulkan, OpenGL and OpenGL ES switched off it draws through the CPU
+renderer; the native host's `smoke` logs `vulkan started` on Wayland and
+X11 (NVIDIA),
+`opengl started, after vulkan switched off by ZUI_GPU_BACKENDS` with
+`ZUI_GPU_BACKENDS=vulkan`, and draws through the CPU renderer with all
+three switched off, every target passing. The renderer suite now runs on
+Vulkan too: its solid material has committed SPIR-V, and a Vulkan window
+is presented in `.scrgb_fp16` where the window offers extended linear
+sRGB. Largest differences from the CPU reference through the renderer on
+Vulkan: on the RTX 2060 SUPER, 2 levels in `.sdr` offscreen and in
+Wayland and X11 windows, 0.39 to 1.33 in `.scrgb_fp16` offscreen and in
+a Wayland window, the X11 window refusing scRGB; on lavapipe (Wayland),
+2 in `.sdr` and 0.39 to 0.66 in `.scrgb_fp16`, its window refusing
+scRGB; every scene of the test card within tolerance on NVIDIA. The
+second *Done when* is met. What remains: the suite on Windows, which
+needs a Win32 surface (`VK_KHR_win32_surface`), and recovery from a lost
+device, which is `19-present:04-loss-and-resize`'s. Next, slice 4:
+Vulkan on Windows.

@@ -34,11 +34,11 @@ pub fn initOrSkip(renderer: anytype, gpa: std.mem.Allocator, io: std.Io, surface
             std.debug.print("skipped, as {t} did not start ({t})\n", .{ attempt.api, failure });
             return error.SkipZigTest;
         },
-        .not_tried => if (renderer.backends_switched_off) {
-            std.debug.print("skipped, as every backend is switched off\n", .{});
+        .switched_off => {
+            std.debug.print("skipped, as {t} is switched off\n", .{attempt.api});
             return error.SkipZigTest;
         },
-        .started => {},
+        .not_tried, .started => {},
     }
     return error.NoBackendStarted;
 }

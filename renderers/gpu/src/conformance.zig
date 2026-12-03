@@ -10,6 +10,7 @@ const zui_gpu_renderer = @import("zui_gpu_renderer");
 const solid_material = @import("solid_material.zig");
 const backend_under_test = @import("backend_under_test.zig");
 const conformance_windows = @import("conformance_windows.zig");
+const BackendsSwitchedForTest = @import("backends_switched_for_test.zig").BackendsSwitchedForTest;
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
 const approved = @import("test_card_approved_images");
@@ -77,8 +78,25 @@ fn Conformance(comptime Backend: type) type {
             .material_target = .{ .colors = .extended_color },
         });
         const is_direct3d12 = Backend.zui_api == .direct3d12;
-        /// The formats the backend makes a window's swapchain in.
-        const window_formats: []const zui.OutputFormat = if (is_direct3d12) &.{ .sdr, .scrgb_fp16 } else &.{.sdr};
+        const sdr_and_scrgb: []const zui.OutputFormat = &.{ .sdr, .scrgb_fp16 };
+
+        /// The formats the backend makes a window's swapchain in on
+        /// `display`: both on Direct3D 12, `.sdr` alone on OpenGL, and on
+        /// Vulkan `.scrgb_fp16` too where a window of the display offers it,
+        /// which a window opened and attached for the purpose shows.
+        fn windowFormats(renderer: *OnBackend, display: *Display) ![]const zui.OutputFormat {
+            if (is_direct3d12) return sdr_and_scrgb;
+            if (Backend.zui_api != .vulkan) return sdr_and_scrgb[0..1];
+            var probe = try display.openWindow(window_size);
+            defer probe.close();
+            const extended = probe.surface(@enumFromInt(7), window_size, .scrgb_fp16);
+            renderer.zuiAttachSurface(extended) catch |err| switch (err) {
+                error.SurfaceUnsupported => return sdr_and_scrgb[0..1],
+                else => return err,
+            };
+            renderer.zuiDetachSurface(extended);
+            return sdr_and_scrgb;
+        }
 
         /// The renderer and the text its frames are measured in, which both
         /// harnesses draw through.
@@ -340,7 +358,7 @@ fn Conformance(comptime Backend: type) type {
             defer drawing.deinit();
             const harness = try testing.allocator.create(ComparedHarness);
             defer testing.allocator.destroy(harness);
-            for (window_formats) |format| {
+            for (try windowFormats(&drawing.renderer, &display)) |format| {
                 harness.* = .{ .drawing = &drawing, .format = format, .window = &window };
                 try harness.init();
                 defer harness.deinit();
@@ -438,6 +456,7 @@ fn Conformance(comptime Backend: type) type {
             try drawn.init(first.surface(.main, window_size, .sdr));
             defer drawn.deinit();
             const renderer = &drawn.drawing.renderer;
+            const window_formats = try windowFormats(renderer, &display);
             const second_format = window_formats[window_formats.len - 1];
             const second_surface = second.surface(@enumFromInt(1), window_size, second_format);
 
@@ -484,7 +503,7 @@ fn Conformance(comptime Backend: type) type {
             const backend = renderer.gpu.backendAt(0).?;
             const top_right = window_size[0] - 1;
             const bottom_right = window_size[0] * window_size[1] - 1;
-            for (window_formats) |format| {
+            for (try windowFormats(renderer, &display)) |format| {
                 if (is_direct3d12) {
                     // Two buffers take turns, so after the second present the one read is the first's, which shows the same frame.
                     for (0..2) |_| try drawn.submit(window.surface(.main, window_size, format));
@@ -555,7 +574,7 @@ fn Conformance(comptime Backend: type) type {
         }
 
         fn expectUnpresentedFormatRefused() !void {
-            if (window_formats.len == std.enums.values(zui.OutputFormat).len) return error.SkipZigTest;
+            if (is_direct3d12) return error.SkipZigTest;
             var display: Display = try .open();
             defer display.close();
             var first = try display.openWindow(window_size);
@@ -566,6 +585,10 @@ fn Conformance(comptime Backend: type) type {
             try drawn.init(first.surface(.main, window_size, .sdr));
             defer drawn.deinit();
             const renderer = &drawn.drawing.renderer;
+            if ((try windowFormats(renderer, &display)).len == sdr_and_scrgb.len) {
+                std.debug.print("skipped, as {t} presents scRGB to this display's windows\n", .{Backend.zui_api});
+                return error.SkipZigTest;
+            }
 
             try testing.expectError(error.SurfaceUnsupported, renderer.zuiAttachSurface(second.surface(@enumFromInt(1), window_size, .scrgb_fp16)));
             try testing.expectEqual(1, renderer.gpu.swapchains.count);
@@ -599,8 +622,8 @@ test "with every backend switched off, every scene of the test card is presented
     try card.harness.init(testing.allocator, testing.io);
     defer card.harness.deinit();
     {
-        environment.switchBackendsOff();
-        defer environment.restoreBackends();
+        const switched: BackendsSwitchedForTest = .set("none");
+        defer switched.restore();
         try card.renderer.init(.{ .gpa = card.failing_after_init.allocator(), .io = testing.io, .surface = surface }, &card.harness.text);
     }
     defer card.renderer.deinit();
@@ -608,7 +631,7 @@ test "with every backend switched off, every scene of the test card is presented
     card.failing_after_init.resize_fail_index = card.failing_after_init.resize_index;
     card.renderer.clear_color = card.harness.card.background();
     try testing.expectEqual(zui_gpu_renderer.DrawingThrough.cpu_renderer, card.renderer.drawing_through);
-    try testing.expect(card.renderer.backends_switched_off);
+    for (card.renderer.startReport().attempts) |attempt| try testing.expectEqual(zui_gpu.Outcome.switched_off, attempt.outcome);
 
     var failed = false;
     inline for (comptime std.enums.values(test_card.Scene)) |scene| {
@@ -648,36 +671,3 @@ fn differingFromPresented(renderer: anytype, expected: zui_draw.png.Pixels, draw
     for (expected.texels, drawn) |wanted, found| differing += @intFromBool(!std.mem.eql(u8, &wanted, &found));
     return differing;
 }
-
-/// `ZUI_GPU_BACKENDS=none` set for the renderer's `init` alone, and unset
-/// after unless it was set before the test.
-const environment = struct {
-    const variable = "ZUI_GPU_BACKENDS";
-    var was_set = false;
-
-    fn switchBackendsOff() void {
-        if (is_windows) {
-            _ = kernel32.SetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral(variable), std.unicode.utf8ToUtf16LeStringLiteral("none"));
-            return;
-        }
-        was_set = std.c.getenv(variable) != null;
-        _ = libc.setenv(variable, "none", 1);
-    }
-
-    fn restoreBackends() void {
-        if (is_windows) {
-            _ = kernel32.SetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral(variable), null);
-            return;
-        }
-        if (!was_set) _ = libc.unsetenv(variable);
-    }
-
-    const is_windows = builtin.os.tag == .windows;
-    const kernel32 = if (is_windows) struct {
-        extern "kernel32" fn SetEnvironmentVariableW(name: [*:0]const u16, value: ?[*:0]const u16) callconv(.winapi) i32;
-    } else struct {};
-    const libc = struct {
-        extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
-        extern "c" fn unsetenv(name: [*:0]const u8) c_int;
-    };
-};

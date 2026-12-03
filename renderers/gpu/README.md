@@ -9,8 +9,8 @@ and its primitives drawn by the drawing stage's pipelines,
 nothing.
 
 `zui_gpu_renderer.Default` names this target's backends: Direct3D 12
-(`zui_gpu_direct3d`) on Windows, OpenGL then OpenGL ES (`zui_gpu_gl`)
-elsewhere.
+(`zui_gpu_direct3d`) on Windows; Vulkan (`zui_gpu_vulkan`), then OpenGL
+and OpenGL ES (`zui_gpu_gl`), on Linux; OpenGL then OpenGL ES elsewhere.
 
 ```zig
 // build.zig, with `zui` the dependency from the main README
@@ -69,7 +69,7 @@ transforms, extended colors, backdrop blurs and materials.
 
 `zui_surfaces` holds `offscreen` and the native windows the backends
 named present to: `win32` through Direct3D 12, `wayland` and `x11`
-through OpenGL and OpenGL ES. The window `init` is given in
+through Vulkan, OpenGL and OpenGL ES. The window `init` is given in
 `setup.surface` is the one a backend that needs a display starts on, as
 OpenGL starts on that window's EGL display, and gets its swapchain
 there; each later one, on the same display, at `zuiAttachSurface`, and
@@ -90,9 +90,12 @@ there; each later one, on the same display, at `zuiAttachSurface`, and
   returned from `zuiSubmit`.
 - An `.scrgb_fp16` window is presented at the monitor's SDR white, read
   from Windows' display configuration at most every half second, on
-  Direct3D 12. OpenGL presents `.sdr` windows alone: an `.scrgb_fp16`
-  one is `error.SurfaceUnsupported`, from `zuiAttachSurface` or
-  `zuiSubmit`, the backend's `failureMessage()` saying why.
+  Direct3D 12, and on Vulkan where the window offers extended linear
+  sRGB, as Wayland on NVIDIA and anv does, at 1. OpenGL presents `.sdr`
+  windows alone, and Vulkan where the window offers no such format: an
+  `.scrgb_fp16` one is `error.SurfaceUnsupported`, from
+  `zuiAttachSurface` or `zuiSubmit`, the backend's `failureMessage()`
+  saying why.
 - A Win32 swapchain is premultiplied, so a system material the host lays
   behind the window shows where the frame is transparent. A Wayland or
   X11 window keeps its alpha when its surface says `transparent`, and is
@@ -135,16 +138,25 @@ any window; `swapchainOf` is null. The CPU renderer's memory is reserved
 by `init` only when it is taken, and the GPU path's only when a backend
 starts, so nothing is allocated after `init` either way.
 
-`ZUI_GPU_BACKENDS=none` in the environment keeps `init` from trying any
-backend, so the fallback can be run on any machine:
+`ZUI_GPU_BACKENDS` in the environment names backends `init` does not
+try, as a comma-separated list of `zui_gpu.Api` names in any case, or
+`none` for every one, so a machine draws as one that lacks them; each is
+reported `switched_off`, and a name that is no API is logged as a
+warning and switches nothing off:
 
 ```sh
-ZUI_GPU_BACKENDS=none zig build tour    # in hosts/native/: drawing through the CPU renderer: every GPU backend switched off by ZUI_GPU_BACKENDS=none
+# in hosts/native/, on Linux
+ZUI_GPU_BACKENDS=vulkan zig build tour                    # opengl started, after vulkan switched off by ZUI_GPU_BACKENDS
+ZUI_GPU_BACKENDS=vulkan,opengl,opengl_es zig build tour   # drawing through the CPU renderer: no backend started: vulkan switched off by ZUI_GPU_BACKENDS, ...
+ZUI_GPU_BACKENDS=none zig build tour                      # the same, on any target
 ```
 
 ## Limits
 
-- OpenGL and OpenGL ES present no scRGB window (see *Windows*).
+- OpenGL and OpenGL ES present no scRGB window, nor Vulkan to a window
+  that offers no extended linear sRGB (see *Windows*).
+- Vulkan presents to no Win32 window yet, so Windows starts Direct3D 12
+  alone.
 - A window on another display than the one the backend started on is
   refused by OpenGL with `error.SurfaceUnsupported`.
 - `zui_gpu.Material` offers no patterns, so the tour's Harbour map draws
@@ -161,40 +173,47 @@ From this directory:
 
 - `zig build test`: its unit tests, on `Default` and on a recording
   backend, among them a recording backend made to fail before Direct3D
-  12 starts; and every scene of the test card drawn on each backend
-  `Default` names here (Direct3D 12 on Windows, OpenGL and OpenGL ES on
-  Linux) with an allocator that fails after `init`, compared with its
-  approved image. Where a backend does not start, the tests that need it
-  skip. A build naming only a recording backend made to fail draws every
-  scene through the CPU renderer, each its approved image pixel for
-  pixel, with an allocator that fails after `init`, its report naming
-  the backend's error.
-- `zig build conformance`, on each backend `Default` names here, with
-  its debug layer where it has one: the renderer suite offscreen, at a
-  scale of 1 with backdrop blurs and a material of its own
-  (`src/solid_material.zig`), and against the CPU reference at scales of
-  1, 1.25, 1.5 and 2, offscreen in `.sdr` and `.scrgb_fp16` and
-  presented to a window never shown in each format the backend presents
-  (a Win32 window; a Wayland surface with no role, or an X11 window
-  never mapped with `ZUI_HOST_BACKEND=x11`), printing the largest
-  difference at each; a second window attached, drawn and detached and
-  the first resized with an allocator that fails after `init`; the
-  swapchain read back after the present pass, upright, an scRGB one's at
-  the SDR white; an scRGB window refused where the backend presents
-  none; and, on Direct3D 12, a window resized behind the renderer's
-  back, then destroyed. With `ZUI_GPU_BACKENDS=none` set for its `init`,
-  every scene of the test card presented into a window through the CPU
-  renderer, read back from what the compositor or X server reads, each
-  its approved image pixel for pixel, with an allocator that fails after
-  `init`. It reruns every time, since what it checks depends on the
-  display the environment names. `ZUI_DIRECT3D12_ADAPTER=warp` runs it
-  on WARP; on Linux, Mesa's llvmpipe is reached with
-  `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1`.
-  The windows are opened through `libwayland-client.so.0` and
-  `libX11.so.6`, loaded at run time, so it links nothing for them, and
-  each wait for the display server is bounded at 5 s.
+  12 starts; with Vulkan switched off by `ZUI_GPU_BACKENDS` on Linux,
+  OpenGL starting, and with every backend of `Default` switched off by
+  name, the CPU renderer; and every scene of the test card drawn on each
+  backend `Default` names here (Direct3D 12 on Windows; Vulkan, OpenGL
+  and OpenGL ES on Linux) with an allocator that fails after `init`,
+  compared with its approved image. Where a backend does not start, the
+  tests that need it skip. A build naming only a recording backend made
+  to fail draws every scene through the CPU renderer, each its approved
+  image pixel for pixel, with an allocator that fails after `init`, its
+  report naming the backend's error.
+- `zig build conformance`, on each backend `Default` names here (Vulkan,
+  OpenGL and OpenGL ES on Linux), with its debug layer where it has one:
+  the renderer suite offscreen, at a scale of 1 with backdrop blurs and
+  a material of its own (`src/solid_material.zig`), and against the CPU
+  reference at scales of 1, 1.25, 1.5 and 2, offscreen in `.sdr` and
+  `.scrgb_fp16` and presented to a window never shown in each format the
+  backend presents (a Win32 window; a Wayland surface with no role, or
+  an X11 window never mapped with `ZUI_HOST_BACKEND=x11`), printing the
+  largest difference at each; a second window attached, drawn and
+  detached and the first resized with an allocator that fails after
+  `init`; the swapchain read back after the present pass, upright, an
+  scRGB one's at the SDR white; an scRGB window refused where the
+  backend presents none; and, on Direct3D 12, a window resized behind
+  the renderer's back, then destroyed. With `ZUI_GPU_BACKENDS=none` set
+  for its `init`, every scene of the test card presented into a window
+  through the CPU renderer, read back from what the compositor or X
+  server reads, each its approved image pixel for pixel, with an
+  allocator that fails after `init`. It reruns every time, since what it
+  checks depends on the display the environment names.
+  `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP; on Linux, Mesa's
+  llvmpipe is reached with
+  `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1`,
+  and its lavapipe with
+  `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json`. The windows
+  are opened through `libwayland-client.so.0` and `libX11.so.6`, loaded
+  at run time, so it links nothing for them, and each wait for the
+  display server is bounded at 5 s.
 - `zig build check`, `zig build fmt`.
 
 The solid material's DXBC is `src/solid_material.frag.hlsl` compiled by
-the Windows SDK's fxc, as `src/solid_material.zig` says; a test fails
-when the HLSL no longer matches the material's color function.
+the Windows SDK's fxc, and its SPIR-V
+`src/solid_material.frag.vulkan.glsl` compiled by glslangValidator, as
+`src/solid_material.zig` says; a test fails when the HLSL or the Vulkan
+GLSL no longer matches the material's color function.

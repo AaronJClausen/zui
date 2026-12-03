@@ -63,6 +63,13 @@ pub const Options = struct {
     /// The application's, each drawn as its fallback where not made.
     materials: []const MaterialDescription = &.{},
     material_target: MaterialTarget = .{},
+    /// Backends not to try, by their API, each reported `.switched_off`,
+    /// as though the machine lacked them:
+    ///
+    /// ```zig
+    /// try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .switched_off = .initOne(.vulkan) });
+    /// ```
+    switched_off: std.EnumSet(Api) = .initEmpty(),
 };
 
 /// Why a backend did not start: it failed to, or refused one of the
@@ -71,6 +78,8 @@ pub const AttemptError = contract.StartError || contract.PipelineError;
 
 pub const Outcome = union(enum) {
     not_tried,
+    /// Named in `Options.switched_off`.
+    switched_off,
     started,
     failed: AttemptError,
 };
@@ -184,7 +193,7 @@ pub fn Gpu(comptime backends: anytype) type {
         device_lost: bool = false,
         diagnostics: Diagnostics = .{},
 
-        /// Tries each backend in turn, making the drawing stage's pipelines
+        /// Tries each backend not switched off in turn, making the drawing stage's pipelines
         /// and then the materials', and keeps the first that starts. Every
         /// allocation `Gpu` and its backend make is here.
         pub fn start(self: *Self, gpa: Allocator, options: Options) StartFailure!void {
@@ -196,14 +205,18 @@ pub fn Gpu(comptime backends: anytype) type {
             try self.reserve(gpa, options);
             errdefer self.release();
             inline for (0..backend_count) |index| {
-                const field = comptime backendField(index);
-                self.active = @unionInit(Active, field, .{});
-                if (self.startBackend(&@field(self.active, field), gpa, options)) |_| {
-                    self.attempts[index].outcome = .started;
-                    return;
-                } else |err| {
-                    self.attempts[index].outcome = .{ .failed = err };
-                    self.active = .none;
+                if (options.switched_off.contains(Backends[index].zui_api)) {
+                    self.attempts[index].outcome = .switched_off;
+                } else {
+                    const field = comptime backendField(index);
+                    self.active = @unionInit(Active, field, .{});
+                    if (self.startBackend(&@field(self.active, field), gpa, options)) |_| {
+                        self.attempts[index].outcome = .started;
+                        return;
+                    } else |err| {
+                        self.attempts[index].outcome = .{ .failed = err };
+                        self.active = .none;
+                    }
                 }
             }
             return error.NoBackendStarted;

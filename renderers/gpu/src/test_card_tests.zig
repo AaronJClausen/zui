@@ -5,6 +5,7 @@ const zui_draw = @import("zui_draw");
 const zui_testing = @import("zui_testing");
 const zui_gpu_direct3d = @import("zui_gpu_direct3d");
 const zui_gpu_gl = @import("zui_gpu_gl");
+const zui_gpu_vulkan = @import("zui_gpu_vulkan");
 const zui_gpu_renderer = @import("zui_gpu_renderer");
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
@@ -12,6 +13,10 @@ const approved = @import("test_card_approved_images");
 const backend_under_test = @import("backend_under_test.zig");
 
 const testing = std.testing;
+
+test {
+    _ = @import("switched_backends_tests.zig");
+}
 const card_size = test_card.window_size;
 
 /// The card draws no image, so the reference resolves none.
@@ -91,6 +96,10 @@ fn expectEverySceneApproved(comptime Backend: type) !void {
 
 test "every scene of the test card, drawn through the renderer on Direct3D 12 with an allocator that fails after init, is its approved image within the reference's tolerance for each kind" {
     try expectEverySceneApproved(zui_gpu_direct3d.Direct3D12);
+}
+
+test "every scene of the test card, drawn through the renderer on Vulkan with an allocator that fails after init, is its approved image within the reference's tolerance for each kind" {
+    try expectEverySceneApproved(zui_gpu_vulkan.Vulkan);
 }
 
 test "every scene of the test card, drawn through the renderer on OpenGL with an allocator that fails after init, is its approved image within the reference's tolerance for each kind" {

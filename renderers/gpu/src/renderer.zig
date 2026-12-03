@@ -74,8 +74,8 @@ pub const FrameCounts = struct {
 /// attached after it, and resized to the size the host gives before a
 /// frame is drawn at it. Everything it holds is reserved at `init`.
 ///
-/// When no backend starts, or `ZUI_GPU_BACKENDS=none` keeps them all from
-/// being tried, it draws every frame through `zui_cpu_renderer` instead,
+/// When no backend starts, or `ZUI_GPU_BACKENDS` switches every one off,
+/// it draws every frame through `zui_cpu_renderer` instead,
 /// the CPU reference presenting into the same windows, and logs why each
 /// backend failed; `drawing_through` says which is drawing. Its images are
 /// `zui_gpu.Image`s either way, and materials are drawn as their
@@ -183,8 +183,6 @@ pub fn Renderer(comptime options: Options) type {
         drawing_through: DrawingThrough = .nothing,
         /// Holds a renderer only while `drawing_through` is `.cpu_renderer`.
         cpu_renderer: CpuRenderer = undefined,
-        /// `ZUI_GPU_BACKENDS=none` kept every backend from being tried.
-        backends_switched_off: bool = false,
         gpa: ?std.mem.Allocator = null,
         /// The fonts of the text its frames were measured with.
         fonts: zui_glyphs.Fonts = .none,
@@ -213,22 +211,18 @@ pub fn Renderer(comptime options: Options) type {
         /// Reserves the scene's memory and every table, and starts the first
         /// of the backends that starts, with the drawing stage's pipelines
         /// and the application's materials, logging which started and why
-        /// each before it did not, then makes the swapchain of
+        /// each before it did not, those `ZUI_GPU_BACKENDS` names switched
+        /// off and not tried, then makes the swapchain of
         /// `setup.surface` when it is a native window. `text` is the text
         /// contract frames are measured with, or anything
         /// `zui_glyphs.Fonts.of` erases, and outlives the renderer. Nothing
-        /// is allocated after it. With no backend starting, or with
-        /// `ZUI_GPU_BACKENDS=none`, it starts the CPU renderer on `setup`
+        /// is allocated after it. With no backend starting, it starts the CPU renderer on `setup`
         /// instead and logs why, `startReport()` saying why each backend
         /// failed.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             const gpa = setup.gpa;
             self.* = .{ .gpa = gpa, .fonts = .of(text) };
             errdefer self.deinit();
-            if (backend_switch.everyBackendSwitchedOff()) {
-                self.backends_switched_off = true;
-                return self.drawThroughCpuRenderer(setup, text);
-            }
             self.gpu.start(gpa, .{
                 .start = .{
                     .capacities = gpu_capacities,
@@ -244,6 +238,7 @@ pub fn Renderer(comptime options: Options) type {
                     .format = drawing_pipelines.textureFormatOf(options.material_target.output),
                     .instance_stride = pipelines.instanceStride(options.material_target.colors),
                 },
+                .switched_off = backend_switch.switchedOff(),
             }) catch |err| switch (err) {
                 error.NoBackendStarted => return self.drawThroughCpuRenderer(setup, text),
                 else => {
@@ -262,7 +257,7 @@ pub fn Renderer(comptime options: Options) type {
         }
 
         fn drawThroughCpuRenderer(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
-            const why: FallbackText = .{ .report = self.gpu.report(), .backends_switched_off = self.backends_switched_off };
+            const why: ReportText = .{ .report = self.gpu.report() };
             self.cpu_renderer.init(setup, text) catch |err| {
                 log.err("{f}; the CPU renderer did not start either: error.{t}", .{ why, err });
                 return err;
@@ -293,11 +288,11 @@ pub fn Renderer(comptime options: Options) type {
             gpa.free(self.passes);
             gpa.free(self.uniform_bytes);
             // The stopped Gpu keeps its attempts, so startReport() still says why none started.
-            self.* = .{ .gpu = self.gpu, .backends_switched_off = self.backends_switched_off };
+            self.* = .{ .gpu = self.gpu };
         }
 
-        /// Which backend started, and why each before it did not; every
-        /// attempt `.not_tried` where `backends_switched_off`.
+        /// Which backend started, and why each before it did not, those
+        /// `ZUI_GPU_BACKENDS` names `.switched_off`.
         pub fn startReport(self: *const Self) zui_gpu.StartReport {
             return self.gpu.report();
         }
@@ -734,27 +729,18 @@ pub const ReportText = struct {
     pub fn format(text: ReportText, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         const report = text.report;
         if (report.startedApi()) |api| try writer.print("{t} started", .{api}) else try writer.writeAll("no backend started");
-        var failures_written: usize = 0;
-        for (report.attempts) |attempt| switch (attempt.outcome) {
-            .failed => |err| {
-                try writer.writeAll(if (failures_written == 0) (if (report.started != null) ", after " else ": ") else ", ");
-                try writer.print("{t} failed with error.{t}", .{ attempt.api, err });
-                failures_written += 1;
-            },
-            .not_tried, .started => {},
-        };
+        var attempts_written: usize = 0;
+        for (report.attempts) |attempt| {
+            if (attempt.outcome == .not_tried or attempt.outcome == .started) continue;
+            try writer.writeAll(if (attempts_written == 0) (if (report.started != null) ", after " else ": ") else ", ");
+            switch (attempt.outcome) {
+                .failed => |err| try writer.print("{t} failed with error.{t}", .{ attempt.api, err }),
+                .switched_off => try writer.print("{t} switched off by {s}", .{ attempt.api, backend_switch.variable }),
+                .not_tried, .started => unreachable,
+            }
+            attempts_written += 1;
+        }
         if (report.materials_unavailable > 0) try writer.print("; {d} materials drawn as their fallbacks", .{report.materials_unavailable});
-    }
-};
-
-/// Why a renderer draws through the CPU renderer, as a line of text.
-const FallbackText = struct {
-    report: zui_gpu.StartReport,
-    backends_switched_off: bool,
-
-    pub fn format(text: FallbackText, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        if (text.backends_switched_off) return writer.print("every GPU backend switched off by {s}=none", .{backend_switch.variable});
-        try writer.print("{f}", .{ReportText{ .report = text.report }});
     }
 };
 
@@ -880,6 +866,17 @@ test "a report names the backend that started and why each before it did not" {
     try std.testing.expectEqualStrings("direct3d12 started, after recording failed with error.DriverMissing", written);
     const none = try std.fmt.bufPrint(&buffer, "{f}", .{ReportText{ .report = .{ .attempts = attempts[0..1], .started = null, .materials_unavailable = 0 } }});
     try std.testing.expectEqualStrings("no backend started: recording failed with error.DriverMissing", none);
+}
+
+test "a report names the backends switched off" {
+    const attempts = [_]zui_gpu.Attempt{
+        .{ .api = .vulkan, .outcome = .switched_off },
+        .{ .api = .opengl, .outcome = .{ .failed = error.NoSuitableAdapter } },
+        .{ .api = .opengl_es, .outcome = .started },
+    };
+    var buffer: [160]u8 = undefined;
+    const written = try std.fmt.bufPrint(&buffer, "{f}", .{ReportText{ .report = .{ .attempts = &attempts, .started = 2, .materials_unavailable = 0 } }});
+    try std.testing.expectEqualStrings("opengl_es started, after vulkan switched off by ZUI_GPU_BACKENDS, opengl failed with error.NoSuitableAdapter", written);
 }
 
 test "a target is cleared to its color premultiplied, in sRGB's encoding" {
