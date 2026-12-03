@@ -15,9 +15,9 @@ no sokol anywhere in the repository.
 in GLSL, GLSL ES, SPIR-V, HLSL (DXBC), WGSL and MSL; OpenGL 3.3 and
 OpenGL ES 3.0 draw them offscreen and in windows (`18-gpu:04-opengl`)
 and Direct3D 12 offscreen and in Win32 windows through DirectComposition
-(`18-gpu:03-direct3d`, slice 2); WebGL 2 draws them offscreen in a page
-(`18-gpu:05-webgl2`, slice 1), and Vulkan 1.3 offscreen
-(`18-gpu:06-vulkan`, slice 1); the other backends are next.
+(`18-gpu:03-direct3d`, slice 2); WebGL 2 draws them offscreen and into
+the page's canvas (`18-gpu:05-webgl2`, slice 2), and Vulkan 1.3
+offscreen (`18-gpu:06-vulkan`, slice 1); the other backends are next.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -29,7 +29,7 @@ slices it then.
 |---|---|
 | `18-gpu:02-shaders` The shaders | in progress, waiting on CI |
 | `18-gpu:03-direct3d` Direct3D | in progress: *Done when* met here, the renderer suite in SDR and scRGB through `18-gpu:09-gpu-renderer`; waiting on CI's WARP run |
-| `18-gpu:05-webgl2` WebGL 2 | in progress: slice 1, the backend offscreen in a page, passing the contract's suite in headless Chromium; next a `.web` canvas's swapchain |
+| `18-gpu:05-webgl2` WebGL 2 | in progress: slices 1 and 2, the backend offscreen in a page and on a `.web` canvas's swapchain, passing the contract's suite in headless Chromium; next `renderers/webgl` on the backend |
 | `18-gpu:06-vulkan` Vulkan | in progress: slice 1, offscreen, passing the contract and the test card; next Wayland and X11 swapchains |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |

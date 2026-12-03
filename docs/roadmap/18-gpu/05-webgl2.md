@@ -76,7 +76,43 @@ material; every pipeline made from GLSL ES; a broken stage refused with
 its log; a `.web` canvas refused with `SurfaceUnsupported` and an
 `offscreen` swapchain drawn and read; and the present pass copying SDR
 exactly and decoding into scRGB. Off WebAssembly `zuiStart` returns
-`DriverMissing`. Next: a `.web` canvas's swapchain; then
-`renderers/webgl` and `frame_drawer.mjs` moved onto the backend, images
-on the page, the backdrop blur's pixels through `zui_draw`, and the test
-card's scenes on the page and in `test-demo`.
+`DriverMissing`. Slice 2 is done: a `.web` canvas's swapchain. The
+executor keeps a registry of canvases, `registerCanvas(id, canvas)` and
+`unregisterCanvas(id)` exported from `webgl2_backend.mjs`, which the web
+host's worker calls with the `OffscreenCanvas` the page transfers to it,
+by the id its `.web` surface carries. WebGL 2 shares nothing between
+contexts and draws a canvas only from the context made on it, so the
+backend keeps one context and makes it on the canvas
+`StartOptions.surface` names, as SPEC.md §16.8's table has it ("the
+canvas's context", "the canvas"), and as OpenGL starts on its window's
+display: every texture, buffer and pipeline lives in the canvas's
+context, and a frame is drawn into its drawing buffer with no copy,
+where a second context fed by a copy would cost a read-back or an
+`ImageBitmap` a frame. A start for a canvas not registered, or held by
+another backend, makes a context of its own, and a swapchain for a
+canvas other than the one it started on is refused with
+`SurfaceUnsupported` and its reason, as are `scrgb_fp16` and a second
+swapchain on the canvas. The canvas's context is opaque, as a window is
+presented, and is not lost at `zuiStop`, since the canvas hands the same
+context to the next start. `zuiResizeSwapchain` sizes the drawing
+buffer, refusing a size the browser does not draw at; `zuiPresent`
+flushes, and the browser shows the frame when the task that drew it
+returns (an `OffscreenCanvas` in a worker commits then and clears its
+drawing buffer), so a frame is drawn and presented in one task;
+`readSwapchain` reads the drawing buffer before then, rows from the top.
+The canvas's rows count up from the bottom, as `renderers/gpu` already
+says for `.webgl2` (`windowRowsCountUp`), so the backend flips scissors
+there; a lost context loses the device. `zui_surfaces` is `offscreen`
+and `web`. `test-gpu` now runs 9 tests in about 2.5 s, the page
+registering each canvas as the web host does, a canvas element's control
+transferred to an `OffscreenCanvas`: the conformance suite again on a
+registered canvas's swapchain (starting on it twice); a canvas drawn by
+the present pipeline scissored to its top three rows, read back exactly
+at every pixel, a second swapchain on it refused, resized to 4 × 2 and
+presented twice; a canvas whose context is lost (`WEBGL_lose_context`)
+answering `DeviceLost` on present and execute; and a canvas the backend
+did not start on and an unregistered one refused with their reasons.
+Next: `renderers/webgl` and `frame_drawer.mjs` moved onto the backend,
+drawing into the canvas's swapchain, images on the page, the backdrop
+blur's pixels through `zui_draw`, and the test card's scenes on the page
+and in `test-demo`.

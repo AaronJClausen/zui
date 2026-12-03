@@ -2,12 +2,34 @@ import { layout } from "./webgl2_layout.mjs";
 
 const { status } = layout;
 
+const canvases = new Map();
+
+/**
+ * Lends the backend the canvas the host made for a window, by the id the
+ * window's `.web` surface carries: an `OffscreenCanvas`, such as one a
+ * worker was given by `transferControlToOffscreen`, or a canvas element.
+ * A backend started for that surface makes its one context on it and
+ * draws the surface's swapchain into its drawing buffer. It is registered
+ * in the realm that instantiates the backend, before the backend starts.
+ *
+ *   onmessage = ({ data }) => registerCanvas(data.canvasId, data.canvas);
+ */
+export function registerCanvas(id, canvas) {
+  canvases.set(id >>> 0, { canvas, heldBy: 0 });
+}
+
+/** Forgets a canvas `registerCanvas` lent; a backend drawing it keeps it until it stops. */
+export function unregisterCanvas(id) {
+  canvases.delete(id >>> 0);
+}
+
 /**
  * The imports through which `zui_gpu_webgl.WebGl2` draws: each started
- * backend's own WebGL 2 context on an `OffscreenCanvas`, its objects in
- * tables by the indices the backend hands out, and each execute's passes
- * and draws read from the records the backend packs into the instance's
- * memory, which `memory()` answers once the instance exists.
+ * backend's WebGL 2 context, on the registered canvas it was started for
+ * or on an `OffscreenCanvas` of its own, its objects in tables by the
+ * indices the backend hands out, and each execute's passes and draws
+ * read from the records the backend packs into the instance's memory,
+ * which `memory()` answers once the instance exists.
  *
  *   const { instance } = await WebAssembly.instantiate(bytes, webgl2Imports(() => instance.exports.memory));
  */
@@ -56,7 +78,7 @@ export function webgl2Imports(memory) {
   function writeStartReport(address, report) {
     const fields = layout.start_report;
     const view = viewAt(address, fields.bytes);
-    for (const name of ["context", "max_texture_side", "uniform_buffer_offset_alignment", "max_uniform_block_size", "extensions"]) view.setUint32(fields[name], report[name], true);
+    for (const name of ["context", "canvas", "max_texture_side", "uniform_buffer_offset_alignment", "max_uniform_block_size", "extensions"]) view.setUint32(fields[name], report[name], true);
     const adapter = new TextEncoder().encode(report.adapter).subarray(0, fields.adapter.count);
     bytesAt(address + fields.adapter.at, adapter.length).set(adapter);
     view.setUint32(fields.adapter_length, adapter.length, true);
@@ -149,16 +171,22 @@ export function webgl2Imports(memory) {
 
   return {
     zui_webgl2: {
-      zuiWebgl2Start(power, frameSlots, reportAddress) {
-        if (typeof OffscreenCanvas === "undefined") return status.missing;
-        const canvas = new OffscreenCanvas(1, 1);
-        const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: layout.power_preferences[power] });
+      zuiWebgl2Start(power, frameSlots, canvasId, reportAddress) {
+        canvasId >>>= 0;
+        const registered = canvases.get(canvasId);
+        const onRegisteredCanvas = registered !== undefined && registered.heldBy === 0;
+        if (!onRegisteredCanvas && typeof OffscreenCanvas === "undefined") return status.missing;
+        const canvas = onRegisteredCanvas ? registered.canvas : new OffscreenCanvas(1, 1);
+        // A registered canvas is a window, presented opaque.
+        const gl = canvas.getContext("webgl2", { alpha: !onRegisteredCanvas, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: layout.power_preferences[power] });
         if (!gl) return status.missing;
         const id = nextContext;
         nextContext += 1;
         const state = {
           canvas,
+          canvasId: onRegisteredCanvas ? canvasId : layout.none,
           gl,
+          vertexArray: null,
           lost: false,
           raisedError: 0,
           log: "",
@@ -169,25 +197,32 @@ export function webgl2Imports(memory) {
           frames: new Array(frameSlots).fill(null),
           bound: { program: null, blend: null, textures: new Array(layout.max_texture_bindings).fill(null), enabledLocations: [], instances: null },
         };
-        canvas.addEventListener("webglcontextlost", (event) => {
+        state.onLost = (event) => {
           event.preventDefault();
           state.lost = true;
-        });
+        };
+        canvas.addEventListener("webglcontextlost", state.onLost);
         let extensions = 0;
         layout.extensions.forEach((name, bit) => {
           if (gl.getExtension(name)) extensions |= 1 << bit;
         });
-        gl.bindVertexArray(gl.createVertexArray());
+        state.vertexArray = gl.createVertexArray();
+        gl.bindVertexArray(state.vertexArray);
         for (const { location } of layout.attribute_sets.flat()) gl.vertexAttribDivisor(location, 1);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
         gl.disable(gl.DITHER);
         gl.enable(gl.BLEND);
         const answered = statusAfter(state);
-        if (answered !== status.ok) return answered;
+        if (answered !== status.ok) {
+          canvas.removeEventListener("webglcontextlost", state.onLost);
+          return answered;
+        }
         contexts.set(id, state);
+        if (onRegisteredCanvas) registered.heldBy = id;
         writeStartReport(reportAddress, {
           context: id,
+          canvas: state.canvasId,
           max_texture_side: gl.getParameter(gl.MAX_TEXTURE_SIZE),
           uniform_buffer_offset_alignment: gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT),
           max_uniform_block_size: gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE),
@@ -197,21 +232,31 @@ export function webgl2Imports(memory) {
         return status.ok;
       },
 
-      // Frees the context's objects, and the context itself, which the
-      // browser would otherwise keep until it is collected, losing the
-      // oldest once it holds too many.
       zuiWebgl2Stop(context) {
         const state = contextOf(context);
         contexts.delete(context);
-        const { gl } = state;
+        const { gl, canvas } = state;
         if (!gl.isContextLost()) {
           for (const fence of state.frames) if (fence) gl.deleteSync(fence);
           for (const image of [...state.textures, ...state.swapchains]) if (image) deleteImage(gl, image);
           for (const buffer of state.buffers) if (buffer) gl.deleteBuffer(buffer);
           for (const program of state.programs) if (program) gl.deleteProgram(program.program);
+          gl.deleteVertexArray(state.vertexArray);
         }
-        gl.getExtension("WEBGL_lose_context")?.loseContext();
+        canvas.removeEventListener("webglcontextlost", state.onLost);
+        if (state.canvasId === layout.none) {
+          // The browser keeps a context until it is collected, losing the
+          // oldest once it holds too many.
+          gl.getExtension("WEBGL_lose_context")?.loseContext();
+          return;
+        }
+        // A canvas answers every later getContext with this same context,
+        // so losing it would leave the window undrawable by the next start.
+        const registered = canvases.get(state.canvasId);
+        if (registered?.heldBy === context) registered.heldBy = 0;
       },
+
+      zuiWebgl2CanvasRegistered: (canvas) => canvases.has(canvas >>> 0),
 
       zuiWebgl2RaisedError: (context) => contextOf(context).raisedError,
 
@@ -314,6 +359,23 @@ export function webgl2Imports(memory) {
         const { bound } = state;
         bound.textures = bound.textures.map((texture) => (texture === image.texture ? null : texture));
         deleteImage(state.gl, image);
+      },
+
+      zuiWebgl2SizeCanvas(context, swapchain, width, height) {
+        const state = contextOf(context);
+        const { canvas, gl } = state;
+        canvas.width = width;
+        canvas.height = height;
+        state.swapchains[swapchain] = { texture: null, framebuffer: null, width, height };
+        const answered = statusAfter(state);
+        if (answered !== status.ok) return answered;
+        return gl.drawingBufferWidth === width && gl.drawingBufferHeight === height ? status.ok : status.unsupported;
+      },
+
+      zuiWebgl2Present(context) {
+        const state = contextOf(context);
+        state.gl.flush();
+        return statusAfter(state);
       },
 
       zuiWebgl2CreateBuffer(context, index, size, use) {

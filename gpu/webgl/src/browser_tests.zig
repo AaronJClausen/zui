@@ -8,11 +8,23 @@ const pipelines = zui_gpu.pipelines;
 
 const offscreen: zui.Surface = .offscreen(.{ .pixel_size = .{ 16, 16 } });
 
+const page = struct {
+    /// Makes a canvas, transfers its control to an `OffscreenCanvas` as
+    /// the web host does, and registers that with the executor.
+    extern "zui_test" fn zuiTestRegisterCanvas() u32;
+    extern "zui_test" fn zuiTestUnregisterCanvas(canvas: u32) void;
+    extern "zui_test" fn zuiTestLoseCanvasContext(canvas: u32) void;
+};
+
+fn canvasSurface(canvas: u32, size: [2]u32) zui.Surface {
+    return .{ .window = .main, .pixel_size = size, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = canvas } } } };
+}
+
 const capacities: zui_gpu.Capacities = .{
     .textures = 16,
     .buffers = 4,
     .pipelines = 16,
-    .swapchains = 1,
+    .swapchains = 2,
     .passes = 4,
     .draws = 8,
     .staging_bytes = 1 << 20,
@@ -45,6 +57,12 @@ test "the backend keeps the GPU contract, drawing primitives of either color int
         return;
     }
     try zui_gpu.expectGpuConforms(WebGl2, testing.allocator, .{ .pipeline = pipelines.primitives(.{ .colors = .extended_color, .target_format = .rgba16_float }), .surface = offscreen });
+}
+
+test "the backend keeps the GPU contract on a registered canvas's swapchain" {
+    const canvas = page.zuiTestRegisterCanvas();
+    defer page.zuiTestUnregisterCanvas(canvas);
+    try zui_gpu.expectGpuConforms(WebGl2, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = canvasSurface(canvas, .{ 16, 16 }) });
 }
 
 test "zui_gpu.Gpu starts WebGL 2 before the next backend, with the drawing stage's pipelines and a material" {
@@ -97,14 +115,24 @@ test "a pipeline that does not compile is refused, with WebGL's log" {
     try testing.expectError(error.ShaderMissing, backend.zuiCreatePipeline(@enumFromInt(1), &.{ .name = "SPIR-V only", .shaders = .{ .spirv = broken.shaders.spirv }, .target_format = .rgba8_unorm }));
 }
 
-test "a canvas is refused with a reason, and an offscreen surface's swapchain made" {
+test "a canvas the backend did not start on, or one not registered, is refused with a reason, and an offscreen surface's swapchain made" {
     var backend: WebGl2 = .{};
     try start(&backend);
     defer backend.zuiStop();
     const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
-    const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 1 } } } };
-    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, canvas, .of(canvas)));
-    try testing.expectEqualStrings("a web surface is not one WebGL 2 presents to", backend.failureMessage());
+    const registered = page.zuiTestRegisterCanvas();
+    defer page.zuiTestUnregisterCanvas(registered);
+    const other_window = canvasSurface(registered, .{ 16, 16 });
+    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, other_window, .of(other_window)));
+    var expected: [128]u8 = undefined;
+    try testing.expectEqualStrings(try std.fmt.bufPrint(&expected, "canvas {d} is not the one the backend started on, whose context alone draws it", .{registered}), backend.failureMessage());
+
+    const unregistered = page.zuiTestRegisterCanvas();
+    page.zuiTestUnregisterCanvas(unregistered);
+    const unknown_window = canvasSurface(unregistered, .{ 16, 16 });
+    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, unknown_window, .of(unknown_window)));
+    try testing.expectEqualStrings(try std.fmt.bufPrint(&expected, "canvas {d} is not registered with the executor", .{unregistered}), backend.failureMessage());
+
     try backend.zuiCreateSwapchain(swapchain, offscreen, .of(offscreen));
     try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0.2, 0.4, 0.6, 1 } } }});
     try backend.zuiPresent(swapchain);
@@ -112,6 +140,75 @@ test "a canvas is refused with a reason, and an offscreen surface's swapchain ma
     var texel: [4]u8 = undefined;
     try backend.readSwapchain(swapchain, .{ .x = 3, .y = 5, .width = 1, .height = 1 }, &texel);
     try testing.expectEqual([4]u8{ 51, 102, 153, 255 }, texel);
+    backend.zuiDestroySwapchain(swapchain);
+}
+
+test "a registered canvas's swapchain is drawn and scissored with rows from the top, read back, resized and presented" {
+    const canvas = page.zuiTestRegisterCanvas();
+    defer page.zuiTestUnregisterCanvas(canvas);
+    const size: [2]u32 = .{ 16, 8 };
+    const window = canvasSurface(canvas, size);
+    var backend: WebGl2 = .{};
+    backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .surface = window }) catch |err| {
+        std.debug.print("WebGL 2 did not start on canvas {d} ({t}): {s}\n", .{ canvas, err, backend.failureMessage() });
+        return err;
+    };
+    defer backend.zuiStop();
+
+    const scene: zui_gpu.Texture = @enumFromInt(0);
+    try backend.zuiCreateTexture(scene, .{ .size = size, .format = .rgba8_unorm });
+    var texels: [16 * 8 * 4]u8 = undefined;
+    for (&texels, 0..) |*byte, index| byte.* = if (index % 4 == 3) 255 else @intCast((index * 37) % 256);
+    try backend.zuiWriteTexture(scene, .whole(size), &texels);
+    const uniforms: zui_gpu.Buffer = @enumFromInt(0);
+    try backend.zuiCreateBuffer(uniforms, .{ .size = @sizeOf(pipelines.DrawUniforms), .use = .uniforms });
+    const draw_uniforms: pipelines.DrawUniforms = .{ .target_size = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) }, .rows_count_up = 1 };
+    try backend.zuiWriteBuffer(uniforms, 0, std.mem.asBytes(&draw_uniforms));
+    try expectMade(&backend, @enumFromInt(0), &pipelines.present(.{}));
+
+    const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
+    try backend.zuiCreateSwapchain(swapchain, window, .of(window));
+    var copy_of_top_rows: zui_gpu.Draw = .{ .pipeline = @enumFromInt(0), .scissor = .{ .x = 0, .y = 0, .width = size[0], .height = 3 } };
+    copy_of_top_rows.textures[pipelines.texture_slots.source] = scene;
+    copy_of_top_rows.uniforms[pipelines.uniform_ranges.draw] = .{ .buffer = uniforms, .size = @sizeOf(pipelines.DrawUniforms) };
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0.2, 0.4, 0.6, 1 } }, .draws = &.{copy_of_top_rows} }});
+    var drawn: [16 * 8 * 4]u8 = undefined;
+    try backend.readSwapchain(swapchain, .whole(size), &drawn);
+    const top_rows_bytes = 3 * size[0] * 4;
+    try testing.expectEqualSlices(u8, texels[0..top_rows_bytes], drawn[0..top_rows_bytes]);
+    for (0..(drawn.len - top_rows_bytes) / 4) |texel| try testing.expectEqual([4]u8{ 51, 102, 153, 255 }, drawn[top_rows_bytes + texel * 4 ..][0..4].*);
+    try backend.zuiPresent(swapchain);
+    try testing.expectEqual(1, backend.presentedCount(swapchain));
+
+    const second: zui_gpu.Swapchain = @enumFromInt(1);
+    try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(second, window, .of(window)));
+    var expected: [64]u8 = undefined;
+    try testing.expectEqualStrings(try std.fmt.bufPrint(&expected, "canvas {d} is already swapchain 0's", .{canvas}), backend.failureMessage());
+
+    try backend.zuiResizeSwapchain(swapchain, .{ 4, 2 });
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 1, 0, 0, 1 } } }});
+    var resized: [4 * 2 * 4]u8 = undefined;
+    try backend.readSwapchain(swapchain, .whole(.{ 4, 2 }), &resized);
+    for (0..8) |texel| try testing.expectEqual([4]u8{ 255, 0, 0, 255 }, resized[texel * 4 ..][0..4].*);
+    try backend.zuiPresent(swapchain);
+    try testing.expectEqual(2, backend.presentedCount(swapchain));
+    backend.zuiDestroySwapchain(swapchain);
+}
+
+test "a canvas whose context is lost loses the device, presenting and drawing" {
+    const canvas = page.zuiTestRegisterCanvas();
+    defer page.zuiTestUnregisterCanvas(canvas);
+    const window = canvasSurface(canvas, .{ 8, 8 });
+    var backend: WebGl2 = .{};
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .surface = window });
+    defer backend.zuiStop();
+    const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
+    try backend.zuiCreateSwapchain(swapchain, window, .of(window));
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
+    page.zuiTestLoseCanvasContext(canvas);
+    try testing.expectError(error.DeviceLost, backend.zuiPresent(swapchain));
+    try testing.expectEqualStrings("the WebGL context was lost", backend.failureMessage());
+    try testing.expectError(error.DeviceLost, backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }}));
     backend.zuiDestroySwapchain(swapchain);
 }
 

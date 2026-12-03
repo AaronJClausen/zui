@@ -8,7 +8,8 @@ const ImageTable = records.ImageTable;
 pub const available = builtin.cpu.arch == .wasm32 and builtin.os.tag == .freestanding;
 
 const page = struct {
-    extern "zui_webgl2" fn zuiWebgl2Start(power: u32, frame_slots: u32, report: *records.StartReport) Status;
+    extern "zui_webgl2" fn zuiWebgl2Start(power: u32, frame_slots: u32, canvas: u32, report: *records.StartReport) Status;
+    extern "zui_webgl2" fn zuiWebgl2CanvasRegistered(canvas: u32) bool;
     extern "zui_webgl2" fn zuiWebgl2Stop(context: u32) void;
     extern "zui_webgl2" fn zuiWebgl2RaisedError(context: u32) u32;
     extern "zui_webgl2" fn zuiWebgl2CreateProgram(context: u32, pipeline: u32, vertex: [*]const u8, vertex_length: usize, fragment: [*]const u8, fragment_length: usize, blend: u32, attributes: records.AttributeSet, stride: u32, failed_stage: *records.FailedStage) Status;
@@ -16,6 +17,8 @@ const page = struct {
     extern "zui_webgl2" fn zuiWebgl2CreateImage(context: u32, table: ImageTable, index: u32, width: u32, height: u32, format: u32, framebuffer: bool, filtered: bool) Status;
     extern "zui_webgl2" fn zuiWebgl2WriteTexture(context: u32, index: u32, x: u32, y: u32, width: u32, height: u32, format: u32, texels: [*]const u8, length: usize) Status;
     extern "zui_webgl2" fn zuiWebgl2DestroyImage(context: u32, table: ImageTable, index: u32) void;
+    extern "zui_webgl2" fn zuiWebgl2SizeCanvas(context: u32, swapchain: u32, width: u32, height: u32) Status;
+    extern "zui_webgl2" fn zuiWebgl2Present(context: u32) Status;
     extern "zui_webgl2" fn zuiWebgl2CreateBuffer(context: u32, index: u32, size: u32, use: u32) Status;
     extern "zui_webgl2" fn zuiWebgl2WriteBuffer(context: u32, index: u32, use: u32, offset: u32, bytes: [*]const u8, length: usize) Status;
     extern "zui_webgl2" fn zuiWebgl2DestroyBuffer(context: u32, index: u32) void;
@@ -24,8 +27,15 @@ const page = struct {
     extern "zui_webgl2" fn zuiWebgl2Execute(context: u32, passes: [*]const records.PassRecord, pass_count: usize, draws: [*]const records.DrawRecord, frame_slot: u32) Status;
 };
 
-pub fn start(power: u32, frame_slots: u32, report: *records.StartReport) Status {
-    return if (available) page.zuiWebgl2Start(power, frame_slots, report) else unreachable;
+/// Makes the context on the registered `canvas` when it is free, or else,
+/// as for `records.none`, on an `OffscreenCanvas` of its own.
+pub fn start(power: u32, frame_slots: u32, canvas: u32, report: *records.StartReport) Status {
+    return if (available) page.zuiWebgl2Start(power, frame_slots, canvas, report) else unreachable;
+}
+
+/// Whether the host registered a canvas by this id.
+pub fn canvasRegistered(canvas: u32) bool {
+    return if (available) page.zuiWebgl2CanvasRegistered(canvas) else unreachable;
 }
 
 pub fn stop(context: u32) void {
@@ -57,6 +67,18 @@ pub fn writeTexture(context: u32, index: u32, x: u32, y: u32, width: u32, height
 
 pub fn destroyImage(context: u32, table: ImageTable, index: u32) void {
     if (available) page.zuiWebgl2DestroyImage(context, table, index) else unreachable;
+}
+
+/// Sizes the drawing buffer of the canvas the context was made on, and
+/// makes it `swapchain`'s image.
+pub fn sizeCanvas(context: u32, swapchain: u32, size: [2]u32) Status {
+    return if (available) page.zuiWebgl2SizeCanvas(context, swapchain, size[0], size[1]) else unreachable;
+}
+
+/// Flushes what was drawn, which the browser shows once the task that
+/// drew it returns.
+pub fn present(context: u32) Status {
+    return if (available) page.zuiWebgl2Present(context) else unreachable;
 }
 
 pub fn createBuffer(context: u32, index: u32, size: u32, use: u32) Status {

@@ -36,5 +36,5 @@ test "the records the executor reads keep their layout" {
     try testing.expectEqual(24, @offsetOf(records.DrawRecord, "uniforms"));
     try testing.expectEqual(72, @offsetOf(records.DrawRecord, "textures"));
     try testing.expectEqual(136, @offsetOf(records.DrawRecord, "scissor"));
-    try testing.expectEqual(152, @sizeOf(records.StartReport));
+    try testing.expectEqual(156, @sizeOf(records.StartReport));
 }

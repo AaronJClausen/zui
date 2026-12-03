@@ -14,9 +14,9 @@ them.
 textures of its own and into Wayland and X11 windows, and
 `gpu/direct3d/` (`zui_gpu_direct3d`) through Direct3D 12 into textures
 of its own, its window swapchain to come with `18-gpu:03-direct3d`;
-`gpu/webgl/` (`zui_gpu_webgl`) through WebGL 2 into textures of its own,
-in a page; `gpu/vulkan/` (`zui_gpu_vulkan`) through Vulkan 1.3 into
-textures of its own, its window swapchains to come with
+`gpu/webgl/` (`zui_gpu_webgl`) through WebGL 2 into textures of its own
+and the page's canvas; `gpu/vulkan/` (`zui_gpu_vulkan`) through Vulkan
+1.3 into textures of its own, its window swapchains to come with
 `18-gpu:06-vulkan`. zui's own backends for WebGPU and Metal come with
 `18-gpu:07-webgpu` and `14-macos:05-metal`, each in a directory of its
 own here, and the GPU renderer that drives them with

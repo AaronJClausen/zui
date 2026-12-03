@@ -8,11 +8,13 @@ pub const none: u32 = std.math.maxInt(u32);
 /// What each call into the executor answers.
 pub const Status = enum(u32) {
     ok,
-    /// The page has no `OffscreenCanvas` or gives it no WebGL 2 context.
+    /// The page has no `OffscreenCanvas`, or the canvas gives no WebGL 2
+    /// context.
     missing,
     out_of_memory,
     context_lost,
-    /// A texture's framebuffer is incomplete.
+    /// A texture's framebuffer is incomplete, or a canvas's drawing buffer
+    /// is smaller than its size.
     unsupported,
     /// A shader did not compile, or a program did not link.
     rejected,
@@ -20,8 +22,8 @@ pub const Status = enum(u32) {
     raised_error,
 };
 
-/// The executor's table an image lives in: a texture's, or an `offscreen`
-/// swapchain's.
+/// The executor's table an image lives in: a texture's, or a swapchain's,
+/// an `offscreen` one's texture or the canvas's drawing buffer.
 pub const ImageTable = enum(u32) { texture, swapchain };
 
 pub const Load = enum(u32) { keep, clear };
@@ -41,6 +43,9 @@ pub const Extension = enum(u5) { EXT_color_buffer_float, EXT_float_blend, OES_te
 
 pub const StartReport = extern struct {
     context: u32,
+    /// The registered canvas the context was made on, or `none` for an
+    /// `OffscreenCanvas` of its own.
+    canvas: u32,
     max_texture_side: u32,
     uniform_buffer_offset_alignment: u32,
     max_uniform_block_size: u32,
@@ -75,8 +80,9 @@ pub const BufferRangeRecord = extern struct {
     size: u32 = 0,
 };
 
-/// In the target's pixels, rows from the top; `x` is `none` for a draw
-/// to every pixel.
+/// In the target's pixels as WebGL counts them, rows from the first
+/// stored: a texture's from the top, a canvas's from the bottom. `x` is
+/// `none` for a draw to every pixel.
 pub const ScissorRecord = extern struct {
     x: u32 = none,
     y: u32 = 0,

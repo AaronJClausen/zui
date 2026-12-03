@@ -18,14 +18,18 @@ const backend_name = "zui_gpu_webgl.WebGl2";
 
 /// zui's GPU backend on WebGL 2, for WebAssembly in a page. It keeps the
 /// contract's tables, capacities and lost device itself, and hands each
-/// call to the page's executor, whose imports `webgl2Imports` makes: it
-/// makes a context of its own on an `OffscreenCanvas`, and runs each
-/// execute from records packed into memory reserved at `zuiStart`. Each pipeline is compiled from its
-/// `glsl_es` code when it is made, its textures and uniform blocks bound
-/// by `zui_gpu.pipelines.opengl_names`. It draws into a half-float target
-/// only with `EXT_color_buffer_float`, and into a 32-bit float one only
-/// with `EXT_float_blend` too, as its `Capabilities` say. An `offscreen`
-/// surface's swapchain is a texture. Off WebAssembly it never starts,
+/// call to the page's executor, whose imports `webgl2Imports` makes, and
+/// which runs each execute from records packed into memory reserved at
+/// `zuiStart`. Its one context is made on the canvas `StartOptions.surface`
+/// names, once the host has registered it with the executor
+/// (`registerCanvas`), and otherwise on an `OffscreenCanvas` of its own.
+/// Each pipeline is compiled from its `glsl_es` code when it is made, its
+/// textures and uniform blocks bound by `zui_gpu.pipelines.opengl_names`.
+/// It draws into a half-float target only with `EXT_color_buffer_float`,
+/// and into a 32-bit float one only with `EXT_float_blend` too, as its
+/// `Capabilities` say. A `.web` canvas's swapchain is the drawing buffer
+/// of the canvas it started on, its rows counting up from the bottom; an
+/// `offscreen` surface's is a texture. Off WebAssembly it never starts,
 /// returning `error.DriverMissing`.
 ///
 /// ```zig
@@ -34,12 +38,16 @@ const backend_name = "zui_gpu_webgl.WebGl2";
 /// ```
 pub const WebGl2 = struct {
     pub const zui_api: zui_gpu.Api = .webgl2;
-    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .web });
 
     gpa: ?Allocator = null,
     device: enum { stopped, running, lost } = .stopped,
     /// The executor's name for this backend's context; 0 for none.
     context: u32 = 0,
+    /// The registered canvas the context was made on, the one a `.web`
+    /// swapchain draws into; `records.none` for an `OffscreenCanvas` of
+    /// its own.
+    canvas: u32 = records.none,
     capacities: zui_gpu.Capacities = .{},
     max_texture_side: u32 = 0,
     render_target_formats: zui_gpu.TextureFormats = .initMany(&.{ .rgba8_unorm, .rg8_unorm }),
@@ -68,6 +76,7 @@ pub const WebGl2 = struct {
 
     const SwapchainImage = struct {
         description: zui_gpu.SwapchainDescription,
+        on_canvas: bool,
         presented: u32 = 0,
     };
 
@@ -75,6 +84,7 @@ pub const WebGl2 = struct {
         table: ImageTable,
         index: u32,
         size: [2]u32,
+        rows_count_up: bool,
     };
 
     pub fn zuiStart(self: *WebGl2, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
@@ -85,11 +95,19 @@ pub const WebGl2 = struct {
             self.message.set("WebGL 2 is reached only from WebAssembly in a page", .{});
             return error.DriverMissing;
         }
+        const named_canvas = if (options.surface) |surface| canvasOf(surface) else null;
         var report: records.StartReport = undefined;
-        switch (executor.start(@intFromEnum(options.power), self.frameSlots(), &report)) {
-            .ok => self.context = report.context,
+        switch (executor.start(@intFromEnum(options.power), self.frameSlots(), named_canvas orelse records.none, &report)) {
+            .ok => {
+                self.context = report.context;
+                self.canvas = report.canvas;
+            },
             .missing => {
-                self.message.set("the page gives no WebGL 2 context on an OffscreenCanvas", .{});
+                if (named_canvas != null and executor.canvasRegistered(named_canvas.?)) {
+                    self.message.set("canvas {d} gives no WebGL 2 context", .{named_canvas.?});
+                } else {
+                    self.message.set("the page gives no WebGL 2 context on an OffscreenCanvas", .{});
+                }
                 return error.DriverMissing;
             },
             .out_of_memory => return error.OutOfMemory,
@@ -282,7 +300,9 @@ pub const WebGl2 = struct {
         self.bufferSlot(buffer).* = null;
     }
 
-    /// Only an `offscreen` surface's swapchain is made, a texture; any
+    /// A `.web` canvas's swapchain is its drawing buffer, sized to the
+    /// description, and is made only for the canvas the backend started
+    /// on, in `sdr`, once; an `offscreen` surface's is a texture. Any
     /// other is refused, `failureMessage()` saying why.
     pub fn zuiCreateSwapchain(self: *WebGl2, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
@@ -293,8 +313,54 @@ pub const WebGl2 = struct {
         const index = @intFromEnum(swapchain);
         if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
         if (self.swapchains[index] != null) violation("swapchain {d} is made twice", .{index});
+        if (canvasOf(surface)) |canvas| {
+            try self.expectCanvasPresentable(canvas, description);
+            try self.sizeCanvas(index, description.size);
+            self.swapchains[index] = .{ .description = description, .on_canvas = true };
+            return;
+        }
         try self.makeSwapchainImage(index, description);
-        self.swapchains[index] = .{ .description = description };
+        self.swapchains[index] = .{ .description = description, .on_canvas = false };
+    }
+
+    fn canvasOf(surface: zui.Surface) ?u32 {
+        return switch (surface.nativeWindow() orelse return null) {
+            .web => |web| web.canvas,
+            .win32, .cocoa, .wayland, .x11 => null,
+        };
+    }
+
+    /// WebGL 2 draws a canvas only from the context made on it, which
+    /// holds every object the backend made, so no other is presented to.
+    fn expectCanvasPresentable(self: *WebGl2, canvas: u32, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
+        if (canvas != self.canvas) {
+            if (executor.canvasRegistered(canvas)) {
+                self.message.set("canvas {d} is not the one the backend started on, whose context alone draws it", .{canvas});
+            } else {
+                self.message.set("canvas {d} is not registered with the executor", .{canvas});
+            }
+            return error.SurfaceUnsupported;
+        }
+        if (description.format != .sdr) {
+            self.message.set("a canvas's swapchain is sdr, not {t}", .{description.format});
+            return error.SurfaceUnsupported;
+        }
+        for (self.swapchains, 0..) |held, index| if (held) |image| if (image.on_canvas) {
+            self.message.set("canvas {d} is already swapchain {d}'s", .{ canvas, index });
+            return error.SurfaceUnsupported;
+        };
+    }
+
+    fn sizeCanvas(self: *WebGl2, index: u32, size: [2]u32) zui_gpu.SwapchainError!void {
+        switch (executor.sizeCanvas(self.context, index, size)) {
+            .ok => {},
+            .unsupported => {
+                self.message.set("the browser does not draw canvas {d} at {d} × {d}", .{ self.canvas, size[0], size[1] });
+                return error.SurfaceUnsupported;
+            },
+            .out_of_memory => return error.OutOfMemory,
+            else => |status| return self.lose(status),
+        }
     }
 
     fn makeSwapchainImage(self: *WebGl2, index: u32, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
@@ -315,6 +381,7 @@ pub const WebGl2 = struct {
         const held = self.swapchainAt(swapchain);
         held.description.size = size;
         const index = @intFromEnum(swapchain);
+        if (held.on_canvas) return self.sizeCanvas(index, size);
         executor.destroyImage(self.context, .swapchain, index);
         try self.makeSwapchainImage(index, held.description);
     }
@@ -333,11 +400,17 @@ pub const WebGl2 = struct {
         self.swapchains[@intFromEnum(swapchain)] = null;
     }
 
-    /// An `offscreen` swapchain's image is drawn as soon as its execute
-    /// runs, so presenting it only counts it.
+    /// A canvas's frame is flushed, and the browser shows it once the task
+    /// that drew it returns: a worker's `OffscreenCanvas` from
+    /// `transferControlToOffscreen` commits then, and its drawing buffer
+    /// is cleared for the next. So a frame is drawn and presented within
+    /// one task. An `offscreen` swapchain's image is drawn as soon as its
+    /// execute runs, so presenting it only counts it.
     pub fn zuiPresent(self: *WebGl2, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
-        self.swapchainAt(swapchain).presented += 1;
+        const held = self.swapchainAt(swapchain);
+        if (held.on_canvas) try self.expectDone(executor.present(self.context));
+        held.presented += 1;
     }
 
     pub fn presentedCount(self: *const WebGl2, swapchain: Swapchain) u32 {
@@ -345,11 +418,26 @@ pub const WebGl2 = struct {
     }
 
     /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
-    /// reads a texture.
+    /// reads a texture, rows from the top: for a canvas, its drawing
+    /// buffer, read before the task that drew it returns.
     pub fn readSwapchain(self: *WebGl2, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
-        try self.readTexels(.swapchain, @intFromEnum(swapchain), swapchainTexture(held.description), region, into);
+        const index = @intFromEnum(swapchain);
+        if (held.on_canvas) return self.readCanvas(index, held.description.size, region, into);
+        try self.readTexels(.swapchain, index, swapchainTexture(held.description), region, into);
+    }
+
+    fn readCanvas(self: *WebGl2, index: u32, size: [2]u32, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
+        expectRegion(.{ .size = size, .format = .rgba8_unorm }, region, into.len);
+        const rows_from_bottom: PixelRegion = .{ .x = region.x, .y = size[1] - region.y - region.height, .width = region.width, .height = region.height };
+        try self.readPixels(.swapchain, index, rows_from_bottom, .unsigned_byte, into);
+        const row_bytes = region.width * 4;
+        for (0..region.height / 2) |row| {
+            const top = into[row * row_bytes ..][0..row_bytes];
+            const bottom = into[(region.height - 1 - row) * row_bytes ..][0..row_bytes];
+            for (top, bottom) |*upper, *lower| std.mem.swap(u8, upper, lower);
+        }
     }
 
     pub fn zuiReadTexture(self: *WebGl2, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
@@ -460,7 +548,8 @@ pub const WebGl2 = struct {
         };
         if (draw.scissor) |scissor| {
             if (!scissor.fitsIn(target.size)) violation("a scissor outside its target", .{});
-            record.scissor = .{ .x = scissor.x, .y = scissor.y, .width = scissor.width, .height = scissor.height };
+            const y = if (target.rows_count_up) target.size[1] - scissor.y - scissor.height else scissor.y;
+            record.scissor = .{ .x = scissor.x, .y = y, .width = scissor.width, .height = scissor.height };
         }
         for (draw.uniforms, &record.uniforms) |bound_range, *range_record| {
             const range = bound_range orelse continue;
@@ -484,11 +573,14 @@ pub const WebGl2 = struct {
 
     fn targetOf(self: *const WebGl2, target: zui_gpu.Target) RenderTarget {
         return switch (target) {
-            .swapchain => |swapchain| .{ .table = .swapchain, .index = @intFromEnum(swapchain), .size = self.swapchainAt(swapchain).description.size },
+            .swapchain => |swapchain| target: {
+                const held = self.swapchainAt(swapchain);
+                break :target .{ .table = .swapchain, .index = @intFromEnum(swapchain), .size = held.description.size, .rows_count_up = held.on_canvas };
+            },
             .texture => |texture| target: {
                 const description = self.textureAt(texture);
                 if (!description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
-                break :target .{ .table = .texture, .index = @intFromEnum(texture), .size = description.size };
+                break :target .{ .table = .texture, .index = @intFromEnum(texture), .size = description.size, .rows_count_up = false };
             },
         };
     }
