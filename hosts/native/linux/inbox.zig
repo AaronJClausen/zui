@@ -18,10 +18,14 @@ pub const Inbox = struct {
     pub const text_capacity = 1024;
     pub const path_capacity = 16 * 1024;
 
-    /// A move following a move of the same pointer replaces it, and a full
-    /// inbox drops its oldest move to make room, so no press or release is
-    /// lost to a flood of moves.
+    /// A move following a move of the same pointer replaces it, a redraw
+    /// is dropped while one is queued, and a full inbox drops its oldest
+    /// move to make room, so no press or release is lost to a flood of
+    /// moves.
     pub fn push(self: *Inbox, event: zui.Event) void {
+        if (event == .redraw) {
+            for (self.events[0..self.event_count]) |queued| if (queued == .redraw) return;
+        }
         if (event == .pointer_move and self.event_count > 0) {
             const last = &self.events[self.event_count - 1];
             if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {

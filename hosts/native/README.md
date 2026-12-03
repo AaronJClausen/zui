@@ -80,8 +80,8 @@ The tests and examples need a Wayland compositor or an X server on Linux
 its window open until it is closed. The tests that play the desktop
 portal and the notification daemon need a session bus of their own,
 named by `ZUI_HOST_TEST_SESSION_BUS` (see *The Linux host*): with it,
-`zig build test --summary all` skips only the test that needs
-`ZUI_HOST_TEST_SHOWN_WINDOW`, and without it, four. Its links on Linux
+`zig build test --summary all` skips only the two tests that need
+`ZUI_HOST_TEST_SHOWN_WINDOW`, and without it, five. Its links on Linux
 print `warning(link): unexpected LLD stderr` and still succeed.
 
 ## The Windows host
@@ -383,15 +383,26 @@ sockets into fixed buffers, beside the display in the same wait, so it
 needs no libdbus and allocates nothing. `init` waits up to 250 ms for
 the desktop's current settings, so the first frame has them. A window
 opened with `visible = false` is a surface with no role, which the
-compositor never shows. Each poll asks for a frame callback, which the
-renderer's next commit carries; once the compositor has answered one, a
-due frame (`.immediately`, or an `.at` that has come) waits in `zuiWait`
-for the answer to the last frame's, so a window animates at the
-display's rate, and while the compositor hides it, as on another
-workspace, it draws only on input and the wait goes on reading the
-display, answering the compositor's pings. A window left unanswered for
-longer than 100 ms stops holding the frames of the others, and a surface
-never answered, as one without a role, holds none. The services have a
+compositor never shows. Each window keeps a frame clock
+(`zuiFrameClock`): `zuiPresenting`, called just before the renderer
+presents a frame, asks for a frame callback and a `wp_presentation`
+feedback, which the frame's commit carries. The feedback reports the
+frame `shown` at the instant the display showed it, and the display's
+`refresh_ns`, from which each record's `predicted` is the first refresh
+after it was polled; up to four feedbacks are in flight, and a frame
+presented past them gets none, counted. Once the compositor has answered
+one frame callback, a window whose last frame is unanswered is not
+`ready`, and a due frame (`.immediately`, `.next_display_frame`, or an
+`.at` that has come) waits in `zuiWait` for the answer, so a window
+animates at the display's rate; with no frame awaiting an answer,
+`.next_display_frame` waits for the predicted refresh. While the
+compositor hides a window, as on another workspace, it draws only on
+input and the wait goes on reading the display, answering the
+compositor's pings. A window left unanswered for longer than 100 ms
+stops holding the frames of the others, and a surface never answered, as
+one without a role, holds none. A configure appends `.redraw` to the
+window's next record. The X11 host keeps no clock yet: `zuiFrameClock`
+reports the defaults, which predict nothing. The services have a
 connection to the session bus of their own, which reads nothing while no
 call waits for an answer. Low memory, reduced transparency from the
 desktop, the input method's composing text are still to come.
@@ -402,14 +413,17 @@ steps, whose harness delivers what a compositor would to the host's own
 handlers, entering the window each event is posted to first; without a
 compositor to connect to, the suite and the host's own tests are skipped
 with a message. The services are answered there through the host's fake
-(`Host.fakeServices`), so nothing shows. A test with
-`ZUI_HOST_TEST_SHOWN_WINDOW` set shows a window for a moment, so the
-compositor gives it focus, and reads text written to the clipboard back
-through the compositor's own selection; without it, the clipboard's
-pipes are tested with the host at both ends. The tests read no bus but
-the ones named by `ZUI_HOST_TEST_SESSION_BUS`: set to a bus's address,
-tests play the portal and the notification daemon on it, and check that
-the settings, a notification's arguments and signals, a file chooser's
+(`Host.fakeServices`), so nothing shows. With
+`ZUI_HOST_TEST_SHOWN_WINDOW` set, a test shows a window for a moment, so
+the compositor gives it focus, and reads text written to the clipboard
+back through the compositor's own selection, and another shows one and
+presents a buffer to it through the suite's pacing checks
+(`zui_testing.findPacingViolation`); without it, the clipboard's pipes
+are tested with the host at both ends, and the frame clock with the
+compositor's answers delivered by hand. The tests read no bus but the
+ones named by `ZUI_HOST_TEST_SESSION_BUS`: set to a bus's address, tests
+play the portal and the notification daemon on it, and check that the
+settings, a notification's arguments and signals, a file chooser's
 options and its answer (paths or a cancel), and `OpenURI` reach the host
 or the played service, that another sender's signals do not, and that a
 notification with no daemon fails without blocking.

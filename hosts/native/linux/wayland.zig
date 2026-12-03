@@ -344,6 +344,33 @@ pub const fractional_scale_interface: Interface = .{
 /// `wp_fractional_scale_v1.preferred_scale` is in 120ths.
 pub const fractional_scale_denominator = 120;
 
+pub const presentation_destroy = 0;
+pub const presentation_feedback = 1;
+pub const presentation_interface: Interface = .{
+    .name = "wp_presentation",
+    .version = 1,
+    .method_count = 2,
+    .methods = &[_]Message{
+        message("destroy", "", &untyped),
+        message("feedback", "on", &.{ &wl_surface_interface, &presentation_feedback_interface }),
+    },
+    .event_count = 1,
+    .events = &[_]Message{message("clock_id", "u", &untyped)},
+};
+
+pub const presentation_feedback_interface: Interface = .{
+    .name = "wp_presentation_feedback",
+    .version = 1,
+    .method_count = 0,
+    .methods = null,
+    .event_count = 3,
+    .events = &[_]Message{
+        message("sync_output", "o", &.{&wl_output_interface}),
+        message("presented", "uuuuuuu", &untyped),
+        message("discarded", "", &untyped),
+    },
+};
+
 pub const text_input_manager_destroy = 0;
 pub const text_input_manager_get_text_input = 1;
 pub const text_input_manager_interface: Interface = .{
@@ -515,6 +542,19 @@ pub const ToplevelDecorationListener = extern struct {
 
 pub const FractionalScaleListener = extern struct {
     preferred_scale: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
+};
+
+pub const PresentationListener = extern struct {
+    clock_id: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
+};
+
+pub const PresentationFeedbackListener = extern struct {
+    sync_output: *const fn (?*anyopaque, ?*Proxy, ?*Proxy) callconv(.c) void,
+    /// The seconds' high and low words, the nanoseconds, the refresh in
+    /// nanoseconds (0 when unknown), the sequence's high and low words, and
+    /// the kind flags.
+    presented: *const fn (?*anyopaque, ?*Proxy, u32, u32, u32, u32, u32, u32, u32) callconv(.c) void,
+    discarded: *const fn (?*anyopaque, ?*Proxy) callconv(.c) void,
 };
 
 pub const BackgroundEffectManagerListener = extern struct {

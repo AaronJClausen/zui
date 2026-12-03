@@ -679,7 +679,7 @@ test "once the compositor answers a window's frames, a due frame waits for the a
     _ = polled.poll(window_host);
     window.main().onFrameDone();
     _ = polled.poll(window_host);
-    window_host.zuiApply(.main, .{});
+    presentFrame(window_host, .main, 1);
 
     var sync: SyncAnswer = .{};
     try sync.ask(window_host);
@@ -705,7 +705,7 @@ test "a window the compositor has never answered a frame of, as one it never sho
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window_host);
-    window_host.zuiApply(.main, .{});
+    presentFrame(window_host, .main, 1);
     try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
     const waited = secondsWaitedFor(window_host, .{ .at = window_host.now().addSeconds(0.05) });
     try testing.expect(waited >= 0.04 and waited < 0.5);
@@ -723,7 +723,7 @@ test "a window whose frame goes unanswered, as a hidden one's does, holds anothe
         _ = polled.pollWindow(window_host, id);
         window_host.windowById(id).?.onFrameDone();
         _ = polled.pollWindow(window_host, id);
-        window_host.zuiApply(id, .{});
+        presentFrame(window_host, id, 1);
     }
     window_host.windowById(second).?.onFrameDone();
     const waited = secondsWaitedFor(window_host, .immediately);
@@ -737,7 +737,11 @@ fn drawUnansweredFrame(window: *UnshownWindow, polled: *zui_testing.PolledRecord
     const window_host = window.host();
     window.main().onFrameDone();
     _ = polled.poll(window_host);
-    window_host.zuiApply(.main, .{});
+    presentFrame(window_host, .main, 1);
+}
+
+fn presentFrame(window_host: *Host, id: zui.WindowId, frame: u64) void {
+    window_host.zuiPresenting(id, .{ .frame = frame, .pixel_size = .{ 320, 240 } });
 }
 
 fn moveAcrossWithinOneRefresh(window_host: *Host, moves: u32) void {
@@ -812,6 +816,140 @@ test "with no frame awaiting an answer, a press ends an idle wait at once" {
     try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
     _ = polled.poll(window_host);
     try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_down));
+}
+
+/// The feedback the compositor would answer for `frame`, or a skip where
+/// it offers no presentation feedback.
+fn feedbackFor(window: *Host.Window, frame: u64) !*wayland.Proxy {
+    try skipWithoutPresentation(window.host);
+    for (window.feedbacks_in_flight) |slot| {
+        if (slot.frame == frame) if (slot.proxy) |proxy| return proxy;
+    }
+    return error.NoFeedbackInFlight;
+}
+
+fn skipWithoutPresentation(window_host: *Host) !void {
+    if (window_host.globals.presentation != null) return;
+    std.debug.print("skipped: the compositor offers no wp_presentation\n", .{});
+    return error.SkipZigTest;
+}
+
+fn instantBefore(window_host: *Host, nanoseconds: u64) zui.Instant {
+    return .fromNanoseconds(window_host.now().nanoseconds - nanoseconds);
+}
+
+test "a frame the compositor shows is reported shown, with the display's refresh, and the refresh after now predicted" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(?zui.Instant, null), polled.builder.params.predicted);
+    try testing.expectEqual(@as(u64, 0), window_host.zuiFrameClock(.main).refresh_ns);
+
+    presentFrame(window_host, .main, 7);
+    const refresh_ns = 16 * std.time.ns_per_ms;
+    const shown_at = instantBefore(window_host, 40 * std.time.ns_per_ms);
+    window.main().onFramePresented(try feedbackFor(window.main(), 7), shown_at, refresh_ns);
+    const clock = window_host.zuiFrameClock(.main);
+    try testing.expectEqual(zui.FrameShown{ .frame = 7, .at = shown_at }, clock.shown.?);
+    try testing.expectEqual(@as(u64, refresh_ns), clock.refresh_ns);
+    try testing.expectEqual(@as(?[2]u32, null), clock.unacknowledged_size);
+
+    _ = polled.poll(window_host);
+    const polled_at = polled.builder.params.now;
+    const predicted = polled.builder.params.predicted.?;
+    try testing.expect(polled_at.isBefore(predicted));
+    try testing.expect(predicted.nanoseconds - polled_at.nanoseconds <= refresh_ns);
+    try testing.expectEqual(@as(u64, 0), (predicted.nanoseconds - shown_at.nanoseconds) % refresh_ns);
+}
+
+test "a frame the compositor discards leaves the last frame shown as it was" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+
+    presentFrame(window_host, .main, 1);
+    window.main().onFramePresented(try feedbackFor(window.main(), 1), window_host.now(), 16 * std.time.ns_per_ms);
+    presentFrame(window_host, .main, 2);
+    window.main().onFrameDiscarded(try feedbackFor(window.main(), 2));
+    try testing.expectEqual(@as(u64, 1), window_host.zuiFrameClock(.main).shown.?.frame);
+    for (window.main().feedbacks_in_flight) |slot| try testing.expectEqual(@as(?*wayland.Proxy, null), slot.proxy);
+}
+
+test "a frame presented while every feedback is in flight is given none, and counted" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    try skipWithoutPresentation(window_host);
+    for (1..Host.Window.feedback_capacity + 3) |frame| presentFrame(window_host, .main, frame);
+    try testing.expectEqual(@as(u32, 2), window.main().frames_without_feedback);
+}
+
+test "a window is not ready while the compositor has yet to answer its frame, and once the answer is overdue, ready only for input" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    presentFrame(window_host, .main, 1);
+    try testing.expect(window_host.zuiFrameClock(.main).ready);
+
+    window.main().onFrameDone();
+    _ = polled.poll(window_host);
+    presentFrame(window_host, .main, 2);
+    try testing.expect(!window_host.zuiFrameClock(.main).ready);
+    window.main().onFrameDone();
+    try testing.expect(window_host.zuiFrameClock(.main).ready);
+
+    presentFrame(window_host, .main, 3);
+    try testing.io.sleep(.fromNanoseconds(120 * std.time.ns_per_ms), .awake);
+    try testing.expect(!window_host.zuiFrameClock(.main).ready);
+    window_host.onPointerMotion(.{ 1, 1 });
+    try testing.expect(window_host.zuiFrameClock(.main).ready);
+}
+
+test "with no frame awaiting an answer, a wait for the next display frame lasts until the refresh the clock predicts" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    try testing.expect(secondsWaitedFor(window_host, .next_display_frame) < 0.05);
+
+    presentFrame(window_host, .main, 1);
+    window.main().onFrameDone();
+    window.main().onFramePresented(try feedbackFor(window.main(), 1), window_host.now(), 100 * std.time.ns_per_ms);
+    const waited = secondsWaitedFor(window_host, .next_display_frame);
+    try testing.expect(waited >= 0.08 and waited < 0.3);
+}
+
+test "a configure appends one redraw to the next record, however many come before it" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 0), countOfKind(&polled, .redraw));
+
+    window.main().onConfigure(1);
+    window.main().onConfigure(2);
+    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .redraw));
 }
 
 test "a modifier pressed while a key is held leaves it repeating; losing focus, or a rate of 0, stops it" {
@@ -1213,6 +1351,59 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, text written to the clipboard comes b
     try Host.zuiClipboard.read(&window_host, .of("paste"), .of(&replies));
     try waitUntil(&window_host, answered, &replies);
     try testing.expectEqualStrings(copied, replies.replies[0].text());
+}
+
+/// Presents a buffer of one color as a renderer would, damaging the whole
+/// surface, so the compositor shows each frame rather than discarding it.
+const PacedWindow = struct {
+    window_host: *Host,
+    plain: PlainBuffer = .{},
+
+    pub fn host(self: *PacedWindow) *Host {
+        return self.window_host;
+    }
+
+    pub fn present(self: *PacedWindow, _: zui.WindowId, _: zui.PresentedFrame) void {
+        const window = mainOf(self.window_host);
+        const size = window.surface_size;
+        wayland.send(window.surface, wayland.surface_attach, .{ self.plain.buffer.?, @as(i32, 0), @as(i32, 0) });
+        wayland.send(window.surface, wayland.surface_damage, .{ @as(i32, 0), @as(i32, 0), @as(i32, @intCast(size[0])), @as(i32, @intCast(size[1])) });
+        wayland.send(window.surface, wayland.surface_commit, .{});
+        _ = wayland.wl_display_flush(self.window_host.display);
+    }
+};
+
+test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the host passes the pacing checks" {
+    _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
+    var window_host: Host = undefined;
+    window_host.forced_scale = 1;
+    window_host.bus_addresses = .{ .session = null, .system = null };
+    try window_host.init(testing.io, .{ .title = "zui host suite: pacing", .size = .{ 320, 240 } });
+    defer window_host.deinit();
+    try skipWithoutPresentation(&window_host);
+    var harness: PacedWindow = .{ .window_host = &window_host };
+    defer harness.plain.release();
+    try harness.plain.attach(&window_host);
+
+    // The checks read the display's refresh before presenting, and the
+    // compositor reports it only with a frame shown.
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    const deadline = window_host.now().addNanoseconds(transfer_bound_ns);
+    var frame: u64 = 0;
+    while (window_host.zuiFrameClock(.main).refresh_ns == 0) {
+        if (!window_host.now().isBefore(deadline)) return error.NoFrameShown;
+        _ = polled.poll(&window_host);
+        frame += 1;
+        const drawn: zui.PresentedFrame = .{ .frame = frame, .pixel_size = mainOf(&window_host).surface_size };
+        window_host.zuiPresenting(.main, drawn);
+        harness.present(.main, drawn);
+        window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.01) });
+    }
+    if (try zui_testing.findPacingViolation(Host, &harness, .{ .io = testing.io })) |violation| {
+        std.debug.print("{s}\n", .{violation.description()});
+        return violation.kind;
+    }
 }
 
 const Replies = struct {

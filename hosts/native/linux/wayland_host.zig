@@ -45,14 +45,18 @@ const Proxy = wayland.Proxy;
 /// display, the desktop's buses, its transfers and watches, a wake and a
 /// deadline.
 ///
-/// Each poll asks the compositor for a frame callback, which the next
-/// commit of the surface carries. Once a window has had one answered, a
-/// frame that is due waits for the answer to the callback its last frame
-/// carried: frames come at the display's rate, and a window the compositor
-/// hides draws only on input, without the renderer's swap ever having to
-/// wait. A window left unanswered for longer than an answer takes, as a
-/// hidden one is, stops holding the frames of the others, and one never
-/// answered, as a surface without a role, holds none.
+/// Each window keeps a frame clock. `zuiPresenting` asks the compositor
+/// for a frame callback and, through `wp_presentation`, a feedback, both
+/// carried by the commit of the frame that follows; the feedback reports
+/// the frame shown and the display's refresh, from which the next refresh
+/// is predicted. Once a window has had a frame answered, a frame that is
+/// due waits for the answer to the callback its last frame carried: frames
+/// come at the display's rate, and a window the compositor hides draws only
+/// on input, without the renderer's swap ever having to wait. A window left
+/// unanswered for longer than an answer takes, as a hidden one is, stops
+/// holding the frames of the others, and one never answered, as a surface
+/// without a role, holds none. A configure appends `.redraw` to the
+/// window's next record.
 ///
 /// `init` opens `.main`, and `zuiOpenWindow` up to `max_windows - 1` more,
 /// each a surface with its own events, scale, requests and chrome. The
@@ -207,6 +211,10 @@ pub const WaylandHost = struct {
     display_error: ?i32,
     registry: *Proxy,
     globals: Globals,
+    /// `wp_presentation` reports times on `CLOCK_MONOTONIC`, the clock
+    /// `now` reads; on another, a frame shown takes the instant its report
+    /// arrives.
+    presentation_clock_is_monotonic: bool = false,
     blur_offers: material.BlurOffers,
     pointer: ?*Proxy,
     keyboard: ?*Proxy,
@@ -307,6 +315,7 @@ pub const WaylandHost = struct {
         decoration_manager: ?*Proxy = null,
         background_effect_manager: ?*Proxy = null,
         kde_blur_manager: ?*Proxy = null,
+        presentation: ?*Proxy = null,
     };
 
     /// One of the host's windows: its surface and the role that shows it,
@@ -356,7 +365,11 @@ pub const WaylandHost = struct {
         window_material: material.WindowMaterial = .{},
         /// Null until the window has reported the whole environment.
         reported_environment: ?ReportedEnvironment = null,
-        /// Asked for by a poll and carried by the surface's next commit;
+        /// Guards what `zuiPresenting` changes, since a render thread may
+        /// call it while the polling thread dispatches the compositor's
+        /// answers.
+        frame_lock: std.Io.Mutex = .init,
+        /// Asked for by `zuiPresenting` and carried by the frame's commit;
         /// null once the compositor has answered it.
         frame_callback: ?*Proxy = null,
         /// The compositor has answered a frame callback, so it paces this
@@ -366,6 +379,27 @@ pub const WaylandHost = struct {
         /// When the first frame the compositor has not answered yet was
         /// drawn; null once it has.
         unanswered_frame_drawn_at: ?zui.Instant = null,
+        feedbacks_in_flight: [feedback_capacity]FeedbackInFlight = @splat(.{}),
+        /// Frames presented while every feedback was in flight, which were
+        /// given none, so their showing is never reported.
+        frames_without_feedback: u32 = 0,
+        /// The last frame the compositor reported shown.
+        shown: ?zui.FrameShown = null,
+        /// When the display last showed one of this window's frames.
+        last_presented_at: ?zui.Instant = null,
+        /// The display's refresh interval, as the last frame shown
+        /// reported it; 0 when unknown.
+        refresh_ns: u64 = 0,
+
+        /// How many frames may await their presentation feedback at once.
+        pub const feedback_capacity = 4;
+
+        /// A frame's presentation feedback, held until the compositor
+        /// answers it; a free slot's `proxy` is null.
+        pub const FeedbackInFlight = struct {
+            proxy: ?*Proxy = null,
+            frame: u64 = 0,
+        };
 
         fn deliver(self: *Window, event: zui.Event) void {
             self.inbox.push(event);
@@ -460,31 +494,87 @@ pub const WaylandHost = struct {
             self.window_material.cover(self.host.globals.compositor.?, self.surface_size);
         }
 
-        fn requestFrameCallback(self: *Window) void {
-            if (self.frame_callback != null) return;
-            const callback = wayland.create(self.surface, wayland.surface_frame, &wayland.wl_callback_interface, 1, .{wayland.no_id}) orelse return;
-            wayland.addListener(callback, &frame_callback_listener, self);
-            self.frame_callback = callback;
+        /// Asks for the frame callback and the feedback that the commit of
+        /// frame `frame`, drawn at `at`, carries.
+        fn prepareCommit(self: *Window, frame: u64, at: zui.Instant) void {
+            self.frame_lock.lockUncancelable(self.host.io);
+            defer self.frame_lock.unlock(self.host.io);
+            if (self.frame_callback == null) {
+                if (wayland.create(self.surface, wayland.surface_frame, &wayland.wl_callback_interface, 1, .{wayland.no_id})) |callback| {
+                    wayland.addListener(callback, &frame_callback_listener, self);
+                    self.frame_callback = callback;
+                }
+            }
+            if (self.unanswered_frame_drawn_at == null) self.unanswered_frame_drawn_at = at;
+            self.requestFeedback(frame);
         }
 
-        /// The surface's commit carried the frame callback the poll before
-        /// it asked for.
-        fn noteFrameDrawn(self: *Window, at: zui.Instant) void {
-            if (self.unanswered_frame_drawn_at == null) self.unanswered_frame_drawn_at = at;
+        fn requestFeedback(self: *Window, frame: u64) void {
+            const presentation = self.host.globals.presentation orelse return;
+            const slot = for (&self.feedbacks_in_flight) |*slot| {
+                if (slot.proxy == null) break slot;
+            } else {
+                self.frames_without_feedback +|= 1;
+                return;
+            };
+            const feedback = wayland.create(presentation, wayland.presentation_feedback, &wayland.presentation_feedback_interface, 1, .{ self.surface, wayland.no_id }) orelse return;
+            wayland.addListener(feedback, &presentation_feedback_listener, self);
+            slot.* = .{ .proxy = feedback, .frame = frame };
+        }
+
+        /// The frame `feedback` was asked for, its slot freed; null for a
+        /// feedback the window no longer holds.
+        fn releaseFeedback(self: *Window, feedback: *Proxy) ?u64 {
+            self.frame_lock.lockUncancelable(self.host.io);
+            defer self.frame_lock.unlock(self.host.io);
+            for (&self.feedbacks_in_flight) |*slot| {
+                if (slot.proxy != feedback) continue;
+                wayland.wl_proxy_destroy(feedback);
+                slot.proxy = null;
+                return slot.frame;
+            }
+            return null;
         }
 
         /// The instant this window stops holding the frames of others
         /// while the compositor has not answered its last one, or null when
         /// it is not waiting.
-        fn waitsForCompositorUntil(self: *const Window) ?zui.Instant {
+        fn waitsForCompositorUntil(self: *Window) ?zui.Instant {
+            self.frame_lock.lockUncancelable(self.host.io);
+            defer self.frame_lock.unlock(self.host.io);
             if (!self.paced_by_compositor) return null;
             const drawn_at = self.unanswered_frame_drawn_at orelse return null;
             return drawn_at.addNanoseconds(answer_expected_within_ns);
         }
 
+        /// Whether the window takes a frame now: not while the compositor
+        /// has yet to answer its last one, and once that answer is later
+        /// than an answer takes, as a hidden window's is, only for input.
+        fn takesFrame(self: *Window, now_instant: zui.Instant) bool {
+            if (self.awaitsPollAtOnce()) return true;
+            const release_at = self.waitsForCompositorUntil() orelse return true;
+            return !now_instant.isBefore(release_at) and self.input_arrived;
+        }
+
+        /// The first refresh of the window's display after `instant`, or
+        /// null before the compositor has reported a frame shown with its
+        /// refresh.
+        fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
+            const presented_at = self.last_presented_at orelse return null;
+            if (self.refresh_ns == 0) return null;
+            const refreshes_since = (instant.nanoseconds -| presented_at.nanoseconds) / self.refresh_ns;
+            return presented_at.addNanoseconds((refreshes_since + 1) * self.refresh_ns);
+        }
+
         fn destroyObjects(self: *Window) void {
+            self.frame_lock.lockUncancelable(self.host.io);
             if (self.frame_callback) |callback| wayland.wl_proxy_destroy(callback);
             self.frame_callback = null;
+            for (&self.feedbacks_in_flight) |*slot| {
+                if (slot.proxy) |feedback| wayland.wl_proxy_destroy(feedback);
+                slot.proxy = null;
+            }
+            self.frame_lock.unlock(self.host.io);
             self.window_material.deinit();
             if (self.title_bar) |*bar| bar.close();
             self.title_bar = null;
@@ -512,7 +602,7 @@ pub const WaylandHost = struct {
                 self.surface_size = .{ size[0], @max(size[1] -| bar_height, 1) };
             }
             self.configured = true;
-            self.input_arrived = true;
+            self.deliver(.redraw);
             if (self.window_chrome.applyConfigure()) self.reportEnvironmentOnceReported();
             self.host.refreshTitleBar(self);
         }
@@ -540,10 +630,28 @@ pub const WaylandHost = struct {
 
         /// The compositor would show another frame.
         pub fn onFrameDone(self: *Window) void {
+            self.frame_lock.lockUncancelable(self.host.io);
+            defer self.frame_lock.unlock(self.host.io);
             if (self.frame_callback) |callback| wayland.wl_proxy_destroy(callback);
             self.frame_callback = null;
             self.paced_by_compositor = true;
             self.unanswered_frame_drawn_at = null;
+        }
+
+        /// The compositor showed the frame `feedback` was asked for at
+        /// `at`, on a display that refreshes every `refresh_ns`, 0 when
+        /// unknown.
+        pub fn onFramePresented(self: *Window, feedback: *Proxy, at: zui.Instant, refresh_ns: u32) void {
+            const frame = self.releaseFeedback(feedback) orelse return;
+            self.shown = .{ .frame = frame, .at = at };
+            self.last_presented_at = at;
+            self.refresh_ns = refresh_ns;
+        }
+
+        /// The compositor will never show the frame `feedback` was asked
+        /// for, as a later commit replaced it.
+        pub fn onFrameDiscarded(self: *Window, feedback: *Proxy) void {
+            _ = self.releaseFeedback(feedback);
         }
 
         /// Ignored once the compositor has preferred a fractional scale.
@@ -627,6 +735,7 @@ pub const WaylandHost = struct {
         if (self.globals.compositor == null) return error.NoCompositor;
         const wm_base = self.globals.wm_base orelse return error.NoXdgShell;
         wayland.addListener(wm_base, &wm_base_listener, self);
+        if (self.globals.presentation) |presentation| wayland.addListener(presentation, &presentation_listener, self);
         if (self.globals.seat) |seat| wayland.addListener(seat, &seat_listener, self);
         self.openSharedMemory();
         self.openDataDevice();
@@ -849,6 +958,7 @@ pub const WaylandHost = struct {
         self.text_input.deinit();
         if (self.globals.text_input_manager) |manager| wayland.destroy(manager, wayland.text_input_manager_destroy);
         for (&self.windows) |*window| if (window.in_use) window.destroyObjects();
+        if (self.globals.presentation) |presentation| wayland.destroy(presentation, wayland.presentation_destroy);
         if (self.title_bar_memory) |*memory| memory.deinit();
         if (self.globals.subcompositor) |subcompositor| wayland.destroy(subcompositor, wayland.subcompositor_destroy);
         if (self.globals.shm) |wl_shm| wayland.wl_proxy_destroy(wl_shm);
@@ -890,11 +1000,12 @@ pub const WaylandHost = struct {
         window.sizeViewport();
         window.coverWithBlur();
         self.refreshTitleBar(window);
-        window.requestFrameCallback();
+        const polled_at = self.now();
         record.begin(.{
-            .now = self.now(),
+            .now = polled_at,
             .viewport = .{ @as(f32, @floatFromInt(window.surface_size[0])) / surface_coordinates_per_unit, @as(f32, @floatFromInt(window.surface_size[1])) / surface_coordinates_per_unit },
             .scale = @splat(scale),
+            .predicted = window.nextRefreshAfter(polled_at),
         });
         if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
         if (self.display_error != null) window.terminate_delivered = true;
@@ -932,7 +1043,7 @@ pub const WaylandHost = struct {
     /// and input once no window's last frame is held for the compositor to
     /// answer it, so a flood of moves merges in the inbox instead of
     /// drawing frames the display never shows.
-    fn pollWantedAt(self: *const Host, now_instant: zui.Instant) ?zui.Instant {
+    fn pollWantedAt(self: *Host, now_instant: zui.Instant) ?zui.Instant {
         var input_arrived = false;
         for (&self.windows) |*window| {
             if (window.awaitsPollAtOnce()) return now_instant;
@@ -960,7 +1071,7 @@ pub const WaylandHost = struct {
     /// A due frame waits while the compositor has not answered a window's
     /// last frame within `answer_expected_within_ns`, or has answered no
     /// window's.
-    fn frameHold(self: *const Host, now_instant: zui.Instant) FrameHold {
+    fn frameHold(self: *Host, now_instant: zui.Instant) FrameHold {
         var soonest_release: ?zui.Instant = null;
         var every_window_waits = true;
         var any_open = false;
@@ -981,14 +1092,18 @@ pub const WaylandHost = struct {
     /// once the frame is not held for the compositor to answer the last
     /// one, or at once while no frame awaits an answer; and for
     /// `.immediately` and `.at` also once the instant has come and the
-    /// frame is not held. Whatever `next` is, a held wait ends within
+    /// frame is not held. `.next_display_frame` waits as `.immediately`
+    /// while a frame is held, and otherwise until the soonest refresh a
+    /// window's clock predicts, or not at all before any clock predicts one.
+    /// Whatever `next` is, a held wait ends within
     /// `answer_expected_within_ns` of the frame it holds for. The
     /// compositor's and the buses' other messages, such as a ping or a
     /// buffer released after each frame, are dispatched without ending it.
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
         const frame_at: ?zui.Instant = switch (next) {
-            .immediately, .next_display_frame => if (self.frameHold(self.now()) == .released) return else self.now(),
+            .immediately => if (self.frameHold(self.now()) == .released) return else self.now(),
+            .next_display_frame => self.nextDisplayFrameAt(self.now()) orelse return,
             .on_event => null,
             .at => |instant| instant,
         };
@@ -1009,6 +1124,18 @@ pub const WaylandHost = struct {
             const timeout_ns: ?u64 = if (wake_at) |instant| instant.nanoseconds -| now_instant.nanoseconds else null;
             if (self.waitForEvents(timeout_ns) == .woken) return;
         }
+    }
+
+    /// Now while a frame is held for the compositor to answer it; with
+    /// none held, the soonest refresh a window's clock predicts, or null
+    /// when none predicts one.
+    fn nextDisplayFrameAt(self: *Host, now_instant: zui.Instant) ?zui.Instant {
+        if (self.frameHold(now_instant) != .released) return now_instant;
+        var soonest: ?zui.Instant = null;
+        for (&self.windows) |*window| if (window.in_use) {
+            soonest = earlier(soonest, window.nextRefreshAfter(now_instant));
+        };
+        return soonest;
     }
 
     fn earlier(first: ?zui.Instant, second: ?zui.Instant) ?zui.Instant {
@@ -1098,14 +1225,39 @@ pub const WaylandHost = struct {
         };
     }
 
-    /// Follows each frame drawn into `id`'s surface.
+    /// Takes the requests of each frame drawn for `id`.
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {
         const window = self.windowById(id) orelse return;
-        window.noteFrameDrawn(self.now());
         window.requests = requests;
         if (self.pointer_window == window) self.applyCursor();
         if (self.text_input_window == window) self.applyTextInput();
         _ = wayland.wl_display_flush(self.display);
+    }
+
+    /// `id`'s frame clock: `ready` unless the compositor has yet to answer
+    /// its last frame, or, later than an answer takes, without input since
+    /// its last poll; the next refresh and the refresh interval once a
+    /// frame has been reported shown; and the last frame shown. A window
+    /// that is not open reports the defaults.
+    pub fn zuiFrameClock(self: *Host, id: zui.WindowId) zui.FrameClock {
+        const window = self.windowById(id) orelse return .{};
+        const now_instant = self.now();
+        return .{
+            .ready = window.takesFrame(now_instant),
+            .predicted = window.nextRefreshAfter(now_instant),
+            .refresh_ns = window.refresh_ns,
+            .shown = window.shown,
+        };
+    }
+
+    /// Asks for the frame callback and the presentation feedback the commit
+    /// of `frame` carries, on the thread that submits it. At most
+    /// `Window.feedback_capacity` feedbacks are in flight; a frame
+    /// presented past them gets none, counted in the window's
+    /// `frames_without_feedback`.
+    pub fn zuiPresenting(self: *Host, id: zui.WindowId, frame: zui.PresentedFrame) void {
+        const window = self.windowById(id) orelse return;
+        window.prepareCommit(frame.frame, self.now());
     }
 
     /// Answers services through `fake` instead of the bus, from the next
@@ -1603,6 +1755,18 @@ pub const WaylandHost = struct {
         for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentOnceReported();
     }
 
+    /// Which clock `wp_presentation` reports times on.
+    pub fn onPresentationClock(self: *Host, clock_id: u32) void {
+        self.presentation_clock_is_monotonic = clock_id == @intFromEnum(linux.CLOCK.MONOTONIC);
+    }
+
+    /// The instant a frame was shown at, from its feedback's time.
+    fn presentedAt(self: *const Host, seconds_high: u32, seconds_low: u32, nanoseconds: u32) zui.Instant {
+        if (!self.presentation_clock_is_monotonic) return self.now();
+        const seconds = (@as(u64, seconds_high) << 32) | seconds_low;
+        return .fromNanoseconds(seconds *| std.time.ns_per_s +| nanoseconds);
+    }
+
     fn onGlobal(self: *Host, registry: *Proxy, name: u32, interface_name: []const u8, version: u32) void {
         const Wanted = struct { interface: *const wayland.Interface, slot: *?*Proxy, highest_version: u32 };
         const wanted = [_]Wanted{
@@ -1617,6 +1781,7 @@ pub const WaylandHost = struct {
             .{ .interface = &wayland.fractional_scale_manager_interface, .slot = &self.globals.fractional_scale_manager, .highest_version = 1 },
             .{ .interface = &wayland.text_input_manager_interface, .slot = &self.globals.text_input_manager, .highest_version = 1 },
             .{ .interface = &wayland.decoration_manager_interface, .slot = &self.globals.decoration_manager, .highest_version = 1 },
+            .{ .interface = &wayland.presentation_interface, .slot = &self.globals.presentation, .highest_version = 1 },
         };
         for (wanted) |global| {
             if (global.slot.* != null or !std.mem.eql(u8, interface_name, std.mem.span(global.interface.name))) continue;
@@ -1709,6 +1874,29 @@ pub const WaylandHost = struct {
                 windowFrom(data).onFrameDone();
             }
         }.done,
+    };
+
+    const presentation_listener: wayland.PresentationListener = .{
+        .clock_id = struct {
+            fn clockId(data: ?*anyopaque, _: ?*Proxy, clock_id: u32) callconv(.c) void {
+                hostFrom(data).onPresentationClock(clock_id);
+            }
+        }.clockId,
+    };
+
+    const presentation_feedback_listener: wayland.PresentationFeedbackListener = .{
+        .sync_output = ignoreOutput,
+        .presented = struct {
+            fn presented(data: ?*anyopaque, feedback: ?*Proxy, seconds_high: u32, seconds_low: u32, nanoseconds: u32, refresh_ns: u32, _: u32, _: u32, _: u32) callconv(.c) void {
+                const window = windowFrom(data);
+                window.onFramePresented(feedback.?, window.host.presentedAt(seconds_high, seconds_low, nanoseconds), refresh_ns);
+            }
+        }.presented,
+        .discarded = struct {
+            fn discarded(data: ?*anyopaque, feedback: ?*Proxy) callconv(.c) void {
+                windowFrom(data).onFrameDiscarded(feedback.?);
+            }
+        }.discarded,
     };
 
     const surface_listener: wayland.SurfaceListener = .{
