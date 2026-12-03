@@ -292,6 +292,9 @@ pub const Limits = struct {
     max_streams: u8 = 8,                    // content streams placed per frame (§16.9); ignored without stream_paths
     max_path_points: u32 = 0,               // points of all paths per frame, with as many verbs and weights, and kept for hit testing (§10.4); 0 compiles paths out
     max_paths: u32 = 256,                   // paths per frame (§10.4); ignored without max_path_points
+    max_glyphs: u32 = 64 * 1024,            // glyphs of one frame's text commands and `textRun`s (§9.4)
+    run_cache_entries: u32 = 1024,          // the run cache (§9.3, §9.4); a power of two
+    run_cache_glyphs: u32 = 64 * 1024,      // glyphs of the runs the run cache keeps
 };
 
 pub const Features = struct {
@@ -1597,6 +1600,7 @@ may be reused at once.
 |---|---|---|---|
 | strings | `(hash(bytes), MeasureKey, zoom, wrap)` | the whole text's metrics (unwrapped width, widest segment, has break), the widths of up to 16 segments, and the lines of its last wrap if there were at most 4, with the width it was wrapped at | a warm text costs one probe, not one per word, even when it wraps, and is not wrapped again at the same width |
 | segments | `(hash(bytes), MeasureKey)` | one segment's size | text that changes every frame (`"Frame 1234"`) measures only its new segments |
+| runs | `(hash(bytes), MeasureKey)` | one line's run, its glyphs in a pool of `run_cache_glyphs` (§9.4) | a warm line is copied into the frame, not shaped again |
 
 Both are open-addressed, sized by `Limits`, persistent across frames,
 and evict the least recently used entry in the probe window. Hashing is
@@ -1610,27 +1614,89 @@ almost no calls to the text contract.
 
 ### 9.4 The text contract
 
+The text contract measures and shapes: it gives a run's size, and the
+glyphs that draw it, with the face, the position and the bytes of each.
+A line is shaped once, kept by the core, and drawn from what it gave.
+*(Runs are planned: `12-font-system:03-runs-and-atlas`. Until then a
+contract declares no `zuiShape`, a command carries no run, and each
+renderer lays a command's bytes out with `zui_glyphs`' pen.)*
+
 ```zig
 const Fonts = struct {
     /// Required. Size of `run` in layout units.
     pub fn zuiMeasure(self: *Fonts, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 { ... }
+    /// Required. `run` shaped into `glyphs`, in visual order, at the size `zuiMeasure` gives it.
+    pub fn zuiShape(self: *Fonts, run: []const u8, key: zui.MeasureKey(u16), glyphs: []zui.ShapedGlyph(u16)) zui.Shaped { ... }
 
     /// Optional. Break opportunities in one paragraph; without it, after ASCII spaces.
     pub fn zuiSegment(self: *Fonts, paragraph: []const u8, breaks: *zui.BreakSink) void { ... }
-    /// Optional. `zuiMeasure` may be called from several threads at once (§15.3).
+    /// Optional. `zuiMeasure` and `zuiShape` may be called from several threads at once (§15.3).
     pub const zui_thread_safe = true;
-    /// Optional. Identifies the fonts, so a frame measured elsewhere can be checked (§19.6).
+    /// Optional. Identifies the fonts and how they shape, so a frame measured elsewhere can be checked (§19.6).
     pub fn zuiFingerprint(self: *const Fonts) u64 { ... }
 };
 ```
 
 ```zig
+pub fn ShapedGlyph(comptime FontId: type) type {   // a Context's is `Ui.ShapedGlyph`
+    return struct {
+        glyph: u32,      // the glyph's number in its face
+        font: FontId,    // the face it is drawn from: the style's, or one the contract fell back to
+        cluster: u32,    // the first byte of the characters it was shaped from, in the run
+        x: f32,          // its pen from the run's start, along the baseline
+        y: f32 = 0,      // its offset from the baseline, downward, as a mark's
+    };
+}
+
+pub const Shaped = struct {
+    size: [2]f32,        // exactly what `zuiMeasure` returns for the same run and key
+    glyph_count: u32,    // the run's glyphs, all of them, whether `glyphs` held them or not
+};
+
 pub const BreakSink = struct {
     /// A line may break before byte `offset` of the paragraph. Offsets come
     /// in increasing order; any other, or one not inside the paragraph, is ignored.
     pub fn add(self: *BreakSink, offset: usize) void
 };
 ```
+
+**Shaping.** `zuiShape` decides which face draws each character, which
+of its glyphs, and where each stands: kerning, ligatures, marks,
+contextual forms and a face fallen back to are all its own. Its glyphs
+come in visual order, left to right, each naming its cluster: the first
+byte of the characters it was shaped from, several for a ligature, and
+shared by every glyph a character decomposes into. A cluster starts at a
+character of `run`, an invalid byte being a character of its own
+(U+FFFD), and every byte belongs to the cluster that starts at or before
+it; in a run of one direction, clusters never decrease. Positions are in
+the units `zuiMeasure` returns. It writes at most `glyphs.len` glyphs
+and returns how many the run has, so a caller with too little room
+learns what it needed and nothing past the slice is touched. It is
+called on the thread that declares the frame, once for each line
+`endFrame` emits or `textRun` asks for whose run is not cached, and,
+with `zui_thread_safe`, from several threads at once on a cold frame, as
+`zuiMeasure` is (§15.3).
+
+**Measuring and drawing are one run.** `zuiShape(run, key, glyphs).size`
+is `zuiMeasure(run, key)`, bit for bit, and the run is what is drawn: no
+renderer lays text out again. Text measured one way and drawn another
+overflows its box or leaves a gap that no cache can tell from a correct
+one, so the font systems' conformance suite,
+`zui_glyphs.expectFontsConform`, holds the two to each other.
+
+**Measurement is additive at break opportunities, and nowhere else.**
+Where a paragraph may break (§9.2), what comes before and what comes
+after are shaped as if apart: for a run split there into `a` and `b`,
+`zuiMeasure(a ++ b)[0]` is `zuiMeasure(a)[0] + zuiMeasure(b)[0]` to
+within rounding, and `zuiShape(a ++ b)`'s glyphs are `zuiShape(a)`'s
+followed by `zuiShape(b)`'s, each of `b`'s moved right by `a`'s width
+and its cluster by `a`'s length. zui caches segments and wraps by
+adding, and a line's run is its segments' runs end to end. Within a
+segment nothing need be additive: a glyph's advance may depend on its
+neighbours, so `AV` may measure less than `A` and `V`. A contract with
+letter spacing counts the spacing after every glyph, including the last.
+Kerning across a break opportunity is the one effect this cannot
+express, and is usually negligible there.
 
 zui splits a text at newlines itself, so `zuiSegment` sees one paragraph
 at a time and never a newline. It is called on the thread that runs
@@ -1639,12 +1705,82 @@ is measured and again when it does not fit on one line. Its breaks are
 held in a scratch buffer of `limits.max_text_bytes` offsets, reserved
 only for a contract that declares it, which no paragraph can overflow.
 
-**Measurement must be additive over segments:** measuring two adjacent
-segments separately must sum to measuring them together. zui caches
-segments and wraps by adding, so a contract with letter spacing counts
-the spacing after every glyph, including the last. Kerning across a
-break opportunity is the one effect this cannot express, and is usually
-negligible there. A contract that shapes text returns shaped widths.
+**Runs.** The core shapes each line a frame emits once and keeps its run
+in the run cache, beside the strings (§9.3): keyed as a segment is, by
+`(hash(bytes), MeasureKey)`, its glyphs in a pool reserved at `init`,
+evicting the least recently used run in the probe window and compacting
+the pool as runs leave. A frame copies each of its lines' runs into its
+own glyphs, in layout units, so it owns everything it references (§15.2)
+and a render thread reads them while the next frame shapes. A warm line
+costs one probe and one copy, and no call to the text contract. Three
+limits join `Limits` (§4):
+
+```zig
+max_glyphs: u32 = 64 * 1024,         // glyphs of one frame's text commands and `textRun`s
+run_cache_entries: u32 = 1024,       // runs kept across frames (the run cache); a power of two
+run_cache_glyphs: u32 = 64 * 1024,   // glyphs of the runs kept
+```
+
+They fail as every limit does (§17.2). The core gives `zuiShape` what is
+left of the frame's glyphs, and a line whose run does not fit is left
+out whole, its command with it, and `max_glyphs` recorded. A run larger
+than the cache's pool is drawn from the frame's copy but not kept, so it
+is shaped again in each frame that has it, and `run_cache_glyphs` is
+recorded. A `run_cache_entries` that is not a power of two does not
+compile:
+`"zui: limits.run_cache_entries must be a power of two, got 1000"`.
+
+**Carets and hit tests are questions asked of a run.**
+
+```zig
+pub fn TextRun(comptime FontId: type) type {   // a Context's is `Ui.TextRun`
+    return struct {
+        content: []const u8,
+        glyphs: []const ShapedGlyph(FontId),   // in layout units
+        size: [2]f32,
+
+        /// Where a caret before byte `offset` of `content` stands, from the run's start.
+        pub fn caretX(self: @This(), offset: usize) f32
+        /// The byte offset whose caret stands nearest `x`; the earlier on a tie.
+        pub fn offsetAt(self: @This(), x: f32) usize
+    };
+}
+
+pub fn textRun(self: *Self, content: []const u8, text_style: TextStyle) Ui.TextRun   // one line, as `text` would draw it
+pub fn glyphs(self: *const Frame) []const Ui.ShapedGlyph       // every text command's run
+pub fn run(self: *const Frame, text: RenderCommand.Text) Ui.TextRun
+```
+
+A caret at a cluster's first byte stands at the leftmost `x` of its
+glyphs, and one at `content.len` at `size[0]`. Inside a cluster of
+several characters, as a ligature has, the cluster's advance, from its
+`x` to the next cluster's, is divided evenly among its characters; an
+offset inside a character stands at the character's start. `offsetAt`
+gives 0 left of the run and `content.len` past its end. A field finds
+its caret, a selection its edges and a click its offset this way, never
+by measuring prefixes, so a caret moves through a ligature or a kerned
+pair as it is drawn. `ui.textRun` is shaped and cached as a `text` line
+is, its glyphs copied into the frame against `max_glyphs`, and is valid
+until `endFrame`; past the limit it has no glyphs, every caret stands at
+0, and the limit is recorded.
+
+**Where runs are not read.** A renderer that draws cells, the semantics
+(§13.5) and the wire read a command's bytes. `zui_wire` sends a text
+command's bytes, style and line and not its run, and the side that draws
+shapes them again with its own fonts into a run cache of its own: the
+stream's fingerprint has checked that those fonts are the application's,
+so the run is the one the application measured. `zuiFingerprint`
+therefore covers everything that changes a run: the fonts, their order,
+the placement they lay text out for, and the shaper's own version.
+
+Compile errors, each pinned by a test:
+
+- `` "zui: MyFonts does not implement zui.Text: missing `zuiShape`" ``,
+  and `zuiShape` of another signature by name, with the expected type
+  (§16.1);
+- `"zui: textRun() needs Config.Text set to a text contract"`;
+- `"zui: glyphs() needs Config.Text set to a text contract"` and
+  `"zui: run() needs Config.Text set to a text contract"`.
 
 ---
 
@@ -2368,6 +2504,25 @@ a renderer's exhaustive `switch` covers what it draws and nothing else.
 Adding an optional command to zui never breaks an existing renderer;
 adding a base command always does, at compile time.
 
+A `text` command is one wrapped line (§9.2): its bytes, its style, its
+index among its text's lines, and its run, a range of the frame's
+glyphs, which `Frame.glyphs()` returns, shaped once by the text contract
+and kept by the core (§9.4). A renderer that draws pixels sets each
+glyph of the run at the left of the command's bounds plus its `x`, on
+the line's baseline plus its `y`, and lays nothing out; one that draws
+cells, the semantics and the wire read the bytes, and the wire sends
+them without the run, to be shaped again where they are drawn.
+
+```zig
+pub const Text = struct {             // RenderCommand.Text: one wrapped line
+    content: []const u8,              // its UTF-8, which cells, semantics and the wire read
+    style: TextStyle,
+    line: u32,                        // its index among its text's lines
+    first_glyph: u32,                 // into Frame.glyphs(): its run, in visual order
+    glyph_count: u32,
+};
+```
+
 A `path` (§10.4) carries no points itself. Its payload says where its
 data starts in the frame's columns, which `Frame.paths()` returns, and
 its bounds are the box of its points, controls included, grown by its
@@ -2832,7 +2987,7 @@ reads as the run from `first_edge`, `edge_count` long.
 | `rectangle` | a solid rectangle, its color first, its border widths zero |
 | `border` | a solid rectangle, transparent first, its color second, its widths |
 | `gradient` | a `linear_gradient` rectangle: with d = (cos angle, sin angle), the bounds' width w and height h in pixels and their centre (x, y), length = abs(w·d.x) + abs(h·d.y); step = d / length and start = 0.5 − (step_x·x + step_y·y), or step 0 and start 0.5 when length is 0 |
-| `text` | a glyph for each glyph `zui_glyphs` lays out (§9.4) that covers a pixel, in the style's color; bounds are its coverage's rectangle and `atlas` its texels |
+| `text` | a glyph for each glyph of the command's run (§9.4, §13.1) that covers a pixel, in the style's color; bounds are its coverage's rectangle and `atlas` its texels |
 | `image` | an image, its tint and corners, source 0, 0, 1, 1 |
 | `shadow` | a shadow: the bounds moved by the offset and grown by the spread on every side, the spread first raised to at least minus half the shorter side; each radius grown by the spread times m (§13.6.4), then clamped to half the shorter side |
 | `clip_begin`, `clip_end` | none: the clip stack; an entry is the device bounding box of the clip through its transforms, intersected with the enclosing entry |
@@ -7362,7 +7517,11 @@ pub fn Decoder(comptime Ui: type) type    // init(gpa, .of(Ui)); next(reader): .
 - **The fonts.** A stream's header carries the text contract's
   fingerprint, and a renderer whose fonts differ rejects it rather than
   drawing overflowing text. When either side has no `zuiFingerprint`,
-  nothing is checked.
+  nothing is checked. A text command is written as its bytes, style and
+  line, not its run; the decoder shapes it again with the drawing side's
+  fonts, into a run cache of its own that `Capacity` reserves, so the
+  run drawn is the one the application measured wherever the
+  fingerprints agree (§9.4).
 - **Limits.** Encoding allocates only in `init`; the decoder reserves
   what `Capacity` says (by default what the context's limits allow) and
   fails a message that does not fit with `error.CapacityExceeded`, since

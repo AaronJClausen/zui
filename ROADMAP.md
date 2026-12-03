@@ -213,7 +213,6 @@ last package has landed.
 | `21-windowing:02-popup-surfaces` | `core/src/`, `hosts/native/` | `21-windowing:01-window-operations`, `19-present:03-hosts-keep-time` | |
 | `21-windowing:03-touch-and-pen` | `hosts/native/` | `20-input:04-hosts-adopt` | |
 | `21-windowing:09-games-input` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
-| `12-font-system:01-contract` | `SPEC.md`, `core/src/`, `text/glyphs/` | `17-draw:02-scene-builder`, `20-input:01-contract` | |
 | `12-font-system:03-runs-and-atlas` | `core/src/`, `text/`, `draw/` | `12-font-system:01-contract`, `12-font-system:02-own-face`, `17-draw:05-renderers-on-draw` | |
 | `12-font-system:04-shaping` | `text/` | `12-font-system:03-runs-and-atlas` | |
 | `12-font-system:05-bidirectional-and-complex` | `text/` | `12-font-system:04-shaping` | |

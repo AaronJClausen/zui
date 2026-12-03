@@ -28,6 +28,13 @@ A line is laid out once, when it is measured, and drawn from that.
   RGBA layout spends four bytes on one byte of coverage. Each glyph's
   origin is rounded to a whole pixel by itself
   (`text/glyphs/src/pixel_grid.zig:60`).
+- **From `12-font-system:01-contract`.** Each frame copies its lines'
+  runs, about 20 bytes a glyph, into memory it owns (SPEC.md §9.4,
+  §15.2); that copy is measured against SPEC.md §20.2's budget for 1,000
+  warm texts. The font systems' conformance suite finds `zuiShape`'s key
+  and glyph types by reflection, since `zui_glyphs` cannot import `zui`,
+  so a font system that declares `zuiShape` is held to its rules with no
+  change to the suite.
 
 **Plan.** The run cache, and commands that carry runs. An atlas keyed by
 face, glyph, size and a fraction of a pixel, with eviction, uploads of

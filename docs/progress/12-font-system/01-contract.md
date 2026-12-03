@@ -15,7 +15,7 @@ SPEC.md §9 lets text be shaped once and drawn from the result.
   only the atlas survives a frame in a renderer. The caches are keyed by
   size × zoom, so an animated size misses everything
   (`core/src/text.zig:370`), and the widgets find a caret by measuring
-  every prefix (`core/zui_widgets/zui_widgets.zig:3257`).
+  every prefix (`core/zui_widgets/zui_widgets.zig:3820`).
 - **F-12: The text rules forbid shaping.** `zui_glyphs.layOut` is a pen
   that adds one advance per codepoint in one font
   (`text/glyphs/src/layout.zig:53`). A renderer reaches fonts through
@@ -40,11 +40,11 @@ drawing to the same run.
 
 **Done when.**
 
-- [ ] SPEC.md §9.4 and §13.1 state the contract, the run and what the
+- [x] SPEC.md §9.4 and §13.1 state the contract, the run and what the
   command carries
-- [ ] `docs/roadmap/12-font-system/README.md`'s rules are rewritten to
+- [x] `docs/roadmap/12-font-system/README.md`'s rules are rewritten to
   match
-- [ ] the font systems' conformance suite is rewritten on the new rules,
+- [x] the font systems' conformance suite is rewritten on the new rules,
   to fail on today's pen
 
 **To settle.** Whether the wire sends runs or bytes; default: bytes,
@@ -54,4 +54,31 @@ shaped again where they are drawn, guarded by the fingerprint as now.
 
 **Spec.** §9.4, §13.1, which this item rewrites.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §9.4 states the contract: `zuiMeasure` and a
+required `zuiShape`, which writes a run of `ShapedGlyph`s (glyph, face,
+cluster, position) into the slice it is given and returns its size,
+exactly `zuiMeasure`'s, and its full glyph count; measurement additive
+at break opportunities and nowhere else, a run split there being its
+parts' runs end to end; the run cache beside the strings, with three
+limits, `max_glyphs`, `run_cache_entries` and `run_cache_glyphs`, and
+how each fails; each frame owning a copy of its runs, so a render thread
+reads them while the next frame shapes; `TextRun` with `caretX` and
+`offsetAt`, `ui.textRun`, `Frame.glyphs()` and `Frame.run()`; and the
+compile errors, quoted only. §13.1 gives `RenderCommand.Text` its run,
+`first_glyph` and `glyph_count` into `Frame.glyphs()`, beside its bytes.
+The *To settle* is taken on its default: the wire sends bytes, shaped
+again where they are drawn, the fingerprint covering whatever changes a
+run (`docs/roadmap/decisions.md`). The conformance suite
+(`text/glyphs/src/conformance.zig`) holds measuring and drawing to one
+run: `zuiShape`'s, or `layOut`'s for a font system that declares none,
+whose size must be `zuiMeasure`'s bit for bit, whose glyphs stand inside
+it and name characters as clusters, which split at its breaks is its
+parts' runs end to end, and which, shaped into too little room, writes
+only what fits and counts the rest. The rule that a glyph's advance is
+its codepoint's alone is gone: box fonts that kern within a word pass,
+and fonts that measure kerned and draw with the pen, that kern or
+substitute across a break, or that count only what fit each fail with
+their own error. `zui_truetype` still conforms, on the pixel grid and in
+cells, drawn by the pen. The code of the contract, its limits and its
+compile-error cases come with `12-font-system:03-runs-and-atlas`, as
+ARCHITECTURE.md §7 says.

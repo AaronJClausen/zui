@@ -16,18 +16,18 @@ and subpixel positions; shaping; bidirectional and complex scripts;
 fallback and the system's fonts.
 
 **What the platform plan changes.** D-02 (*Text that is shaped*, under
-*Made* in `docs/roadmap/decisions.md`) replaces the first rule below,
-that commands carry the text and its style, not glyphs: a command
-carries its shaped run beside its bytes, which cells, semantics and the
-wire still read, and measurement is additive at break opportunities
-only, no longer glyph by glyph. D-01 (*The scope*) makes the face, the
-shaper and the rasterizer zui's own, so the "later" implementations the
-layers' table names (FreeType, HarfBuzz, the platforms' faces) are no
+*Made* in `docs/roadmap/decisions.md`) replaced the rule that commands
+carry the text and its style, not glyphs: a command carries its shaped
+run beside its bytes, which cells, semantics and the wire still read,
+and measurement is additive at break opportunities only, no longer glyph
+by glyph. `12-font-system:01-contract` wrote it into SPEC.md §9.4 and
+§13.1 and the rules below. D-01 (*The scope*) makes the face, the shaper
+and the rasterizer zui's own, so the "later" implementations the layers'
+table once named (FreeType, HarfBuzz, the platforms' faces) are no
 longer the plan: zui's own face (`12-font-system:02-own-face`) has
 replaced stb_truetype, and its runs, atlas and shaper
 (`12-font-system:03-runs-and-atlas`, `12-font-system:04-shaping`)
-replace `zui_glyphs`' pen. The layers and rules below are as they stood
-before the plan; `12-font-system:01-contract` rewrites them.
+replace `zui_glyphs`' pen.
 
 **The layers.** Every mature text stack splits text into the same parts:
 Skia (typeface, font, shaper, text blob), cosmic-text (fontdb for
@@ -42,20 +42,32 @@ atlas that grows, which the renderer backend uploads):
 |---|---|---|---|
 | source | a name, a file, embedded bytes, a system font | font bytes | `zui_fonts`; a host's system fonts (DirectWrite, fontconfig, CoreText), as a host service |
 | face | font bytes | metrics, glyph ids, outlines or bitmaps | `zui_truetype`, zui's own; FreeType; DirectWrite and CoreText faces; bitmap faces |
-| layout | a run and a `MeasureKey` | positioned glyphs and their extent | one per-glyph pen in `zui_glyphs`, additive as SPEC.md §9.4 requires; a shaper (HarfBuzz) and font fallback later |
+| shaping | a line and a `MeasureKey` | a run: glyphs with their faces, positions and clusters, and its size | today one per-glyph pen in `zui_glyphs`; the contract's `zuiShape`, kept by the core and carried by the command (`12-font-system:03-runs-and-atlas`), zui's own shaper (`12-font-system:04-shaping`) and fallback (`12-font-system:06-system-font-fallback`) |
 | raster | a glyph at a size | coverage, SDF, color, or nothing | `zui_truetype`'s, FreeType, platform rasterizers; nothing for a renderer that draws cells or outlines |
 | atlas | rasters | texels in a cache with dirty rectangles | `zui_glyphs`, in the texel layout each renderer asks for |
-| draw | positioned glyphs and an atlas | pixels or cells | each renderer |
+| draw | a command's run and an atlas, or its bytes for cells | pixels or cells | each renderer, laying nothing out |
 
 **The rules it keeps:**
 
-- **One layout, two readers** *(replaced by D-02)*. A text's
-  `zuiMeasure` and its drawing take their glyph positions from the same
-  function, in `zui_glyphs`. A renderer places what the layout gives it
-  and advances no pen of its own. Commands carry the text and its style,
-  not glyphs, so frames and the wire stay as they are; a remote renderer
-  runs the same layout, which the text contract's `zuiFingerprint`
-  guards.
+- **One run, measured and drawn.** The text contract measures a line
+  (`zuiMeasure`) and shapes it (`zuiShape`) into one run: glyphs with
+  their faces, positions and the bytes each came from, whose size is
+  exactly what it measures. The core shapes each line once, keeps the
+  run in its run cache beside the strings, and copies it into the frame,
+  where the `text` command carries it beside its bytes. A renderer
+  places the run's glyphs and lays nothing out; cells, the semantics and
+  the wire read the bytes. Carets, selections and hit tests are
+  questions asked of a run (`TextRun.caretX`, `offsetAt`), never
+  prefixes measured. (SPEC.md §9.4, §13.1.)
+- **Additive at break opportunities, and nowhere else.** Split where a
+  line may break, a run measures as its parts do and is their runs end
+  to end, so the core caches segments and wraps by adding. Within a
+  segment a glyph's advance may depend on its neighbours: kerning,
+  ligatures, marks and fallback are the shaper's.
+- **The wire sends bytes.** `zui_wire` carries a text command's bytes,
+  not its run; the side that draws shapes them again with its own fonts,
+  which the stream's `zuiFingerprint` has checked are the application's,
+  so the run is the one that was measured.
 - **The renderer declares what it draws, the font system provides it.**
   As a renderer declares `zui_commands` and `zui_output_formats`, it
   declares the glyph placement it can draw (`glyph_placement`): on a
@@ -65,10 +77,11 @@ atlas that grows, which the renderer backend uploads):
   such, and on a GPU, with its own advances. This is how the terminal
   runs the tour.
 - **Core stays out of fonts.** The text contract in `zui_core` (SPEC.md
-  §9.4: `zuiMeasure`, `zuiSegment`, `zuiFingerprint`, `FontId`,
-  `MeasureKey`) does not import `zui_glyphs`. What font systems and
-  renderers agree on lives in `zui_glyphs`, as does its conformance
-  suite, since `zui_testing` is part of core.
+  §9.4: `zuiMeasure`, `zuiShape`, `zuiSegment`, `zuiFingerprint`,
+  `FontId`, `MeasureKey`, `ShapedGlyph`, `TextRun`) does not import
+  `zui_glyphs`. What font systems and renderers agree on lives in
+  `zui_glyphs`, as does its conformance suite, since `zui_testing` is
+  part of core.
 - **Text looks its best with no setup.** Out of the box, text is drawn
   in `zui_fonts`' typefaces through `zui_truetype`: an application that
   names no fonts gets Atkinson Hyperlegible as font 0. A renderer's or
@@ -99,7 +112,11 @@ of it:
   reserved at `init`, packs it in rows, and lays it out in the
   `TexelLayout` the renderer asks for (sokol's and raylib's RGBA, the
   browser's RG8);
-- `expectFontsConform`, the font systems' conformance suite.
+- `expectFontsConform`, the font systems' conformance suite, which holds
+  a font system's measuring and drawing to one run: `zuiShape`'s, or the
+  pen's for a font system that declares none, the size of which is what
+  `zuiMeasure` gives, additive and drawn end to end at break
+  opportunities and free to shape between them.
 
 **Done when:** stb_truetype is gone; no renderer walks codepoints;
 kerned pairs and ligatures draw; Unicode's segmentation, line-breaking
@@ -116,7 +133,6 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `12-font-system:01-contract` The text contract | not started |
 | `12-font-system:03-runs-and-atlas` Runs in the command, and a new atlas | not started |
 | `12-font-system:04-shaping` Shaping | not started |
 | `12-font-system:05-bidirectional-and-complex` Bidirectional and complex scripts | not started |

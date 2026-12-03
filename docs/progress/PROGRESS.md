@@ -230,6 +230,7 @@ In progress: [the group](../roadmap/12-font-system/README.md).
 
 | Item | Status |
 |---|---|
+| [`12-font-system:01-contract`](12-font-system/01-contract.md) The text contract | done |
 | [`12-font-system:02-own-face`](12-font-system/02-own-face.md) zui's own face | done |
 
 ## 15-charter: Charter
