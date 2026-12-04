@@ -372,8 +372,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         const Placement = union(enum) {
             among_others,
             material_batch: u32,
-            backdrop_blur_batch: u32,
+            backdrop_blur_batch: BackdropBlurBatch,
         };
+
+        const BackdropBlurBatch = struct { command: u32, radius_pixels: f32 };
 
         /// A region of the frame drawn as nothing: the commands from a clip
         /// or transform to its end.
@@ -756,7 +758,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                         .gradient => try pass.fillGradient(bounds, payload),
                         .shadow => try pass.castShadow(bounds, payload),
                         .backdrop_blur => if (pass.device.backdrop_blurs) {
-                            try pass.fillRectangleAs(.{ .backdrop_blur_batch = index }, bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.tint);
+                            try pass.fillRectangleAs(.{ .backdrop_blur_batch = .{ .command = index, .radius_pixels = pass.pixelLength(payload.radius) } }, bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.tint);
                         } else {
                             pass.builder.diagnostics.lower(.backdrop_blur);
                             try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.tint);
@@ -1514,7 +1516,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 switch (placement) {
                     .among_others => unreachable,
                     .material_batch => |command_index| batch_alone.material_command = command_index,
-                    .backdrop_blur_batch => |command_index| batch_alone.backdrop_blur_command = command_index,
+                    .backdrop_blur_batch => |blur| {
+                        batch_alone.backdrop_blur_command = blur.command;
+                        batch_alone.backdrop_blur_radius = blur.radius_pixels;
+                    },
                 }
                 return record;
             }

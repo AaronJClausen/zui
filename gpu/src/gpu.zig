@@ -39,6 +39,58 @@ pub const MaterialParameters = [8]f32;
 pub const Material = struct {
     description: u16,
     parameters: MaterialParameters = @splat(0),
+
+    /// A pattern between two colors, moved by its phase, drawn by
+    /// `pipelines.patternMaterial`, which a renderer lists at `description`
+    /// among its materials. Its colors are packed into the material's
+    /// parameters two channels to a parameter, and `material` makes the
+    /// `Material` a frame names:
+    ///
+    /// ```zig
+    /// const sea: zui_gpu.Material.PatternMaterial = .{ .pattern = .aurora, .first = .rgb(0x10304a), .second = .rgb(0x40e0a0), .phase = seconds / 8 };
+    /// ui.open(.{ .decoration = .{ .background = .rgb(0x1a3050), .material = sea.material() } });
+    /// ```
+    pub const PatternMaterial = struct {
+        pattern: Pattern = .solid,
+        first: zui.Color,
+        second: zui.Color = .transparent,
+        /// Where the pattern is in its cycle, in turns; a pattern moves as
+        /// its phase grows.
+        phase: f32 = 0,
+        /// The width of one wave of `aurora`, in pixels.
+        scale: f32 = 48,
+        /// Its place among the renderer's materials; `zui_gpu_renderer`'s
+        /// and `zui_webgl`'s renderers list it first.
+        description: u16 = 0,
+
+        pub const Pattern = enum(u8) {
+            /// `first` alone.
+            solid,
+            /// `first` with a soft band of `second` sweeping across it
+            /// from the top left to the bottom right once per turn of the
+            /// phase.
+            sheen,
+            /// `first` and `second` flowing into each other in waves.
+            aurora,
+        };
+
+        pub fn material(self: PatternMaterial) Material {
+            return .{ .description = self.description, .parameters = .{
+                twoChannels(self.first.r, self.first.g),
+                twoChannels(self.first.b, self.first.a),
+                twoChannels(self.second.r, self.second.g),
+                twoChannels(self.second.b, self.second.a),
+                @floatFromInt(@intFromEnum(self.pattern)),
+                self.phase,
+                self.scale,
+                0,
+            } };
+        }
+
+        fn twoChannels(high: u8, low: u8) f32 {
+            return @floatFromInt(@as(u16, high) * 256 + low);
+        }
+    };
 };
 
 /// A material's shader in each language. It draws one rectangle primitive

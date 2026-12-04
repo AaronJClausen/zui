@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const primitives = @import("primitives.zig");
 const scene_ = @import("scene.zig");
+const BlurTaps = @import("blur_taps.zig").BlurTaps;
 const AffineMap = primitives.AffineMap;
 const Transform = primitives.Transform;
 const GlyphAtlas = scene_.GlyphAtlas;
@@ -163,22 +164,44 @@ pub const DrawOptions = struct {
 /// scene's handles are `Image`s, or have no images, and otherwise a value
 /// with `fn imageOf(images, handle) zui_draw.reference.Image`.
 pub fn drawScene(scene: anytype, target: anytype, images: anytype) void {
-    executeScene(scene, target, images, .{});
+    executeScene(scene, target, images, null, .{});
 }
 
 /// `drawScene` with `options`' mistake made, for a test of a suite.
 pub fn drawSceneWith(scene: anytype, target: anytype, images: anytype, comptime options: DrawOptions) void {
-    executeScene(scene, target, images, options);
+    executeScene(scene, target, images, null, options);
+}
+
+/// A texel of a backdrop blur's first pass, blurred along rows, held as a
+/// GPU renderer holds it in its `rgba16_float` intermediate.
+pub const BlurredTexel = [4]f16;
+
+/// `drawScene`, and before each backdrop blur's tint, what lies beneath
+/// its touched pixels blurred as a GPU renderer blurs it: a Gaussian of the
+/// blur's radius along rows into `blurred_rows`, then along columns, drawn
+/// times the tint's coverage. Each tap's sample is clamped to the region's
+/// first and last pixel centres and interpolated between the two pixels
+/// either side. `blurred_rows` holds at least the target's pixels; a scene
+/// built without `Device.backdrop_blurs` has no blur to draw.
+///
+/// ```zig
+/// const blurred_rows = try gpa.alloc(zui_draw.reference.BlurredTexel, width * height);
+/// builder.build(commands, params, &fonts, .{ .backdrop_blurs = true });
+/// zui_draw.reference.drawSceneBlurringBackdrops(builder.scene(), target, {}, blurred_rows);
+/// ```
+pub fn drawSceneBlurringBackdrops(scene: anytype, target: anytype, images: anytype, blurred_rows: []BlurredTexel) void {
+    executeScene(scene, target, images, blurred_rows, .{});
 }
 
 /// Marks in `map` every kind each primitive of `scene` draws over each
 /// pixel with a coverage and an alpha above zero, as `drawScene` would
-/// draw it, over what `map` holds.
+/// draw it, over what `map` holds; a backdrop blur's blurred pixels as
+/// its tint's rectangle.
 pub fn markKinds(scene: anytype, map: KindMap, images: anytype) void {
-    executeScene(scene, map, images, .{});
+    executeScene(scene, map, images, null, .{});
 }
 
-fn executeScene(scene: anytype, target: anytype, images: anytype, comptime options: DrawOptions) void {
+fn executeScene(scene: anytype, target: anytype, images: anytype, blurred_rows: ?[]BlurredTexel, comptime options: DrawOptions) void {
     const Scene = @TypeOf(scene);
     const Primitive = @typeInfo(@FieldType(Scene, "primitives")).pointer.child;
     const Color = @FieldType(@FieldType(Primitive, "rectangle"), "first");
@@ -187,9 +210,9 @@ fn executeScene(scene: anytype, target: anytype, images: anytype, comptime optio
     const Executor = PrimitiveExecutor(@TypeOf(target), Color, options);
     const width = @min(scene.target_size[0], target.width);
     const height = @min(scene.target_size[1], target.height);
-    for (scene.primitives) |*primitive| {
+    var next_batch: usize = 0;
+    for (scene.primitives, 0..) |*primitive, primitive_index| {
         const touched = within(scene.touchedPixels(primitive), width, height);
-        if (touched.isEmpty()) continue;
         const header = primitive.header;
         const executor: Executor = .{
             .target = target,
@@ -197,6 +220,13 @@ fn executeScene(scene: anytype, target: anytype, images: anytype, comptime optio
             .to_local = if (header.transform == 0) null else scene.transforms[header.transform].to_local,
             .touched = touched,
         };
+        while (next_batch < scene.batches.len and scene.batches[next_batch].first_primitive <= primitive_index) : (next_batch += 1) {
+            const batch = scene.batches[next_batch];
+            if (batch.backdrop_blur_command == null or batch.primitive_count == 0 or batch.first_primitive != primitive_index) continue;
+            if (touched.isEmpty() or header.kind != .rectangle) continue;
+            executor.blurredBackdrop(&primitive.rectangle, header.corner_shape, batch.backdrop_blur_radius, blurred_rows);
+        }
+        if (touched.isEmpty()) continue;
         switch (header.kind) {
             .rectangle => switch (header.fill) {
                 .solid => executor.solidRectangle(&primitive.rectangle, header.corner_shape),
@@ -440,6 +470,50 @@ fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime 
             }
         }
 
+        /// What lies beneath `tint`'s touched pixels, blurred along rows
+        /// into `blurred_rows` and then along columns, drawn times the
+        /// tint's coverage; with no `blurred_rows`, or too few, nothing is
+        /// drawn but the kinds marked.
+        fn blurredBackdrop(self: Self, tint: *const Records.Rectangle, shape: zui.CornerShape, radius_pixels: f32, blurred_rows: ?[]BlurredTexel) void {
+            const region = self.touched;
+            const region_width: usize = @intCast(region.right - region.left);
+            const region_height: usize = @intCast(region.bottom - region.top);
+            const intermediate: []BlurredTexel = if (marks_kinds) &.{} else intermediate: {
+                const rows = blurred_rows orelse return;
+                if (rows.len < region_width * region_height) return;
+                break :intermediate rows[0 .. region_width * region_height];
+            };
+            const taps: BlurTaps = .gaussian(radius_pixels);
+            if (!marks_kinds) {
+                const blurred: BlurredRegion = .{ .region = region, .taps = &taps };
+                for (0..region_height) |row| for (0..region_width) |column| {
+                    const x = region.left + @as(i32, @intCast(column));
+                    const y = region.top + @as(i32, @intCast(row));
+                    const sum = blurred.alongRows(self.target, pixelCentre(x, y)[0], y);
+                    intermediate[row * region_width + column] = .{ @floatCast(sum[0]), @floatCast(sum[1]), @floatCast(sum[2]), @floatCast(sum[3]) };
+                };
+            }
+            var y = region.top;
+            while (y < region.bottom) : (y += 1) {
+                var x = region.left;
+                while (x < region.right) : (x += 1) {
+                    const centre = pixelCentre(x, y);
+                    const clip = clipCoverage(centre, self.clip);
+                    if (clip == 0) continue;
+                    const level = quantize(shapeCoverage(self.localPoint(centre), tint.bounds, tint.radii, shape, self.to_local) * clip);
+                    if (level == 0) continue;
+                    if (marks_kinds) {
+                        self.mark(x, y, if (level == 255) .rectangle_interior else .rectangle_edge);
+                        continue;
+                    }
+                    const blurred: BlurredRegion = .{ .region = region, .taps = &taps };
+                    const sum = blurred.alongColumns(intermediate, x, centre[1]);
+                    const coverage = unorm[level];
+                    self.over(x, y, .{ sum[0] * coverage, sum[1] * coverage, sum[2] * coverage, sum[3] * coverage });
+                }
+            }
+        }
+
         fn fade(x: f32) f32 {
             return if (mutation == .shadow_fade) x else smoothstep(x);
         }
@@ -474,6 +548,62 @@ fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime 
         }
     };
 }
+
+/// A backdrop blur's taps over its region, each sample clamped to the
+/// region's first and last pixel centres and interpolated between the two
+/// pixels either side, in the order the GPU's shader sums them.
+const BlurredRegion = struct {
+    region: PixelBox,
+    taps: *const BlurTaps,
+
+    fn alongRows(blurred: BlurredRegion, target: anytype, along: f32, y: i32) [4]f32 {
+        const row_start = @as(usize, @intCast(y)) * target.width;
+        return blurred.sum(along, blurred.region.left, blurred.region.right, struct {
+            texels: @TypeOf(target.texels),
+            row_start: usize,
+            fn at(texels: @This(), index: i32) [4]f32 {
+                const held = texels.texels[texels.row_start + @as(usize, @intCast(index))];
+                return .{ loaded(held[0]), loaded(held[1]), loaded(held[2]), loaded(held[3]) };
+            }
+        }{ .texels = target.texels, .row_start = row_start });
+    }
+
+    fn alongColumns(blurred: BlurredRegion, intermediate: []const BlurredTexel, x: i32, along: f32) [4]f32 {
+        const region_width: usize = @intCast(blurred.region.right - blurred.region.left);
+        const column: usize = @intCast(x - blurred.region.left);
+        return blurred.sum(along, blurred.region.top, blurred.region.bottom, struct {
+            intermediate: []const BlurredTexel,
+            region_width: usize,
+            column: usize,
+            top: i32,
+            fn at(rows: @This(), index: i32) [4]f32 {
+                const held = rows.intermediate[@as(usize, @intCast(index - rows.top)) * rows.region_width + rows.column];
+                return .{ held[0], held[1], held[2], held[3] };
+            }
+        }{ .intermediate = intermediate, .region_width = region_width, .column = column, .top = blurred.region.top });
+    }
+
+    fn sum(blurred: BlurredRegion, along: f32, first: i32, end: i32, texels: anytype) [4]f32 {
+        const first_centre = @as(f32, @floatFromInt(first)) + 0.5;
+        const last_centre = @as(f32, @floatFromInt(end)) - 0.5;
+        const last_index: i32 = @intFromFloat(last_centre - 0.5);
+        var total: [4]f32 = @splat(0);
+        const taps = blurred.taps;
+        for (taps.offsets[0..taps.count], taps.weights[0..taps.count]) |offset, weight| {
+            const sampled = clamp(along + offset, first_centre, last_centre) - 0.5;
+            const near = @floor(sampled);
+            const far_share = sampled - near;
+            const near_index: i32 = @intFromFloat(near);
+            const far_index = @min(near_index + 1, last_index);
+            const near_texel = texels.at(near_index);
+            const far_texel = texels.at(far_index);
+            for (&total, near_texel, far_texel) |*channel, near_value, far_value| {
+                channel.* += (near_value + (far_value - near_value) * far_share) * weight;
+            }
+        }
+        return total;
+    }
+};
 
 fn halved(widths: [4]f32) [4]f32 {
     return .{ widths[0] * 0.5, widths[1] * 0.5, widths[2] * 0.5, widths[3] * 0.5 };

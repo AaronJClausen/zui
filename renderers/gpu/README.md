@@ -11,6 +11,10 @@ nothing.
 `zui_gpu_renderer.Default` names this target's backends: Direct3D 12
 (`zui_gpu_direct3d`) on Windows; Vulkan (`zui_gpu_vulkan`), then OpenGL
 and OpenGL ES (`zui_gpu_gl`), on Linux; OpenGL then OpenGL ES elsewhere.
+Its one material is zui's pattern material,
+`zui_gpu.pipelines.patternMaterial(.color)`, which
+`zui_gpu.Material.PatternMaterial` names, as the tour's Harbour map
+draws its sea under *Satellite*.
 
 ```zig
 // build.zig, with `zui` the dependency from the main README
@@ -176,8 +180,9 @@ ZUI_GPU_BACKENDS=none zig build tour                      # the same, on any tar
   alone.
 - A window on another display than the one the backend started on is
   refused by OpenGL with `error.SurfaceUnsupported`.
-- `zui_gpu.Material` offers no patterns, so the tour's Harbour map draws
-  its materials as their fallbacks.
+- Direct3D 12 draws zui's pattern material as its fallback until its
+  DXBC is compiled on Windows, counted in
+  `gpuDiagnostics().lowered_materials`.
 - Through the CPU renderer, every window is drawn in SDR, an
   `.scrgb_fp16` one counted in `cpu_renderer.presentation`, and an
   `.scrgb_fp16` `offscreen` surface is refused
@@ -203,23 +208,24 @@ From this directory:
 - `zig build conformance`, on each backend `Default` names here (Vulkan,
   OpenGL and OpenGL ES on Linux), with its debug layer where it has one:
   the renderer suite offscreen, at a scale of 1 with backdrop blurs and
-  a material of its own (`src/solid_material.zig`), and against the CPU
-  reference at scales of 1, 1.25, 1.5 and 2, offscreen in `.sdr` and
-  `.scrgb_fp16` and presented to a window never shown in each format the
-  backend presents (a Win32 window; a Wayland surface with no role, or
-  an X11 window never mapped with `ZUI_HOST_BACKEND=x11`), printing the
-  largest difference at each; a second window attached, drawn and
-  detached and the first resized with an allocator that fails after
-  `init`; the swapchain read back after the present pass, upright, an
-  scRGB one's at the SDR white; an scRGB window refused where the
-  backend presents none; and, on Direct3D 12, a window resized behind
-  the renderer's back, then destroyed. With `ZUI_GPU_BACKENDS=none` set
-  for its `init`, every scene of the test card presented into a window
-  through the CPU renderer, read back from what the compositor or X
-  server reads, each its approved image pixel for pixel, with an
-  allocator that fails after `init`. It reruns every time, since what it
-  checks depends on the display the environment names.
-  `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP; on Linux, Mesa's
+  a material of its own (`src/solid_material.zig`); zui's pattern
+  material drawing its first color alone and aurora's waves between its
+  two; and against the CPU reference at scales of 1, 1.25, 1.5 and 2,
+  offscreen in `.sdr` and `.scrgb_fp16` and presented to a window never
+  shown in each format the backend presents (a Win32 window; a Wayland
+  surface with no role, or an X11 window never mapped with
+  `ZUI_HOST_BACKEND=x11`), printing the largest difference at each; a
+  second window attached, drawn and detached and the first resized with
+  an allocator that fails after `init`; the swapchain read back after
+  the present pass, upright, an scRGB one's at the SDR white; an scRGB
+  window refused where the backend presents none; and, on Direct3D 12, a
+  window resized behind the renderer's back, then destroyed. With
+  `ZUI_GPU_BACKENDS=none` set for its `init`, every scene of the test
+  card presented into a window through the CPU renderer, read back from
+  what the compositor or X server reads, each its approved image pixel
+  for pixel, with an allocator that fails after `init`. It reruns every
+  time, since what it checks depends on the display the environment
+  names. `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP; on Linux, Mesa's
   llvmpipe is reached with
   `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1`,
   and its lavapipe with

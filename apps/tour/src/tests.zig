@@ -1434,6 +1434,37 @@ test "a material without patterns is not shown as one" {
     try testing.expect(!KitFor(NumberedMaterials).draws_material_patterns);
 }
 
+test "a material handle that declares the patterns it makes itself from is shown as one" {
+    const PatternedMaterials = struct {
+        pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+        pub const zui_commands: zui.CommandSet = .initOne(.material);
+        pub const MaterialHandle = NamedMaterial;
+
+        const NamedMaterial = struct {
+            pattern_index: u8,
+
+            pub const PatternMaterial = struct {
+                pattern: Pattern = .flat,
+                first: zui.Color,
+                second: zui.Color = .transparent,
+                phase: f32 = 0,
+                scale: f32 = 48,
+
+                pub const Pattern = enum { flat, waves };
+
+                pub fn material(self: @This()) NamedMaterial {
+                    return .{ .pattern_index = @intFromEnum(self.pattern) };
+                }
+            };
+        };
+
+        pub fn zuiSubmit(_: *@This(), _: zui.Surface, _: anytype) !void {}
+    };
+    const kit = KitFor(PatternedMaterials);
+    try testing.expect(kit.draws_material_patterns);
+    try testing.expectEqual(1, kit.materialOfPattern(.{ .pattern = .waves, .first = .black }).pattern_index);
+}
+
 test "F12 opens zui_debug's panel over the overview, listing its elements, and closes it" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var harness: Harness(kit) = .{};

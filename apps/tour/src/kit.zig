@@ -95,7 +95,15 @@ pub fn Kit(comptime spec: Spec) type {
         /// The renderer's materials, which the Harbour map's *Satellite*
         /// sea shows only when they offer the patterns it picks between.
         pub const Material = config.MaterialHandle;
-        pub const draws_material_patterns = config.commands.contains(.material) and shared.offersPatterns(Material);
+        /// The patterns the renderer's materials offer: its material
+        /// handle itself, or the `PatternMaterial` the handle declares.
+        pub const PatternMaterial = shared.PatternMaterialOf(Material);
+        pub const draws_material_patterns = config.commands.contains(.material) and shared.offersPatterns(PatternMaterial);
+
+        /// `pattern` as the renderer's material handle.
+        pub fn materialOfPattern(pattern: PatternMaterial) Material {
+            return if (PatternMaterial == Material) pattern else pattern.material();
+        }
 
         /// The screens this renderer draws everything of, in the order
         /// Ctrl+PgDn steps through them.

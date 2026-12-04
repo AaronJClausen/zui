@@ -47,17 +47,21 @@ the canvas (the GPU renderer's `restartBackend`), keeping every buffer
 `init` reserved, the glyph atlas written whole with the next frame and
 images made again by `makeImage`. `sceneOverflows` counts the frames
 whose scene was full and the blurs past a frame's 16 drawn as their
-tint; `lastFrame` says what the last frame sent the GPU.
-`RendererWith(options)` is the same renderer built with the GPU
-renderer's `Options`: the application's materials, made with GLSL ES
-code, as `.materials`, or other backends, as its tests run it on a
-recording one.
+tint; `lastFrame` says what the last frame sent the GPU. `makeImage`,
+`updateImage` and `destroyImage` make the frames' `zui_gpu.Image`s. Its
+one material is zui's pattern material,
+`zui_gpu.pipelines.patternMaterial`, the first, which
+`zui_gpu.Material.PatternMaterial` names: a pattern between two colors
+(`solid`, `sheen`, `aurora`) moved by its phase, as the tour's Harbour
+map draws its sea under *Satellite*. `RendererWith(options)` is the same
+renderer built with the GPU renderer's `Options`: the application's
+materials, made with GLSL ES code, as `.materials`, or other backends,
+as its tests run it on a recording one.
 
-Not checked yet: images, which the GPU renderer makes with `makeImage`
-but no check draws on the page. The tour's Harbour map draws its
-satellite sea only with a material handle that has patterns, which
-`zui_gpu.Material` does not, so the page shows the chart there, as the
-native GPU renderer does.
+`hosts/web`'s `test-draw` draws a frame of images through it and the
+tour's frames, backdrop blurs among them, and compares each with the CPU
+reference; the pattern material's pixels are compared with nothing yet,
+since the reference draws a material as its fallback.
 
 Everything in it compiles for `wasm32-freestanding`; off WebAssembly the
 backend does not start.

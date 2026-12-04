@@ -187,6 +187,34 @@ test "a blurred shadow is solid within its shape and fades to nothing at its rea
     try testing.expectEqual(0, drawing.texel(11, 30)[0]);
 }
 
+test "a backdrop blur averages what lies beneath its tint within its region, and draws nothing but its tint without the first pass's memory" {
+    const Blurred = zui.Context(.{ .commands = .initOne(.backdrop_blur), .limits = .{ .max_elements = 8 } }).RenderCommand;
+    var builder: zui_draw.SceneBuilder(Blurred) = try .init(testing.allocator, .{});
+    defer builder.deinit(testing.allocator);
+    var commands: [9]Blurred = undefined;
+    for (commands[0..8], 0..) |*stripe, index| {
+        stripe.* = command(Blurred, rect(@floatFromInt(index * 4), 0, 4, 16), .{ .rectangle = .{ .color = if (index % 2 == 0) white else black, .corner_radius = .zero } });
+    }
+    commands[8] = command(Blurred, rect(4, 4, 24, 8), .{ .backdrop_blur = .{ .radius = 4, .tint = .transparent } });
+    builder.build(&commands, .{ .now = .zero, .viewport = .{ 32, 16 } }, &fonts, .{ .backdrop_blurs = true });
+    const scene = builder.scene();
+    try testing.expectEqual(4, scene.batches[1].backdrop_blur_radius);
+
+    var texels: [32 * 16][4]u8 = undefined;
+    const target: reference.SdrTarget = .{ .texels = &texels, .width = 32, .height = 16 };
+    var blurred_rows: [32 * 16]reference.BlurredTexel = undefined;
+    reference.clear(target, black);
+    reference.drawSceneBlurringBackdrops(scene, target, {}, &blurred_rows);
+    for (8..12) |x| try testing.expect(texels[8 * 32 + x][0] > 64 and texels[8 * 32 + x][0] < 192);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, texels[1 * 32 + 1]);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, texels[8 * 32 + 1]);
+
+    reference.clear(target, black);
+    reference.drawSceneBlurringBackdrops(scene, target, {}, blurred_rows[0..4]);
+    try testing.expectEqual([4]u8{ 0, 0, 0, 255 }, texels[8 * 32 + 5]);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, texels[8 * 32 + 9]);
+}
+
 test "a half-float target keeps a color past SDR white, and an SDR one holds it as white" {
     const hdr_white: zui.ExtendedColor = .linear(4, 4, 4, 1);
     const commands = [_]ExtendedCommand{command(ExtendedCommand, rect(0, 0, 4, 4), .{ .rectangle = .{ .color = hdr_white, .corner_radius = .zero } })};

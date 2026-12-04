@@ -116,6 +116,7 @@ zui_draw.reference.drawScene(builder.scene(), target, {});
 |---|---|
 | `reference.SdrTarget`, `reference.HalfFloatTarget` | pixels the caller owns, the top row first: 8 bits a channel, or `f16` for `.scrgb_fp16`, each a working color (sRGB's encoding, extended past SDR white) premultiplied by its alpha |
 | `reference.drawScene(scene, target, images)` | every primitive over what the target holds, only over its touched pixels; a custom command is not drawn. `images` is `{}` when the scene's image handles are `reference.Image`s, and otherwise has `fn imageOf(images, handle) reference.Image` |
+| `reference.drawSceneBlurringBackdrops(scene, target, images, blurred_rows)` | `drawScene`, and beneath each backdrop blur's tint, in a scene built with `Device.backdrop_blurs`, what lies there blurred as a GPU renderer blurs it: a Gaussian of the blur's radius in pixels (`Batch.backdrop_blur_radius`) along rows into `blurred_rows`, `reference.BlurredTexel`s of half floats, at least one a pixel, then along columns, drawn times the tint's coverage |
 | `reference.clear(target, color)` | every pixel set to a `zui.Color` or `zui.ExtendedColor` |
 | `reference.Image` | an image's width, height and sRGB texels with straight alpha, made with no GPU |
 | `reference.texelHash(target)` | a hash of every texel, for a test that holds pixels to a constant |

@@ -456,6 +456,7 @@ test "a blur's batch holds its tint in its own shape, after what lies beneath it
     try testing.expectEqual(1, scene.batches[1].first_primitive);
     const tint = scene.primitives[1].rectangle;
     try testing.expectEqual([4]f32{ 8, 12, 48, 32 }, tint.bounds);
+    try testing.expectEqual(16, scene.batches[1].backdrop_blur_radius);
     try testing.expectEqual([4]f32{ 6, 6, 6, 6 }, tint.radii);
     try testing.expectEqual(red, tint.first);
     try testing.expectEqual(blue, scene.primitives[2].rectangle.first);

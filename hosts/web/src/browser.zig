@@ -19,10 +19,11 @@ pub var stream: DemoStream = undefined;
 pub var newest: ?*const DemoStream.Frame = null;
 pub var records: DemoRecords = undefined;
 /// Started by `zuiWebAttachCanvas`; the client draws nothing before.
-var renderer: ?Renderer = null;
-var attached_canvas: u32 = 0;
+pub var renderer: ?Renderer = null;
+pub var attached_canvas: u32 = 0;
 var text: Text = undefined;
-var last_error: ?anyerror = null;
+/// What `zuiWebErrorName` names.
+pub var last_error: ?anyerror = null;
 const key_name_bytes_most = 64;
 var key_names: [2 * key_name_bytes_most]u8 = undefined;
 var typed_text: [DemoUi.limits.max_text_input_bytes]u8 = undefined;
@@ -185,7 +186,7 @@ export fn zuiWebLastFrameUploadedBytes() usize {
     return if (renderer) |*drawing| drawing.lastFrame().bytes_uploaded else 0;
 }
 
-fn canvasSurface(canvas: u32, pixel_size: [2]u32, scale: f32) zui.Surface {
+pub fn canvasSurface(canvas: u32, pixel_size: [2]u32, scale: f32) zui.Surface {
     return .{ .window = .main, .pixel_size = pixel_size, .scale = scale, .path = .{ .native_window = .{ .web = .{ .canvas = canvas } } } };
 }
 

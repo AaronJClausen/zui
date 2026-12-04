@@ -3,6 +3,7 @@
 <title>zui-web drawing check</title>
 <canvas id="with-text"></canvas>
 <canvas id="without-text"></canvas>
+<canvas id="image-frame"></canvas>
 <script type="module">
   import { startClient } from "./client.mjs";
 
@@ -28,6 +29,20 @@
     }
 
     // The canvas's drawing buffer is read in the task that drew it.
+    function readBack() {
+      const gl = canvas.getContext("webgl2");
+      const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+      gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return {
+        width: gl.drawingBufferWidth,
+        height: gl.drawingBufferHeight,
+        overflows: wasm.zuiWebSceneOverflows(),
+        glyphOverflows: wasm.zuiWebGlyphOverflows(),
+        drawn: { uploadedBytes: wasm.zuiWebLastFrameUploadedBytes(), drawCalls: wasm.zuiWebLastFrameDraws() },
+        pixels: pixels.toBase64(),
+      };
+    }
+
     function drawFrame(number) {
       for (;;) {
         const status = wasm.zuiWebNextFrame();
@@ -40,26 +55,23 @@
         if (decoded > number) throw new Error(`frame ${number} was not in the stream`);
         if (decoded < number) continue;
         if (!wasm.zuiWebDrawNewestFrame()) throw new Error(`frame ${number} was not drawn: ${errorName()}`);
-        const gl = canvas.getContext("webgl2");
-        const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
-        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        return {
-          width: gl.drawingBufferWidth,
-          height: gl.drawingBufferHeight,
-          overflows: wasm.zuiWebSceneOverflows(),
-          glyphOverflows: wasm.zuiWebGlyphOverflows(),
-          drawn: { uploadedBytes: wasm.zuiWebLastFrameUploadedBytes(), drawCalls: wasm.zuiWebLastFrameDraws() },
-          pixels: pixels.toBase64(),
-        };
+        return readBack();
       }
     }
-    return { drawFrame };
+
+    // A frame of images the check's module declares and makes the image of.
+    function drawImageFrame() {
+      if (!wasm.zuiWebDrawImageFrame()) throw new Error(`the image frame was not drawn: ${errorName()}`);
+      return readBack();
+    }
+    return { drawFrame, drawImageFrame };
   }
 
   const drawings = {
     withText: await startDrawing(1, "with-text", {}),
     withoutText: await startDrawing(2, "without-text", { fonts: false }),
+    imageFrame: await startDrawing(3, "image-frame", { fonts: false }),
   };
-  window.drawFrame = (drawing, number) => drawings[drawing].drawFrame(number);
+  window.drawFrame = (drawing, number) => drawing === "imageFrame" ? drawings.imageFrame.drawImageFrame() : drawings[drawing].drawFrame(number);
   window.ready = true;
 </script>

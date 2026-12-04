@@ -65,12 +65,12 @@ test "the backend keeps the GPU contract on a registered canvas's swapchain" {
     try zui_gpu.expectGpuConforms(WebGl2, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = canvasSurface(canvas, .{ 16, 16 }) });
 }
 
-test "zui_gpu.Gpu starts WebGL 2 before the next backend, with the drawing stage's pipelines and a material" {
+test "zui_gpu.Gpu starts WebGL 2 before the next backend, with the drawing stage's pipelines and materials" {
     var gpu: zui_gpu.Gpu(.{ WebGl2, zui_gpu.Recording(.{}) }) = .{};
     try gpu.start(testing.allocator, .{
         .start = .{ .capacities = capacities },
         .pipelines = &.{ pipelines.primitives(.{}), pipelines.blurHorizontally(.{}), pipelines.blurredBackdrop(.{}), pipelines.present(.{}) },
-        .materials = &.{pipelines.sheenMaterial(.color)},
+        .materials = &.{ pipelines.sheenMaterial(.color), pipelines.patternMaterial(.color) },
     });
     defer gpu.stop();
     const report = gpu.report();
@@ -95,6 +95,8 @@ test "every pipeline of the drawing stage compiles and links" {
         pipelines.blurredBackdrop(.{ .colors = .extended_color, .target_format = .rgba16_float }),
         materialPipeline(pipelines.sheenMaterial(.color)),
         materialPipeline(pipelines.sheenMaterial(.extended_color)),
+        materialPipeline(pipelines.patternMaterial(.color)),
+        materialPipeline(pipelines.patternMaterial(.extended_color)),
         pipelines.present(.{}),
         pipelines.present(.{ .output = .scrgb_fp16 }),
     };

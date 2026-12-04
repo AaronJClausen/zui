@@ -23,7 +23,10 @@ const zui_gpu_webgl = @import("zui_gpu_webgl");
 /// defer renderer.deinit();
 /// try renderer.zuiSubmit(canvas, ui.endFrame());
 /// ```
-pub const Renderer = RendererWith(.{ .backends = &.{zui_gpu_webgl.WebGl2} });
+///
+/// Its one material is zui's pattern material, the first, which
+/// `zui_gpu.Material.PatternMaterial` names.
+pub const Renderer = RendererWith(.{ .backends = &.{zui_gpu_webgl.WebGl2}, .materials = &.{zui_gpu.pipelines.patternMaterial(.color)} });
 
 /// The browser's renderer built with `options`: the application's
 /// materials, made with GLSL ES code, as `.materials`, or other backends,
@@ -100,6 +103,22 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
 
         pub fn zuiDetachSurface(self: *Self, surface: zui.Surface) void {
             self.drawing.zuiDetachSurface(surface);
+        }
+
+        /// An image of `pixels`, sRGB-encoded with straight alpha, for the
+        /// frames' `image` commands, until `destroyImage`.
+        pub fn makeImage(self: *Self, pixels: zui_gpu.ImagePixels) !zui_gpu.Image {
+            return self.drawing.makeImage(pixels);
+        }
+
+        /// Replaces `region` of `image` with `rgba`, as `makeImage` takes it.
+        pub fn updateImage(self: *Self, image: zui_gpu.Image, region: zui_gpu.PixelRegion, rgba: []const u8) !void {
+            return self.drawing.updateImage(image, region, rgba);
+        }
+
+        /// Frees `image`, which no frame drawn after it may name.
+        pub fn destroyImage(self: *Self, image: zui_gpu.Image) void {
+            self.drawing.destroyImage(image);
         }
 
         /// Since `init`, the frames whose scene left a command out because

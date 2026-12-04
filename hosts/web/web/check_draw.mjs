@@ -1,10 +1,12 @@
 // [ZUI_WEB_DRAW_FAILURES=<directory>] node check_draw.mjs <chromium> <client wasm> <WebGL 2 backend>
-//     <its layout> <stream> <reference with text> <reference without text> <TrueType font>...
+//     <its layout> <stream> <reference with text> <reference without text> <reference of the image frame>
+//     <TrueType font>...
 // Each frame that fails is written there as PPM, drawn and reference;
 // without it, to a new temporary directory.
 //
 // Each frame is drawn twice, by the client's renderer through WebGL 2:
-// with text, and without. Each is compared with the CPU reference's
+// with text, and without; and a frame of images the client declares
+// itself, once. Each is compared with the CPU reference's
 // drawing of it, pixel by pixel: where the reference drew, each channel
 // may differ by the renderer suite's tolerance for the kinds of primitive
 // that drew the pixel, which the reference names. Each kind's largest
@@ -20,7 +22,7 @@ import { openHeadlessPage } from "./headless_page.mjs";
 const notDrawn = 255;
 const watchdogMilliseconds = 300_000;
 
-const [chromiumPath, wasmPath, backendPath, layoutPath, streamPath, referenceWithTextPath, referenceWithoutTextPath, ...trueTypeFontPaths] = process.argv.slice(2);
+const [chromiumPath, wasmPath, backendPath, layoutPath, streamPath, referenceWithTextPath, referenceWithoutTextPath, referenceOfImageFramePath, ...trueTypeFontPaths] = process.argv.slice(2);
 const webDirectory = dirname(fileURLToPath(import.meta.url));
 
 const served = {
@@ -139,6 +141,7 @@ async function directoryForFailedImages() {
 const drawings = [
   { name: "withText", description: "with text", referencePath: referenceWithTextPath },
   { name: "withoutText", description: "without text", referencePath: referenceWithoutTextPath },
+  { name: "imageFrame", description: "of images", referencePath: referenceOfImageFramePath },
 ];
 // A step that succeeds has its output dropped by `zig build`, and one that
 // fails shows only its stderr.

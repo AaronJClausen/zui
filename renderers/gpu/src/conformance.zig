@@ -53,6 +53,10 @@ test "the renderer's pixels presented to a window are the CPU reference's within
     try onEachBackend("expectReferenceOnWindow");
 }
 
+test "zui's pattern material draws its first color alone, and aurora's waves between its colors, or its fallback where its pipeline was not made" {
+    try onEachBackend("expectPatternMaterial");
+}
+
 test "a second window is attached, drawn and detached, and a window drawn at a new size has its swapchain resized first, all with an allocator that fails after init" {
     try onEachBackend("expectWindowsAttachedResizedDetached");
 }
@@ -317,6 +321,57 @@ fn Conformance(comptime Backend: type) type {
                 return self.compared.kindsAt(x, y);
             }
         };
+
+        fn expectPatternMaterial() !void {
+            const OnBackendWithPatterns = zui_gpu_renderer.Renderer(.{ .backends = &.{Backend}, .materials = &.{zui_gpu.pipelines.patternMaterial(.color)} });
+            const PatternUi = zui.Context(zui_app.contextConfig(OnBackendWithPatterns, .{ .Text = zui_truetype.Text }));
+            const Pattern = zui_gpu.Material.PatternMaterial;
+            var text: zui_truetype.Text = .{};
+            var renderer: OnBackendWithPatterns = .{};
+            try backend_under_test.initOrSkip(&renderer, testing.allocator, testing.io, null, &text);
+            defer renderer.deinit();
+            var ui: PatternUi = try .init(testing.allocator, testing.io, &text);
+            defer ui.deinit(testing.allocator);
+
+            const fallback: zui.Color = .rgb(0x204060);
+            ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 64, 32 } } });
+            ui.open(.{ .layout = .{ .direction = .left_to_right, .sizing = .{ .width = .grow, .height = .grow } } });
+            const solid: Pattern = .{ .first = .rgb(0xff0000) };
+            ui.box(.{ .decoration = .{ .background = fallback, .material = solid.material() }, .layout = .{ .sizing = .{ .width = .fixed(32), .height = .fixed(32) } } });
+            const aurora: Pattern = .{ .pattern = .aurora, .first = .black, .second = .white, .scale = 8 };
+            ui.box(.{ .decoration = .{ .background = fallback, .material = aurora.material() }, .layout = .{ .sizing = .{ .width = .fixed(32), .height = .fixed(32) } } });
+            ui.close();
+            const frame = ui.endFrame();
+            defer ui.release(frame);
+            try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 64, 32 } }), frame);
+            var drawn: [64 * 32][4]u8 = undefined;
+            try renderer.readFrame(.main, std.mem.sliceAsBytes(&drawn));
+            const pixel = struct {
+                fn at(texels: *const [64 * 32][4]u8, x: usize, y: usize) zui.Color {
+                    const texel = texels[y * 64 + x];
+                    return .{ .r = texel[0], .g = texel[1], .b = texel[2], .a = texel[3] };
+                }
+            }.at;
+
+            if (renderer.gpu.materialPipeline(.{ .description = 0 }) == null) {
+                std.debug.print("{t} made no pattern material, so it draws the fallback\n", .{renderer.gpu.capabilities().api});
+                try testing.expectEqual(fallback, pixel(&drawn, 16, 16));
+                try testing.expectEqual(2, renderer.gpuDiagnostics().lowered_materials);
+                return;
+            }
+            try testing.expectEqual(zui.Color.rgb(0xff0000), pixel(&drawn, 16, 16));
+            var darkest: u8 = 255;
+            var lightest: u8 = 0;
+            for (0..32) |y| for (32..64) |x| {
+                const shade = pixel(&drawn, x, y);
+                try testing.expect(shade.r == shade.g and shade.g == shade.b);
+                darkest = @min(darkest, shade.r);
+                lightest = @max(lightest, shade.r);
+            };
+            try testing.expect(darkest < 96 and lightest > 160);
+            try testing.expectEqual(0, renderer.gpuDiagnostics().lowered_materials);
+            try backend_under_test.expectNoValidationErrors(&renderer);
+        }
 
         fn expectSuiteOffscreen() !void {
             var drawing: Drawing = undefined;

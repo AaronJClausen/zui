@@ -287,6 +287,17 @@ fn checkFontSystem(comptime FontSystem: type) void {
     }
 }
 
+/// What the Harbour map's sea is drawn with: `Material` itself, or the
+/// `PatternMaterial` it declares, which makes a `Material` with
+/// `material()`, as `zui_gpu.Material` does.
+pub fn PatternMaterialOf(comptime Material: type) type {
+    const declares_pattern = switch (@typeInfo(Material)) {
+        .@"struct", .@"union", .@"enum", .@"opaque" => @hasDecl(Material, "PatternMaterial"),
+        else => false,
+    };
+    return if (declares_pattern) Material.PatternMaterial else Material;
+}
+
 /// Whether `Material` is a pattern between two colors, as the Harbour map
 /// draws one: `.pattern` from its `Pattern` enum, `.first` and
 /// `.second`, `.phase` in turns and `.scale` in layout units.

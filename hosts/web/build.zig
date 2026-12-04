@@ -49,7 +49,7 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&client.step);
 
     const test_demo = b.step("test-demo", "Stream the tour, headless, to the browser's client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one it draws natively");
-    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium through the client's renderer on WebGL 2, with text and without, and check each against the CPU reference within the renderer suite's tolerance for each kind of primitive; needs no display");
+    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium through the client's renderer on WebGL 2, with text and without, and a frame of images, and check each against the CPU reference, backdrop blurs blurred, within the renderer suite's tolerance for each kind of primitive; needs no display");
     const test_input = b.step("test-input", "Give the client input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records it writes, and check the tour took them and the page shows its cursor");
     const site_step = b.step("site", "Write the published page, the tour on the web host with its scripts, its module and its fonts' licences, to zig-out/site");
     const tour_step = b.step("tour", "Write the tour on the web host, its page, its worker's scripts and its module, to zig-out/tour");
@@ -147,6 +147,15 @@ pub fn build(b: *std.Build) void {
     input_in_browser.expectExitCode(0);
     test_input.dependOn(&input_in_browser.step);
 
+    const image_frame = b.createModule(.{
+        .root_source_file = b.path("src/image_frame.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zui", .module = core_dependency.module("zui") },
+            .{ .name = "zui_webgl", .module = webglDependency(b, target, optimize, core_options).module("zui_webgl") },
+        },
+    });
     const draw_reference = tourTool(b, "draw-reference", "tools/draw_reference.zig", &.{
         .{ .name = "zui", .module = core_dependency.module("zui") },
         .{ .name = "zui_wire", .module = core_dependency.module("zui_wire") },
@@ -154,20 +163,25 @@ pub fn build(b: *std.Build) void {
         .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
         .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
         .{ .name = "tour_session", .module = tour_session },
+        .{ .name = "image_frame", .module = image_frame },
     }, target, optimize);
     check_step.dependOn(&draw_reference.step);
     const reference_with_text = drawReference(b, draw_reference, stream, "with-text");
     const reference_without_text = drawReference(b, draw_reference, stream, "without-text");
+    const reference_of_image_frame = drawReference(b, draw_reference, stream, "image-frame");
 
+    const draw_check = browserModule(b, "zui-web-draw-check", "src/browser_draw_check.zig", browser_target, optimize, core_options);
+    check_step.dependOn(&draw_check.step);
     const draw_in_browser = b.addSystemCommand(&.{"node"});
     draw_in_browser.addFileArg(b.path("web/check_draw.mjs"));
     draw_in_browser.addArg(browser);
-    draw_in_browser.addArtifactArg(client);
+    draw_in_browser.addArtifactArg(draw_check);
     draw_in_browser.addFileArg(webgl2.path("web/webgl2_backend.mjs"));
     draw_in_browser.addFileArg(webgl2.namedLazyPath("webgl2_layout"));
     draw_in_browser.addFileArg(stream);
     draw_in_browser.addFileArg(reference_with_text);
     draw_in_browser.addFileArg(reference_without_text);
+    draw_in_browser.addFileArg(reference_of_image_frame);
     for (tour_fonts) |font| draw_in_browser.addFileArg(fontsDependency(b).path(font));
     for ([_][]const u8{ "web/check_draw.html", "web/client.mjs", "web/headless_page.mjs" }) |page_file| draw_in_browser.addFileInput(b.path(page_file));
     draw_in_browser.expectExitCode(0);
@@ -211,13 +225,15 @@ fn webglDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 }
 
 /// The CPU reference drawing `compared_frames` of `stream`, and its text
-/// only `"with-text"`.
-fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream: std.Build.LazyPath, text_choice: []const u8) std.Build.LazyPath {
+/// only `"with-text"`; or, `"image-frame"`, the image frame alone.
+fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream: std.Build.LazyPath, drawn: []const u8) std.Build.LazyPath {
     const write_reference = b.addRunArtifact(draw_reference);
     write_reference.addFileArg(stream);
-    const reference = write_reference.addOutputFileArg(b.fmt("tour-{s}.reference", .{text_choice}));
-    write_reference.addArg(text_choice);
-    for (compared_frames) |frame_number| write_reference.addArg(b.fmt("{d}", .{frame_number}));
+    const reference = write_reference.addOutputFileArg(b.fmt("tour-{s}.reference", .{drawn}));
+    write_reference.addArg(drawn);
+    if (!std.mem.eql(u8, drawn, "image-frame")) {
+        for (compared_frames) |frame_number| write_reference.addArg(b.fmt("{d}", .{frame_number}));
+    }
     return reference;
 }
 

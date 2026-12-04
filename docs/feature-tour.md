@@ -447,7 +447,11 @@ so a helper that returns an element names `Ui.Element`. The sokol
 renderer draws its own, `zui_sokol.Material`: a pattern between two
 colors (`solid`, `sheen`, `aurora`) drawn by its shader and moved by a
 phase the application turns, as on the tour's Harbour map under
-*Satellite*. The terminal renderer draws the fallback.
+*Satellite*. The GPU renderers, `zui_gpu_renderer.Default` natively and
+`zui_webgl.Renderer` on the page, draw the same three patterns as
+`zui_gpu.Material`s, through `zui_gpu.Material.PatternMaterial`'s
+`material()`; Direct3D 12 still draws its fallback. The terminal
+renderer draws the fallback.
 
 `src/ui/panels.zig`
 
@@ -4658,8 +4662,8 @@ These names compile, but they don't do anything yet. This list is from
   terminal renderer shows a gradient as one flat color and no shadow.
   Only the sokol renderer blurs a backdrop; the others draw its tint.
   Only the sokol renderer draws a transform; the others draw the element
-  as laid out. Only the sokol renderer draws a material; the others draw
-  its fallback background.
+  as laid out. Only the sokol renderer and the GPU renderers draw a
+  material; the others draw its fallback background.
 - There are no samples yet. Start an app from the template project in
   `examples/template/`, a counter on the native host with a headless
   test; the tour, in `apps/tour/`, which every renderer and host runs,

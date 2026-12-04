@@ -247,6 +247,11 @@ pub const Variant = struct {
     /// compiled once, as that stage's.
     shares_hlsl_and_msl_of: ?[]const u8 = null,
 
+    /// Stages whose SPIR-V is committed and whose DXBC is not yet, as `fxc`
+    /// runs only on Windows; each joins `all` once `zig build shaders-dxbc`
+    /// has written its DXBC.
+    pub const awaiting_dxbc = [_]Variant{.pattern_material_fragment};
+
     /// Every stage whose SPIR-V and DXBC are committed.
     pub const all = [_]Variant{
         .primitiveVertex(.color),
@@ -335,6 +340,15 @@ pub const Variant = struct {
         .hlsl = @embedFile("shaders/sheen.material.hlsl"),
         .wgsl = @embedFile("shaders/sheen.material.wgsl"),
         .msl = @embedFile("shaders/sheen.material.metal"),
+    });
+
+    /// A pattern between two colors packed into the parameters: solid,
+    /// a sweeping sheen, or aurora's waves.
+    pub const pattern_material_fragment: Variant = .materialFragment("pattern", .{
+        .glsl = @embedFile("shaders/pattern.material.glsl"),
+        .hlsl = @embedFile("shaders/pattern.material.hlsl"),
+        .wgsl = @embedFile("shaders/pattern.material.wgsl"),
+        .msl = @embedFile("shaders/pattern.material.metal"),
     });
 
     pub fn presentFragment(comptime presenting: Presenting) Variant {

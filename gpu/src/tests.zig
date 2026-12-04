@@ -410,6 +410,24 @@ test "the blur's passes, the sheen material and the present have code in every l
     }
 }
 
+test "the pattern material has code in every language but DXBC" {
+    const pattern = zui_gpu.pipelines.patternMaterial(.color);
+    try testing.expectEqualStrings("pattern", pattern.name);
+    try testing.expectEqual(null, pattern.shaders.hlsl);
+    for ([_]zui_gpu.ShaderLanguage{ .glsl, .glsl_es, .spirv, .wgsl, .msl }) |language| {
+        try testing.expect(pipelineOfMaterial(pattern, .rgba8_unorm, 64).codeFor(language) != null);
+    }
+    const primitive_shaders = zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders;
+    try testing.expectEqual(primitive_shaders.spirv.?.vertex.code, zui_gpu.pipelines.patternMaterial(.extended_color).shaders.spirv.?.vertex.code);
+}
+
+test "a pattern material packs its colors two channels to a parameter, then its pattern, phase and wave" {
+    const sea: zui_gpu.Material.PatternMaterial = .{ .pattern = .aurora, .first = .rgba(0x10304aff), .second = .rgba(0x40e0a080), .phase = 0.25, .scale = 64, .description = 2 };
+    const material = sea.material();
+    try testing.expectEqual(2, material.description);
+    try testing.expectEqual(zui_gpu.MaterialParameters{ 0x10 * 256 + 0x30, 0x4a * 256 + 0xff, 0x40 * 256 + 0xe0, 0xa0 * 256 + 0x80, 2, 0.25, 64, 0 }, material.parameters);
+}
+
 test "a pass with no instances covers its target, and a pass over a primitive reads its record" {
     for ([_]zui_gpu.PipelineDescription{ zui_gpu.pipelines.blurHorizontally(.{}), zui_gpu.pipelines.present(.{}) }) |description| {
         try testing.expectEqual(0, description.instance_stride);

@@ -298,7 +298,6 @@ pub fn Using(comptime kit: type) type {
     const port = kit.port;
     const Vessel = port.Vessel;
     const Snapshot = kit.port_feed.Snapshot;
-    const Material = kit.Material;
     const in_cells = switch (comptime zui_glyphs.placementOf(kit.Renderer)) {
         .cells => true,
         else => false,
@@ -705,8 +704,8 @@ pub fn Using(comptime kit: type) type {
                 if (comptime kit.draws_material_patterns) {
                     if (self.map_style == .satellite and look.material) {
                         decoration.background = gradient.meanColor();
-                        const patterns = std.enums.values(Material.Pattern);
-                        decoration.material = Material{ .pattern = patterns[patterns.len - 1], .first = gradient.from, .second = gradient.to, .phase = 0, .scale = 64 };
+                        const patterns = std.enums.values(kit.PatternMaterial.Pattern);
+                        decoration.material = kit.materialOfPattern(.{ .pattern = patterns[patterns.len - 1], .first = gradient.from, .second = gradient.to, .phase = 0, .scale = 64 });
                         effects.gradient = null;
                     }
                 }

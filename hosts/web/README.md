@@ -26,7 +26,7 @@ display:
 | `zig build` | write the client, `zig-out/web/zui-web.wasm`, and the tour for a worker, `zig-out/web/zui-web-tour.wasm` |
 | `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run or draw the tour |
 | `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one the tour draws natively |
-| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium through the client's renderer on WebGL 2, with text and without, and check each against the CPU reference's drawing of it, failing on any pixel beyond its kind's tolerance and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
+| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium through the client's renderer on WebGL 2, with text and without, and a frame of images the check's module declares and makes the image of, and check each against the CPU reference's drawing of it, backdrop blurs blurred, failing on any pixel beyond its kind's tolerance and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
 | `zig build test-gpu` | run [`zui_gpu_webgl`](../../gpu/webgl/README.md)'s browser suite in headless Chromium, a test at a time, printing each test's outcome and what it printed: the WebGL 2 backend through the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a canvas the page registers drawn, read back, resized and lost, and one not registered refused |
 | `zig build test-input` | give the page input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records the client wrote of it, and check the tour took them and the page shows the cursor it asks for |
 | `zig build site` | write the published page, the tour on the web host, to `zig-out/site`: its page, the scripts of its page and worker, the WebGL 2 backend's executor, `zui-tour.wasm` and its fonts' licences; serve that directory over HTTP (or HTTPS, off `localhost`) to run the tour in a browser |
@@ -88,22 +88,30 @@ handed the fonts in the other order refuses the stream.
 `zig build test-draw` draws a frame of each of the tour's screens with
 the CPU reference, `zui_draw.reference`, natively
 (`tools/draw_reference.zig`), and with the client in headless Chromium,
-twice, on two canvases: with text, and without. The reference also says,
-for each pixel, the renderer suite's tolerance for the kinds of
-primitive that drew it (`zui_testing.reference_tolerances`) and the kind
-drawn last, and each pixel the reference drew is compared with the
-page's, but for those in a backdrop blur's region: the page blurs what
-lies beneath it, and the reference draws its tint alone. It reads each
-canvas back in the task that drew it. Its pixels are the same on every
-machine, so nothing depends on the machine's rasterizer. Any pixel
-beyond its kind's tolerance fails the frame, as does a frame whose scene
-or glyph atlas was full. Each kind is reported, per frame and over every
-frame, as its largest difference and how many pixels lie beyond its
-tolerance: through `zui_gpu`'s shaders on SwiftShader, the largest is 1
-level, at a glyph, and 0 at every other kind. It also reports the bytes
-the renderer wrote to the GPU and the draws it made a frame: 2.3 draws
-on average and 6 at most, and about 2.1 MB a frame with text, most of it
-the glyph atlas, written whole whenever the frame added a glyph.
+twice, on two canvases: with text, and without; and a frame of images
+(`src/image_frame.zig`), which a check's build of the client
+(`src/browser_draw_check.zig`) declares and makes the image of, on a
+third. The reference blurs what lies beneath a backdrop blur as the
+page's renderer does, along rows into half floats and then along
+columns, and draws a material as its fallback; the tour's frames name no
+image the client made, so their `image` commands are left out of both.
+The reference also says, for each pixel, the renderer suite's tolerance
+for the kinds of primitive that drew it
+(`zui_testing.reference_tolerances`) and the kind drawn last, a blurred
+backdrop's as its tint's rectangle, and each pixel the reference drew is
+compared with the page's. It reads each canvas back in the task that
+drew it. Its pixels are the same on every machine, so nothing depends on
+the machine's rasterizer. Any pixel beyond its kind's tolerance fails
+the frame, as does a frame whose scene or glyph atlas was full. Each
+kind is reported, per frame and over every frame, as its largest
+difference and how many pixels lie beyond its tolerance: through
+`zui_gpu`'s shaders on SwiftShader, the largest is 1 level, at a glyph
+and at an image, and 0 at every other kind, the Harbour map's blur among
+them. It also reports the bytes the renderer wrote to the GPU and the
+draws it made a frame: with text, 91.8 draws on average and 187 at most,
+and about 2.2 MB a frame, most of it the glyph atlas, written whole
+whenever the frame added a glyph; without text, 40.5 draws and about 177
+kB.
 
 **Input** goes back the other way. `web/input_recorder.mjs` turns a
 canvas's pointer, wheel, key and text events, its size and

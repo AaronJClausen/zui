@@ -33,6 +33,9 @@ pub const Batch = struct {
     /// command whose blurred backdrop the renderer draws inside this
     /// batch's one rectangle, its tint, before drawing it.
     backdrop_blur_command: ?u32 = null,
+    /// The backdrop blur's radius in pixels, the standard deviation of
+    /// its Gaussian, as `BlurTaps.gaussian` takes it.
+    backdrop_blur_radius: f32 = 0,
 
     /// Whether a primitive added after this batch's may join it: not after
     /// a boundary, and never into a batch of one material or blur.

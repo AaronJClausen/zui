@@ -11,6 +11,7 @@
 //! ```
 
 const builtin = @import("builtin");
+const zui_gpu = @import("zui_gpu");
 const zui_gpu_direct3d = @import("zui_gpu_direct3d");
 const zui_gpu_gl = @import("zui_gpu_gl");
 const zui_gpu_vulkan = @import("zui_gpu_vulkan");
@@ -32,9 +33,10 @@ pub const default_backends: []const type = switch (builtin.os.tag) {
     else => &.{ zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs },
 };
 
-/// The renderer on `default_backends`, with no materials of the
-/// application's.
-pub const Default = Renderer(.{ .backends = default_backends });
+/// The renderer on `default_backends`, with zui's pattern material as its
+/// one material, the first, which `zui_gpu.Material.PatternMaterial`
+/// names.
+pub const Default = Renderer(.{ .backends = default_backends, .materials = &.{zui_gpu.pipelines.patternMaterial(.color)} });
 
 test {
     _ = renderer;
