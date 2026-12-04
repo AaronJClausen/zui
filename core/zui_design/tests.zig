@@ -52,6 +52,7 @@ fn poisonedTokens() Tokens {
         .measure = -1,
         .motion = .{ .press_scale = -1 },
         .icon_font = std.math.maxInt(u32),
+        .kinds = @splat(.{ .surface = poison, .text = .initFill(poison) }),
     };
 }
 
@@ -72,6 +73,10 @@ fn expectEveryFieldWritten(tokens: *const Tokens) !void {
     try testing.expect(tokens.measure > 0);
     try testing.expect(tokens.motion.press_scale > 0);
     try testing.expectEqual(null, tokens.icon_font);
+    for (tokens.kinds) |kind| {
+        try testing.expect(!kind.surface.eql(poison));
+        for (kind.text.values) |color| try testing.expect(!color.eql(poison));
+    }
 }
 
 test "Preferences.from takes the environment's settings and the user's choices" {
@@ -754,6 +759,40 @@ test "extra roles take the colors of the built-in roles their pairs name" {
     }
 }
 
+const KindRoles = enum {
+    panel,
+    on_panel,
+    well,
+    on_well,
+
+    pub const zuiKinds = .{
+        .panel = design.SurfaceKind{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } },
+        .well = design.SurfaceKind{ .depth = .sunken },
+    };
+    pub const zuiPairs = .{ .on_panel = .panel, .on_well = .well };
+};
+
+test "an extra role that declares a kind takes that kind's color, and its pair the text on it, layered as a fill" {
+    try testing.expectEqual(zui_design.ExtraColoring{ .text_on = KindRoles.zuiKinds.panel }, comptime zui_design.extraColoringOf(KindRoles, .on_panel));
+    for (every_theme) |theme| {
+        var tokens: design.Tokens(Ui, KindRoles) = .{};
+        _ = zui_design.resolve(harbor, .{ .theme = theme }, &tokens);
+        const panel = tokens.kind(KindRoles.zuiKinds.panel);
+        const well = tokens.kind(.{ .depth = .sunken });
+        const idle = tokens.extra_colors.get(.idle);
+        try testing.expectEqual(panel.surface, idle.get(.panel));
+        try testing.expectEqual(panel.text.get(.regular), idle.get(.on_panel));
+        try testing.expectEqual(well.surface, idle.get(.well));
+        try testing.expectEqual(tokens.colors.get(.idle).get(.surface_sunken), idle.get(.well));
+        try testing.expectEqual(panel.text.get(.regular), tokens.extra_colors.get(.pressed).get(.on_panel));
+        const pressed = oklab.oklchOfColor(tokens.extra_colors.get(.pressed).get(.panel)).lightness;
+        const resting = oklab.oklchOfColor(panel.surface).lightness;
+        const text = oklab.oklchOfColor(panel.text.get(.regular)).lightness;
+        try testing.expect(@abs(pressed - text) < @abs(resting - text));
+        try testing.expect(tokens.extra_colors.get(.disabled).get(.panel).a < panel.surface.a);
+    }
+}
+
 test "a resolve at comptime matches one at run time" {
     const at_comptime = comptime resolved: {
         var tokens: design.Tokens(Ui, Roles) = .{};
@@ -794,8 +833,8 @@ test "text roles take the text tier, outlines and the focus ring the non-text ti
     }
     var on_surface_backgrounds: usize = 0;
     for (zui_design.checked_pairs) |pair| on_surface_backgrounds += @intFromBool(pair.foreground == .on_surface);
-    try testing.expectEqual(5, on_surface_backgrounds);
-    try testing.expectEqual(20, zui_design.checked_pairs.len);
+    try testing.expectEqual(7, on_surface_backgrounds);
+    try testing.expectEqual(22, zui_design.checked_pairs.len);
 }
 
 fn expectEveryPairMeetsItsTarget(tokens: *const Tokens, contrast_setting: zui.Environment.Contrast) !void {

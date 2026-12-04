@@ -77,7 +77,12 @@ const shipped = design_checks.shipped;
 
 /// Fields of `Tokens` added after `recorded` was written, which its hashes
 /// leave out; the test checks each on its own.
-const fields_added_after_recording = .{"state_outline_width"};
+const fields_added_after_recording = .{ "state_outline_width", "kinds" };
+
+/// Roles added after `recorded` was written, which its hashes leave out of
+/// every color by role.
+const roles_added_after_recording = [_]design.ColorRole{ .surface_chrome, .surface_alternate };
+const ColorsByRole = std.EnumArray(design.ColorRole, zui.Color);
 
 fn isAddedAfterRecording(comptime name: []const u8) bool {
     inline for (fields_added_after_recording) |added| {
@@ -98,7 +103,11 @@ fn hashOf(hasher: *std.hash.Wyhash, value: anytype) void {
             hashOf(hasher, present);
         } else hasher.update(&.{0}),
         .array => for (value) |item| hashOf(hasher, item),
-        .@"struct" => |info| inline for (info.fields) |field| {
+        .@"struct" => |info| if (T == ColorsByRole) {
+            for (std.enums.values(design.ColorRole)) |role| {
+                if (std.mem.indexOfScalar(design.ColorRole, &roles_added_after_recording, role) == null) hashOf(hasher, value.get(role));
+            }
+        } else inline for (info.fields) |field| {
             if (field.type != void and !comptime isAddedAfterRecording(field.name)) hashOf(hasher, @field(value, field.name));
         },
         .@"union" => switch (value) {
@@ -137,6 +146,9 @@ test "every shipped design's tokens at each named density are what they were bef
                 var tokens: Tokens = .{};
                 _ = zui_design.resolve(language, design_checks.preferencesOf(language, scheme, density), &tokens);
                 try std.testing.expectEqual(1, tokens.state_outline_width);
+                const idle = tokens.colors.get(.idle);
+                try std.testing.expectEqual(idle.get(.background), idle.get(.surface_chrome));
+                try std.testing.expectEqual(idle.get(.surface_raised), tokens.kind(.{ .depth = .raised }).surface);
             }
         }
     }

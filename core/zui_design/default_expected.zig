@@ -4,7 +4,25 @@ const design = zui.design;
 
 /// Each role's resolved color in idle, hovered, focused, pressed and
 /// disabled, as `0xRRGGBBAA`.
-pub const ByRole = std.EnumArray(design.ColorRole, [5]u32);
+pub const ByRole = std.EnumArray(ApprovedRole, [5]u32);
+
+/// The roles the showcase approved colors of: every `ColorRole` but those
+/// the surface kinds added.
+pub const ApprovedRole = approved: {
+    const added_with_the_kinds = [_][]const u8{ "surface_chrome", "surface_alternate" };
+    var names: []const []const u8 = &.{};
+    for (std.meta.fieldNames(design.ColorRole)) |name| {
+        for (added_with_the_kinds) |added| {
+            if (std.mem.eql(u8, added, name)) break;
+        } else names = names ++ .{name};
+    }
+    break :approved @Enum(u8, .exhaustive, names, &std.simd.iota(u8, names.len));
+};
+
+/// The `ColorRole` of the same name.
+pub fn colorRoleOf(role: ApprovedRole) design.ColorRole {
+    return std.meta.stringToEnum(design.ColorRole, @tagName(role)).?;
+}
 
 pub const resolved = struct {
     pub const light: ByRole = .init(.{

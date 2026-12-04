@@ -371,7 +371,7 @@ pub fn Card(comptime Ui: type) type {
         fn declareSwatches(card: *const Self, ui: *Ui) void {
             card.openRegion(ui, .swatches, .{ size[0], 64 }, .{ .direction = .top_to_bottom, .padding = .symmetric(8, 0) }, .surface);
             defer ui.close();
-            const roles = std.enums.values(zui.design.ColorRole);
+            const roles = &roles_on_the_card;
             var first: usize = 0;
             while (first < roles.len) : (first += swatches_per_row) {
                 const row = roles[first..@min(first + swatches_per_row, roles.len)];
@@ -537,6 +537,17 @@ pub fn Card(comptime Ui: type) type {
     };
 }
 
+/// The roles the card shows a swatch of: every `ColorRole` but those the
+/// surface kinds added, so the card draws as it was approved.
+const roles_on_the_card = roles: {
+    const added_with_the_kinds = [_]zui.design.ColorRole{ .surface_chrome, .surface_alternate };
+    var roles: []const zui.design.ColorRole = &.{};
+    for (std.enums.values(zui.design.ColorRole)) |role| {
+        if (std.mem.indexOfScalar(zui.design.ColorRole, &added_with_the_kinds, role) == null) roles = roles ++ .{role};
+    }
+    break :roles roles[0..roles.len].*;
+};
+
 /// The label of `role`'s swatch: `o` for `on_`, `c` for `_container`.
 pub fn swatchCode(role: zui.design.ColorRole) []const u8 {
     return switch (role) {
@@ -546,6 +557,8 @@ pub fn swatchCode(role: zui.design.ColorRole) []const u8 {
         .surface_sunken => "sfs",
         .surface_overlay => "sfo",
         .surface_inverse => "sfi",
+        .surface_chrome => "sfc",
+        .surface_alternate => "sfa",
         .on_surface => "on",
         .on_surface_muted => "onm",
         .on_surface_inverse => "oni",

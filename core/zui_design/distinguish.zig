@@ -2,14 +2,21 @@ const std = @import("std");
 const zui = @import("zui");
 const oklab = @import("oklab.zig");
 const palette = @import("palette.zig");
+const kinds_file = @import("kinds.zig");
 const color_adjustment = @import("color_adjustment.zig");
 
 const Oklch = zui.design.Oklch;
 const WidgetState = zui.WidgetState;
 const Deficiency = color_adjustment.Deficiency;
 
-/// Every scheme's palettes, as `checkComponent` compares parts in.
-pub const PalettesBySchemes = std.EnumArray(palette.Scheme, palette.PalettesByState);
+/// One scheme's palettes and kinds, which a part's colors are read from.
+pub const SchemeShades = struct {
+    palettes: palette.PalettesByState,
+    kinds: kinds_file.ShadesByKind,
+};
+
+/// Every scheme's colors, as `checkComponent` compares parts in.
+pub const ShadesBySchemes = std.EnumArray(palette.Scheme, SchemeShades);
 
 /// The colors a part shows in one state: its surface, or the one it is
 /// drawn on; its text or icon; and its outline, or its surface where it
@@ -31,7 +38,7 @@ const Collapse = struct {
 /// apart in no color it draws, in some scheme and simulation, and whose
 /// parts declare no `cue`. Two parts are compared idle, since a state's
 /// layer is feedback on one part at a time; a part in two states, in those.
-pub fn checkComponent(comptime design_name: []const u8, comptime Component: type, comptime palettes: PalettesBySchemes) void {
+pub fn checkComponent(comptime design_name: []const u8, comptime Component: type, comptime shades_by_scheme: ShadesBySchemes) void {
     if (!@hasDecl(Component, "zuiDistinguish")) return;
     const Appearance = Component.zuiAppearance;
     const least = flooredHundredths(color_adjustment.least_lightness_difference);
@@ -40,7 +47,7 @@ pub fn checkComponent(comptime design_name: []const u8, comptime Component: type
         if (entry.len == 2) {
             const second_part: Component.Part = entry[1];
             if (hasCue(Appearance.of(first_part)) or hasCue(Appearance.of(second_part))) continue;
-            if (collapseOf(Appearance, first_part, .idle, second_part, .idle, palettes)) |collapse| {
+            if (collapseOf(Appearance, first_part, .idle, second_part, .idle, shades_by_scheme)) |collapse| {
                 @compileError(std.fmt.comptimePrint("zui_design: under {s}, {s}'s {t} and {t} are {s} apart in lightness under {s} in {s}, need {s}; give one a `.cue` that is not color", .{
                     design_name,                @typeName(Component),   first_part, second_part, flooredHundredths(collapse.lightness_difference),
                     collapse.deficiency.name(), collapse.scheme.name(), least,
@@ -50,7 +57,7 @@ pub fn checkComponent(comptime design_name: []const u8, comptime Component: type
             const first_state: WidgetState = entry[1];
             const second_state: WidgetState = entry[2];
             if (hasCue(Appearance.of(first_part))) continue;
-            if (collapseOf(Appearance, first_part, first_state, first_part, second_state, palettes)) |collapse| {
+            if (collapseOf(Appearance, first_part, first_state, first_part, second_state, shades_by_scheme)) |collapse| {
                 @compileError(std.fmt.comptimePrint("zui_design: under {s}, {s}.{t}'s {t} and {t} layers are {s} apart in lightness under {s} in {s}, need {s}; give it a `.cue` that is not color", .{
                     design_name,                @typeName(Component),   first_part, first_state, second_state, flooredHundredths(collapse.lightness_difference),
                     collapse.deficiency.name(), collapse.scheme.name(), least,
@@ -79,10 +86,10 @@ fn collapseOf(
     comptime first_state: WidgetState,
     comptime second_part: anytype,
     comptime second_state: WidgetState,
-    comptime palettes: PalettesBySchemes,
+    comptime shades_by_scheme: ShadesBySchemes,
 ) ?Collapse {
     for (std.enums.values(palette.Scheme)) |scheme| {
-        const shades = palettes.get(scheme);
+        const shades = shades_by_scheme.getPtrConst(scheme);
         const first = drawnOf(Appearance, first_part, first_state, shades);
         const second = drawnOf(Appearance, second_part, second_state, shades);
         var farthest: std.EnumArray(Deficiency, f32) = .initFill(0);
@@ -101,7 +108,7 @@ fn collapseOf(
     return null;
 }
 
-fn drawnOf(comptime Appearance: type, comptime part: anytype, comptime state: WidgetState, comptime shades: palette.PalettesByState) Drawn {
+fn drawnOf(comptime Appearance: type, comptime part: anytype, comptime state: WidgetState, comptime shades: *const SchemeShades) Drawn {
     const declared = Appearance.of(part);
     const colors = declared.colorsIn(state);
     const beneath: ?Oklch = if (declared.on) |on| beneath: {
@@ -117,10 +124,10 @@ fn drawnOf(comptime Appearance: type, comptime part: anytype, comptime state: Wi
     };
 }
 
-fn shadeOf(comptime ExtraRoles: type, comptime choice: anytype, comptime state: WidgetState, comptime shades: palette.PalettesByState) Oklch {
-    if (choice.colorRole()) |role| return shades.get(state).get(role).color;
+fn shadeOf(comptime ExtraRoles: type, comptime choice: anytype, comptime state: WidgetState, comptime shades: *const SchemeShades) Oklch {
+    if (choice.colorRole()) |role| return shades.palettes.get(state).get(role).color;
     return switch (choice) {
-        .extra_role => |role| shades.get(state).get(palette.builtInRoleOf(ExtraRoles, role)).color,
+        .extra_role => |role| kinds_file.extraShadeIn(palette.extraColoringOf(ExtraRoles, role), state, &shades.palettes, &shades.kinds).color,
         .unchecked_color => |unchecked| oklab.oklchOfColor(unchecked.color),
         else => unreachable,
     };

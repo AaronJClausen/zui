@@ -92,6 +92,8 @@ pub fn tierOf(role: ColorRole) ?Tier {
         .surface_sunken,
         .surface_overlay,
         .surface_inverse,
+        .surface_chrome,
+        .surface_alternate,
         .accent,
         .accent_container,
         .secondary_container,

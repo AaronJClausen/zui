@@ -22,6 +22,7 @@ const permutations_file = @import("permutations.zig");
 const default_file = @import("default.zig");
 const elevation = @import("elevation.zig");
 const categories_file = @import("categories.zig");
+const kinds_file = @import("kinds.zig");
 const settings_file = @import("settings.zig");
 
 const design = zui.design;
@@ -236,15 +237,18 @@ pub const Repair = repairs_file.Repair;
 /// };
 /// ```
 pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytype) Repairs {
-    @setEvalBranchQuota(2_000_000);
+    @setEvalBranchQuota(4_000_000);
     if (@inComptime()) failOnPresetsTheShapesContradict(resolved_design);
     if (@inComptime()) failOnPagesAcrossTheTurn(resolved_design);
     const factors = preferences.factors orelse resolved_design.factors;
     var repairs: Repairs = .{};
     const palettes = palettesFor(resolved_design, preferences, &repairs);
     const placed_page = placedPageOf(resolved_design, preferences);
-    writeColors(palettes, tokens);
-    writeCategories(resolved_design.categories, placed_page, &repairs, tokens);
+    const category_shades = categoryShadesOf(resolved_design.categories, placed_page, &repairs);
+    const kind_shades = kindShadesOf(resolved_design, preferences, &palettes, &category_shades, &repairs);
+    writeColors(&palettes, &kind_shades, tokens);
+    writeCategories(&category_shades, tokens);
+    writeKinds(&kind_shades, tokens);
     elevation.write(palettes.get(.idle), placed_page.scheme, tokens);
     if (@inComptime()) failOnRepairsTheDesignNeeds(resolved_design, preferences, &repairs);
     const lengths = resolved_design.spacing.get(factors.spacing);
@@ -467,6 +471,11 @@ pub const Shade = palette.Shade;
 pub const Palette = palette.Palette;
 /// The built-in role an extra role is colored as, from its `zuiPairs`.
 pub const builtInRoleOf = palette.builtInRoleOf;
+/// How an extra role is colored: as a built-in role, a kind, or the text
+/// on one.
+pub const ExtraColoring = palette.ExtraColoring;
+/// An extra role's coloring, from its `zuiKinds` and `zuiPairs`.
+pub const extraColoringOf = palette.extraColoringOf;
 /// The role each built-in role is checked against.
 pub const partnerOf = palette.partnerOf;
 
@@ -478,11 +487,27 @@ pub fn palettesFor(resolved_design: Design, preferences: Preferences, repairs: *
     const chosen_accent = chosenAccentOf(resolved_design, preferences);
     const placed_page = placedPageOf(resolved_design, preferences);
     const scheme = placed_page.scheme;
-    const ramps = palette.rampSeeds(seedsFor(resolved_design.seeds, preferences.color_adjustment), placed_page.page, chosen_accent);
+    const ramps = rampsOf(resolved_design, preferences, placed_page);
     var idle = palette.idlePalette(ramps, placed_page.lightness, scheme, preferences.reduced_transparency, chosen_accent);
     contrast.solve(&idle, scheme, repairs);
     color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), repairs);
     return palette.stateLayers(idle, contrast.layerShares(idle, scheme));
+}
+
+fn kindShadesOf(resolved_design: Design, preferences: Preferences, palettes: *const palette.PalettesByState, category_shades: *const kinds_file.CategoryShadesByCategory, repairs: *Repairs) kinds_file.ShadesByKind {
+    const placed_page = placedPageOf(resolved_design, preferences);
+    return kinds_file.allShadesOf(.{
+        .idle = palettes.getPtrConst(.idle),
+        .ramps = rampsOf(resolved_design, preferences, placed_page),
+        .category_seeds = resolved_design.categories,
+        .categories = category_shades,
+        .placed_page_lightness = placed_page.lightness,
+        .scheme = placed_page.scheme,
+    }, repairs);
+}
+
+fn rampsOf(resolved_design: Design, preferences: Preferences, placed_page: PlacedPage) std.EnumArray(palette.Ramp, design.Oklch) {
+    return palette.rampSeeds(seedsFor(resolved_design.seeds, preferences.color_adjustment), placed_page.page, chosenAccentOf(resolved_design, preferences));
 }
 
 /// The page a palette is placed from, as the design gives it, the scheme of
@@ -536,13 +561,16 @@ fn seedsFor(seeds: Design.Seeds, chosen_color_adjustment: ColorAdjustment) Desig
 pub fn checkDistinguished(comptime resolved_design: Design, comptime components: anytype) void {
     comptime {
         @setEvalBranchQuota(20_000_000);
-        var palettes: distinguish.PalettesBySchemes = undefined;
+        var shades: distinguish.ShadesBySchemes = undefined;
         for (std.enums.values(Scheme)) |scheme| {
             var ignored: Repairs = .{};
             const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-            palettes.set(scheme, palettesFor(resolved_design, .{ .theme = theme, .contrast = scheme.environmentContrast() }, &ignored));
+            const preferences: Preferences = .{ .theme = theme, .contrast = scheme.environmentContrast() };
+            const palettes = palettesFor(resolved_design, preferences, &ignored);
+            const category_shades = categoryShadesOf(resolved_design.categories, placedPageOf(resolved_design, preferences), &ignored);
+            shades.set(scheme, .{ .palettes = palettes, .kinds = kindShadesOf(resolved_design, preferences, &palettes, &category_shades, &ignored) });
         }
-        for (components) |Component| distinguish.checkComponent(resolved_design.name, Component, palettes);
+        for (components) |Component| distinguish.checkComponent(resolved_design.name, Component, shades);
     }
 }
 
@@ -624,7 +652,7 @@ pub const checked_pairs = contrast.checked_pairs;
 /// The lightness at which a pair meets a target, moving one of its colors.
 pub const passingLightness = contrast.passingLightness;
 
-fn writeColors(palettes: palette.PalettesByState, tokens: anytype) void {
+fn writeColors(palettes: *const palette.PalettesByState, kind_shades: *const kinds_file.ShadesByKind, tokens: anytype) void {
     const Color = @TypeOf(tokens.colors).Value.Value;
     for (std.enums.values(zui.WidgetState)) |state| {
         const shades = palettes.getPtrConst(state);
@@ -634,24 +662,39 @@ fn writeColors(palettes: palette.PalettesByState, tokens: anytype) void {
     if (@TypeOf(tokens.extra_colors) == void) return;
     const ExtraRoles = @TypeOf(tokens.extra_colors).Value.Key;
     for (std.enums.values(zui.WidgetState)) |state| {
-        const colors = tokens.colors.getPtrConst(state);
         const extra_colors = tokens.extra_colors.getPtr(state);
         inline for (comptime std.enums.values(ExtraRoles)) |role| {
-            extra_colors.set(role, colors.get(comptime builtInRoleOf(ExtraRoles, role)));
+            extra_colors.set(role, kinds_file.extraShadeIn(comptime extraColoringOf(ExtraRoles, role), state, palettes, kind_shades).encoded(Color));
         }
     }
 }
 
-fn writeCategories(seeds: std.EnumArray(design.Category, design.Oklch), placed_page: PlacedPage, repairs: *Repairs, tokens: anytype) void {
+fn categoryShadesOf(seeds: std.EnumArray(design.Category, design.Oklch), placed_page: PlacedPage, repairs: *Repairs) kinds_file.CategoryShadesByCategory {
+    var shades: kinds_file.CategoryShadesByCategory = undefined;
+    for (std.enums.values(design.Category)) |category| {
+        shades.set(category, categories_file.shadesOf(category, seeds.get(category), placed_page.lightness, placed_page.scheme, repairs));
+    }
+    return shades;
+}
+
+fn writeCategories(category_shades: *const kinds_file.CategoryShadesByCategory, tokens: anytype) void {
     const Color = @TypeOf(tokens.colors).Value.Value;
     for (std.enums.values(design.Category)) |category| {
-        const shades = categories_file.shadesOf(category, seeds.get(category), placed_page.lightness, placed_page.scheme, repairs);
+        const shades = category_shades.get(category);
         tokens.categories.set(category, .{
             .fill = shades.fill.encoded(Color),
             .on_fill = shades.on_fill.encoded(Color),
             .container = shades.container.encoded(Color),
             .on_container = shades.on_container.encoded(Color),
         });
+    }
+}
+
+fn writeKinds(kind_shades: *const kinds_file.ShadesByKind, tokens: anytype) void {
+    const Color = @TypeOf(tokens.colors).Value.Value;
+    for (kind_shades, &tokens.kinds) |shades, *colors| {
+        colors.surface = shades.surface.encoded(Color);
+        for (std.enums.values(design.Emphasis)) |emphasis| colors.text.set(emphasis, shades.text.get(emphasis).encoded(Color));
     }
 }
 
@@ -807,5 +850,6 @@ test {
     _ = @import("permutations_tests.zig");
     _ = @import("default_tests.zig");
     _ = @import("categories.zig");
+    _ = @import("kinds_tests.zig");
     _ = @import("settings_tests.zig");
 }

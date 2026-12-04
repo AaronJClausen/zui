@@ -228,6 +228,47 @@ pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
     }
 }
 
+/// In every scheme and density, the neutral kinds lie in the order of
+/// their depth, each lighter than the one below it or, where white stops
+/// it, as light and told apart by its elevation's rim; and the text of
+/// each emphasis meets its target on every kind.
+pub fn expectTheKinds(language: design.Design) !void {
+    const deepest_first = [_]design.Depth{ .sunken, .page, .surface, .raised, .overlay };
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
+        for (std.enums.values(design.Density)) |density| {
+            var tokens: Tokens = .{};
+            _ = zui_design.resolve(language, preferencesOf(language, scheme, density), &tokens);
+            const light = scheme == .light or scheme == .light_high_contrast;
+            for (deepest_first[0 .. deepest_first.len - 1], deepest_first[1..]) |deeper, nearer| {
+                const deeper_lightness = lightnessOf(tokens.kind(.{ .depth = deeper }).surface);
+                const nearer_lightness = lightnessOf(tokens.kind(.{ .depth = nearer }).surface);
+                const toward_the_viewer = nearer_lightness - deeper_lightness;
+                if (toward_the_viewer > 0) continue;
+                const stopped_at_white = light and toward_the_viewer == 0 and nearer_lightness > 0.99 and tokens.elevations.get(.raised).rim != null;
+                if (!stopped_at_white) {
+                    std.debug.print("{s}: {t} is not a step from {t} in {s}\n", .{ language.name, nearer, deeper, scheme.name() });
+                    return error.TestUnexpectedResult;
+                }
+            }
+            const target = zui_design.tierOf(.on_surface).?.target(scheme.environmentContrast());
+            for (design.SurfaceKind.all) |kind| {
+                const colors = tokens.kind(kind);
+                for (std.enums.values(design.Emphasis)) |emphasis| {
+                    const measured: zui_design.Contrast = .of(colors.text.get(emphasis), colors.surface);
+                    if (!measured.meets(target)) {
+                        std.debug.print("{s}: {t} text on {any} in {s} is Lc {d:.1}, {d:.2}:1\n", .{ language.name, emphasis, kind, scheme.name(), measured.lightness_contrast, measured.ratio });
+                        return error.TestUnexpectedResult;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn lightnessOf(color: zui.Color) f32 {
+    return zui_color.Oklch.fromColor(color).lightness;
+}
+
 /// Every check a design language passes, but the comptime resolve, which
 /// each language's test calls itself so a failure names it.
 pub fn expectAll(language: design.Design, sources: Sources, system_accent: u24) !void {
@@ -237,4 +278,5 @@ pub fn expectAll(language: design.Design, sources: Sources, system_accent: u24) 
     try expectSeedsConvertedFrom(language, sources);
     try expectTheSystemsAccent(language, system_accent);
     try expectTheDesignsShapesTypeAndMotion(language);
+    try expectTheKinds(language);
 }

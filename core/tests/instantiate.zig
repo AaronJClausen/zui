@@ -171,6 +171,8 @@ fn declareWidgets(ui: *Ui) void {
     declareWidgetsWith(zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui)){ .skin = .{ .tokens = &resolved_tokens } }, ui, .of("design_skin"));
     declareWidgetsWith(zui_widgets.Widgets(Ui, zui_widgets.DesignSkinWith(Ui, CheckRoles)){ .skin = .{ .tokens = &check_tokens } }, ui, .of("design_skin_with_roles"));
     declareWidgetsWith(zui_widgets.Widgets(Ui, FlatSkin){ .skin = .{} }, ui, .of("flat_skin"));
+    const alternate_rows = resolved_tokens.kind(.{ .tinted = .{ .tint = .neutral, .strength = .faint } });
+    ui.box(.{ .decoration = .{ .background = alternate_rows.surface, .border = .{ .color = alternate_rows.text.get(.muted), .widths = .all(1) } } });
 }
 
 fn declareWidgetsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
@@ -1247,8 +1249,11 @@ const CheckChip = struct {
 const CheckRoles = enum {
     brand,
     on_brand,
+    panel,
+    on_panel,
 
-    pub const zuiPairs = .{ .brand = .on_brand, .on_brand = .brand };
+    pub const zuiPairs = .{ .brand = .on_brand, .on_brand = .brand, .on_panel = .panel };
+    pub const zuiKinds = .{ .panel = zui.design.SurfaceKind{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } } };
 };
 
 const CheckBadge = struct {

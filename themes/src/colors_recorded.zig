@@ -9,8 +9,26 @@ const zui_design = @import("zui_design");
 pub const Recorded = struct {
     name: []const u8,
     scheme: zui_design.Scheme,
-    colors: std.EnumArray(zui.design.ColorRole, [5]u32),
+    colors: std.EnumArray(RecordedRole, [5]u32),
 };
+
+/// The roles the tables gave colors: every `ColorRole` but those the
+/// surface kinds added.
+pub const RecordedRole = recorded_role: {
+    const added_with_the_kinds = [_][]const u8{ "surface_chrome", "surface_alternate" };
+    var names: []const []const u8 = &.{};
+    for (std.meta.fieldNames(zui.design.ColorRole)) |name| {
+        for (added_with_the_kinds) |added| {
+            if (std.mem.eql(u8, added, name)) break;
+        } else names = names ++ .{name};
+    }
+    break :recorded_role @Enum(u8, .exhaustive, names, &std.simd.iota(u8, names.len));
+};
+
+/// The `ColorRole` of the same name.
+pub fn colorRoleOf(role: RecordedRole) zui.design.ColorRole {
+    return std.meta.stringToEnum(zui.design.ColorRole, @tagName(role)).?;
+}
 
 pub const recorded = recorded: {
     @setEvalBranchQuota(100_000);

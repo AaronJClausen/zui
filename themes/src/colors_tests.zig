@@ -26,8 +26,9 @@ test "every shipped design's every role, in every state and scheme, encodes to t
             };
             var tokens: design_checks.Tokens = .{};
             _ = zui_design.resolve(language, design_checks.preferencesOf(language, scheme, .comfortable), &tokens);
-            for (std.enums.values(design.ColorRole)) |role| {
-                for (every_state, recorded.colors.get(role)) |state, hex| {
+            for (std.enums.values(colors_recorded.RecordedRole)) |recorded_role| {
+                const role = colors_recorded.colorRoleOf(recorded_role);
+                for (every_state, recorded.colors.get(recorded_role)) |state, hex| {
                     const resolved = tokens.colors.get(state).get(role);
                     if (resolved.eql(.rgba(hex))) continue;
                     mismatched += 1;

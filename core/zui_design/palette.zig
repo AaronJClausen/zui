@@ -9,6 +9,7 @@ const zui_color = @import("zui_color");
 const oklab = @import("oklab.zig");
 
 const ColorRole = zui.design.ColorRole;
+const SurfaceKind = zui.design.SurfaceKind;
 const Oklch = zui.design.Oklch;
 const Seeds = zui.design.Design.Seeds;
 const WidgetState = zui.WidgetState;
@@ -65,6 +66,9 @@ pub const Placement = union(enum) {
     from_page: f32,
     /// This lightness on the role's ramp, whatever the page.
     on_ramp: f32,
+    /// This far from `surface`'s lightness as it is placed, held between 0
+    /// and 1, so it still shows where white stops `surface`.
+    from_surface: f32,
 };
 
 /// How a role is placed: its lightness, the share of its ramp's chroma it
@@ -89,11 +93,13 @@ pub fn pageLightnessIn(page_lightness: f32, scheme: Scheme) f32 {
     return std.math.clamp(page_lightness + rules.get(scheme).page_shift, 0, 1);
 }
 
-/// `rule`'s lightness from the page at `placed_page_lightness`.
-fn lightnessOf(rule: Rule, placed_page_lightness: f32) f32 {
+/// `rule`'s lightness from the page at `placed_page_lightness`, among
+/// `scheme`'s rules.
+fn lightnessOf(rule: Rule, placed_page_lightness: f32, scheme: Scheme) f32 {
     return switch (rule.placement) {
         .from_page => |offset| std.math.clamp(placed_page_lightness + offset, 0, 1),
         .on_ramp => |lightness| lightness,
+        .from_surface => |offset| std.math.clamp(lightnessOf(rules.get(scheme).roles.get(.surface), placed_page_lightness, scheme) + offset, 0, 1),
     };
 }
 
@@ -153,7 +159,7 @@ pub fn rampSeeds(seeds: Seeds, page: Oklch, accent: ?zui.Color) std.EnumArray(Ra
 /// chroma.
 pub fn rampOf(role: ColorRole) Ramp {
     return switch (role) {
-        .background, .surface, .surface_raised, .surface_sunken, .surface_overlay, .surface_inverse, .on_surface, .on_surface_muted, .on_surface_inverse, .on_selection, .outline, .outline_muted, .scrim, .shadow, .rim => .neutral,
+        .background, .surface, .surface_raised, .surface_sunken, .surface_overlay, .surface_inverse, .surface_chrome, .surface_alternate, .on_surface, .on_surface_muted, .on_surface_inverse, .on_selection, .outline, .outline_muted, .scrim, .shadow, .rim => .neutral,
         .on_surface_accent, .accent, .on_accent, .accent_container, .on_accent_container, .secondary_container, .on_secondary_container, .selection, .focus => .accent,
         .danger, .on_danger, .danger_container, .on_danger_container => .danger,
         .warning, .on_warning, .warning_container, .on_warning_container => .warning,
@@ -171,7 +177,7 @@ pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32
         const rule = rules.get(scheme).roles.get(role);
         const ramp = ramps.get(rampOf(role));
         const alpha = if (reduced_transparency and rule.alpha < 1 and !keepsAlphaUnderReducedTransparency(role)) @max(rule.alpha, reduced_transparency_alpha) else rule.alpha;
-        palette.set(role, .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness), .chroma = ramp.chroma * rule.chroma_share, .hue = ramp.hue }, .alpha = alpha });
+        palette.set(role, .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness, scheme), .chroma = ramp.chroma * rule.chroma_share, .hue = ramp.hue }, .alpha = alpha });
     }
     if (chosen_accent) |accent| palette.getPtr(.accent).color = oklab.oklchOfColor(accent);
     return palette;
@@ -182,7 +188,7 @@ pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32
 /// that is not the accent's.
 pub fn shadeOnSeed(role: ColorRole, seed: Oklch, placed_page_lightness: f32, scheme: Scheme) Shade {
     const rule = rules.get(scheme).roles.get(role);
-    return .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness), .chroma = seed.chroma * rule.chroma_share, .hue = seed.hue }, .alpha = rule.alpha };
+    return .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness, scheme), .chroma = seed.chroma * rule.chroma_share, .hue = seed.hue }, .alpha = rule.alpha };
 }
 
 /// A shadow or a rim is drawn translucent so the surface beneath shows
@@ -227,7 +233,7 @@ pub fn stateLayers(idle: Palette, shares: LayerShares) PalettesByState {
 /// and the fill under text, an icon or an outline.
 pub fn partnerOf(role: ColorRole) ColorRole {
     return switch (role) {
-        .background, .surface, .surface_raised, .surface_sunken, .surface_overlay => .on_surface,
+        .background, .surface, .surface_raised, .surface_sunken, .surface_overlay, .surface_chrome, .surface_alternate => .on_surface,
         .surface_inverse => .on_surface_inverse,
         .on_surface, .on_surface_muted, .on_surface_accent, .outline, .outline_muted, .focus, .scrim, .shadow, .rim => .surface,
         .on_surface_inverse => .surface_inverse,
@@ -254,34 +260,72 @@ pub fn partnerOf(role: ColorRole) ColorRole {
     };
 }
 
-/// The built-in role an extra role is colored as. One paired with a
-/// built-in role takes that role's partner, as a `chart_line` paired with
-/// `surface` is drawn as `on_surface`, and one paired with an extra role
-/// takes that role's partner in turn. In a cycle of extra roles, as
-/// `.brand = .on_brand, .on_brand = .brand`, the one declared first is
-/// `accent` and the rest alternate `on_accent` and `accent` around it.
-pub fn builtInRoleOf(comptime ExtraRoles: type, comptime role: ExtraRoles) ColorRole {
+/// How an extra role is colored: as a built-in role, as the surface of a
+/// kind, or as the regular text on one.
+pub const ExtraColoring = union(enum) {
+    built_in: ColorRole,
+    kind: SurfaceKind,
+    text_on: SurfaceKind,
+
+    /// The coloring of the role drawn with this one: a role's partner, a
+    /// kind's text, a text's kind.
+    fn partner(self: ExtraColoring) ExtraColoring {
+        return switch (self) {
+            .built_in => |role| .{ .built_in = partnerOf(role) },
+            .kind => |kind| .{ .text_on = kind },
+            .text_on => |kind| .{ .kind = kind },
+        };
+    }
+};
+
+/// How an extra role is colored. One with a kind in `zuiKinds` is that
+/// kind's surface, and one paired with it the regular text on it. One
+/// paired with a built-in role takes that role's partner, as a
+/// `chart_line` paired with `surface` is drawn as `on_surface`, and one
+/// paired with an extra role takes that role's partner in turn. In a cycle
+/// of extra roles, as `.brand = .on_brand, .on_brand = .brand`, the one
+/// declared first is `accent` and the rest alternate `on_accent` and
+/// `accent` around it.
+pub fn extraColoringOf(comptime ExtraRoles: type, comptime role: ExtraRoles) ExtraColoring {
     comptime {
+        if (declaredKindOf(ExtraRoles, role)) |kind| return .{ .kind = kind };
         const paired_name = @tagName(@field(ExtraRoles.zuiPairs, @tagName(role)));
-        if (@hasField(ColorRole, paired_name)) return partnerOf(@field(ColorRole, paired_name));
+        if (@hasField(ColorRole, paired_name)) return .{ .built_in = partnerOf(@field(ColorRole, paired_name)) };
+        const paired = @field(ExtraRoles, paired_name);
+        if (declaredKindOf(ExtraRoles, paired)) |kind| return .{ .text_on = kind };
         const cycle = cycleFrom(ExtraRoles, role);
-        if (cycle.len == 0) return partnerOf(builtInRoleOf(ExtraRoles, @field(ExtraRoles, paired_name)));
+        if (cycle.len == 0) return extraColoringOf(ExtraRoles, paired).partner();
         var first_declared: usize = 0;
         for (cycle, 0..) |member, index| {
             if (@intFromEnum(member) < @intFromEnum(cycle[first_declared])) first_declared = index;
         }
         const steps_after_first = (cycle.len - first_declared) % cycle.len;
-        return if (steps_after_first % 2 == 0) .accent else .on_accent;
+        return .{ .built_in = if (steps_after_first % 2 == 0) .accent else .on_accent };
     }
 }
 
+/// The built-in role an extra role is colored as, as `extraColoringOf`
+/// says; a role with a kind, or the text on one, fails to compile.
+pub fn builtInRoleOf(comptime ExtraRoles: type, comptime role: ExtraRoles) ColorRole {
+    return comptime switch (extraColoringOf(ExtraRoles, role)) {
+        .built_in => |built_in| built_in,
+        .kind, .text_on => @compileError("zui_design: " ++ @typeName(ExtraRoles) ++ "'s `" ++ @tagName(role) ++ "` is colored by a kind, not a built-in role"),
+    };
+}
+
+fn declaredKindOf(comptime ExtraRoles: type, comptime role: ExtraRoles) ?SurfaceKind {
+    if (!@hasDecl(ExtraRoles, "zuiKinds") or !@hasField(@TypeOf(ExtraRoles.zuiKinds), @tagName(role))) return null;
+    return @field(ExtraRoles.zuiKinds, @tagName(role));
+}
+
 /// The roles from `role` along their pairs back to it, or none when the
-/// pairs reach a built-in role or a cycle `role` is not in.
+/// pairs reach a built-in role, a kind or a cycle `role` is not in.
 fn cycleFrom(comptime ExtraRoles: type, comptime role: ExtraRoles) []const ExtraRoles {
     var walked: []const ExtraRoles = &.{};
     var current = role;
     for (std.enums.values(ExtraRoles)) |_| {
         walked = walked ++ .{current};
+        if (declaredKindOf(ExtraRoles, current) != null) return &.{};
         const paired_name = @tagName(@field(ExtraRoles.zuiPairs, @tagName(current)));
         if (@hasField(ColorRole, paired_name)) return &.{};
         current = @field(ExtraRoles, paired_name);
@@ -302,7 +346,7 @@ pub fn isLayered(role: ColorRole) bool {
 
 fn kindOf(role: ColorRole) RoleKind {
     return switch (role) {
-        .background, .surface, .surface_raised, .surface_sunken, .surface_overlay, .surface_inverse => .base_surface,
+        .background, .surface, .surface_raised, .surface_sunken, .surface_overlay, .surface_inverse, .surface_chrome, .surface_alternate => .base_surface,
         .accent, .accent_container, .secondary_container, .danger, .danger_container, .warning, .warning_container, .success, .success_container, .selection => .fill,
         .scrim, .shadow, .rim => .scrim,
         else => .foreground,
@@ -319,6 +363,23 @@ pub fn layered(own: Shade, partner: Oklch, amount: f32) Shade {
     return .{ .color = oklab.mix(own.color, partner, amount), .alpha = own.alpha };
 }
 
+/// `own`, a fill whose text is `partner`, in `state`'s layer at the full
+/// share.
+pub fn fillIn(own: Shade, partner: Oklch, state: WidgetState) Shade {
+    return switch (state) {
+        .idle => own,
+        .hovered => layered(own, partner, hovered_layer),
+        .focused => layered(own, partner, focused_layer),
+        .pressed => layered(own, partner, pressed_layer),
+        .disabled => disabled(own),
+    };
+}
+
+/// `own`, text, an icon or an outline, in `state`'s layer.
+pub fn foregroundIn(own: Shade, state: WidgetState) Shade {
+    return if (state == .disabled) disabled(own) else own;
+}
+
 fn disabled(own: Shade) Shade {
     var greyed = own;
     greyed.color.chroma = 0;
@@ -328,6 +389,10 @@ fn disabled(own: Shade) Shade {
 
 fn fromPage(offset: f32, chroma_share: f32) Rule {
     return .{ .placement = .{ .from_page = offset }, .chroma_share = chroma_share };
+}
+
+fn fromSurface(offset: f32) Rule {
+    return .{ .placement = .{ .from_surface = offset } };
 }
 
 fn translucent(offset: f32, alpha: f32) Rule {
@@ -353,6 +418,8 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
             .surface_sunken = fromPage(-0.021, 1),
             .surface_overlay = fromPage(0.021, 1),
             .surface_inverse = fromPage(-0.709, 1),
+            .surface_chrome = fromPage(0, 1),
+            .surface_alternate = fromSurface(-0.0105),
             .on_surface = fromPage(-0.759, 1),
             .on_surface_muted = fromPage(-0.529, 1),
             .on_surface_inverse = fromPage(-0.009, 1),
@@ -394,6 +461,8 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
             .surface_sunken = fromPage(-0.02, 1),
             .surface_overlay = fromPage(0.097, 1),
             .surface_inverse = fromPage(0.755, 1),
+            .surface_chrome = fromPage(0, 1),
+            .surface_alternate = fromSurface(0.017),
             .on_surface = fromPage(0.78, 1),
             .on_surface_muted = fromPage(0.69, 1),
             .on_surface_inverse = fromPage(0.045, 1),
@@ -435,6 +504,8 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
             .surface_sunken = fromPage(-0.035, 1),
             .surface_overlay = fromPage(0, 1),
             .surface_inverse = fromPage(-0.85, 1),
+            .surface_chrome = fromPage(0, 1),
+            .surface_alternate = fromSurface(-0.0175),
             .on_surface = fromPage(-0.87, 1),
             .on_surface_muted = fromPage(-0.7, 1),
             .on_surface_inverse = fromPage(0, 1),
@@ -476,6 +547,8 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
             .surface_sunken = fromPage(-0.02, 1),
             .surface_overlay = fromPage(0.09, 1),
             .surface_inverse = fromPage(0.92, 1),
+            .surface_chrome = fromPage(0, 1),
+            .surface_alternate = fromSurface(0.02),
             .on_surface = fromPage(0.92, 1),
             .on_surface_muted = fromPage(0.85, 1),
             .on_surface_inverse = fromPage(0.02, 1),

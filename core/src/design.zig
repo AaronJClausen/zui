@@ -15,6 +15,12 @@ pub const ColorRole = enum {
     surface_sunken,
     surface_overlay,
     surface_inverse,
+    /// A window's chrome, its title bar, rail, toolbar and status bar, at
+    /// the page's depth so it stands a step from content on `surface`.
+    surface_chrome,
+    /// A list's or a table's alternate rows, half a step from `surface`
+    /// toward its text.
+    surface_alternate,
     on_surface,
     on_surface_muted,
     on_surface_inverse,
@@ -313,6 +319,99 @@ pub const Category = enum {
     }
 };
 
+/// What a surface is for, which its color follows: a neutral surface at a
+/// depth, or a tint at a strength on the surface around it. Each role of a
+/// surface or a fill names one, and `Tokens.kind` reads any of them.
+///
+/// ```zig
+/// const panel = tokens.kind(.{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } });
+/// var label = tokens.text_styles.get(.label);
+/// label.color = panel.text.get(.muted);
+/// ui.open(.{ .decoration = .{ .background = panel.surface } });
+/// ui.text("Moored", label);
+/// ```
+pub const SurfaceKind = union(enum) {
+    depth: Depth,
+    tinted: Tinted,
+
+    /// How many kinds there are: each depth, and each tint at each strength.
+    pub const count = depth_count + Tint.count * strength_count;
+    const depth_count = @typeInfo(Depth).@"enum".fields.len;
+    const strength_count = @typeInfo(Strength).@"enum".fields.len;
+
+    /// Every kind, the depths first, in the order `index` numbers them.
+    pub const all: [count]SurfaceKind = all: {
+        var kinds: [count]SurfaceKind = undefined;
+        for (&kinds, 0..) |*kind, kind_index| kind.* = ofIndex(kind_index);
+        break :all kinds;
+    };
+
+    /// Its place among the `count` kinds, from 0.
+    pub fn index(self: SurfaceKind) usize {
+        return switch (self) {
+            .depth => |depth| @intFromEnum(depth),
+            .tinted => |tinted| depth_count + tinted.tint.index() * strength_count + @intFromEnum(tinted.strength),
+        };
+    }
+
+    fn ofIndex(kind_index: usize) SurfaceKind {
+        if (kind_index < depth_count) return .{ .depth = @enumFromInt(kind_index) };
+        const tinted_index = kind_index - depth_count;
+        return .{ .tinted = .{ .tint = .ofIndex(tinted_index / strength_count), .strength = @enumFromInt(tinted_index % strength_count) } };
+    }
+};
+
+/// How far a neutral surface stands from the page: `sunken` a step away
+/// from the viewer, `surface`, `raised` and `overlay` one, two and three
+/// steps toward them. A step that would pass white stops there, and the
+/// rim tells the depths apart.
+pub const Depth = enum { sunken, page, surface, raised, overlay };
+
+/// A tint at a strength, lying on the surface around it.
+pub const Tinted = struct { tint: Tint, strength: Strength };
+
+/// The hue a tinted surface takes: the page's neutral, the accent, a
+/// status, or a category.
+pub const Tint = union(enum) {
+    neutral,
+    accent,
+    danger,
+    warning,
+    success,
+    category: Category,
+
+    /// How many tints there are, each category one.
+    pub const count = 5 + @typeInfo(Category).@"enum".fields.len;
+
+    /// Its place among the `count` tints, from 0.
+    pub fn index(self: Tint) usize {
+        return switch (self) {
+            .category => |category| 5 + @as(usize, @intFromEnum(category)),
+            else => @intFromEnum(std.meta.activeTag(self)),
+        };
+    }
+
+    fn ofIndex(tint_index: usize) Tint {
+        return switch (tint_index) {
+            0 => .neutral,
+            1 => .accent,
+            2 => .danger,
+            3 => .warning,
+            4 => .success,
+            else => .{ .category = @enumFromInt(tint_index - 5) },
+        };
+    }
+};
+
+/// How strongly a tint shows: `faint` half a step of the depths toward its
+/// text, `subtle` a container's tone, `strong` a selection's, and `solid`
+/// a fill on its ramp with text drawn on it.
+pub const Strength = enum { faint, subtle, strong, solid };
+
+/// Text, an icon or an outline on a kind: `regular`, `muted` or `accent`,
+/// each meeting its target on the kind.
+pub const Emphasis = enum { regular, muted, accent };
+
 /// A face's vertical metrics in font units, which a design sizes its text
 /// by. Sizes follow the font's `ascent - descent`, as a font system's do.
 pub const FaceMetrics = struct {
@@ -564,6 +663,8 @@ pub fn ColorChoice(comptime ExtraRoles: type) type {
         surface_sunken,
         surface_overlay,
         surface_inverse,
+        surface_chrome,
+        surface_alternate,
         on_surface,
         on_surface_muted,
         on_surface_inverse,
@@ -783,16 +884,21 @@ fn uncheckedIn(comptime Part: type, comptime part: Part, comptime state: ?Widget
 /// field when a preference changes; each is empty until then.
 ///
 /// `ExtraRoles` is `void`, or the application's own roles: an enum whose
-/// tags are not `ColorRole`s, declaring `zuiPairs`, the role each is
-/// checked against, a `ColorRole` or another of its own.
+/// tags are not `ColorRole`s, giving each role either a pair in
+/// `zuiPairs`, the role it is checked against, a `ColorRole` or another of
+/// its own, or a `SurfaceKind` in `zuiKinds`, which makes it a surface of
+/// that kind; a role paired with that one is its text.
 ///
 /// ```zig
 /// const Roles = enum {
 ///     brand,
 ///     on_brand,
 ///     chart_line,
+///     panel,
+///     on_panel,
 ///
-///     pub const zuiPairs = .{ .brand = .on_brand, .on_brand = .brand, .chart_line = .surface };
+///     pub const zuiPairs = .{ .brand = .on_brand, .on_brand = .brand, .chart_line = .surface, .on_panel = .panel };
+///     pub const zuiKinds = .{ .panel = zui.design.SurfaceKind{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } } };
 /// };
 ///
 /// var tokens: zui.design.Tokens(Ui, Roles) = .{};
@@ -850,6 +956,22 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         /// Each category's colors at rest, each pair meeting its text's
         /// contrast target.
         categories: std.EnumArray(Category, CategoryColors) = .initFill(.{}),
+        /// Each `SurfaceKind`'s idle color and its text, by its `index`;
+        /// read through `kind`.
+        kinds: [SurfaceKind.count]KindColors = @splat(.{}),
+
+        /// A kind's surface at rest and the text of each emphasis on it,
+        /// each meeting its target.
+        pub const KindColors = struct {
+            surface: Ui.Color = .transparent,
+            text: std.EnumArray(Emphasis, Ui.Color) = .initFill(.transparent),
+        };
+
+        /// The colors of `surface_kind`, for a part of an application's
+        /// that no role names.
+        pub fn kind(self: *const Self, surface_kind: SurfaceKind) KindColors {
+            return self.kinds[surface_kind.index()];
+        }
 
         /// A category's fill and container, as the accent's are, and the
         /// text on each.

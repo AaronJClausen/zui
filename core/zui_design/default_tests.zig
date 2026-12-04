@@ -52,9 +52,10 @@ test "the default design resolves every role in every scheme and state to the ap
         var tokens: Tokens = .{};
         const repairs = zui_design.resolve(zui_design.default, preferencesOf(scheme), &tokens);
         try testing.expectEqual(0, repairs.kept_count);
-        for (std.enums.values(design.ColorRole)) |role| {
+        for (std.enums.values(expected.ApprovedRole)) |approved_role| {
+            const role = expected.colorRoleOf(approved_role);
             if (role == .danger) continue;
-            for (every_state, expectedIn(scheme).get(role)) |state, hex| {
+            for (every_state, expectedIn(scheme).get(approved_role)) |state, hex| {
                 if (differsFromTheShowcase(scheme, role, state)) continue;
                 const resolved = tokens.colors.get(state).get(role);
                 if (!resolved.eql(.rgba(hex))) {

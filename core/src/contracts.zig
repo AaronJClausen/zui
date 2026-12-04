@@ -42,7 +42,7 @@ const wire_declarations = [_][]const u8{ "zuiSerialize", "zuiDeserialize" };
 const app_declarations = [_][]const u8{ "zuiDeclare", "zuiLoader", "zuiModel" };
 /// Declared by a component that `zui.design.Tokens` styles, and by an
 /// application's extra roles.
-const design_declarations = [_][]const u8{ "zuiAppearance", "zuiDistinguish", "zuiPairs", "zuiPreviews" };
+const design_declarations = [_][]const u8{ "zuiAppearance", "zuiDistinguish", "zuiKinds", "zuiPairs", "zuiPreviews" };
 /// A GPU backend's, besides `zui_surfaces` and `zui_render_thread`, which
 /// mean for it what they mean for a renderer.
 const gpu_declarations = [_][]const u8{"zui_api"} ++ gpu_required_calls ++ [_][]const u8{"zui_sharing"} ++ gpu_fence_calls ++ gpu_process_calls;
@@ -651,8 +651,9 @@ fn checkDistinguish(comptime Component: type) void {
     }
 }
 
-/// `void`, or an enum of roles that are not `ColorRole`s, declaring
-/// `zuiPairs`: the role each of its roles is checked against.
+/// `void`, or an enum of roles that are not `ColorRole`s, giving each of
+/// its roles a pair in `zuiPairs`, the role it is checked against, or a
+/// `zui.design.SurfaceKind` in `zuiKinds`, never both.
 pub fn checkExtraRoles(comptime ExtraRoles: type) void {
     if (ExtraRoles == void) return;
     const name = @typeName(ExtraRoles);
@@ -660,7 +661,19 @@ pub fn checkExtraRoles(comptime ExtraRoles: type) void {
     for (std.meta.fieldNames(ExtraRoles)) |role| {
         if (@hasField(design.ColorRole, role)) @compileError("zui: " ++ name ++ "'s `" ++ role ++ "` is already a zui.design.ColorRole");
     }
-    if (!@hasDecl(ExtraRoles, "zuiPairs")) @compileError("zui: " ++ name ++ " declares no `zuiPairs`, the role each of its roles pairs with");
+    const kinds = if (@hasDecl(ExtraRoles, "zuiKinds")) ExtraRoles.zuiKinds else .{};
+    for (std.meta.fieldNames(@TypeOf(kinds))) |role| {
+        if (!@hasField(ExtraRoles, role)) @compileError("zui: " ++ name ++ ".zuiKinds names `" ++ role ++ "`, which is not a role of " ++ name);
+        const Kind = @TypeOf(@field(kinds, role));
+        if (Kind != design.SurfaceKind) @compileError("zui: " ++ name ++ ".zuiKinds." ++ role ++ " must be a zui.design.SurfaceKind, got " ++ @typeName(Kind));
+    }
+    const every_role_has_a_kind = for (std.meta.fieldNames(ExtraRoles)) |role| {
+        if (!@hasField(@TypeOf(kinds), role)) break false;
+    } else true;
+    if (!@hasDecl(ExtraRoles, "zuiPairs")) {
+        if (every_role_has_a_kind) return;
+        @compileError("zui: " ++ name ++ " declares no `zuiPairs`, the role each of its roles pairs with");
+    }
     const pairs = ExtraRoles.zuiPairs;
     for (std.meta.fieldNames(@TypeOf(pairs))) |role| {
         if (!@hasField(ExtraRoles, role)) @compileError("zui: " ++ name ++ ".zuiPairs names `" ++ role ++ "`, which is not a role of " ++ name);
@@ -670,7 +683,10 @@ pub fn checkExtraRoles(comptime ExtraRoles: type) void {
         }
     }
     for (std.meta.fieldNames(ExtraRoles)) |role| {
-        if (!@hasField(@TypeOf(pairs), role)) @compileError("zui: " ++ name ++ ".zuiPairs gives no pair for `" ++ role ++ "`");
+        const has_pair = @hasField(@TypeOf(pairs), role);
+        const has_kind = @hasField(@TypeOf(kinds), role);
+        if (has_pair and has_kind) @compileError("zui: " ++ name ++ " gives `" ++ role ++ "` both a pair in zuiPairs and a kind in zuiKinds; give it one");
+        if (!has_pair and !has_kind) @compileError("zui: " ++ name ++ ".zuiPairs gives no pair for `" ++ role ++ "`");
     }
 }
 
