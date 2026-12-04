@@ -73,13 +73,7 @@ const recorded = [_]Recorded{
 
 const Recorded = struct { name: []const u8, density: design.Density, hash: u64 };
 
-const shipped = [_]design.Design{
-    zui_design.default,      zui_themes.fluent,    zui_themes.libadwaita, zui_themes.breeze,
-    zui_themes.professional, zui_themes.tooling,   zui_themes.colourful,  zui_themes.for_children,
-    zui_themes.nerdy,        zui_themes.social,    zui_themes.angular,    zui_themes.boring,
-    zui_themes.hobby,        zui_themes.fun,       zui_themes.maximalist, zui_themes.niche,
-    zui_themes.futuristic,   zui_themes.dystopian, zui_themes.alien,
-};
+const shipped = design_checks.shipped;
 
 fn hashOf(hasher: *std.hash.Wyhash, value: anytype) void {
     const T = @TypeOf(value);

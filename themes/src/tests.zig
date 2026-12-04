@@ -18,4 +18,5 @@ test {
     _ = @import("dystopian_tests.zig");
     _ = @import("alien_tests.zig");
     _ = @import("presets_tests.zig");
+    _ = @import("colors_tests.zig");
 }

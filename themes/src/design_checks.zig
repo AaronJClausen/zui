@@ -2,12 +2,22 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_design = @import("zui_design");
 const zui_color = @import("zui_color");
+const zui_themes = @import("zui_themes");
 
 const testing = std.testing;
 const design = zui.design;
 
 const Ui = zui.Context(.{ .limits = .{ .max_elements = 8 } });
 pub const Tokens = design.Tokens(Ui, void);
+
+/// zui's default design and every design of `zui_themes`.
+pub const shipped = [_]design.Design{
+    zui_design.default,      zui_themes.fluent,    zui_themes.libadwaita, zui_themes.breeze,
+    zui_themes.professional, zui_themes.tooling,   zui_themes.colourful,  zui_themes.for_children,
+    zui_themes.nerdy,        zui_themes.social,    zui_themes.angular,    zui_themes.boring,
+    zui_themes.hobby,        zui_themes.fun,       zui_themes.maximalist, zui_themes.niche,
+    zui_themes.futuristic,   zui_themes.dystopian, zui_themes.alien,
+};
 
 /// The sRGB colors a design language publishes, which its seeds are
 /// converted from. A null status is one whose hue the design moved, so the
