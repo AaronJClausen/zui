@@ -608,6 +608,9 @@ pub const Part = enum {
     table_row,
     /// A selected row, read as `table_row`.
     table_row_selected,
+    /// Every second row of a table that asks for alternate rows, read as
+    /// `table_row`.
+    table_row_alternate,
     /// A numeric cell: `text`, whose font and size it takes, drawn in the
     /// row's color and aligned to the column's trailing edge.
     table_cell_numeric,
@@ -871,6 +874,7 @@ pub const data_parts = [_]Part{
     .table_sort_descending,
     .table_row,
     .table_row_selected,
+    .table_row_alternate,
     .table_cell_numeric,
     .table_resize_handle,
     .tree_row,
@@ -1401,6 +1405,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .table_sort_descending => sized(withGlyph(skin.styled(.table_sort_indicator, state), "v"), .{ small_icon, 0 }),
                 .table_row => skin.tableRow(.table_row, state),
                 .table_row_selected => skin.tableRow(.table_row_selected, state),
+                .table_row_alternate => skin.tableRow(.table_row_alternate, state),
                 .table_cell_numeric => skin.styled(.table_cell_numeric, state),
                 .table_resize_handle => sized(skin.styled(.table_resize_handle, state), .{ @max(resize_hit_width, tokens.target_floors.get(.pointer)), tokens.state_outline_width }),
                 .tree_row => skin.treeRow(.tree_row, state),
@@ -1598,7 +1603,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             const compact = tokens.control_heights.get(.small) == small_control_compact_height;
             var row = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(if (compact) .medium else .large) });
             if (row.border) |*border| border.widths = .{ .bottom = tokens.outline_width };
-            if (designed == .table_row and state == .hovered) if (row.background) |color| {
+            if (designed != .table_row_selected and state == .hovered) if (row.background) |color| {
                 row.background = faded(color, table_row_hover_share);
             };
             return row;
@@ -2197,6 +2202,7 @@ const Designed = struct {
         table_sort_indicator,
         table_row,
         table_row_selected,
+        table_row_alternate,
         table_cell_numeric,
         table_resize_handle,
         tree_row,
@@ -2626,6 +2632,17 @@ const Designed = struct {
             .target = .pointer,
             .states = .{ .hovered = .{ .surface = .secondary_container }, .pressed = .{ .surface = .secondary_container } },
         },
+        .table_row_alternate = .{
+            .surface = .surface_alternate,
+            .text = .on_surface,
+            .type = .body,
+            .on = .table_row_alternate,
+            .outline = .outline_muted,
+            .padding = .{ .x = .m },
+            .gap = .m,
+            .target = .pointer,
+            .states = .{ .hovered = .{ .surface = .secondary_container }, .pressed = .{ .surface = .secondary_container } },
+        },
         .table_row_selected = .{
             .surface = .selection,
             .text = .on_selection,
@@ -2662,9 +2679,9 @@ const Designed = struct {
         .tree_guide = .{ .surface = .outline_muted },
         .split_divider = .{ .surface = .outline_muted, .target = .pointer },
         .split_divider_active = .{ .surface = .accent, .target = .pointer },
-        .toolbar = .{ .surface = .surface, .outline = .outline_muted, .padding = .{ .x = .s }, .gap = .xs },
+        .toolbar = .{ .surface = .surface_chrome, .outline = .outline_muted, .padding = .{ .x = .s }, .gap = .xs },
         .toolbar_separator = .{ .surface = .outline_muted, .padding = .{ .x = .s } },
-        .status_bar = .{ .surface = .surface_sunken, .outline = .outline_muted, .text = .on_surface_muted, .type = .caption, .on = .status_bar, .padding = .{ .x = .m }, .gap = .l },
+        .status_bar = .{ .surface = .surface_chrome, .outline = .outline_muted, .text = .on_surface_muted, .type = .caption, .on = .status_bar, .padding = .{ .x = .m }, .gap = .l },
         .command_palette_scrim = .{ .surface = .scrim },
         .command_palette = .{ .surface = .surface_overlay, .shape = .popup, .padding = .{ .x = .xs, .y = .xs }, .gap = .xs },
         .command_palette_result = .{

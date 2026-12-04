@@ -155,6 +155,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 /// A row's key in `selection`; null keys each by its index,
                 /// which a sort changes.
                 key: ?*const fn (row: *const Row) u64 = null,
+                /// Every second row, from the second, on the alternate rows'
+                /// surface, so the eye follows a row across a wide table.
+                alternate_rows: bool = false,
                 /// For an assistive technology.
                 label: []const u8 = "",
                 width: zui.Sizing = .grow,
@@ -388,7 +391,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ui.requestFocus(id.child("body"));
             }
             const selected = if (options.selection) |selection| selection.contains(key) else false;
-            const look = self.widgets.style(ui, if (selected) .table_row_selected else .table_row, ui.widgetState(row_id));
+            const part: zui_widgets.Part = if (selected) .table_row_selected else if (options.alternate_rows and index % 2 == 1) .table_row_alternate else .table_row;
+            const look = self.widgets.style(ui, part, ui.widgetState(row_id));
             var numeric = self.widgets.style(ui, .table_cell_numeric, .idle).text;
             numeric.color = look.text.color;
             var label_buffer: [cell_capacity]u8 = undefined;
@@ -2460,12 +2464,13 @@ pub const SplitAxis = enum {
 /// ```
 pub const previews = struct {
     pub const Table = struct {
-        pub const Content = struct { sorted: bool = false, selected: bool = false, resizable: bool = false };
+        pub const Content = struct { sorted: bool = false, selected: bool = false, resizable: bool = false, alternate_rows: bool = false };
 
         pub const zuiPreviews = .{
             .plain = Content{},
             .sorted = Content{ .sorted = true, .resizable = true },
             .selected = Content{ .selected = true },
+            .alternate_rows = Content{ .alternate_rows = true },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
@@ -2480,6 +2485,7 @@ pub const previews = struct {
                 .sort = &sort,
                 .selection = &selection,
                 .widths = if (content.resizable) &widths else null,
+                .alternate_rows = content.alternate_rows,
                 .label = "Files",
             });
             ui.close();

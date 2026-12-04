@@ -650,7 +650,7 @@ pub fn Tour(comptime kit: type) type {
                 .id = ids.title_bar,
                 .chrome = if (custom) .title_bar else null,
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(title_bar_height) }, .padding = .{ .left = 16, .right = if (custom) 0 else 16 }, .child_gap = 12, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
+                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
@@ -855,7 +855,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = ids.rail,
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fitBetween(rail_least_width, rail_most_width), .height = .grow } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = frame_shell.tokens.outline_width } } },
+                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = frame_shell.message(.rail_label, .{}) });
@@ -896,7 +896,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = captain_portal.role_strip_id,
                 .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 2), .child_gap = 10, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
+                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(16) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(1.5) } });
@@ -930,7 +930,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = ids.strip,
                 .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 4), .child_gap = 16, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .top = frame_shell.tokens.outline_width } } },
+                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .top = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             sparkline(ui, frame_shell, &tour.perf, strip_sparkline_height);

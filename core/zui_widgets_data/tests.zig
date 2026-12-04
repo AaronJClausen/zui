@@ -168,6 +168,7 @@ const Harbor = struct {
     sorts: u32 = 0,
     activated: ?usize = null,
     keyed: bool = false,
+    alternate_rows: bool = false,
 
     fn init(harbor: *Harbor, ships: usize) void {
         harbor.* = .{ .fleet = .{ .ships = ships } };
@@ -182,6 +183,7 @@ const Harbor = struct {
             .selection = &harbor.selection,
             .widths = &harbor.widths,
             .key = if (harbor.keyed) Ship.key else null,
+            .alternate_rows = harbor.alternate_rows,
             .label = "Ships",
         });
         if (harbor.shown.sorted) harbor.sorts += 1;
@@ -291,6 +293,26 @@ test "a click selects one row, which draws in the selection's colors" {
     try testing.expectEqualStrings("Ship 5", (try nodeOf(frame, rowId(5))).label);
     try testing.expectEqual(skinColor(.table_row_selected, .hovered), rectangleColorAt(frame, frame.rectOf(rowId(5)).?).?);
     try testing.expectEqual(tokens.colors.get(.idle).get(.on_selection), textCommand(frame, "Ship 5").?.payload.text.style.color);
+}
+
+test "a table that asks for alternate rows draws every second row on the alternate rows' surface, and a selected one as selected" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var harbor: Harbor = undefined;
+    harbor.init(20);
+    harbor.alternate_rows = true;
+    _ = try driver.frame(&harbor, Harbor.declare, &.{});
+    _ = try driver.click(&harbor, Harbor.declare, rowId(5));
+    const frame = try driver.frame(&harbor, Harbor.declare, &.{});
+    const alternate = tokens.colors.get(.idle).get(.surface_alternate);
+    try testing.expectEqual(alternate, skinColor(.table_row_alternate, .idle));
+    try testing.expectEqual(alternate, rectangleColorAt(frame, frame.rectOf(rowId(1)).?).?);
+    try testing.expectEqual(alternate, rectangleColorAt(frame, frame.rectOf(rowId(3)).?).?);
+    try testing.expect(rectangleColorAt(frame, frame.rectOf(rowId(2)).?) == null or !rectangleColorAt(frame, frame.rectOf(rowId(2)).?).?.eql(alternate));
+    try testing.expectEqual(skinColor(.table_row_selected, .hovered), rectangleColorAt(frame, frame.rectOf(rowId(5)).?).?);
+    try testing.expectEqual(tokens.colors.get(.idle).get(.on_surface), textCommand(frame, "Ship 3").?.payload.text.style.color);
 }
 
 test "the pointer over a row tints it at half the hover's strength" {
@@ -929,6 +951,8 @@ test "a status bar sets its texts in the caption role on the sunken surface" {
     const bar = frame.rectOf(.of("status")).?;
     try testing.expectEqual(24, bar.height);
     try testing.expectEqual(skinColor(.status_bar, .idle), rectangleColorAt(frame, bar).?);
+    try testing.expectEqual(tokens.colors.get(.idle).get(.surface_chrome), skinColor(.status_bar, .idle));
+    try testing.expectEqual(tokens.colors.get(.idle).get(.surface_chrome), skinColor(.toolbar, .idle));
     const saved = textCommand(frame, "Saved").?;
     try testing.expectEqual(tokens.colors.get(.idle).get(.on_surface_muted), saved.payload.text.style.color);
     try testing.expectEqual(tokens.text_styles.get(.caption).size, saved.payload.text.style.size);
