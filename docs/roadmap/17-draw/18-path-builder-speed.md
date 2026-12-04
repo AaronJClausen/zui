@@ -111,5 +111,11 @@ records the flattening's walk makes, which a test holds; the chart from
 trail from 0.46 M to 0.35 M. Step 7 done: such a polyline whose points,
 grown by the stroke's widest reach, lie within the clip skips each
 segment's touch test; the chart from 11.1 M instructions to 10.5 M, the
-sparklines from 14.4 M to 14.1 M. Next: step 8, segments written in
-runs.
+sparklines from 14.4 M to 14.1 M. Step 8 done: a straight polyline's
+segments are written one after another into the open batch, found once,
+their capacity checked against the records free when the line began and
+counted when it ends; between its first and last segment, a line without
+a trail whose joints are all alike and that lies within the clip keeps
+its last points in one vector and writes each record whole; the chart
+from 10.5 M instructions to 2.0 M, the sparklines from 14.1 M to 8.7 M,
+the trail from 0.35 M to 0.18 M. Next: step 9, curves.

@@ -408,12 +408,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             if (path.first_point > data.points.len or path.point_count > data.points.len - path.first_point) return null;
             if (path.first_verb > data.verbs.len or path.verb_count > data.verbs.len - path.first_verb) return null;
             const verbs = data.verbs[path.first_verb..][0..path.verb_count];
-            var weight_count: usize = 0;
-            for (verbs) |verb| weight_count += switch (verb) {
-                .conic => 1,
-                .rational_cubic => 2,
-                else => 0,
-            };
+            const weight_count = verbCount(verbs, .conic) + 2 * verbCount(verbs, .rational_cubic);
             if (path.first_weight > data.weights.len or weight_count > data.weights.len - path.first_weight) return null;
             return .init(data.points[path.first_point..][0..path.point_count], verbs, data.weights[path.first_weight..][0..weight_count], .{
                 .origin = path.origin,
@@ -436,6 +431,39 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     .half_width = from.half_width + (to.half_width - from.half_width) * amount,
                     .color = if (std.meta.eql(from.color, to.color)) from.color else from.color.mixOklab(to.color, amount),
                 };
+            }
+        };
+
+        /// Records written one after another at the end of the open batch,
+        /// as `addTouchingPrimitive` adds them, the batch found once and
+        /// the counts kept until `finish`. Nothing else adds a record
+        /// meanwhile.
+        const SegmentWriter = struct {
+            /// The records free when the writing began.
+            records: []Primitive,
+            made: u32 = 0,
+            batch: ?*Batch = null,
+
+            fn of(builder: *Self) SegmentWriter {
+                return .{ .records = builder.primitive_storage[builder.primitive_count..] };
+            }
+
+            inline fn next(writer: *SegmentWriter, pass: *Pass) Full!*Primitive {
+                if (writer.batch == null) writer.batch = try pass.openBatch();
+                if (writer.made == writer.records.len) {
+                    pass.builder.diagnostics.needed.getPtr(.primitives).* += writer.made + 1;
+                    return pass.full(.primitives);
+                }
+                defer writer.made += 1;
+                return &writer.records[writer.made];
+            }
+
+            fn finish(writer: *const SegmentWriter, pass: *Pass) void {
+                const batch = writer.batch orelse return;
+                const builder = pass.builder;
+                builder.primitive_count += writer.made;
+                batch.primitive_count += writer.made;
+                builder.diagnostics.needed.getPtr(.primitives).* += writer.made;
             }
         };
 
@@ -478,7 +506,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const points = flattening.points;
                 const verbs = flattening.verbs;
                 if (points.len == 0 or verbs.len != points.len or verbs[0] != .move) return false;
-                for (verbs[1..]) |verb| if (verb != .line) return false;
+                if (verbCount(verbs[1..], .line) != verbs.len - 1) return false;
                 const origin = flattening.options.origin;
                 const farthest = flattening.farthest;
                 var low: [2]f32 = @splat(std.math.inf(f32));
@@ -486,12 +514,18 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 for (points) |point| {
                     const placed: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
                     if (!(@abs(placed[0]) <= farthest) or !(@abs(placed[1]) <= farthest)) return false;
-                    low = .{ @min(low[0], placed[0]), @min(low[1], placed[1]) };
-                    high = .{ @max(high[0], placed[0]), @max(high[1], placed[1]) };
+                    for (&low, &high, placed) |*lowest, *highest, coordinate| {
+                        if (coordinate < lowest.*) lowest.* = coordinate;
+                        if (coordinate > highest.*) highest.* = coordinate;
+                    }
                 }
                 run.within_clip = run.reachesWithinClip(low, high);
                 defer run.within_clip = false;
                 const start: zui.paths.FlatPoint = .{ .point = .{ origin[0] + points[0][0], origin[1] + points[0][1] }, .from = 0, .to = 0, .amount = 0 };
+                if (run.pass.device.paths) {
+                    if (run.trail.widths.len == 0 and run.trail.colors.len == 0) try run.straightSegments(false, flattening, start) else try run.straightSegments(true, flattening, start);
+                    return true;
+                }
                 run.closure_after = null;
                 run.in_first_run = true;
                 try run.beginSubpath(run.vertexAt(start), null);
@@ -504,6 +538,164 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 }
                 try run.end(false);
                 return true;
+            }
+
+            /// `straightPolyline`'s segments on a device that draws paths:
+            /// its points kept and dropped, and each segment made, as
+            /// `push`, `end` and `piece` make them, its records written one
+            /// after another into the open batch, which is found once, and
+            /// counted once the line is done. A stroke without a trail
+            /// takes its own width and color at every point, as `vertexAt`
+            /// finds, unless `trailed`.
+            fn straightSegments(run: *StrokeRun, comptime trailed: bool, flattening: zui.paths.Flattening, start: zui.paths.FlatPoint) Full!void {
+                const pass = run.pass;
+                var writer: SegmentWriter = .of(pass.builder);
+                const ends: StraightEnds = .{ .cap = run.cap(), .joint = run.fixedJoint() };
+                var reader: StraightReader(trailed) = .{
+                    .run = run,
+                    .points = flattening.points,
+                    .origin = flattening.options.origin,
+                    .scale = pass.pixels_per_unit,
+                    .shortest_squared = flattening.shortest_squared,
+                    .half_width = halfWidth(run.paint.width, pass.pixels_per_unit),
+                    .last_kept = start.point,
+                    .last = undefined,
+                };
+                const first = run.vertexAt(start);
+                reader.last = first.point;
+                var from = first;
+                var to = reader.next() orelse {
+                    if (run.paint.cap == .round) try run.dot(first);
+                    return;
+                };
+                var before = from;
+                if (reader.next()) |after| {
+                    try run.straightSegment(trailed, &writer, ends, null, &from, &to, &after);
+                    from = to;
+                    to = after;
+                    if (!trailed and run.within_clip and from.half_width != 0) {
+                        if (ends.joint) |joint| try run.straightJoints(&writer, &reader, joint, &before, &from, &to);
+                    }
+                    while (reader.next()) |later| {
+                        try run.straightSegment(trailed, &writer, ends, &before, &from, &to, &later);
+                        before = from;
+                        from = to;
+                        to = later;
+                    }
+                    try run.straightSegment(trailed, &writer, ends, &before, &from, &to, null);
+                } else {
+                    try run.straightSegment(trailed, &writer, ends, null, &from, &to, null);
+                }
+                writer.finish(pass);
+                run.segments += writer.made;
+            }
+
+            /// The segments between two joints of a line without a trail,
+            /// its joints all `joint`, each within the clip: as
+            /// `straightSegment` makes them, from the line's points kept
+            /// four at a time in one vector. `before`, `from` and `to`
+            /// are left at the last three points.
+            fn straightJoints(run: *StrokeRun, writer: *SegmentWriter, reader: *StraightReader(false), joint: primitives.End, before: *StrokeVertex, from: *StrokeVertex, to: *StrokeVertex) Full!void {
+                const pass = run.pass;
+                const header: primitives.SegmentHeader = .{ .start = joint, .finish = joint, .clip = pass.clip, .transform = pass.transform };
+                const half_widths: [4]f32 = @splat(from.half_width);
+                const color = pass.deviceColor(from.color, run.clamped);
+                var window: @Vector(8, f32) = .{ before.point[0], before.point[1], from.point[0], from.point[1], to.point[0], to.point[1], 0, 0 };
+                while (reader.nextPoint()) |after| {
+                    const points = @shuffle(f32, window, @as(@Vector(2, f32), after), @Vector(8, i32){ 0, 1, 2, 3, 4, 5, -1, -2 });
+                    (try writer.next(pass)).segment = .{ .header = header, .points = @bitCast(points), .half_widths = half_widths, .from_color = color, .to_color = color };
+                    window = @shuffle(f32, points, undefined, @Vector(8, i32){ 2, 3, 4, 5, 6, 7, 6, 7 });
+                }
+                before.point = .{ window[0], window[1] };
+                from.point = .{ window[2], window[3] };
+                to.point = .{ window[4], window[5] };
+            }
+
+            /// A straight line's points in turn, each kept as the
+            /// flattening keeps it and pushed as `push` pushes it.
+            fn StraightReader(comptime trailed: bool) type {
+                return struct {
+                    run: *const StrokeRun,
+                    points: []const [2]f32,
+                    origin: [2]f32,
+                    scale: f32,
+                    shortest_squared: f32,
+                    half_width: f32,
+                    next_index: usize = 1,
+                    last_kept: [2]f32,
+                    /// The last point pushed, in pixels.
+                    last: [2]f32,
+
+                    /// The next point pushed, in pixels, for a line without
+                    /// a trail, whose points all take its width and color.
+                    inline fn nextPoint(reader: *@This()) ?[2]f32 {
+                        comptime std.debug.assert(!trailed);
+                        while (reader.next_index < reader.points.len) {
+                            const point = reader.points[reader.next_index];
+                            reader.next_index += 1;
+                            const reached: [2]f32 = .{ reader.origin[0] + point[0], reader.origin[1] + point[1] };
+                            if (distanceSquared(reader.last_kept, reached) < reader.shortest_squared) continue;
+                            reader.last_kept = reached;
+                            const pixels: [2]f32 = .{ reached[0] * reader.scale, reached[1] * reader.scale };
+                            if (distanceSquared(pixels, reader.last) < shortest_piece * shortest_piece) continue;
+                            reader.last = pixels;
+                            return pixels;
+                        }
+                        return null;
+                    }
+
+                    inline fn next(reader: *@This()) ?StrokeVertex {
+                        if (!trailed) return .{ .point = reader.nextPoint() orelse return null, .half_width = reader.half_width, .color = reader.run.paint.color };
+                        while (reader.next_index < reader.points.len) {
+                            const index = reader.next_index;
+                            reader.next_index += 1;
+                            const point = reader.points[index];
+                            const reached: [2]f32 = .{ reader.origin[0] + point[0], reader.origin[1] + point[1] };
+                            if (distanceSquared(reader.last_kept, reached) < reader.shortest_squared) continue;
+                            reader.last_kept = reached;
+                            const vertex = reader.run.vertexAt(.{ .point = reached, .from = @intCast(index - 1), .to = @intCast(index), .amount = 1 });
+                            if (distanceSquared(vertex.point, reader.last) < shortest_piece * shortest_piece) continue;
+                            reader.last = vertex.point;
+                            return vertex;
+                        }
+                        return null;
+                    }
+                };
+            }
+
+            /// How a straight line's segments end: at a cap, and at a
+            /// joint the same at every one unless null, for mitres.
+            const StraightEnds = struct { cap: primitives.End, joint: ?primitives.End };
+
+            /// The end `joinAt` gives at every joint, or null when it
+            /// depends on the joint.
+            fn fixedJoint(run: *const StrokeRun) ?primitives.End {
+                if (run.paint.trail != .none) return .round_join;
+                return switch (run.paint.join) {
+                    .round => .round_join,
+                    .bevel => .bevel_join,
+                    .mitre => null,
+                };
+            }
+
+            /// `piece` on a device that draws paths, for a straight line,
+            /// its record from `writer`.
+            inline fn straightSegment(run: *StrokeRun, comptime trailed: bool, writer: *SegmentWriter, ends: StraightEnds, before: ?*const StrokeVertex, from: *const StrokeVertex, to: *const StrokeVertex, after: ?*const StrokeVertex) Full!void {
+                const pass = run.pass;
+                if (from.half_width == 0 and to.half_width == 0) return pass.cull();
+                if (trailed and isTransparent(from.color) and isTransparent(to.color)) return pass.cull();
+                const start = if (before) |earlier| ends.joint orelse run.joinAt(earlier.point, from.point, to.point) else ends.cap;
+                const finish = if (after) |later| ends.joint orelse run.joinAt(from.point, to.point, later.point) else ends.cap;
+                const zero: [2]f32 = .{ 0, 0 };
+                const points: [4][2]f32 = .{ if (before) |earlier| earlier.point else zero, from.point, to.point, if (after) |later| later.point else zero };
+                const half_widths: [4]f32 = .{ if (before) |earlier| earlier.half_width else 0, from.half_width, to.half_width, if (after) |later| later.half_width else 0 };
+                if (!run.within_clip and !pass.touchesAnyPixel(finiteBox(scene_.segmentPaintedArea(points, half_widths, start, finish)))) return pass.cull();
+                const segment = &(try writer.next(pass)).segment;
+                segment.header = .{ .start = start, .finish = finish, .clip = pass.clip, .transform = pass.transform };
+                segment.points = points;
+                segment.half_widths = half_widths;
+                segment.from_color = pass.deviceColor(from.color, run.clamped);
+                segment.to_color = pass.deviceColor(to.color, run.clamped);
             }
 
             /// Whether every segment between points from `low` to `high`,
@@ -1839,6 +2031,22 @@ fn cutEdge(piece: primitives.FillEdge, row_top: f32, row_bottom: f32) primitives
     const at_upper = from[0] + (upper - from[1]) * run;
     const at_lower = from[0] + (lower - from[1]) * run;
     return if (from[1] < to[1]) .{ at_upper, upper, at_lower, lower } else .{ at_lower, lower, at_upper, upper };
+}
+
+/// How many of `verbs` are `counted`, read 32 at a time.
+fn verbCount(verbs: []const zui.PathVerb, counted: zui.PathVerb) usize {
+    const lanes = 32;
+    const Lanes = @Vector(lanes, u8);
+    const bytes: []const u8 = @ptrCast(verbs);
+    const wanted: Lanes = @splat(@intFromEnum(counted));
+    var count: usize = 0;
+    var index: usize = 0;
+    while (index + lanes <= bytes.len) : (index += lanes) {
+        const chunk: Lanes = bytes[index..][0..lanes].*;
+        count += @reduce(.Add, @as(@Vector(lanes, u16), @intFromBool(chunk == wanted)));
+    }
+    for (bytes[index..]) |byte| count += @intFromBool(byte == @intFromEnum(counted));
+    return count;
 }
 
 fn bandIndex(row_over_band_rows: f32) i32 {
