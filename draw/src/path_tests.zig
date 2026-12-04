@@ -627,6 +627,48 @@ test "a fill's bands are the same when its outline is walked again for each band
     try testing.expectEqualSlices([4]u8, roomy.texels, tight.texels);
 }
 
+test "a straight fill read from its points makes the edges and bands the flattening's walk makes" {
+    const points = [_][2]f32{ .{ 4, 30 }, .{ 4, 6.5 }, .{ 4, 6.5001 }, .{ 13, 21 }, .{ 22, 3 }, .{ 31, 27 }, .{ 36, 11 }, .{ 36, 30 }, .{ 4, 30.00001 } };
+    const lines = [_]zui.PathVerb{.line} ** (points.len - 1);
+    for ([_]bool{ false, true }) |closed| for ([_]bool{ false, true }) |transformed| for ([_]zui.FillRule{ .non_zero, .even_odd }) |rule| {
+        var read: Paths = .{};
+        var walked: Paths = .{};
+        const ending: []const zui.PathVerb = if (closed) &.{.close} else &.{};
+        for ([_]*Paths{ &read, &walked }, [_]bool{ false, true }) |paths, walks| {
+            if (transformed) {
+                paths.command(.{ .transform_begin = .{ .rotation = 0.3, .scale = .{ 1.1, 0.9 } } });
+                paths.commands[0].bounds = rect(4, 4, 32, 26);
+            }
+            var verbs: [points.len + 2]zui.PathVerb = undefined;
+            verbs[0] = .move;
+            @memcpy(verbs[1..points.len], &lines);
+            @memcpy(verbs[points.len..][0..ending.len], ending);
+            var count = points.len + ending.len;
+            const lone: [1][2]f32 = .{.{ -100, -100 }};
+            if (walks) {
+                verbs[count] = .move;
+                count += 1;
+            }
+            paths.add(if (walks) &(points ++ lone) else &points, verbs[0..count], &.{}, .{ .fill = .{ .color = half_white, .rule = rule } });
+            if (transformed) paths.command(.transform_end);
+        }
+        var read_drawing: Drawing(.sdr) = try .init(.{ 48, 40 }, .{});
+        defer read_drawing.deinit();
+        const made_reading = try read_drawing.draw(&read, on_device);
+        var walked_drawing: Drawing(.sdr) = try .init(.{ 48, 40 }, .{});
+        defer walked_drawing.deinit();
+        const made_walking = try walked_drawing.draw(&walked, on_device);
+        try testing.expect(made_reading.diagnostics.bands >= 4);
+        try testing.expectEqual(made_walking.diagnostics.bands, made_reading.diagnostics.bands);
+        try testing.expectEqual(made_walking.diagnostics.culled, made_reading.diagnostics.culled);
+        try testing.expectEqual(made_walking.diagnostics.needed.get(.edges), made_reading.diagnostics.needed.get(.edges));
+        try testing.expectEqualSlices(zui_draw.FillEdge, made_walking.edges, made_reading.edges);
+        try testing.expectEqual(made_walking.primitives.len, made_reading.primitives.len);
+        for (made_reading.primitives, made_walking.primitives) |a, b| try testing.expectEqual(std.mem.toBytes(a), std.mem.toBytes(b));
+        try testing.expectEqualSlices([4]u8, walked_drawing.texels, read_drawing.texels);
+    };
+}
+
 test "a path past a capacity is left out whole and counted, and the commands after it still drawn" {
     var paths: Paths = .{};
     var zig_zag: [12][2]f32 = undefined;

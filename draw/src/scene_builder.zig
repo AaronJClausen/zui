@@ -1321,13 +1321,16 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 var top: f32 = std.math.inf(f32);
                 var bottom: f32 = -std.math.inf(f32);
                 const free_edges = builder.edge_storage.len - builder.edge_count;
-                var piece_count: usize = 0;
                 var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = to_device };
-                while (outline.next()) |piece| : (piece_count += 1) {
-                    top = @min(top, piece[0][1], piece[1][1]);
-                    bottom = @max(bottom, piece[0][1], piece[1][1]);
-                    if (piece_count < free_edges) builder.edge_storage[builder.edge_storage.len - 1 - piece_count] = .{ piece[0][0], piece[0][1], piece[1][0], piece[1][1] };
-                }
+                const piece_count = straightOutline(builder.edge_storage, free_edges, outline, &top, &bottom) orelse walked: {
+                    var piece_count: usize = 0;
+                    while (outline.next()) |piece| : (piece_count += 1) {
+                        top = @min(top, piece[0][1], piece[1][1]);
+                        bottom = @max(bottom, piece[0][1], piece[1][1]);
+                        if (piece_count < free_edges) builder.edge_storage[builder.edge_storage.len - 1 - piece_count] = .{ piece[0][0], piece[0][1], piece[1][0], piece[1][1] };
+                    }
+                    break :walked piece_count;
+                };
                 if (!(top < bottom)) return pass.cull();
                 const clip = pass.clip_box;
                 const first_band = bandIndex(@floor(@max(top, clip[1] - 1) / band_rows));
@@ -2134,6 +2137,54 @@ const shortest_piece: f32 = 1.0 / 1024.0;
 /// The most bands a fill's rows within a clip, grown by a row each way,
 /// reach.
 const most_bands = target_side_limit / 8 + 2;
+
+/// The pieces of `outline`'s path, when it is one subpath of `line`s, a
+/// `move` and then only `line`s, perhaps ending in a `close`, every point
+/// within the flattening's reach: read from its points as `Outline.next`
+/// reads them through the flattening, and kept last to first at the end
+/// of `edges`, as many as `free_edges` hold; null, having kept nothing,
+/// for any other path. `top` and `bottom` are widened to the pieces'
+/// rows.
+fn straightOutline(edges: []primitives.FillEdge, free_edges: usize, outline: Outline, top: *f32, bottom: *f32) ?usize {
+    const flattening = outline.flattening;
+    const points = flattening.points;
+    const verbs = flattening.verbs;
+    if (points.len == 0 or verbs.len == 0 or verbs[0] != .move) return null;
+    const closes = verbs[verbs.len - 1] == .close;
+    const line_verbs = verbs[1 .. verbs.len - @intFromBool(closes)];
+    if (line_verbs.len != points.len - 1 or verbCount(line_verbs, .line) != line_verbs.len) return null;
+    if (!(closes or flattening.options.closes_subpaths)) return null;
+    const origin = flattening.options.origin;
+    const farthest = flattening.farthest;
+    for (points) |point| {
+        const placed: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
+        if (!(@abs(placed[0]) <= farthest) or !(@abs(placed[1]) <= farthest)) return null;
+    }
+    const start: [2]f32 = .{ origin[0] + points[0][0], origin[1] + points[0][1] };
+    var last_kept = start;
+    var previous = outline.placed(start);
+    var piece_count: usize = 0;
+    for (points[1..]) |point| {
+        const reached: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
+        if (distanceSquared(last_kept, reached) < flattening.shortest_squared) continue;
+        last_kept = reached;
+        const pixels = outline.placed(reached);
+        keepPiece(edges, free_edges, piece_count, previous, pixels, top, bottom);
+        piece_count += 1;
+        previous = pixels;
+    }
+    if (!(distanceSquared(last_kept, start) < flattening.shortest_squared)) {
+        keepPiece(edges, free_edges, piece_count, previous, outline.placed(start), top, bottom);
+        piece_count += 1;
+    }
+    return piece_count;
+}
+
+inline fn keepPiece(edges: []primitives.FillEdge, free_edges: usize, piece_index: usize, from: [2]f32, to: [2]f32, top: *f32, bottom: *f32) void {
+    top.* = @min(top.*, from[1], to[1]);
+    bottom.* = @max(bottom.*, from[1], to[1]);
+    if (piece_index < free_edges) edges[edges.len - 1 - piece_index] = .{ from[0], from[1], to[0], to[1] };
+}
 
 /// The bands, as offsets from `first_band`, whose rows `piece` crosses,
 /// below `last_band`; null for none, or for a horizontal piece.

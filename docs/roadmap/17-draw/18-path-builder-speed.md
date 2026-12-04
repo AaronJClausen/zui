@@ -66,6 +66,13 @@ about 47, so the owner approved these further steps on 2026-12-04:
    a test; any approved image or expectation that changes goes to the
    owner, not re-approved here.
 
+Steps 6 to 9 left the sparklines' fills the most of their build, so the
+owner approved a further step on 2026-12-04:
+
+10. A straight fill, one subpath of `line`s, read from its points into
+    the edge table without the flattening's steps, its edges and bands
+    the same as the flattening's walk makes, held by a test.
+
 **Done when.**
 
 - [ ] the chart, the sparklines, the node graph, the trail and the
@@ -126,6 +133,11 @@ eight at a time by `zui.paths.curvePoints`, which gives each the point
 which tests hold; the node graph from 9.9 M instructions to 2.7 M, the
 shapes between elements from 1.35 M to 0.64 M. After the four steps, per
 build: the chart 2.0 M instructions, the sparklines 8.6 M, the node
-graph 2.7 M, the trail 0.19 M, the shapes between elements 0.64 M. Next:
-the owner's measurement with `bench-vector` and `bench-compare` in
+graph 2.7 M, the trail 0.19 M, the shapes between elements 0.64 M. Step
+10 in progress: a fill of one subpath of `line`s, every point within
+reach, is read from its points into the edge table, the edges, bands and
+pixels the same as the flattening's walk makes, which a test holds; the
+sparklines from 8.6 M instructions to 6.4 M, the shapes between elements
+from 0.64 M to 0.58 M. Next: the bands' edges placed with fewer passes,
+then the owner's measurement with `bench-vector` and `bench-compare` in
 benchmarking mode.
