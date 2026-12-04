@@ -467,6 +467,36 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             makes_nothing: bool = false,
             segments: u32 = 0,
 
+            /// A path that is one open polyline, a `move` and then only
+            /// `line`s, every point within the flattening's reach, read
+            /// from its points as `subpath` reads it through the
+            /// flattening; false, having made nothing, for any other.
+            fn straightPolyline(run: *StrokeRun, flattening: zui.paths.Flattening) Full!bool {
+                const points = flattening.points;
+                const verbs = flattening.verbs;
+                if (points.len == 0 or verbs.len != points.len or verbs[0] != .move) return false;
+                for (verbs[1..]) |verb| if (verb != .line) return false;
+                const origin = flattening.options.origin;
+                const farthest = flattening.farthest;
+                for (points) |point| {
+                    const placed: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
+                    if (!(@abs(placed[0]) <= farthest) or !(@abs(placed[1]) <= farthest)) return false;
+                }
+                const start: zui.paths.FlatPoint = .{ .point = .{ origin[0] + points[0][0], origin[1] + points[0][1] }, .from = 0, .to = 0, .amount = 0 };
+                run.closure_after = null;
+                run.in_first_run = true;
+                try run.beginSubpath(run.vertexAt(start), null);
+                var last_kept = start.point;
+                for (points[1..], 1..) |point, index| {
+                    const reached: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
+                    if (distanceSquared(last_kept, reached) < flattening.shortest_squared) continue;
+                    last_kept = reached;
+                    try run.push(run.vertexAt(.{ .point = reached, .from = @intCast(index - 1), .to = @intCast(index), .amount = 1 }));
+                }
+                try run.end(false);
+                return true;
+            }
+
             /// Reads one subpath from `flattening`, just past its `start`,
             /// through its end. A closed subpath's last piece joins its
             /// first where the line runs on through its start: always
@@ -917,11 +947,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     .dashes = .of(paint.dashes, paint.dash_offset, pass.pixels_per_unit),
                     .clamped = clamped,
                 };
-                var flattening = template;
-                while (flattening.next()) |step| switch (step) {
-                    .start => |start| try run.subpath(&flattening, start),
-                    .line, .end => {},
-                };
+                if (!(run.dashes == null and try run.straightPolyline(template))) {
+                    var flattening = template;
+                    while (flattening.next()) |step| switch (step) {
+                        .start => |start| try run.subpath(&flattening, start),
+                        .line, .end => {},
+                    };
+                }
                 pass.builder.diagnostics.segments += run.segments;
             }
 

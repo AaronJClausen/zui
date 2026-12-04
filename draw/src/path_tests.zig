@@ -184,6 +184,38 @@ fn kindCount(scene: Builder.Scene, kind: zui_draw.Kind) usize {
     return count;
 }
 
+test "a straight polyline read from its points makes the records the flattening's walk makes" {
+    const points = [_][2]f32{ .{ -6, 10 }, .{ 10, 10 }, .{ 10, 10.0001 }, .{ 10, 2 }, .{ 30, 26 }, .{ 31, 2 }, .{ 50, 14 }, .{ 70, 14 } };
+    const widths = [_]f32{ 1, 3, 3, std.math.nan(f32), 8, 2, 5, 1 };
+    const colors = [_]zui.Color{ .rgb(0xff0000), .rgb(0x00ff00), .rgb(0x00ff00), half_white, .transparent, .rgb(0x0000ff), white, .rgb(0x102030) };
+    const strokes = [_]Paint.Stroke{ strokeOf(3, white, .mitre, .square), strokeOf(2, half_white, .bevel, .round), strokeOf(4, white, .round, .butt) };
+    for (strokes) |paint| for ([_]Paint.Trail{ .none, .widths_and_colors }) |trail| {
+        var straight: Paths = .{};
+        var walked: Paths = .{};
+        for ([_]*Paths{ &straight, &walked }) |paths| {
+            @memcpy(paths.widths[0..widths.len], &widths);
+            @memcpy(paths.colors[0..colors.len], &colors);
+        }
+        var trailed = paint;
+        trailed.trail = trail;
+        const verbs = [_]zui.PathVerb{ .move, .line, .line, .line, .line, .line, .line, .line };
+        straight.add(&points, &verbs, &.{}, .{ .stroke = trailed });
+        walked.add(&(points ++ [_][2]f32{.{ -100, -100 }}), &(verbs ++ [_]zui.PathVerb{.move}), &.{}, .{ .stroke = trailed });
+        var straight_drawing = try drawn(.{ 64, 32 }, &straight);
+        defer straight_drawing.deinit();
+        var walked_drawing = try drawn(.{ 64, 32 }, &walked);
+        defer walked_drawing.deinit();
+        const made_straight = straight_drawing.builder.scene();
+        const made_walking = walked_drawing.builder.scene();
+        try testing.expect(made_straight.primitives.len >= 4);
+        try testing.expectEqual(made_walking.diagnostics.segments, made_straight.diagnostics.segments);
+        const culled_dot: u32 = @intFromBool(paint.cap == .round);
+        try testing.expectEqual(made_walking.diagnostics.culled, made_straight.diagnostics.culled + culled_dot);
+        try testing.expectEqual(made_walking.primitives.len, made_straight.primitives.len);
+        for (made_straight.primitives, made_walking.primitives) |a, b| try testing.expectEqual(std.mem.toBytes(a), std.mem.toBytes(b));
+    };
+}
+
 test "a stroke's pieces are segments, each holding its neighbours, the two records of a joint the same there" {
     var paths: Paths = .{};
     paths.stroke(&.{ .{ 2, 10 }, .{ 10, 10 }, .{ 10, 2 }, .{ 20, 2 } }, false, strokeOf(2, white, .mitre, .square));

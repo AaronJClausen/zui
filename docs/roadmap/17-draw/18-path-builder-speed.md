@@ -104,4 +104,8 @@ area and touch are found in line; the chart from 20.7 M instructions to
 to 9.8 M, the trail from 0.66 M to 0.46 M, the shapes between elements
 from 1.91 M to 1.39 M. A test holds an extended trail's colors at its
 points to its own exactly, where the OKLab round trip strays by an f16
-step. Next: step 6, a straight polyline's stroke from its points.
+step. Step 6 done: a stroke without dashes whose path is one open
+polyline, every point within reach, is read from its points, making the
+records the flattening's walk makes, which a test holds; the chart from
+14.4 M instructions to 11.1 M, the sparklines from 16.6 M to 14.4 M, the
+trail from 0.46 M to 0.35 M. Next: step 7, the clip tested once.
