@@ -472,19 +472,21 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// first where the line runs on through its start: always
             /// without dashes, and with them when a dash covers it.
             fn subpath(run: *StrokeRun, flattening: *zui.paths.Flattening, start: zui.paths.FlatPoint) Full!void {
-                var ahead = flattening.*;
                 var line_count: u32 = 0;
-                var last = start;
                 var before_last = start;
-                const closed = while (ahead.next()) |step| switch (step) {
-                    .start => break false,
-                    .line => |line| {
-                        before_last = last;
-                        last = line;
-                        line_count += 1;
-                    },
-                    .end => |subpath_end| break subpath_end.closed,
-                } else false;
+                const closed = flattening.subpathMayClose() and closed: {
+                    var ahead = flattening.*;
+                    var last = start;
+                    break :closed while (ahead.next()) |step| switch (step) {
+                        .start => break false,
+                        .line => |line| {
+                            before_last = last;
+                            last = line;
+                            line_count += 1;
+                        },
+                        .end => |subpath_end| break subpath_end.closed,
+                    } else false;
+                };
                 const loops = closed and line_count >= 2;
                 const first = run.vertexAt(start);
                 const closure_before: ?StrokeVertex = if (!loops)
@@ -621,7 +623,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const zero: [2]f32 = .{ 0, 0 };
                 const points: [4][2]f32 = .{ if (before) |earlier| earlier.point else zero, from.point, to.point, if (after) |later| later.point else zero };
                 const half_widths: [4]f32 = .{ if (before) |earlier| earlier.half_width else 0, from.half_width, to.half_width, if (after) |later| later.half_width else 0 };
-                const record = try pass.addPrimitive(finiteBox(scene_.segmentPaintedArea(points, half_widths, start, finish))) orelse return;
+                const painted_area = finiteBox(scene_.segmentPaintedArea(points, half_widths, start, finish));
+                if (!pass.touchesAnyPixel(painted_area)) return pass.cull();
+                const record = try pass.addTouchingPrimitive() orelse return;
                 record.segment = .{
                     .header = .{ .start = start, .finish = finish, .clip = pass.clip, .transform = pass.transform },
                     .points = points,

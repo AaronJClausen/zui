@@ -175,6 +175,29 @@ test "a close joins the subpath to its start, and a fill closes every subpath" {
     try testing.expect(filled.steps[8].end.closed);
 }
 
+test "subpathMayClose is false only for a subpath that ends open, read just past its start" {
+    const nan = std.math.nan(f32);
+    const points = [_][2]f32{ .{ 0, 0 }, .{ 10, 0 }, .{ 10, 10 }, .{ 20, 20 }, .{ 30, 20 }, .{ nan, 0 }, .{ 40, 0 }, .{ 50, 5 }, .{ 60, 0 }, .{ 70, 0 } };
+    const verbs = [_]zui.PathVerb{ .move, .line, .line, .close, .move, .line, .line, .line, .close, .line, .close, .move, .line };
+    for ([_]bool{ false, true }) |closes_subpaths| {
+        var flattening: paths.Flattening = .init(&points, &verbs, &.{}, .{ .tolerance = 0.25, .pixels_per_unit = 1, .closes_subpaths = closes_subpaths });
+        var may_close: bool = undefined;
+        var subpaths: usize = 0;
+        var surely_open: usize = 0;
+        while (flattening.next()) |step| switch (step) {
+            .start => {
+                may_close = flattening.subpathMayClose();
+                subpaths += 1;
+                if (!may_close) surely_open += 1;
+            },
+            .line => {},
+            .end => |end| if (end.closed) try testing.expect(may_close),
+        };
+        try testing.expectEqual(5, subpaths);
+        try testing.expectEqual(@as(usize, if (closes_subpaths) 0 else 1), surely_open);
+    }
+}
+
 test "a verb with no subpath open starts one at the origin" {
     const collected = flatten(&.{.{ 4, 0 }}, &.{.line}, &.{}, .{ .origin = .{ 1, 1 }, .tolerance = 0.25, .pixels_per_unit = 1 });
     try testing.expectEqual(3, collected.count);

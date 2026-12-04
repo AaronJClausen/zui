@@ -379,6 +379,23 @@ pub const Flattening = struct {
         }
     }
 
+    /// False when the subpath open now surely ends without closing: it
+    /// closes only through a `close` verb before the next `move`, or a
+    /// fill's closing of every subpath. True says only that it may.
+    pub fn subpathMayClose(self: *const Flattening) bool {
+        if (self.options.closes_subpaths) return true;
+        for (0..self.queued_count) |offset| switch (self.queued[(self.queued_first + offset) % queue_capacity]) {
+            .end => |end| return end.closed,
+            .start, .line => {},
+        };
+        for (self.verbs[self.next_verb..]) |verb| switch (verb) {
+            .close => return true,
+            .move => return false,
+            .line, .quadratic, .conic, .cubic, .rational_cubic => {},
+        };
+        return false;
+    }
+
     /// Whether `point` lies within `reach` of any piece or lone point.
     pub fn reaches(self: *Flattening, point: [2]f32, reach: f32) bool {
         const reach_squared = reach * reach;

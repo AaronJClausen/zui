@@ -155,7 +155,7 @@ pub fn paintedArea(comptime Color: type, primitive: *const primitives.Primitives
 /// half widths there, times the larger of √2 and, at each mitre joint, how
 /// far its mitre reaches: 2 / |s|, for s the sum of the two pieces' unit
 /// directions.
-pub fn segmentPaintedArea(points: [4][2]f32, half_widths: [4]f32, start: primitives.End, finish: primitives.End) [4]f32 {
+pub inline fn segmentPaintedArea(points: [4][2]f32, half_widths: [4]f32, start: primitives.End, finish: primitives.End) [4]f32 {
     const from = points[1];
     const to = points[2];
     var reach_per_width: f32 = std.math.sqrt2;

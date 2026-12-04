@@ -80,5 +80,10 @@ exactly at every one of them; the trail from 3.02 M instructions to 0.81
 M. Step 3 done: `Flattening.next` returns a polyline's points and a
 curve's pieces as it reads them, without the queue, the same points; the
 chart from 25.5 M instructions to 20.7 M, the sparklines from 25.0 M to
-20.5 M, the node graph from 15.7 M to 14.8 M. Next: step 4, the stroke
-walk.
+20.5 M, the node graph from 15.7 M to 14.8 M. Step 4 done: a stroke's
+subpath is read ahead for its closing only when
+`Flattening.subpathMayClose` says it may close, and a segment's painted
+area and touch are found in line; the chart from 20.7 M instructions to
+14.4 M, the sparklines from 20.5 M to 16.6 M, the node graph from 14.8 M
+to 9.8 M, the trail from 0.66 M to 0.46 M, the shapes between elements
+from 1.91 M to 1.39 M.
