@@ -75,6 +75,17 @@ const Recorded = struct { name: []const u8, density: design.Density, hash: u64 }
 
 const shipped = design_checks.shipped;
 
+/// Fields of `Tokens` added after `recorded` was written, which its hashes
+/// leave out; the test checks each on its own.
+const fields_added_after_recording = .{"state_outline_width"};
+
+fn isAddedAfterRecording(comptime name: []const u8) bool {
+    inline for (fields_added_after_recording) |added| {
+        if (comptime std.mem.eql(u8, added, name)) return true;
+    }
+    return false;
+}
+
 fn hashOf(hasher: *std.hash.Wyhash, value: anytype) void {
     const T = @TypeOf(value);
     switch (@typeInfo(T)) {
@@ -88,7 +99,7 @@ fn hashOf(hasher: *std.hash.Wyhash, value: anytype) void {
         } else hasher.update(&.{0}),
         .array => for (value) |item| hashOf(hasher, item),
         .@"struct" => |info| inline for (info.fields) |field| {
-            if (field.type != void) hashOf(hasher, @field(value, field.name));
+            if (field.type != void and !comptime isAddedAfterRecording(field.name)) hashOf(hasher, @field(value, field.name));
         },
         .@"union" => switch (value) {
             inline else => |payload, tag| {
@@ -121,6 +132,11 @@ test "every shipped design's tokens at each named density are what they were bef
             if (expected == null or expected.? != hash) {
                 mismatched += 1;
                 std.debug.print("    .{{ .name = \"{s}\", .density = .{t}, .hash = 0x{x:0>16} }},\n", .{ language.name, density, hash });
+            }
+            for (std.enums.values(zui_design.Scheme)) |scheme| {
+                var tokens: Tokens = .{};
+                _ = zui_design.resolve(language, design_checks.preferencesOf(language, scheme, density), &tokens);
+                try std.testing.expectEqual(1, tokens.state_outline_width);
             }
         }
     }
