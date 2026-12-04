@@ -627,6 +627,32 @@ test "a fill's bands are the same when its outline is walked again for each band
     try testing.expectEqualSlices([4]u8, roomy.texels, tight.texels);
 }
 
+test "a straight path with a point past reach, or not a number, is walked as the flattening walks it, wherever the point is" {
+    var points: [11][2]f32 = undefined;
+    for (&points, 0..) |*point, index| point.* = .{ 4 + 5 * @as(f32, @floatFromInt(index)), if (index % 2 == 0) 6 else 20 };
+    const verbs = [_]zui.PathVerb{.move} ++ [_]zui.PathVerb{.line} ** (points.len - 1);
+    for ([_]f32{ 1e30, std.math.nan(f32), -std.math.inf(f32) }) |stray| for ([_]usize{ 0, 3, 9, 10 }) |strayed| for ([_]bool{ false, true }) |filled| {
+        var with_stray = points;
+        with_stray[strayed][strayed % 2] = stray;
+        const paint: Paint = if (filled) .{ .fill = .{ .color = half_white, .rule = .non_zero } } else .{ .stroke = strokeOf(2, white, .round, .round) };
+        var read: Paths = .{};
+        read.add(&with_stray, &verbs, &.{}, paint);
+        var walked: Paths = .{};
+        walked.add(&(with_stray ++ [_][2]f32{.{ -100, -100 }}), &(verbs ++ [_]zui.PathVerb{.move}), &.{}, paint);
+        var read_drawing: Drawing(.sdr) = try .init(.{ 64, 32 }, .{});
+        defer read_drawing.deinit();
+        const made_reading = try read_drawing.draw(&read, on_device);
+        var walked_drawing: Drawing(.sdr) = try .init(.{ 64, 32 }, .{});
+        defer walked_drawing.deinit();
+        const made_walking = try walked_drawing.draw(&walked, on_device);
+        try testing.expect(made_reading.primitives.len >= 1);
+        try testing.expectEqual(made_walking.diagnostics.segments, made_reading.diagnostics.segments);
+        try testing.expectEqualSlices(zui_draw.FillEdge, made_walking.edges, made_reading.edges);
+        try testing.expectEqual(made_walking.primitives.len, made_reading.primitives.len);
+        for (made_reading.primitives, made_walking.primitives) |a, b| try testing.expectEqual(std.mem.toBytes(a), std.mem.toBytes(b));
+    };
+}
+
 test "a straight fill read from its points makes the edges and bands the flattening's walk makes" {
     const points = [_][2]f32{ .{ 4, 30 }, .{ 4, 6.5 }, .{ 4, 6.5001 }, .{ 13, 21 }, .{ 22, 3 }, .{ 31, 27 }, .{ 36, 11 }, .{ 36, 30 }, .{ 4, 30.00001 } };
     const lines = [_]zui.PathVerb{.line} ** (points.len - 1);

@@ -73,6 +73,13 @@ owner approved a further step on 2026-12-04:
     the edge table without the flattening's steps, its edges and bands
     the same as the flattening's walk makes, held by a test.
 
+Two further steps, approved by the owner on 2026-12-04:
+
+11. The check of a straight path's points against the flattening's
+    reach, with their bounds, done four points at a time in one vector.
+12. A straight fill's pieces counted into their bands as its outline is
+    read, rather than in a pass of their own.
+
 **Done when.**
 
 - [ ] the chart, the sparklines, the node graph, the trail and the
@@ -140,5 +147,8 @@ the same as the flattening's walk makes, which a test holds; the
 sparklines from 8.6 M instructions to 6.4 M, the shapes between elements
 from 0.64 M to 0.58 M. About 190 instructions a fill piece remain, of
 which the bands' two passes, each finding the piece's bands again, are
-about 80. Next: the owner's measurement with `bench-vector` and
-`bench-compare` in benchmarking mode.
+about 80. Step 11 done: a straight path's points are checked against the
+flattening's reach, and bounded, four at a time, which a test holds for
+a point past reach or not a number in the vector's part and in the rest;
+the chart from 2.02 M instructions to 1.73 M, the sparklines from 6.36 M
+to 6.00 M. Next: step 12.

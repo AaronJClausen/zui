@@ -518,17 +518,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     if (1 + lines + 2 * quadratics + 3 * cubics != points.len) return false;
                 } else if (verbs.len != points.len) return false;
                 const origin = flattening.options.origin;
-                const farthest = flattening.farthest;
-                var low: [2]f32 = @splat(std.math.inf(f32));
-                var high: [2]f32 = @splat(-std.math.inf(f32));
-                for (points) |point| {
-                    const placed: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
-                    if (!(@abs(placed[0]) <= farthest) or !(@abs(placed[1]) <= farthest)) return false;
-                    for (&low, &high, placed) |*lowest, *highest, coordinate| {
-                        if (coordinate < lowest.*) lowest.* = coordinate;
-                        if (coordinate > highest.*) highest.* = coordinate;
-                    }
-                }
+                const low, const high = placedBounds(points, origin, flattening.farthest) orelse return false;
                 run.within_clip = run.reachesWithinClip(low, high);
                 defer run.within_clip = false;
                 const start: zui.paths.FlatPoint = .{ .point = .{ origin[0] + points[0][0], origin[1] + points[0][1] }, .from = 0, .to = 0, .amount = 0 };
@@ -2155,11 +2145,7 @@ fn straightOutline(edges: []primitives.FillEdge, free_edges: usize, outline: Out
     if (line_verbs.len != points.len - 1 or verbCount(line_verbs, .line) != line_verbs.len) return null;
     if (!(closes or flattening.options.closes_subpaths)) return null;
     const origin = flattening.options.origin;
-    const farthest = flattening.farthest;
-    for (points) |point| {
-        const placed: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
-        if (!(@abs(placed[0]) <= farthest) or !(@abs(placed[1]) <= farthest)) return null;
-    }
+    _ = placedBounds(points, origin, flattening.farthest) orelse return null;
     const start: [2]f32 = .{ origin[0] + points[0][0], origin[1] + points[0][1] };
     var last_kept = start;
     var previous = outline.placed(start);
@@ -2178,6 +2164,43 @@ fn straightOutline(edges: []primitives.FillEdge, free_edges: usize, outline: Out
         piece_count += 1;
     }
     return piece_count;
+}
+
+/// The lowest and highest coordinates of `points` moved by `origin`,
+/// four points at a time; null when any is past `farthest` or not a
+/// number.
+fn placedBounds(points: []const [2]f32, origin: [2]f32, farthest: f32) ?[2][2]f32 {
+    const lanes = 8;
+    const Lanes = @Vector(lanes, f32);
+    const coordinates: []const f32 = @ptrCast(points);
+    const origins: Lanes = std.simd.repeat(lanes, origin);
+    const reach: Lanes = @splat(farthest);
+    var low: Lanes = @splat(std.math.inf(f32));
+    var high: Lanes = @splat(-std.math.inf(f32));
+    var within: @Vector(lanes, bool) = @splat(true);
+    var index: usize = 0;
+    while (index + lanes <= coordinates.len) : (index += lanes) {
+        const placed = origins + @as(Lanes, coordinates[index..][0..lanes].*);
+        within = @select(bool, within, @abs(placed) <= reach, within);
+        low = @select(f32, placed < low, placed, low);
+        high = @select(f32, placed > high, placed, high);
+    }
+    if (!@reduce(.And, within)) return null;
+    const pair_low: [lanes]f32 = low;
+    const pair_high: [lanes]f32 = high;
+    var lowest: [2]f32 = .{ pair_low[0], pair_low[1] };
+    var highest: [2]f32 = .{ pair_high[0], pair_high[1] };
+    for (1..lanes / 2) |pair| for (0..2) |axis| {
+        lowest[axis] = @min(lowest[axis], pair_low[2 * pair + axis]);
+        highest[axis] = @max(highest[axis], pair_high[2 * pair + axis]);
+    };
+    for (points[index / 2 ..]) |point| for (0..2) |axis| {
+        const placed = origin[axis] + point[axis];
+        if (!(@abs(placed) <= farthest)) return null;
+        lowest[axis] = @min(lowest[axis], placed);
+        highest[axis] = @max(highest[axis], placed);
+    };
+    return .{ lowest, highest };
 }
 
 inline fn keepPiece(edges: []primitives.FillEdge, free_edges: usize, piece_index: usize, from: [2]f32, to: [2]f32, top: *f32, bottom: *f32) void {
