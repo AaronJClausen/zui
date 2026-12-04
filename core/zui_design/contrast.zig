@@ -4,6 +4,7 @@ const zui_color = @import("zui_color");
 const oklab = @import("oklab.zig");
 const palette = @import("palette.zig");
 const repairs_file = @import("repairs.zig");
+const pins = @import("pins.zig");
 
 const ColorRole = zui.design.ColorRole;
 const Oklch = zui.design.Oklch;
@@ -158,24 +159,67 @@ fn pairOf(role: ColorRole) ?Pair {
 /// it meets its target, and records each move in `repairs`. The foreground
 /// moves alone when it can; when no lightness of it passes, it goes to
 /// white or black on its side and the background moves too.
-pub fn solve(shades: *palette.Palette, scheme: palette.Scheme, repairs: *Repairs) void {
+///
+/// A pinned color never moves. A pair one of whose colors is pinned
+/// `.unchecked` is not checked. A pinned foreground moves its background,
+/// solved first so the other text on that background is solved against
+/// where it lands; a pinned background moves its foreground alone. A pair
+/// that is still short of its target is recorded as `.pinned`.
+pub fn solve(shades: *palette.Palette, scheme: palette.Scheme, pinned: *const pins.PinnedRoles, repairs: *Repairs) void {
+    if (pinned.any) for (checked_pairs) |pair| {
+        if (pinned.get(pair.foreground) != .free and pinned.get(pair.background) == .free) solvePair(shades, pair, scheme, pinned, repairs);
+    };
     for (checked_pairs) |pair| {
-        const target = pair.target(scheme.environmentContrast());
-        const foreground = shades.getPtr(pair.foreground);
-        const background = shades.getPtr(pair.background);
-        const before: Contrast = .ofShades(foreground.color, background.color);
-        if (before.meets(target)) continue;
-        const moves = moveUntilMet(&foreground.color, &background.color, target);
-        repairs.record(.{
-            .foreground = pair.foreground,
-            .background = pair.background,
-            .scheme = scheme,
-            .target = target,
-            .before = before,
-            .foreground_moved = moves.foreground,
-            .background_moved = moves.background,
-        });
+        if (pinned.get(pair.foreground) == .free or pinned.get(pair.background) != .free) solvePair(shades, pair, scheme, pinned, repairs);
     }
+}
+
+fn solvePair(shades: *palette.Palette, pair: Pair, scheme: palette.Scheme, pinned: *const pins.PinnedRoles, repairs: *Repairs) void {
+    const foreground_pinning = pinned.get(pair.foreground);
+    const background_pinning = pinned.get(pair.background);
+    if (foreground_pinning == .unchecked or background_pinning == .unchecked) return;
+    const target = pair.target(scheme.environmentContrast());
+    const foreground = shades.getPtr(pair.foreground);
+    const background = shades.getPtr(pair.background);
+    const before: Contrast = .ofShades(foreground.color, background.color);
+    if (before.meets(target)) return;
+    var repair: repairs_file.Repair = .{
+        .foreground = pair.foreground,
+        .background = pair.background,
+        .scheme = scheme,
+        .target = target,
+        .before = before,
+        .foreground_pinned = foreground_pinning != .free,
+        .background_pinned = background_pinning != .free,
+    };
+    if (foreground_pinning == .free and background_pinning == .free) {
+        const moves = moveUntilMet(&foreground.color, &background.color, target);
+        repair.foreground_moved = moves.foreground;
+        repair.background_moved = moves.background;
+    } else if (foreground_pinning == .free) {
+        repair.foreground_moved = moveAlone(&foreground.color, background.color, .foreground, target, &repair.kind);
+    } else if (background_pinning == .free) {
+        repair.background_moved = moveAlone(&background.color, foreground.color, .background, target, &repair.kind);
+    } else {
+        repair.kind = .pinned;
+    }
+    repairs.record(repair);
+}
+
+/// Moves `moving`, one side of a pair whose other is pinned, to the
+/// lightness nearest its own that meets `target`; when none does, to white
+/// or black away from the pinned one, and the repair is `.pinned`.
+pub fn moveAlone(moving: *Oklch, pinned: Oklch, side: Side, target: Target, kind: *repairs_file.Repair.Kind) repairs_file.LightnessMove {
+    const from = moving.lightness;
+    const foreground, const background = switch (side) {
+        .foreground => .{ moving.*, pinned },
+        .background => .{ pinned, moving.* },
+    };
+    moving.lightness = passingLightness(foreground, background, side, target) orelse lightness: {
+        kind.* = .pinned;
+        break :lightness farthestLightness(moving.*, pinned);
+    };
+    return .{ .from = from, .to = moving.lightness };
 }
 
 /// How far each side of a pair moved to meet its target.
@@ -225,6 +269,33 @@ pub fn layerShares(idle: palette.Palette, scheme: palette.Scheme) palette.LayerS
     }
     return shares;
 }
+
+/// `fill`'s share of the state layers with `text` drawn on it, found as
+/// `layerShares` finds a role's.
+pub fn layerShareOf(fill: palette.Shade, text: Oklch, target: Target) f32 {
+    const pair: PairLayerCheck = .{ .fill = fill, .text = encoded(text), .toward = text, .target = target };
+    if (pair.passesAt(1)) return 1;
+    var failing: f32 = 1;
+    var passing: f32 = 0;
+    for (0..layer_share_search_steps) |_| {
+        const middle = (failing + passing) / 2;
+        if (pair.passesAt(middle)) passing = middle else failing = middle;
+    }
+    return if (passing < least_visible_layer_share and pair.passesAt(-1)) -1 else passing;
+}
+
+const PairLayerCheck = struct {
+    fill: palette.Shade,
+    text: zui.Color,
+    toward: Oklch,
+    target: Target,
+
+    fn passesAt(self: PairLayerCheck, share: f32) bool {
+        const toward = if (share < 0) palette.awayFrom(self.fill.color, self.toward) else self.toward;
+        const pressed = palette.layered(self.fill, toward, palette.pressed_layer * @abs(share));
+        return Contrast.of(self.text, encoded(pressed.color)).meets(self.target);
+    }
+};
 
 /// A share is found to within 1/256 of the full layer.
 const layer_share_search_steps = 8;

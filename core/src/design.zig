@@ -470,6 +470,8 @@ pub const Design = struct {
     spacing: SpacingTable = default_spacing,
     /// The pages every color is placed from.
     bases: Bases = .{},
+    /// Roles given colors of their own, each role at most once.
+    pins: []const Pin = &.{},
     motion: Motion = .{},
     /// Where `type.fonts.icons` draws each `Icon`; the two are given
     /// together or not at all.
@@ -642,6 +644,44 @@ pub const Motion = struct {
 pub const Unchecked = struct {
     color: style.Color,
     reason: []const u8,
+};
+
+/// A design's own color for one role, in light, in dark or in both, the
+/// role named as its tag is, a `ColorRole`'s or one of the application's
+/// extra roles', since a design knows no application's roles. A pinned
+/// color does not move: the role drawn with it is solved against it, and
+/// its state layers derive from it.
+///
+/// ```zig
+/// .pins = &.{
+///     .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a2f3a) } },
+///     .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xff00ff), .reason = "the brand's logo" } } },
+/// },
+/// ```
+pub const Pin = struct {
+    role: []const u8,
+    light: ?PinnedColor = null,
+    dark: ?PinnedColor = null,
+
+    /// The color pinned in `dark` or in light, or null for none.
+    pub fn colorIn(self: Pin, dark: bool) ?PinnedColor {
+        return if (dark) self.dark else self.light;
+    }
+};
+
+/// A pinned color: `.checked`, held to its pair's contrast target with its
+/// partner solved against it, or `.unchecked`, drawn as given in every
+/// state, outside every check, and listed by the audit with its reason.
+pub const PinnedColor = union(enum) {
+    checked: style.Color,
+    unchecked: Unchecked,
+
+    pub fn color(self: PinnedColor) style.Color {
+        return switch (self) {
+            .checked => |checked| checked,
+            .unchecked => |unchecked| unchecked.color,
+        };
+    }
 };
 
 /// The color a part names: a `ColorRole` by its tag, one of the

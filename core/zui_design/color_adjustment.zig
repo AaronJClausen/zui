@@ -5,6 +5,7 @@ const oklab = @import("oklab.zig");
 const palette = @import("palette.zig");
 const contrast = @import("contrast.zig");
 const repairs_file = @import("repairs.zig");
+const pins = @import("pins.zig");
 
 const ColorRole = zui.design.ColorRole;
 const Oklch = zui.design.Oklch;
@@ -185,17 +186,32 @@ pub const status_roles = [_]ColorRole{ .danger, .warning, .success };
 /// lightness under every simulation, keeping each fill's contrast with its
 /// `on_*` role. Of the two, the one that moves less moves. A pair that no
 /// such move separates is recorded as needing a cue that is not color.
-pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.Scheme, least: f32, repairs: *repairs_file.Repairs) void {
+///
+/// A pinned fill does not move, so the other of its pair does, and a pair
+/// both of whose fills are pinned is recorded as `.pinned`. A fill pinned
+/// `.unchecked` is not held apart from the others.
+pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.Scheme, least: f32, pinned: *const pins.PinnedRoles, repairs: *repairs_file.Repairs) void {
     for (status_roles, 0..) |first, index| {
         for (status_roles[index + 1 ..]) |second| {
+            if (pinned.get(first) == .unchecked or pinned.get(second) == .unchecked) continue;
             const before = nearestUnderSimulation(shades.get(first).color, shades.get(second).color);
             if (before.isApart(least)) continue;
-            var repair: repairs_file.Repair = .{ .kind = .color_adjustment, .foreground = first, .background = second, .scheme = scheme, .nearest = before };
-            const first_move = separatingLightness(shades, first, second, scheme, least);
-            const second_move = separatingLightness(shades, second, first, scheme, least);
+            var repair: repairs_file.Repair = .{
+                .kind = .color_adjustment,
+                .foreground = first,
+                .background = second,
+                .scheme = scheme,
+                .nearest = before,
+                .foreground_pinned = pinned.get(first) != .free,
+                .background_pinned = pinned.get(second) != .free,
+            };
+            const first_move = if (repair.foreground_pinned) null else separatingLightness(shades, first, second, scheme, least);
+            const second_move = if (repair.background_pinned) null else separatingLightness(shades, second, first, scheme, least);
             const first_distance = if (first_move) |lightness| @abs(lightness - shades.get(first).color.lightness) else std.math.inf(f32);
             const second_distance = if (second_move) |lightness| @abs(lightness - shades.get(second).color.lightness) else std.math.inf(f32);
-            if (first_move == null and second_move == null) {
+            if (repair.foreground_pinned and repair.background_pinned) {
+                repair.kind = .pinned;
+            } else if (first_move == null and second_move == null) {
                 repair.kind = .needs_non_color_cue;
             } else if (first_distance <= second_distance) {
                 const moved = shades.getPtr(first);

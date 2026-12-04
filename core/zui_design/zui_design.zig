@@ -24,6 +24,7 @@ const elevation = @import("elevation.zig");
 const categories_file = @import("categories.zig");
 const kinds_file = @import("kinds.zig");
 const settings_file = @import("settings.zig");
+const pins_file = @import("pins.zig");
 
 const design = zui.design;
 const Design = design.Design;
@@ -164,6 +165,16 @@ pub const Repairs = repairs_file.Repairs;
 /// One pair a resolve moved, with its contrast before and the lightness
 /// it took.
 pub const Repair = repairs_file.Repair;
+/// The pins a resolve passed over, by their roles' names.
+pub const PassedOverPins = repairs_file.PassedOverPins;
+
+/// The `.unchecked` pins of a design, each with its reason, as the audit
+/// lists them.
+pub const uncheckedPins = pins_file.uncheckedPins;
+/// Each `.unchecked` pin of a design in turn.
+pub const UncheckedPins = pins_file.UncheckedPins;
+/// A role a design pins `.unchecked` in one theme, with its reason.
+pub const UncheckedPin = pins_file.UncheckedPin;
 
 /// Writes every field of `tokens`, a `*zui.design.Tokens(Ui, ExtraRoles)`,
 /// from `resolved_design` under `preferences`, allocating nothing. It runs
@@ -177,8 +188,17 @@ pub const Repair = repairs_file.Repair;
 /// fills and the text on them lie at a lightness of their own on their
 /// seed's tonal ramp, whose own lightness is not read. At comptime a
 /// design whose light page is below L 0.70, or whose dark page is not,
-/// fails to compile. An extra role is colored as the built-in role
-/// `builtInRoleOf` names.
+/// fails to compile. An extra role is colored as `extraColoringOf` says.
+///
+/// Each of `Design.pins` gives its role, in `preferences.theme`, its own
+/// color, which no repair moves: the role it pairs with is solved against
+/// it, and its state layers derive from it. A pin `.unchecked` is drawn as
+/// given in every state and checked against nothing, and the status fill
+/// it pins is not held apart from the others. A pair whose pins keep it
+/// from its target is returned in `Repairs` as `.pinned`. At comptime a
+/// pin that names no role, a role pinned twice, an `.unchecked` pin with
+/// no reason, and every repair a pin needs fail to compile; at run time
+/// the first two are passed over, and listed in `Repairs.passed_over_pins`.
 ///
 /// Every pair of `checked_pairs` is moved in lightness until it meets its
 /// target in APCA and WCAG 2, then each pair of status fills is moved
@@ -240,13 +260,23 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     @setEvalBranchQuota(4_000_000);
     if (@inComptime()) failOnPresetsTheShapesContradict(resolved_design);
     if (@inComptime()) failOnPagesAcrossTheTurn(resolved_design);
-    const factors = preferences.factors orelse resolved_design.factors;
+    const ExtraRoles = ExtraRolesOf(@TypeOf(tokens));
     var repairs: Repairs = .{};
+    if (@inComptime()) pins_file.failOnPinsThatDoNotHold(resolved_design, ExtraRoles) else pins_file.passOverPins(resolved_design, ExtraRoles, &repairs);
+    const factors = preferences.factors orelse resolved_design.factors;
     const palettes = palettesFor(resolved_design, preferences, &repairs);
     const placed_page = placedPageOf(resolved_design, preferences);
     const category_shades = categoryShadesOf(resolved_design.categories, placed_page, &repairs);
     const kind_shades = kindShadesOf(resolved_design, preferences, &palettes, &category_shades, &repairs);
-    writeColors(&palettes, &kind_shades, tokens);
+    const pinned = pins_file.pinnedRolesOf(resolved_design, preferences.theme);
+    const extra_shades = if (ExtraRoles == void) {} else pins_file.extraShadesOf(ExtraRoles, resolved_design, .{
+        .palettes = &palettes,
+        .kinds = &kind_shades,
+        .pinned = &pinned,
+        .scheme = placed_page.scheme,
+        .theme = preferences.theme,
+    }, &repairs);
+    writeColors(&palettes, &extra_shades, tokens);
     writeCategories(&category_shades, tokens);
     writeKinds(&kind_shades, tokens);
     elevation.write(palettes.get(.idle), placed_page.scheme, tokens);
@@ -328,11 +358,12 @@ fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences
     for (repairs.slice()) |repair| {
         const moves_chosen_accent = chosenAccentOf(resolved_design, preferences) != null and repair.category == null and
             (palette.rampOf(repair.foreground) == .accent or palette.rampOf(repair.background) == .accent);
-        const adapts_to_chosen_color_adjustment = repair.kind != .contrast and preferences.color_adjustment != .off;
+        const adapts_to_chosen_color_adjustment = repair.nearest != null and preferences.color_adjustment != .off;
         if (moves_chosen_accent or adapts_to_chosen_color_adjustment) continue;
         @compileError(switch (repair.kind) {
             .contrast => repairMessage(resolved_design.name, repair),
             .color_adjustment, .needs_non_color_cue => separationMessage(resolved_design.name, repair),
+            .pinned => pinnedMessage(resolved_design.name, repair),
         });
     }
 }
@@ -341,20 +372,53 @@ fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences
 /// lightness under deuteranopia in light, need 0.15; success at L 0.61
 /// passes"
 fn separationMessage(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
-    const fmt = std.fmt.comptimePrint;
+    const measured = separationMeasured(design_name, repair);
+    if (repair.kind == .needs_non_color_cue) return measured ++ "; no lightness of either keeps its contrast, so they need a cue that is not color";
+    const moved_role, const move = if (repair.foreground_moved) |move| .{ repair.foreground, move } else .{ repair.background, repair.background_moved.? };
+    return std.fmt.comptimePrint("{s}; {t} at L {s} passes", .{ measured, moved_role, hundredthsPast(move) });
+}
+
+fn separationMeasured(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
     const nearest = repair.nearest.?;
-    const measured = fmt("zui_design: {s}'s {t} and {t} are {s} apart in lightness under {s} in {s}, need {s}", .{
+    return std.fmt.comptimePrint("zui_design: {s}'s {t} and {t} are {s} apart in lightness under {s} in {s}, need {s}", .{
         design_name,               repair.foreground,    repair.background,                                                          distinguish.flooredHundredths(nearest.lightness_difference),
         nearest.deficiency.name(), repair.scheme.name(), distinguish.flooredHundredths(color_adjustment.least_lightness_difference),
     });
-    if (repair.kind == .needs_non_color_cue) return measured ++ "; no lightness of either keeps its contrast, so they need a cue that is not color";
-    const moved_role, const move = if (repair.foreground_moved) |move| .{ repair.foreground, move } else .{ repair.background, repair.background_moved.? };
-    return fmt("{s}; {t} at L {s} passes", .{ measured, moved_role, hundredthsPast(move) });
 }
 
 /// "zui_design: demo.design's on_danger on danger is Lc 73 in light, needs
 /// 75; on_danger at L 1.00 passes"
 fn repairMessage(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
+    const fmt = std.fmt.comptimePrint;
+    const foreground = foregroundNameOf(repair);
+    const background = backgroundNameOf(repair);
+    const passing = if (repair.foreground_moved != null and repair.background_moved != null)
+        fmt("{s} at L {s} and {s} at L {s} pass", .{ foreground, hundredthsPast(repair.foreground_moved.?), background, hundredthsPast(repair.background_moved.?) })
+    else if (repair.foreground_moved) |move|
+        fmt("{s} at L {s} passes", .{ foreground, hundredthsPast(move) })
+    else
+        fmt("{s} at L {s} passes", .{ background, hundredthsPast(repair.background_moved.?) });
+    return fmt("{s}; {s}", .{ contrastMeasured(design_name, repair), passing });
+}
+
+/// "zui_design: demo.design's on_brand on brand is Lc 58 in light, needs
+/// 75, and both are pinned; give one another color, or mark its pin
+/// `.unchecked` with its reason"
+fn pinnedMessage(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
+    const measured = if (repair.nearest != null) separationMeasured(design_name, repair) else contrastMeasured(design_name, repair);
+    const remedy = "mark its pin `.unchecked` with its reason";
+    if (repair.foreground_pinned and repair.background_pinned) return measured ++ ", and both are pinned; give one another color, or " ++ remedy;
+    const pinned, const other = if (repair.foreground_pinned) .{ foregroundNameOf(repair), backgroundNameOf(repair) } else .{ backgroundNameOf(repair), foregroundNameOf(repair) };
+    const why = if (repair.foreground_moved != null or repair.background_moved != null)
+        "no lightness of " ++ other ++ " passes with it"
+    else
+        other ++ ", which every component shares, does not move for it";
+    return measured ++ "; " ++ pinned ++ " is pinned, and " ++ why ++ "; give " ++ pinned ++ " another color, or " ++ remedy;
+}
+
+/// "zui_design: demo.design's on_danger on danger is Lc 73 in light, needs
+/// 75"
+fn contrastMeasured(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
     const fmt = std.fmt.comptimePrint;
     const lightness_contrast: u32 = @intFromFloat(@floor(@abs(repair.before.lightness_contrast)));
     const needed_lightness_contrast: u32 = @intFromFloat(repair.target.lightness_contrast);
@@ -362,22 +426,22 @@ fn repairMessage(comptime design_name: []const u8, comptime repair: Repair) []co
         fmt("Lc {d} in {s}, needs {d}", .{ lightness_contrast, repair.scheme.name(), needed_lightness_contrast })
     else
         fmt("{s}:1 in {s}, needs {s}:1", .{ tenths(@floor(repair.before.ratio * 10)), repair.scheme.name(), tenths(repair.target.ratio * 10) });
-    const foreground = categoryPrefixOf(repair) ++ colorNameOf(repair, repair.foreground);
-    const background = colorNameOf(repair, repair.background);
-    const passing = if (repair.background_moved) |background_moved|
-        fmt("{s} at L {s} and {s} at L {s} pass", .{ foreground, hundredthsPast(repair.foreground_moved.?), background, hundredthsPast(background_moved) })
-    else
-        fmt("{s} at L {s} passes", .{ foreground, hundredthsPast(repair.foreground_moved.?) });
-    return fmt("zui_design: {s}'s {s} on {s} is {s}; {s}", .{ design_name, foreground, background, measured, passing });
+    return fmt("zui_design: {s}'s {s} on {s} is {s}", .{ design_name, foregroundNameOf(repair), backgroundNameOf(repair), measured });
+}
+
+fn foregroundNameOf(comptime repair: Repair) []const u8 {
+    if (repair.category != null) return categoryPrefixOf(repair) ++ categories_file.colorNameOf(repair.foreground);
+    return repair.foregroundName();
+}
+
+fn backgroundNameOf(comptime repair: Repair) []const u8 {
+    if (repair.category != null) return categories_file.colorNameOf(repair.background);
+    return repair.backgroundName();
 }
 
 fn categoryPrefixOf(comptime repair: Repair) []const u8 {
     const category = repair.category orelse return "";
     return @tagName(category) ++ " ";
-}
-
-fn colorNameOf(comptime repair: Repair, comptime role: design.ColorRole) []const u8 {
-    return if (repair.category != null) categories_file.colorNameOf(role) else @tagName(role);
 }
 
 fn tenths(comptime value_in_tenths: f32) []const u8 {
@@ -489,13 +553,18 @@ pub fn palettesFor(resolved_design: Design, preferences: Preferences, repairs: *
     const scheme = placed_page.scheme;
     const ramps = rampsOf(resolved_design, preferences, placed_page);
     var idle = palette.idlePalette(ramps, placed_page.lightness, scheme, preferences.reduced_transparency, chosen_accent);
-    contrast.solve(&idle, scheme, repairs);
-    color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), repairs);
-    return palette.stateLayers(idle, contrast.layerShares(idle, scheme));
+    const pinned = pins_file.pinnedRolesOf(resolved_design, preferences.theme);
+    pinned.applyTo(&idle);
+    contrast.solve(&idle, scheme, &pinned, repairs);
+    color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), &pinned, repairs);
+    var layers = palette.stateLayers(idle, contrast.layerShares(idle, scheme));
+    pinned.holdUnchecked(&layers);
+    return layers;
 }
 
 fn kindShadesOf(resolved_design: Design, preferences: Preferences, palettes: *const palette.PalettesByState, category_shades: *const kinds_file.CategoryShadesByCategory, repairs: *Repairs) kinds_file.ShadesByKind {
     const placed_page = placedPageOf(resolved_design, preferences);
+    const pinned = pins_file.pinnedRolesOf(resolved_design, preferences.theme);
     return kinds_file.allShadesOf(.{
         .idle = palettes.getPtrConst(.idle),
         .ramps = rampsOf(resolved_design, preferences, placed_page),
@@ -503,6 +572,7 @@ fn kindShadesOf(resolved_design: Design, preferences: Preferences, palettes: *co
         .categories = category_shades,
         .placed_page_lightness = placed_page.lightness,
         .scheme = placed_page.scheme,
+        .pinned = &pinned,
     }, repairs);
 }
 
@@ -652,7 +722,13 @@ pub const checked_pairs = contrast.checked_pairs;
 /// The lightness at which a pair meets a target, moving one of its colors.
 pub const passingLightness = contrast.passingLightness;
 
-fn writeColors(palettes: *const palette.PalettesByState, kind_shades: *const kinds_file.ShadesByKind, tokens: anytype) void {
+/// The `ExtraRoles` of a `*zui.design.Tokens(Ui, ExtraRoles)`.
+fn ExtraRolesOf(comptime TokensPointer: type) type {
+    const ExtraColors = @FieldType(@typeInfo(TokensPointer).pointer.child, "extra_colors");
+    return if (ExtraColors == void) void else ExtraColors.Value.Key;
+}
+
+fn writeColors(palettes: *const palette.PalettesByState, extra_shades: anytype, tokens: anytype) void {
     const Color = @TypeOf(tokens.colors).Value.Value;
     for (std.enums.values(zui.WidgetState)) |state| {
         const shades = palettes.getPtrConst(state);
@@ -663,9 +739,7 @@ fn writeColors(palettes: *const palette.PalettesByState, kind_shades: *const kin
     const ExtraRoles = @TypeOf(tokens.extra_colors).Value.Key;
     for (std.enums.values(zui.WidgetState)) |state| {
         const extra_colors = tokens.extra_colors.getPtr(state);
-        inline for (comptime std.enums.values(ExtraRoles)) |role| {
-            extra_colors.set(role, kinds_file.extraShadeIn(comptime extraColoringOf(ExtraRoles, role), state, palettes, kind_shades).encoded(Color));
-        }
+        for (std.enums.values(ExtraRoles)) |role| extra_colors.set(role, extra_shades.get(state).get(role).encoded(Color));
     }
 }
 
@@ -852,4 +926,5 @@ test {
     _ = @import("categories.zig");
     _ = @import("kinds_tests.zig");
     _ = @import("settings_tests.zig");
+    _ = @import("pins_tests.zig");
 }

@@ -30,6 +30,13 @@ pub const Repair = struct {
     /// Null for a side left as it was.
     foreground_moved: ?LightnessMove = null,
     background_moved: ?LightnessMove = null,
+    /// An extra role's name, where that side is one; `foreground` or
+    /// `background` is then the built-in role it is colored as.
+    foreground_name: ?[]const u8 = null,
+    background_name: ?[]const u8 = null,
+    /// Whether the design pins that side's color, so the repair left it.
+    foreground_pinned: bool = false,
+    background_pinned: bool = false,
 
     /// What a repair measured.
     pub const Kind = enum {
@@ -42,7 +49,22 @@ pub const Repair = struct {
         /// keeping their contrast: whatever shows them needs a cue that is
         /// not color.
         needs_non_color_cue,
+        /// A pair whose pins kept it from its target: both its colors
+        /// pinned, no lightness of the one free passing with the pinned
+        /// one, or an extra role pinned on a built-in role, which every
+        /// component shares and so does not move for it.
+        pinned,
     };
+
+    /// The name a message gives the foreground, an extra role's own.
+    pub fn foregroundName(self: Repair) []const u8 {
+        return self.foreground_name orelse @tagName(self.foreground);
+    }
+
+    /// The name a message gives the background, an extra role's own.
+    pub fn backgroundName(self: Repair) []const u8 {
+        return self.background_name orelse @tagName(self.background);
+    }
 };
 
 /// The OKLCH lightness a color had and the one a repair gave it.
@@ -65,6 +87,9 @@ pub const Repairs = struct {
     kept_count: u32 = 0,
     /// Repairs made but not kept, past `capacity`.
     dropped: u32 = 0,
+    /// The roles of the pins a resolve passed over: each naming no role,
+    /// or a role an earlier pin named.
+    passed_over_pins: PassedOverPins = .{},
 
     pub fn record(self: *Repairs, repair: Repair) void {
         if (self.kept_count == capacity) {
@@ -81,6 +106,33 @@ pub const Repairs = struct {
 
     /// True when the design met every target as it was given.
     pub fn isEmpty(self: *const Repairs) bool {
+        return self.kept_count == 0 and self.dropped == 0 and self.passed_over_pins.isEmpty();
+    }
+};
+
+/// The role names of the pins a resolve passed over: the first `capacity`,
+/// and a count of those past it.
+pub const PassedOverPins = struct {
+    pub const capacity = 8;
+
+    kept: [capacity][]const u8 = undefined,
+    kept_count: u32 = 0,
+    dropped: u32 = 0,
+
+    pub fn record(self: *PassedOverPins, role: []const u8) void {
+        if (self.kept_count == capacity) {
+            self.dropped += 1;
+            return;
+        }
+        self.kept[self.kept_count] = role;
+        self.kept_count += 1;
+    }
+
+    pub fn slice(self: *const PassedOverPins) []const []const u8 {
+        return self.kept[0..self.kept_count];
+    }
+
+    pub fn isEmpty(self: *const PassedOverPins) bool {
         return self.kept_count == 0 and self.dropped == 0;
     }
 };

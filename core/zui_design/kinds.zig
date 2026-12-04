@@ -5,6 +5,7 @@ const contrast = @import("contrast.zig");
 const categories_file = @import("categories.zig");
 const oklab = @import("oklab.zig");
 const repairs_file = @import("repairs.zig");
+const pins = @import("pins.zig");
 
 const ColorRole = zui.design.ColorRole;
 const Category = zui.design.Category;
@@ -33,6 +34,7 @@ pub const Sources = struct {
     categories: *const CategoryShadesByCategory,
     placed_page_lightness: f32,
     scheme: palette.Scheme,
+    pinned: *const pins.PinnedRoles,
 };
 
 /// The role that names `kind`, or null for a kind no role names.
@@ -133,16 +135,23 @@ pub fn shadesOf(kind: SurfaceKind, sources: Sources, repairs: *repairs_file.Repa
     }
     const neutral_text = takesTheSurfacesText(kind);
     const target = contrast.Tier.text.target(sources.scheme.environmentContrast());
+    const surface_unchecked = if (named_role) |role| sources.pinned.get(role) == .unchecked else false;
     for (std.enums.values(Emphasis)) |emphasis| {
         var text = if (neutral_text) sources.idle.get(emphasisRoleOf(emphasis)) else switch (emphasis) {
             .regular => regular,
             .muted => Shade{ .color = oklab.mix(regular.color, shades.surface.color, muted_toward_surface) },
             .accent => accentAt(sources.idle.get(.on_surface_accent).color, regular.color.lightness),
         };
+        const text_unchecked = neutral_text and sources.pinned.get(emphasisRoleOf(emphasis)) == .unchecked;
+        if (surface_unchecked or text_unchecked) {
+            shades.text.set(emphasis, text);
+            continue;
+        }
         const before: contrast.Contrast = .ofShades(text.color, shades.surface.color);
         if (!before.meets(target)) {
             const from = text.color.lightness;
             text.color.lightness = passingLightness(text.color, shades.surface.color, target);
+            text.pinned = null;
             if (neutral_text) repairs.record(.{
                 .foreground = emphasisRoleOf(emphasis),
                 .background = named_role.?,
@@ -152,7 +161,7 @@ pub fn shadesOf(kind: SurfaceKind, sources: Sources, repairs: *repairs_file.Repa
                 .foreground_moved = .{ .from = from, .to = text.color.lightness },
             });
         }
-        shades.text.set(emphasis, .{ .color = text.color, .alpha = 1 });
+        shades.text.set(emphasis, .{ .color = text.color, .alpha = 1, .pinned = text.pinned });
     }
     return shades;
 }

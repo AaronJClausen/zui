@@ -1097,7 +1097,7 @@ test "status fills no lightness can part while keeping their contrast are report
         shades.getPtr(zui_design.partnerOf(role)).color = .{ .lightness = 0, .chroma = 0, .hue = 0 };
     }
     var repairs: zui_design.Repairs = .{};
-    color_adjustment.separateStatusRoles(&shades, .light, zui_design.least_lightness_difference, &repairs);
+    color_adjustment.separateStatusRoles(&shades, .light, zui_design.least_lightness_difference, &.{}, &repairs);
     var needing_cue: usize = 0;
     for (repairs.slice()) |repair| needing_cue += @intFromBool(repair.kind == .needs_non_color_cue);
     try testing.expect(needing_cue > 0);

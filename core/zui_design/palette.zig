@@ -108,10 +108,19 @@ fn lightnessOf(rule: Rule, placed_page_lightness: f32, scheme: Scheme) f32 {
 pub const Shade = struct {
     color: Oklch,
     alpha: f32 = 1,
+    /// The design's own color, for a pinned role in a state that draws it
+    /// as given, which `encoded` returns exactly.
+    pinned: ?zui.Color = null,
+
+    /// The shade of a color as given, `color` its OKLCH.
+    pub fn ofPinned(given: zui.Color) Shade {
+        return .{ .color = oklab.oklchOfColor(given), .alpha = @as(f32, @floatFromInt(given.a)) / 255, .pinned = given };
+    }
 
     /// In a context's `Color`, brought into sRGB by reducing chroma; an
     /// `ExtendedColor` keeps it linear, unrounded.
     pub fn encoded(self: Shade, comptime Color: type) Color {
+        if (self.pinned) |given| return if (Color == zui.ExtendedColor) .fromColor(given) else given;
         const linear = oklab.gamutMappedLinear(self.color);
         if (Color == zui.ExtendedColor) return .linear(linear[0], linear[1], linear[2], self.alpha);
         return zui_color.colorOfLinear(linear, self.alpha);
@@ -375,6 +384,20 @@ pub fn fillIn(own: Shade, partner: Oklch, state: WidgetState) Shade {
     };
 }
 
+/// `own`, a fill whose text is `partner`, in `state`'s layer at `share` of
+/// it, a negative share moving it toward white or black instead, as
+/// `stateLayers` moves a role.
+pub fn fillAtShareIn(own: Shade, partner: Oklch, share: f32, state: WidgetState) Shade {
+    const toward = if (share < 0) awayFrom(own.color, partner) else partner;
+    return switch (state) {
+        .idle => own,
+        .hovered => layered(own, toward, hovered_layer * @abs(share)),
+        .focused => layered(own, toward, focused_layer * @abs(share)),
+        .pressed => layered(own, toward, pressed_layer * @abs(share)),
+        .disabled => disabled(own),
+    };
+}
+
 /// `own`, text, an icon or an outline, in `state`'s layer.
 pub fn foregroundIn(own: Shade, state: WidgetState) Shade {
     return if (state == .disabled) disabled(own) else own;
@@ -382,6 +405,7 @@ pub fn foregroundIn(own: Shade, state: WidgetState) Shade {
 
 fn disabled(own: Shade) Shade {
     var greyed = own;
+    greyed.pinned = null;
     greyed.color.chroma = 0;
     greyed.alpha = own.alpha * disabled_alpha;
     return greyed;
