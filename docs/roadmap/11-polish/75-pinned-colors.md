@@ -35,6 +35,16 @@ break the rules says so with a reason.
 - **The workbench's design file** reads pins, so a pin is tried while
   the review runs.
 
+**As the spec gives it** (SPEC.md §18.1, §18.4, §18.12, written by
+`11-polish:64-appearance-in-spec`): `Design.pins` is a
+`[]const zui.design.Pin`, each naming its role by name, a `ColorRole`'s
+or an extra role's, since `Design` knows no application's roles, with a
+`PinnedColor` in `light`, `dark` or both, `.checked` a `zui.Color` or
+`.unchecked` an `Unchecked`. A pinned color never moves: its partner
+does. Its four messages, a name that is no role, a role pinned twice, an
+unchecked pin with no reason and a pair both of whose roles are pinned,
+are §18.12's.
+
 **Done when.**
 
 - [ ] a pinned `surface_raised` in dark keeps `on_surface` meeting its
@@ -50,6 +60,6 @@ break the rules says so with a reason.
 
 **Waits for** `11-polish:66-colors-from-bases`.
 
-**Spec.** §18.1, §18.2, §18.4.
+**Spec.** §18.1, §18.2, §18.4, §18.12.
 
 **Status.** Not started.

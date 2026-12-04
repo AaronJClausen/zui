@@ -44,6 +44,15 @@ contrast, it is at its maximum until the user turns it down.
 - **Measured.** `resolve`'s time, since the dial resolves each frame
   while it is dragged.
 
+**As the spec gives it** (SPEC.md §18.3, §18.4, §18.8, §18.12, written
+by `11-polish:64-appearance-in-spec`): `Choices.contrast` is `?f32` and
+`Preferences.contrast` an `f32` from 0; between the ends each target and
+each of `11-polish:66-colors-from-bases`' constants lies in proportion,
+the page's own move included; a `Repair` gives the contrast it was
+solved at, its scheme naming the rules and the nearer end; at run time a
+value outside 0 to 1 is taken at the nearer end, and at comptime it
+fails with §18.12's message, pinned here.
+
 **Done when.**
 
 - [ ] at 0 and at 1 every shipped design resolves to the colors it has
@@ -59,6 +68,6 @@ contrast, it is at its maximum until the user turns it down.
 **Waits for** `11-polish:65-factors-and-presets`,
 `11-polish:66-colors-from-bases`.
 
-**Spec.** §7.2, §18.3, §18.4, §18.8.
+**Spec.** §7.2, §18.3, §18.4, §18.8, §18.12.
 
 **Status.** Not started.

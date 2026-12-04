@@ -51,6 +51,26 @@ rows, gain roles.
   rows; a toolbar and a status bar are on chrome; the tour's title bar,
   rail and strips are too.
 
+**As the spec gives it** (SPEC.md §18.1, §18.2, §18.9, §18.12, written
+by `11-polish:64-appearance-in-spec`):
+
+- **The kind** is `zui.design.SurfaceKind`, a `Depth` (`sunken`, `page`,
+  `surface`, `raised`, `overlay`) or a `Tinted`, a `Tint` (`neutral`,
+  the accent, a status or a `Category`) at a `Strength` (`faint`,
+  `subtle`, `strong`, `solid`); text on it is an `Emphasis`, `regular`,
+  `muted` or `accent`. The material is the design's, by role,
+  `11-polish:73-translucent-surfaces`'.
+- **The two roles** are `surface_chrome` and `surface_alternate`. Chrome
+  is at the page's depth, not a step from it: a step from the content on
+  `surface`, and apart from the `surface_sunken` grooves of the controls
+  a toolbar holds, which a step below the page would have matched.
+  Alternate rows are neutral `faint`, half a step from `surface` toward
+  its text, so they show at both ends of contrast and where white stops
+  the depths.
+- **A kind no role names** is read as `tokens.kind(kind)` from
+  `Tokens.kinds`, and an extra role declares one in `zuiKinds`, its
+  three messages, and the pair-or-kind rule, in §18.12.
+
 **Done when.**
 
 - [ ] in every scheme and at both ends of contrast, the neutral kinds
@@ -68,6 +88,6 @@ rows, gain roles.
 
 **Waits for** `11-polish:66-colors-from-bases`.
 
-**Spec.** §18.1, §18.2, §18.4, §19.2.
+**Spec.** §18.1, §18.2, §18.4, §18.9, §18.12, §19.2.
 
 **Status.** Not started.

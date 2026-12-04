@@ -217,7 +217,10 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_app` names `zui_agent`, which names `zui_testing`, `zui_design`,
 `zui_reflect` and `zui_wire` (§19.14), and *(planned: stage 30)*
 `zui_assist`, which names `zui_agent`, `zui_widgets` and
-`zui_widgets_data` (§19.15). A module may also import its own build
+`zui_widgets_data` (§19.15), and *(planned:
+`11-polish:67-appearance-settings`)* `zui_appearance`, which names
+`zui_design`, `zui_widgets` and `zui_widgets_data`, its tests
+`zui_testing` too (§19.17). A module may also import its own build
 options (`zui_tracy_options`, `zui_profile_options`) and a third-party
 library it binds, never another part of zui.
 
@@ -1003,6 +1006,13 @@ system's (§19.13.5).
 - **How the user points** is CSS's `pointer`, `hover`, `any-pointer` and
   `any-hover`: a skin makes targets larger when `fine` is false and
   shows on press what it would show on hover when `hover` is false.
+- **What a design follows** *(planned:
+  `11-polish:65-factors-and-presets`)*. `zui_design` reads the theme,
+  contrast, reduced transparency, text scale, reduced motion, accent and
+  pointing as the needs of §18.3, each as a description in
+  `zui_design.settings` says (§18.10), so a field the environment gains
+  that a need follows is described there once. `contrast` stays the two
+  levels a system reports; the dial a user turns is `zui_design`'s.
 - **The window's own state.** `window_state` replaces
   `window_maximized`: a custom title bar shows restore while it is
   `maximized`, and leaves itself out while it is `fullscreen`.
@@ -5958,15 +5968,17 @@ capacities all fail the same way:
 **The design system** builds on these without changing them. An
 application can still style by hand. One that declares its components'
 looks in roles instead gets light, dark and high contrast, the user's
-density, text size and color adjustment, coherent type and shape, and
-contrast checked in every one of those, without writing any of it.
-Making an inaccessible application should take effort. The pieces:
+spacing, text size, contrast, transparency and color adjustment,
+coherent type and shape, and contrast checked in every one of those,
+without writing any of it. Making an inaccessible application should
+take effort. The pieces:
 
 | Piece | Holds | Where |
 |---|---|---|
 | the vocabulary | roles, tiers, `Design`, `Tokens`, the appearance contract and its check | core, `zui.design` |
-| the maker of tokens | palettes from seeds, contrast solving, color vision, density, the type scale; the audit and the permutations | `zui_design` (§19.11) |
+| the maker of tokens | colors from bases, contrast solving, color vision, the factors, the type scale; the names the factors make and every setting described as data; the audit and the permutations | `zui_design` (§19.11) |
 | the widgets' look | `DesignSkin(Ui)`, a skin over `Tokens` | `zui_widgets` (§19.2) |
+| the settings | each setting drawn as the control its kind deserves, alone, as a row or in a panel *(planned: `11-polish:67-appearance-settings`)* | `zui_appearance` (§19.17) |
 | design languages | Fluent, libadwaita and Breeze as `Design`s | `zui_themes` |
 | the review | stepping through permutations, verdicts and the report | `apps/review/` |
 
@@ -5974,12 +5986,28 @@ Tokens are resolved when a preference changes, never during a frame. A
 frame reads plain values, as a theme's field is read, so there is still
 no cascade.
 
+**The look and the needs** *(planned: `11-polish:65-factors-and-presets`
+to `11-polish:75-pinned-colors`)*. What a user sets is in two groups.
+The *look* is what a design presets: spacing, text size, face, corner
+shape, corner radius, border width and accent, each a factor in a small
+set of steps (§18.1), so two sets of factors are equal exactly. The
+*needs* are the user's or the system's, and no design sets them: light
+or dark, contrast, color adjustment, transparency, the system's text
+scale, the pointer and reduced motion. Where the two meet, a need wins:
+a compact spacing never shrinks text the user asked to be larger, and at
+the most contrast no outline is narrower than 1 and no surface is
+translucent. A design and a density are names read from the factors
+(§18.3); every color is computed from five bases (§18.4); a surface is
+described by its kind (§18.9); and each setting is described as data
+that `zui_appearance` draws (§18.10, §19.17).
+
 ### 18.1 The vocabulary
 
 ```zig
 pub const design = struct {
     pub const ColorRole = enum {
         background, surface, surface_raised, surface_sunken, surface_overlay, surface_inverse,
+        surface_chrome, surface_alternate,                          // planned: 11-polish:72-surface-kinds
         on_surface, on_surface_muted, on_surface_inverse, on_surface_accent,
         accent, on_accent, accent_container, on_accent_container,
         secondary_container, on_secondary_container,
@@ -5994,8 +6022,29 @@ pub const design = struct {
     pub const ShapeRole = enum { control, container, popup, chip, image, indicator };
     pub const CornerSize = enum { square, sharp, smooth, soft, bubble };
     pub const Target = enum { none, pointer, touch };
-    pub const Density = enum { compact, comfortable, roomy };
+    pub const Density = enum { compact, comfortable, roomy };       // a name for a spacing and a text size (§18.5)
     pub const ControlSize = enum { small, medium, large };
+
+    // planned: 11-polish:65-factors-and-presets, 11-polish:69-border-width
+    pub const Factors = struct { ... };                             // the look: a design's presets, a user's choice
+    pub const Spacing = enum { compact, snug, comfortable, airy, roomy };
+    pub const TextSize = enum { smallest, smaller, regular, larger, largest };
+    pub const Face = enum { application, monospace, comic_neue };
+    pub const BorderWidth = enum { none, thin, medium, thick };
+    pub const Pointer = enum { fine, coarse };
+    pub const Typeface = struct { fonts: Design.Fonts = .{}, faces: Design.Faces = .{} };
+    pub const Typefaces = std.EnumArray(Face, ?Typeface);          // the application's fonts of each face, given once
+
+    // planned: 11-polish:72-surface-kinds, 11-polish:73-translucent-surfaces, 11-polish:75-pinned-colors
+    pub const SurfaceKind = union(enum) { depth: Depth, tinted: Tinted };
+    pub const Depth = enum { sunken, page, surface, raised, overlay };
+    pub const Tinted = struct { tint: Tint, strength: Strength };
+    pub const Tint = union(enum) { neutral, accent, danger, warning, success, category: Category };
+    pub const Strength = enum { faint, subtle, strong, solid };
+    pub const Emphasis = enum { regular, muted, accent };
+    pub const Material = union(enum) { opaque, translucent: struct { alpha: f32 }, blurred: struct { alpha: f32, radius: f32 } };
+    pub const Pin = struct { role: []const u8, light: ?PinnedColor = null, dark: ?PinnedColor = null };
+    pub const PinnedColor = union(enum) { checked: zui.Color, unchecked: Unchecked };
     pub const Elevation = enum { raised, floating, modal, topmost };
     pub const FaceMetrics = struct { ascent: f32, descent: f32, x_height: f32, cap_height: f32 }; // font units
     pub const Icon = enum { chevron_down, chevron_right, check, close, search, alert, info, success, warning, danger, arrow_up, arrow_down, broken_image, spinner };
@@ -6018,11 +6067,13 @@ pub const design = struct {
   each status role has a `*_container`, a pale fill for a banner or a
   badge, with its own text; `selection` is selected text's or a selected
   row's fill; `shadow` and `rim` are an elevation's shadow and edge
-  (§18.7). An application adds its own roles as an enum, `ExtraRoles`,
-  each declared with the role it pairs with in its `zuiPairs`; they are
-  solved and checked like the built-in ones. A part names one as
-  `.extra(.brand)`, in an appearance made with
-  `AppearanceWith(Part, ExtraRoles, …)`.
+  (§18.7); *(planned: `11-polish:72-surface-kinds`)* `surface_chrome` is
+  a window's chrome, its title bar, rail, toolbar and status bar, and
+  `surface_alternate` a list's or a table's alternate rows (§18.9). An
+  application adds its own roles as an enum, `ExtraRoles`, each declared
+  with the role it pairs with in its `zuiPairs`; they are solved and
+  checked like the built-in ones. A part names one as `.extra(.brand)`,
+  in an appearance made with `AppearanceWith(Part, ExtraRoles, …)`.
 
   ```zig
   const Roles = enum {
@@ -6044,6 +6095,71 @@ pub const design = struct {
   plain data, so a theme pack imports only `zui`: its fonts are the
   integer values of the application's `FontId`, and its seeds are OKLCH
   as `zui.design.Oklch`.
+
+  *(Planned: `11-polish:65-factors-and-presets` to
+  `11-polish:75-pinned-colors`.)* A `Design` gives its presets of the
+  look, `factors`, and keeps what is not a factor:
+
+  ```zig
+  pub const Design = struct {
+      name: []const u8 = "the design",
+      factors: Factors = .{},                  // its presets of the look
+      seeds: Seeds,                            // the accent, the neutral and the status hues
+      bases: Bases = .{},                      // its pages in light and in dark (§18.4)
+      type: TypeScale = .{},                   // the ratio, the body size and x-height, fonts and faces
+      shapes: std.EnumArray(ShapeRole, CornerSize) = default_shapes, // each role's size at its presets
+      spacing: SpacingTable = default_spacing, // lengths, control heights and icon sizes by `Spacing` (§18.5)
+      materials: Materials = .{},              // what its chrome and overlays may be (§18.9)
+      pins: []const Pin = &.{},                // roles given colors of their own (§18.4)
+      motion: Motion = .{},
+      icons: ?IconSet = null,
+      categories: std.EnumArray(Category, Oklch) = default_categories,
+
+      pub const Bases = struct { light_page: ?Oklch = null, dark_page: ?Oklch = null };
+      pub const Materials = struct { chrome: Material = .opaque, overlay: Material = .opaque };
+  };
+  ```
+
+  `corner_shape` and `density` leave `Design`: the corner family is
+  `factors.corner_shape`, and the density table is `spacing`, by spacing
+  step. `TypeScale` gains `typefaces: ?*const Typefaces`: when an
+  application gives it, every text style is set in the fonts and faces
+  of `factors.face`'s `Typeface`, and `type.fonts` and `type.faces` are
+  read only for the icon font; when it is null, they are read as given,
+  whatever the face. An application gives its `Typefaces` once, and
+  points each design it offers at them.
+
+- **`Factors`** *(planned: `11-polish:65-factors-and-presets`)* is the
+  look, a field for each factor, each in steps:
+
+  ```zig
+  pub const Factors = struct {
+      spacing: Spacing = .comfortable,
+      text_size: TextSize = .regular,
+      face: Face = .application,
+      corner_shape: zui.CornerShape = .round,
+      corner_radius: CornerSize = .sharp,      // the `control` shape role's
+      border_width: BorderWidth = .thin,
+      accent: ?zui.Color = null,               // null: the system's, else the design's seed
+  };
+  ```
+
+  | Factor | Steps | Reaches |
+  |---|---|---|
+  | `spacing` | `compact`, `snug`, `comfortable`, `airy`, `roomy` | every tier's length, a control's height and its icon's size, the `sharp` radius (§18.5) |
+  | `text_size` | `smallest` to `largest`, each 1.125 times the one before, `regular` the design's body size | every type role's size (§18.6) |
+  | `face` | `application`, `monospace`, `comic_neue` | the fonts every text style is set in |
+  | `corner_shape` | `round`, `continuous`, `chamfer` | every shape role's family (§18.7) |
+  | `corner_radius` | the five `CornerSize`s | the `control` role's size, every other role keeping its distance from it (§18.7) |
+  | `border_width` | `none` 0, `thin` 1, `medium` 1.5, `thick` 2 | every outline, divider and rim (§18.7) |
+  | `accent` | a color, or null | the accent fill (§18.4) |
+
+  Each step is a tag, so a preset is matched exactly; the accent is a
+  color the user picks, compared by its bytes. Its defaults are a bare
+  `Design`'s of today, so a design that gives no `factors` draws as it
+  did. A design leaves `accent` null, its accent given by its seed; one
+  that presets a color has it drawn, and repaired, as a chosen accent
+  is.
 
 - **`Icon`** names each icon a component draws: the chevrons of a
   dropdown and a disclosure, a check, close, search, a field's `alert`,
@@ -6079,7 +6195,14 @@ pub const design = struct {
   codepoint in it; `tokens.space(.m)` reads a tier, and
   `tokens.icon(.check)` an icon, an `IconGlyph`, or null when the design
   has no icon font, so the component draws none. Every field but
-  `motion` is empty until a resolver writes it.
+  `motion` is empty until a resolver writes it. *(Planned:
+  `11-polish:69-border-width`, `11-polish:72-surface-kinds`,
+  `11-polish:73-translucent-surfaces`.)* `outline_width` is the border
+  width factor's, and `state_outline_width`, never below 1, is what an
+  outline in a role with a contrast target is drawn at (§18.7); `kinds`
+  holds each `SurfaceKind`'s idle color and the text of each `Emphasis`
+  on it, read as `tokens.kind(.{ .depth = .raised })` (§18.9); and a
+  part's `Look` carries the backdrop blur of its surface's material.
   `tokens.look(Component, part, state)` answers a part's decoration,
   padding, gap, text style and minimum size in one `WidgetState`, and
   checks the component's appearance the first time it is read, so a
@@ -6109,12 +6232,14 @@ const look = tokens.look(Chip, .container, ui.widgetState(id));
 - **A part** gives roles, never values: a `surface`, a `text` or `icon`
   role, an `outline`, a `shape`, `padding` and `gap` in tiers, a `type`
   role and a `target`.
+
 - **`.on`** names the part a text, an icon or an outline is drawn on, so
   every pair the component can draw is known at comptime and checked in
   every theme, contrast and color vision (§18.4). A part that draws text
   or an icon and names no `.on` is a compile error, and so is one drawn
   on a part with no surface; an outline with no `.on` is drawn on its
   own part's surface. A part draws text or an icon, not both.
+
 - **States** come from the resolver's state layers: hovered, pressed,
   focused and disabled are derived from the part's roles, and the focus
   ring is the `focus` role, drawn in place of the outline of a part with
@@ -6123,6 +6248,7 @@ const look = tokens.look(Chip, .container, ui.widgetState(id));
   between them and the ring stands apart from a filled control. A part
   may give a state its own colors with
   `.states = .{ .pressed = .{ ... } }`, read in that state's layer.
+
 - **`zuiDistinguish`** lists the pairs of parts that must look
   different, as a checked and an unchecked box are parts of their own
   (§16.7); `.{ .part, .idle, .hovered }` pairs one part in two states.
@@ -6134,10 +6260,26 @@ const look = tokens.look(Chip, .container, ui.widgetState(id));
   so the pairs are checked against a design by
   `comptime zui_design.checkDistinguished(design, .{ Chip, … })`
   (§18.4).
+
 - **A raw color** is `.unchecked(.rgb(0xff00ff), "the brand's logo")`.
   It compiles, it is drawn in every state as given, and the audit
   (§18.8) lists it with its reason, every time, from the appearance's
   `unchecked_colors`.
+
+- **An extra role may be a kind** *(planned:
+  `11-polish:72-surface-kinds`)*: in place of a pair in `zuiPairs`, an
+  entry of `zuiKinds` makes it a surface of that kind (§18.9), colored
+  as the kind and in each state as a fill is, and a role paired with it
+  is its text, solved against it as `on_surface` is against a surface. A
+  role gives a pair or a kind, never both (§18.12).
+
+  ```zig
+  const Roles = enum {
+      panel, on_panel,
+      pub const zuiKinds = .{ .panel = zui.design.SurfaceKind{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } } };
+      pub const zuiPairs = .{ .on_panel = .panel };
+  };
+  ```
 
 The messages, for a `Chip` declared in `demo.zig`:
 `` "zui: demo.Chip's appearance has no part `container` of demo.Chip.Part" ``;
@@ -6169,35 +6311,54 @@ its cue:
 
 ### 18.3 Preferences and resolution
 
-```zig
-pub const Preferences = struct {
-    theme: zui.Environment.Theme = .light,
-    contrast: zui.Environment.Contrast = .normal,
-    text_scale: f32 = 1,
-    reduced_motion: bool = false,        // read by no resolve: core's motion reads the environment's
-    reduced_transparency: bool = false,
-    accent: ?zui.Color = null,          // the user's, else the system's, as it is; else the design's seed
-    density: Density = .comfortable,     // zui.design.Density: enum { compact, comfortable, roomy }
-    color_adjustment: ColorAdjustment = .off, // enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }
-    corners: CornerPreference = .as_designed, // enum { sharper, as_designed, rounder }: one `CornerSize` step
-    pointer: Target = .pointer,          // `.touch` raises every target floor
-};
+*(The shape below is planned: `11-polish:65-factors-and-presets` gives
+`Choices` and `Preferences` their factors and `choose`, `densityOf` and
+`designOf`, `11-polish:70-contrast-dial` and
+`11-polish:73-translucent-surfaces` their dials,
+`11-polish:71-page-color` the page, and `17-draw:09-color-filter` the
+filter's three switches. Today they hold `density`, `corners`, a
+`contrast` of `normal` or `high` and a switch for reduced transparency;
+ARCHITECTURE.md §7 lists the difference.)*
 
+```zig
 pub const Choices = struct {
-    theme: ?zui.Environment.Theme = null,  // null: the system's
-    contrast: ?zui.Environment.Contrast = null,
+    factors: ?zui.design.Factors = null,     // the look; null: the design's presets
+    page: ?zui.Color = null,                 // null: the design's page for the theme
+    theme: ?zui.Environment.Theme = null,    // null: the system's
+    contrast: ?f32 = null,                   // 0, today's normal targets, to 1, today's high
+    transparency: ?f32 = null,               // 0, opaque, to 1, all the design allows
     text_scale: ?f32 = null,
     reduced_motion: ?bool = null,
-    reduced_transparency: ?bool = null,
-    accent: ?zui.Color = null,
-    density: Density = .comfortable,
-    color_adjustment: ColorAdjustment = .off,
-    corners: CornerPreference = .as_designed,
-    pointer: Target = .pointer,
+    pointer: ?zui.design.Pointer = null,     // enum { fine, coarse }
+    color_adjustment: ColorAdjustment = .off, // enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }
+    adjust_theme_colors: bool = true,        // 17-draw:09-color-filter's three switches
+    color_filter: zui.ColorFilter.Scope = .off, // enum { off, everything, all_but_exempt }
+    color_filter_strength: f32 = 1,
 };
 
-app.choices.theme = .dark;   // fixed by the user
-app.choices.theme = null;    // the system's again, whatever it says by then
+pub const Preferences = struct {
+    factors: ?zui.design.Factors = null,     // null: the design's presets
+    page: ?zui.Color = null,
+    theme: zui.Environment.Theme = .light,   // a chosen page's own, when there is one
+    contrast: f32 = 0,
+    transparency: f32 = 1,
+    text_scale: f32 = 1,
+    reduced_motion: bool = false,            // read by no resolve: core's motion reads the environment's
+    pointer: zui.design.Pointer = .fine,     // `.coarse` raises every target floor to 44
+    system_accent: ?zui.Color = null,        // the environment's, drawn while `factors.accent` is null
+    color_adjustment: ColorAdjustment = .off,
+    adjust_theme_colors: bool = true,
+    color_filter: zui.ColorFilter.Scope = .off,
+    color_filter_strength: f32 = 1,
+};
+
+pub fn choose(choices: *Choices, presets: zui.design.Factors, comptime setting: Setting, value: ChoiceOf(setting)) void
+pub fn ChoiceOf(comptime setting: Setting) type   // its field's type in `Choices` or `Factors`; `Density` for `density`
+pub fn densityOf(factors: zui.design.Factors) ?zui.design.Density
+pub fn designOf(factors: zui.design.Factors, designs: []const zui.design.Design, last_chosen: ?usize) ?usize
+
+zui_design.choose(&app.choices, app.design.factors, .spacing, .compact); // the look, one factor at a time
+zui_design.choose(&app.choices, app.design.factors, .theme, null);      // the system's again, whatever it says by then
 const preferences: zui_design.Preferences = .from(ui.environment(), app.choices);
 if (!std.meta.eql(preferences, app.preferences)) {
     app.preferences = preferences;
@@ -6205,27 +6366,72 @@ if (!std.meta.eql(preferences, app.preferences)) {
 }
 ```
 
-- **What the OS reports comes from the environment** (§7.2): the theme,
-  contrast, text scale, reduced motion, reduced transparency and accent,
-  each the system's while its field of `Choices` is null and the user's
-  once set. `Preferences.from` matches the two by field name, so a
-  preference the environment gains joins `Choices` with one line, its
-  `Environment` field made optional, and `Preferences` with another.
-  Density, color adjustment, the corner preference and the pointer are
-  the user's alone.
+- **The look is the factors.** `Choices.factors` null is the design's
+  presets, so an application that offers no setting of the look keeps
+  none. `choose` writes one setting (§18.10): moving a factor first
+  copies `presets` into `factors`, so the others stay; choosing a
+  density writes its spacing and its text size (§18.5); choosing a
+  theme, or null, writes `page` null, so the design's page for that
+  theme returns. A design is chosen by passing it to `resolve` and
+  writing `factors` null, its presets; `zui_appearance.State` does both
+  (§19.17), and `choose` refuses `.design` (§18.12). What is not a
+  factor (the bases, the type scale's ratio, each shape role's distance
+  from the control's, the materials, the pins, the motion, the status
+  hues, the categories and the icons) is read from the design passed,
+  the one last chosen, whatever the factors say.
+- **Names are read, never stored.** `densityOf` answers the density
+  whose spacing and text size the factors have, or null. `designOf`
+  answers the design, among those an application offers, whose `factors`
+  the factors equal, the one last chosen ahead of the list's order, or
+  null. A setting shows null as "Custom" (§18.10), so one factor moved
+  makes a name "Custom" and moved back names it again, and choosing a
+  name writes its factors.
+- **Nothing resolves by `Density`.** It is a name; a resolve reads the
+  spacing step (§18.5).
+- **What the OS reports comes from the environment** (§7.2). Each need
+  the system reports follows it while its field of `Choices` is null,
+  and is the user's once set; set back to null, it follows whatever the
+  system says by then. The theme and the text scale are the system's as
+  reported; contrast is 1 where `Environment.contrast` is `high` and 0
+  where it is `normal`; transparency is 0 where
+  `Environment.reduced_transparency` is true and 1 where it is not;
+  reduced motion is the system's; the pointer is `.coarse` where
+  `Environment.pointing.fine` is false and `.fine` where it is true
+  (until `20-input:02-core-modules-adopt` adds `pointing`, `.fine`); and
+  `system_accent` is `Environment.accent`. So contrast that follows a
+  system asking for high contrast is at its maximum, and stays wherever
+  the user moves it, whatever the system then says; transparency that
+  follows a system asking for less is at zero. The look, the page, the
+  color adjustment and the filter's switches are the user's alone.
+  `Preferences.from` reads each need through its description in
+  `zui_design.settings` (§18.10), so a need the environment gains is
+  described there once, beside its fields in `Choices` and
+  `Preferences`, and followed with no other code.
+- **A page the user chooses** *(planned: `11-polish:71-page-color`)* is
+  the base as it is (§18.4): its OKLab lightness decides the rules, so
+  `Preferences.theme` is `light` for a page at L 0.70 or above and
+  `dark` below, whatever `Choices.theme` says, and its hue and chroma
+  tint every surface. It is repaired as a chosen accent is, never
+  fatally (§18.4).
+- **A need wins over the look.** A compact spacing or a smaller text
+  size leaves `text_scale` as it is (§18.6); at a contrast of 1 no
+  outline is narrower than 1 (§18.7) and no surface is translucent
+  (§18.9).
 - **Reduced motion is applied by the environment.** Core's motion and
   the widgets read `ui.environment().reduced_motion`, not the
   preferences, so an application that fixes it also sends the user's
   value as an `EnvironmentChange` in its next record, and the system's,
   kept from what the host reported, when it is set back.
+  `zui_appearance.State` says when (§19.17).
 - **`resolve` is a free function,** since `Design` is the core's and a
   module cannot give it methods. It takes the tokens as a pointer to any
-  `zui.design.Tokens(Ui, ExtraRoles)`.
+  `zui.design.Tokens(Ui, ExtraRoles)`, and resolves the design under
+  `preferences.factors orelse design.factors` and the needs.
 - **`resolve` allocates nothing,** writes every token, and returns what
-  it repaired (§18.4).
+  it repaired (§18.4). A dial outside 0 to 1 is taken at the nearer end.
 - **A design resolved at comptime,**
   `comptime zui_design.resolve(design, …)` for each theme and contrast,
-  is checked during the build.
+  is checked during the build (§18.11).
 
 ### 18.4 Color, contrast and color vision
 
@@ -6240,6 +6446,117 @@ if (!std.meta.eql(preferences, app.preferences)) {
   lightness included; the design's accent seed gives only its hue and
   chroma.
 
+- **From bases** *(planned: `11-polish:66-colors-from-bases`, with the
+  dials of `11-polish:70-contrast-dial` and
+  `11-polish:73-translucent-surfaces` and the page of
+  `11-polish:71-page-color`)*. Every color is computed from five bases,
+  in place of a table of lightness per role and scheme:
+
+  | Base | Given by | Read |
+  |---|---|---|
+  | the page, in light and in dark | `Design.bases.light_page` and `.dark_page`, or `Preferences.page` | its lightness, hue and chroma; null is L 0.979 in light and 0.185 in dark on the neutral seed's hue and chroma, today's page |
+  | the accent | `Factors.accent`, the system's, or `Design.seeds.accent` | a chosen accent as it is; the seed's hue and chroma |
+  | contrast | `Preferences.contrast`, 0 to 1 | the targets and the rules between their two ends |
+  | transparency | `Preferences.transparency`, 0 to 1 | how much of each material's translucency is drawn (§18.9) |
+  | the color adjustment | `Preferences.color_adjustment` | the status hues and their separation |
+
+  The neutral, danger, warning and success ramps are as before, the
+  status ramps' chroma held in a band (below).
+
+- **Light or dark from the page.** A page at OKLab L 0.70 or above is
+  drawn by light's rules, darker ones by dark's: L 0.70 is about where
+  black and white body text are equally far from APCA's Lc 75. Which way
+  a depth steps, and whether text is dark or light, follow the rules.
+  `Preferences.theme` picks which of the design's two pages is the base;
+  a design whose light page is darker than L 0.70, or whose dark page is
+  not, fails to compile (§18.12).
+
+- **The rules.** Each role is placed from its base, at contrast c
+  between 0 and 1, each constant taken at c in proportion between its
+  value at 0 and at 1:
+
+  - The page itself moves with contrast: by light's rules toward white
+    by c × 0.021, by dark's toward black by c × 0.105.
+
+  - A surface of a depth (§18.9), its text, outlines, containers,
+    selection, scrim, shadow and rim lie at a lightness offset from the
+    page's, held between 0 and 1, on the page's hue and chroma (a
+    container's on its tint's ramp), times its share of chroma, with its
+    alpha. A depth that would pass white stops there, and the shadow and
+    the rim tell it apart, as light's raised surfaces are told apart
+    today.
+
+  - The fills, `accent`, `danger`, `warning` and `success`, and the text
+    on them, lie at a lightness of their own on their ramps.
+
+  - Each offset, lightness, share and alpha is the constant that gives
+    today's tables from today's pages: an offset is today's lightness
+    less today's page, L 0.979 in light, 1 in light at high contrast,
+    0.185 in dark and 0.08 in dark at high contrast. The depths:
+
+    | `Depth` | light | light, contrast 1 | dark | dark, contrast 1 |
+    |---|---|---|---|---|
+    | `sunken` | −0.021 | −0.035 | −0.020 | −0.020 |
+    | `page` | 0 | 0 | 0 | 0 |
+    | `surface` | +0.021 | 0 | +0.033 | +0.020 |
+    | `raised` | +0.021 | 0 | +0.067 | +0.060 |
+    | `overlay` | +0.021 | 0 | +0.097 | +0.090 |
+
+  So at today's settings every shipped design resolves to the colors it
+  has now, and the tables are replaced without a change anyone sees;
+  they stay only as what the tests expect. A design's own page, dim or
+  the color of paper, is placed by the same rules, and what they leave
+  short of a target is solved below.
+
+- **The resolve order.** Surfaces from the page; the fills from their
+  ramps; translucency, by the transparency dial and the materials
+  (§18.9); every checked pair's text solved against the worst backdrop
+  it may lie over, which for an opaque surface is the surface itself;
+  the status roles held apart; the state layers; then the categories and
+  the elevations. Every later step reads what the earlier ones wrote,
+  and nothing is solved twice.
+
+- **The status roles' chroma** *(planned:
+  `11-polish:74-automatic-colors`)* follows the accent seed's, held
+  between 0.10 and 0.16, so a quiet design's warnings are quiet and
+  still read as warnings, and a design whose accent's chroma is 0.16 or
+  more keeps today's 0.16. A chosen accent leaves it as it is.
+
+- **Automatic first** *(planned: `11-polish:74-automatic-colors`)*. An
+  accent alone gives a whole design: `Seeds.neutral` becomes optional,
+  and left out it is the accent's hue at a twentieth of its chroma, as
+  the default design's neutral is, and the pages follow from it; a
+  role's chroma falls off toward white and black by what its lightness
+  can carry in sRGB; and the depths of a page chosen or derived stand
+  equal steps apart in contrast. A developer who wants more gives, in
+  order: the bases (`Design.bases`); a color of their own for a role (a
+  pin, below), still checked and its text still solved; an `.unchecked`
+  pin with its reason; and, past the resolver, `Tokens` written by hand.
+
+- **Pins** *(planned: `11-polish:75-pinned-colors`)*. `Design.pins`
+  gives a role a color of its own in light, in dark or in both, by the
+  role's name, a `ColorRole`'s or one of the application's
+  `ExtraRoles`', so a design that knows no application can pin a
+  built-in role.
+
+  ```zig
+  .pins = &.{
+      .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a2f3a) } },
+      .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xff00ff), .reason = "the brand's logo" } } },
+  },
+  ```
+
+  A pinned color does not move: a pinned surface has its text solved
+  against it, a pinned text or fill moves its partner, and the state
+  layers derive from it. At comptime a pair that fails is the compile
+  error a seed's is, naming the lightness of the partner that passes,
+  and a pair both of whose roles are pinned names neither move (§18.12).
+  An `.unchecked` pin is drawn as given, in every state, is not held
+  apart from the other status roles, and is listed by the audit with its
+  reason, as a part's `.unchecked` color is. A pin that names no role,
+  or a role pinned twice, fails at comptime (§18.12); at run time it is
+  passed over and reported in `Repairs`.
+
 - **Contrast is solved, not only checked.** Each declared pair must meet
   both APCA's lightness contrast and WCAG 2's ratio:
 
@@ -6251,25 +6568,35 @@ if (!std.meta.eql(preferences, app.preferences)) {
   | disabled | none: disabled text is not required to be read | |
 
   Both are measured on the color as it is encoded in sRGB, its alpha
-  ignored. Each `on_*` role is text; `outline` and `focus` are the
-  non-text tier; `outline_muted`, the surfaces, the fills, `scrim`,
-  `shadow` and `rim` have no target. `on_surface` is checked on every
-  surface it is drawn on, `background`, `surface`, `surface_raised`,
-  `surface_sunken` and `surface_overlay`, and `on_surface_accent` on
-  `surface`. `focus` is checked on `surface` alone: the ring is drawn
-  `focus_ring_offset` outside the part it rings, on the surface around
-  it, so it never meets the part's own fill, even when that fill is
-  `accent`. The resolver moves the foreground's OKLCH lightness away
-  from the background, keeping its hue and chroma, until both pass; if
-  no lightness of it passes, it goes to white or black and the
-  background moves too. The hovered, focused and pressed layers are held
-  to the same targets: a fill whose pairs would fall below them moves
-  less of the way toward its `on_*` role, or, when too little of the way
-  would show, moves as far toward white or black instead. Disabled,
-  every role but the surfaces, `scrim`, `shadow` and `rim` greys and
-  fades to 38% of its alpha. Reduced transparency raises a translucent
-  role to an alpha of 0.85, all but `shadow` and `rim`, which a raised
-  alpha would turn into a border.
+  ignored. *(Planned: `11-polish:70-contrast-dial`.)* Contrast is a
+  dial, `Preferences.contrast`, whose ends are these two columns:
+  between them each target lies in proportion, so at 0.5 body text needs
+  Lc 82.5 and 5.75:1, and no value asks less than the normal column.
+  *(Planned: `11-polish:73-translucent-surfaces`.)* Text on a
+  translucent surface is measured composited over the worst backdrop it
+  may lie over (§18.9), not on the surface's color alone. Each `on_*`
+  role is text; `outline` and `focus` are the non-text tier;
+  `outline_muted`, the surfaces, the fills, `scrim`, `shadow` and `rim`
+  have no target. `on_surface` is checked on every surface it is drawn
+  on, `background`, `surface`, `surface_raised`, `surface_sunken` and
+  `surface_overlay`, and `on_surface_accent` on `surface`. `focus` is
+  checked on `surface` alone: the ring is drawn `focus_ring_offset`
+  outside the part it rings, on the surface around it, so it never meets
+  the part's own fill, even when that fill is `accent`. The resolver
+  moves the foreground's OKLCH lightness away from the background,
+  keeping its hue and chroma, until both pass; if no lightness of it
+  passes, it goes to white or black and the background moves too. The
+  hovered, focused and pressed layers are held to the same targets: a
+  fill whose pairs would fall below them moves less of the way toward
+  its `on_*` role, or, when too little of the way would show, moves as
+  far toward white or black instead. Disabled, every role but the
+  surfaces, `scrim`, `shadow` and `rim` greys and fades to 38% of its
+  alpha. Reduced transparency raises a translucent role to an alpha of
+  0.85, all but `shadow` and `rim`, which a raised alpha would turn into
+  a border. *(Planned: `11-polish:73-translucent-surfaces`.)* That is
+  the transparency dial at 0, where a system that asks for reduced
+  transparency puts it; at 1 the scrim has its own alpha, and between,
+  an alpha in proportion.
 
 - **A design that cannot meet a target at comptime is a compile error**
   naming the design by `Design.name`, the pair, the scheme and the
@@ -6283,12 +6610,16 @@ if (!std.meta.eql(preferences, app.preferences)) {
   sets `name`.
 
 - **A color that arrives at run time,** the user's accent or the
-  system's, is repaired the same way, never fatally, even at comptime,
-  and `resolve` returns each repair in `Repairs`: what was measured
-  (contrast, color vision, or a pair that needs a cue that is not
-  color), the pair, the scheme, its contrast or its nearest simulation
-  before, and the lightness each side took, the first 32 kept and the
-  rest counted as dropped.
+  system's, *(planned)* a page the user chose, or a contrast or
+  transparency between a dial's ends, is repaired the same way, never
+  fatally, even at comptime, and `resolve` returns each repair in
+  `Repairs`: what was measured (contrast, color vision, or a pair that
+  needs a cue that is not color), the pair, the scheme, its contrast or
+  its nearest simulation before, and the lightness each side took, the
+  first 32 kept and the rest counted as dropped. *(Planned:
+  `11-polish:70-contrast-dial`.)* A repair also gives the contrast it
+  was solved at, and its scheme names the rules and the nearer end of
+  the dial.
 
 - **Color vision.** Each color is simulated, as it is encoded in sRGB,
   under protanopia, deuteranopia, tritanopia and achromatopsia (Machado
@@ -6342,39 +6673,79 @@ if (!std.meta.eql(preferences, app.preferences)) {
 
 ### 18.5 Spacing and density
 
-| `Space` | compact | comfortable | roomy |
-|---|---|---|---|
-| `none` | 0 | 0 | 0 |
-| `hair` | 1 | 1 | 2 |
-| `xs` | 2 | 4 | 6 |
-| `s` | 4 | 8 | 10 |
-| `m` | 8 | 12 | 16 |
-| `l` | 12 | 16 | 24 |
-| `xl` | 16 | 24 | 32 |
-| `xxl` | 24 | 32 | 48 |
+*(Planned: `11-polish:65-factors-and-presets`. Today a design's table
+and the control heights are by `Density`, three columns, and the `sharp`
+radius reads the density; ARCHITECTURE.md §7.)*
+
+Spacing is a factor in five steps. The design's table, `Design.spacing`,
+gives each step a length per `Space` tier, a control's height and its
+icon's size, and nothing a resolve reads is indexed by `Density`. The
+default table, whose `compact`, `comfortable` and `roomy` columns are
+today's three:
+
+| `Space` | compact | snug | comfortable | airy | roomy |
+|---|---|---|---|---|---|
+| `none` | 0 | 0 | 0 | 0 | 0 |
+| `hair` | 1 | 1 | 1 | 1 | 2 |
+| `xs` | 2 | 3 | 4 | 5 | 6 |
+| `s` | 4 | 6 | 8 | 9 | 10 |
+| `m` | 8 | 10 | 12 | 14 | 16 |
+| `l` | 12 | 14 | 16 | 20 | 24 |
+| `xl` | 16 | 20 | 24 | 28 | 32 |
+| `xxl` | 24 | 28 | 32 | 40 | 48 |
+
+```zig
+pub const Lengths = struct {
+    space: std.EnumArray(Space, f32),
+    control_heights: std.EnumArray(ControlSize, f32),
+    icon_sizes: std.EnumArray(ControlSize, f32),
+};
+pub const SpacingTable = struct {
+    steps: std.EnumArray(Spacing, Lengths),
+    /// `snug` and `airy` each the mean of the steps either side, rounded down to a whole unit.
+    pub fn fromNamed(compact: Lengths, comfortable: Lengths, roomy: Lengths) SpacingTable
+    /// As `fromNamed`, with the default table's control heights and icon sizes.
+    pub fn fromSpaces(compact: std.EnumArray(Space, f32), comfortable: std.EnumArray(Space, f32), roomy: std.EnumArray(Space, f32)) SpacingTable
+};
+```
 
 - **Density is not one factor.** The small tiers shrink most and the
   large ones least, so grouping survives a compact layout. A `Design`
-  may give its own table.
+  may give its own table; one that gives three columns gives the steps
+  between by `fromNamed` or `fromSpaces`, as the default's are.
+
+- **A density is a name** for a spacing and a text size:
+
+  | `Density` | `spacing` | `text_size` |
+  |---|---|---|
+  | `compact` | `compact` | `regular` |
+  | `comfortable` | `comfortable` | `regular` |
+  | `roomy` | `roomy` | `regular` |
+
+  Choosing one writes both factors, and `zui_design.densityOf` names the
+  one the factors make, or null, shown as "Custom": at `snug`, `airy` or
+  a text size of its own. Every density keeps the design's text size, so
+  naming one changes no text that today's densities leave alone.
 
 - **Control heights and icon sizes** come from a `ControlSize` at the
-  density, and under `Preferences.pointer = .touch` no height is below
-  44:
+  spacing step, and under `Preferences.pointer = .coarse` no height is
+  below 44:
 
-  | `ControlSize` | height: compact | comfortable | roomy | icon: compact | comfortable | roomy |
-  |---|---|---|---|---|---|---|
-  | `small` | 24 | 28 | 32 | 12 | 16 | 16 |
-  | `medium` | 28 | 36 | 44 | 16 | 20 | 24 |
-  | `large` | 36 | 44 | 52 | 20 | 24 | 28 |
+  | `ControlSize` | height: compact | snug | comfortable | airy | roomy | icon: compact | snug | comfortable | airy | roomy |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | `small` | 24 | 26 | 28 | 30 | 32 | 12 | 14 | 16 | 16 | 16 |
+  | `medium` | 28 | 32 | 36 | 40 | 44 | 16 | 18 | 20 | 22 | 24 |
+  | `large` | 36 | 40 | 44 | 48 | 52 | 20 | 22 | 24 | 26 | 28 |
 
-- **Floors no density breaks:** a part with `target = .pointer` is at
+- **Floors no spacing breaks:** a part with `target = .pointer` is at
   least 24 units on each side, with `.touch` (or
-  `Preferences.pointer = .touch`) at least 44; the focus ring keeps its
-  2 units, drawn 2 units outside the part's edge.
+  `Preferences.pointer = .coarse`) at least 44; the focus ring keeps at
+  least its 2 units, drawn 2 units outside the part's edge.
 
 - **Text scale reaches spacing by half:** a part that draws text pads by
   its tier × (1 + (text_scale − 1) / 2), so large text has room without
-  the layout outgrowing the window.
+  the layout outgrowing the window. The text size factor does not reach
+  it, since spacing is a factor of its own.
 
 ### 18.6 Typography
 
@@ -6385,12 +6756,14 @@ if (!std.meta.eql(preferences, app.preferences)) {
   0, `title` 1, `headline` 2, `display` 4. `label_strong`, `body_strong`
   and the headings from `title` up are in the strong font; `code` and
   `numeric` are body in monospace and tabular figures.
+
 - **Italics for emphasis.** `Tokens.italic_text_styles` gives each role
   its style in the italic of its font: `italic` for a role in the
   regular font, `strong_italic` for one in the strong font, and the
   monospace font itself for `code` and `numeric`. Where the design gives
   no italic font, a role's italic is its upright style; an italic whose
   face is not given is sized by its upright font's face.
+
 - **Set by the face.** Sizes are scaled so the body face's x-height
   (`zui_glyphs.FontMetrics.x_height`) is the design's, so two faces at
   the same role look the same size. `Design.type.x_height` is body
@@ -6398,14 +6771,52 @@ if (!std.meta.eql(preferences, app.preferences)) {
   font whose face `Design.type.faces` gives, as
   `zui.design.FaceMetrics.of(text.fontMetrics(font).?)`, is sized to it;
   a font whose face is not given is set at the body size.
+
+- **The face is a factor** *(planned:
+  `11-polish:65-factors-and-presets`)*. Where `Design.type.typefaces` is
+  given, every role is set in the fonts of `factors.face`'s `Typeface`
+  and sized by its faces: `application` the application's text face,
+  `monospace` its monospace face in every role and weight, `comic_neue`
+  `zui_fonts`' Comic Neue, which has no italic. A face whose typeface is
+  null is set in `application`'s, and `zui_appearance` offers only the
+  faces given one.
+
+  ```zig
+  const typefaces: zui.design.Typefaces = .init(.{
+      .application = .{ .fonts = .{ .regular = @intFromEnum(FontId.atkinson_regular), .strong = @intFromEnum(FontId.atkinson_bold), .monospace = @intFromEnum(FontId.liberation_mono) } },
+      .monospace = .{ .fonts = .{ .regular = @intFromEnum(FontId.liberation_mono), .strong = @intFromEnum(FontId.liberation_mono), .monospace = @intFromEnum(FontId.liberation_mono) } },
+      .comic_neue = .{ .fonts = .{ .regular = @intFromEnum(FontId.comic_neue), .strong = @intFromEnum(FontId.comic_neue_bold), .monospace = @intFromEnum(FontId.liberation_mono) } },
+  });
+  app_design.type.typefaces = &typefaces;
+  ```
+
 - **Line height** falls with size, from 1.5 at 14 and below to 1.15 at
   40 and above, and is rounded to the 4-unit grid.
+
 - **Tracking** is +1% of the size at 12 and below, none at 16, and −2%
   at 32 and above, between them in proportion.
+
 - **Text scale by role.** A role's size is multiplied by `text_scale` to
   a power of 1 from `caption` to `body`, falling in proportion to the
   step to 0.5 for `display`, so body text doubles at 200% and headings
   do not outgrow the screen.
+
+- **Text size is not the text scale** *(planned:
+  `11-polish:65-factors-and-presets`)*. The factor `text_size` is a step
+  about the design's body size, each step 1.125 times the one before, a
+  ratio exact in binary, and it multiplies every role alike:
+
+  | `TextSize` | `smallest` | `smaller` | `regular` | `larger` | `largest` |
+  |---|---|---|---|---|---|
+  | times the body size | 0.790 | 0.889 | 1 | 1.125 | 1.266 |
+
+  A role's size is its face's body size × ratio^step × 1.125^`text_size`
+  × `text_scale`^power. `text_scale` is a need, the system's or the
+  user's; no preset and no density touches it, so a compact density
+  never shrinks the text of someone who asked their system for larger,
+  and choosing a design or a density leaves a text scale of 1.5 at 1.5.
+  The measure follows the body size the text size gives.
+
 - **Measure.** `Tokens.measure` is the width of 66 average characters of
   body text, for a column to cap its width at.
 
@@ -6419,10 +6830,20 @@ if (!std.meta.eql(preferences, app.preferences)) {
   `Design.corner_shape` sets the family. `Preferences.corners` moves
   every role one size sharper or rounder.
 
+  *(Planned: `11-polish:65-factors-and-presets`.)* Both are factors.
+  `factors.corner_shape` is the family, and `factors.corner_radius` the
+  `control` role's `CornerSize`. `Design.shapes` gives each role's size
+  at the design's presets, so every other role keeps its distance from
+  the control's: a role is moved by `corner_radius` less
+  `shapes.get(.control)`, held at `square` and `bubble`, which moves
+  them together as `Preferences.corners` does today, and
+  `CornerPreference` goes. A design whose `factors.corner_radius` is not
+  its `shapes.get(.control)` fails to compile (§18.12).
+
   | `CornerSize` | radius |
   |---|---|
   | `square` | 0 |
-  | `sharp` | 2 at `compact`, 4 otherwise |
+  | `sharp` | 2 at `compact`, 4 otherwise; *(planned)* 2 at the `compact` spacing step, 4 at every other |
   | `smooth` | 8 |
   | `soft` | 16 |
   | `bubble` | half the shorter side |
@@ -6438,6 +6859,28 @@ if (!std.meta.eql(preferences, app.preferences)) {
   | `floating` | a menu, a popover, a tooltip | `surface_overlay` | 0, 6 | 16 | −2 | 0.12 | 0.42 |
   | `modal` | a dialog, a toast | `surface_overlay` | 0, 12 | 32 | −4 | 0.16 | 0.50 |
   | `topmost` | a command palette, a dragged row | `surface_overlay` | 0, 20 | 48 | −6 | 0.20 | 0.58 |
+
+- **Border width** *(planned: `11-polish:69-border-width`)* is a factor
+  from none:
+
+  | `BorderWidth` | `outline_width` | `state_outline_width` | `focus_ring_width` |
+  |---|---|---|---|
+  | `none` | 0 | 1 | 2 |
+  | `thin` | 1 | 1 | 2 |
+  | `medium` | 1.5 | 1.5 | 2.5 |
+  | `thick` | 2 | 2 | 3 |
+
+  `Tokens.outline_width` is the factor's: an outline in a role with no
+  contrast target (`outline_muted`), an elevation's rim and a divider
+  follow it down to none. An outline in a role with a contrast target
+  (§18.4: `outline`, `focus`), which shows a state, is drawn at
+  `state_outline_width`, the wider of the factor's and 1. The focus ring
+  is the wider of 2 and `state_outline_width` + 1, so it never reads as
+  a border; its offset stays 2. A need wins: at a contrast of c every
+  outline is at least c wide, so at 1 none is narrower than 1. A
+  widget's own widths (a checkbox's 1.5, a slider thumb's 2) are
+  multiples of `state_outline_width` or `outline_width` that keep their
+  ratio at `thin`, so at `thin` every command is what it was.
 
 - **Emission clamps** each corner to half the element's shorter side, so
   `bubble` is any radius that large.
@@ -6492,6 +6935,44 @@ if (!std.meta.eql(preferences, app.preferences)) {
 **The axes** a component is seen under: theme, contrast, density, text
 scale (1, 1.5, 2), color adjustment, reading direction, corner
 preference, reduced transparency, each `WidgetState`, and its content.
+
+*(Planned: `11-polish:65-factors-and-presets`,
+`11-polish:69-border-width`, `11-polish:70-contrast-dial`,
+`11-polish:73-translucent-surfaces`.)* With the factors and the dials,
+`Axes` is, in this order:
+
+| Axis | Values | Of |
+|---|---|---|
+| `theme` | `light`, `dark` | the need |
+| `contrast` | `normal`, `high` | the dial's ends, 0 and 1 |
+| `spacing` | `compact`, `comfortable`, `roomy` | the factor's steps the densities name |
+| `text_scale` | 1, 1.5, 2 | the need |
+| `color_adjustment` | each `ColorAdjustment` | the need |
+| `direction` | left to right, right to left | the language |
+| `corners` | `sharper`, `as_designed`, `rounder` | `corner_radius` one step either side of the design's preset |
+| `border_width` | `none`, `thin`, `thick` | the factor |
+| `transparency` | `opaque`, `translucent` | the dial's ends, 0 and 1 |
+| `state` | each `WidgetState` | |
+
+`text_size` is no axis, since a text scale of 1.5 is larger than its
+largest step and its smaller steps only shrink text; nor are `face`,
+whose fonts are the application's, `corner_shape`, which moves no layout
+and no color, or the accent and the page, which arrive at run time and
+are repaired (§18.4). A value between a dial's ends is checked by the
+tests of `zui_design`, not seen in the review.
+
+**Keys under a changed axis.** An item that renames an axis or a value,
+or adds an axis, rewrites every stored key in the verdict files in the
+same commit, in place, as
+`11-polish:63-color-adjustments-and-high-contrast` did, so a verdict
+stays with its permutation and its command hash decides whether it is
+judged again. A renamed axis keeps its place: `density=` becomes
+`spacing=`, and `reduced_transparency=false` becomes
+`transparency=translucent` and `=true` `transparency=opaque`. An added
+axis is written into each key at the value that draws what the key drew
+before, in its place in `Axes`: `border_width=thin` after `corners=`.
+`contrast=normal` and `=high`, and `corners=`, keep their spelling. No
+parser reads a former name.
 
 - **Content.** A component may declare `zuiPreviews`, the content it
   shows under review: short, long, empty, overflowing, right to left,
@@ -6549,7 +7030,213 @@ preference, reduced transparency, each `WidgetState`, and its content.
 
 - **The workbench** is a mode of the review: one component in a grid of
   its glance permutations, restyled as its design file is saved, with a
-  badge the moment a check fails.
+  badge the moment a check fails. *(Planned:
+  `11-polish:65-factors-and-presets`, `11-polish:75-pinned-colors`.)*
+  Its design file sets the factors and the pins as it sets any other
+  field of `Design`.
+
+### 18.9 Surfaces by kind *(planned: `11-polish:72-surface-kinds`, `11-polish:73-translucent-surfaces`)*
+
+A surface is described by what it is for, and its color follows: its
+depth, how far it stands from the page; its tint and strength; and its
+material. Text on it is an emphasis, solved against it.
+
+```zig
+pub const SurfaceKind = union(enum) {
+    depth: Depth,       // neutral, at a depth: sunken, page, surface, raised, overlay
+    tinted: Tinted,     // a tint at a strength, lying on the surface around it
+};
+```
+
+- **Depth** places a neutral surface from the page by the rules of
+  §18.4: `sunken` one step away from the viewer, `surface`, `raised` and
+  `overlay` one, two and three steps toward them, where a step that
+  would pass white stops and the rim tells the depths apart.
+
+- **Tint and strength.** A tint is `neutral`, the accent, a status or a
+  category, at a strength: `faint` and `subtle` are containers on the
+  surface around them, `faint` half a step of the depths toward its text
+  and `subtle` today's containers' tones; `strong` is a selection's;
+  `solid` is a fill on its ramp, with text drawn on it.
+
+- **Emphasis.** Text, icons and outlines on a kind are `regular`,
+  `muted` or `accent`, each solved against the kind as the `on_*` roles
+  are against theirs (§18.4).
+
+- **Today's roles are names for kinds,** each resolving to the color it
+  has now:
+
+  | Kind | Role |
+  |---|---|
+  | `.depth = .page` | `background`, and `surface_chrome` |
+  | `.depth = .sunken`, `.surface`, `.raised`, `.overlay` | `surface_sunken`, `surface`, `surface_raised`, `surface_overlay` |
+  | neutral `faint` | `surface_alternate` |
+  | neutral `solid` | `surface_inverse` |
+  | accent `faint`, `subtle`, `strong`, `solid` | `secondary_container`, `accent_container`, `selection`, `accent` |
+  | danger, warning, success `subtle`, `solid` | `*_container`, `danger`, `warning`, `success` |
+  | a category `subtle`, `solid` | `Tokens.categories`' container and fill |
+  | `regular`, `muted`, `accent` text on a depth | `on_surface`, `on_surface_muted`, `on_surface_accent` |
+  | `regular` text on a tinted kind | its `on_*` role |
+
+- **Two roles join them.** `surface_chrome` is a window's chrome, its
+  title bar, rail, toolbar and status bar, at the page's depth so it
+  stands a step from content on `surface`, in the chrome's material; it
+  is `background`'s color while the material is opaque and nothing is
+  pinned. `surface_alternate` is a list's or a table's alternate rows,
+  half a step from `surface` toward its text, less than the step between
+  two depths. `on_surface` and `on_surface_muted` are checked on both.
+
+- **A kind no role names.** `Tokens.kinds` holds each kind's idle color
+  and its text of each emphasis, resolved with the rest, so a part of an
+  application's asks for one as a plain value,
+  `tokens.kind(.{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } })`,
+  and an extra role may declare one (§18.2).
+
+- **Material** is opaque, translucent or blurred. A design says which of
+  its chrome and its overlays may be which, `Design.materials`, with
+  each one's alpha at a transparency of 1 and a blur's radius; every
+  other surface is opaque. At a transparency of t and a contrast of c a
+  translucent kind's tint has the alpha 1 − (1 − alpha) × t × (1 − c),
+  so a need wins: at 0, or at a contrast of 1, every surface is opaque.
+  A blurred one's `Look` carries a `zui.BackdropBlur` of its radius and
+  that tint, which `DesignSkin` declares; a renderer that does not blur
+  draws the tint alone, listed as lowered (§13.3), so the tint alone
+  must pass.
+
+- **Solved against the worst backdrop.** Text on a translucent kind
+  meets its target composited over the lightest and the darkest color
+  that may lie beneath it: any color of the palette within the window,
+  and black and white where the window shows the system's material
+  (`Environment.system_material`). The tint's alpha is raised to the
+  floor that makes that possible, and the raise is reported. Where the
+  host shows the system's material, the chrome lets it through.
+
+### 18.10 Settings as data *(planned: `11-polish:65-factors-and-presets`, `11-polish:67-appearance-settings`)*
+
+`zui_design.settings` describes each factor and need, and the names read
+from them, so a module draws every setting from the description and a
+setting described later reaches every panel with no edit there.
+
+```zig
+pub const Setting = enum {
+    design, density, spacing, text_size, face, corner_shape, corner_radius, border_width, accent,
+    theme, page, contrast, transparency, text_scale, color_adjustment, reduced_motion, pointer,
+    adjust_theme_colors, color_filter, color_filter_strength,   // planned: 17-draw:09-color-filter
+};
+pub const SettingKind = enum { few, many, steps, range, color, on_off };
+pub const SettingGroup = enum { look, needs };
+
+pub fn SettingDescription(comptime Value: type) type {
+    return struct {
+        pub const Chosen = Value;                  // its choice's type, without the `?`
+        kind: SettingKind,
+        group: SettingGroup,
+        follows_system: ?fn (environment: *const zui.Environment) ?Value = null,  // what a null choice reads; null where the system says nothing
+        named_from: []const Setting = &.{},        // a name read from these, "Custom" when they match none
+        range: [2]f32 = .{ 0, 1 },                 // a range's ends
+    };
+}
+
+pub const settings = .{ .design = SettingDescription(usize){ .kind = .many, .group = .look, .named_from = … }, … }; // a field per `Setting`
+pub fn ValueOf(comptime setting: Setting) type
+pub fn descriptionOf(comptime setting: Setting) SettingDescription(ValueOf(setting))  // @field(settings, @tagName(setting))
+```
+
+- **The kinds**, and the control `zui_appearance` draws for each: a
+  choice among few, an enum of up to four tags, as a segmented control;
+  a choice among many, as a dropdown; steps, as a slider with a stop at
+  each; a range, as a slider between its ends; a color, as swatches with
+  a picker in a popover; and on or off, as a switch.
+
+  | Setting | Group | Kind | Value | Follows the system | Named from |
+  |---|---|---|---|---|---|
+  | `design` | look | many | an index into the designs the application offers | | every factor |
+  | `density` | look | few | `Density` | | `spacing`, `text_size` |
+  | `spacing` | look | steps | `Spacing` | | |
+  | `text_size` | look | steps | `TextSize` | | |
+  | `face` | look | few | `Face` | | |
+  | `corner_shape` | look | few | `CornerShape` | | |
+  | `corner_radius` | look | steps | `CornerSize` | | |
+  | `border_width` | look | steps | `BorderWidth` | | |
+  | `accent` | look | color | `zui.Color` | `Environment.accent`, else the design's | |
+  | `theme` | needs | few | `Environment.Theme` | `Environment.theme` | |
+  | `page` | needs | color | `zui.Color` | | |
+  | `contrast` | needs | range, 0 to 1 | `f32` | 1 at `high`, 0 at `normal` | |
+  | `transparency` | needs | range, 0 to 1 | `f32` | 0 under reduced transparency, else 1 | |
+  | `text_scale` | needs | range, 0.5 to 2 | `f32` | `Environment.text_scale` | |
+  | `color_adjustment` | needs | many | `ColorAdjustment` | | |
+  | `reduced_motion` | needs | on_off | `bool` | `Environment.reduced_motion` | |
+  | `pointer` | needs | few | `Pointer` | `.coarse` where `Environment.pointing.fine` is false | |
+  | `adjust_theme_colors`, `color_filter`, `color_filter_strength` | needs | on_off, few, range | `bool`, `zui.ColorFilter.Scope`, `f32` | | |
+
+  `page` follows no system: null is the design's page, whose first
+  choice reads as the design's own. `Setting`'s order is zui's order in
+  a panel, and `group` its groups.
+
+- **Every field is described.** A field of `Factors`, or of `Choices`
+  but `factors`, with no description fails the build, naming it
+  (§18.12), so the description is where a factor or a need joins.
+
+- **A setting that follows the system** shows "System" first, with what
+  the system says; choosing it writes null.
+
+- **A name read from others** shows "Custom" while they match none, and
+  choosing a name writes them (§18.3).
+
+### 18.11 What the build proves *(planned: `11-polish:65-factors-and-presets` to `11-polish:75-pinned-colors`)*
+
+- **At comptime,** a design resolved with `comptime zui_design.resolve`
+  is checked in what it is resolved with, and a repair its own seeds,
+  bases, pins or presets need fails the build with the lightness that
+  passes (§18.4). `zui_themes`' checks, and `zui_design.default`'s,
+  resolve every shipped design at each named density, in light and in
+  dark, at both ends of the contrast dial and of the transparency dial,
+  and under each color adjustment, so each is proved in every
+  combination of those ends.
+- **At run time,** a value between a dial's ends, a step no density
+  names, and anything a user chose, the accent, the page or a color
+  adjustment, is repaired and returned in `Repairs`, as a chosen accent
+  is, and never fails, even when it is resolved at comptime.
+
+### 18.12 Compile errors *(planned: `11-polish:65-factors-and-presets` to `11-polish:75-pinned-colors`)*
+
+For a design declared as `demo.design` and roles declared as
+`demo.Roles`, each pinned by a compile-error case:
+
+- a design whose corner radius is not its control's, from `resolve`:
+  `"zui_design: demo.design's factors.corner_radius is .smooth, but its shapes.control is .sharp; give the control the size its factors preset"`;
+- a page on the wrong side of the turn:
+  `"zui_design: demo.design's light page is L 0.52, darker than the turn at L 0.70; give a light page at L 0.70 or above"`,
+  and
+  `"zui_design: demo.design's dark page is L 0.74, at or above the turn at L 0.70; give a dark page below L 0.70"`;
+- a dial outside its range, resolved at comptime:
+  `"zui_design: Preferences.contrast is 1.5; a dial is from 0 to 1"`
+  (`Preferences.transparency` for the other);
+- a material out of range:
+  `"zui_design: demo.design's materials.chrome has an alpha of 1.2; give one above 0 and at most 1"`,
+  and
+  `"zui_design: demo.design's materials.overlay blurs by a radius of 0; give one above 0, or make it .translucent"`;
+- pins:
+  `` "zui_design: demo.design pins `brnad`, which is neither a zui.design.ColorRole nor a role of demo.Roles" ``
+  (`which is not a zui.design.ColorRole` with no extra roles);
+  `` "zui_design: demo.design pins `surface` twice" ``;
+  `` "zui_design: demo.design's pin of `surface_raised` is `.unchecked` but gives no reason" ``;
+  and for a pair both of whose roles are pinned,
+  `` "zui_design: demo.design's on_brand on brand is Lc 40 in light, needs 75, and both are pinned; give one another color, or mark its pin `.unchecked` with its reason" ``;
+- a factor or a need without a description, from `zui_design` itself:
+  `"zui_design: zui.design.Factors.border_width has no description in zui_design.settings"`
+  and
+  `"zui_design: zui_design.Choices.pointer has no description in zui_design.settings"`;
+- choosing a design through `choose`:
+  `"zui_design: choose cannot choose a design; resolve that design and set Choices.factors to null"`;
+- an extra role's kind:
+  `` "zui: demo.Roles gives `panel` both a pair in zuiPairs and a kind in zuiKinds; give it one" ``,
+  `` "zui: demo.Roles.zuiKinds names `logo`, which is not a role of demo.Roles" ``,
+  and
+  `"zui: demo.Roles.zuiKinds.panel must be a zui.design.SurfaceKind, got comptime_int"`;
+  a role with neither keeps
+  `` "zui: demo.Roles.zuiPairs gives no pair for `on_brand`" ``;
+- and `zui_appearance`'s, in §19.17.
 
 ---
 
@@ -7682,6 +8369,16 @@ change of state, springs a switch, a toast, a drawer and a reordered
 item, and presses a control to 0.97 of its size. Its fonts are left for
 the application to fill from its `FontId`s, and it resolves at comptime
 in every scheme with nothing repaired.
+
+*(Planned: `11-polish:65-factors-and-presets` to
+`11-polish:75-pinned-colors`.)* `resolve` reads the factors, the needs
+and the bases (§18.3, §18.4) where it reads the density and the tables
+today; `densityOf` and `designOf` answer the names the factors make,
+`choose` writes one setting into `Choices`, and `settings` describes
+each factor and need as data (§18.10). `zui_design.default` presets
+`comfortable` spacing, `regular` text, the `application` face,
+`continuous` corners, a `smooth` control and `thin` borders, and gives
+no page, so its pages are today's.
 
 ### 19.12 `zui_profile`
 
@@ -10835,6 +11532,92 @@ pub fn hermite(builder: anytype, points: []const [2]f32, tangents: []const [2]f3
 - **Hermite:** the span from Pᵢ, leaving along Tᵢ, to Pᵢ₊₁, arriving
   along Tᵢ₊₁, is `cubicTo(Pᵢ + Tᵢ / 3, Pᵢ₊₁ − Tᵢ₊₁ / 3, Pᵢ₊₁)`.
 
+### 19.17 `zui_appearance` *(planned: `11-polish:67-appearance-settings`)*
+
+The appearance settings an application composes: any setting
+`zui_design.settings` describes (§18.10), drawn as the control its kind
+deserves, alone, as a row, or in a panel of the settings the application
+lists, so an application offers one setting in a toolbar, a few on a
+page of its own, or all of them, and writes no control of its own. A
+module on the public API (§3.3), it imports `zui`, `zui_design`,
+`zui_widgets` and `zui_widgets_data`, and its tests `zui_testing` too.
+
+```zig
+pub fn of(widgets: anytype) Appearance(@TypeOf(widgets))   // a *zui_widgets.Widgets(Ui, Skin), as zui_widgets_data.of takes
+pub const all: []const zui_design.Setting                   // every setting, in zui's order
+pub const look: []const zui_design.Setting                  // the look's, `design` and `density` first
+pub const needs: []const zui_design.Setting
+
+pub fn State(comptime Tokens: type) type {                  // a zui.design.Tokens(Ui, ExtraRoles)
+    return struct {
+        choices: zui_design.Choices = .{},
+        designs: []const zui.design.Design,                  // the designs the application offers
+        design_labels: ?[]const []const u8 = null,           // each design's, else its `name`
+        design: usize = 0,                                   // the one last chosen: what is not a factor is read from it
+        typefaces: ?*const zui.design.Typefaces = null,      // the fonts of each face the application offers, given once
+        words: Words = .{},
+        tokens: Tokens = .{},
+        preferences: ?zui_design.Preferences = null,
+
+        pub fn follow(self: *@This(), environment: *const zui.Environment) Followed
+        pub fn chooseDesign(self: *@This(), design: usize) void           // makes it the design, `choices.factors` null
+        pub fn shown(self: *const @This(), comptime setting: zui_design.Setting) ?zui_design.ValueOf(setting) // null: "System" or "Custom"
+    };
+}
+pub const Followed = struct {
+    resolved: bool,                                          // the tokens changed
+    pass_on: ?zui.EnvironmentChange = null,                  // to send in the next record: reduced motion
+};
+
+// on the value `of` returns:
+pub fn setting(self, ui: *Ui, id: zui.Id, comptime which: zui_design.Setting, state: anytype) bool
+pub fn row(self, ui: *Ui, id: zui.Id, comptime which: zui_design.Setting, state: anytype) bool
+pub fn panel(self, ui: *Ui, id: zui.Id, comptime settings: []const zui_design.Setting, state: anytype) bool
+```
+
+```zig
+const appearance = zui_appearance.of(&widgets);
+if (appearance.panel(ui, .of("look"), zui_appearance.look, &app.appearance)) app.saveChoices();
+_ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
+```
+
+- **What an application keeps** is one `State`. Each frame
+  `follow(ui.environment())` makes the `Preferences` from the
+  environment and the choices, resolves the tokens when they or the
+  design changed, the design given `typefaces`, and says what the
+  application passes on: the user's reduced motion as an
+  `EnvironmentChange` when they fix it, and the system's, kept from what
+  the host reported, when they set it back (§18.3).
+- **One setting.** `setting` declares the control its kind names
+  (§18.10): a segmented control for a choice among few, a dropdown for a
+  choice among many, a slider with a stop at each step, a slider between
+  a range's ends, swatches with `zui_widgets_data`'s color picker in a
+  popover for a color, a switch for on or off. A setting that follows
+  the system has "System" first, showing what the system says; a name
+  read from others shows "Custom" while they match none; `face` offers
+  only the faces `typefaces` gives; `design` lists `designs`. It returns
+  true when the choice changed, after writing it through
+  `zui_design.choose`, or `chooseDesign`.
+- **A row** is the setting beside its label and a line of what it
+  changes, in `zui_widgets`' `labeledRowWith` look. **A panel** is rows
+  of the settings listed, in zui's order and `zui_design.SettingGroup`'s
+  groups whatever the list's order, with a reset that writes each listed
+  setting back: a factor to the design's preset, a need to null, the
+  page to null.
+- **Its words** are `Words`, a struct of English: `system`, `custom` and
+  `reset`, each setting's label and description, and each value's label.
+  An application replaces it whole or a field at a time, so a catalog of
+  `zui_locale` fills it.
+- **As every control:** semantics, keyboard operation and accessibility
+  actions (§19.2), `zuiPreviews` for the review, and each generic API
+  exercised in `core/tests/instantiate.zig`. It allocates nothing and
+  compiles for `wasm32-freestanding`.
+- **Compile errors:**
+  `"zui_appearance: of needs a zui_widgets.Widgets(Ui, Skin), got u32"`;
+  `"zui_appearance: State needs a zui.design.Tokens(Ui, ExtraRoles), got u32"`;
+  `` "zui_appearance: the panel lists `spacing` twice" ``;
+  `"zui_appearance: a panel lists no settings"`.
+
 ---
 
 ## 20. Verification and budgets
@@ -11026,7 +11809,7 @@ The order follows the dependencies of the design, not a calendar.
 | 8. Effects | optional commands, lowering, transforms with hit inversion, materials, `ExtendedColor` | lowering tested for each; one renderer draws each; HDR white brighter than SDR on the Windows host |
 | 9. Seeing the UI | `zui_debug`, semantics with accessibility actions, safety sweeps, the demo in a browser | the Windows host bridges semantics to UI Automation |
 | 10. Reach | Linux and web hosts; services; window decorations; many windows | each host passes its suite and runs the demo unchanged |
-| 11. Polish | `zui_motion` and exit ghosts; the design system: its vocabulary and appearance contract, `zui_design`, the type scale, corner shapes and nested corners, the system's accent, the default design, its components, `zui_widgets_data` and `zui_widgets_views`, the audit, permutations and the review; full text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples and the template | each with `zui_testing` coverage; every widget meets §18.4 in every theme, contrast and density; IME on Windows |
+| 11. Polish | `zui_motion` and exit ghosts; the design system: its vocabulary and appearance contract, `zui_design`, the type scale, corner shapes and nested corners, the system's accent, the default design, its components, `zui_widgets_data` and `zui_widgets_views`, the audit, permutations and the review; appearance from factors and bases: the look as `zui.design.Factors`, designs and densities as names for them, every color computed from the page, the accent and dials for contrast and transparency, a page the user chooses, surfaces by kind with chrome and alternate rows, border width, pinned colors, a design from an accent alone, and `zui_appearance`'s settings; full text editing with IME; `zui_color`, `zui_icons`, skins and theme packs; samples and the template | each with `zui_testing` coverage; every widget meets §18.4 in every theme, contrast and density; at today's settings every shipped design resolves to the colors it had before its colors came from bases; the tour's settings are `zui_appearance`'s panels; IME on Windows |
 | 15. Charter *(wave 0)* | the scope, the layers and these stages in the spec; the plan's items in the roadmap; a module graph in place of the rule that a module imports only its own directory and `zui` | the spec, the architecture and the roadmap name every layer, stage and item; an import outside a module's declared graph fails the build |
 | 16. Defects *(wave 0)* | the limits the core does not yet keep; the Windows, Linux and terminal hosts' lost, stranded and doubled events and settings; the glyph atlas until stage 12 replaces it | a frame past `max_render_commands` sweeps clean; a pinch on a custom recognizer zooms once it declines; the terminal is restored after a signal or a panic; one oversize glyph costs only itself |
 | 17. Drawing *(waves 1, 2 and 6)* | `zui_draw`: the primitives and each shape's coverage in the spec (§13.6), the scene builder, the CPU reference, conformance against the reference, every renderer on the stage; effects on it; a larger vocabulary: group opacity, rounded and rotated clips, more gradients, image source rectangles; a color filter over every pixel drawn, or all but what an application marks exempt; lines, curves, shapes and trails as paths, after research into how to draw them and whether shapes anchored between elements are worth having | every pixel on every target comes through `zui_draw`; the reference's pixels are identical on every machine and optimize mode; the renderer suite compares with it at scales of 1, 1.25, 1.5 and 2; no file calls sokol_gl, and raylib is gone |

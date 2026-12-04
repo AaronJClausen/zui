@@ -51,6 +51,19 @@ whatever lies beneath.
 - **Measured.** `counts` for a frame with no translucent surface, which
   must not change; the blur's own cost is its renderer's.
 
+**As the spec gives it** (SPEC.md §18.3, §18.4, §18.8, §18.9, §18.12,
+written by `11-polish:64-appearance-in-spec`): `zui.design.Material` is
+`opaque`, `translucent` with its alpha, or `blurred` with its alpha and
+radius, and `Design.materials` gives one to `chrome` and to `overlay`;
+at a transparency of t and a contrast of c a translucent tint's alpha is
+1 − (1 − alpha) × t × (1 − c), raised to the floor its text needs over
+the worst backdrop; `Choices.transparency` is `?f32`, null 0 under the
+system's reduced transparency and 1 otherwise, and
+`Preferences.reduced_transparency` goes. The review's axis becomes
+`transparency`, `opaque` and `translucent`, its keys rewritten in place
+from `reduced_transparency=true` and `=false`. A material's alpha
+outside 0 to 1, or a blur of radius 0, fails with §18.12's messages.
+
 **Done when.**
 
 - [ ] at 0 every color is the opaque one it has today
@@ -70,6 +83,6 @@ whatever lies beneath.
 **Waits for** `11-polish:65-factors-and-presets`,
 `11-polish:72-surface-kinds`.
 
-**Spec.** §7.2, §13.3, §18.3, §18.4, §18.8.
+**Spec.** §7.2, §13.3, §18.3, §18.4, §18.8, §18.9, §18.12.
 
 **Status.** Not started.

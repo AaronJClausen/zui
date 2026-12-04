@@ -78,6 +78,44 @@ match none.
   is dragged resolves every frame; and `counts`, which a frame that only
   reads tokens leaves unchanged.
 
+**As the spec gives it** (SPEC.md §18.1, §18.3, §18.5 to §18.8, §18.10
+to §18.12, written by `11-polish:64-appearance-in-spec`), the Plan above
+is built with these shapes:
+
+- **The steps.** `zui.design.Spacing` is five steps, `compact`, `snug`,
+  `comfortable`, `airy` and `roomy`, today's three columns among them
+  and the two between each the mean of its neighbours rounded down;
+  `Design.density` becomes `Design.spacing`, a `SpacingTable` of
+  `Lengths` (tiers, control heights and icon sizes) by step, made from
+  three columns by `fromNamed` or `fromSpaces`. `TextSize` is five
+  steps, `smallest` to `largest`, of 1.125 each. `Face` is
+  `zui_themes.Face` moved into the core, and an application gives
+  `zui.design.Typefaces` once, through `Design.type.typefaces`.
+- **Corners.** `Design.corner_shape` moves into `factors.corner_shape`;
+  `Design.shapes` stays, each role's size at the presets, and a role
+  moves by `corner_radius` less `shapes.get(.control)`. A design whose
+  two differ fails to compile, its message in §18.12.
+- **Densities** each keep the design's text size, `regular`, so no text
+  changes at `compact` or `roomy`.
+- **The API.** `Choices.factors` and `Preferences.factors` are
+  `?Factors`, null the design's presets, so
+  `resolve(design, preferences, tokens)` keeps its signature; `choose`,
+  `ChoiceOf`, `densityOf` and `designOf(factors, designs, last_chosen)`
+  as §18.3 gives them; `Preferences.pointer` is a `zui.design.Pointer`,
+  `fine` or `coarse`, and `Preferences.system_accent` carries the
+  environment's. `contrast` and `reduced_transparency` keep today's
+  types, and there is no `page`, until `11-polish:70-contrast-dial`,
+  `11-polish:73-translucent-surfaces` and `11-polish:71-page-color` give
+  them §18.3's.
+- **`zui_design.settings`** is a struct with a field per `Setting`, each
+  a `SettingDescription(Value)` (§18.10); `Preferences.from` follows the
+  system through the descriptions.
+- **The review** renames `density=` to `spacing=` in every stored key in
+  place; `corners=` keeps its values, now one step of `corner_radius`
+  either side of the preset (§18.8).
+- **Its messages** are §18.12's for the corner radius, a missing
+  description and `choose` given `.design`.
+
 **Done when.**
 
 - [ ] choosing each density writes its spacing and its text size, and
@@ -103,6 +141,7 @@ match none.
 
 **Waits for** `11-polish:64-appearance-in-spec`.
 
-**Spec.** §18.1, §18.3, §18.5, §18.6, §18.7, §18.8, §19.11.
+**Spec.** §18.1, §18.3, §18.5, §18.6, §18.7, §18.8, §18.10, §18.11,
+§18.12, §19.11.
 
 **Status.** Not started.

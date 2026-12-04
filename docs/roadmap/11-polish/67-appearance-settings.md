@@ -65,6 +65,16 @@ application chooses to offer.
   API in `core/tests/instantiate.zig`, and a compile error for a setting
   listed twice or a panel of none.
 
+**As the spec gives it** (SPEC.md §3.3, §18.10, §19.17, written by
+`11-polish:64-appearance-in-spec`): `State(Tokens)` holds `choices`,
+`designs`, `design_labels`, `design`, `typefaces`, `words`, `tokens` and
+`preferences`; `follow(environment)` returns `Followed`, whether it
+resolved and the reduced motion to pass on; `chooseDesign` and `shown`
+beside it; `all`, `look` and `needs` list the settings; a panel orders
+and groups what it is given by `Setting` and `SettingGroup`, whatever
+the list's order, and its reset writes a factor back to the preset and a
+need and the page to null. Its four messages are §19.17's.
+
 **Done when.**
 
 - [ ] every setting `zui_design.settings` describes is declared alone,
@@ -87,7 +97,6 @@ application chooses to offer.
 
 **Waits for** `11-polish:65-factors-and-presets`.
 
-**Spec.** §3.3, §18.3, §19.2, and `zui_appearance`'s section of §19,
-written by `11-polish:64-appearance-in-spec`.
+**Spec.** §3.3, §18.3, §18.10, §19.2, §19.17.
 
 **Status.** Not started.

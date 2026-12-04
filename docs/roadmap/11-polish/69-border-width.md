@@ -42,6 +42,17 @@ down to none, while an edge that shows a state keeps at least 1.
   the ratio it has at 1, and the tour's lines read the token.
 - **The review** gains the factor as an axis.
 
+**As the spec gives it** (SPEC.md §18.1, §18.7, §18.8, written by
+`11-polish:64-appearance-in-spec`): `zui.design.BorderWidth` is `none`
+0, `thin` 1, `medium` 1.5 and `thick` 2, `thin` today's. The tokens'
+second width is `state_outline_width`, the wider of the factor and 1;
+the focus ring is the wider of 2 and `state_outline_width` + 1 (2, 2,
+2.5 and 3). Contrast reaches it in proportion: at a contrast of c every
+outline is at least c wide, so at 1 none is narrower than 1; until
+`11-polish:70-contrast-dial`, at `high` contrast. The review's axis
+`border_width` is `none`, `thin` and `thick`, written into every stored
+key as `border_width=thin` after `corners=`.
+
 **Done when.**
 
 - [ ] at a width of 1 every shipped design's commands are what they
@@ -59,6 +70,6 @@ down to none, while an edge that shows a state keeps at least 1.
 
 **Waits for** `11-polish:65-factors-and-presets`.
 
-**Spec.** §18.1, §18.2, §18.4, §18.5.
+**Spec.** §18.1, §18.2, §18.4, §18.5, §18.7, §18.8.
 
 **Status.** Not started.

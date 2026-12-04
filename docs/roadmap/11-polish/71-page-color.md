@@ -33,6 +33,13 @@ other color follows from it.
 - **Its description** in `zui_design.settings`: a color whose first
   choice is the design's own.
 
+**As the spec gives it** (SPEC.md §18.3, §18.4, §18.10, written by
+`11-polish:64-appearance-in-spec`): `Choices.page` and
+`Preferences.page` are `?zui.Color`; the turn is OKLab L 0.70, a page at
+it or above drawn by light's rules; choosing a theme, or setting it back
+to the system's, writes `page` null, as planned; the setting `page` is a
+color that follows no system, its first choice the design's own.
+
 **Done when.**
 
 - [ ] pages at every 0.05 of lightness, in six hues at three chromas,
@@ -46,6 +53,6 @@ other color follows from it.
 **Waits for** `11-polish:65-factors-and-presets`,
 `11-polish:66-colors-from-bases`.
 
-**Spec.** §18.3, §18.4.
+**Spec.** §18.3, §18.4, §18.10.
 
 **Status.** Not started.

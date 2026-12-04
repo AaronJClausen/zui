@@ -52,6 +52,23 @@ give today's colors at today's settings.
 - **Measured.** `resolve`'s time, and the time to type-check a design
   resolved at comptime, before and after.
 
+**As the spec gives it** (SPEC.md §18.4, §18.12, written by
+`11-polish:64-appearance-in-spec`):
+
+- **The bases** are `Design.bases`, `light_page` and `dark_page`, each
+  an `?Oklch`, null today's page on the neutral seed's hue and chroma.
+- **The turn** between light's rules and dark's is OKLab L 0.70; a
+  design whose light page is below it, or whose dark page is not, fails
+  to compile with §18.12's messages, pinned here.
+- **The rules** are §18.4's: the page moves with contrast (by light's
+  rules toward white by c × 0.021, by dark's toward black by c × 0.105);
+  the depths, text, outlines, containers, selection, scrim, shadow and
+  rim lie at offsets from the page; the fills and the text on them lie
+  on their ramps. Each constant is given at both ends of contrast, so
+  `11-polish:70-contrast-dial` only interpolates them.
+- **The resolve order** is §18.4's, translucency left as today's alpha
+  until `11-polish:73-translucent-surfaces`.
+
 **Done when.**
 
 - [ ] every role, in every state and scheme, of `zui_design.default` and
@@ -70,6 +87,6 @@ give today's colors at today's settings.
 
 **Waits for** `11-polish:64-appearance-in-spec`.
 
-**Spec.** §18.1, §18.4.
+**Spec.** §18.1, §18.4, §18.12.
 
 **Status.** Not started.

@@ -36,6 +36,14 @@ gives beyond the accent is its own choice.
   roles' chroma where its accent is outside today's; those designs are
   judged again in the review, and the owner approves each sheet.
 
+**As the spec gives it** (SPEC.md §18.4, written by
+`11-polish:64-appearance-in-spec`): a neutral left out is the accent's
+hue at a twentieth of its chroma, as the default design's is; the status
+ramps' chroma is the accent seed's held between 0.10 and 0.16, so a
+design whose accent's chroma is 0.16 or more keeps today's, and a chosen
+accent changes none. Of the shipped designs, those whose accent's chroma
+is below 0.16 are the ones judged again.
+
 **Done when.**
 
 - [ ] a design of an accent alone resolves at comptime, with nothing

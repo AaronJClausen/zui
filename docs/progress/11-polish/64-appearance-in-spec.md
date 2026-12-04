@@ -140,17 +140,17 @@ status roles' chroma keeps to (`11-polish:74-automatic-colors`).
 
 **Done when.**
 
-- [ ] SPEC.md §18 states each of the above with its types and tables,
+- [x] SPEC.md §18 states each of the above with its types and tables,
   §19 has `zui_appearance`, §3.3's graph names what it imports, §21's
   stage 11 names what it delivers, and every mistake has its
   compile-error message
-- [ ] `11-polish:65-factors-and-presets` to `11-polish:75-pinned-colors`
+- [x] `11-polish:65-factors-and-presets` to `11-polish:75-pinned-colors`
   each cite the sections written, their Plans changed where the spec's
   shape differs from theirs
-- [ ] the Plans of `17-draw:09-color-filter`,
+- [x] the Plans of `17-draw:09-color-filter`,
   `11-polish:50-decorated-designs`, `14-macos:03-macos-skin` and
   `20-input:05-system-settings` say what they build for it
-- [ ] ARCHITECTURE.md §6 gives each feature its layer and §7 each
+- [x] ARCHITECTURE.md §6 gives each feature its layer and §7 each
   difference with the item that closes it, and CLAUDE.md's table says
   where `zui_appearance` goes
 
@@ -158,4 +158,26 @@ status roles' chroma keeps to (`11-polish:74-automatic-colors`).
 
 **Spec.** §3.3, §7.2, §18, §19.2, §19.3, §19.11, §21.
 
-**Status.** Not started.
+**Status.** Done. The Grounding held at `f6ffec3`. SPEC.md §18 states
+the look and the needs (its opening), `Factors` and its steps, what
+`Design` keeps, `Typefaces`, `SurfaceKind`, `Material` and `Pin`
+(§18.1), extra roles as kinds (§18.2), `Choices` and `Preferences` in
+their final shape with `choose`, `densityOf` and `designOf`, following
+the system and a chosen page (§18.3), the five bases, light or dark from
+the page at L 0.70, the rules with the depths' offsets, the resolve
+order, the contrast dial's targets, the status chroma band, automatic
+first and pins (§18.4), spacing in five steps and densities as names
+(§18.5), text size against the text scale and the face (§18.6), the
+corner radius and border width (§18.7), the axes and how a stored key is
+rewritten (§18.8), surfaces by kind and materials (§18.9), settings as
+data (§18.10), what the build proves (§18.11) and 17 compile-error
+messages (§18.12); §19.17 gives `zui_appearance` with its 4 messages,
+§3.3 its imports, §7.2 what a design follows, §19.11 `zui_design`'s
+additions and §21 stage 11's delivery. Every *To settle* question is
+answered there and recorded under *Made* in `docs/roadmap/decisions.md`.
+Items 65 to 75 each gained the spec's shape in their Plans;
+`17-draw:09-color-filter`, `11-polish:50-decorated-designs`,
+`14-macos:03-macos-skin` and `20-input:05-system-settings` say what they
+build for it; ARCHITECTURE.md §6 has three rows and §7 eleven;
+CLAUDE.md's table has `zui_appearance`'s row. Nothing was measured: no
+code changed.

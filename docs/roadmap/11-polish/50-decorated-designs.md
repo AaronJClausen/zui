@@ -26,7 +26,13 @@ licence that allows it, with its licence beside it. None of
 has the designs of its own list alone; the looks its nine stop short of,
 for it to add to them, are a game's HUD glow and panels (futuristic), a
 creature's ornament and an organic texture (alien) and grime and worn
-paint (dystopian).
+paint (dystopian). Each design gives its factors, its presets of the
+look, and its bases, its pages in light and in dark (SPEC.md §18.1,
+§18.4), as every design does once `11-polish:65-factors-and-presets` and
+`11-polish:66-colors-from-bases` land, so a user still sets its spacing,
+text size, corners and border width, and its colors follow the contrast
+and transparency dials; what its drawing adds is checked as its tokens
+are.
 
 **Done when.**
 

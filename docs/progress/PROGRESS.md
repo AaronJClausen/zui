@@ -223,6 +223,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:61-tour-host-services`](11-polish/61-tour-host-services.md) Copy, Export and Import through the host | done |
 | [`11-polish:62-port-model-gaps`](11-polish/62-port-model-gaps.md) Damage claims, reefer set points and the yard's flows in the port model | done |
 | [`11-polish:63-color-adjustments-and-high-contrast`](11-polish/63-color-adjustments-and-high-contrast.md) Color adjustments and high contrast, named as choices | done |
+| [`11-polish:64-appearance-in-spec`](11-polish/64-appearance-in-spec.md) Appearance from factors and bases, in the spec | done |
 
 ## 12-font-system: The font system
 

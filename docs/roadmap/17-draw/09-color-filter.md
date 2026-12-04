@@ -57,10 +57,17 @@ marks as a scene, as well as or instead of to the theme's colors.
 - **Pictures for checks.** Read-back, `zui_testing`'s comparisons and
   the approved images take the frame before the filter, so a test does
   not depend on a user's choice.
+- **The switches are needs** (SPEC.md §18.3, §18.10, written by
+  `11-polish:64-appearance-in-spec`): `Choices` and `Preferences` gain
+  `adjust_theme_colors`, `color_filter` (`zui.ColorFilter.Scope`) and
+  `color_filter_strength`, the user's alone, and `zui_design.settings`
+  describes each, an on-off, a choice among few and a range, so
+  `zui_appearance` draws them and no application writes their rows.
 - **The tour.** Settings gains, under "Color adjustments", "Theme
   colors" (a switch), "Whole display" (Off, Everything, Everything but
-  scenes) and "Strength"; one of its pages marks an element exempt, so
-  the third choice shows.
+  scenes) and "Strength", from `zui_appearance`'s panel of the needs
+  (`11-polish:68-tour-on-settings`), not rows the tour writes; one of
+  its pages marks an element exempt, so the third choice shows.
 - **Measured.** The pass's GPU time at 4K on this machine; `counts` and
   `bench-compare` with the filter off, which must show no change.
 

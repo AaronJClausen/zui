@@ -21,7 +21,11 @@ first day of the week. Each host reports what its platform gives
 Windows; the settings portal and `org.gnome.desktop.peripherals` on
 Linux; what a browser exposes), and the defaults are today's constants.
 The core's gestures and the widgets read them, and
-`11-polish:51-follow-the-system` lets the user fix any of them.
+`11-polish:51-follow-the-system` lets the user fix any of them. A need
+the design follows that the environment gains, such as `pointing`, which
+the pointer need follows, is described once, in `zui_design.settings`
+with what it follows (SPEC.md §7.2, §18.3, §18.10), so
+`Preferences.from` and `zui_appearance` take it with no other code.
 
 **Done when.**
 

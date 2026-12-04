@@ -36,6 +36,16 @@ its own.
   keeps its meaning.
 - **The storyboard and the tour's README** show the page as it is drawn.
 
+**As the spec gives it** (SPEC.md §18.10, §19.17, written by
+`11-polish:64-appearance-in-spec`): the tour's `zui_appearance.State`
+takes `designs.all`'s designs as `designs` and their labels as
+`design_labels`, and the tour's fonts of each face as one
+`zui.design.Typefaces` in place of `fontsOfFace`; the two panels are
+`zui_appearance.look` with `theme` and `page`, and the rest of
+`zui_appearance.needs`. "Larger targets" becomes the `pointer` setting,
+`.coarse` its larger targets, and the corners row the `corner_radius`
+setting. The tour's words fill `zui_appearance.Words`.
+
 **Done when.**
 
 - [ ] `apps/tour/src/screens/settings.zig` declares no control of its
@@ -53,6 +63,6 @@ its own.
 
 **Waits for** `11-polish:67-appearance-settings`.
 
-**Spec.** §18.3, and `zui_appearance`'s section of §19.
+**Spec.** §18.3, §18.10, §19.17.
 
 **Status.** Not started.
