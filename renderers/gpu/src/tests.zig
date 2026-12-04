@@ -130,3 +130,62 @@ test "a frame with a backdrop blur is drawn in three passes, the blur's two draw
     const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 100, 60 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
     try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(window, frame));
 }
+
+fn RecordingWithRuns(comptime prefers_narrow_programs: bool, comptime variant_runs: ?u32) type {
+    return Renderer(.{
+        .backends = &.{zui_gpu.Recording(.{ .api = .vulkan, .memory_bytes = 16 << 20, .prefers_narrow_programs = prefers_narrow_programs })},
+        .variant_runs = variant_runs,
+    });
+}
+
+fn submitThreeRectangles(comptime R: type, renderer: *R) !void {
+    const Ui = ContextOf(R);
+    var text: FixedWidthText = .{};
+    var ui: Ui = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 90, 30 } } });
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(90), .height = .fixed(30) } } });
+    ui.box(.{ .decoration = .{ .background = .rgb(0x00ff00) }, .layout = .{ .sizing = .{ .width = .fixed(30), .height = .fixed(30) } } });
+    ui.box(.{ .decoration = .{ .background = .rgb(0xff0000), .corner_radius = .all(8) }, .layout = .{ .sizing = .{ .width = .fixed(30), .height = .fixed(30) } } });
+    ui.box(.{ .decoration = .{ .background = .rgb(0x0000ff) }, .layout = .{ .sizing = .{ .width = .fixed(30), .height = .fixed(30) } } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 90, 30 } }), frame);
+    try renderer.diagnostics.check();
+}
+
+test "on a backend that prefers narrow programs, a batch is drawn in runs of primitives one of them draws, in order" {
+    const R = RecordingWithRuns(true, 4096);
+    var renderer: R = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try submitThreeRectangles(R, &renderer);
+    try testing.expectEqual(1, renderer.last_frame.passes);
+    try testing.expectEqual(3, renderer.last_frame.draws);
+    try testing.expectEqual(0, renderer.batches_past_variant_runs);
+    try testing.expect(renderer.draws_runs);
+}
+
+test "on a backend that does not prefer narrow programs, none is made and each batch is one draw" {
+    const R = RecordingWithRuns(false, null);
+    var renderer: R = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try submitThreeRectangles(R, &renderer);
+    try testing.expect(!renderer.gpu.narrow_pipelines_made);
+    try testing.expect(!renderer.draws_runs);
+    try testing.expectEqual(1, renderer.last_frame.draws);
+    try testing.expectEqual(0, renderer.batches_past_variant_runs);
+}
+
+test "a batch whose runs do not fit draws the rest by the program that draws every primitive, and is counted" {
+    const R = RecordingWithRuns(true, 1);
+    var renderer: R = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try submitThreeRectangles(R, &renderer);
+    try testing.expectEqual(2, renderer.last_frame.draws);
+    try testing.expectEqual(1, renderer.batches_past_variant_runs);
+}

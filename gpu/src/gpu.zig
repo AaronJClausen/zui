@@ -60,6 +60,11 @@ pub const Options = struct {
     start: contract.StartOptions = .{},
     /// The drawing stage's, all of which a backend must make to start.
     pipelines: []const contract.PipelineDescription = &.{},
+    /// Made after `pipelines`, at the handles following theirs, only by a
+    /// backend whose capabilities say it `prefers_narrow_programs`, which
+    /// must then make them all to start; a backend that does not prefers
+    /// them compiles none of them.
+    narrow_pipelines: []const contract.PipelineDescription = &.{},
     /// The application's, each drawn as its fallback where not made.
     materials: []const MaterialDescription = &.{},
     material_target: MaterialTarget = .{},
@@ -187,6 +192,8 @@ pub fn Gpu(comptime backends: anytype) type {
         buffers: HandleSet = .{},
         swapchains: HandleSet = .{},
         drawing_pipeline_count: u16 = 0,
+        /// Whether the backend that started made `Options.narrow_pipelines`.
+        narrow_pipelines_made: bool = false,
         /// Each material's pipeline, or null where this device did not make
         /// it.
         material_pipelines: []?Pipeline = &.{},
@@ -199,7 +206,7 @@ pub fn Gpu(comptime backends: anytype) type {
         pub fn start(self: *Self, gpa: Allocator, options: Options) StartFailure!void {
             std.debug.assert(self.active == .none);
             self.* = .{ .diagnostics = self.diagnostics };
-            const pipeline_count = options.pipelines.len + options.materials.len;
+            const pipeline_count = options.pipelines.len + options.narrow_pipelines.len + options.materials.len;
             const capacities = options.start.capacities;
             try self.diagnostics.need(.pipelines, @intCast(pipeline_count), capacities.pipelines);
             try self.reserve(gpa, options);
@@ -248,8 +255,11 @@ pub fn Gpu(comptime backends: anytype) type {
             try backend.zuiStart(gpa, &options.start);
             errdefer backend.zuiStop();
             for (options.pipelines, 0..) |*description, index| try backend.zuiCreatePipeline(@enumFromInt(index), description);
+            self.narrow_pipelines_made = options.narrow_pipelines.len > 0 and backend.zuiCapabilities().prefers_narrow_programs;
+            const narrow_count = if (self.narrow_pipelines_made) options.narrow_pipelines.len else 0;
+            for (options.narrow_pipelines[0..narrow_count], options.pipelines.len..) |*description, index| try backend.zuiCreatePipeline(@enumFromInt(index), description);
             for (options.materials, self.material_pipelines, 0..) |material, *made, index| {
-                const pipeline: Pipeline = @enumFromInt(options.pipelines.len + index);
+                const pipeline: Pipeline = @enumFromInt(options.pipelines.len + narrow_count + index);
                 const description: contract.PipelineDescription = .{
                     .name = material.name,
                     .shaders = material.shaders,

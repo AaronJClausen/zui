@@ -61,6 +61,16 @@ transforms, extended colors, backdrop blurs and materials.
   output are `Options.material_target`'s, the one target its pipeline
   was made for, and the device made it; otherwise as its fallback,
   counted in `gpuDiagnostics().lowered_materials`.
+- On a backend whose capabilities say it **prefers narrow programs**,
+  WebGL 2, each batch is drawn in runs of primitives that one variant of
+  the primitive program draws, in order, each run a draw (`draws_runs`);
+  a frame of the tour makes about 90 draws there instead of 2, and costs
+  SwiftShader about 45 ms at 1440 × 900 instead of 335.
+  `Options.variant_runs` reserves the draws past one a batch, 4,096 by
+  default where a backend named is WebGL 2 and none elsewhere, where no
+  variant is made; a batch whose runs do not fit draws the rest by the
+  one program, counted in `batches_past_variant_runs`. Every other
+  backend draws each batch in one draw, by the one program.
 - **Images** are `zui_gpu.Image` (`ImageHandle`), made once by
   `makeImage`, changed by `updateImage` and freed by `destroyImage`, up
   to `Options.max_images`; `MaterialHandle` is `zui_gpu.Material`.

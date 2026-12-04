@@ -58,9 +58,13 @@ bool hasTransform() {
 }
 
 vec2 localPoint(vec2 centre) {
+#ifdef ZUI_UNTRANSFORMED
+    return centre;
+#else
     if (!hasTransform()) return centre;
     vec4 m = to_local_linear;
     return vec2(m.x * centre.x + m.z * centre.y + to_local_offset_and_presence.x, m.y * centre.x + m.w * centre.y + to_local_offset_and_presence.y);
+#endif
 }
 
 float quantize(float coverage) {
@@ -87,12 +91,16 @@ float edgeCoverage(float d, vec2 n) {
 }
 
 float deviceEdge(float d, vec2 n) {
+#ifdef ZUI_UNTRANSFORMED
+    return edgeCoverage(d, n);
+#else
     if (!hasTransform()) return edgeCoverage(d, n);
     vec4 m = to_local_linear;
     vec2 g = vec2(m.x * n.x + m.y * n.y, m.z * n.x + m.w * n.y);
     float len = sqrt(g.x * g.x + g.y * g.y);
     if (len < 1.0 / 1048576.0) return d <= 0.0 ? 1.0 : 0.0;
     return edgeCoverage(d / len, g / len);
+#endif
 }
 
 vec3 cornerDistance(uint corner_shape, vec2 q, float r) {
@@ -129,6 +137,7 @@ float shapeCoverage(vec2 p, vec4 box, vec4 radii, uint corner_shape) {
     float across = max(0.0, deviceEdge(box.x - p.x, vec2(1.0, 0.0)) + deviceEdge(p.x - box.z, vec2(1.0, 0.0)) - 1.0);
     float down = max(0.0, deviceEdge(box.y - p.y, vec2(0.0, 1.0)) + deviceEdge(p.y - box.w, vec2(0.0, 1.0)) - 1.0);
     float coverage = across * down;
+#ifndef ZUI_SQUARE_CORNERS
     for (int corner = 0; corner < 4; corner++) {
         float r = cornerOf(radii, corner);
         if (r == 0.0) continue;
@@ -138,6 +147,7 @@ float shapeCoverage(vec2 p, vec4 box, vec4 radii, uint corner_shape) {
         float curve = deviceEdge(distance_and_normal.x, distance_and_normal.yz);
         coverage = corner_shape == corner_chamfer ? (min(coverage, curve) + coverage * curve) * 0.5 : min(coverage, curve);
     }
+#endif
     return coverage;
 }
 

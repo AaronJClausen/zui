@@ -4976,12 +4976,17 @@ with `.{}` and starts it.
   same until stopped: its `api` and adapter's name, `max_texture_side`
   (at least 2,048), the formats it samples and draws into, the output
   formats its swapchains present, the corner shapes its drawing
-  pipelines draw, `read_back` and its `sharing`. The renderer makes it
-  the scene builder's `zui_draw.Device` (§13.6): `corner_shapes` as
-  given, `extended_range` when it draws into `rgba16_float`, and
-  `materials` when the materials' pipelines were made, and `paths` when
-  its drawing pipelines draw segments and bands, so what this device
-  cannot draw is lowered at run time and listed in `Diagnostics` (D-04).
+  pipelines draw, `read_back`, its `sharing`, and
+  `prefers_narrow_programs`: the device runs every branch of a program
+  at every pixel, taken or not, as the software rasterizers a browser
+  falls back to do, so it draws faster through a narrow program for each
+  kind of primitive, in more draws (WebGL 2 sets it; a GPU, which pays
+  for each draw instead, does not). The renderer makes it the scene
+  builder's `zui_draw.Device` (§13.6): `corner_shapes` as given,
+  `extended_range` when it draws into `rgba16_float`, and `materials`
+  when the materials' pipelines were made, and `paths` when its drawing
+  pipelines draw segments and bands, so what this device cannot draw is
+  lowered at run time and listed in `Diagnostics` (D-04).
 - **A lost device.** Every call that can fail has `DeviceLost` in its
   error set. Once a backend returns it, every later call returns it too
   and the calls that return nothing do nothing, until `zuiStop`; the

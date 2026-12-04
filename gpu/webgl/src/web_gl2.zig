@@ -198,6 +198,7 @@ pub const WebGl2 = struct {
             .render_target_formats = self.render_target_formats,
             .output_formats = if (self.render_target_formats.contains(.rgba16_float)) .initFull() else .initOne(.sdr),
             .read_back = true,
+            .prefers_narrow_programs = true,
         };
     }
 

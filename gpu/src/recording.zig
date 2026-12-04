@@ -21,6 +21,8 @@ pub const RecordingBehaviour = struct {
     /// Holds every texture, buffer and swapchain image, reserved at start.
     memory_bytes: u32 = 4 << 20,
     call_capacity: u32 = 1024,
+    /// What `Capabilities.prefers_narrow_programs` reports.
+    prefers_narrow_programs: bool = false,
 };
 
 /// What a recording backend was asked to do, in order.
@@ -160,6 +162,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
                 .render_target_formats = .initFull(),
                 .output_formats = .initFull(),
                 .read_back = true,
+                .prefers_narrow_programs = behaviour.prefers_narrow_programs,
             };
         }
 

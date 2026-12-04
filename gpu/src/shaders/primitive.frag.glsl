@@ -163,7 +163,11 @@ vec4 solidRectangle(vec2 p, float clip_coverage) {
     vec4 larger_widths = vec4(max(widths.x, widths.y), max(widths.z, widths.y), max(widths.z, widths.w), max(widths.x, widths.w));
     vec4 inner_radii = clamp(shape_radii - growth * larger_widths, vec4(0.0), vec4(max(half_shorter, 0.0)));
     float fill_coverage = shapeCoverage(p, inner, inner_radii, shape.y);
+#ifdef ZUI_BORDERLESS
+    float border_coverage = 0.0;
+#else
     float border_coverage = has_border ? max(0.0, shapeCoverage(p, box, shape_radii, shape.y) - fill_coverage) : 0.0;
+#endif
     float fill_level = quantize(fill_coverage * clip_coverage);
     float border_level = quantize(border_coverage * clip_coverage);
     if (fill_level == 0.0 && border_level == 0.0) discard;
@@ -219,6 +223,17 @@ void main() {
     float clip_coverage = clipCoverage(centre);
     if (clip_coverage == 0.0) discard;
     vec2 p = localPoint(centre);
+#if defined(ZUI_ONLY_SOLID_RECTANGLES)
+    premultiplied_color = solidRectangle(p, clip_coverage);
+#elif defined(ZUI_ONLY_GRADIENTS)
+    premultiplied_color = linearGradient(p, clip_coverage);
+#elif defined(ZUI_ONLY_GLYPHS)
+    premultiplied_color = glyph(p, clip_coverage);
+#elif defined(ZUI_ONLY_IMAGES)
+    premultiplied_color = image(p, clip_coverage);
+#elif defined(ZUI_ONLY_SHADOWS)
+    premultiplied_color = shadow(p, clip_coverage);
+#else
     if (shape.x == kind_rectangle) {
         premultiplied_color = shape.z == fill_linear_gradient ? linearGradient(p, clip_coverage) : solidRectangle(p, clip_coverage);
     } else if (shape.x == kind_glyph) {
@@ -228,6 +243,7 @@ void main() {
     } else {
         premultiplied_color = shadow(p, clip_coverage);
     }
+#endif
 }
 
 #endif

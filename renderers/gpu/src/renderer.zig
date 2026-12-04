@@ -39,6 +39,14 @@ pub const Options = struct {
     max_backdrop_blurs: u16 = 16,
     /// Images made by `makeImage` alive at once.
     max_images: u32 = 256,
+    /// Draws a frame makes past one a batch on a backend that
+    /// `prefers_narrow_programs`: there each batch is drawn in runs of
+    /// primitives that one narrow program draws, in order. A batch whose
+    /// runs do not fit draws the rest by the program that draws every
+    /// primitive, counted in `batches_past_variant_runs`. Null reserves
+    /// 4,096 where a backend named is WebGL 2, the one that prefers them,
+    /// and none elsewhere, where no narrow program is made either.
+    variant_runs: ?u32 = null,
     /// Bytes written to the GPU between two frames, images included.
     staging_bytes: u32 = 16 << 20,
     frames_in_flight: u8 = 2,
@@ -124,14 +132,17 @@ pub fn Renderer(comptime options: Options) type {
         const uniform_bytes_capacity = 2 * batch_uniforms_bytes + @as(u32, options.max_backdrop_blurs) * blur_uniforms_stride + present_uniforms_bytes;
         const present_uniforms_bytes = std.mem.alignForward(u32, @sizeOf(pipelines.DrawUniforms), uniform_alignment) + uniform_alignment;
         const pass_capacity = 2 + 2 * @as(u16, options.max_backdrop_blurs);
-        const draw_capacity = scene_capacities.batches + 2 * @as(u32, options.max_backdrop_blurs) + 1;
+        const variant_runs = options.variant_runs orelse defaultVariantRuns(options.backends);
+        const narrow_pipelines: []const zui_gpu.PipelineDescription = if (variant_runs > 0) &drawing_pipelines.narrow else &.{};
+        const draw_capacity_without_runs = scene_capacities.batches + 2 * @as(u32, options.max_backdrop_blurs) + 1;
+        const draw_capacity = draw_capacity_without_runs + variant_runs;
         const largest_primitive = @sizeOf(zui_draw.Primitives(zui.ExtendedColor).Primitive);
         const glyph_atlas_side = zui_draw.GlyphAtlas.side;
 
         const gpu_capacities: zui_gpu.Capacities = .{
             .textures = 3 + 2 * max_surfaces + options.max_images,
             .buffers = 2,
-            .pipelines = drawing_pipelines.all.len + options.materials.len,
+            .pipelines = drawing_pipelines.all.len + narrow_pipelines.len + options.materials.len,
             .swapchains = max_surfaces,
             .passes = pass_capacity,
             .draws = draw_capacity,
@@ -202,6 +213,12 @@ pub fn Renderer(comptime options: Options) type {
         /// Backdrop blurs drawn as their tint alone, past
         /// `Options.max_backdrop_blurs` in a frame.
         backdrop_blurs_lowered: u32 = 0,
+        /// Batches whose runs did not fit `Options.variant_runs`, the rest
+        /// of each drawn by the program that draws every primitive.
+        batches_past_variant_runs: u32 = 0,
+        /// The backend that started made the narrow programs, so each batch
+        /// is drawn in runs of one of them.
+        draws_runs: bool = false,
         last_frame: FrameCounts = .{},
         /// Presents that found their window's size changed since its
         /// swapchain was sized, each answered by resizing the swapchain and
@@ -233,6 +250,7 @@ pub fn Renderer(comptime options: Options) type {
                     .surface = setup.surface,
                 },
                 .pipelines = &drawing_pipelines.all,
+                .narrow_pipelines = narrow_pipelines,
                 .materials = options.materials,
                 .material_target = .{
                     .format = drawing_pipelines.textureFormatOf(options.material_target.output),
@@ -251,7 +269,8 @@ pub fn Renderer(comptime options: Options) type {
             self.scene_memory = try .init(gpa, scene_capacities);
             self.uniform_bytes = try gpa.alignedAlloc(u8, .@"16", uniform_bytes_capacity);
             self.passes = try gpa.alloc(zui_gpu.Pass, pass_capacity);
-            self.draws = try gpa.alloc(zui_gpu.Draw, draw_capacity);
+            self.draws_runs = self.gpu.narrow_pipelines_made;
+            self.draws = try gpa.alloc(zui_gpu.Draw, if (self.draws_runs) draw_capacity else draw_capacity_without_runs);
             self.tables = try self.makeTables();
             if (setup.surface) |surface| if (presentsTo(surface)) try self.zuiAttachSurface(surface);
         }
@@ -562,6 +581,7 @@ pub fn Renderer(comptime options: Options) type {
             recorder.begin(.{ .target = scene_target, .load = .{ .clear = workingColor(self.clear_color) } });
             var uniforms: UniformWriter = .{ .bytes = self.uniform_bytes, .buffer = tables.uniforms };
             var blurs_drawn: u16 = 0;
+            var variant_runs_left = variant_runs;
             for (scene.batches, 0..) |*batch, index| {
                 if (batch.primitive_count == 0) continue;
                 const instances: zui_gpu.BufferRange = .{
@@ -612,14 +632,54 @@ pub fn Renderer(comptime options: Options) type {
                     if (self.gpu.materialPipeline(material)) |material_pipeline| {
                         batch_draw.pipeline = material_pipeline;
                         batch_draw.uniforms[pipelines.uniform_ranges.pass] = uniforms.writePass(material.parameters);
+                        recorder.add(batch_draw);
+                        continue;
                     }
                 };
-                recorder.add(batch_draw);
+                if (!self.draws_runs) {
+                    recorder.add(batch_draw);
+                    continue;
+                }
+                const batch_primitives = scene.primitives[batch.first_primitive..][0..batch.primitive_count];
+                if (!recordRuns(&recorder, batch_draw, batch_primitives, colors, target.format, &variant_runs_left)) self.batches_past_variant_runs += 1;
             }
             if (presented_to) |presented| recordPresent(&recorder, &uniforms, target, presented);
             recorder.end();
             counts.bytes_uploaded += try uniforms.flush(&self.gpu, scene.batches.len);
             return .{ .passes = recorder.pass_count, .draws = recorder.draw_count };
+        }
+
+        /// `batch_draw` split into runs of `primitives` that one program
+        /// draws, in order, each run past the first taking one of
+        /// `variant_runs_left`; false when they ran out, the rest of the
+        /// batch drawn by the program that draws every primitive.
+        fn recordRuns(recorder: *PassRecorder, batch_draw: zui_gpu.Draw, primitives: anytype, colors: Colors, output: zui.OutputFormat, variant_runs_left: *u32) bool {
+            var run_start: u32 = 0;
+            var run_pipeline = drawing_pipelines.primitivesBy(colors, output, variantOf(&primitives[0]));
+            for (primitives[1..], 1..) |*primitive, index| {
+                const pipeline = drawing_pipelines.primitivesBy(colors, output, variantOf(primitive));
+                if (pipeline == run_pipeline) continue;
+                if (variant_runs_left.* == 0) {
+                    recorder.add(runOf(batch_draw, primitives, run_start, @intCast(primitives.len), drawing_pipelines.primitives(colors, output)));
+                    return false;
+                }
+                variant_runs_left.* -= 1;
+                recorder.add(runOf(batch_draw, primitives, run_start, @intCast(index), run_pipeline));
+                run_start = @intCast(index);
+                run_pipeline = pipeline;
+            }
+            recorder.add(runOf(batch_draw, primitives, run_start, @intCast(primitives.len), run_pipeline));
+            return true;
+        }
+
+        fn runOf(batch_draw: zui_gpu.Draw, primitives: anytype, start: u32, end: u32, pipeline: zui_gpu.Pipeline) zui_gpu.Draw {
+            const primitive_size: u32 = @sizeOf(@TypeOf(primitives[0]));
+            var run = batch_draw;
+            run.pipeline = pipeline;
+            run.instance_count = end - start;
+            run.instances.?.offset += start * primitive_size;
+            run.instances.?.size = (end - start) * primitive_size;
+            return run;
         }
 
         /// The scene copied into the window's swapchain, an `.scrgb_fp16`
@@ -770,6 +830,13 @@ const PassRecorder = struct {
     }
 };
 
+fn defaultVariantRuns(comptime backends: []const type) u32 {
+    for (backends) |Backend| {
+        if (Backend.zui_api == .webgl2) return 4096;
+    }
+    return 0;
+}
+
 fn tupleOf(comptime types: []const type) @Tuple(&@as([types.len]type, @splat(type))) {
     var tuple: @Tuple(&@as([types.len]type, @splat(type))) = undefined;
     inline for (types, 0..) |T, index| tuple[index] = T;
@@ -843,6 +910,27 @@ fn materialOf(command: anytype) ?zui_gpu.Material {
         .material => |material| if (@TypeOf(material.handle) == zui_gpu.Material) material.handle else null,
         else => null,
     };
+}
+
+/// The variant of the primitive program that draws `primitive`, or null
+/// for the program that draws every primitive.
+fn variantOf(primitive: anytype) ?pipelines.PrimitiveVariant {
+    const header = primitive.header;
+    if (header.transform != 0) return null;
+    return switch (header.kind) {
+        .rectangle => switch (header.fill) {
+            .solid => .{ .drawn = .solid_rectangles, .rounded = anyNonZero(primitive.rectangle.radii), .bordered = anyNonZero(primitive.rectangle.edge.border_widths) },
+            .linear_gradient => .{ .drawn = .gradients, .rounded = anyNonZero(primitive.rectangle.radii) },
+        },
+        .glyph => .{ .drawn = .glyphs },
+        .image => .{ .drawn = .images, .rounded = anyNonZero(primitive.image.radii) },
+        .shadow => .{ .drawn = .shadows, .rounded = anyNonZero(primitive.shadow.radii) },
+        .segment, .fill => null,
+    };
+}
+
+fn anyNonZero(values: [4]f32) bool {
+    return values[0] != 0 or values[1] != 0 or values[2] != 0 or values[3] != 0;
 }
 
 /// `color` as a pass clears to it: sRGB's encoding, premultiplied.

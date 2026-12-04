@@ -351,6 +351,12 @@ pub const Capabilities = struct {
     corner_shapes: zui.CornerShapeSet = .initFull(),
     read_back: bool,
     sharing: SharingKinds = .initEmpty(),
+    /// The device runs every branch of a program at every pixel, taken or
+    /// not, so it draws faster through narrow programs, each for one kind
+    /// of primitive, in more draws, than through one program for every
+    /// kind. WebGL 2 sets it, for the software rasterizers browsers fall
+    /// back to; a GPU pays for each draw instead.
+    prefers_narrow_programs: bool = false,
 
     /// Colors past SDR white and outside sRGB's gamut, drawn into a
     /// half-float target.

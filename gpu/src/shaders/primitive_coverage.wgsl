@@ -6,7 +6,7 @@ fn hasTransform() -> bool {
 }
 
 fn localPoint(centre: vec2<f32>) -> vec2<f32> {
-    if (!hasTransform()) {
+    if (ZUI_UNTRANSFORMED || !hasTransform()) {
         return centre;
     }
     let m = to_local_linear;
@@ -47,7 +47,7 @@ fn edgeCoverage(d: f32, n: vec2<f32>) -> f32 {
 }
 
 fn deviceEdge(d: f32, n: vec2<f32>) -> f32 {
-    if (!hasTransform()) {
+    if (ZUI_UNTRANSFORMED || !hasTransform()) {
         return edgeCoverage(d, n);
     }
     let m = to_local_linear;
@@ -113,6 +113,9 @@ fn shapeCoverage(p: vec2<f32>, box: vec4<f32>, radii: vec4<f32>, corner_shape: u
     let across = max(0.0, deviceEdge(box.x - p.x, vec2<f32>(1.0, 0.0)) + deviceEdge(p.x - box.z, vec2<f32>(1.0, 0.0)) - 1.0);
     let down = max(0.0, deviceEdge(box.y - p.y, vec2<f32>(0.0, 1.0)) + deviceEdge(p.y - box.w, vec2<f32>(0.0, 1.0)) - 1.0);
     var coverage = across * down;
+    if (ZUI_SQUARE_CORNERS) {
+        return coverage;
+    }
     for (var corner = 0; corner < 4; corner++) {
         let r = cornerOf(radii, corner);
         if (r == 0.0) {

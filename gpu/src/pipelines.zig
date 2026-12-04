@@ -39,6 +39,8 @@ pub const PrimitiveOptions = struct {
 /// kind and corner shape, as the CPU reference computes them: one
 /// instance per primitive, `vertex_count` vertices each, bound as
 /// `texture_slots`, `uniform_ranges` and `instanceAttributes` say.
+/// `primitiveVariant`'s pipelines draw the same pixels, each for fewer
+/// primitives and at less cost where a GPU runs every branch.
 pub fn primitives(comptime options: PrimitiveOptions) contract.PipelineDescription {
     const blending: shader_sources.Blending = switch (options.blend) {
         .premultiplied_over => .premultiplied_over,
@@ -50,6 +52,34 @@ pub fn primitives(comptime options: PrimitiveOptions) contract.PipelineDescripti
         .target_format = options.target_format,
         .instance_stride = instanceStride(options.colors),
         .blend = options.blend,
+    };
+}
+
+/// What a variant of the primitive program draws: one kind, untransformed,
+/// with or without rounded corners and a border.
+pub const PrimitiveVariant = shader_sources.PrimitiveVariant;
+
+pub const PrimitiveVariantOptions = struct {
+    colors: Colors = .color,
+    target_format: contract.TextureFormat = .rgba8_unorm,
+    variant: PrimitiveVariant,
+};
+
+/// A pipeline that draws the primitives `options.variant` describes as
+/// `primitives` draws them, blending over the target, bound as it is, its
+/// fragment stage holding only their work. In GLSL, GLSL ES, SPIR-V and
+/// WGSL; its HLSL and MSL are `primitives`' own.
+///
+/// ```zig
+/// const rounded_cards = zui_gpu.pipelines.primitiveVariant(.{ .variant = .{ .drawn = .solid_rectangles, .rounded = true } });
+/// ```
+pub fn primitiveVariant(comptime options: PrimitiveVariantOptions) contract.PipelineDescription {
+    return .{
+        .name = "primitives, " ++ comptime options.variant.name() ++ ", " ++ @tagName(options.colors) ++ ", " ++ @tagName(options.target_format) ++ ", premultiplied_over",
+        .shaders = comptime shadersOf(.primitiveVertex(options.colors), .primitiveVariantFragment(options.colors, options.variant)),
+        .target_format = options.target_format,
+        .instance_stride = instanceStride(options.colors),
+        .blend = .premultiplied_over,
     };
 }
 
@@ -527,6 +557,7 @@ comptime {
     const metal_sampler = std.fmt.comptimePrint("sampler zui_sampler [[sampler({d})]]", .{metal_bindings.sampler});
     const metal_entry_point = std.fmt.comptimePrint(" {s}(", .{metal_bindings.entry_point});
     for (Variant.all) |variant| {
+        if (variant.defines.primitive != null) continue;
         const msl = variant.source(.msl);
         std.debug.assert(std.mem.indexOf(u8, msl, metal_sampler) != null);
         std.debug.assert(std.mem.indexOf(u8, msl, metal_entry_point) != null);

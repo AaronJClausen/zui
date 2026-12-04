@@ -164,7 +164,7 @@ fn solidRectangle(p: vec2<f32>, clip_coverage: f32) -> vec4<f32> {
     let inner_radii = clamp(shape_radii - growth * larger_widths, vec4<f32>(0.0), vec4<f32>(max(half_shorter, 0.0)));
     let fill_coverage = shapeCoverage(p, inner, inner_radii, shape.y);
     var border_coverage = 0.0;
-    if (has_border) {
+    if (has_border && !ZUI_BORDERLESS) {
         border_coverage = max(0.0, shapeCoverage(p, box, shape_radii, shape.y) - fill_coverage);
     }
     let fill_level = quantize(fill_coverage * clip_coverage);
@@ -239,6 +239,21 @@ fn main(varyings: Varyings) -> @location(0) vec4<f32> {
         discard;
     }
     let p = localPoint(centre);
+    if (ZUI_ONLY_SOLID_RECTANGLES) {
+        return solidRectangle(p, clip_coverage);
+    }
+    if (ZUI_ONLY_GRADIENTS) {
+        return linearGradient(p, clip_coverage);
+    }
+    if (ZUI_ONLY_GLYPHS) {
+        return glyph(p, clip_coverage);
+    }
+    if (ZUI_ONLY_IMAGES) {
+        return image(p, clip_coverage);
+    }
+    if (ZUI_ONLY_SHADOWS) {
+        return shadow(p, clip_coverage);
+    }
     // A select would run both of its sides, and the side not taken may discard.
     if (shape.x == kind_rectangle) {
         if (shape.z == fill_linear_gradient) {

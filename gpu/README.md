@@ -98,6 +98,21 @@ as alpha. Beside it:
 | `sheenMaterial(colors)` | zui's own material through the hook: a band of the color in parameters 0 to 3 sweeping across the fallback, at the phase in parameter 4 |
 | `present(.{ .output })` | a scene drawn into a texture, read at slot 10, written into a swapchain's image: as it is for `sdr`, and for `scrgb_fp16` decoded into linear scRGB times the display's SDR white (`PresentUniforms`); no instances |
 
+`primitiveVariant(.{ .colors, .target_format, .variant })` is a narrow
+program of `primitives`: one `PrimitiveVariant` of the 11 in
+`PrimitiveVariant.all` (solid rectangles with or without rounded corners
+and a border, gradients, glyphs, images and shadows with or without
+rounded corners, all untransformed), its fragment stage holding only
+that work, drawing the same pixels. A device that runs every branch at
+every pixel, taken or not, says so in
+`Capabilities.prefers_narrow_programs`; WebGL 2 sets it, as SwiftShader,
+Chromium's fallback, is such a device. `Gpu.start` makes
+`Options.narrow_pipelines` after `Options.pipelines`, at the handles
+following theirs and before the materials', only on a backend that sets
+it (`gpu.narrow_pipelines_made`); any other compiles none. The variants
+are in GLSL, GLSL ES, SPIR-V and WGSL; their HLSL and MSL are the one
+program's, so Direct3D 12 and Metal draw every primitive with it.
+
 A blur's taps are `zui_draw.BlurTaps`', packed into `BlurUniforms` by
 `BlurUniforms.init`; each sample is clamped to the region's first and
 last pixel centres and interpolated linearly between the two pixels
@@ -116,12 +131,16 @@ HLSL, WGSL and MSL beside it, line for line, assembled the same way. A
 variant's defines (`ZUI_EXTENDED_COLOR`, `ZUI_REPLACE`,
 `ZUI_PRESENT_SCRGB`) are `#define`s in GLSL, HLSL and MSL, and in WGSL,
 which has no preprocessor, `bool` constants every variant declares,
-branched on with `if`. The SPIR-V is compiled offline from the Vulkan
-dialect's and committed in `src/shaders/spirv/`, and the DXBC from the
-HLSL by the Windows SDK's `fxc` and committed in `src/shaders/dxbc/`;
-WebGPU and Metal take the WGSL and the MSL as text, so they are embedded
-as assembled and nothing is compiled from them. Building the module runs
-no shader tool.
+branched on with `if`. A narrow program's (`ZUI_ONLY_<KIND>`,
+`ZUI_SQUARE_CORNERS`, `ZUI_BORDERLESS`, `ZUI_UNTRANSFORMED`) are written
+in GLSL and WGSL alone, so its HLSL and MSL are the one program's text,
+compiled once by `shaders-check-hlsl`, `shaders-dxbc` and
+`shaders-check-msl`, its DXBC the one program's file. The SPIR-V is
+compiled offline from the Vulkan dialect's and committed in
+`src/shaders/spirv/`, and the DXBC from the HLSL by the Windows SDK's
+`fxc` and committed in `src/shaders/dxbc/`; WebGPU and Metal take the
+WGSL and the MSL as text, so they are embedded as assembled and nothing
+is compiled from them. Building the module runs no shader tool.
 
 Every pipeline binds alike, as `pipelines` writes down:
 

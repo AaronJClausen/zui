@@ -341,6 +341,42 @@ test "the primitive pipelines have code in every language" {
     }
 }
 
+test "a primitive variant's HLSL and MSL are the one program's, and its GLSL and WGSL its own" {
+    inline for (std.enums.values(zui_gpu.pipelines.Colors)) |colors| {
+        const every_primitive = zui_gpu.pipelines.primitives(.{ .colors = colors });
+        inline for (zui_gpu.pipelines.PrimitiveVariant.all, 0..) |variant, index| {
+            try testing.expectEqual(index, variant.index());
+            const variant_pipeline = zui_gpu.pipelines.primitiveVariant(.{ .colors = colors, .variant = variant });
+            for (std.enums.values(zui_gpu.ShaderLanguage)) |language| try testing.expect(variant_pipeline.codeFor(language) != null);
+            try testing.expectEqual(every_primitive.instance_stride, variant_pipeline.instance_stride);
+            try testing.expectEqualSlices(u8, every_primitive.shaders.hlsl.?.fragment.code, variant_pipeline.shaders.hlsl.?.fragment.code);
+            try testing.expectEqualStrings(every_primitive.shaders.msl.?.fragment.code, variant_pipeline.shaders.msl.?.fragment.code);
+            try testing.expectEqualStrings(every_primitive.shaders.glsl.?.vertex.code, variant_pipeline.shaders.glsl.?.vertex.code);
+            try testing.expect(std.mem.indexOf(u8, variant_pipeline.shaders.glsl.?.fragment.code, "#define ZUI_UNTRANSFORMED\n") != null);
+            try testing.expect(std.mem.indexOf(u8, variant_pipeline.shaders.wgsl.?.fragment.code, "const ZUI_UNTRANSFORMED = true;\n") != null);
+            try testing.expect(!std.mem.eql(u8, every_primitive.shaders.spirv.?.fragment.code, variant_pipeline.shaders.spirv.?.fragment.code));
+        }
+        try testing.expect(std.mem.indexOf(u8, every_primitive.shaders.glsl.?.fragment.code, "#define ZUI_UNTRANSFORMED") == null);
+        try testing.expect(std.mem.indexOf(u8, every_primitive.shaders.wgsl.?.fragment.code, "const ZUI_UNTRANSFORMED = false;\n") != null);
+    }
+}
+
+test "a backend that prefers narrow programs makes them after the drawing pipelines, before the materials, and one that does not makes none" {
+    inline for (.{ false, true }) |prefers| {
+        var gpu: zui_gpu.Gpu(.{zui_gpu.Recording(.{ .prefers_narrow_programs = prefers })}) = .{};
+        try gpu.start(testing.allocator, .{
+            .pipelines = &.{zui_gpu.pipelines.primitives(.{})},
+            .narrow_pipelines = &.{zui_gpu.pipelines.primitiveVariant(.{ .variant = .{ .drawn = .glyphs } })},
+            .materials = &.{sheen_materials[0]},
+        });
+        defer gpu.stop();
+        try testing.expectEqual(prefers, gpu.capabilities().prefers_narrow_programs);
+        try testing.expectEqual(prefers, gpu.narrow_pipelines_made);
+        const sheen_pipeline: zui_gpu.Pipeline = @enumFromInt(if (prefers) 2 else 1);
+        try testing.expectEqual(sheen_pipeline, gpu.materialPipeline(.{ .description = 0 }).?);
+    }
+}
+
 const every_pass_pipeline = [_]zui_gpu.PipelineDescription{
     zui_gpu.pipelines.blurHorizontally(.{}),
     zui_gpu.pipelines.blurHorizontally(.{ .target_format = .rgba8_unorm }),

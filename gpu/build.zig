@@ -85,14 +85,16 @@ fn addShaderSteps(b: *std.Build) void {
         compile_spirv.addFileArg(vulkan_source);
         update_spirv.addCopyFileToSource(spirv, comptime variant.spirvPath());
 
-        const hlsl_source = sources.add("hlsl/" ++ name ++ ".hlsl", comptime variant.source(.hlsl));
-        const compile_dxbc = b.addSystemCommand(&.{ "fxc", "/nologo", "/WX", "/T", comptime variant.stage.fxcProfile(), "/E", "main", "/Qstrip_debug", "/Qstrip_priv" });
-        compile_dxbc.setName("fxc " ++ name);
-        const dxbc = compile_dxbc.addPrefixedOutputFileArg("/Fo", name ++ ".dxbc");
-        compile_dxbc.addFileArg(hlsl_source);
-        compile_dxbc.stdio = .inherit;
-        check_hlsl.dependOn(&compile_dxbc.step);
-        update_dxbc.addCopyFileToSource(dxbc, comptime variant.dxbcPath());
+        if (variant.shares_hlsl_and_msl_of == null) {
+            const hlsl_source = sources.add("hlsl/" ++ name ++ ".hlsl", comptime variant.source(.hlsl));
+            const compile_dxbc = b.addSystemCommand(&.{ "fxc", "/nologo", "/WX", "/T", comptime variant.stage.fxcProfile(), "/E", "main", "/Qstrip_debug", "/Qstrip_priv" });
+            compile_dxbc.setName("fxc " ++ name);
+            const dxbc = compile_dxbc.addPrefixedOutputFileArg("/Fo", name ++ ".dxbc");
+            compile_dxbc.addFileArg(hlsl_source);
+            compile_dxbc.stdio = .inherit;
+            check_hlsl.dependOn(&compile_dxbc.step);
+            update_dxbc.addCopyFileToSource(dxbc, comptime variant.dxbcPath());
+        }
 
         const wgsl_source = sources.add("wgsl/" ++ name ++ ".wgsl", comptime variant.source(.wgsl));
         if (naga) |naga_path| {
@@ -103,15 +105,17 @@ fn addShaderSteps(b: *std.Build) void {
             check_wgsl.dependOn(&validate_wgsl.step);
         }
 
-        const msl_source = sources.add("msl/" ++ name ++ ".metal", comptime variant.source(.msl));
-        if (xcrun) |xcrun_path| {
-            const compile_msl = b.addSystemCommand(&.{ xcrun_path, "-sdk", "macosx", "metal", "-std=metal3.0", "-Werror", "-c" });
-            compile_msl.setName("metal " ++ name);
-            compile_msl.addFileArg(msl_source);
-            compile_msl.addArg("-o");
-            _ = compile_msl.addOutputFileArg(name ++ ".air");
-            compile_msl.stdio = .inherit;
-            check_msl.dependOn(&compile_msl.step);
+        if (variant.shares_hlsl_and_msl_of == null) {
+            const msl_source = sources.add("msl/" ++ name ++ ".metal", comptime variant.source(.msl));
+            if (xcrun) |xcrun_path| {
+                const compile_msl = b.addSystemCommand(&.{ xcrun_path, "-sdk", "macosx", "metal", "-std=metal3.0", "-Werror", "-c" });
+                compile_msl.setName("metal " ++ name);
+                compile_msl.addFileArg(msl_source);
+                compile_msl.addArg("-o");
+                _ = compile_msl.addOutputFileArg(name ++ ".air");
+                compile_msl.stdio = .inherit;
+                check_msl.dependOn(&compile_msl.step);
+            }
         }
     }
     if (xcrun == null) check_msl.dependOn(&b.addFail("xcrun is not on the path; MSL compiles only on macOS, with Xcode and its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`)").step);
