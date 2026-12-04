@@ -50,6 +50,22 @@ benchmarking mode for the times).
    mode, and the reference's pixels of `draw/`'s path tests and the test
    card unchanged.
 
+Steps 1 to 4 left the chart and the sparklines about ten times over
+their budgets, about 450 instructions a segment where the budget allows
+about 47, so the owner approved these further steps on 2026-12-04:
+
+6. A straight polyline's stroke read from the points column directly,
+   without the flattening's steps.
+7. The clip tested once against the path's bounds, so the segments of a
+   path wholly inside it skip each one's touch test.
+8. Segments written in runs into storage reserved for the run, with one
+   check of the capacity and the batch for each run; a path that does
+   not fit is still left out whole and counted.
+9. Curves flattened by forward differences or in a batch, their points
+   within the flattening's tolerance of the points before, held there by
+   a test; any approved image or expectation that changes goes to the
+   owner, not re-approved here.
+
 **Done when.**
 
 - [ ] the chart, the sparklines, the node graph, the trail and the
@@ -86,4 +102,6 @@ subpath is read ahead for its closing only when
 area and touch are found in line; the chart from 20.7 M instructions to
 14.4 M, the sparklines from 20.5 M to 16.6 M, the node graph from 14.8 M
 to 9.8 M, the trail from 0.66 M to 0.46 M, the shapes between elements
-from 1.91 M to 1.39 M.
+from 1.91 M to 1.39 M. A test holds an extended trail's colors at its
+points to its own exactly, where the OKLab round trip strays by an f16
+step. Next: step 6, a straight polyline's stroke from its points.

@@ -308,6 +308,44 @@ test "a trail's joints are round, each record holding the trail's width at each 
     try testing.expect(near_joint[1] > 240 and near_joint[0] < 16);
 }
 
+test "an extended trail's colors at its points are its own exactly, where a mix in OKLab would stray" {
+    const ExtendedUi = zui.Context(.{
+        .limits = .{ .max_path_points = 8, .max_paths = 1 },
+        .Color = zui.ExtendedColor,
+        .extended_color = true,
+        .commands = .initOne(.path),
+        .features = .{ .trails = true },
+    });
+    const ExtendedBuilder = zui_draw.SceneBuilder(ExtendedUi.RenderCommand);
+    const blue: zui.ExtendedColor = .linear(0, 0, 0.75, 1);
+    const dark: zui.ExtendedColor = .linear(0, 0, 0.1, 1);
+    try testing.expect(!std.meta.eql(dark.mixOklab(blue, 1), blue));
+    try testing.expect(!std.meta.eql(blue.mixOklab(dark, 0), blue));
+
+    const points = [_][2]f32{ .{ 4, 10 }, .{ 20, 10 }, .{ 36, 10 } };
+    const colors = [_]zui.ExtendedColor{ blue, dark, blue };
+    const paints = [_]zui.PathPaintWith(zui.ExtendedColor){.{ .stroke = .{ .width = 2, .color = .white, .join = .round, .mitre_limit = 4, .cap = .butt, .dashes = .none, .dash_offset = 0, .trail = .colors } }};
+    const commands = [_]ExtendedUi.RenderCommand{.{ .bounds = rect(0, 0, 40, 20), .id = 1, .payload = .{ .path = .{
+        .origin = .{ 0, 0 },
+        .tolerance = 0.25,
+        .first_point = 0,
+        .point_count = points.len,
+        .first_verb = 0,
+        .verb_count = 3,
+        .first_weight = 0,
+        .paint = 0,
+    } } }};
+    var builder: ExtendedBuilder = try .init(testing.allocator, .{ .primitives = 8, .edges = 8 });
+    defer builder.deinit(testing.allocator);
+    builder.buildWithPaths(&commands, .{ .points = &points, .verbs = &.{ .move, .line, .line }, .weights = &.{}, .widths = &.{}, .colors = &colors, .paints = &paints }, .{ .now = .zero, .viewport = .{ 40, 20 }, .scale = @splat(1) }, &fonts, .{ .paths = true, .extended_range = true });
+    const scene = builder.scene();
+    try testing.expectEqual(2, scene.primitives.len);
+    try testing.expectEqual(blue, scene.primitives[0].segment.from_color);
+    try testing.expectEqual(dark, scene.primitives[0].segment.to_color);
+    try testing.expectEqual(dark, scene.primitives[1].segment.from_color);
+    try testing.expectEqual(blue, scene.primitives[1].segment.to_color);
+}
+
 test "a translucent zig-zag blends once at every joint, and a line crossing itself twice where it crosses" {
     var paths: Paths = .{};
     paths.stroke(&.{ .{ 5, 30 }, .{ 25, 10 }, .{ 45, 30 }, .{ 65, 10 }, .{ 85, 30 } }, false, strokeOf(4, half_white, .mitre, .butt));
