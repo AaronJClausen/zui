@@ -3024,6 +3024,46 @@ comptime {
 }
 ```
 
+<a id="design-pins"></a>
+
+### Pins: a design's own color for a role · *shipped*
+
+A design gives a role a color of its own with `Design.pins`, in light,
+in dark or in both, naming the role as its tag is, a built-in role's or
+one of your own roles', so a design that knows no application can pin a
+built-in one. A pinned color never moves: the role drawn with it is
+solved against it, a pinned surface's text and a pinned fill's
+background, and its hovered, focused and pressed layers derive from it.
+A pin whose partner had to move, or a pair both of whose roles are
+pinned, fails to compile with the pair, the scheme and the lightness
+that would pass. A pin marked `.unchecked`, with its reason, is drawn as
+given in every state, outside every check and not held apart from the
+other status fills, and `zui_design.uncheckedPins(design)` lists it with
+its reason, as an appearance's `unchecked_colors` lists a part's. A pin
+that names no role, or a role pinned twice, fails to compile; resolved
+at run time, as the review's workbench does with the pins its design
+file gives, it is passed over and named in `Repairs.passed_over_pins`.
+
+`src/appearance.zig`
+
+```zig
+pub const darkroom_pinned: zui.design.Design = pinned: {
+    var design = darkroom;
+    design.pins = &.{
+        // The darkroom's safelight red for raised panels; their text is solved against it.
+        .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a1714) } },
+        // The studio's logo, exactly as the brand book prints it.
+        .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } }, .dark = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } } },
+    };
+    break :pinned design;
+};
+
+pub fn logUncheckedPins() void {
+    var unchecked = zui_design.uncheckedPins(darkroom_pinned);
+    while (unchecked.next()) |pin| log.info("{s} in {t} is drawn as given: {s}", .{ pin.role, pin.theme, pin.unchecked.reason });
+}
+```
+
 <a id="design-factors"></a>
 
 ### Factors: the look one setting at a time · *shipped*

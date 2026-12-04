@@ -2311,6 +2311,28 @@ comptime {
 </script>
       </article>
 
+      <article class="feature" id="design-pins" data-title="Pins">
+        <div class="feature-head"><h3>Pins: a design's own color for a role</h3><span class="pill shipped">Shipped</span></div>
+        <p>A design gives a role a color of its own with <code class="z">Design.pins</code>, in light, in dark or in both, naming the role as its tag is, a built-in role's or one of your own roles', so a design that knows no application can pin a built-in one. A pinned color never moves: the role drawn with it is solved against it, a pinned surface's text and a pinned fill's background, and its hovered, focused and pressed layers derive from it. A pin whose partner had to move, or a pair both of whose roles are pinned, fails to compile with the pair, the scheme and the lightness that would pass. A pin marked <code class="z">.unchecked</code>, with its reason, is drawn as given in every state, outside every check and not held apart from the other status fills, and <code class="z">zui_design.uncheckedPins(design)</code> lists it with its reason, as an appearance's <code class="z">unchecked_colors</code> lists a part's. A pin that names no role, or a role pinned twice, fails to compile; resolved at run time, as the review's workbench does with the pins its design file gives, it is passed over and named in <code class="z">Repairs.passed_over_pins</code>.</p>
+<script type="text/x-zig" data-file="src/appearance.zig">
+pub const darkroom_pinned: zui.design.Design = pinned: {
+    var design = darkroom;
+    design.pins = &.{
+        // The darkroom's safelight red for raised panels; their text is solved against it.
+        .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a1714) } },
+        // The studio's logo, exactly as the brand book prints it.
+        .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } }, .dark = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } } },
+    };
+    break :pinned design;
+};
+
+pub fn logUncheckedPins() void {
+    var unchecked = zui_design.uncheckedPins(darkroom_pinned);
+    while (unchecked.next()) |pin| log.info("{s} in {t} is drawn as given: {s}", .{ pin.role, pin.theme, pin.unchecked.reason });
+}
+</script>
+      </article>
+
       <article class="feature" id="design-factors" data-title="Factors">
         <div class="feature-head"><h3>Factors: the look one setting at a time</h3><span class="pill shipped">Shipped</span></div>
         <p>A design's look is its presets, <code class="z">Design.factors</code>: spacing in five steps, <code class="z">compact</code>, <code class="z">snug</code>, <code class="z">comfortable</code>, <code class="z">airy</code> and <code class="z">roomy</code>; text size in five steps of 1.125 about the design's body size; the face; the corner shape; the control's corner radius, which every other role keeps its distance from; border width; and the accent. A user changes them one at a time with <code class="z">zui_design.choose</code>, over the presets of the design in use, while the needs, the theme, contrast, text scale, pointer and the rest, stay theirs: no density or design changes a text scale of 1.5. A density and a design are names for sets of factors. <code class="z">densityOf</code> answers <code class="z">compact</code>, <code class="z">comfortable</code> or <code class="z">roomy</code> when the spacing and the text size are one's, <code class="z">designOf</code> the design among those you offer whose presets the factors equal, the one last chosen where two are equal, and each answers null, "Custom", when they match none. <code class="z">zui_design.settings</code> describes every factor and need as data, its kind, its group and what it follows of the system, and a field of <code class="z">Factors</code> or of the needs without a description fails to compile, naming the field.</p>

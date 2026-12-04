@@ -229,6 +229,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:67-appearance-settings`](11-polish/67-appearance-settings.md) Appearance settings an application composes | done |
 | [`11-polish:68-tour-on-settings`](11-polish/68-tour-on-settings.md) The tour's settings on `zui_appearance` | done |
 | [`11-polish:69-border-width`](11-polish/69-border-width.md) Border width as a factor | done |
+| [`11-polish:75-pinned-colors`](11-polish/75-pinned-colors.md) A design's own color for a role | done |
 
 ## 12-font-system: The font system
 

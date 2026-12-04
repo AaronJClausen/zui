@@ -6033,7 +6033,7 @@ pub const design = struct {
     pub const Typeface = struct { fonts: Design.Fonts = .{}, faces: Design.Faces = .{} };
     pub const Typefaces = std.EnumArray(Face, ?Typeface);          // the application's fonts of each face, given once
 
-    // Material planned: 11-polish:73-translucent-surfaces; Pin and PinnedColor: 11-polish:75-pinned-colors
+    // Material planned: 11-polish:73-translucent-surfaces
     pub const SurfaceKind = union(enum) { depth: Depth, tinted: Tinted };
     pub const Depth = enum { sunken, page, surface, raised, overlay };
     pub const Tinted = struct { tint: Tint, strength: Strength };
@@ -6260,7 +6260,14 @@ const look = tokens.look(Chip, .container, ui.widgetState(id));
 - **A raw color** is `.unchecked(.rgb(0xff00ff), "the brand's logo")`.
   It compiles, it is drawn in every state as given, and the audit
   (§18.8) lists it with its reason, every time, from the appearance's
-  `unchecked_colors`.
+  `unchecked_colors`. It colors one part of one component; a color of
+  its own for a role every component shares is the design's, a pin
+  (§18.4), still checked and its text still solved unless it too is
+  `.unchecked`:
+
+  ```zig
+  .pins = &.{.{ .role = "accent_container", .light = .{ .checked = .rgb(0xdde6ff) } }},
+  ```
 
 - **An extra role may be a kind**: in place of a pair in `zuiPairs`, an
   entry of `zuiKinds` makes it a surface of that kind (§18.9), colored
@@ -6518,12 +6525,12 @@ if (!std.meta.eql(preferences, app.preferences)) {
   fails to compile with the lightness that passes.
 
 - **The resolve order.** Surfaces from the page; the fills from their
-  ramps; translucency, by the transparency dial and the materials
-  (§18.9); every checked pair's text solved against the worst backdrop
-  it may lie over, which for an opaque surface is the surface itself;
-  the status roles held apart; the state layers; then the categories and
-  the elevations. Every later step reads what the earlier ones wrote,
-  and nothing is solved twice.
+  ramps; the pins, in place of what they pin (below); translucency, by
+  the transparency dial and the materials (§18.9); every checked pair's
+  text solved against the worst backdrop it may lie over, which for an
+  opaque surface is the surface itself; the status roles held apart; the
+  state layers; then the categories and the elevations. Every later step
+  reads what the earlier ones wrote, and nothing is solved twice.
 
 - **The status roles' chroma** *(planned:
   `11-polish:74-automatic-colors`)* follows the accent seed's, held
@@ -6542,11 +6549,10 @@ if (!std.meta.eql(preferences, app.preferences)) {
   pin, below), still checked and its text still solved; an `.unchecked`
   pin with its reason; and, past the resolver, `Tokens` written by hand.
 
-- **Pins** *(planned: `11-polish:75-pinned-colors`)*. `Design.pins`
-  gives a role a color of its own in light, in dark or in both, by the
-  role's name, a `ColorRole`'s or one of the application's
-  `ExtraRoles`', so a design that knows no application can pin a
-  built-in role.
+- **Pins.** `Design.pins` gives a role a color of its own in light, in
+  dark or in both, by the role's name, a `ColorRole`'s or one of the
+  application's `ExtraRoles`', so a design that knows no application can
+  pin a built-in role.
 
   ```zig
   .pins = &.{
@@ -6557,14 +6563,22 @@ if (!std.meta.eql(preferences, app.preferences)) {
 
   A pinned color does not move: a pinned surface has its text solved
   against it, a pinned text or fill moves its partner, and the state
-  layers derive from it. At comptime a pair that fails is the compile
-  error a seed's is, naming the lightness of the partner that passes,
-  and a pair both of whose roles are pinned names neither move (§18.12).
-  An `.unchecked` pin is drawn as given, in every state, is not held
-  apart from the other status roles, and is listed by the audit with its
-  reason, as a part's `.unchecked` color is. A pin that names no role,
-  or a role pinned twice, fails at comptime (§18.12); at run time it is
-  passed over and reported in `Repairs`.
+  layers derive from it. The pins are applied as the surfaces and fills
+  are placed, before any pair is solved; a pinned foreground's
+  background is solved first, so the other text on it is solved against
+  where it lands. An extra role's pin moves the extra role it pairs
+  with, never a built-in role, which every component shares. At comptime
+  a pair that fails is the compile error a seed's is, naming the
+  lightness of the partner that passes, and a pair no move of its free
+  side can repair names the pin (§18.12); at run time it is left as
+  given and returned in `Repairs` as `.pinned`. An `.unchecked` pin is
+  drawn as given, in every state, outside every check, is not held apart
+  from the other status roles, and is listed by the audit with its
+  reason, as a part's `.unchecked` color is, through
+  `zui_design.uncheckedPins(design)`. A pin that names no role, or a
+  role pinned twice, fails at comptime (§18.12); at run time it is
+  passed over and its role's name returned in
+  `Repairs.passed_over_pins`.
 
 - **Contrast is solved, not only checked.** Each declared pair must meet
   both APCA's lightness contrast and WCAG 2's ratio:
@@ -7036,8 +7050,8 @@ parser reads a former name.
 - **The workbench** is a mode of the review: one component in a grid of
   its glance permutations, restyled as its design file is saved, with a
   badge the moment a check fails. Its design file sets the factors, and
-  *(planned: `11-polish:75-pinned-colors`)* the pins, as it sets any
-  other field of `Design`.
+  the pins, as it sets any other field of `Design`:
+  `.pins = .{ .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a2f3a) } } }`.
 
 ### 18.9 Surfaces by kind *(material planned: `11-polish:73-translucent-surfaces`)*
 
@@ -7240,8 +7254,14 @@ For a design declared as `demo.design` and roles declared as
   (`which is not a zui.design.ColorRole` with no extra roles);
   `` "zui_design: demo.design pins `surface` twice" ``;
   `` "zui_design: demo.design's pin of `surface_raised` is `.unchecked` but gives no reason" ``;
-  and for a pair both of whose roles are pinned,
-  `` "zui_design: demo.design's on_brand on brand is Lc 40 in light, needs 75, and both are pinned; give one another color, or mark its pin `.unchecked` with its reason" ``;
+  for a pair both of whose roles are pinned,
+  `` "zui_design: demo.design's on_brand on brand is Lc 58 in light, needs 75, and both are pinned; give one another color, or mark its pin `.unchecked` with its reason" ``;
+  for a pinned surface no lightness of its text passes on,
+  `` "zui_design: demo.design's on_surface on surface_raised is Lc 76 in dark high contrast, needs 90; surface_raised is pinned, and no lightness of on_surface passes with it; give surface_raised another color, or mark its pin `.unchecked` with its reason" ``;
+  for an extra role pinned on a built-in role,
+  `` "zui_design: demo.design's chart_line on surface is Lc 11 in light, needs 75; chart_line is pinned, and surface, which every component shares, does not move for it; give chart_line another color, or mark its pin `.unchecked` with its reason" ``;
+  and a pin whose partner moves fails with the message of a seed's miss,
+  `"zui_design: demo.design's on_surface on surface_raised is Lc 72 in dark, needs 75; on_surface at L 0.98 passes"`;
 - a factor or a need without a description, from `zui_design` itself:
   `"zui_design: zui.design.Factors.border_width has no description in zui_design.settings"`
   and

@@ -62,4 +62,37 @@ are §18.12's.
 
 **Spec.** §18.1, §18.2, §18.4, §18.12.
 
-**Status.** Not started.
+**Status.** Done. `zui.design.Pin`, `PinnedColor` and `Design.pins` in
+the core; `zui_design.resolve` applies them as the surfaces and fills
+are placed, before any pair is solved (`core/zui_design/pins.zig`). A
+pinned `surface_raised` in dark keeps `on_surface` meeting its target on
+it in every state, its layers derived from the pin, and the pin left
+exactly as given (`pins_tests.zig`); the pin missing its target fails to
+compile, "on_surface on surface_raised is Lc 72 in dark, needs 75;
+on_surface at L 0.98 passes" (`design_pin_misses_target`), and the same
+pin `.unchecked` compiles, is drawn as given in every state and is
+listed by `zui_design.uncheckedPins` with its reason. A pinned `brand`
+draws its own color, `on_brand` solved against it, and a pinned kind
+role, `panel`, its own; every surface and fill pinned `.unchecked` to
+clashing colors resolves at comptime to exactly those colors, in light
+and dark and in every state. Eight compile-error cases pin the messages:
+a name that is no role (with and without extra roles), a role pinned
+twice, an unchecked pin with no reason, both roles of a pair pinned, a
+pin whose partner moves, no lightness of the free side passing, and an
+extra role pinned on a built-in role. The workbench's design file reads
+pins (`apps/review/src/design_file.zig`). Every shipped design resolves
+as before: `themes`' recorded colors and hashes and the review's stored
+verdicts unchanged; `counts` +0.00% in every scenario against `7797290`.
+
+**Changes.** Two messages beyond §18.12's four, both now in SPEC.md: a
+pin with no lightness of its partner passing, and an extra role pinned
+on a built-in role, which every component shares and so does not move
+for it (the plan's "a pinned text or fill moves its partner" holds for
+built-in pairs and for two extra roles). A pin that misses its target
+fails with the form of a seed's miss, its partner's lightness that
+passes; the both-pinned message's example reads Lc 58, the value its
+case measures, where the spec had Lc 40. An `.unchecked` pin is checked
+against nothing, so its partner is not moved for it either. The runtime
+report of a passed-over pin is `Repairs.passed_over_pins`, a list of
+role names, not a `Repair`, whose two roles a pin naming no role does
+not have.
