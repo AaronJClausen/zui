@@ -170,5 +170,13 @@ second cuts the piece into each. A banding scheme that finds each
 piece's bands once, as integer rows from its ends in one vector pass,
 keeps them beside the piece, and places the cut edges by a counting sort
 that reads them, is the next lever; it is an item of its own, not this
-one's. Next: the owner's measurement with `bench-vector` and
-`bench-compare` in benchmarking mode.
+one's. Measured at `a7bb2df` in benchmarking mode, `bench-vector`'s
+median builds as paths at a scale of 1, each in one batch: the chart
+122.8 µs (budget 150, met; 2,430 at the start), the sparklines 808.3 µs
+(150; 4,810), the node graph 266.5 µs (250; 2,043), the trail 14.1 µs
+(10; 483) and the shapes between elements 59.2 µs (40; 273), and the
+icons 448.0 µs (15, `17-draw:15-outline-icons`'). `bench-compare`
+against `e00c7cc` calls no change for frames without paths, every
+scenario within its noise. Next: the banding of a fill's pieces, the
+sparklines' cost, and what remains of the node graph's, the trail's and
+the shapes' strokes.
