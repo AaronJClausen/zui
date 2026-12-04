@@ -101,7 +101,7 @@ fn dumpScreen(init: std.process.Init, screen: zui_tour.Screen, design: usize, lo
     tour.init(init.io, .zero, text.fonts);
     defer tour.deinit();
     tour.show(screen);
-    tour.preference_choices.design = design;
+    tour.appearance.chooseDesign(design);
     tour.chooseLanguage(locale);
     var cells: dump.Cells = try .init(gpa, .{ 180, 56 });
     defer cells.deinit(gpa);

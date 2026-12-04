@@ -77,6 +77,10 @@ pub const WindowRequest = @import("tour.zig").WindowRequest;
 pub const settings_sections_id = @import("screens/settings.zig").sections_id;
 pub const settings_rules_id = @import("screens/settings.zig").rules_id;
 pub const settings_restart_banner_id = @import("screens/settings.zig").restart_banner_id;
+pub const settings_appearance_id = @import("screens/settings.zig").appearance_id;
+pub const settings_accessibility_id = @import("screens/settings.zig").accessibility_id;
+pub const settings_appearance_listed = @import("screens/settings.zig").appearance_settings;
+pub const settings_accessibility_listed = @import("screens/settings.zig").accessibility_settings;
 pub const status_bar_id = @import("tour.zig").status_bar_id;
 pub const port_status_ids = @import("tour.zig").port_status_ids;
 pub const diagnostics_warning_id = @import("tour.zig").diagnostics_warning_id;
@@ -296,7 +300,7 @@ pub fn App(comptime config: Config) type {
             app.tour.host_services.offers = .{ .clipboard = services.has_clipboard, .file_dialogs = reads_files };
             if (reads_files) app.tour.host_services.files = .{ .context = app, .readFn = HostFiles.read, .writeFn = HostFiles.write };
             if (options.screen) |screen| app.tour.show(screen);
-            if (options.design) |design| app.tour.preference_choices.design = design;
+            if (options.design) |design| app.tour.appearance.chooseDesign(design);
             if (options.locale) |tag| app.tour.chooseLanguage(tag);
             app.tour.cycle_every = options.cycle_every;
             if (options.visit_every_screen) |frames_on_each| {

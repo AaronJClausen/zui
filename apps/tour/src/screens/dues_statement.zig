@@ -102,7 +102,7 @@ pub fn Using(comptime kit: type) type {
             copy_to_agent: bool = false,
             /// Each view's widgets' tokens, for its theme, contrast, text
             /// size and density.
-            appearances: [views.len]kit.Appearance = @splat(.{}),
+            view_tokens: [views.len]ViewTokens = @splat(.{}),
 
             pub fn declare(self: *DuesStatement, ui: *Ui, shell: *const Shell, call: Call) void {
                 {
@@ -133,7 +133,7 @@ pub fn Using(comptime kit: type) type {
                     shell.spacer(ui);
                     ui.text(view.parameter, .{ .font = shell.fonts.mono, .size = 12 * shell.text_scale, .color = colors.get(.on_surface_muted), .wrap = .none });
                 }
-                const look: Look = .of(view, shell, &self.appearances[view_index]);
+                const look: Look = .of(view, shell, &self.view_tokens[view_index]);
                 ui.open(.{
                     .id = viewId(view_index),
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(look.gap), .mirrored = if (view.mirrored) .yes else .inherit },
@@ -193,6 +193,24 @@ pub fn Using(comptime kit: type) type {
         };
 
         /// Everything a view's declaration reads besides the shared state.
+        /// A view's tokens, resolved again only when the design chosen or
+        /// the view's preferences change.
+        const ViewTokens = struct {
+            tokens: kit.Tokens = .{},
+            preferences: ?kit.zui_design.Preferences = null,
+            design: usize = 0,
+
+            fn follow(view_tokens: *ViewTokens, appearance: *const kit.AppearanceState, preferences: kit.zui_design.Preferences) void {
+                const design = appearance.designIndex();
+                if (view_tokens.preferences) |current| if (design == view_tokens.design and std.meta.eql(current, preferences)) return;
+                view_tokens.preferences = preferences;
+                view_tokens.design = design;
+                var resolved_design = appearance.designs[design];
+                if (appearance.typefaces) |typefaces| resolved_design.type.typefaces = typefaces;
+                _ = kit.zui_design.resolve(resolved_design, preferences, &view_tokens.tokens);
+            }
+        };
+
         const Look = struct {
             colors: kit.Colors,
             text_scale: f32,
@@ -202,22 +220,22 @@ pub fn Using(comptime kit: type) type {
             fonts: kit.Fonts,
             tokens: *const kit.Tokens,
 
-            fn of(view: View, shell: *const Shell, appearance: *kit.Appearance) Look {
+            fn of(view: View, shell: *const Shell, view_tokens: *ViewTokens) Look {
                 const compact = view.density == .compact;
                 const text_scale = shell.text_scale * view.text_factor;
-                var preferences = kit.preferencesOf(shell.system_environment, shell.preference_choices.*);
+                var preferences = shell.preferences;
                 if (view.theme) |theme| preferences.theme = theme;
                 if (view.contrast) |contrast| preferences.contrast = contrast;
                 preferences.text_scale = text_scale;
                 if (compact) {
-                    var factors = preferences.factors orelse kit.designs.all[shell.preference_choices.design].design.factors;
+                    var factors = shell.appearance.factors();
                     factors.spacing = .compact;
                     preferences.factors = factors;
                 }
-                appearance.follow(shell.preference_choices.design, preferences, shell.fonts);
+                view_tokens.follow(shell.appearance, preferences);
                 return .{
-                    .tokens = &appearance.tokens,
-                    .colors = appearance.colors(),
+                    .tokens = &view_tokens.tokens,
+                    .colors = view_tokens.tokens.colors.get(.idle),
                     .text_scale = text_scale,
                     .padding = if (compact) 8 else 14,
                     .gap = if (compact) 4 else 8,

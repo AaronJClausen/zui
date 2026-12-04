@@ -473,7 +473,13 @@ test "Settings › Appearance › Map rendering sets what the map draws" {
     defer page.deinit();
     page.harness.tour.screens.settings.section = .appearance;
     page.harness.ui.release(page.harness.settledFrame(.settings, default_window));
-    try page.harness.click(zui.Id.of("settings.map_rendering").indexedChild("segment", 2));
+    const full = zui.Id.of("settings.map_rendering").indexedChild("segment", 0);
+    for (0..150) |_| {
+        if (page.harness.ui.focused(full)) break;
+        page.harness.pressKey(.tab);
+    } else return error.NotReached;
+    page.harness.pressKey(.right);
+    page.harness.pressKey(.right);
     try testing.expectEqual(.flat, page.map().rendering);
 }
 

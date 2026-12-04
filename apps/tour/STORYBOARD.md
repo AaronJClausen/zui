@@ -654,18 +654,24 @@ app's settings.
 ```text
 ┌ Settings ─────────────────────────────────────────────────────────────────────┐
 │ ┌──────────────────┐ ┌ Appearance ──────────────────────────────────────────┐ │
-│ │ Profile          │ │ Design      [Berthline (default) ▾] Fluent · Adwaita · │ │
-│ │ ▸ Appearance     │ │             Breeze                                   │ │
-│ │ Notifications    │ │ Theme       (Light | Dark | System)                  │ │
-│ │ Units & time     │ │ Accent      [■ #2f62e9 ▾]  (color picker popover)    │ │
-│ │ Port rules       │ │ High contrast [System (Off) ▾]                       │ │
-│ │ Simulation       │ │ Density     (Compact | Comfortable | Roomy)          │ │
-│ │ Performance      │ │ Text size   [━━━●━━━━━━] 150%                        │ │
-│ │ Accessibility    │ │ Color adjustments [Off ▾]                            │ │
-│ │ Developer        │ │ Layout direction (Left to right | Right to left)     │ │
-│ │ About            │ │ Map rendering (Full | Reduced | Flat)                │ │
-│ └──────────────────┘ │ ┌ Preview ───────────────────────────────────────┐   │ │
-│                      │ │ a Schedule card, a table row, a button, a chip  │   │ │
+│ │ Profile          │ │ Design      [Default ▾]  Fluent · Libadwaita · …      │ │
+│ │ ▸ Appearance     │ │ Density     (Compact | Comfortable | Roomy | Custom) │ │
+│ │ Notifications    │ │ Spacing     [━━●━━] Comfortable                      │ │
+│ │ Units & time     │ │ Text size   [━━●━━] Regular                          │ │
+│ │ Port rules       │ │ Typeface    (Berthline's own | Monospace | Comic …)  │ │
+│ │ Simulation       │ │ Corner shape (Round | Continuous | Chamfer)          │ │
+│ │ Performance      │ │ Corners     [━━●━━] Smooth                           │ │
+│ │ Accessibility    │ │ Border width [━●━━] Thin                             │ │
+│ │ Developer        │ │ Accent      [System (…)] ■ ■ ■ ■ ■ ■ ■ ■ [More colors]│ │
+│ │ About            │ ├ Light or dark ───────────────────────────────────────┤ │
+│ └──────────────────┘ │ Theme       (System (Dark) | Light | Dark)           │ │
+│                      │ [Reset appearance]                                   │ │
+│                      ├ Display ─────────────────────────────────────────────┤ │
+│                      │ Layout direction (Left to right | Right to left)     │ │
+│                      │ Map rendering (Full | Reduced | Flat)                │ │
+│                      │ Zoom        [-] 100% [+]                             │ │
+│                      │ ┌ Preview ───────────────────────────────────────┐   │ │
+│                      │ │ a card, a button and status chips              │   │ │
 │                      │ └────────────────────────────────────────────────┘   │ │
 │                      └──────────────────────────────────────────────────────┘ │
 └───────────────────────────────────────────────────────────────────────────────┘
@@ -674,20 +680,22 @@ app's settings.
 | Section | Settings | Where it shows |
 |---|---|---|
 | Profile | name, initials or photo (`avatar`), email, role | the title bar, the Dashboard's greeting, the captain portal's sender |
-| Appearance | design (`11-polish:47-design-switcher`), theme, accent (`colorPicker`, re-seeding the tokens), high contrast, density, text size, color adjustments, layout direction, map rendering, zoom | every page at once; a color adjustment also re-colors vessel status on the map and the chart's series |
+| Appearance | `zui_appearance`'s panel of the look, every setting `zui_design` describes in it (design, density, spacing, text size, typeface, corner shape, corners, border width, accent), and of light or dark; then the tour's own: layout direction, map rendering, zoom | every page at once |
 | Notifications | per category (requests, incidents, weather, ETA changes): in app, on the desktop, both or none; quiet hours (two `timePicker`s); a *Send test* button | the bell, toasts, the host's notifications |
 | Units & time | knots or km/h; metres or feet; port time or UTC; 24-hour or 12-hour | every readout, the timeline's ticks, the portal |
 | Port rules | under-keel clearance, the berthing wind limit (the model holds one for every berth), the tugs by length and in high wind, reefer priority, grid soft cap, as a `propertyGrid` with changed-from-default dots | the model, so the Schedule, the map's channel band, the portal's windows and the grid (§4.2) |
 | Simulation | scenario (Spring tides, Night gale, Peak season, Quiet Sunday), speed, weather severity, traffic volume, *Restart scenario* | the whole port; a restart is identical each time, which a `banner` notes |
 | Performance | the readout (hidden, status bar, status bar and strip), live mode, the 1 Hz refresh, *Open frame inspector* | the status bar (§7) |
-| Accessibility | reduced motion, focus always visible, larger targets | every animation, ring and control |
+| Accessibility | `zui_appearance`'s panel of the other needs: high contrast, reduce transparency, text scale, color adjustments, reduce motion, target size (larger targets for a finger) | every animation, surface, text and control; a color adjustment also re-colors vessel status on the map and the chart's series |
 | Developer | `zui_debug` panel (F12), *Stress scenarios* (§5.13), *Watch window* | — |
 | About | Berthline's version, and *About zui* (§5.15) | — |
 
 - **Out front:** the settings are real and spread; a `groupBox` per
   group, a `labeledRowWith` per setting with its description,
   `segmented`, `slider`, `dropdown`, `toggle`, `colorPicker`,
-  `propertyGrid`.
+  `propertyGrid`. Appearance and Accessibility are `zui_appearance`'s
+  panels, in the tour's words, so a setting `zui_design` describes later
+  shows there with no edit to the tour.
 - **In support:** the tokens resolve again only in the frame a choice
   changes; a choice set "System" follows the host's environment until
   the user overrides it.

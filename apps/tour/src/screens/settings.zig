@@ -1,10 +1,11 @@
 const std = @import("std");
 const shared = @import("../shared.zig");
-const messages_module = @import("../messages.zig");
+const zui_design = @import("zui_design");
+const zui_appearance = @import("zui_appearance");
+const Setting = zui_design.Setting;
 
 const section_list_width = 220;
 const zoom_step_button_width = 28;
-const text_size_value_width = 48;
 const preview_emphases = [_]shared.Emphasis{ .accent, .success, .warning, .danger };
 const extra_vessels_step = 100;
 const stress_rings_step = 500;
@@ -29,12 +30,36 @@ pub const rules_id: shared.zui.Id = .of("settings.rules");
 /// The Simulation section's banner, whose action restarts the scenario.
 pub const restart_banner_id: shared.zui.Id = .of("settings.simulation.restart");
 
-/// The Appearance section's dropdown of the designs the tour is drawn in.
-pub const design_id: shared.zui.Id = .of("settings.design");
+/// The Appearance section's panel of the look and light or dark; a
+/// setting's control is `appearance_id.child("<setting>")`.
+pub const appearance_id: shared.zui.Id = .of("settings.appearance");
+/// The Accessibility section's panel of the other needs; a setting's
+/// control is `accessibility_id.child("<setting>")`.
+pub const accessibility_id: shared.zui.Id = .of("settings.accessibility");
 
 /// The `navigationList` of the Settings page's sections; its row for a
 /// section is `sections_id.indexedChild("item", @intFromEnum(section))`.
 pub const sections_id: shared.zui.Id = .of("settings.sections");
+
+/// The needs the Appearance section shows beside the look: light
+/// or dark, and the page's color once `zui_design` describes it.
+const needs_beside_look: []const Setting = beside: {
+    var listed: []const Setting = &.{.theme};
+    if (@hasField(Setting, "page")) listed = listed ++ .{@field(Setting, "page")};
+    break :beside listed;
+};
+
+/// The Appearance section's settings: the look, and light or dark.
+pub const appearance_settings: []const Setting = zui_appearance.look ++ needs_beside_look;
+
+/// The Accessibility section's settings: every other need.
+pub const accessibility_settings: []const Setting = others: {
+    var listed: []const Setting = &.{};
+    for (zui_appearance.needs) |need| {
+        if (std.mem.indexOfScalar(Setting, needs_beside_look, need) == null) listed = listed ++ .{need};
+    }
+    break :others listed;
+};
 
 pub fn Using(comptime kit: type) type {
     const zui = kit.zui;
@@ -71,46 +96,49 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        fn Fixed(comptime T: type) type {
-            return struct { value: T, label: messages_module.Messages.Key };
-        }
+        /// What a setting's words are read from in the catalog, where its
+        /// row kept a name from before the settings were `zui_design`'s;
+        /// any other setting's are `settings_<setting>`.
+        const word_stems = .{
+            .contrast = "settings_high_contrast",
+            .color_adjustment = "settings_color_adjustments",
+            .reduced_motion = "settings_reduce_motion",
+            .reduced_transparency = "settings_reduce_transparency",
+            .corner_radius = "settings_corners",
+        };
 
-        const fixed_themes = [_]Fixed(zui.Environment.Theme){ .{ .value = .light, .label = .settings_light }, .{ .value = .dark, .label = .settings_dark } };
-        const fixed_contrasts = [_]Fixed(zui.Environment.Contrast){ .{ .value = .normal, .label = .settings_off }, .{ .value = .high, .label = .settings_on } };
-        const fixed_switches = [_]Fixed(bool){ .{ .value = false, .label = .settings_off }, .{ .value = true, .label = .settings_on } };
-
-        fn colorAdjustmentLabels(shell: *const Shell) [std.enums.values(kit.zui_design.ColorAdjustment).len][]const u8 {
-            var listed: [std.enums.values(kit.zui_design.ColorAdjustment).len][]const u8 = undefined;
-            for (&listed, std.enums.values(kit.zui_design.ColorAdjustment)) |*label, adjustment| label.* = switch (adjustment) {
-                .off => shell.message(.settings_off, .{}),
-                .red_green_protan => shell.message(.settings_color_adjustment_protan, .{}),
-                .red_green_deutan => shell.message(.settings_color_adjustment_deutan, .{}),
-                .blue_yellow => shell.message(.settings_color_adjustment_tritan, .{}),
-                .monochrome => shell.message(.settings_color_adjustment_monochrome, .{}),
+        /// `zui_appearance`'s words from the catalog: each setting's label
+        /// is the message `<stem>`, its description `<stem>_description`,
+        /// and each value's `<stem>_<value>`; a message the catalog lacks
+        /// stays `zui_appearance`'s English.
+        fn appearanceWords(shell: *const Shell) zui_appearance.Words {
+            var words: zui_appearance.Words = .{
+                .system = shell.message(.settings_system, .{}),
+                .system_says = shell.message(.settings_system_says, .{}),
+                .custom = shell.message(.settings_custom, .{}),
+                .on = shell.message(.settings_on, .{}),
+                .off = shell.message(.settings_off, .{}),
+                .more_colors = shell.message(.settings_more_colors, .{}),
+                .groups = .{ .look = shell.message(.settings_section_appearance, .{}), .needs = shell.message(.settings_section_accessibility, .{}) },
             };
-            return listed;
-        }
-
-        /// A dropdown whose first option, "System (<what the system
-        /// says>)", sets `chosen` to null, and whose others fix it.
-        fn systemDropdown(ui: *Ui, shell: *const Shell, id: zui.Id, comptime T: type, chosen: *?T, system: T, comptime fixed: []const Fixed(T), name: []const u8) bool {
-            var labels: [fixed.len + 1][]const u8 = undefined;
-            labels[0] = shell.message(.settings_system, .{});
-            var selected: usize = 0;
-            inline for (fixed, 1..) |option, index| {
-                labels[index] = shell.message(option.label, .{});
-                if (option.value == system) labels[0] = shell.message(.settings_system_with, .{ .choice = labels[index] });
-                if (chosen.*) |value| if (value == option.value) {
-                    selected = index;
-                };
+            inline for (comptime std.enums.values(Setting)) |setting| {
+                const name = @tagName(setting);
+                const stem = if (@hasField(@TypeOf(word_stems), name)) @field(word_stems, name) else "settings_" ++ name;
+                const word = &@field(words.settings, name);
+                if (comptime messageNamed(stem)) |key| word.label = shell.message(key, .{});
+                if (comptime messageNamed(stem ++ "_description")) |key| word.description = shell.message(key, .{});
+                const Value = zui_design.ValueOf(setting);
+                if (@typeInfo(Value) == .@"enum") {
+                    inline for (@typeInfo(Value).@"enum".fields) |tag| {
+                        if (comptime messageNamed(stem ++ "_" ++ tag.name)) |key| @field(word.values, tag.name) = shell.message(key, .{});
+                    }
+                }
             }
-            if (!shell.widgets.dropdown(ui, id, &selected, &labels, .{ .label = name })) return false;
-            chosen.* = if (selected == 0) null else fixed[selected - 1].value;
-            return true;
+            return words;
         }
 
-        fn sendReducedMotion(shell: *const Shell) void {
-            shell.changeEnvironment(.{ .reduced_motion = shell.preference_choices.reduced_motion orelse shell.system_environment.reduced_motion });
+        fn messageNamed(comptime name: []const u8) ?kit.Messages.Key {
+            return if (@hasField(kit.Messages.Key, name)) @field(kit.Messages.Key, name) else null;
         }
 
         /// Every setting Berthline has, a section at a time: a list of the
@@ -118,11 +146,6 @@ pub fn Using(comptime kit: type) type {
         /// row with what it changes beneath its name.
         pub const SettingsPage = struct {
             section: Section = .profile,
-            /// The slider's own value, kept while the system's text size is
-            /// followed, so turning that off starts from where it was.
-            text_scale: f32 = 1,
-            accent_open: bool = false,
-            accent: zui.Color = .black,
             /// Rules sent to the port that its snapshot does not show yet,
             /// in the run they were sent in.
             sent_rules: ?SentRules = null,
@@ -148,7 +171,7 @@ pub fn Using(comptime kit: type) type {
                 defer area.end(ui);
                 const changed = switch (page.section) {
                     .profile => profile(ui, shell, &tour.settings.profile),
-                    .appearance => page.appearance(ui, shell, tour),
+                    .appearance => appearance(ui, shell, tour),
                     .notifications => notifications(ui, shell, &tour.settings.notifications, &tour.toasts),
                     .units_and_time => unitsAndTime(ui, shell, &tour.settings.units),
                     .port_rules => portRules(page, ui, shell),
@@ -160,114 +183,42 @@ pub fn Using(comptime kit: type) type {
                 };
                 if (changed) ui.requestFrame();
             }
-
-            fn appearance(page: *SettingsPage, ui: *Ui, shell: *const Shell, tour: anytype) bool {
-                const widgets = shell.widgets;
-                const chosen = shell.preference_choices;
-                var changed = false;
-                const group = widgets.groupBox(ui, .of("settings.appearance"), shell.message(.settings_section_appearance, .{}), .{ .description = shell.message(.settings_appearance_description, .{}) });
-
-                widgets.labeledRowWith(ui, shell.message(.settings_design, .{}), .{ .description = shell.message(.settings_design_description, .{}) });
-                changed = widgets.dropdown(ui, design_id, &chosen.design, kit.designs.labels, .{ .label = shell.message(.settings_design, .{}) }) or changed;
-                ui.close();
-
-                const system = shell.system_environment;
-                widgets.labeledRowWith(ui, shell.message(.settings_theme, .{}), .{ .description = shell.message(.settings_theme_description, .{}), .divider_above = true });
-                changed = systemDropdown(ui, shell, .of("settings.theme"), zui.Environment.Theme, &chosen.theme, system.theme, &fixed_themes, shell.message(.settings_theme, .{})) or changed;
-                ui.close();
-
-                widgets.labeledRowWith(ui, shell.message(.settings_accent, .{}), .{ .description = shell.message(.settings_accent_description, .{}), .divider_above = true });
-                var hex_bytes: [8]u8 = undefined;
-                var system_accent_bytes: [8]u8 = undefined;
-                const system_accent_label = if (system.accent) |system_accent| shell.message(.settings_system_with, .{ .choice = std.fmt.bufPrint(&system_accent_bytes, "#{x:0>2}{x:0>2}{x:0>2}", .{ system_accent.r, system_accent.g, system_accent.b }) catch "" }) else shell.message(.settings_system_none, .{});
-                if (widgets.button(ui, .of("settings.accent.reset"), system_accent_label, .{ .variant = .tertiary, .size = .small, .disabled = chosen.accent == null })) {
-                    chosen.accent = null;
-                    changed = true;
-                }
-                const accent = shell.colors.get(.accent);
-                const opening = ui.clicked(accent_id) and !page.accent_open;
-                if (opening) page.accent = accent;
-                _ = widgets.button(ui, accent_id, std.fmt.bufPrint(&hex_bytes, "#{x:0>2}{x:0>2}{x:0>2}", .{ accent.r, accent.g, accent.b }) catch shell.message(.settings_accent, .{}), .{ .variant = .secondary, .size = .small });
-                if (widgets.popover(ui, accent_id.child("panel"), accent_id, &page.accent_open, .{ .label = shell.message(.settings_accent, .{}) })) |panel| {
-                    if (kit.zui_widgets_data.of(widgets).colorPicker(ui, accent_picker_id, &page.accent, .{ .alpha = false, .label = shell.message(.settings_accent, .{}) })) {
-                        chosen.accent = page.accent;
-                        changed = true;
-                    }
-                    if (opening) ui.requestFocus(accent_picker_id.child("hue"));
-                    panel.end(ui);
-                }
-                ui.close();
-
-                widgets.labeledRowWith(ui, shell.message(.settings_high_contrast, .{}), .{ .description = shell.message(.settings_high_contrast_description, .{}), .divider_above = true });
-                changed = systemDropdown(ui, shell, .of("settings.contrast"), zui.Environment.Contrast, &chosen.contrast, system.contrast, &fixed_contrasts, shell.message(.settings_high_contrast, .{})) or changed;
-                ui.close();
-
-                widgets.labeledRowWith(ui, shell.message(.settings_density, .{}), .{ .description = shell.message(.settings_density_description, .{}), .divider_above = true });
-                changed = widgets.segmented(ui, .of("settings.density"), &chosen.density, .{ .label = shell.message(.settings_density, .{}), .labels = shell.tagLabels(@TypeOf(chosen.density), "settings_density_", "") }) or changed;
-                ui.close();
-
-                var follows_system_text = chosen.text_scale == null;
-                widgets.labeledRowWith(ui, shell.message(.settings_text_size, .{}), .{ .description = shell.message(.settings_text_size_description, .{}), .divider_above = true });
-                const system_text_label = shell.message(.settings_system_text_size, .{ .percent = std.math.lossyCast(i32, @round(system.text_scale * 100)) });
-                if (widgets.checkbox(ui, .of("settings.system_text"), system_text_label, &follows_system_text, .{})) {
-                    chosen.text_scale = if (follows_system_text) null else page.text_scale;
-                    changed = true;
-                }
-                ui.close();
-                widgets.labeledRowWith(ui, "", .{});
-                if (widgets.slider(ui, .of("settings.text_scale"), &page.text_scale, .{ .min = kit.text_scale_range[0], .max = kit.text_scale_range[1], .step = 0.05, .disabled = follows_system_text, .label = shell.message(.settings_text_size, .{}) })) {
-                    chosen.text_scale = page.text_scale;
-                    changed = true;
-                }
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(text_size_value_width) }, .child_alignment = .{ .x = .end } } });
-                shell.print(ui, .caption, "{d:.0}%", .{shell.preferences.text_scale * 100});
-                ui.close();
-                ui.close();
-
-                widgets.labeledRowWith(ui, shell.message(.settings_color_adjustments, .{}), .{ .description = shell.message(.settings_color_adjustments_description, .{}), .divider_above = true });
-                var adjustment_index: usize = @intFromEnum(chosen.color_adjustment);
-                const adjustment_labels = colorAdjustmentLabels(shell);
-                if (widgets.dropdown(ui, .of("settings.color_adjustment"), &adjustment_index, &adjustment_labels, .{ .label = shell.message(.settings_color_adjustments, .{}) })) {
-                    chosen.color_adjustment = @enumFromInt(adjustment_index);
-                    changed = true;
-                }
-                ui.close();
-
-                var direction = ui.environment().direction;
-                widgets.labeledRowWith(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}), .divider_above = true });
-                if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) shell.changeEnvironment(.{ .direction = direction });
-                ui.close();
-
-                widgets.labeledRowWith(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
-                changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", "") }) or changed;
-                ui.close();
-
-                widgets.labeledRowWith(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
-                {
-                    ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
-                    defer ui.close();
-                    const step_width: zui.Sizing = .fixed(zoom_step_button_width);
-                    if (widgets.button(ui, .of("settings.zoom_out"), "-", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom - 0.1);
-                    var zoom_bytes: [16]u8 = undefined;
-                    if (widgets.button(ui, .of("settings.zoom_reset"), std.fmt.bufPrint(&zoom_bytes, "{d:.0}%", .{tour.zoom * 100}) catch shell.message(.settings_zoom, .{}), .{ .variant = .secondary, .size = .small })) tour.setZoom(1);
-                    if (widgets.button(ui, .of("settings.zoom_in"), "+", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom + 0.1);
-                }
-                ui.close();
-
-                widgets.labeledRowWith(ui, "", .{ .divider_above = true });
-                if (widgets.button(ui, .of("settings.reset"), shell.message(.settings_reset_appearance, .{}), .{ .variant = .secondary, .size = .small, .disabled = std.meta.eql(chosen.*, kit.PreferenceChoices{}) })) {
-                    const motion_was_fixed = chosen.reduced_motion != null;
-                    chosen.* = .{};
-                    if (motion_was_fixed) sendReducedMotion(shell);
-                    changed = true;
-                }
-                ui.close();
-                group.end(ui);
-
-                preview(ui, shell);
-                return changed;
-            }
         };
+
+        fn appearance(ui: *Ui, shell: *const Shell, tour: anytype) bool {
+            const widgets = shell.widgets;
+            var words = appearanceWords(shell);
+            words.groups.needs = shell.message(.settings_light_or_dark, .{});
+            words.reset = shell.message(.settings_reset_appearance, .{});
+            shell.appearance.words = words;
+            var changed = zui_appearance.of(widgets).panel(ui, appearance_id, appearance_settings, shell.appearance);
+
+            const group = widgets.groupBox(ui, .of("settings.display"), shell.message(.settings_display, .{}), .{ .description = shell.message(.settings_display_description, .{}) });
+            var direction = ui.environment().direction;
+            widgets.labeledRowWith(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}) });
+            if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) shell.changeEnvironment(.{ .direction = direction });
+            ui.close();
+
+            widgets.labeledRowWith(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
+            changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", "") }) or changed;
+            ui.close();
+
+            widgets.labeledRowWith(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
+            {
+                ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
+                defer ui.close();
+                const step_width: zui.Sizing = .fixed(zoom_step_button_width);
+                if (widgets.button(ui, .of("settings.zoom_out"), "-", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom - 0.1);
+                var zoom_bytes: [16]u8 = undefined;
+                if (widgets.button(ui, .of("settings.zoom_reset"), std.fmt.bufPrint(&zoom_bytes, "{d:.0}%", .{tour.zoom * 100}) catch shell.message(.settings_zoom, .{}), .{ .variant = .secondary, .size = .small })) tour.setZoom(1);
+                if (widgets.button(ui, .of("settings.zoom_in"), "+", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom + 0.1);
+            }
+            ui.close();
+            group.end(ui);
+
+            preview(ui, shell);
+            return changed;
+        }
 
         const SentRules = struct { run: u32, rules: kit.port.Rules, reefers_first: bool };
         const RulesChange = struct { run: u32, under_keel_clearance_decimetres: u16, withdrawn: i32 };
@@ -443,9 +394,7 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        const accent_id: zui.Id = .of("settings.accent");
         const map_rendering_id: zui.Id = .of("settings.map_rendering");
-        const accent_picker_id: zui.Id = .of("settings.accent.picker");
 
         fn profile(ui: *Ui, shell: *const Shell, chosen: *shared.Profile) bool {
             const widgets = shell.widgets;
@@ -554,32 +503,10 @@ pub fn Using(comptime kit: type) type {
         }
 
         fn accessibility(ui: *Ui, shell: *const Shell) bool {
-            const widgets = shell.widgets;
-            const chosen = shell.preference_choices;
-            var changed = false;
-            const group = widgets.groupBox(ui, .of("settings.accessibility"), shell.message(.settings_section_accessibility, .{}), .{});
-            const system = shell.system_environment;
-            widgets.labeledRowWith(ui, shell.message(.settings_reduce_motion, .{}), .{ .description = shell.message(.settings_reduce_motion_description, .{}) });
-            if (systemDropdown(ui, shell, .of("settings.reduced_motion"), bool, &chosen.reduced_motion, system.reduced_motion, &fixed_switches, shell.message(.settings_reduce_motion, .{}))) {
-                sendReducedMotion(shell);
-                changed = true;
-            }
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_reduce_transparency, .{}), .{ .description = shell.message(.settings_reduce_transparency_description, .{}), .divider_above = true });
-            changed = systemDropdown(ui, shell, .of("settings.reduced_transparency"), bool, &chosen.reduced_transparency, system.reduced_transparency, &fixed_switches, shell.message(.settings_reduce_transparency, .{})) or changed;
-            ui.close();
-            var larger_targets = chosen.pointer == .coarse;
-            widgets.labeledRowWith(ui, shell.message(.settings_larger_targets, .{}), .{ .description = shell.message(.settings_larger_targets_description, .{}), .divider_above = true });
-            if (widgets.toggle(ui, .of("settings.larger_targets"), "", &larger_targets, .{ .label = shell.message(.settings_larger_targets, .{}) })) {
-                chosen.pointer = if (larger_targets) .coarse else .fine;
-                changed = true;
-            }
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_corners, .{}), .{ .description = shell.message(.settings_corners_description, .{}), .divider_above = true });
-            changed = widgets.segmented(ui, .of("settings.corners"), &chosen.corners, .{ .label = shell.message(.settings_corners, .{}), .labels = shell.tagLabels(@TypeOf(chosen.corners), "settings_corners_", "") }) or changed;
-            ui.close();
-            group.end(ui);
-            return changed;
+            var words = appearanceWords(shell);
+            words.reset = shell.message(.settings_reset_accessibility, .{});
+            shell.appearance.words = words;
+            return zui_appearance.of(shell.widgets).panel(ui, accessibility_id, accessibility_settings, shell.appearance);
         }
 
         fn developer(ui: *Ui, shell: *const Shell, tour: anytype) bool {

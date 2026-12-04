@@ -291,8 +291,10 @@ pub fn Tour(comptime kit: type) type {
         host_waker: ?zui.Waker = null,
         started_at: zui.Instant,
         fonts: kit.Fonts,
-        appearance: kit.Appearance = .{},
-        preference_choices: kit.PreferenceChoices = .{},
+        /// The tour's fonts of each face, which every design is set in.
+        typefaces: zui.design.Typefaces = .initFill(null),
+        /// Set in `typefaces` from `init` on.
+        appearance: kit.AppearanceState = kit.appearance_offered,
         /// The environment as the host reported it, the system's, which
         /// the tour's own environment changes do not reach. Dark until a
         /// host reports a theme, so the tour opens dark where none does.
@@ -361,7 +363,8 @@ pub fn Tour(comptime kit: type) type {
         /// `fonts` are the ids `kit.Text.init` gave the tour's typefaces.
         /// The tour stays where it is from here on.
         pub fn init(tour: *Self, io: std.Io, started_at: zui.Instant, fonts: kit.Fonts) void {
-            tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined };
+            tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined, .typefaces = kit.typefacesOf(fonts) };
+            tour.appearance.typefaces = &tour.typefaces;
             tour.messages = messages_module.initIn(&tour.messages_memory);
             tour.settings.init();
             tour.port_feed.init(io, .{ .snapshot = &tour.sources.port_snapshot, .events = &tour.sources.port_events, .telemetry = &tour.sources.port_telemetry }, port_scenario_indices[0]);
@@ -390,7 +393,10 @@ pub fn Tour(comptime kit: type) type {
             for (events) |event| switch (event) {
                 .environment => |change| {
                     tour.system_environment.apply(change);
-                    if (change == .reduced_motion) if (tour.preference_choices.reduced_motion) |fixed| tour.environment_changes.push(.{ .reduced_motion = fixed });
+                    if (change == .reduced_motion) {
+                        tour.appearance.system_reduced_motion = change.reduced_motion;
+                        if (tour.appearance.choices.reduced_motion) |fixed| tour.environment_changes.push(.{ .reduced_motion = fixed });
+                    }
                 },
                 else => {},
             };
@@ -458,14 +464,15 @@ pub fn Tour(comptime kit: type) type {
 
         fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
-            tour.appearance.follow(tour.preference_choices.design, kit.preferencesOf(&tour.system_environment, tour.preference_choices), tour.fonts);
-            return .init(&tour.messages, tour.io, seconds, tour.fonts, &tour.appearance, &tour.preference_choices, &tour.system_environment, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
+            const followed = tour.appearance.follow(&kit.fittedEnvironment(&tour.system_environment));
+            if (followed.pass_on) |change| tour.environment_changes.push(change);
+            return .init(&tour.messages, tour.io, seconds, tour.fonts, &tour.appearance, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
         }
 
         /// The color the tour's page is drawn on, for a renderer to clear
         /// to; valid once a frame has been declared.
         pub fn background(tour: *const Self) zui.Color {
-            return tour.appearance.colors().get(.background);
+            return tour.appearance.tokens.colors.get(.idle).get(.background);
         }
 
         pub fn declare(tour: *Self, ui: *Ui) void {

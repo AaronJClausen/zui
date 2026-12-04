@@ -65,4 +65,32 @@ setting. The tour's words fill `zui_appearance.Words`.
 
 **Spec.** §18.3, §18.10, §19.17.
 
-**Status.** Not started.
+**Status.** Done. The tour keeps one `zui_appearance.State`,
+`Tour.appearance`: `designs.all`'s designs and labels, the tour's fonts
+of each face as one `zui.design.Typefaces` given once, and its tokens,
+followed each frame from the host's environment with the text scale held
+to 0.5–2, reduced motion passed on. `Kit.PreferenceChoices`,
+`Kit.Appearance`, `preferencesOf`, `backgroundWith` and `designWith` are
+gone; `--design` and the terminal's `--dump --design` call
+`chooseDesign`, and the dues statement resolves its six views from the
+state. `theme` is in `needs` in `zui_design.settings`, so the tour
+builds its Appearance list itself: `zui_appearance.look`, then `theme`,
+and `page` once `zui_design` describes it, with no edit; Accessibility
+lists every other need. The Appearance panel titles its `needs` box
+"Light or dark"; the tour's own layout direction, map rendering and zoom
+follow in a Display box. `systemDropdown` and every per-row control are
+gone: "Larger targets" is the `pointer` setting's `.coarse`, the corners
+row `corner_radius`, the text size row `text_scale`. The words come from
+the catalog, a setting's label from `settings_<stem>`, its description
+and each value from `<stem>_description` and `<stem>_<value>`, the old
+rows' keys kept as stems. New tests: every setting `zui_design`
+describes is reached by Tab and changed by keyboard in pixels and in
+cells; choosing Professional shows its factors in their rows, a corner
+radius then makes Design read "Custom" and keeps Density, a spacing
+makes Density "Custom"; the two lists hold every setting once. The
+audits of every screen in every design, light and dark, pass, as do
+`zig build test` in `apps/tour/`, `smoke` in `renderers/terminal/` and
+`hosts/native/`, `hosts/web/`'s six checks and `zig build gate`. A known
+difference: where no host reports a theme (headless tests, the
+terminal's dump), the tour draws dark while the theme's "System"
+segment, read from `ui.environment()`, says "System (Light)".

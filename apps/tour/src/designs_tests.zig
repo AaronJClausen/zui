@@ -5,14 +5,15 @@ const tour = @import("zui_tour");
 const tests = @import("tests.zig");
 
 const testing = std.testing;
-const design_id: zui.Id = .of("settings.design");
+const design_id = tour.settings_appearance_id.child("design");
 
 /// The tokens `kit`'s tour would resolve for `design` under the
 /// preferences it last followed.
 fn tokensIn(comptime kit: type, app: *const tour.Tour(kit), design: usize) kit.Tokens {
     var tokens: kit.Tokens = .{};
-    const typefaces = kit.typefacesOf(app.fonts);
-    _ = zui_design.resolve(kit.designWith(&typefaces, design), app.appearance.preferences.?, &tokens);
+    var with_fonts = app.appearance.designs[design];
+    with_fonts.type.typefaces = &app.typefaces;
+    _ = zui_design.resolve(with_fonts, app.appearance.preferences.?, &tokens);
     return tokens;
 }
 
@@ -53,27 +54,31 @@ test "the Settings page's design dropdown restyles the running tour from the nex
         const going_down = step < last;
         const design = if (going_down) step + 1 else 2 * last - step - 1;
         _ = try driven.driver.pressKeys(app, Tour.declare, &.{if (going_down) zui.Key.down else zui.Key.up});
-        try testing.expectEqual(design, app.preference_choices.design);
-        _ = try driven.driver.frame(app, Tour.declare, &.{});
         try testing.expectEqual(design, app.appearance.design);
+        try testing.expectEqual(@as(?usize, design), app.appearance.shown(.design));
+        _ = try driven.driver.frame(app, Tour.declare, &.{});
         const expected = tokensIn(kit, app, design);
         try testing.expect(std.meta.eql(expected, app.appearance.tokens));
         try testing.expect(!std.meta.eql(previous, app.appearance.tokens));
-        try testing.expectEqual(kit.backgroundWith(&app.system_environment, app.preference_choices), app.background());
+        try testing.expectEqual(expected.colors.get(.idle).get(.background), app.background());
         previous = app.appearance.tokens;
     }
 }
 
-test "Reset appearance goes back to zui's default design" {
+test "Reset appearance takes the chosen design's own look back, and keeps the design" {
     const kit = tests.KitFor(tests.renderers[0]);
     var harness: tests.Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    harness.tour.preference_choices.design = tour.designs.indexOf("libadwaita").?;
+    const libadwaita = tour.designs.indexOf("libadwaita").?;
+    harness.tour.appearance.chooseDesign(libadwaita);
+    harness.tour.appearance.write(.corner_radius, .bubble);
+    harness.tour.appearance.write(.theme, .light);
     harness.tour.openSettings(.appearance);
     harness.ui.release(harness.frame(tests.default_window));
-    try testing.expectEqual(harness.tour.preference_choices.design, harness.tour.appearance.design);
-    try harness.click(.of("settings.reset"));
-    try testing.expectEqual(@as(usize, 0), harness.tour.preference_choices.design);
-    try testing.expectEqual(@as(usize, 0), harness.tour.appearance.design);
+    try testing.expectEqual(@as(?usize, null), harness.tour.appearance.shown(.design));
+    try harness.click(tour.settings_appearance_id.child("reset"));
+    try testing.expectEqual(libadwaita, harness.tour.appearance.design);
+    try testing.expectEqual(@as(?usize, libadwaita), harness.tour.appearance.shown(.design));
+    try testing.expectEqual(zui_design.Choices{}, harness.tour.appearance.choices);
 }

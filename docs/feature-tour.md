@@ -3076,7 +3076,9 @@ laid out in zui's order and groups with a reset. You keep one `State`:
 each frame `follow` resolves the tokens when a choice or the environment
 changed and hands back the reduced motion to pass on to the environment.
 Its words are a struct of English you replace a field at a time, and a
-panel that lists a setting twice, or none, fails to compile.
+panel that lists a setting twice, or none, fails to compile. The tour's
+Settings › Appearance and Accessibility are two such panels, in the
+tour's own words.
 
 `src/settings_page.zig`
 

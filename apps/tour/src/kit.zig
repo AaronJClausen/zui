@@ -32,6 +32,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const zui_widgets_data = @import("zui_widgets_data");
         pub const zui_widgets_views = @import("zui_widgets_views");
         pub const zui_design = @import("zui_design");
+        pub const zui_appearance = @import("zui_appearance");
         pub const zui_reflect = @import("zui_reflect");
         pub const zui_async = @import("zui_async");
         pub const zui_motion = @import("zui_motion");
@@ -163,104 +164,33 @@ pub fn Kit(comptime spec: Spec) type {
         /// Every design the tour can be drawn in, zui's default first.
         pub const designs = tour_designs;
 
-        /// The tokens the tour and its widgets are styled from, resolved
-        /// again only when the design or the preferences they follow change.
-        pub const Appearance = struct {
-            tokens: Tokens = .{},
-            preferences: ?zui_design.Preferences = null,
-            /// Its place in `designs.all`.
-            design: usize = 0,
-            /// The tour's fonts of each face, which every design is set in.
-            typefaces: zui.design.Typefaces = .initFill(null),
+        /// What the tour keeps of its appearance: the user's choices, the
+        /// design chosen from `designs.all`, and the tokens the tour and its
+        /// widgets are styled from.
+        pub const AppearanceState = zui_appearance.State(Tokens);
 
-            pub fn follow(self: *Appearance, design: usize, preferences: zui_design.Preferences, fonts: Fonts) void {
-                if (self.preferences) |current| if (design == self.design and std.meta.eql(current, preferences)) return;
-                self.preferences = preferences;
-                self.design = design;
-                self.typefaces = typefacesOf(fonts);
-                _ = zui_design.resolve(designWith(&self.typefaces, design), preferences, &self.tokens);
-            }
-
-            pub fn colors(self: *const Appearance) Colors {
-                return self.tokens.colors.get(.idle);
-            }
-        };
-
-        /// What the user chose in Settings over what the system reports:
-        /// each preference the system reports is null while it follows the
-        /// system's. The density, the corners and the accent are the look's
-        /// factors, moved from the chosen design's presets.
-        pub const PreferenceChoices = struct {
-            /// Its place in `designs.all`; zui's default is the first.
-            design: usize = 0,
-            theme: ?zui.Environment.Theme = null,
-            contrast: ?zui.Environment.Contrast = null,
-            text_scale: ?f32 = null,
-            /// Sent to the environment too, which core's motion reads.
-            reduced_motion: ?bool = null,
-            reduced_transparency: ?bool = null,
-            accent: ?zui.Color = null,
-            density: zui.design.Density = .comfortable,
-            color_adjustment: zui_design.ColorAdjustment = .off,
-            /// `.coarse` makes every target as large as a finger needs.
-            pointer: zui.design.Pointer = .fine,
-            corners: zui_design.CornerStep = .as_designed,
-
-            /// These choices as `zui_design` takes them: the chosen
-            /// design's presets moved by the density, the corners and the
-            /// accent, null where nothing moves them.
-            pub fn designChoices(self: PreferenceChoices) zui_design.Choices {
-                const presets = designs.all[self.design].design.factors;
-                var choices: zui_design.Choices = .{
-                    .theme = self.theme,
-                    .contrast = self.contrast,
-                    .reduced_transparency = self.reduced_transparency,
-                    .text_scale = self.text_scale,
-                    .reduced_motion = self.reduced_motion,
-                    .pointer = self.pointer,
-                    .color_adjustment = self.color_adjustment,
-                };
-                zui_design.choose(&choices, presets, .density, self.density);
-                zui_design.choose(&choices, presets, .corner_radius, self.corners.of(presets.corner_radius));
-                zui_design.choose(&choices, presets, .accent, self.accent orelse presets.accent);
-                if (choices.factors.?.eql(presets)) choices.factors = null;
-                return choices;
-            }
-        };
+        /// The appearance of a tour that has not followed an environment
+        /// yet, offering every design in `designs.all`.
+        pub const appearance_offered: AppearanceState = .{ .designs = designs.all_designs, .design_labels = designs.labels };
 
         /// The text scales the tour's layout still fits.
         pub const text_scale_range: [2]f32 = .{ 0.5, 2 };
 
-        /// The user's `choices` over `environment`, the system's as the
-        /// host reported it, the text scale held where the tour's layout
+        /// `environment` with its text scale held where the tour's layout
         /// still fits.
-        pub fn preferencesOf(environment: *const zui.Environment, choices: PreferenceChoices) zui_design.Preferences {
-            var preferences: zui_design.Preferences = .from(environment, choices.designChoices());
-            preferences.text_scale = std.math.clamp(preferences.text_scale, text_scale_range[0], text_scale_range[1]);
-            return preferences;
+        pub fn fittedEnvironment(environment: *const zui.Environment) zui.Environment {
+            var fitted = environment.*;
+            fitted.text_scale = std.math.clamp(fitted.text_scale, text_scale_range[0], text_scale_range[1]);
+            return fitted;
         }
 
         /// The tour's background under `environment`'s preferences, in the
         /// design it starts in, for a renderer to clear to before the tour
         /// has declared a frame.
         pub fn backgroundOf(environment: *const zui.Environment) zui.Color {
-            return backgroundWith(environment, .{});
-        }
-
-        /// The tour's background under `environment`'s preferences and the
-        /// user's `choices`, in the design they choose.
-        pub fn backgroundWith(environment: *const zui.Environment, choices: PreferenceChoices) zui.Color {
             var tokens: Tokens = .{};
-            _ = zui_design.resolve(designs.all[choices.design].design, preferencesOf(environment, choices), &tokens);
+            _ = zui_design.resolve(designs.all[0].design, .from(&fittedEnvironment(environment), .{}), &tokens);
             return tokens.colors.get(.idle).get(.background);
-        }
-
-        /// The design at `design` in `designs.all`, setting its text in
-        /// `typefaces`, the tour's fonts of each face.
-        pub fn designWith(typefaces: *const zui.design.Typefaces, design: usize) zui.design.Design {
-            var with_fonts = designs.all[design].design;
-            with_fonts.type.typefaces = typefaces;
-            return with_fonts;
         }
 
         /// The tour's `fonts` of each face.
@@ -296,10 +226,7 @@ pub fn Kit(comptime spec: Spec) type {
             /// The preferences the tokens were resolved for.
             preferences: zui_design.Preferences,
             /// The tour's, which the Settings page changes.
-            preference_choices: *PreferenceChoices,
-            /// What the host last reported, which a choice the user fixed
-            /// hides from `ui.environment()`.
-            system_environment: *const zui.Environment,
+            appearance: *AppearanceState,
             /// How the port's readouts show their values.
             units: Units,
             /// What the stress scenarios load the Harbour map with.
@@ -323,16 +250,15 @@ pub fn Kit(comptime spec: Spec) type {
             /// The tour's messages, in the language this frame shows.
             messages: *Messages,
 
-            /// `appearance` has followed the preferences of this frame.
-            pub fn init(messages: *Messages, io: std.Io, seconds: f64, fonts: Fonts, appearance: *const Appearance, preference_choices: *PreferenceChoices, system_environment: *const zui.Environment, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices) Shell {
-                const preferences = appearance.preferences orelse preferencesOf(system_environment, preference_choices.*);
+            /// `appearance` has followed the environment of this frame.
+            pub fn init(messages: *Messages, io: std.Io, seconds: f64, fonts: Fonts, appearance: *AppearanceState, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices) Shell {
+                const preferences = appearance.preferences.?;
                 return .{
                     .io = io,
                     .tokens = &appearance.tokens,
-                    .colors = appearance.colors(),
+                    .colors = appearance.tokens.colors.get(.idle),
                     .preferences = preferences,
-                    .preference_choices = preference_choices,
-                    .system_environment = system_environment,
+                    .appearance = appearance,
                     .units = units,
                     .stress = stress,
                     .widgets = .{ .skin = .{ .tokens = &appearance.tokens } },
