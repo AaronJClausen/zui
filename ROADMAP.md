@@ -156,6 +156,18 @@ last package has landed.
 |---|---|---|---|
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
+| `11-polish:64-appearance-in-spec` | `SPEC.md`, `ARCHITECTURE.md`, `CLAUDE.md`, `docs/roadmap/` | | |
+| `11-polish:65-factors-and-presets` | `core/src/design.zig`, `core/zui_design/`, `themes/`, `apps/review/`, `apps/tour/` | `11-polish:64-appearance-in-spec` | |
+| `11-polish:66-colors-from-bases` | `core/src/design.zig`, `core/zui_design/`, `themes/` | `11-polish:64-appearance-in-spec` | |
+| `11-polish:67-appearance-settings` | `core/zui_appearance/`, `core/build.zig`, `build.zig` | `11-polish:65-factors-and-presets` | |
+| `11-polish:68-tour-on-settings` | `apps/tour/`, `hosts/web/` | `11-polish:67-appearance-settings` | |
+| `11-polish:69-border-width` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `apps/tour/` | `11-polish:65-factors-and-presets` | |
+| `11-polish:70-contrast-dial` | `core/zui_design/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:66-colors-from-bases` | |
+| `11-polish:71-page-color` | `core/zui_design/` | `11-polish:65-factors-and-presets`, `11-polish:66-colors-from-bases` | |
+| `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | |
+| `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | |
+| `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | |
+| `11-polish:75-pinned-colors` | `core/src/design.zig`, `core/zui_design/`, `apps/review/` | `11-polish:66-colors-from-bases` | |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | in progress: raylib removed; the sokol renderer and the WebGL renderer on zui_draw; runs clean on Windows (Direct3D 11), its suite passing there on OpenGL; Direct3D pixels against the reference wait on `18-gpu:03-direct3d` |
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-draw` | waiting on `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
@@ -258,6 +270,13 @@ audited" under *Made*:
 - **What is small and waits for nothing, first:** stage 11's open row,
   `26-profile:02-collector`, whose last check is the tour's run, and
   `27-locale:04-pseudo-locale`, which needs only the catalogs.
+- **Appearance from factors and bases,** added on 2026-12-03 at the
+  owner's request, as far forward as its rows can stand:
+  `11-polish:64-appearance-in-spec` to `11-polish:75-pinned-colors` wait
+  only on one another, so they come ahead of wave 1, behind the two rows
+  that wait on CI. `11-polish:65-factors-and-presets` and
+  `11-polish:66-colors-from-bases` follow the spec side by side, and
+  each later row follows one or both.
 - **Wave 1, the oracle:** `17-draw:05-renderers-on-draw`, then
   `11-polish:41-pixel-hashes` and `11-polish:43-test-card-review`,
   redone on the reference, so that wave 2's backends are written under

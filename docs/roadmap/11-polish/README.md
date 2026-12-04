@@ -20,6 +20,18 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started; waits for `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` The test card's review mode | not started; redone on `17-draw:03-cpu-reference` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
+| `11-polish:64-appearance-in-spec` Appearance from factors and bases, in the spec | not started |
+| `11-polish:65-factors-and-presets` Factors, and designs and densities as names for them | not started; waits on `11-polish:64-appearance-in-spec` |
+| `11-polish:66-colors-from-bases` Every color computed from its bases | not started; waits on `11-polish:64-appearance-in-spec` |
+| `11-polish:67-appearance-settings` Appearance settings an application composes | not started; waits on `11-polish:65-factors-and-presets` |
+| `11-polish:68-tour-on-settings` The tour's settings on `zui_appearance` | not started; waits on `11-polish:67-appearance-settings` |
+| `11-polish:69-border-width` Border width as a factor | not started; waits on `11-polish:65-factors-and-presets` |
+| `11-polish:70-contrast-dial` Contrast as a dial | not started; waits on `11-polish:65-factors-and-presets` and `11-polish:66-colors-from-bases` |
+| `11-polish:71-page-color` A page color the user chooses | not started; waits on `11-polish:65-factors-and-presets` and `11-polish:66-colors-from-bases` |
+| `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | not started; waits on `11-polish:66-colors-from-bases` |
+| `11-polish:73-translucent-surfaces` Translucent and blurred surfaces, and their dial | not started; waits on `11-polish:65-factors-and-presets` and `11-polish:72-surface-kinds` |
+| `11-polish:74-automatic-colors` A whole design from an accent alone | not started; waits on `11-polish:66-colors-from-bases` |
+| `11-polish:75-pinned-colors` A design's own color for a role | not started; waits on `11-polish:66-colors-from-bases` |
 
 ### The design system
 
@@ -81,3 +93,50 @@ rather than importing `zui_widgets`. The two other personalities the
 design sketched, in `docs/plans/default-ui-designs/personalities/`, are
 reference for `11-polish:08-zui-themes` and `11-polish:10-samples`, not
 items.
+
+### Appearance from factors and bases
+
+Items 64 to 75, the owner's request of 2026-12-03 after a brainstorm,
+recorded under *Made* in `docs/roadmap/decisions.md`. Today a design is
+a fixed bundle that a user nudges, its colors are four tables, and the
+tour writes every setting's control itself. These items turn that round:
+
+- **The look is a set of factors** a user changes one at a time:
+  spacing, text size, face, corner shape, corner radius, border width
+  and accent. A design is a name for a whole set and a density a name
+  for a spacing and a text size, and each reads "Custom" when the
+  factors match none.
+- **The needs are the user's or the system's,** and no design sets them:
+  light or dark, contrast, color adjustment, transparency, the system's
+  text scale, the pointer and reduced motion. Where the two meet, a need
+  wins.
+- **Every color is computed from bases:** the page's color, the accent,
+  a contrast dial, a transparency dial and the color adjustment. An
+  accent alone gives a whole design, and a developer who wants another
+  gives the bases, a color of their own for a role, or an `.unchecked`
+  one with its reason.
+- **A surface is a kind,** a depth, a tint, a strength and a material,
+  and the roles are names for kinds.
+- **zui draws the settings.** `zui_design` describes each as data, and
+  `zui_appearance` draws any of them as the control its kind deserves,
+  so an application composes the ones it offers and the tour builds none
+  of its own.
+
+How the pieces divide:
+
+- **The core** gains the factors, a surface's kind and the roles for
+  chrome and alternate rows, since `zui_themes` and `zui_widgets` name
+  them and import only `zui` and the modules beneath them.
+- **`zui_design`** resolves from the factors, the needs and the bases,
+  answers the names the factors make, and describes each setting.
+- **`zui_appearance`,** a module on `zui_design`, `zui_widgets` and
+  `zui_widgets_data`, draws the settings.
+- **`zui_themes`** gives each design its factors and its bases.
+- **The tour** declares `zui_appearance`'s panels.
+
+`11-polish:64-appearance-in-spec` writes all of it into SPEC.md first.
+`11-polish:65-factors-and-presets` and `11-polish:66-colors-from-bases`
+follow it side by side, and every later item follows one or both. Each
+item that changes colors holds to one rule: at today's settings every
+shipped design resolves to the colors it has now, and a look that does
+change is judged again in the review.
