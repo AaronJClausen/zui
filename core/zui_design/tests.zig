@@ -783,6 +783,86 @@ fn expectEveryPairMeetsItsTarget(tokens: *const Tokens, contrast_setting: zui.En
     }
 }
 
+const dim: design.Design = .{
+    .name = "dim",
+    .seeds = harbor.seeds,
+    .bases = .{ .dark_page = .{ .lightness = 0.30, .chroma = 0.012, .hue = 250 } },
+};
+
+const warm_paper: design.Design = .{
+    .name = "warm paper",
+    .seeds = harbor.seeds,
+    .bases = .{ .light_page = .{ .lightness = 0.975, .chroma = 0.025, .hue = 88 } },
+};
+
+fn expectSurfacesInTheOrderOfTheirDepth(colors: std.EnumArray(design.ColorRole, zui.Color), theme: zui.Environment.Theme) !void {
+    const deepest_first = [_]design.ColorRole{ .surface_sunken, .background, .surface, .surface_raised, .surface_overlay };
+    for (deepest_first[0 .. deepest_first.len - 1], deepest_first[1..]) |deeper, nearer| {
+        const deeper_lightness = oklab.oklchOfColor(colors.get(deeper)).lightness;
+        const nearer_lightness = oklab.oklchOfColor(colors.get(nearer)).lightness;
+        if (theme == .dark or deeper == .surface_sunken) {
+            try testing.expect(deeper_lightness < nearer_lightness);
+        } else {
+            try testing.expect(deeper_lightness <= nearer_lightness);
+        }
+    }
+}
+
+test "a design's own page, dim or warm paper, resolves at comptime with every pair meeting its target and its surfaces by depth" {
+    const resolved = comptime resolved: {
+        var all: [2][2][2]Tokens = undefined;
+        for ([_]design.Design{ dim, warm_paper }, &all) |own_page, *by_theme| {
+            for (every_theme, by_theme) |theme, *by_contrast| {
+                for (every_contrast, by_contrast) |contrast, *tokens| {
+                    tokens.* = .{};
+                    _ = zui_design.resolve(own_page, .{ .theme = theme, .contrast = contrast }, tokens);
+                }
+            }
+        }
+        break :resolved all;
+    };
+    for (resolved) |by_theme| {
+        for (every_theme, by_theme) |theme, by_contrast| {
+            for (every_contrast, by_contrast) |contrast, tokens| {
+                try expectEveryPairMeetsItsTarget(&tokens, contrast);
+                try expectSurfacesInTheOrderOfTheirDepth(tokens.colors.get(.idle), theme);
+            }
+        }
+    }
+}
+
+test "a design's page is its background, on its hue, and its text lies the rules' distance from it" {
+    for ([_]design.Design{ dim, warm_paper }) |own_page| {
+        for (every_theme) |theme| {
+            var tokens: Tokens = .{};
+            const repairs = zui_design.resolve(own_page, .{ .theme = theme }, &tokens);
+            try testing.expect(repairs.isEmpty());
+            const page = zui_design.pageOf(own_page, theme);
+            const page_shade: palette.Shade = .{ .color = page };
+            try testing.expectEqual(page_shade.encoded(zui.Color), tokens.colors.get(.idle).get(.background));
+            var text = page;
+            text.lightness = std.math.clamp(page.lightness + palette.rules.get(.of(theme, .normal)).roles.get(.on_surface).placement.from_page, 0, 1);
+            const text_shade: palette.Shade = .{ .color = text };
+            try testing.expectEqual(text_shade.encoded(zui.Color), tokens.colors.get(.idle).get(.on_surface));
+        }
+    }
+}
+
+test "a page's lightness, not the theme, picks light's rules or dark's" {
+    var light_page_as_dark = harbor;
+    light_page_as_dark.bases.dark_page = .{ .lightness = 0.9, .chroma = 0.01, .hue = 250 };
+    var tokens: Tokens = .{};
+    _ = zui_design.resolve(light_page_as_dark, .{ .theme = .dark }, &tokens);
+    const colors = tokens.colors.get(.idle);
+    try testing.expect(oklab.oklchOfColor(colors.get(.on_surface)).lightness < 0.5);
+    try testing.expect(oklab.oklchOfColor(colors.get(.surface_sunken)).lightness < oklab.oklchOfColor(colors.get(.background)).lightness);
+}
+
+test "no page gives the resolver's, L 0.979 in light and 0.185 in dark, on the neutral seed's hue and chroma" {
+    try testing.expectEqual(design.Oklch{ .lightness = 0.979, .chroma = 0.01, .hue = 250 }, zui_design.pageOf(harbor, .light));
+    try testing.expectEqual(design.Oklch{ .lightness = 0.185, .chroma = 0.01, .hue = 250 }, zui_design.pageOf(harbor, .dark));
+}
+
 test "a seed of every hue meets every target in every state of every scheme, with nothing repaired" {
     for (0..12) |step| {
         const hue: f32 = @floatFromInt(step * 30);

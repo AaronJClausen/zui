@@ -168,18 +168,24 @@ pub const Repair = repairs_file.Repair;
 /// from `resolved_design` under `preferences`, allocating nothing. It runs
 /// at comptime too, which checks a static design during the build.
 ///
-/// Each seed is a tonal ramp of its hue and chroma, and each role a
-/// lightness on one, per theme and contrast; the seed's own lightness is
-/// not read. An extra role is colored as the built-in role
+/// Every color is placed from the design's page in `preferences.theme`
+/// (`pageOf`): a page at L 0.70 or above by light's rules, a darker one
+/// by dark's, and high contrast moves the page toward white or black. The
+/// surfaces, their text and outlines, and the containers lie at offsets
+/// from the page's lightness, the neutral ones on its hue and chroma; the
+/// fills and the text on them lie at a lightness of their own on their
+/// seed's tonal ramp, whose own lightness is not read. At comptime a
+/// design whose light page is below L 0.70, or whose dark page is not,
+/// fails to compile. An extra role is colored as the built-in role
 /// `builtInRoleOf` names.
 ///
 /// Every pair of `checked_pairs` is moved in lightness until it meets its
 /// target in APCA and WCAG 2, then each pair of status fills is moved
 /// apart until they differ in lightness under every simulated color
 /// vision, and the returned `Repairs` lists each move.
-/// At comptime a move the design's own seeds need is a compile error that
-/// names the lightness that passes; one a chosen accent or a chosen color
-/// vision needs is repaired.
+/// At comptime a move the design's own seeds or pages need is a compile
+/// error that names the lightness that passes; one a chosen accent or a
+/// chosen color vision needs is repaired.
 ///
 /// Each `Elevation` is one shadow, the `shadow` role at the level's alpha,
 /// and a rim in the `rim` role, from `elevation_levels`.
@@ -206,7 +212,7 @@ pub const Repair = repairs_file.Repair;
 /// spacing `trackingFor` its size. The measure is 66 characters of half
 /// the body size.
 ///
-/// Each of `Design.categories` takes the accent's tones for its fill, its
+/// Each of `Design.categories` takes the accent's rules for its fill, its
 /// container and the text on each, on its own hue and chroma, and each
 /// text is moved until it meets its target on its fill or container, as a
 /// role's is, the move returned in `Repairs` with its category. The
@@ -231,12 +237,14 @@ pub const Repair = repairs_file.Repair;
 pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytype) Repairs {
     @setEvalBranchQuota(2_000_000);
     if (@inComptime()) failOnPresetsTheShapesContradict(resolved_design);
+    if (@inComptime()) failOnPagesAcrossTheTurn(resolved_design);
     const factors = preferences.factors orelse resolved_design.factors;
     var repairs: Repairs = .{};
     const palettes = palettesFor(resolved_design, preferences, &repairs);
+    const placed_page = placedPageOf(resolved_design, preferences);
     writeColors(palettes, tokens);
-    writeCategories(resolved_design.categories, .of(preferences.theme, preferences.contrast), &repairs, tokens);
-    elevation.write(palettes.get(.idle), .of(preferences.theme, preferences.contrast), tokens);
+    writeCategories(resolved_design.categories, placed_page, &repairs, tokens);
+    elevation.write(palettes.get(.idle), placed_page.scheme, tokens);
     if (@inComptime()) failOnRepairsTheDesignNeeds(resolved_design, preferences, &repairs);
     const lengths = resolved_design.spacing.get(factors.spacing);
     tokens.spacing = lengths.space;
@@ -283,6 +291,19 @@ fn failOnHalfAnIconFont(resolved_design: Design) void {
         @compileError("zui_design: " ++ resolved_design.name ++ " gives icons but names no icon font in type.fonts.icons to draw them in");
 }
 
+fn failOnPagesAcrossTheTurn(resolved_design: Design) void {
+    const turn = hundredths(palette.turn_lightness);
+    if (resolved_design.bases.light_page) |page| if (page.lightness < palette.turn_lightness)
+        @compileError("zui_design: " ++ resolved_design.name ++ "'s light page is L " ++ hundredths(page.lightness) ++ ", darker than the turn at L " ++ turn ++ "; give a light page at L " ++ turn ++ " or above");
+    if (resolved_design.bases.dark_page) |page| if (page.lightness >= palette.turn_lightness)
+        @compileError("zui_design: " ++ resolved_design.name ++ "'s dark page is L " ++ hundredths(page.lightness) ++ ", at or above the turn at L " ++ turn ++ "; give a dark page below L " ++ turn);
+}
+
+fn hundredths(comptime value: f32) []const u8 {
+    const whole: u32 = @intFromFloat(@round(value * 100));
+    return std.fmt.comptimePrint("{d}.{d:0>2}", .{ whole / 100, whole % 100 });
+}
+
 fn failOnPresetsTheShapesContradict(resolved_design: Design) void {
     const preset = resolved_design.factors.corner_radius;
     const control = resolved_design.shapes.get(.control);
@@ -299,7 +320,7 @@ fn chosenAccentOf(resolved_design: Design, preferences: Preferences) ?zui.Color 
 fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences, repairs: *const Repairs) void {
     for (repairs.slice()) |repair| {
         const moves_chosen_accent = chosenAccentOf(resolved_design, preferences) != null and repair.category == null and
-            (palette.rampOf(repair.foreground, repair.scheme) == .accent or palette.rampOf(repair.background, repair.scheme) == .accent);
+            (palette.rampOf(repair.foreground) == .accent or palette.rampOf(repair.background) == .accent);
         const adapts_to_chosen_color_adjustment = repair.kind != .contrast and preferences.color_adjustment != .off;
         if (moves_chosen_accent or adapts_to_chosen_color_adjustment) continue;
         @compileError(switch (repair.kind) {
@@ -422,12 +443,39 @@ pub const partnerOf = palette.partnerOf;
 /// state layers derive from solved colors.
 pub fn palettesFor(resolved_design: Design, preferences: Preferences, repairs: *Repairs) palette.PalettesByState {
     const chosen_accent = chosenAccentOf(resolved_design, preferences);
-    const ramps = palette.rampSeeds(seedsFor(resolved_design.seeds, preferences.color_adjustment), chosen_accent);
-    const scheme: palette.Scheme = .of(preferences.theme, preferences.contrast);
-    var idle = palette.idlePalette(ramps, scheme, preferences.reduced_transparency, chosen_accent);
+    const placed_page = placedPageOf(resolved_design, preferences);
+    const scheme = placed_page.scheme;
+    const ramps = palette.rampSeeds(seedsFor(resolved_design.seeds, preferences.color_adjustment), placed_page.page, chosen_accent);
+    var idle = palette.idlePalette(ramps, placed_page.lightness, scheme, preferences.reduced_transparency, chosen_accent);
     contrast.solve(&idle, scheme, repairs);
     color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), repairs);
     return palette.stateLayers(idle, contrast.layerShares(idle, scheme));
+}
+
+/// The page a palette is placed from, as the design gives it, the scheme of
+/// its side of the turn and the contrast, and its lightness once that
+/// contrast moves it.
+const PlacedPage = struct {
+    page: design.Oklch,
+    scheme: palette.Scheme,
+    lightness: f32,
+};
+
+fn placedPageOf(resolved_design: Design, preferences: Preferences) PlacedPage {
+    const page = pageOf(resolved_design, preferences.theme);
+    const side: zui.Environment.Theme = if (page.lightness >= palette.turn_lightness) .light else .dark;
+    const scheme: palette.Scheme = .of(side, preferences.contrast);
+    return .{ .page = page, .scheme = scheme, .lightness = palette.pageLightnessIn(page.lightness, scheme) };
+}
+
+/// `resolved_design`'s page in `theme`: its own, or the resolver's
+/// lightness on its neutral seed's hue and chroma.
+pub fn pageOf(resolved_design: Design, theme: zui.Environment.Theme) design.Oklch {
+    const neutral = resolved_design.seeds.neutral;
+    return switch (theme) {
+        .light => resolved_design.bases.light_page orelse .{ .lightness = palette.default_light_page_lightness, .chroma = neutral.chroma, .hue = neutral.hue },
+        .dark => resolved_design.bases.dark_page orelse .{ .lightness = palette.default_dark_page_lightness, .chroma = neutral.chroma, .hue = neutral.hue },
+    };
 }
 
 /// `seeds` with the status hues `color_adjustment` replaces them with.
@@ -559,10 +607,10 @@ fn writeColors(palettes: palette.PalettesByState, tokens: anytype) void {
     }
 }
 
-fn writeCategories(seeds: std.EnumArray(design.Category, design.Oklch), scheme: palette.Scheme, repairs: *Repairs, tokens: anytype) void {
+fn writeCategories(seeds: std.EnumArray(design.Category, design.Oklch), placed_page: PlacedPage, repairs: *Repairs, tokens: anytype) void {
     const Color = @TypeOf(tokens.colors).Value.Value;
     for (std.enums.values(design.Category)) |category| {
-        const shades = categories_file.shadesOf(category, seeds.get(category), scheme, repairs);
+        const shades = categories_file.shadesOf(category, seeds.get(category), placed_page.lightness, placed_page.scheme, repairs);
         tokens.categories.set(category, .{
             .fill = shades.fill.encoded(Color),
             .on_fill = shades.on_fill.encoded(Color),

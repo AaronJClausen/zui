@@ -9,7 +9,7 @@ test "Fluent resolves at comptime in every scheme and density with nothing repai
     try std.testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Fluent meets every contrast target, keeps the default's tones, and follows the system's accent" {
+test "Fluent meets every contrast target, keeps the default's rules, and follows the system's accent" {
     const accent_from_the_theming_guide = 0x107c10;
     try checks.expectAll(language, .{
         .accent = 0x0078d4,

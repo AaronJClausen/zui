@@ -10,7 +10,7 @@ const Category = zui.design.Category;
 pub const Repair = struct {
     kind: Kind = .contrast,
     /// For a pair of the categorical palette, its category; `foreground`
-    /// and `background` are then the accent's roles it takes its tones
+    /// and `background` are then the accent's roles it takes its rules
     /// from.
     category: ?Category = null,
     /// For a contrast repair, the role drawn on `background`; for the

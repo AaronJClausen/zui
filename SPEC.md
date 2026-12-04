@@ -6434,20 +6434,31 @@ if (!std.meta.eql(preferences, app.preferences)) {
 
 - **From seeds.** `Design.seeds` gives an accent and a neutral in OKLCH,
   and optionally a hue for each status role. Each becomes a tonal ramp,
-  and every role is taken from a ramp per theme. Dark is solved from the
-  same ramps, not inverted: its raised surfaces are lighter, not
-  shadowed, and its filled roles are darker than their light text, all
-  but `warning`, a light amber under dark text in every theme, which
-  leaves the three status fills room to differ in lightness. A chosen
-  accent, the user's or the system's, is the accent fill as it is, its
-  lightness included; the design's accent seed gives only its hue and
-  chroma.
+  and every role is taken from a ramp, placed by the rules below. Dark
+  is solved from the same ramps, not inverted: its raised surfaces are
+  lighter, not shadowed, and its filled roles are darker than their
+  light text, all but `warning`, a light amber under dark text in every
+  theme, which leaves the three status fills room to differ in
+  lightness. A chosen accent, the user's or the system's, is the accent
+  fill as it is, its lightness included; the design's accent seed gives
+  only its hue and chroma.
 
-- **From bases** *(planned: `11-polish:66-colors-from-bases`, with the
-  dials of `11-polish:70-contrast-dial` and
-  `11-polish:73-translucent-surfaces` and the page of
+- **From bases** *(the dials planned: `11-polish:70-contrast-dial` and
+  `11-polish:73-translucent-surfaces`, and the page a user chooses:
   `11-polish:71-page-color`)*. Every color is computed from five bases,
-  in place of a table of lightness per role and scheme:
+  in place of a table of lightness per role and scheme. A design gives
+  its pages, each an `Oklch` read whole:
+
+  ```zig
+  pub const reading_room: zui.design.Design = .{
+      .name = "app.reading_room",
+      .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 }, .neutral = .{ .lightness = 0.5, .chroma = 0.01, .hue = 250 } },
+      .bases = .{
+          .light_page = .{ .lightness = 0.975, .chroma = 0.025, .hue = 88 }, // warm paper
+          .dark_page = .{ .lightness = 0.30, .chroma = 0.012, .hue = 250 }, // dim
+      },
+  };
+  ```
 
   | Base | Given by | Read |
   |---|---|---|
@@ -6503,7 +6514,10 @@ if (!std.meta.eql(preferences, app.preferences)) {
   has now, and the tables are replaced without a change anyone sees;
   they stay only as what the tests expect. A design's own page, dim or
   the color of paper, is placed by the same rules, and what they leave
-  short of a target is solved below.
+  short of a target is solved below: with an accent like the default
+  design's, a design's own light page below about L 0.974 leaves its
+  containers' text short of Lc 90 at high contrast, so at comptime it
+  fails to compile with the lightness that passes.
 
 - **The resolve order.** Surfaces from the page; the fills from their
   ramps; translucency, by the transparency dial and the materials

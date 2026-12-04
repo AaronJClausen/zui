@@ -12,7 +12,7 @@ test "Alien resolves at comptime in every scheme and density with nothing repair
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Alien meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
+test "Alien meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0x7ddf3a, .neutral = 0xede6f5, .danger = null, .warning = null, .success = null }, 0x0078d4);
 }
 

@@ -368,6 +368,8 @@ pub const Design = struct {
     shapes: std.EnumArray(ShapeRole, CornerSize) = default_shapes,
     /// What each spacing step gives, in layout units.
     spacing: SpacingTable = default_spacing,
+    /// The pages every color is placed from.
+    bases: Bases = .{},
     motion: Motion = .{},
     /// Where `type.fonts.icons` draws each `Icon`; the two are given
     /// together or not at all.
@@ -387,6 +389,24 @@ pub const Design = struct {
         .teal = .{ .lightness = 0.55, .chroma = 0.11, .hue = 195 },
         .graphite = .{ .lightness = 0.55, .chroma = 0.02, .hue = 258 },
     });
+
+    /// The page in light and in dark, each an `Oklch` read whole, its
+    /// lightness included: the surfaces, their text and outlines, and the
+    /// containers lie at offsets from it, and the neutral roles take its
+    /// hue and chroma. Null is the resolver's page, L 0.979 in light and
+    /// 0.185 in dark, on the neutral seed's hue and chroma. A light page is
+    /// at OKLab L 0.70 or above and a dark one below it.
+    ///
+    /// ```zig
+    /// .bases = .{
+    ///     .light_page = .{ .lightness = 0.975, .chroma = 0.025, .hue = 88 }, // warm paper
+    ///     .dark_page = .{ .lightness = 0.30, .chroma = 0.01, .hue = 250 }, // dim
+    /// },
+    /// ```
+    pub const Bases = struct {
+        light_page: ?Oklch = null,
+        dark_page: ?Oklch = null,
+    };
 
     /// Each becomes a tonal ramp, and every role is taken from a ramp.
     pub const Seeds = struct {

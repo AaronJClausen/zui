@@ -5,7 +5,7 @@
 //! fifteen for kinds of software: professional, tooling, colourful, for
 //! children, nerdy, social, angular, boring and hobby for applications,
 //! fun, maximalist and niche for websites, and futuristic, dystopian and
-//! alien for games. Each keeps the default's tones, so every
+//! alien for games. Each keeps the default's rules, so every
 //! one meets the same contrast targets in light, dark and high contrast,
 //! and follows the system's accent through `zui_design.Preferences`.
 //!

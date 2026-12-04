@@ -2924,18 +2924,24 @@ pub var tokens: zui.design.Tokens(Ui, DarkroomRoles) = .{};
 ### `zui_design`: tokens from seeds and preferences · *shipped*
 
 `zui_design` makes the `zui.design.Tokens` that `look` reads, from a
-`Design` and the user's `Preferences`. Each seed becomes a tonal ramp in
-OKLCH, and every role is a lightness on one in light, dark and high
-contrast; a hovered, focused or pressed fill moves toward the role drawn
-on it, and a disabled one greys and fades. Spacing comes from the
-spacing step, one of five, which moves the small tiers further than the
-large so grouping survives a compact layout; corners come from the
-design's shape table, every role moved with the control's corner radius;
-target floors stay at 24 units, 44 for a coarse pointer, and the focus
-ring at 2 wide and 2 out from the part it rings, at every spacing; and a
-part that draws text pads by half of the user's text scale past 1, so
-large text has room. Each type role is a step of the design's scale,
-sized by its font's x-height when the design is given the face's metrics
+`Design` and the user's `Preferences`. Every color is placed by rules
+from the design's page in light or in dark, `Design.bases`, an OKLCH
+color whose lightness is read too: the surfaces, their text and
+outlines, and the containers lie at offsets from the page, the neutral
+ones on its hue and chroma, and the fills lie on their seeds' tonal
+ramps. A page at L 0.70 or above takes light's rules and a darker one
+dark's, high contrast moves the page toward white or black, and a design
+that gives no page has zui's, L 0.979 and 0.185 on its neutral seed. A
+hovered, focused or pressed fill moves toward the role drawn on it, and
+a disabled one greys and fades. Spacing comes from the spacing step, one
+of five, which moves the small tiers further than the large so grouping
+survives a compact layout; corners come from the design's shape table,
+every role moved with the control's corner radius; target floors stay at
+24 units, 44 for a coarse pointer, and the focus ring at 2 wide and 2
+out from the part it rings, at every spacing; and a part that draws text
+pads by half of the user's text scale past 1, so large text has room.
+Each type role is a step of the design's scale, sized by its font's
+x-height when the design is given the face's metrics
 (`.faces.regular = .of(text.fontMetrics(body).?)`), so two faces look
 one size, and each has an italic for emphasis in `italic_text_styles`,
 set in the design's `italic` or `strong_italic` font and sized by that
@@ -2948,8 +2954,9 @@ design's dark high-contrast tokens can be a constant. Every pair of a
 role on its partner is held to APCA's lightness contrast and WCAG 2's
 ratio at once: Lc 75 and 4.5:1 for text, Lc 45 and 3:1 for outlines and
 the focus ring, more under high contrast, in every state's layer. A
-design whose own seeds miss a target fails to compile with a message
-naming the pair, the scheme and the lightness that would pass; a color
+design whose own seeds or pages miss a target fails to compile with a
+message naming the pair, the scheme and the lightness that would pass,
+as does a light page below L 0.70 or a dark one at or above it; a color
 that arrives at run time, such as the user's accent, keeps its own
 lightness and is moved until it passes, and `resolve` returns each
 repair. Under simulated protanopia, deuteranopia, tritanopia and
@@ -2978,6 +2985,8 @@ it there, as a `zui.EnvironmentChange` in its next record.
 pub const darkroom: zui.design.Design = .{
     .name = "appearance.darkroom",
     .seeds = .{ .accent = .{ .lightness = 0.6, .chroma = 0.15, .hue = 35 }, .neutral = .{ .lightness = 0.5, .chroma = 0.01, .hue = 35 } },
+    // A dim page for the darkroom: its surfaces step up from L 0.30, its text stays light.
+    .bases = .{ .dark_page = .{ .lightness = 0.30, .chroma = 0.012, .hue = 35 } },
     .factors = .{ .corner_shape = .continuous },
 };
 

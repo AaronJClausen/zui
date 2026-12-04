@@ -1,5 +1,7 @@
-//! Every role's color in every state, in OKLCH, from a design's seeds: each
-//! seed a tonal ramp, each role a lightness on one, chosen per scheme.
+//! Every role's color in every state, in OKLCH, from a design's bases: the
+//! page, and each seed a tonal ramp. A role lies at an offset from the
+//! page's lightness, or, a fill and the text on it, at a lightness of its
+//! own on its ramp.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -14,14 +16,15 @@ const WidgetState = zui.WidgetState;
 /// A hue and chroma every role on it shares; only lightness varies along it.
 pub const Ramp = enum { neutral, accent, danger, warning, success };
 
-/// The theme and contrast a palette is resolved for.
+/// The side of the turn a palette's page is on, and the end of contrast it
+/// is resolved at.
 pub const Scheme = enum {
     light,
     dark,
     light_high_contrast,
     dark_high_contrast,
 
-    /// The scheme of the environment's theme and contrast.
+    /// The scheme of a theme's rules and the environment's contrast.
     pub fn of(theme: zui.Environment.Theme, contrast: zui.Environment.Contrast) Scheme {
         return switch (contrast) {
             .normal => if (theme == .light) .light else .dark,
@@ -47,14 +50,52 @@ pub const Scheme = enum {
     }
 };
 
-/// A role's place on its ramp: its lightness, the share of the ramp's
-/// chroma it keeps, and its alpha.
-pub const Tone = struct {
-    ramp: Ramp,
-    lightness: f32,
+/// A page at this OKLab lightness or above is placed by light's rules,
+/// a darker one by dark's: about where black and white body text are
+/// equally far from Lc 75.
+pub const turn_lightness: f32 = 0.70;
+/// A design's page in light and in dark where it gives none, on its
+/// neutral seed's hue and chroma.
+pub const default_light_page_lightness: f32 = 0.979;
+pub const default_dark_page_lightness: f32 = 0.185;
+
+/// Where a role's lightness comes from.
+pub const Placement = union(enum) {
+    /// This far from the page's lightness, held between 0 and 1.
+    from_page: f32,
+    /// This lightness on the role's ramp, whatever the page.
+    on_ramp: f32,
+};
+
+/// How a role is placed: its lightness, the share of its ramp's chroma it
+/// keeps, and its alpha.
+pub const Rule = struct {
+    placement: Placement,
     chroma_share: f32 = 1,
     alpha: f32 = 1,
 };
+
+/// What one side of the turn does at one end of contrast.
+pub const Rules = struct {
+    /// How far contrast moves the page's lightness: toward white by
+    /// light's rules, toward black by dark's.
+    page_shift: f32,
+    roles: std.EnumArray(ColorRole, Rule),
+};
+
+/// The page's lightness, held between 0 and 1, after `scheme`'s contrast
+/// moves it.
+pub fn pageLightnessIn(page_lightness: f32, scheme: Scheme) f32 {
+    return std.math.clamp(page_lightness + rules.get(scheme).page_shift, 0, 1);
+}
+
+/// `rule`'s lightness from the page at `placed_page_lightness`.
+fn lightnessOf(rule: Rule, placed_page_lightness: f32) f32 {
+    return switch (rule.placement) {
+        .from_page => |offset| std.math.clamp(placed_page_lightness + offset, 0, 1),
+        .on_ramp => |lightness| lightness,
+    };
+}
 
 /// One resolved color, kept in OKLCH so a contrast repair can move its
 /// lightness alone before it is encoded.
@@ -95,11 +136,12 @@ pub const disabled_alpha: f32 = 0.38;
 /// The least alpha of a translucent role under reduced transparency.
 pub const reduced_transparency_alpha: f32 = 0.85;
 
-/// Each ramp's hue and chroma, its lightness unused: the design's seeds,
-/// the accent's replaced by `accent` when the user chose one.
-pub fn rampSeeds(seeds: Seeds, accent: ?zui.Color) std.EnumArray(Ramp, Oklch) {
+/// Each ramp's hue and chroma, its lightness unused: the page's for the
+/// neutral, and the design's seeds, the accent's replaced by `accent` when
+/// the user chose one.
+pub fn rampSeeds(seeds: Seeds, page: Oklch, accent: ?zui.Color) std.EnumArray(Ramp, Oklch) {
     return .init(.{
-        .neutral = seeds.neutral,
+        .neutral = page,
         .accent = if (accent) |chosen| oklab.oklchOfColor(chosen) else seeds.accent,
         .danger = .{ .lightness = 0, .chroma = status_chroma, .hue = seeds.danger_hue orelse default_danger_hue },
         .warning = .{ .lightness = 0, .chroma = status_chroma, .hue = seeds.warning_hue orelse default_warning_hue },
@@ -107,30 +149,40 @@ pub fn rampSeeds(seeds: Seeds, accent: ?zui.Color) std.EnumArray(Ramp, Oklch) {
     });
 }
 
-/// The ramp `role` is taken from in `scheme`.
-pub fn rampOf(role: ColorRole, scheme: Scheme) Ramp {
-    return tones.get(scheme).get(role).ramp;
+/// The ramp `role` is taken from: the neutral's is the page's hue and
+/// chroma.
+pub fn rampOf(role: ColorRole) Ramp {
+    return switch (role) {
+        .background, .surface, .surface_raised, .surface_sunken, .surface_overlay, .surface_inverse, .on_surface, .on_surface_muted, .on_surface_inverse, .on_selection, .outline, .outline_muted, .scrim, .shadow, .rim => .neutral,
+        .on_surface_accent, .accent, .on_accent, .accent_container, .on_accent_container, .secondary_container, .on_secondary_container, .selection, .focus => .accent,
+        .danger, .on_danger, .danger_container, .on_danger_container => .danger,
+        .warning, .on_warning, .warning_container, .on_warning_container => .warning,
+        .success, .on_success, .success_container, .on_success_container => .success,
+    };
 }
 
-/// Each role's idle color in `scheme`. A `chosen_accent` is the accent fill
-/// as it is, its lightness included, in every scheme.
-pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), scheme: Scheme, reduced_transparency: bool, chosen_accent: ?zui.Color) Palette {
+/// Each role's idle color in `scheme`, placed from a page at
+/// `placed_page_lightness`, `pageLightnessIn` the scheme. A
+/// `chosen_accent` is the accent fill as it is, its lightness included,
+/// in every scheme.
+pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32, scheme: Scheme, reduced_transparency: bool, chosen_accent: ?zui.Color) Palette {
     var palette: Palette = undefined;
     for (std.enums.values(ColorRole)) |role| {
-        const tone = tones.get(scheme).get(role);
-        const ramp = ramps.get(tone.ramp);
-        const alpha = if (reduced_transparency and tone.alpha < 1 and !keepsAlphaUnderReducedTransparency(role)) @max(tone.alpha, reduced_transparency_alpha) else tone.alpha;
-        palette.set(role, .{ .color = .{ .lightness = tone.lightness, .chroma = ramp.chroma * tone.chroma_share, .hue = ramp.hue }, .alpha = alpha });
+        const rule = rules.get(scheme).roles.get(role);
+        const ramp = ramps.get(rampOf(role));
+        const alpha = if (reduced_transparency and rule.alpha < 1 and !keepsAlphaUnderReducedTransparency(role)) @max(rule.alpha, reduced_transparency_alpha) else rule.alpha;
+        palette.set(role, .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness), .chroma = ramp.chroma * rule.chroma_share, .hue = ramp.hue }, .alpha = alpha });
     }
     if (chosen_accent) |accent| palette.getPtr(.accent).color = oklab.oklchOfColor(accent);
     return palette;
 }
 
-/// `role`'s idle color in `scheme` on a ramp of `seed`'s hue and chroma:
-/// the accent's tone, for a hue that is not the accent's.
-pub fn shadeOnSeed(role: ColorRole, seed: Oklch, scheme: Scheme) Shade {
-    const tone = tones.get(scheme).get(role);
-    return .{ .color = .{ .lightness = tone.lightness, .chroma = seed.chroma * tone.chroma_share, .hue = seed.hue }, .alpha = tone.alpha };
+/// `role`'s idle color in `scheme` on a ramp of `seed`'s hue and chroma,
+/// from a page at `placed_page_lightness`: the accent's rule, for a hue
+/// that is not the accent's.
+pub fn shadeOnSeed(role: ColorRole, seed: Oklch, placed_page_lightness: f32, scheme: Scheme) Shade {
+    const rule = rules.get(scheme).roles.get(role);
+    return .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness), .chroma = seed.chroma * rule.chroma_share, .hue = seed.hue }, .alpha = rule.alpha };
 }
 
 /// A shadow or a rim is drawn translucent so the surface beneath shows
@@ -274,169 +326,186 @@ fn disabled(own: Shade) Shade {
     return greyed;
 }
 
-const RoleTones = std.EnumArray(ColorRole, Tone);
-
-fn neutral(lightness: f32) Tone {
-    return .{ .ramp = .neutral, .lightness = lightness };
+fn fromPage(offset: f32, chroma_share: f32) Rule {
+    return .{ .placement = .{ .from_page = offset }, .chroma_share = chroma_share };
 }
 
-fn on(ramp: Ramp, lightness: f32, chroma_share: f32) Tone {
-    return .{ .ramp = ramp, .lightness = lightness, .chroma_share = chroma_share };
+fn translucent(offset: f32, alpha: f32) Rule {
+    return .{ .placement = .{ .from_page = offset }, .alpha = alpha };
 }
 
-/// Dark is solved from the same ramps, not inverted: its raised surfaces
-/// are lighter than its page. High contrast moves every pair further apart.
-const tones: std.EnumArray(Scheme, RoleTones) = .init(.{
-    .light = .init(.{
-        .background = neutral(0.979),
-        .surface = neutral(1),
-        .surface_raised = neutral(1),
-        .surface_sunken = neutral(0.958),
-        .surface_overlay = neutral(1),
-        .surface_inverse = neutral(0.27),
-        .on_surface = neutral(0.22),
-        .on_surface_muted = neutral(0.45),
-        .on_surface_inverse = neutral(0.97),
-        .on_surface_accent = on(.accent, 0.435, 1),
-        .accent = on(.accent, 0.535, 1),
-        .on_accent = on(.accent, 1, 0),
-        .accent_container = on(.accent, 0.93, 0.32),
-        .on_accent_container = on(.accent, 0.36, 0.85),
-        .secondary_container = on(.accent, 0.95, 0.1),
-        .on_secondary_container = on(.accent, 0.31, 0.25),
-        .danger = on(.danger, 0.355, 1),
-        .on_danger = on(.danger, 1, 0),
-        .danger_container = on(.danger, 0.955, 0.25),
-        .on_danger_container = on(.danger, 0.42, 0.9),
-        .warning = on(.warning, 0.87, 1),
-        .on_warning = on(.warning, 0.2, 0.45),
-        .warning_container = on(.warning, 0.96, 0.3),
-        .on_warning_container = on(.warning, 0.4, 0.75),
-        .success = on(.success, 0.53, 1),
-        .on_success = on(.success, 1, 0),
-        .success_container = on(.success, 0.955, 0.25),
-        .on_success_container = on(.success, 0.39, 0.8),
-        .selection = on(.accent, 0.89, 0.45),
-        .on_selection = neutral(0.2),
-        .outline = neutral(0.62),
-        .outline_muted = neutral(0.905),
-        .focus = on(.accent, 0.56, 1),
-        .scrim = .{ .ramp = .neutral, .lightness = 0.16, .alpha = 0.42 },
-        .shadow = neutral(0.16),
-        .rim = .{ .ramp = .neutral, .lightness = 0.16, .alpha = 0.07 },
-    }),
-    .dark = .init(.{
-        .background = neutral(0.185),
-        .surface = neutral(0.218),
-        .surface_raised = neutral(0.252),
-        .surface_sunken = neutral(0.165),
-        .surface_overlay = neutral(0.282),
-        .surface_inverse = neutral(0.94),
-        .on_surface = neutral(0.965),
-        .on_surface_muted = neutral(0.875),
-        .on_surface_inverse = neutral(0.23),
-        .on_surface_accent = on(.accent, 0.88, 0.45),
-        .accent = on(.accent, 0.535, 1),
-        .on_accent = on(.accent, 1, 0),
-        .accent_container = on(.accent, 0.34, 0.5),
-        .on_accent_container = on(.accent, 0.93, 0.3),
-        .secondary_container = on(.accent, 0.29, 0.14),
-        .on_secondary_container = on(.accent, 0.93, 0.12),
-        .danger = on(.danger, 0.355, 0.95),
-        .on_danger = on(.danger, 1, 0),
-        .danger_container = on(.danger, 0.3, 0.45),
-        .on_danger_container = on(.danger, 0.92, 0.3),
-        .warning = on(.warning, 0.86, 0.9),
-        .on_warning = on(.warning, 0.17, 0.45),
-        .warning_container = on(.warning, 0.3, 0.35),
-        .on_warning_container = on(.warning, 0.93, 0.35),
-        .success = on(.success, 0.53, 0.9),
-        .on_success = on(.success, 1, 0),
-        .success_container = on(.success, 0.29, 0.4),
-        .on_success_container = on(.success, 0.92, 0.3),
-        .selection = on(.accent, 0.39, 0.6),
-        .on_selection = neutral(0.98),
-        .outline = neutral(0.71),
-        .outline_muted = neutral(0.335),
-        .focus = on(.accent, 0.76, 0.85),
-        .scrim = .{ .ramp = .neutral, .lightness = 0.04, .alpha = 0.62 },
-        .shadow = neutral(0),
-        .rim = .{ .ramp = .neutral, .lightness = 1, .alpha = 0.075 },
-    }),
-    .light_high_contrast = .init(.{
-        .background = neutral(1),
-        .surface = neutral(1),
-        .surface_raised = neutral(1),
-        .surface_sunken = neutral(0.965),
-        .surface_overlay = neutral(1),
-        .surface_inverse = neutral(0.15),
-        .on_surface = neutral(0.13),
-        .on_surface_muted = neutral(0.3),
-        .on_surface_inverse = neutral(1),
-        .on_surface_accent = on(.accent, 0.315, 1),
-        .accent = on(.accent, 0.4, 1),
-        .on_accent = on(.accent, 1, 0),
-        .accent_container = on(.accent, 0.94, 0.3),
-        .on_accent_container = on(.accent, 0.22, 0.8),
-        .secondary_container = on(.accent, 0.965, 0.1),
-        .on_secondary_container = on(.accent, 0.2, 0.25),
-        .danger = on(.danger, 0.24, 1),
-        .on_danger = on(.danger, 1, 0),
-        .danger_container = on(.danger, 0.96, 0.2),
-        .on_danger_container = on(.danger, 0.3, 0.9),
-        .warning = on(.warning, 0.93, 1),
-        .on_warning = on(.warning, 0.08, 0.4),
-        .warning_container = on(.warning, 0.965, 0.3),
-        .on_warning_container = on(.warning, 0.27, 0.7),
-        .success = on(.success, 0.41, 1),
-        .on_success = on(.success, 1, 0),
-        .success_container = on(.success, 0.96, 0.2),
-        .on_success_container = on(.success, 0.27, 0.8),
-        .selection = on(.accent, 0.93, 0.4),
-        .on_selection = neutral(0.08),
-        .outline = neutral(0.36),
-        .outline_muted = neutral(0.62),
-        .focus = on(.accent, 0.4, 1),
-        .scrim = .{ .ramp = .neutral, .lightness = 0, .alpha = 0.6 },
-        .shadow = neutral(0.16),
-        .rim = .{ .ramp = .neutral, .lightness = 0, .alpha = 0.2 },
-    }),
-    .dark_high_contrast = .init(.{
-        .background = neutral(0.08),
-        .surface = neutral(0.1),
-        .surface_raised = neutral(0.14),
-        .surface_sunken = neutral(0.06),
-        .surface_overlay = neutral(0.17),
-        .surface_inverse = neutral(1),
-        .on_surface = neutral(1),
-        .on_surface_muted = neutral(0.93),
-        .on_surface_inverse = neutral(0.1),
-        .on_surface_accent = on(.accent, 0.93, 0.3),
-        .accent = on(.accent, 0.4, 1),
-        .on_accent = on(.accent, 1, 0),
-        .accent_container = on(.accent, 0.27, 0.5),
-        .on_accent_container = on(.accent, 0.97, 0.2),
-        .secondary_container = on(.accent, 0.22, 0.15),
-        .on_secondary_container = on(.accent, 0.97, 0.1),
-        .danger = on(.danger, 0.24, 1),
-        .on_danger = on(.danger, 1, 0),
-        .danger_container = on(.danger, 0.24, 0.45),
-        .on_danger_container = on(.danger, 0.96, 0.2),
-        .warning = on(.warning, 0.93, 1),
-        .on_warning = on(.warning, 0.08, 0.4),
-        .warning_container = on(.warning, 0.24, 0.35),
-        .on_warning_container = on(.warning, 0.97, 0.25),
-        .success = on(.success, 0.41, 1),
-        .on_success = on(.success, 1, 0),
-        .success_container = on(.success, 0.23, 0.4),
-        .on_success_container = on(.success, 0.96, 0.2),
-        .selection = on(.accent, 0.33, 0.6),
-        .on_selection = neutral(1),
-        .outline = neutral(0.78),
-        .outline_muted = neutral(0.55),
-        .focus = on(.accent, 0.86, 0.7),
-        .scrim = .{ .ramp = .neutral, .lightness = 0, .alpha = 0.72 },
-        .shadow = neutral(0),
-        .rim = .{ .ramp = .neutral, .lightness = 1, .alpha = 0.22 },
-    }),
+fn onRamp(lightness: f32, chroma_share: f32) Rule {
+    return .{ .placement = .{ .on_ramp = lightness }, .chroma_share = chroma_share };
+}
+
+/// Each side of the turn at each end of contrast. Dark is placed from the
+/// same ramps, not inverted: its raised surfaces are lighter than its
+/// page. In light every depth above the page stops at white, told apart by
+/// its shadow and rim. High contrast moves the page and every pair further
+/// apart.
+pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
+    .light = .{
+        .page_shift = 0,
+        .roles = .init(.{
+            .background = fromPage(0, 1),
+            .surface = fromPage(0.021, 1),
+            .surface_raised = fromPage(0.021, 1),
+            .surface_sunken = fromPage(-0.021, 1),
+            .surface_overlay = fromPage(0.021, 1),
+            .surface_inverse = fromPage(-0.709, 1),
+            .on_surface = fromPage(-0.759, 1),
+            .on_surface_muted = fromPage(-0.529, 1),
+            .on_surface_inverse = fromPage(-0.009, 1),
+            .on_surface_accent = fromPage(-0.544, 1),
+            .accent = onRamp(0.535, 1),
+            .on_accent = onRamp(1, 0),
+            .accent_container = fromPage(-0.049, 0.32),
+            .on_accent_container = fromPage(-0.619, 0.85),
+            .secondary_container = fromPage(-0.029, 0.1),
+            .on_secondary_container = fromPage(-0.669, 0.25),
+            .danger = onRamp(0.355, 1),
+            .on_danger = onRamp(1, 0),
+            .danger_container = fromPage(-0.024, 0.25),
+            .on_danger_container = fromPage(-0.559, 0.9),
+            .warning = onRamp(0.87, 1),
+            .on_warning = onRamp(0.2, 0.45),
+            .warning_container = fromPage(-0.019, 0.3),
+            .on_warning_container = fromPage(-0.579, 0.75),
+            .success = onRamp(0.53, 1),
+            .on_success = onRamp(1, 0),
+            .success_container = fromPage(-0.024, 0.25),
+            .on_success_container = fromPage(-0.589, 0.8),
+            .selection = fromPage(-0.089, 0.45),
+            .on_selection = fromPage(-0.779, 1),
+            .outline = fromPage(-0.359, 1),
+            .outline_muted = fromPage(-0.074, 1),
+            .focus = fromPage(-0.419, 1),
+            .scrim = translucent(-0.819, 0.42),
+            .shadow = fromPage(-0.819, 1),
+            .rim = translucent(-0.819, 0.07),
+        }),
+    },
+    .dark = .{
+        .page_shift = 0,
+        .roles = .init(.{
+            .background = fromPage(0, 1),
+            .surface = fromPage(0.033, 1),
+            .surface_raised = fromPage(0.067, 1),
+            .surface_sunken = fromPage(-0.02, 1),
+            .surface_overlay = fromPage(0.097, 1),
+            .surface_inverse = fromPage(0.755, 1),
+            .on_surface = fromPage(0.78, 1),
+            .on_surface_muted = fromPage(0.69, 1),
+            .on_surface_inverse = fromPage(0.045, 1),
+            .on_surface_accent = fromPage(0.695, 0.45),
+            .accent = onRamp(0.535, 1),
+            .on_accent = onRamp(1, 0),
+            .accent_container = fromPage(0.155, 0.5),
+            .on_accent_container = fromPage(0.745, 0.3),
+            .secondary_container = fromPage(0.105, 0.14),
+            .on_secondary_container = fromPage(0.745, 0.12),
+            .danger = onRamp(0.355, 0.95),
+            .on_danger = onRamp(1, 0),
+            .danger_container = fromPage(0.115, 0.45),
+            .on_danger_container = fromPage(0.735, 0.3),
+            .warning = onRamp(0.86, 0.9),
+            .on_warning = onRamp(0.17, 0.45),
+            .warning_container = fromPage(0.115, 0.35),
+            .on_warning_container = fromPage(0.745, 0.35),
+            .success = onRamp(0.53, 0.9),
+            .on_success = onRamp(1, 0),
+            .success_container = fromPage(0.105, 0.4),
+            .on_success_container = fromPage(0.735, 0.3),
+            .selection = fromPage(0.205, 0.6),
+            .on_selection = fromPage(0.795, 1),
+            .outline = fromPage(0.525, 1),
+            .outline_muted = fromPage(0.15, 1),
+            .focus = fromPage(0.575, 0.85),
+            .scrim = translucent(-0.145, 0.62),
+            .shadow = fromPage(-0.185, 1),
+            .rim = translucent(0.815, 0.075),
+        }),
+    },
+    .light_high_contrast = .{
+        .page_shift = 0.021,
+        .roles = .init(.{
+            .background = fromPage(0, 1),
+            .surface = fromPage(0, 1),
+            .surface_raised = fromPage(0, 1),
+            .surface_sunken = fromPage(-0.035, 1),
+            .surface_overlay = fromPage(0, 1),
+            .surface_inverse = fromPage(-0.85, 1),
+            .on_surface = fromPage(-0.87, 1),
+            .on_surface_muted = fromPage(-0.7, 1),
+            .on_surface_inverse = fromPage(0, 1),
+            .on_surface_accent = fromPage(-0.685, 1),
+            .accent = onRamp(0.4, 1),
+            .on_accent = onRamp(1, 0),
+            .accent_container = fromPage(-0.06, 0.3),
+            .on_accent_container = fromPage(-0.78, 0.8),
+            .secondary_container = fromPage(-0.035, 0.1),
+            .on_secondary_container = fromPage(-0.8, 0.25),
+            .danger = onRamp(0.24, 1),
+            .on_danger = onRamp(1, 0),
+            .danger_container = fromPage(-0.04, 0.2),
+            .on_danger_container = fromPage(-0.7, 0.9),
+            .warning = onRamp(0.93, 1),
+            .on_warning = onRamp(0.08, 0.4),
+            .warning_container = fromPage(-0.035, 0.3),
+            .on_warning_container = fromPage(-0.73, 0.7),
+            .success = onRamp(0.41, 1),
+            .on_success = onRamp(1, 0),
+            .success_container = fromPage(-0.04, 0.2),
+            .on_success_container = fromPage(-0.73, 0.8),
+            .selection = fromPage(-0.07, 0.4),
+            .on_selection = fromPage(-0.92, 1),
+            .outline = fromPage(-0.64, 1),
+            .outline_muted = fromPage(-0.38, 1),
+            .focus = fromPage(-0.6, 1),
+            .scrim = translucent(-1, 0.6),
+            .shadow = fromPage(-0.84, 1),
+            .rim = translucent(-1, 0.2),
+        }),
+    },
+    .dark_high_contrast = .{
+        .page_shift = -0.105,
+        .roles = .init(.{
+            .background = fromPage(0, 1),
+            .surface = fromPage(0.02, 1),
+            .surface_raised = fromPage(0.06, 1),
+            .surface_sunken = fromPage(-0.02, 1),
+            .surface_overlay = fromPage(0.09, 1),
+            .surface_inverse = fromPage(0.92, 1),
+            .on_surface = fromPage(0.92, 1),
+            .on_surface_muted = fromPage(0.85, 1),
+            .on_surface_inverse = fromPage(0.02, 1),
+            .on_surface_accent = fromPage(0.85, 0.3),
+            .accent = onRamp(0.4, 1),
+            .on_accent = onRamp(1, 0),
+            .accent_container = fromPage(0.19, 0.5),
+            .on_accent_container = fromPage(0.89, 0.2),
+            .secondary_container = fromPage(0.14, 0.15),
+            .on_secondary_container = fromPage(0.89, 0.1),
+            .danger = onRamp(0.24, 1),
+            .on_danger = onRamp(1, 0),
+            .danger_container = fromPage(0.16, 0.45),
+            .on_danger_container = fromPage(0.88, 0.2),
+            .warning = onRamp(0.93, 1),
+            .on_warning = onRamp(0.08, 0.4),
+            .warning_container = fromPage(0.16, 0.35),
+            .on_warning_container = fromPage(0.89, 0.25),
+            .success = onRamp(0.41, 1),
+            .on_success = onRamp(1, 0),
+            .success_container = fromPage(0.15, 0.4),
+            .on_success_container = fromPage(0.88, 0.2),
+            .selection = fromPage(0.25, 0.6),
+            .on_selection = fromPage(0.92, 1),
+            .outline = fromPage(0.7, 1),
+            .outline_muted = fromPage(0.47, 1),
+            .focus = fromPage(0.78, 0.7),
+            .scrim = translucent(-0.08, 0.72),
+            .shadow = fromPage(-0.08, 1),
+            .rim = translucent(0.92, 0.22),
+        }),
+    },
 });

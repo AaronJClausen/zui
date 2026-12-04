@@ -40,12 +40,13 @@ Each changes the default's seeds (its accent, its neutral and, where it
 says so, its status hues), its type scale, its shape roles, its presets
 (`Design.factors`: its face, its corner shape and its control's corner
 radius), its spacing table where it spaces differently, and its motion,
-and keeps every tone, so each meets the same contrast targets as the
-default in light, dark and high contrast, at every density and under
-every color adjustment the user may choose. Each value's source is in
-its design's doc comment: learn.microsoft.com's Windows design pages for
-Fluent; libadwaita's stylesheets (`_colors.scss`, `_palette.scss`,
-`_common.scss`, `widgets/_labels.scss`), its CSS variables and
+and keeps the resolver's rules and its pages, so each meets the same
+contrast targets as the default in light, dark and high contrast, at
+every density and under every color adjustment the user may choose. Each
+value's source is in its design's doc comment: learn.microsoft.com's
+Windows design pages for Fluent; libadwaita's stylesheets
+(`_colors.scss`, `_palette.scss`, `_common.scss`,
+`widgets/_labels.scss`), its CSS variables and
 `org.gnome.desktop.interface` for libadwaita; Breeze's colour schemes
 and `breezemetrics.h`, Kirigami's `Units` and `Heading`, and
 plasma-integration's default fonts for Breeze; and for the fifteen, the
@@ -141,12 +142,13 @@ directory in the application's `build.zig.zon`, and its module is
 - **Corners come in five sizes.** A shape role takes a `CornerSize`, so
   libadwaita's 9-unit buttons draw at 8 and its 12- and 15-unit cards
   and popovers at 16; Breeze's 5 draws at 4.
-- **Tones are the resolver's.** A design changes seeds, never a tone, so
-  each design's surfaces and text take the default's lightness on its
-  own hues: nerdy's page is green-black in dark and a pale green in
-  light, not a terminal's black in both. Fluent's success hue is moved
-  from WinUI's 143 to 148 so that, at those tones, it stays apart from
-  danger under tritanopia.
+- **The rules are the resolver's.** A design changes seeds and may give
+  its pages (`Design.bases`), never a rule, and none of these gives a
+  page, so each design's surfaces and text take the default's lightness
+  on its own hues: nerdy's page is green-black in dark and a pale green
+  in light, not a terminal's black in both. Fluent's success hue is
+  moved from WinUI's 143 to 148 so that, under those rules, it stays
+  apart from danger under tritanopia.
 - **Targets are the resolver's.** Target floors follow
   `Preferences.pointer`, not the design, and control heights the
   spacing, so for children's large targets come from its spacing, its

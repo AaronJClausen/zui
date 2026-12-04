@@ -12,7 +12,7 @@ test "Boring resolves at comptime in every scheme and density with nothing repai
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Boring meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
+test "Boring meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0x5f6b7a, .neutral = 0xf4f4f5, .danger = null, .warning = null, .success = null }, 0xc42b1c);
 }
 

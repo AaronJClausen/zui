@@ -12,7 +12,7 @@ test "Angular resolves at comptime in every scheme and density with nothing repa
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Angular meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
+test "Angular meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0xe4572e, .neutral = 0xf2f2f2, .danger = null, .warning = null, .success = null }, 0x0078d4);
 }
 

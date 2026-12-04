@@ -21,7 +21,7 @@ pub const shipped = [_]design.Design{
 
 /// The sRGB colors a design language publishes, which its seeds are
 /// converted from. A null status is one whose hue the design moved, so the
-/// default's tones tell it apart under every color adjustment.
+/// default's rules tell it apart under every color adjustment.
 pub const Sources = struct {
     accent: u24,
     neutral: u24,
@@ -143,14 +143,18 @@ pub fn springsOf(motion: design.Motion) [4]zui.motion.SpringOptions {
     return .{ motion.toggle, motion.toast_enter, motion.drawer, motion.reorder };
 }
 
-/// A design changes seeds, never a tone: each role keeps the default's
-/// lightness and alpha in every scheme.
-pub fn expectTheDefaultsTones(language: design.Design) !void {
+/// A design changes its seeds and bases, never a rule: each role lies
+/// where the default's rules place it from the design's own pages, at the
+/// default's lightness and alpha there, in every scheme, with nothing
+/// repaired.
+pub fn expectTheDefaultsRules(language: design.Design) !void {
+    var default_on_these_bases = zui_design.default;
+    default_on_these_bases.bases = language.bases;
     for (std.enums.values(zui_design.Scheme)) |scheme| {
         var language_repairs: zui_design.Repairs = .{};
         var default_repairs: zui_design.Repairs = .{};
         const own = zui_design.palettesFor(language, preferencesOf(language, scheme, .comfortable), &language_repairs).get(.idle);
-        const default = zui_design.palettesFor(zui_design.default, preferencesOf(zui_design.default, scheme, .comfortable), &default_repairs).get(.idle);
+        const default = zui_design.palettesFor(default_on_these_bases, preferencesOf(default_on_these_bases, scheme, .comfortable), &default_repairs).get(.idle);
         try testing.expectEqual(0, language_repairs.kept_count);
         for (std.enums.values(design.ColorRole)) |role| {
             try testing.expectEqual(default.get(role).color.lightness, own.get(role).color.lightness);
@@ -229,7 +233,7 @@ pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
 pub fn expectAll(language: design.Design, sources: Sources, system_accent: u24) !void {
     try expectEveryPairMeetsItsTarget(language);
     try expectTheStatusRolesApartForEveryColorAdjustment(language);
-    try expectTheDefaultsTones(language);
+    try expectTheDefaultsRules(language);
     try expectSeedsConvertedFrom(language, sources);
     try expectTheSystemsAccent(language, system_accent);
     try expectTheDesignsShapesTypeAndMotion(language);

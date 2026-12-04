@@ -6,7 +6,7 @@ const Profile = @import("profile.zig").Profile;
 /// spread across the roles.
 ///
 /// - **Accent:** #C026D3, a magenta in OKLCH at a chroma of 0.26, the
-///   most the accent's tones hold in sRGB.
+///   most the accent's rules hold in sRGB.
 /// - **Neutral:** #F0FFF7, a mint whose chroma of 0.019 tints every
 ///   surface, outline and text the neutral ramp gives, on a hue 160
 ///   degrees from the accent's, so the page and the accent are two colors.

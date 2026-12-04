@@ -12,7 +12,7 @@ test "Tooling resolves at comptime in every scheme and density with nothing repa
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Tooling meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
+test "Tooling meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0x0e7c86, .neutral = 0xf2f4f5, .danger = null, .warning = null, .success = null }, 0xc42b1c);
 }
 

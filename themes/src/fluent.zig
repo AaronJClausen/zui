@@ -10,7 +10,7 @@ const Profile = @import("profile.zig").Profile;
 ///   grey with no chroma.
 /// - **Status hues:** WinUI's light `SystemFillColorCritical` #C42B1C,
 ///   `SystemFillColorCaution` #9D5D00 and `SystemFillColorSuccess` #0F7B0F,
-///   whose hue of 143 is moved to 148: at the default's tones it would be
+///   whose hue of 143 is moved to 148: at the default's rules it would be
 ///   too near danger in lightness under tritanopia.
 /// - **Type:** the Windows type ramp (learn.microsoft.com, "Typography in
 ///   Windows"): Body 14, Subtitle 20, Title 28. A ratio of 1.2 from 14 puts

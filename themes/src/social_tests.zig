@@ -12,7 +12,7 @@ test "Social resolves at comptime in every scheme and density with nothing repai
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Social meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
+test "Social meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0xf7267a, .neutral = 0xf7f7fa, .danger = null, .warning = null, .success = null }, 0x0078d4);
 }
 

@@ -13,7 +13,7 @@ test "Futuristic resolves at comptime in every scheme and density with nothing r
 }
 const zui_color = @import("zui_color");
 
-test "Futuristic meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
+test "Futuristic meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0x00a8e8, .neutral = 0xe9f1f8, .danger = null, .warning = null, .success = null }, 0xc42b1c);
 }
 

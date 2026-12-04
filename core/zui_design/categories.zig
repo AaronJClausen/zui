@@ -17,15 +17,15 @@ pub const CategoryShades = struct {
     on_container: Shade,
 };
 
-/// `category`'s colors in `scheme`: the accent's tones on `seed`'s hue and
-/// chroma, each text moved, as a role's is, until it meets its target on
+/// `category`'s colors in `scheme` from a page at `placed_page_lightness`:
+/// the accent's rules on `seed`'s hue and chroma, each text moved, as a role's is, until it meets its target on
 /// its fill or its container, and each move recorded in `repairs`.
-pub fn shadesOf(category: Category, seed: Oklch, scheme: palette.Scheme, repairs: *repairs_file.Repairs) CategoryShades {
+pub fn shadesOf(category: Category, seed: Oklch, placed_page_lightness: f32, scheme: palette.Scheme, repairs: *repairs_file.Repairs) CategoryShades {
     var shades: CategoryShades = .{
-        .fill = palette.shadeOnSeed(.accent, seed, scheme),
-        .on_fill = palette.shadeOnSeed(.on_accent, seed, scheme),
-        .container = palette.shadeOnSeed(.accent_container, seed, scheme),
-        .on_container = palette.shadeOnSeed(.on_accent_container, seed, scheme),
+        .fill = palette.shadeOnSeed(.accent, seed, placed_page_lightness, scheme),
+        .on_fill = palette.shadeOnSeed(.on_accent, seed, placed_page_lightness, scheme),
+        .container = palette.shadeOnSeed(.accent_container, seed, placed_page_lightness, scheme),
+        .on_container = palette.shadeOnSeed(.on_accent_container, seed, placed_page_lightness, scheme),
     };
     solvePair(category, .{ .foreground = .on_accent, .background = .accent }, &shades.on_fill, &shades.fill, scheme, repairs);
     solvePair(category, .{ .foreground = .on_accent_container, .background = .accent_container }, &shades.on_container, &shades.container, scheme, repairs);
@@ -61,11 +61,11 @@ fn solvePair(category: Category, pair: contrast.Pair, foreground: *Shade, backgr
     });
 }
 
-test "a category takes the accent's tones on its own hue" {
+test "a category takes the accent's rules on its own hue" {
     var repairs: repairs_file.Repairs = .{};
     const seed: Oklch = .{ .lightness = 0.55, .chroma = 0.14, .hue = 150 };
-    const shades = shadesOf(.green, seed, .light, &repairs);
+    const shades = shadesOf(.green, seed, palette.default_light_page_lightness, .light, &repairs);
     try std.testing.expect(repairs.isEmpty());
     try std.testing.expectEqual(150, shades.container.color.hue);
-    try std.testing.expectEqual(palette.shadeOnSeed(.accent_container, seed, .light).color.lightness, shades.container.color.lightness);
+    try std.testing.expectEqual(palette.shadeOnSeed(.accent_container, seed, palette.default_light_page_lightness, .light).color.lightness, shades.container.color.lightness);
 }

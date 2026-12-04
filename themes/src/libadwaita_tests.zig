@@ -8,7 +8,7 @@ test "libadwaita resolves at comptime in every scheme and density with nothing r
     try std.testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "libadwaita meets every contrast target, keeps the default's tones, and follows the system's accent" {
+test "libadwaita meets every contrast target, keeps the default's rules, and follows the system's accent" {
     const accent_purple = 0x9141ac;
     try checks.expectAll(language, .{
         .accent = 0x3584e4,

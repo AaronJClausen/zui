@@ -12,7 +12,7 @@ test "Dystopian resolves at comptime in every scheme and density with nothing re
     try testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Dystopian meets every contrast target in every scheme, density and color adjustment, keeps the default's tones, and follows the system's accent" {
+test "Dystopian meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {
     try checks.expectAll(language, .{ .accent = 0xa39a3b, .neutral = 0xe6e6e1, .danger = null, .warning = null, .success = null }, 0x0078d4);
 }
 

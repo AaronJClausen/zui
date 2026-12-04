@@ -8,7 +8,7 @@ test "Breeze resolves at comptime in every scheme and density with nothing repai
     try std.testing.expectEqual(0, checks.repairsAtComptime(language));
 }
 
-test "Breeze meets every contrast target, keeps the default's tones, and follows the system's accent" {
+test "Breeze meets every contrast target, keeps the default's rules, and follows the system's accent" {
     const accent_from_a_users_color_scheme = 0xe93d58;
     try checks.expectAll(language, .{
         .accent = 0x3daee9,
