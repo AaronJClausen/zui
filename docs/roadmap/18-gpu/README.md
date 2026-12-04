@@ -35,4 +35,4 @@ slices it then.
 | `18-gpu:06-vulkan` Vulkan | in progress: slices 1 to 3, offscreen and in Wayland and X11 windows, passing the contract and the test card in both, and first in the GPU renderer's backends on Linux, `ZUI_GPU_BACKENDS=vulkan` falling to OpenGL; next Vulkan on Windows |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |
-| `18-gpu:10-cheap-primitives` Primitives cheap on a software rasterizer | not started |
+| `18-gpu:10-cheap-primitives` Primitives cheap on a software rasterizer | in progress: the interior skip measured and dropped; next variants of the primitive program |

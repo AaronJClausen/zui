@@ -27,11 +27,10 @@ parked on the branch `park/18-gpu-05-webgl2-slice-3`, `3a150a9`).
   when `zig build shaders-dxbc` changes the committed DXBC, and `fxc`
   does not run on Linux.
 
-**Plan.** A pixel inside a shape skips the coverage of its edges and
-corners, in every dialect, the same pixels drawn; then, if that is not
-enough, variants of the primitive program by kind, chosen for each run
-of a batch. The HLSL and its DXBC follow on Windows if this item is
-worked on Linux, its program drawing the same pixels meanwhile.
+**Plan.** Variants of the primitive program by kind, corners, border and
+transform, chosen for each run of a batch, in GLSL, GLSL ES, Vulkan's
+SPIR-V and WGSL; Direct3D 12 and Metal keep the one program, which a GPU
+runs without the untaken branches' cost.
 
 **Done when.**
 
@@ -41,10 +40,24 @@ worked on Linux, its program drawing the same pixels meanwhile.
   pixels as before, within tolerance of the reference
 - [ ] `hosts/web`'s `test-host` passes five runs in five on the parked
   slice
-- [ ] the HLSL and its DXBC match the other dialects
 
 **Waits for** `18-gpu:02-shaders`.
 
 **Spec.** §13.6.4, §16.4.
 
-**Status.** Not started.
+**Status.** In progress. A first slice, the interior skip, was built,
+measured and dropped at the owner's choice on 2026-12-03 (`7388d8a`, not
+landed): skipping the edges' and corners' coverage inside a shape, in
+GLSL, WGSL and MSL, drew the same pixels, but SwiftShader runs every
+branch at every pixel, so a tour frame at 1440 × 900 on the parked slice
+went from 335 ms (234 to 438) to 331 ms (229 to 436) with text, and 291
+ms to 283 ms without, medians of `test-draw`'s 13 frames. Measured on
+the parked slice: a program that branches on a kind no primitive has and
+fills every pixel with its first color costs 314 ms a frame, the fill
+alone 19 ms; the solid rectangle's program alone about 100 ms, and with
+no corners and no transform about 35 ms. So only variants of the program
+reach `frame_drawer.mjs`'s 47 ms. `test-host` on the parked slice passed
+five runs in five on an idle machine with and without the skip; its 2 in
+5 came under the load of other builds. Next: variants by kind, corners,
+border and transform for the backends that compile at run time and for
+Vulkan and WGSL, Direct3D 12 and Metal keeping the one program.
