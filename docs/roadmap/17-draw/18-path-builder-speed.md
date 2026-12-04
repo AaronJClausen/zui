@@ -151,4 +151,24 @@ about 80. Step 11 done: a straight path's points are checked against the
 flattening's reach, and bounded, four at a time, which a test holds for
 a point past reach or not a number in the vector's part and in the rest;
 the chart from 2.02 M instructions to 1.73 M, the sparklines from 6.36 M
-to 6.00 M. Next: step 12.
+to 6.00 M. Step 12 tried and not kept: counting a straight fill's pieces
+into the bands of the clip's rows as its outline is read gives the same
+counts, but clearing a count for every band of the clip for each fill
+cost more than the pass it saved, since each piece's bands are still
+found once in each pass; the sparklines went from 6.00 M instructions to
+6.21 M, the shapes between elements from 0.58 M to 0.72 M.
+
+What remains, per build at a scale of 1 against roughly 10.3 G
+instructions a second: the chart 1.73 M instructions (its budget about
+1.5 M), the sparklines 6.00 M (about 1.5 M), the node graph 2.66 M
+(about 2.6 M), the trail 0.18 M (about 0.10 M), the shapes between
+elements 0.58 M (about 0.41 M). In the sparklines, the strokes are about
+1 M and the fills about 190 instructions a piece over about 20,000
+pieces, of which the bands' two passes are about 80: each finds the
+piece's bands again with a floor, a clamp and a conversion, and the
+second cuts the piece into each. A banding scheme that finds each
+piece's bands once, as integer rows from its ends in one vector pass,
+keeps them beside the piece, and places the cut edges by a counting sort
+that reads them, is the next lever; it is an item of its own, not this
+one's. Next: the owner's measurement with `bench-vector` and
+`bench-compare` in benchmarking mode.
