@@ -158,7 +158,7 @@ last package has landed.
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
 | `11-polish:70-contrast-dial` | `core/zui_design/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:66-colors-from-bases` | |
 | `11-polish:71-page-color` | `core/zui_design/` | `11-polish:65-factors-and-presets`, `11-polish:66-colors-from-bases` | |
-| `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | |
+| `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | |
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | |
 | `11-polish:75-pinned-colors` | `core/src/design.zig`, `core/zui_design/`, `apps/review/` | `11-polish:66-colors-from-bases` | |
@@ -177,6 +177,7 @@ last package has landed.
 | `28-embed:02-shared-textures` | `core/src/`, `draw/`, `gpu/`, `renderers/` | `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:18-path-builder-speed` | `core/src/`, `draw/` | | in progress: a fill flattened once into the edge table; no OKLab mix at a trail's own colors; `Flattening.next` without its queue; a leaner stroke walk; an open subpath's segments read from its points and written in runs, its curves' points found eight at a time; waiting on the owner's measurement |
+| `11-polish:76-card-surface-roles` | `apps/test_card/`, `draw/` | `11-polish:72-surface-kinds`, `17-draw:18-path-builder-speed` | waiting on `17-draw:18-path-builder-speed` |
 | `17-draw:12-reference-paths` | `core/src/`, `draw/`, `apps/test_card/` | `17-draw:11-paths-in-spec`, `17-draw:18-path-builder-speed` | waiting on `17-draw:18-path-builder-speed`: slices 1 to 4, paths declared, flattened, lowered, hit, built into segments and bands and drawn by the reference, `zui_curves`, and `bench-vector`'s path rows, 7 to 107 times over their provisional budgets; the test card's scene with or after `17-draw:13-gpu-paths` |
 | `17-draw:15-outline-icons` | `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths` | |
 | `17-draw:13-gpu-paths` | `gpu/` | `17-draw:12-reference-paths`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |

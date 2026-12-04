@@ -2035,7 +2035,7 @@ fn inbox(app: *App, ui: *Ui) void {
 
       <article class="feature" id="widget-data" data-title="Tables, trees and split panes">
         <div class="feature-head"><h3>Tables, trees and split panes</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui_widgets_data</code> holds the components of data-heavy tools, drawn through any <code class="z">zui_widgets.Widgets</code> and styled by its skin. A table declares only the rows in view, so a million rows cost what a hundred do: its header stays put as they scroll, a click on a column's title sorts by it, its handles resize the columns, and numeric cells sit at their trailing edge. Rows are a slice or anything with <code class="z">count()</code> and <code class="z">row(index)</code>, made as they are asked for. A tree opens and closes its rows by their chevrons or the arrow keys, and marks the branch the keyboard is in. A split pane's divider drags, or moves by 16 with the arrows, each pane kept to its least size. Selections and expanded nodes are <code class="z">KeySet</code>s over storage you own, which refuse a key past their capacity.</p>
+        <p><code class="z">zui_widgets_data</code> holds the components of data-heavy tools, drawn through any <code class="z">zui_widgets.Widgets</code> and styled by its skin. A table declares only the rows in view, so a million rows cost what a hundred do: its header stays put as they scroll, a click on a column's title sorts by it, its handles resize the columns, and numeric cells sit at their trailing edge. Rows are a slice or anything with <code class="z">count()</code> and <code class="z">row(index)</code>, made as they are asked for. A tree opens and closes its rows by their chevrons or the arrow keys, and marks the branch the keyboard is in. A split pane's divider drags, or moves by 16 with the arrows, each pane kept to its least size. Selections and expanded nodes are <code class="z">KeySet</code>s over storage you own, which refuse a key past their capacity. A table that asks for <code class="z">alternate_rows</code> draws every second row on <code class="z">surface_alternate</code>, and a toolbar and a status bar stand on <code class="z">surface_chrome</code>, the window's chrome.</p>
 <script type="text/x-zig" data-file="src/ui/library.zig">
 const photo_columns = [_]zui_widgets_data.Column(Photo){
     .{ .title = "Name", .text = Photo.fileName },
@@ -2062,6 +2062,7 @@ fn library(app: *App, ui: *Ui) void {
         .selection = &app.chosen_photos,
         .widths = &app.column_widths,
         .key = Photo.id,
+        .alternate_rows = true,
         .label = "Photos",
     });
     if (photos.sorted) app.sortPhotos();
@@ -2341,7 +2342,7 @@ pub fn chooseBorderWidth(app: *App, width: zui.design.BorderWidth) void {
 pub fn openSidebar(ui: *Ui, tokens: *const Tokens) void {
     const colors = tokens.colors.get(.idle);
     ui.open(.{ .id = .of("sidebar"), .decoration = .{
-        .background = colors.get(.surface),
+        .background = colors.get(.surface_chrome),
         .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = tokens.outline_width } },
     } });
 }
@@ -2363,6 +2364,29 @@ pub fn declare(app: *App, ui: *Ui) void {
     _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &appearance_state);
     if (appearance.panel(ui, .of("settings.look"), zui_appearance.look, &appearance_state)) app.saveChoices(appearance_state.choices);
     if (appearance.panel(ui, .of("settings.reading"), &.{ .text_scale, .reduced_motion, .theme }, &appearance_state)) app.saveChoices(appearance_state.choices);
+}
+</script>
+      </article>
+
+      <article class="feature" id="design-surface-kinds" data-title="Surfaces by kind">
+        <div class="feature-head"><h3>Surfaces by kind: chrome, alternate rows and <code>tokens.kind</code></h3><span class="pill shipped">Shipped</span></div>
+        <p>A surface is described by what it is for: a neutral depth, <code class="z">sunken</code>, <code class="z">page</code>, <code class="z">surface</code>, <code class="z">raised</code> or <code class="z">overlay</code>, or a tint, neutral, the accent, a status or a category, at a strength, <code class="z">faint</code>, <code class="z">subtle</code>, <code class="z">strong</code> or <code class="z">solid</code>. Every surface role is a name for one, and each resolves to the color it had. Two roles join them: <code class="z">surface_chrome</code>, a window's title bar, rail, toolbar and status bar, at the page's depth, a step from content on <code class="z">surface</code>; and <code class="z">surface_alternate</code>, a list's alternate rows, half a step from <code class="z">surface</code> toward its text. The tokens hold every kind's color with its <code class="z">regular</code>, <code class="z">muted</code> and <code class="z">accent</code> text, each meeting its target, so a part of yours reads a kind no role names as a plain value; and a role of your own declares a kind in <code class="z">zuiKinds</code> instead of a pair, and is colored as that kind, layered as a fill.</p>
+<script type="text/x-zig" data-file="src/ui/vessel_card.zig">
+const HarbourRoles = enum {
+    berth,
+    on_berth,
+
+    pub const zuiKinds = .{ .berth = zui.design.SurfaceKind{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } } };
+    pub const zuiPairs = .{ .on_berth = .berth };
+};
+
+pub fn vesselCard(ui: *Ui, tokens: *const zui.design.Tokens(Ui, HarbourRoles), vessel: Vessel) void {
+    const moored = tokens.kind(.{ .tinted = .{ .tint = .success, .strength = .faint } });
+    var note = tokens.text_styles.get(.caption);
+    note.color = moored.text.get(.muted);
+    ui.open(.{ .decoration = .{ .background = moored.surface } });
+    defer ui.close();
+    ui.text(vessel.berth_note, note);
 }
 </script>
       </article>

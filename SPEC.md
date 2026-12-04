@@ -6006,7 +6006,7 @@ that `zui_appearance` draws (§18.10, §19.17).
 pub const design = struct {
     pub const ColorRole = enum {
         background, surface, surface_raised, surface_sunken, surface_overlay, surface_inverse,
-        surface_chrome, surface_alternate,                          // planned: 11-polish:72-surface-kinds
+        surface_chrome, surface_alternate,
         on_surface, on_surface_muted, on_surface_inverse, on_surface_accent,
         accent, on_accent, accent_container, on_accent_container,
         secondary_container, on_secondary_container,
@@ -6033,7 +6033,7 @@ pub const design = struct {
     pub const Typeface = struct { fonts: Design.Fonts = .{}, faces: Design.Faces = .{} };
     pub const Typefaces = std.EnumArray(Face, ?Typeface);          // the application's fonts of each face, given once
 
-    // planned: 11-polish:72-surface-kinds, 11-polish:73-translucent-surfaces, 11-polish:75-pinned-colors
+    // Material planned: 11-polish:73-translucent-surfaces; Pin and PinnedColor: 11-polish:75-pinned-colors
     pub const SurfaceKind = union(enum) { depth: Depth, tinted: Tinted };
     pub const Depth = enum { sunken, page, surface, raised, overlay };
     pub const Tinted = struct { tint: Tint, strength: Strength };
@@ -6065,13 +6065,13 @@ pub const design = struct {
   each status role has a `*_container`, a pale fill for a banner or a
   badge, with its own text; `selection` is selected text's or a selected
   row's fill; `shadow` and `rim` are an elevation's shadow and edge
-  (§18.7); *(planned: `11-polish:72-surface-kinds`)* `surface_chrome` is
-  a window's chrome, its title bar, rail, toolbar and status bar, and
-  `surface_alternate` a list's or a table's alternate rows (§18.9). An
-  application adds its own roles as an enum, `ExtraRoles`, each declared
-  with the role it pairs with in its `zuiPairs`; they are solved and
-  checked like the built-in ones. A part names one as `.extra(.brand)`,
-  in an appearance made with `AppearanceWith(Part, ExtraRoles, …)`.
+  (§18.7); `surface_chrome` is a window's chrome, its title bar, rail,
+  toolbar and status bar, and `surface_alternate` a list's or a table's
+  alternate rows (§18.9). An application adds its own roles as an enum,
+  `ExtraRoles`, each declared with the role it pairs with in its
+  `zuiPairs`; they are solved and checked like the built-in ones. A part
+  names one as `.extra(.brand)`, in an appearance made with
+  `AppearanceWith(Part, ExtraRoles, …)`.
 
   ```zig
   const Roles = enum {
@@ -6194,15 +6194,15 @@ pub const design = struct {
   has no icon font, so the component draws none. `outline_width` is the
   border width factor's, and `state_outline_width`, never below 1, is
   what an outline that shows a state is drawn at (§18.7). Every field
-  but `motion` is empty until a resolver writes it. *(Planned:
-  `11-polish:72-surface-kinds`, `11-polish:73-translucent-surfaces`.)*
-  `kinds` holds each `SurfaceKind`'s idle color and the text of each
-  `Emphasis` on it, read as `tokens.kind(.{ .depth = .raised })`
-  (§18.9); and a part's `Look` carries the backdrop blur of its
-  surface's material. `tokens.look(Component, part, state)` answers a
-  part's decoration, padding, gap, text style and minimum size in one
-  `WidgetState`, and checks the component's appearance the first time it
-  is read, so a component no tokens read costs nothing.
+  but `motion` is empty until a resolver writes it. `kinds` holds each
+  `SurfaceKind`'s idle color and the text of each `Emphasis` on it, read
+  as `tokens.kind(.{ .depth = .raised })` (§18.9). *(Planned:
+  `11-polish:73-translucent-surfaces`.)* A part's `Look` carries the
+  backdrop blur of its surface's material.
+  `tokens.look(Component, part, state)` answers a part's decoration,
+  padding, gap, text style and minimum size in one `WidgetState`, and
+  checks the component's appearance the first time it is read, so a
+  component no tokens read costs nothing.
 
 ### 18.2 The appearance contract
 
@@ -6262,8 +6262,7 @@ const look = tokens.look(Chip, .container, ui.widgetState(id));
   (§18.8) lists it with its reason, every time, from the appearance's
   `unchecked_colors`.
 
-- **An extra role may be a kind** *(planned:
-  `11-polish:72-surface-kinds`)*: in place of a pair in `zuiPairs`, an
+- **An extra role may be a kind**: in place of a pair in `zuiPairs`, an
   entry of `zuiKinds` makes it a surface of that kind (§18.9), colored
   as the kind and in each state as a fill is, and a role paired with it
   is its text, solved against it as `on_surface` is against a surface. A
@@ -6588,25 +6587,26 @@ if (!std.meta.eql(preferences, app.preferences)) {
   role is text; `outline` and `focus` are the non-text tier;
   `outline_muted`, the surfaces, the fills, `scrim`, `shadow` and `rim`
   have no target. `on_surface` is checked on every surface it is drawn
-  on, `background`, `surface`, `surface_raised`, `surface_sunken` and
-  `surface_overlay`, and `on_surface_accent` on `surface`. `focus` is
-  checked on `surface` alone: the ring is drawn `focus_ring_offset`
-  outside the part it rings, on the surface around it, so it never meets
-  the part's own fill, even when that fill is `accent`. The resolver
-  moves the foreground's OKLCH lightness away from the background,
-  keeping its hue and chroma, until both pass; if no lightness of it
-  passes, it goes to white or black and the background moves too. The
-  hovered, focused and pressed layers are held to the same targets: a
-  fill whose pairs would fall below them moves less of the way toward
-  its `on_*` role, or, when too little of the way would show, moves as
-  far toward white or black instead. Disabled, every role but the
-  surfaces, `scrim`, `shadow` and `rim` greys and fades to 38% of its
-  alpha. Reduced transparency raises a translucent role to an alpha of
-  0.85, all but `shadow` and `rim`, which a raised alpha would turn into
-  a border. *(Planned: `11-polish:73-translucent-surfaces`.)* That is
-  the transparency dial at 0, where a system that asks for reduced
-  transparency puts it; at 1 the scrim has its own alpha, and between,
-  an alpha in proportion.
+  on, `background`, `surface`, `surface_raised`, `surface_sunken`,
+  `surface_overlay`, `surface_chrome` and `surface_alternate`, and
+  `on_surface_accent` on `surface`; and the text of each `Emphasis` is
+  checked on every kind (§18.9). `focus` is checked on `surface` alone:
+  the ring is drawn `focus_ring_offset` outside the part it rings, on
+  the surface around it, so it never meets the part's own fill, even
+  when that fill is `accent`. The resolver moves the foreground's OKLCH
+  lightness away from the background, keeping its hue and chroma, until
+  both pass; if no lightness of it passes, it goes to white or black and
+  the background moves too. The hovered, focused and pressed layers are
+  held to the same targets: a fill whose pairs would fall below them
+  moves less of the way toward its `on_*` role, or, when too little of
+  the way would show, moves as far toward white or black instead.
+  Disabled, every role but the surfaces, `scrim`, `shadow` and `rim`
+  greys and fades to 38% of its alpha. Reduced transparency raises a
+  translucent role to an alpha of 0.85, all but `shadow` and `rim`,
+  which a raised alpha would turn into a border. *(Planned:
+  `11-polish:73-translucent-surfaces`.)* That is the transparency dial
+  at 0, where a system that asks for reduced transparency puts it; at 1
+  the scrim has its own alpha, and between, an alpha in proportion.
 
 - **A design that cannot meet a target at comptime is a compile error**
   naming the design by `Design.name`, the pair, the scheme and the
@@ -7039,7 +7039,7 @@ parser reads a former name.
   *(planned: `11-polish:75-pinned-colors`)* the pins, as it sets any
   other field of `Design`.
 
-### 18.9 Surfaces by kind *(planned: `11-polish:72-surface-kinds`, `11-polish:73-translucent-surfaces`)*
+### 18.9 Surfaces by kind *(material planned: `11-polish:73-translucent-surfaces`)*
 
 A surface is described by what it is for, and its color follows: its
 depth, how far it stands from the page; its tint and strength; and its
@@ -7061,11 +7061,20 @@ pub const SurfaceKind = union(enum) {
   category, at a strength: `faint` and `subtle` are containers on the
   surface around them, `faint` half a step of the depths toward its text
   and `subtle` today's containers' tones; `strong` is a selection's;
-  `solid` is a fill on its ramp, with text drawn on it.
+  `solid` is a fill on its ramp, with text drawn on it. A tint at a
+  strength no role names takes the rules of the accent's role at that
+  strength, `secondary_container`, `accent_container`, `selection` or
+  `accent`, on its own ramp.
 
 - **Emphasis.** Text, icons and outlines on a kind are `regular`,
   `muted` or `accent`, each solved against the kind as the `on_*` roles
-  are against theirs (§18.4).
+  are against theirs (§18.4). On a depth and on alternate rows they are
+  `on_surface`, `on_surface_muted` and `on_surface_accent`, and one that
+  misses its target there is a repair, a compile error at comptime. On a
+  tinted kind `regular` is its `on_*` role, `muted` lies 0.3 of the way
+  from it toward the kind and `accent` takes the accent's hue and chroma
+  at its lightness; each is then moved in lightness to the nearest that
+  meets its target.
 
 - **Today's roles are names for kinds,** each resolving to the color it
   has now:
@@ -7567,18 +7576,20 @@ the others leave, and whether it is numeric, in the `numeric` type role
 at its trailing edge, or sortable. Only the rows in view are declared,
 and one either side, each as tall as the skin's `table_row` or its text,
 so a table of a million rows declares as much as one of a hundred; the
-header stays above them as they scroll. A click selects a row; while the
-table is focused the arrows, Page Up and Down, Home and End move the
-selection, with Ctrl the keyboard's row alone, Ctrl+Space adds that row
-to the selection or takes it away, and Enter activates it. A click on a
-sortable column's title, or Enter or Space on it, sorts by it, and a
-second reverses the order; the application sorts the rows. The handle at
-each column's trailing edge resizes it, dragged or with the arrows while
-focused, down to the column's least width; a column's own widths grow
-with the text scale, and columns wider together than the table scroll
-sideways under their header rather than squeeze. The table reports the
-`list_box` role, each row an `option`, each sortable title a `button`
-selected while the rows are sorted by it, and each handle a `slider`.
+header stays above them as they scroll. A table that asks for
+`alternate_rows` draws every second row on `surface_alternate`. A click
+selects a row; while the table is focused the arrows, Page Up and Down,
+Home and End move the selection, with Ctrl the keyboard's row alone,
+Ctrl+Space adds that row to the selection or takes it away, and Enter
+activates it. A click on a sortable column's title, or Enter or Space on
+it, sorts by it, and a second reverses the order; the application sorts
+the rows. The handle at each column's trailing edge resizes it, dragged
+or with the arrows while focused, down to the column's least width; a
+column's own widths grow with the text scale, and columns wider together
+than the table scroll sideways under their header rather than squeeze.
+The table reports the `list_box` role, each row an `option`, each
+sortable title a `button` selected while the rows are sorted by it, and
+each handle a `slider`.
 
 A tree's nodes are the application's, reached through its `label`,
 `children` and `key`. Up and Down move the selection through the rows
@@ -7602,8 +7613,8 @@ pane's length, which an `adjust` action moves.
 A toolbar is a bar of tertiary buttons and icon buttons in groups parted
 by a line; the items it has no room for move into a menu at its trailing
 end, from which one is chosen in the next frame. A status bar is a bar
-of caption texts on the sunken surface along a window's or a pane's
-bottom.
+of caption texts on the chrome's surface, `surface_chrome`, along a
+window's or a pane's bottom, as a toolbar is on it along the top.
 
 A command palette stands a fifth of the way down the window over the
 scrim at half its alpha, at the `topmost` elevation, entering through

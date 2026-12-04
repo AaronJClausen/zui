@@ -90,4 +90,24 @@ by `11-polish:64-appearance-in-spec`):
 
 **Spec.** §18.1, §18.2, §18.4, §18.9, §18.12, §19.2.
 
-**Status.** Not started.
+**Status.** Waiting on the owner's review of 16 permutations; every
+other box holds. Built: `SurfaceKind`, `Depth`, `Tinted`, `Tint`,
+`Strength` and `Emphasis` in the core, `surface_chrome` and
+`surface_alternate`, `Tokens.kinds` and `tokens.kind`, each kind and its
+text resolved by `core/zui_design/kinds.zig`, and `zuiKinds` with its
+three messages pinned. Every shipped design's every role of today, in
+every scheme and at both contrasts, resolves to the color it had
+(`themes`' recorded colors, the default's approved colors and every
+presets hash, keyed on the roles before the kinds); its neutral kinds
+lie in the order of their depth, equal only at white where the rim tells
+them apart, and every emphasis meets its target on every kind (`themes`'
+`expectTheKinds`, and the comptime resolve of each). A toolbar and a
+status bar are on chrome, a table takes `alternate_rows`, and the tour's
+title bar, rail and strips are on chrome, the tour's audit clean and
+every `glance` permutation passing it. The 16 permutations whose drawing
+changed, none with a stored verdict, are
+`zui_widgets_data.previews.Toolbar` (`roomy` in five axes, `overflowing`
+in two), `StatusBar` (`short` in five, `busy` in two) and the new
+`Table/alternate_rows` (two). The test card keeps today's 36 swatches,
+the new two left to `11-polish:76-card-surface-roles`. `counts` are
+unchanged, every scenario +0.00% against `2d50c76`.

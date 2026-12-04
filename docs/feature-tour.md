@@ -2578,7 +2578,9 @@ rows by their chevrons or the arrow keys, and marks the branch the
 keyboard is in. A split pane's divider drags, or moves by 16 with the
 arrows, each pane kept to its least size. Selections and expanded nodes
 are `KeySet`s over storage you own, which refuse a key past their
-capacity.
+capacity. A table that asks for `alternate_rows` draws every second row
+on `surface_alternate`, and a toolbar and a status bar stand on
+`surface_chrome`, the window's chrome.
 
 `src/ui/library.zig`
 
@@ -2608,6 +2610,7 @@ fn library(app: *App, ui: *Ui) void {
         .selection = &app.chosen_photos,
         .widths = &app.column_widths,
         .key = Photo.id,
+        .alternate_rows = true,
         .label = "Photos",
     });
     if (photos.sorted) app.sortPhotos();
@@ -3086,7 +3089,7 @@ pub fn chooseBorderWidth(app: *App, width: zui.design.BorderWidth) void {
 pub fn openSidebar(ui: *Ui, tokens: *const Tokens) void {
     const colors = tokens.colors.get(.idle);
     ui.open(.{ .id = .of("sidebar"), .decoration = .{
-        .background = colors.get(.surface),
+        .background = colors.get(.surface_chrome),
         .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = tokens.outline_width } },
     } });
 }
@@ -3126,6 +3129,44 @@ pub fn declare(app: *App, ui: *Ui) void {
     _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &appearance_state);
     if (appearance.panel(ui, .of("settings.look"), zui_appearance.look, &appearance_state)) app.saveChoices(appearance_state.choices);
     if (appearance.panel(ui, .of("settings.reading"), &.{ .text_scale, .reduced_motion, .theme }, &appearance_state)) app.saveChoices(appearance_state.choices);
+}
+```
+
+<a id="design-surface-kinds"></a>
+
+### Surfaces by kind: chrome, alternate rows and `tokens.kind` · *shipped*
+
+A surface is described by what it is for: a neutral depth, `sunken`,
+`page`, `surface`, `raised` or `overlay`, or a tint, neutral, the
+accent, a status or a category, at a strength, `faint`, `subtle`,
+`strong` or `solid`. Every surface role is a name for one, and each
+resolves to the color it had. Two roles join them: `surface_chrome`, a
+window's title bar, rail, toolbar and status bar, at the page's depth, a
+step from content on `surface`; and `surface_alternate`, a list's
+alternate rows, half a step from `surface` toward its text. The tokens
+hold every kind's color with its `regular`, `muted` and `accent` text,
+each meeting its target, so a part of yours reads a kind no role names
+as a plain value; and a role of your own declares a kind in `zuiKinds`
+instead of a pair, and is colored as that kind, layered as a fill.
+
+`src/ui/vessel_card.zig`
+
+```zig
+const HarbourRoles = enum {
+    berth,
+    on_berth,
+
+    pub const zuiKinds = .{ .berth = zui.design.SurfaceKind{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } } };
+    pub const zuiPairs = .{ .on_berth = .berth };
+};
+
+pub fn vesselCard(ui: *Ui, tokens: *const zui.design.Tokens(Ui, HarbourRoles), vessel: Vessel) void {
+    const moored = tokens.kind(.{ .tinted = .{ .tint = .success, .strength = .faint } });
+    var note = tokens.text_styles.get(.caption);
+    note.color = moored.text.get(.muted);
+    ui.open(.{ .decoration = .{ .background = moored.surface } });
+    defer ui.close();
+    ui.text(vessel.berth_note, note);
 }
 ```
 
