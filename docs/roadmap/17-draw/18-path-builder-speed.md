@@ -73,5 +73,8 @@ pixels are the same; where they do not fit beside the table's edges,
 each band walks the outline again, as before. Callgrind, per build at a
 scale of 1 (`bench-vector -- --builds-only`): the sparklines from 42.3 M
 instructions to 24.7 M, the shapes between elements from 2.20 M to 2.01
-M; the icons' build from 1,610 µs to 494 µs. Next: step 2, the trail's
-colors.
+M; the icons' build from 1,610 µs to 494 µs. Step 2 done: a trail's
+point takes its own color at an amount of 0 or 1, or between equal
+colors, without an OKLab mix, which for `zui.Color` gives the same color
+exactly at every one of them; the trail from 3.02 M instructions to 0.81
+M. Next: step 3, a cheaper `Flattening.next`.

@@ -698,8 +698,11 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             fn colorAt(run: *const StrokeRun, point: zui.paths.FlatPoint) Color {
                 const colors = run.trail.colors;
                 if (colors.len == 0 or point.to >= colors.len or point.from >= colors.len) return run.paint.color;
-                if (point.amount == 0) return colors[point.from];
-                return colors[point.from].mixOklab(colors[point.to], point.amount);
+                const from = colors[point.from];
+                const to = colors[point.to];
+                if (point.amount == 0 or std.meta.eql(from, to)) return from;
+                if (point.amount == 1) return to;
+                return from.mixOklab(to, point.amount);
             }
         };
 
