@@ -52,19 +52,22 @@ every machine and in every optimize mode.
 **Done when.**
 
 - [ ] the test card gains a scene of paths, approved from the reference
+  (with or after `17-draw:13-gpu-paths`)
 - [ ] the six scenes of `zig build bench-vector` meet their §20.2
   budgets in benchmarking mode, each in one batch, and allocate nothing
-  after `init`
-- [ ] a path past a limit is left out whole and counted
-- [ ] a frame of no paths builds in the same time as before, by
+  after `init` (met by `17-draw:18-path-builder-speed`; the icons' row
+  by `17-draw:15-outline-icons`)
+- [x] a path past a limit is left out whole and counted
+- [x] a frame of no paths builds in the same time as before, by
   `bench-compare`
-- [ ] every new public API of paths is exercised in
+- [x] every new public API of paths is exercised in
   `core/tests/instantiate.zig`, and each configuration mistake's message
   SPEC.md quotes for paths pinned by a compile-error case (`path()`,
   `beginPath()`, `Stroke.widths` and `colors`, `Dashes.of`,
   `zui_curves.nurbs`), as `17-draw:11-paths-in-spec` left them
 
-**Waits for** `17-draw:11-paths-in-spec`.
+**Waits for** `17-draw:11-paths-in-spec`, and for its budgets
+`17-draw:18-path-builder-speed`.
 
 **Spec.** §13.6, §17.2, §20.2.
 
@@ -169,6 +172,52 @@ draws the line whole, so walking its dashes is bounded. The bench rows,
 their §20.2 budgets and `bench-compare` come with the next slice; a
 frame with no paths runs no new code in the builder but an edge count in
 its rollback mark and the peak needs kept at the end of each build.
-Next: `zui_curves`, the path rows of `zig build bench-vector` in
-benchmarking mode, and the test card's scene of paths and its approved
-image.
+Slice 4 is done: `zui_curves` (SPEC.md §19.16), a module on `zui` alone,
+writes a NURBS curve of degree 1 to 3 onto a path's builder, a span at a
+time, split at its knots by `DecomposeCurve` in homogeneous coordinates
+after the domain's first knot is inserted to full depth, as lines,
+conics or rational cubics, and Catmull-Rom and Hermite splines as
+cubics; a curve whose counts do not match panics naming them in safe
+builds and is left out otherwise. 11 tests sample each kind against de
+Boor's evaluation in f64, or the spline's own basis, within 0.002 units,
+and flatten it within the quarter-pixel tolerance; two compile-error
+cases pin the degree's message and `core/tests/instantiate.zig` drives
+every function. `zig build bench-vector` gains the path rows, each scene
+declared as paths (`declareAsPaths`) and built by `buildWithPaths` with
+its clip and transform lookups and its bands, and `--scene <kind>`. In
+benchmarking mode (Turbo Boost off, `performance` governor, i9-10900K at
+3.7 GHz), the median build of 50 at a scale of 1 against §20.2's
+provisional budgets, every scene in one batch and none allocating after
+`init`:
+
+| Scene | Build ×1 | ×1.25 | ×1.5 | ×2 | Budget | Primitives ×1 / ×2 | Edges ×1 / ×2 |
+|---|---|---|---|---|---|---|---|
+| chart | 2,430 µs | 2,429 | 2,428 | 2,423 | < 150 µs, not met | 31,984 / 31,984 | 0 |
+| sparklines | 4,810 µs | 5,396 | 5,827 | 6,744 | < 150 µs, not met | 20,663 / 21,327 | 24,132 / 28,672 |
+| node graph | 2,043 µs | 2,269 | 2,471 | 2,839 | < 250 µs, not met | 19,350 / 27,267 | 0 |
+| icons | 1,609 µs | 2,006 | 2,372 | 2,838 | < 15 µs, not met | 1,040 / 1,800 | 7,270 / 10,810 |
+| trail | 483 µs | 485 | 486 | 482 | < 10 µs, not met | 998 / 998 | 0 |
+| shapes between elements | 273 µs | 297 | 324 | 369 | < 40 µs, not met | 2,690 / 3,590 | 540 / 747 |
+
+In boxes, on the same machine, the icons build in 10.6 µs, the trail in
+9.5 µs and the shapes between elements in 42 µs. Callgrind on the path
+builds alone puts `zui.paths.Flattening.next` at 43% to 75% of each
+scene's instructions, about 330 a polyline point, and a fill's outline
+flattened again for each of its bands; the stroke walk
+(`StrokeRun.piece`, `walkLines`, `segmentPaintedArea`) most of the rest;
+and in the trail, 70% mixing colors in OKLab at every point, even where
+the amount is 0 or 1. `17-draw:18-path-builder-speed` takes these on, to
+the budgets; the icons' budget assumes a warm atlas of outline masks, so
+`17-draw:15-outline-icons` holds it. Against `f6ffec3`, `bench-compare`
+in core in benchmarking mode (77 rounds, 3 layouts, bands not
+calibrated, so 2%) calls no change: every interval lies within ±3%, the
+largest median `documents view, declare` at +0.6% (−0.5% to +1.4%); this
+slice changes no code of the core or the builder.
+
+The test card's scene of paths waits: the card's context has no path
+limits; enabling them moves `gpu/*/card_drawing.zig` to
+`buildWithPaths`; and the GPU renderer does not declare `.path`, so its
+lowered rectangles would fail `expectEverySceneApproved` against the
+reference's image until `17-draw:13-gpu-paths`. The scene lands with or
+after `17-draw:13`. Next: `17-draw:18-path-builder-speed`, then this
+item's budgets measured again.

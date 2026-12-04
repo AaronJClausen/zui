@@ -30,6 +30,8 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "stroke_widths_without_trails", .expected_error = "/?/zui: Stroke.widths needs Config.features.trails = true', found pointer" },
     .{ .name = "stroke_colors_without_trails", .expected_error = "/?/zui: Stroke.colors needs Config.features.trails = true', found pointer" },
     .{ .name = "dashes_of_too_many", .expected_error = "zui: a dash pattern has at most 8 lengths, got 9" },
+    .{ .name = "curves_nurbs_degree_four", .expected_error = "zui_curves: a NURBS curve's degree is 1, 2 or 3, got 4" },
+    .{ .name = "curves_nurbs_degree_zero", .expected_error = "zui_curves: a NURBS curve's degree is 1, 2 or 3, got 0" },
     .{ .name = "state_type_too_large", .expected_error = "zui: state type state_type_too_large.History is 80 bytes, but a state slot holds at most 64; store an index into your own storage instead" },
     .{ .name = "config_material_without_handle", .expected_error = "zui: commands includes .material but MaterialHandle is void" },
     .{ .name = "config_corner_shapes_without_round", .expected_error = "zui: corner_shapes does not include .round, which every other shape is drawn as" },
@@ -295,6 +297,7 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_color", .root_source_file = "zui_color/zui_color.zig", .imports = &.{"zui"} },
     .{ .name = "zui_design", .root_source_file = "zui_design/zui_design.zig", .imports = &.{ "zui", "zui_color" } },
     .{ .name = "zui_icons", .root_source_file = "zui_icons/zui_icons.zig", .imports = &.{"zui"} },
+    .{ .name = "zui_curves", .root_source_file = "zui_curves/zui_curves.zig", .imports = &.{"zui"} },
     .{ .name = "zui_motion", .root_source_file = "zui_motion/zui_motion.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_profile", .root_source_file = "zui_profile/zui_profile.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
@@ -373,7 +376,7 @@ pub fn build(b: *std.Build) void {
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const TestedModule{
-        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
+        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
         &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
@@ -548,7 +551,7 @@ pub fn build(b: *std.Build) void {
 
     addCldrStep(b);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }

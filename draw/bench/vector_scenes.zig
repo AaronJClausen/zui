@@ -81,6 +81,8 @@ pub const Scene = struct {
     widths: std.ArrayList(f32) = .empty,
     /// A trail's alpha at each of its points, from 0 to 1.
     alphas: std.ArrayList(f32) = .empty,
+    /// A trail's color at each of its points, its alpha among them.
+    trail_colors: std.ArrayList(zui.Color) = .empty,
     polylines: std.ArrayList(Polyline) = .empty,
     polygons: std.ArrayList(Polygon) = .empty,
     cubics: std.ArrayList(Cubic) = .empty,
@@ -108,6 +110,7 @@ pub const Scene = struct {
         scene.points.deinit(gpa);
         scene.widths.deinit(gpa);
         scene.alphas.deinit(gpa);
+        scene.trail_colors.deinit(gpa);
         scene.polylines.deinit(gpa);
         scene.polygons.deinit(gpa);
         scene.cubics.deinit(gpa);
@@ -209,7 +212,13 @@ pub const Scene = struct {
             try scene.widths.append(gpa, 1 + (trail_widest - 1) * t);
             try scene.alphas.append(gpa, t);
         }
-        try scene.trails.append(gpa, .{ .first = 0, .count = trail_points, .color = .rgb(0x40a0ff) });
+        const trail: Trail = .{ .first = 0, .count = trail_points, .color = .rgb(0x40a0ff) };
+        for (scene.alphas.items) |alpha| {
+            var color = trail.color;
+            color.a = @intFromFloat(@round(alpha * 255));
+            try scene.trail_colors.append(gpa, color);
+        }
+        try scene.trails.append(gpa, trail);
     }
 
     /// Elements in a grid, and between pairs of them a route from the
@@ -394,6 +403,62 @@ pub fn declareInBoxes(scene: *const Scene, ui: anytype) void {
         ui.text("A", .{ .size = icon.size, .color = icon.color });
         ui.close();
     }
+}
+
+/// Declares `scene` as paths in a context whose `Config.limits` hold its
+/// points and paths and whose features include trails: a line as a
+/// stroke, an area or an arrowhead as a fill by the non-zero rule, a curve
+/// as a cubic, an icon as a fill of its outline's contours, a trail with a
+/// width and a color at each point, and an element as a rounded, bordered
+/// box, as in boxes.
+pub fn declareAsPaths(scene: *const Scene, ui: anytype) void {
+    ui.open(.{ .layout = .{ .sizing = .grow_both } });
+    defer ui.close();
+    for (scene.elements.items) |element| {
+        box(ui, .{ element[0], element[1] }, .{ element[2] - element[0], element[3] - element[1] }, .{
+            .background = .rgb(0x30303c),
+            .border = .{ .color = .rgb(0x50505c), .widths = .all(1) },
+            .corner_radius = .all(6),
+        });
+    }
+    for (scene.polygons.items) |area| {
+        ui.path(scene.polygonPoints(area), .{ .fill = .{ .color = area.color }, .closed = true });
+    }
+    for (scene.polylines.items) |line| {
+        ui.path(scene.polylinePoints(line), .{ .stroke = .{ .width = line.width, .color = line.color } });
+    }
+    for (scene.cubics.items) |curve| {
+        var path = ui.beginPath(.{ .stroke = .{ .width = curve.width, .color = curve.color, .cap = .round } });
+        path.moveTo(curve.controls[0]);
+        path.cubicTo(curve.controls[1], curve.controls[2], curve.controls[3]);
+        path.end();
+    }
+    for (scene.trails.items) |trail| {
+        ui.path(scene.points.items[trail.first..][0..trail.count], .{ .stroke = .{
+            .color = trail.color,
+            .widths = scene.widths.items[trail.first..][0..trail.count],
+            .colors = scene.trail_colors.items[trail.first..][0..trail.count],
+        } });
+    }
+    for (scene.icons.items) |icon| {
+        var path = ui.beginPath(.{ .fill = .{ .color = icon.color } });
+        var contour_end: ?Point = null;
+        for (icon_outlines[icon.outline]) |piece| {
+            const from, const control, const to = piece;
+            if (contour_end == null or !std.meta.eql(contour_end.?, from)) {
+                if (contour_end != null) path.close();
+                path.moveTo(placed(icon, from));
+            }
+            path.quadraticTo(placed(icon, control), placed(icon, to));
+            contour_end = to;
+        }
+        path.close();
+        path.end();
+    }
+}
+
+fn placed(icon: Icon, unit_point: Point) Point {
+    return .{ icon.origin[0] + unit_point[0] * icon.size, icon.origin[1] + unit_point[1] * icon.size };
 }
 
 /// A line that is a function of x, or the area beneath it down to `floor`,

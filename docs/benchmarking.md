@@ -367,8 +367,16 @@ points, 200 sparklines, 500 node-graph edges, 300 icons, a trail of
 lines today, in boxes. At scales of 1, 1.25, 1.5 and 2 it prints each
 scene's points, commands, primitives and their bytes, its fastest and
 median build of 50 (`-- --frames <n>` sets how many), the CPU reference
-drawing it, and the builder's memory fixed at `init`, and fails on any
-allocation after `init`. It has no budget until paths are built.
+drawing it, and the builder's memory fixed at `init`. Then it declares
+each scene as paths, built by `buildWithPaths` with its clip and
+transform lookups and its bands, and prints its commands, primitives,
+segments, bands, edges and batches, its build, the reference drawing it
+and the builder's memory, and at a scale of 1 whether its median build
+and one batch meet SPEC.md §20.2's budget, which the summary counts.
+`-- --scene <kind>` (`chart`, `sparklines`, `node_graph`, `icons`,
+`trail` or `connectors`) builds that scene alone. It fails on any
+allocation after `init` and on anything a frame or a scene leaves out; a
+budget missed is printed, not failed, until the budgets hold.
 
 ## What a build spends its time on
 

@@ -16,6 +16,11 @@ the atlas, so no icon font is needed.
 - **Found by identity, not by a hash** (the report's §11): hashing the
   outline each frame copies and hashes 300 icons' 9,450 points, much of
   the proposed budget of 15 µs.
+- **Built as fills, they are far over it**
+  (`17-draw:12-reference-paths`' slice 4): `bench-vector` builds the 300
+  icons as paths, each into bands with no atlas, in 1,609 µs at a scale
+  of 1 in benchmarking mode, so their §20.2 row is this item's, not
+  `17-draw:18-path-builder-speed`'.
 
 **Plan.** An outline is a path the application declares once, as a
 constant; `ui.icon(outline, size, color)` places it. The scene builder

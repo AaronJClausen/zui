@@ -11483,7 +11483,7 @@ frame's semantic nodes; a run costs its domains taken twice, as plain
 data, whose schema is written once, or by the application's own pair,
 and their difference, item by item, once.
 
-### 19.16 `zui_curves` *(planned: `17-draw:12-reference-paths`)*
+### 19.16 `zui_curves`
 
 The curves a path's verbs do not name (§10.4), each converted exactly, a
 span at a time, onto a `Ui.PathBuilder`, so the frame and the scene
@@ -11714,11 +11714,16 @@ building bands, and await the owner's approval; the six scenes are
 `draw/bench/vector_scenes.zig`'s, built by `zig build bench-vector` in
 `draw/` at a scale of 1. `17-draw:12-reference-paths` measures them in
 benchmarking mode, through the scene builder with its lookups and the
-bands built, and confirms or revises each before it holds. Beside them,
-also provisional, `17-draw:13-gpu-paths` holds the GPU's time on an RTX
-2060 SUPER at a scale of 2: the chart under 0.25 ms, the sparklines
-under 0.6 ms, the node graph under 0.5 ms, and the icons, the trail and
-the shapes between elements each under 0.1 ms.
+bands built, and confirms or revises each before it holds; at its slice
+4, in benchmarking mode, none held, each 7 to 48 times over, and
+`17-draw:18-path-builder-speed` makes them hold. The icons' row assumes
+each outline's mask kept in a warm atlas, as a glyph is, so it is held
+by `17-draw:15-outline-icons`, which keeps them there, and not by icons
+built into bands each frame. Beside them, also provisional,
+`17-draw:13-gpu-paths` holds the GPU's time on an RTX 2060 SUPER at a
+scale of 2: the chart under 0.25 ms, the sparklines under 0.6 ms, the
+node graph under 0.5 ms, and the icons, the trail and the shapes between
+elements each under 0.1 ms.
 
 ### 20.3 Measuring
 

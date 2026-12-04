@@ -1,0 +1,69 @@
+## 17-draw:18-path-builder-speed — Paths built within their budgets
+
+The scene builder builds the six scenes of `zig build bench-vector` as
+paths in 7 to 48 times their provisional budgets, and the icons in 107
+(SPEC.md §20.2). This item makes the flattening and the builder's paths
+cheap enough to meet them, drawing the same pixels.
+
+**Grounding** (at `17-draw:12-reference-paths`' slice 4, Callgrind on
+the path builds of `zig build bench-vector -- --scene <kind>` alone,
+benchmarking mode for the times).
+
+- **The times.** At a scale of 1, the chart builds in 2,430 µs (budget
+  150), the sparklines in 4,810 µs (150), the node graph in 2,043 µs
+  (250), the trail in 483 µs (10) and the shapes between elements in 273
+  µs (40); `17-draw:10-vector-research`'s prototypes built the chart's
+  segments in 88 µs, the node graph's in 116 µs, the trail's in 3.6 µs
+  and the shapes' in 11.5 µs, without the lookups or bands.
+- **The flattening is most of it.** `zui.paths.Flattening.next`
+  (`core/src/paths.zig:358`) is 43% of the chart's, the node graph's and
+  the shapes' instructions, 61% of the sparklines' and 75% of the
+  icons': about 330 instructions a polyline point, each through
+  `readVerb` (`:397`), `addPoint` (`:511`) and the queue of steps
+  (`:517`), a curve's points through `nextCurvePiece` (`:455`).
+- **A fill is flattened once a band.** `fillBand`
+  (`draw/src/scene_builder.zig:950`), called for every band from `:941`,
+  walks the whole outline from a copy of its `Flattening`, so a
+  sparkline's area of 102 points is flattened 4 to 8 times.
+- **The stroke walk.** `StrokeRun.piece` (`:611`), `walkLines` (`:514`)
+  and `segmentPaintedArea` (`draw/src/scene.zig:155`) are 20%, 15% and
+  5% of the chart's instructions.
+- **A trail mixes at every point.** `StrokeRun.colorAt` (`:696`) mixes
+  `colors[from]` and `colors[to]` in OKLab (`style.Color.mixOklab`,
+  `core/src/style.zig:74`) at every flattened point, an amount of 0 or 1
+  among them: `pow`, `log`, `exp` and `cbrt` are 70% of the trail's
+  instructions.
+
+**Plan.**
+
+1. A fill flattened once, into the edge table, and its bands cut from
+   those edges, sorted by their rows, rather than the outline walked
+   again for each band.
+2. No OKLab mix where a point's color is one of the path's own, at an
+   amount of 0 or 1, nor where the two colors are equal.
+3. A cheaper `Flattening.next`: a polyline's points without the queue of
+   steps, and a curve's points by forward differences or in a batch, its
+   results the same within the flattening's tolerance.
+4. A leaner stroke walk: each segment's neighbours and painted area from
+   what the walk already holds.
+5. Each change measured with `zig build bench-vector` in benchmarking
+   mode, and the reference's pixels of `draw/`'s path tests and the test
+   card unchanged.
+
+**Done when.**
+
+- [ ] the chart, the sparklines, the node graph, the trail and the
+  shapes between elements of `zig build bench-vector` meet their §20.2
+  budgets as paths at a scale of 1 in benchmarking mode, each in one
+  batch, allocating nothing after `init`; the icons' row is
+  `17-draw:15-outline-icons`', since it assumes an atlas
+- [ ] `draw/`'s path tests pass unchanged, and every scene of the test
+  card is its approved image
+- [ ] `bench-compare` in core calls no slowdown for frames without paths
+
+**Waits for** nothing: `17-draw:12-reference-paths`' slices 1 to 4 are
+in.
+
+**Spec.** §13.6.2, §20.2.
+
+**Status.** Not started.

@@ -25,7 +25,9 @@ timed on the GPU first, as the baseline. The two kinds in the
 primitives' shaders, in every language `18-gpu:02-shaders` writes, and
 the edge table in each backend of Direct3D, OpenGL and WebGL 2; a
 backend added later (`18-gpu:06-vulkan`, `18-gpu:07-webgpu`,
-`14-macos:05-metal`) passes the same suite, so draws them too.
+`14-macos:05-metal`) passes the same suite, so draws them too. With the
+GPU renderer declaring `.path`, the test card gains its scene of paths,
+`17-draw:12-reference-paths`' first box, approved from the reference.
 
 **Done when.**
 

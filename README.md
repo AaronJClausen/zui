@@ -144,6 +144,8 @@ exe.root_module.addImport("zui_motion", zui.module("zui_motion"));
 exe.root_module.addImport("zui_color", zui.module("zui_color"));
 exe.root_module.addImport("zui_design", zui.module("zui_design"));
 exe.root_module.addImport("zui_icons", zui.module("zui_icons"));
+// NURBS, Catmull-Rom and Hermite curves, written onto a path's builder.
+exe.root_module.addImport("zui_curves", zui.module("zui_curves"));
 tests.root_module.addImport("zui_testing", zui.module("zui_testing"));
 // Tracing into Tracy; `.@"zui-tracy" = true` in the options above links it.
 exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
@@ -189,7 +191,7 @@ API, what it draws or reports, its limits, and its build steps.
 
 | Package | Directory | What it is |
 |---|---|---|
-| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_testing`, `zui_tracy`, `zui_profile`, `zui_locale` and `zui_assist` |
+| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_icons`, `zui_curves`, `zui_testing`, `zui_tracy`, `zui_profile`, `zui_locale` and `zui_assist` |
 | `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; no renderer draws through it yet |
 | `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU |
 | `zui_gpu_gl` | [gpu/gl/](gpu/gl/README.md) | zui's GPU backends on OpenGL 3.3 core and OpenGL ES 3.0, through EGL opened at run time, drawing the drawing stage's pipelines into textures of its own and into Wayland and X11 windows; no renderer drives it yet |

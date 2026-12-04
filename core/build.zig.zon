@@ -39,5 +39,6 @@
         "zui_color",
         "zui_design",
         "zui_icons",
+        "zui_curves",
     },
 }

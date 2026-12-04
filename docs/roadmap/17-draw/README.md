@@ -33,7 +33,8 @@ slices it then.
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |
-| `17-draw:12-reference-paths` Paths in the scene builder and the CPU reference | in progress: slices 1 to 3, the core's `path` command, `ui.path`, `ui.beginPath`, the frame's columns, its flattening, `zui.paths`, the lowering to rectangles and the hit test along a stroke, and the scene builder's segments, bands and edge table, drawn by the reference; next, `zui_curves`, the bench rows and the test card's scene |
+| `17-draw:12-reference-paths` Paths in the scene builder and the CPU reference | waiting on `17-draw:18-path-builder-speed`: slices 1 to 4, the core's `path` command, `ui.path`, `ui.beginPath`, the frame's columns, its flattening, `zui.paths`, the lowering to rectangles and the hit test along a stroke, the scene builder's segments, bands and edge table, drawn by the reference, `zui_curves`, and the path rows of `bench-vector`, built in 7 to 107 times their provisional budgets in benchmarking mode; the test card's scene with or after `17-draw:13-gpu-paths` |
+| `17-draw:18-path-builder-speed` Paths built within their budgets | not started |
 | `17-draw:13-gpu-paths` Paths in every backend | not started |
 | `17-draw:14-views-on-paths` The views drawn with paths | not started |
 | `17-draw:15-outline-icons` Icons from outlines | not started |

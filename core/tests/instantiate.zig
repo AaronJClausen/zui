@@ -19,6 +19,7 @@ const zui_debug = @import("zui_debug");
 const zui_motion = @import("zui_motion");
 const zui_color = @import("zui_color");
 const zui_design = @import("zui_design");
+const zui_curves = @import("zui_curves");
 
 /// A freestanding target has no default log output, so an application there
 /// brings its own, as this one does.
@@ -598,6 +599,24 @@ export fn zuiCheckPaths(sweep: f32) usize {
     var renderer: PathRenderer = .{};
     renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 100, 100 } }), frame) catch return 0;
     return frame.commands().len + @as(usize, @intFromFloat(@max(0, renderer.drawn)));
+}
+
+export fn zuiCheckCurves(weight: f32) usize {
+    var ui = PathUi.initBuffer(&path_memory, undefined) catch return 0;
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    ui.open(.{ .layout = .{ .sizing = .grow_both } });
+    var curves = ui.beginPath(.{ .stroke = .{ .color = .black } });
+    const corners = [_][2]f32{ .{ 0, 0 }, .{ 10, 0 }, .{ 10, 10 }, .{ 0, 10 } };
+    zui_curves.nurbs(&curves, 1, .{ .points = corners[0..2], .weights = &.{ 1, 1 }, .knots = &.{ 0, 0, 1, 1 } });
+    zui_curves.nurbs(&curves, 2, .{ .points = corners[0..3], .weights = &.{ 1, weight, 1 }, .knots = &.{ 0, 0, 0, 1, 1, 1 } });
+    zui_curves.nurbs(&curves, 3, .{ .points = &corners, .weights = &.{ 1, weight, weight, 1 }, .knots = &.{ 0, 1, 2, 3, 4, 5, 6, 7 } });
+    zui_curves.catmullRom(&curves, &corners);
+    zui_curves.hermite(&curves, corners[0..2], &.{ .{ 5, 0 }, .{ 0, 5 } });
+    curves.end();
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    return frame.paths().verbs.len;
 }
 
 export fn zuiCheckFlattening(tolerance: f32) usize {

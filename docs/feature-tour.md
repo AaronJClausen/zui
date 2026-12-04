@@ -4580,6 +4580,25 @@ These names compile, but they don't do anything yet. This list is from
   for (scene.batches) |batch| myBackend.draw(scene, batch);
   ```
 
+- **Paths, and curves from `zui_curves`**: `ui.path` and `ui.beginPath`
+  draw lines, curves, fills, dashes and trails in an element, and
+  `zui_curves` writes NURBS, Catmull-Rom and Hermite curves onto a
+  path's builder. The CPU reference draws them as segments and bands;
+  every GPU backend still gets each path as rectangles, and building
+  them is slower than their budgets.
+
+  ```zig
+  const zui_curves = @import("zui_curves");
+  const Ui = zui.Context(.{ .limits = .{ .max_path_points = 4096, .max_paths = 64 }, .commands = .initOne(.path) });
+
+  ui.open(.{ .id = .of("route"), .layout = .{ .sizing = .grow_both } });
+  ui.path(history, .{ .stroke = .{ .width = 1.5, .color = muted } });
+  var route = ui.beginPath(.{ .stroke = .{ .width = 2, .color = accent, .cap = .round } });
+  zui_curves.catmullRom(&route, waypoints);
+  route.end();
+  ui.close();
+  ```
+
 - **The GPU contract, `zui_gpu`**: a backend for each graphics API is
   checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and
   keeps the first that starts at run time, reporting why each earlier
