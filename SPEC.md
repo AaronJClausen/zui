@@ -217,8 +217,7 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_app` names `zui_agent`, which names `zui_testing`, `zui_design`,
 `zui_reflect` and `zui_wire` (§19.14), and *(planned: stage 30)*
 `zui_assist`, which names `zui_agent`, `zui_widgets` and
-`zui_widgets_data` (§19.15), and *(planned:
-`11-polish:67-appearance-settings`)* `zui_appearance`, which names
+`zui_widgets_data` (§19.15), and `zui_appearance`, which names
 `zui_design`, `zui_widgets` and `zui_widgets_data`, its tests
 `zui_testing` too (§19.17). A module may also import its own build
 options (`zui_tracy_options`, `zui_profile_options`) and a third-party
@@ -5978,7 +5977,7 @@ take effort. The pieces:
 | the vocabulary | roles, tiers, `Design`, `Tokens`, the appearance contract and its check | core, `zui.design` |
 | the maker of tokens | colors from bases, contrast solving, color vision, the factors, the type scale; the names the factors make and every setting described as data; the audit and the permutations | `zui_design` (§19.11) |
 | the widgets' look | `DesignSkin(Ui)`, a skin over `Tokens` | `zui_widgets` (§19.2) |
-| the settings | each setting drawn as the control its kind deserves, alone, as a row or in a panel *(planned: `11-polish:67-appearance-settings`)* | `zui_appearance` (§19.17) |
+| the settings | each setting drawn as the control its kind deserves, alone, as a row or in a panel | `zui_appearance` (§19.17) |
 | design languages | Fluent, libadwaita and Breeze as `Design`s | `zui_themes` |
 | the review | stepping through permutations, verdicts and the report | `apps/review/` |
 
@@ -7098,7 +7097,7 @@ pub const SurfaceKind = union(enum) {
   floor that makes that possible, and the raise is reported. Where the
   host shows the system's material, the chrome lets it through.
 
-### 18.10 Settings as data *(`zui_appearance` planned: `11-polish:67-appearance-settings`)*
+### 18.10 Settings as data
 
 `zui_design.settings` describes each factor and need, and the names read
 from them, so a module draws every setting from the description and a
@@ -11524,7 +11523,7 @@ pub fn hermite(builder: anytype, points: []const [2]f32, tangents: []const [2]f3
 - **Hermite:** the span from Pᵢ, leaving along Tᵢ, to Pᵢ₊₁, arriving
   along Tᵢ₊₁, is `cubicTo(Pᵢ + Tᵢ / 3, Pᵢ₊₁ − Tᵢ₊₁ / 3, Pᵢ₊₁)`.
 
-### 19.17 `zui_appearance` *(planned: `11-polish:67-appearance-settings`)*
+### 19.17 `zui_appearance`
 
 The appearance settings an application composes: any setting
 `zui_design.settings` describes (§18.10), drawn as the control its kind
@@ -11535,7 +11534,7 @@ module on the public API (§3.3), it imports `zui`, `zui_design`,
 `zui_widgets` and `zui_widgets_data`, and its tests `zui_testing` too.
 
 ```zig
-pub fn of(widgets: anytype) Appearance(@TypeOf(widgets))   // a *zui_widgets.Widgets(Ui, Skin), as zui_widgets_data.of takes
+pub fn of(widgets: anytype) Appearance(@TypeOf(widgets))   // a zui_widgets.Widgets(Ui, Skin), as zui_widgets_data.of takes
 pub const all: []const zui_design.Setting                   // every setting, in zui's order
 pub const look: []const zui_design.Setting                  // the look's, `design` and `density` first
 pub const needs: []const zui_design.Setting
@@ -11548,14 +11547,33 @@ pub fn State(comptime Tokens: type) type {                  // a zui.design.Toke
         design: usize = 0,                                   // the one last chosen: what is not a factor is read from it
         typefaces: ?*const zui.design.Typefaces = null,      // the fonts of each face the application offers, given once
         words: Words = .{},
+        accent_swatches: []const zui.Color = &default_accent_swatches, // what a color offers before its picker
         tokens: Tokens = .{},
         preferences: ?zui_design.Preferences = null,
+        unlisted_designs: usize = 0,                         // the designs past the 32 a dropdown lists
 
         pub fn follow(self: *@This(), environment: *const zui.Environment) Followed
         pub fn chooseDesign(self: *@This(), design: usize) void           // makes it the design, `choices.factors` null
         pub fn shown(self: *const @This(), comptime setting: zui_design.Setting) ?zui_design.ValueOf(setting) // null: "System" or "Custom"
+        pub fn write(self: *@This(), comptime setting: zui_design.Setting, value: zui_design.ChoiceOf(setting)) void // `chooseDesign` or `zui_design.choose`
+        pub fn reset(self: *@This(), comptime setting: zui_design.Setting) void // what a panel's reset writes
+        pub fn factors(self: *const @This()) zui.design.Factors             // the choices', else the presets
+        pub fn presets(self: *const @This()) zui.design.Factors
+        pub fn systemEnvironment(self: *const @This(), environment: *const zui.Environment) zui.Environment // the system's reduced motion while the user fixes theirs
     };
 }
+pub const Words = struct {
+    system: []const u8 = "System",
+    system_says: []const u8 = "System ({})",                 // `{}` is what the system says
+    custom: []const u8 = "Custom",
+    reset: []const u8 = "Reset",
+    on: []const u8 = "On",
+    off: []const u8 = "Off",
+    more_colors: []const u8 = "More colors",
+    groups: GroupWords = .{},                                // a title for each `SettingGroup`
+    settings: SettingWords = .{},                            // a field per `Setting`: `label`, `description`, `values`, an enum's a label per tag
+};
+pub const previews = struct { Row, Panel };                  // each with `zuiPreviews`: a row of each kind, the look's and the needs' panels
 pub const Followed = struct {
     resolved: bool,                                          // the tokens changed
     pass_on: ?zui.EnvironmentChange = null,                  // to send in the next record: reduced motion
@@ -11568,7 +11586,7 @@ pub fn panel(self, ui: *Ui, id: zui.Id, comptime settings: []const zui_design.Se
 ```
 
 ```zig
-const appearance = zui_appearance.of(&widgets);
+const appearance = zui_appearance.of(widgets);
 if (appearance.panel(ui, .of("look"), zui_appearance.look, &app.appearance)) app.saveChoices();
 _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
 ```
@@ -11585,21 +11603,31 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   choice among many, a slider with a stop at each step, a slider between
   a range's ends, swatches with `zui_widgets_data`'s color picker in a
   popover for a color, a switch for on or off. A setting that follows
-  the system has "System" first, showing what the system says; a name
-  read from others shows "Custom" while they match none; `face` offers
-  only the faces `typefaces` gives; `design` lists `designs`. It returns
-  true when the choice changed, after writing it through
-  `zui_design.choose`, or `chooseDesign`.
+  the system has "System" first, showing what the system says: a segment
+  or an option of a choice, a button before a color's swatches, and a
+  checkbox before a slider or a switch, which shows the system's value
+  until moved, fixing it; a name read from others shows "Custom" while
+  they match none; `face` offers only `application` and the faces
+  `typefaces`, else the design's, gives a typeface, and the face shown;
+  `design` lists `designs`, at most 32, counting the rest in
+  `unlisted_designs`. It returns true when the choice changed, after
+  writing it through `zui_design.choose`, or `chooseDesign`. The control
+  is `id`; a "System" checkbox or button `id.child("system")`; a color's
+  swatches `id.indexedChild("swatch", i)`, its picker's button
+  `id.child("more")`.
 - **A row** is the setting beside its label and a line of what it
   changes, in `zui_widgets`' `labeledRowWith` look. **A panel** is rows
   of the settings listed, in zui's order and `zui_design.SettingGroup`'s
   groups whatever the list's order, with a reset that writes each listed
   setting back: a factor to the design's preset, a need to null, the
-  page to null.
+  page to null. A row's control is `id.child("<setting>")`, a group's
+  box `id.child("look")` or `id.child("needs")`, the reset
+  `id.child("reset")`, disabled while nothing listed would change.
 - **Its words** are `Words`, a struct of English: `system`, `custom` and
-  `reset`, each setting's label and description, and each value's label.
-  An application replaces it whole or a field at a time, so a catalog of
-  `zui_locale` fills it.
+  `reset`, each setting's label and description, and each value's label,
+  a setting described later taking its label from its name until it is
+  given one. An application replaces it whole or a field at a time, so a
+  catalog of `zui_locale` fills it.
 - **As every control:** semantics, keyboard operation and accessibility
   actions (§19.2), `zuiPreviews` for the review, and each generic API
   exercised in `core/tests/instantiate.zig`. It allocates nothing and

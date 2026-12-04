@@ -4,7 +4,7 @@
 its kind deserves: alone, as a row, or as a panel of the settings an
 application chooses to offer.
 
-**Grounding** (at `6388ef5`).
+**Grounding** (at `0b42e75`).
 
 - **The tour writes every row itself**
   (`apps/tour/src/screens/settings.zig`): a dropdown for the design
@@ -18,7 +18,7 @@ application chooses to offer.
   tour's.
 - **No module can draw one.** `zui_widgets` imports only `zui`, and
   `zui_widgets_data` imports `zui`, `zui_widgets` and `zui_color`
-  (`core/build.zig:299-300`). Both name `zui_design` only in their
+  (`core/build.zig:306-307`). Both name `zui_design` only in their
   tests, so nothing that draws a control can read a setting.
 - **An editor chosen by a field's type exists:** `propertyGrid`
   (`core/zui_widgets_data/zui_widgets_data.zig:1107`) and
@@ -77,26 +77,58 @@ need and the page to null. Its four messages are §19.17's.
 
 **Done when.**
 
-- [ ] every setting `zui_design.settings` describes is declared alone,
+- [x] every setting `zui_design.settings` describes is declared alone,
   in a row and in a panel, and changed by keyboard, in
   `zui_testing.Driver` tests that go through the descriptions at
   comptime, so a setting described later is tested with no edit here
-- [ ] after a change of spacing, the density and the design read
+- [x] after a change of spacing, the density and the design read
   "Custom", and choosing a name writes its factors
-- [ ] a setting that follows the system shows what the system says,
+- [x] a setting that follows the system shows what the system says,
   takes a fixed value, and follows again
-- [ ] a panel of three settings declares those three and no other, and
+- [x] a panel of three settings declares those three and no other, and
   listing one twice fails to compile with its message pinned
-- [ ] the audit is clean for each component's `glance` permutations in
+- [x] the audit is clean for each component's `glance` permutations in
   every scheme; nothing is allocated after `init`; `counts` stay within
   2% of the parent commit for the scenarios that use none of it
-- [ ] it compiles for `wasm32-freestanding` and every target of
+- [x] it compiles for `wasm32-freestanding` and every target of
   `zig build check`, and `test-all` and `check-all` pass
-- [ ] SPEC.md §19's table of modules, the feature tour, and
+- [x] SPEC.md §19's table of modules, the feature tour, and
   `README.md`'s import snippet and list of modules name it
 
 **Waits for** `11-polish:65-factors-and-presets`.
 
 **Spec.** §3.3, §18.3, §18.10, §19.2, §19.17.
 
-**Status.** Not started.
+**Status.** Done. `core/zui_appearance/` is the module, on `zui`,
+`zui_design`, `zui_widgets` and `zui_widgets_data`, its tests on
+`zui_testing` too, entered in `core/build.zig`'s graph, test shard 2 and
+formatting, `core/build.zig.zon`, the root's `core_modules` and
+`README.md`. `State(Tokens)` keeps the choices, the designs, the
+typefaces, the words and the tokens; `follow` resolves only when the
+preferences or the design change, and passes on reduced motion, the
+user's when fixed and the system's, kept, when set back. `setting`,
+`row` and `panel` draw each setting from its description: a segmented
+control (`face` offering only the faces given a typeface), a dropdown
+(at most 32 designs, the rest counted in `unlisted_designs`), a slider
+with ticks, a slider with its percentage, swatches with `colorPicker` in
+a popover, and a switch, "System" a segment, an option, a button or a
+checkbox. 14 `zui_testing.Driver` tests go through `zui_appearance.all`
+at comptime, declaring every setting alone, in a row and in a panel of
+all and changing each by keyboard, and audit the `Row` and `Panel`
+previews' glance permutations and each in every scheme with no finding.
+Four compile-error cases pin §19.17's messages;
+`core/tests/instantiate.zig`'s `zuiCheckAppearance` drives every public
+function, and `zig build check` passes for the native target,
+`wasm32-freestanding`, `x86_64-windows`, `aarch64-macos` and
+`x86-linux`. Nothing allocates: the module takes no allocator. No source
+`counts` compiles changed (its scenes import `zui`, `zui_async` and
+`zui_locale`), so its counts are the parent's and were not run.
+
+**Changes.** A setting that follows the system and is drawn as a slider,
+a switch or swatches shows "System" as a checkbox before the slider or
+the switch, or a button before the swatches, and moving the control
+fixes the system's value. `State` also has `accent_swatches`,
+`unlisted_designs`, `write`, `reset`, `factors`, `presets`,
+`systemEnvironment`, `designLabel` and `designIndex`, and `Words`
+`system_says`, `on`, `off`, `more_colors` and `groups`; SPEC.md §19.17
+says so.

@@ -120,6 +120,10 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "widgets_tag_labels_missing_tag", .expected_error = "missing struct field: columns" },
     .{ .name = "widgets_async_image_without_status", .expected_error = "zui_widgets: asyncImage needs a source with a status, a tagged union with a `ready` field or a value whose `status()` returns one, got u32" },
     .{ .name = "widgets_async_image_wrong_handle", .expected_error = "zui_widgets: asyncImage's source is ready with []const u8, not the context's ImageHandle, u32" },
+    .{ .name = "appearance_not_widgets", .expected_error = "zui_appearance: of needs a zui_widgets.Widgets(Ui, Skin), got u32" },
+    .{ .name = "appearance_state_not_tokens", .expected_error = "zui_appearance: State needs a zui.design.Tokens(Ui, ExtraRoles), got u32" },
+    .{ .name = "appearance_panel_listed_twice", .expected_error = "zui_appearance: the panel lists `spacing` twice" },
+    .{ .name = "appearance_panel_of_none", .expected_error = "zui_appearance: a panel lists no settings" },
     .{ .name = "widgets_data_not_widgets", .expected_error = "zui_widgets_data: of needs a zui_widgets.Widgets(Ui, Skin), got u32" },
     .{ .name = "widgets_data_property_grid_uneditable_field", .expected_error = "zui_widgets_data: propertyGrid cannot edit widgets_data_property_grid_uneditable_field.Layer.on_change, a *const fn () void; hide it with `.fields.on_change = .{ .hidden = true }` in its zui_inspector" },
     .{ .name = "widgets_data_drop_zone_payload_without_gestures", .expected_error = "zui_widgets_data: dropZone takes a dragged widgets_data_drop_zone_payload_without_gestures.Crate only in a context with Config.features.gestures = true; give it void to take files alone" },
@@ -306,6 +310,7 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_widgets_data", .root_source_file = "zui_widgets_data/zui_widgets_data.zig", .imports = &.{ "zui", "zui_widgets", "zui_color" }, .test_imports = &.{ "zui_testing", "zui_design", "zui_color" } },
     .{ .name = "zui_widgets_views", .root_source_file = "zui_widgets_views/zui_widgets_views.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
+    .{ .name = "zui_appearance", .root_source_file = "zui_appearance/zui_appearance.zig", .imports = &.{ "zui", "zui_design", "zui_widgets", "zui_widgets_data" }, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_reflect", .root_source_file = "zui_reflect/zui_reflect.zig", .imports = &.{ "zui", "zui_widgets" }, .test_imports = &.{ "zui_testing", "zui_design" } },
     .{ .name = "zui_wire", .root_source_file = "zui_wire/zui_wire.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_async", "zui_app" } },
     .{ .name = "zui_bench_scenes", .root_source_file = "bench/scenes.zig", .imports = &.{ "zui", "zui_async", "zui_locale" }, .exposed = false },
@@ -377,7 +382,7 @@ pub fn build(b: *std.Build) void {
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const TestedModule{
         &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
-        &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_wire") },
+        &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_appearance"), testedModule(modules, "zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
         const shard_step = b.step(
@@ -551,7 +556,7 @@ pub fn build(b: *std.Build) void {
 
     addCldrStep(b);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }

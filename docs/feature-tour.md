@@ -3051,6 +3051,41 @@ pub fn designLabel(app: *const App) []const u8 {
 }
 ```
 
+<a id="design-appearance-settings"></a>
+
+### Appearance settings: `zui_appearance` · *shipped*
+
+`zui_appearance` draws any setting `zui_design.settings` describes as
+the control its kind deserves: a segmented control for a choice among
+few, a dropdown for one among many, a slider with a stop at each step, a
+slider for a range, swatches with a color picker in a popover, and a
+switch. A setting the system also reports offers "System" first, with
+what the system says, and a name read from others, the density or the
+design, reads "Custom" while the factors match none. Offer one setting
+in a toolbar, a row on a page of your own, or a panel of those you list,
+laid out in zui's order and groups with a reset. You keep one `State`:
+each frame `follow` resolves the tokens when a choice or the environment
+changed and hands back the reduced motion to pass on to the environment.
+Its words are a struct of English you replace a field at a time, and a
+panel that lists a setting twice, or none, fails to compile.
+
+`src/settings_page.zig`
+
+```zig
+pub var appearance_state: zui_appearance.State(zui.design.Tokens(Ui, void)) = .{
+    .designs = &.{ zui_design.default, harbour_design },
+    .design_labels = &.{ "zui", "Harbour" },
+};
+
+pub fn declare(app: *App, ui: *Ui) void {
+    if (appearance_state.follow(ui.environment()).pass_on) |change| app.next_events.append(.{ .environment = change });
+    const appearance = zui_appearance.of(app.widgets);
+    _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &appearance_state);
+    if (appearance.panel(ui, .of("settings.look"), zui_appearance.look, &appearance_state)) app.saveChoices(appearance_state.choices);
+    if (appearance.panel(ui, .of("settings.reading"), &.{ .text_scale, .reduced_motion, .theme }, &appearance_state)) app.saveChoices(appearance_state.choices);
+}
+```
+
 <a id="design-default"></a>
 
 ### `zui_design.default`: zui's own design · *shipped*

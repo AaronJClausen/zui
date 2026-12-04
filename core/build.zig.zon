@@ -27,6 +27,7 @@
         "zui_widgets",
         "zui_widgets_data",
         "zui_widgets_views",
+        "zui_appearance",
         "zui_reflect",
         "zui_tracy",
         "zui_profile",

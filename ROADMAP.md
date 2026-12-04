@@ -157,7 +157,6 @@ last package has landed.
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
 | `11-polish:66-colors-from-bases` | `core/src/design.zig`, `core/zui_design/`, `themes/` | `11-polish:64-appearance-in-spec` | |
-| `11-polish:67-appearance-settings` | `core/zui_appearance/`, `core/build.zig`, `build.zig` | `11-polish:65-factors-and-presets` | |
 | `11-polish:68-tour-on-settings` | `apps/tour/`, `hosts/web/` | `11-polish:67-appearance-settings` | |
 | `11-polish:69-border-width` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `apps/tour/` | `11-polish:65-factors-and-presets` | |
 | `11-polish:70-contrast-dial` | `core/zui_design/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:66-colors-from-bases` | |

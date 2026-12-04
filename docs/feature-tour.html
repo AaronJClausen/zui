@@ -2328,6 +2328,25 @@ pub fn designLabel(app: *const App) []const u8 {
 </script>
       </article>
 
+      <article class="feature" id="design-appearance-settings" data-title="zui_appearance">
+        <div class="feature-head"><h3>Appearance settings: <code>zui_appearance</code></h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_appearance</code> draws any setting <code class="z">zui_design.settings</code> describes as the control its kind deserves: a segmented control for a choice among few, a dropdown for one among many, a slider with a stop at each step, a slider for a range, swatches with a color picker in a popover, and a switch. A setting the system also reports offers "System" first, with what the system says, and a name read from others, the density or the design, reads "Custom" while the factors match none. Offer one setting in a toolbar, a row on a page of your own, or a panel of those you list, laid out in zui's order and groups with a reset. You keep one <code class="z">State</code>: each frame <code class="z">follow</code> resolves the tokens when a choice or the environment changed and hands back the reduced motion to pass on to the environment. Its words are a struct of English you replace a field at a time, and a panel that lists a setting twice, or none, fails to compile.</p>
+<script type="text/x-zig" data-file="src/settings_page.zig">
+pub var appearance_state: zui_appearance.State(zui.design.Tokens(Ui, void)) = .{
+    .designs = &.{ zui_design.default, harbour_design },
+    .design_labels = &.{ "zui", "Harbour" },
+};
+
+pub fn declare(app: *App, ui: *Ui) void {
+    if (appearance_state.follow(ui.environment()).pass_on) |change| app.next_events.append(.{ .environment = change });
+    const appearance = zui_appearance.of(app.widgets);
+    _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &appearance_state);
+    if (appearance.panel(ui, .of("settings.look"), zui_appearance.look, &appearance_state)) app.saveChoices(appearance_state.choices);
+    if (appearance.panel(ui, .of("settings.reading"), &.{ .text_scale, .reduced_motion, .theme }, &appearance_state)) app.saveChoices(appearance_state.choices);
+}
+</script>
+      </article>
+
       <article class="feature" id="design-default" data-title="zui_design.default">
         <div class="feature-head"><h3><code>zui_design.default</code>: zui's own design</h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">zui_design.default</code> is zui's own design, for an app that wants to look good before it has a design of its own: one blue accent on cool neutrals, Atkinson Hyperlegible's x-height at 16 on a 1.2 scale, controls with 8-unit corners and containers and popups with 16, pills for chips and indicators, all with continuous corners. It is designed for dark too, not inverted: in dark, height is a lighter surface and a lit rim, accent-colored text is lighter and softer, and the containers are deep tints. Its roles include an overlay surface for menus and dialogs, accent-colored text for links, a pale container with its own text for each status, a selection fill, and the shadow and rim of four elevation levels, from a card's to a command palette's. The tokens also carry a control's height and icon size at three sizes for the density, none below 44 for a touch pointer. It resolves in every scheme with nothing repaired, and so does each of its eight accent presets. Its fonts are yours to fill from your <code class="z">FontId</code>s.</p>

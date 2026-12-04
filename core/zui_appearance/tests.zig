@@ -1,0 +1,481 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_testing = @import("zui_testing");
+const zui_widgets = @import("zui_widgets");
+const zui_design = @import("zui_design");
+const zui_appearance = @import("zui_appearance.zig");
+
+const testing = std.testing;
+const Setting = zui_design.Setting;
+const Text = zui_testing.FixedMetricsText(u16);
+const limits: zui.Limits = .{
+    .max_elements = 2048,
+    .max_text_bytes = 32768,
+    .max_depth = 32,
+    .max_render_commands = 4096,
+    .state_slots = 512,
+    .measure_cache_entries = 2048,
+};
+const Ui = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true } });
+const Tokens = zui.design.Tokens(Ui, void);
+const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
+const AppearanceState = zui_appearance.State(Tokens);
+
+const compact_design: zui.design.Design = compact: {
+    var design = zui_design.default;
+    design.name = "compact zui";
+    design.factors.spacing = .compact;
+    break :compact design;
+};
+const offered_designs = [_]zui.design.Design{ zui_design.default, compact_design };
+
+const every_typeface: zui.design.Typefaces = .initFill(@as(?zui.design.Typeface, .{}));
+
+const panel_id: zui.Id = .of("appearance");
+
+fn settingId(comptime which: Setting) zui.Id {
+    return panel_id.child(@tagName(which));
+}
+
+const Fixture = struct {
+    text: Text = .{},
+    ui: Ui = undefined,
+    driver: zui_testing.Driver(Ui) = undefined,
+
+    fn init(fixture: *Fixture) !void {
+        fixture.ui = try .init(testing.allocator, testing.io, &fixture.text);
+        fixture.driver = .{ .ui = &fixture.ui };
+    }
+
+    fn deinit(fixture: *Fixture) void {
+        fixture.ui.deinit(testing.allocator);
+    }
+};
+
+const Shape = enum { alone, row, panel };
+
+/// An application offering `settings` in one shape, each control at
+/// `settingId`, whatever the shape.
+fn App(comptime shape: Shape, comptime settings: []const Setting) type {
+    return struct {
+        const Self = @This();
+
+        state: AppearanceState = .{ .designs = &offered_designs, .typefaces = &every_typeface },
+        changes: usize = 0,
+        resolves: usize = 0,
+        passed_on: ?zui.EnvironmentChange = null,
+
+        fn declare(app: *Self, ui: *Ui) void {
+            const followed = app.state.follow(ui.environment());
+            if (followed.resolved) app.resolves += 1;
+            if (followed.pass_on) |change| app.passed_on = change;
+            const appearance = zui_appearance.of(Widgets{ .skin = .{ .tokens = &app.state.tokens } });
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16), .child_gap = 8 } });
+            defer ui.close();
+            const changed = switch (shape) {
+                .alone => appearance.setting(ui, settingId(settings[0]), settings[0], &app.state),
+                .row => appearance.row(ui, settingId(settings[0]), settings[0], &app.state),
+                .panel => appearance.panel(ui, panel_id, settings, &app.state),
+            };
+            if (changed) app.changes += 1;
+        }
+    };
+}
+
+fn followsSystem(comptime which: Setting) bool {
+    return zui_design.descriptionOf(which).follows_system != null;
+}
+
+/// The element the keyboard starts on to change `which`, read from its
+/// description: the selected segment of a choice among few, the dropdown,
+/// the "System" checkbox of a setting that follows the system, the
+/// slider or the switch, and a color's first swatch.
+fn keyboardStartOf(comptime which: Setting, state: *const AppearanceState) zui.Id {
+    const description = comptime zui_design.descriptionOf(which);
+    const id = settingId(which);
+    return switch (description.kind) {
+        .few => segment: {
+            const Value = zui_design.ValueOf(which);
+            const first_value: usize = @intFromBool(followsSystem(which));
+            const shown = state.shown(which) orelse break :segment id.indexedChild("segment", if (followsSystem(which)) 0 else first_value + std.enums.values(Value).len);
+            const index = std.mem.indexOfScalar(Value, std.enums.values(Value), shown).?;
+            break :segment id.indexedChild("segment", first_value + index);
+        },
+        .many => id,
+        .steps, .range, .on_off => if (followsSystem(which)) id.child("system") else id,
+        .color => id.indexedChild("swatch", 0),
+    };
+}
+
+/// The keys that change `which` from where `keyboardStartOf` puts the
+/// keyboard.
+fn keysFor(comptime which: Setting) []const zui.Key {
+    return switch (zui_design.descriptionOf(which).kind) {
+        .few, .steps => &.{.right},
+        .many => &.{.down},
+        .range, .on_off => if (followsSystem(which)) &.{.space} else &.{.right},
+        .color => &.{.space},
+    };
+}
+
+const Chosen = struct { choices: zui_design.Choices, design: usize };
+
+fn chosenOf(state: *const AppearanceState) Chosen {
+    return .{ .choices = state.choices, .design = state.design };
+}
+
+fn expectChangedByKeyboard(comptime shape: Shape, comptime which: Setting, comptime settings: []const Setting) !void {
+    const Offered = App(shape, settings);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Offered = .{};
+    _ = try driver.frame(&app, Offered.declare, &.{});
+    var frame = try driver.frame(&app, Offered.declare, &.{});
+    if (frame.rectOf(settingId(which)) == null) {
+        std.debug.print("{t} is not declared {t}\n", .{ which, shape });
+        return error.SettingNotDeclared;
+    }
+    const before = chosenOf(&app.state);
+    _ = try driver.focus(&app, Offered.declare, keyboardStartOf(which, &app.state));
+    _ = try driver.pressKeys(&app, Offered.declare, keysFor(which));
+    frame = try driver.frame(&app, Offered.declare, &.{});
+    if (std.meta.eql(before, chosenOf(&app.state)) or app.changes == 0) {
+        std.debug.print("{t}, {t}, did not change by keyboard\n", .{ which, shape });
+        return error.NotChangedByKeyboard;
+    }
+    try testing.expect(frame.rectOf(settingId(which)) != null);
+}
+
+test "every setting zui_design describes is declared alone, in a row and in a panel, and changed by keyboard" {
+    inline for (zui_appearance.all) |which| {
+        try expectChangedByKeyboard(.alone, which, &.{which});
+        try expectChangedByKeyboard(.row, which, &.{which});
+        try expectChangedByKeyboard(.panel, which, zui_appearance.all);
+    }
+}
+
+fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
+    for (frame.semantics()) |listed| {
+        if (listed.id == id.hash) return listed;
+    }
+    return error.NotListed;
+}
+
+fn hasText(frame: anytype, content: []const u8) bool {
+    for (frame.commands()) |command| {
+        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return true;
+    }
+    return false;
+}
+
+test "after a change of spacing the density and the design read Custom, and choosing a name writes its factors" {
+    const Look = App(.panel, &.{ .design, .density, .spacing });
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Look = .{};
+    _ = try driver.frame(&app, Look.declare, &.{});
+    try testing.expectEqual(@as(?usize, 0), app.state.shown(.design));
+    try testing.expectEqual(@as(?zui.design.Density, .comfortable), app.state.shown(.density));
+
+    _ = try driver.focus(&app, Look.declare, settingId(.spacing));
+    _ = try driver.pressKeys(&app, Look.declare, &.{.right});
+    var frame = try driver.frame(&app, Look.declare, &.{});
+    try testing.expectEqual(zui.design.Spacing.airy, app.state.factors().spacing);
+    try testing.expectEqual(@as(?zui.design.Density, null), app.state.shown(.density));
+    try testing.expectEqual(@as(?usize, null), app.state.shown(.design));
+    try testing.expectEqualStrings("Custom", (try nodeOf(frame, settingId(.design))).value.text);
+    try testing.expect((try nodeOf(frame, settingId(.density).indexedChild("segment", 3))).state.checked == true);
+    try testing.expectEqualStrings("Custom", (try nodeOf(frame, settingId(.density).indexedChild("segment", 3))).label);
+
+    _ = try driver.click(&app, Look.declare, settingId(.density).indexedChild("segment", 0));
+    try testing.expectEqual(zui.design.Spacing.compact, app.state.factors().spacing);
+    try testing.expectEqual(@as(?zui.design.Density, .compact), app.state.shown(.density));
+    try testing.expectEqual(@as(?usize, 1), app.state.shown(.design));
+    frame = try driver.frame(&app, Look.declare, &.{});
+    try testing.expectError(error.NotListed, nodeOf(frame, settingId(.density).indexedChild("segment", 3)));
+
+    _ = try driver.focus(&app, Look.declare, settingId(.design));
+    _ = try driver.pressKeys(&app, Look.declare, &.{.up});
+    try testing.expectEqual(@as(usize, 0), app.state.design);
+    try testing.expectEqual(@as(?zui.design.Factors, null), app.state.choices.factors);
+    try testing.expectEqual(@as(?zui.design.Density, .comfortable), app.state.shown(.density));
+}
+
+test "a setting that follows the system shows what the system says, takes a fixed value, and follows again" {
+    const Themed = App(.alone, &.{.theme});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Themed = .{};
+    var frame = try driver.frame(&app, Themed.declare, &.{.{ .environment = .{ .theme = .dark } }});
+    frame = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqualStrings("System (Dark)", (try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).label);
+    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).state.checked == true);
+    try testing.expectEqual(zui.Environment.Theme.dark, app.state.preferences.?.theme);
+
+    _ = try driver.click(&app, Themed.declare, settingId(.theme).indexedChild("segment", 1));
+    frame = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(@as(?zui.Environment.Theme, .light), app.state.choices.theme);
+    try testing.expectEqual(zui.Environment.Theme.light, app.state.preferences.?.theme);
+    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 1))).state.checked == true);
+
+    _ = try driver.click(&app, Themed.declare, settingId(.theme).indexedChild("segment", 0));
+    try testing.expectEqual(@as(?zui.Environment.Theme, null), app.state.choices.theme);
+    frame = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(zui.Environment.Theme.dark, app.state.preferences.?.theme);
+    frame = try driver.frame(&app, Themed.declare, &.{.{ .environment = .{ .theme = .light } }});
+    frame = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(zui.Environment.Theme.light, app.state.preferences.?.theme);
+    try testing.expectEqualStrings("System (Light)", (try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).label);
+}
+
+test "a fixed reduced motion is passed on to the environment, and the system's when it follows again" {
+    const Calm = App(.alone, &.{.reduced_motion});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Calm = .{};
+    _ = try driver.frame(&app, Calm.declare, &.{});
+    try testing.expectEqual(@as(?zui.EnvironmentChange, null), app.passed_on);
+
+    _ = try driver.click(&app, Calm.declare, settingId(.reduced_motion));
+    try testing.expectEqual(@as(?bool, true), app.state.choices.reduced_motion);
+    _ = try driver.frame(&app, Calm.declare, &.{});
+    try testing.expectEqual(zui.EnvironmentChange{ .reduced_motion = true }, app.passed_on.?);
+    var frame = try driver.frame(&app, Calm.declare, &.{.{ .environment = app.passed_on.? }});
+    try testing.expectEqualStrings("System (Off)", (try nodeOf(frame, settingId(.reduced_motion).child("system"))).label);
+
+    app.passed_on = null;
+    _ = try driver.click(&app, Calm.declare, settingId(.reduced_motion).child("system"));
+    try testing.expectEqual(@as(?bool, null), app.state.choices.reduced_motion);
+    _ = try driver.frame(&app, Calm.declare, &.{});
+    try testing.expectEqual(zui.EnvironmentChange{ .reduced_motion = false }, app.passed_on.?);
+    frame = try driver.frame(&app, Calm.declare, &.{.{ .environment = app.passed_on.? }});
+    try testing.expect((try nodeOf(frame, settingId(.reduced_motion))).state.checked != true);
+}
+
+test "a range that follows the system shows its value, and moving it fixes one" {
+    const Scaled = App(.alone, &.{.text_scale});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Scaled = .{};
+    _ = try driver.frame(&app, Scaled.declare, &.{.{ .environment = .{ .text_scale = 1.5 } }});
+    var frame = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expectEqualStrings("System (150%)", (try nodeOf(frame, settingId(.text_scale).child("system"))).label);
+    try testing.expect(hasText(frame, "150%"));
+    _ = try driver.focus(&app, Scaled.declare, settingId(.text_scale));
+    _ = try driver.pressKeys(&app, Scaled.declare, &.{.right});
+    try testing.expectApproxEqAbs(@as(f32, 1.55), app.state.choices.text_scale.?, 0.001);
+    frame = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expect((try nodeOf(frame, settingId(.text_scale).child("system"))).state.checked != true);
+}
+
+test "a color takes a swatch, a color from its picker, and the system's again" {
+    const Accented = App(.alone, &.{.accent});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Accented = .{};
+    const system_accent: zui.Color = .{ .r = 0x20, .g = 0x60, .b = 0xa0, .a = 255 };
+    _ = try driver.frame(&app, Accented.declare, &.{.{ .environment = .{ .accent = system_accent } }});
+    var frame = try driver.frame(&app, Accented.declare, &.{});
+    try testing.expect(hasText(frame, "System (#2060a0)"));
+
+    _ = try driver.click(&app, Accented.declare, settingId(.accent).indexedChild("swatch", 2));
+    try testing.expectEqual(zui_appearance.default_accent_swatches[2], app.state.factors().accent.?);
+    frame = try driver.frame(&app, Accented.declare, &.{});
+    try testing.expect((try nodeOf(frame, settingId(.accent).indexedChild("swatch", 2))).state.selected);
+
+    _ = try driver.click(&app, Accented.declare, settingId(.accent).child("more"));
+    frame = try driver.frame(&app, Accented.declare, &.{});
+    try testing.expect(fixture.ui.focused(settingId(.accent).child("picker").child("hue")));
+    _ = try driver.pressKeys(&app, Accented.declare, &.{.right});
+    try testing.expect(!app.state.factors().accent.?.eql(zui_appearance.default_accent_swatches[2]));
+
+    _ = try driver.pressKeys(&app, Accented.declare, &.{.escape});
+    _ = try driver.click(&app, Accented.declare, settingId(.accent).child("system"));
+    try testing.expectEqual(@as(?zui.Color, null), app.state.factors().accent);
+    frame = try driver.frame(&app, Accented.declare, &.{});
+    try testing.expectEqual(system_accent, app.state.preferences.?.system_accent.?);
+}
+
+test "the face offers only the faces given a typeface, and the one shown" {
+    const Faced = App(.alone, &.{.face});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Faced = .{};
+    var only_monospace: zui.design.Typefaces = .initFill(null);
+    only_monospace.set(.monospace, .{});
+    app.state.typefaces = &only_monospace;
+    var frame = try driver.frame(&app, Faced.declare, &.{});
+    try testing.expectEqualStrings("The app's own", (try nodeOf(frame, settingId(.face).indexedChild("segment", 0))).label);
+    try testing.expectEqualStrings("Monospace", (try nodeOf(frame, settingId(.face).indexedChild("segment", 1))).label);
+    try testing.expectError(error.NotListed, nodeOf(frame, settingId(.face).indexedChild("segment", 2)));
+    app.state.write(.face, .comic_neue);
+    frame = try driver.frame(&app, Faced.declare, &.{});
+    try testing.expectEqualStrings("Comic Neue", (try nodeOf(frame, settingId(.face).indexedChild("segment", 2))).label);
+    try testing.expect((try nodeOf(frame, settingId(.face).indexedChild("segment", 2))).state.checked == true);
+    app.state.typefaces = null;
+    app.state.write(.face, .application);
+    frame = try driver.frame(&app, Faced.declare, &.{});
+    try testing.expectError(error.NotListed, nodeOf(frame, settingId(.face).indexedChild("segment", 1)));
+}
+
+test "a panel of three settings declares those three and no other, in zui's order" {
+    const listed = [_]Setting{ .theme, .accent, .spacing };
+    const Three = App(.panel, &listed);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Three = .{};
+    _ = try fixture.driver.frame(&app, Three.declare, &.{});
+    const frame = try fixture.driver.frame(&app, Three.declare, &.{});
+    inline for (zui_appearance.all) |which| {
+        const is_listed = std.mem.indexOfScalar(Setting, &listed, which) != null;
+        try testing.expectEqual(is_listed, frame.rectOf(settingId(which)) != null);
+    }
+    try testing.expect(frame.rectOf(settingId(.spacing)).?.y < frame.rectOf(settingId(.accent)).?.y);
+    try testing.expect(frame.rectOf(settingId(.accent)).?.y < frame.rectOf(settingId(.theme)).?.y);
+    try testing.expectEqualStrings("Appearance", (try nodeOf(frame, panel_id.child("look"))).label);
+    try testing.expectEqualStrings("Accessibility", (try nodeOf(frame, panel_id.child("needs"))).label);
+}
+
+test "a panel's reset writes each listed setting back, and leaves the others" {
+    const Reset = App(.panel, &.{ .spacing, .theme });
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Reset = .{};
+    var frame = try driver.frame(&app, Reset.declare, &.{});
+    try testing.expect((try nodeOf(frame, panel_id.child("reset"))).state.disabled);
+    zui_design.choose(&app.state.choices, app.state.presets(), .spacing, .roomy);
+    zui_design.choose(&app.state.choices, app.state.presets(), .face, .monospace);
+    zui_design.choose(&app.state.choices, app.state.presets(), .theme, .dark);
+    zui_design.choose(&app.state.choices, app.state.presets(), .contrast, .high);
+    frame = try driver.frame(&app, Reset.declare, &.{});
+    try testing.expect(!(try nodeOf(frame, panel_id.child("reset"))).state.disabled);
+    _ = try driver.click(&app, Reset.declare, panel_id.child("reset"));
+    try testing.expectEqual(zui.design.Spacing.comfortable, app.state.factors().spacing);
+    try testing.expectEqual(zui.design.Face.monospace, app.state.factors().face);
+    try testing.expectEqual(@as(?zui.Environment.Theme, null), app.state.choices.theme);
+    try testing.expectEqual(@as(?zui.Environment.Contrast, .high), app.state.choices.contrast);
+}
+
+test "follow resolves the tokens only when the choices, the environment or the design change" {
+    const Themed = App(.alone, &.{.theme});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Themed = .{};
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(1, app.resolves);
+    _ = try driver.frame(&app, Themed.declare, &.{.{ .environment = .{ .theme = .dark } }});
+    try testing.expectEqual(2, app.resolves);
+    var expected: Tokens = .{};
+    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &expected);
+    try testing.expectEqual(expected.colors.get(.idle).get(.surface), app.state.tokens.colors.get(.idle).get(.surface));
+    app.state.chooseDesign(1);
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(3, app.resolves);
+    try testing.expectEqual(compact_design.spacing.get(.compact).control_heights.get(.medium), app.state.tokens.control_heights.get(.medium));
+}
+
+test "an application's words replace the English a field at a time" {
+    const Themed = App(.row, &.{.theme});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Themed = .{};
+    app.state.words.settings.theme.label = "Thème";
+    app.state.words.settings.theme.values.dark = "Sombre";
+    app.state.words.system_says = "Système : {}";
+    _ = try fixture.driver.frame(&app, Themed.declare, &.{.{ .environment = .{ .theme = .dark } }});
+    const frame = try fixture.driver.frame(&app, Themed.declare, &.{});
+    try testing.expect(hasText(frame, "Thème"));
+    try testing.expectEqualStrings("Système : Sombre", (try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).label);
+    try testing.expectEqualStrings("Sombre", (try nodeOf(frame, settingId(.theme).indexedChild("segment", 2))).label);
+}
+
+test "the lists of settings hold every setting once, the look's first" {
+    try testing.expectEqual(std.enums.values(Setting).len, zui_appearance.all.len);
+    try testing.expectEqual(zui_appearance.all.len, zui_appearance.look.len + zui_appearance.needs.len);
+    try testing.expectEqual(Setting.design, zui_appearance.look[0]);
+    try testing.expectEqual(Setting.density, zui_appearance.look[1]);
+    inline for (zui_appearance.needs) |need| try testing.expectEqual(zui_design.SettingGroup.needs, zui_design.descriptionOf(need).group);
+}
+
+const page_room = 16;
+
+fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
+    var resolved: Tokens = .{};
+    _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(zui_design.default.factors, .{}), &resolved);
+    const skinned: Widgets = .{ .skin = .{ .tokens = &resolved } };
+    var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
+    for (permutation.axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
+
+    const Shown = struct {
+        widgets: Widgets,
+        preview: @TypeOf(preview),
+
+        fn declare(shown: *@This(), ui: *Ui) void {
+            ui.open(.{
+                .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16) },
+                .decoration = .{ .background = shown.widgets.skin.tokens.colors.get(.idle).get(.surface) },
+            });
+            Component.declare(shown.widgets, ui, shown.preview);
+            ui.close();
+        }
+    };
+    var shown: Shown = .{ .widgets = skinned, .preview = preview };
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.driver.viewport = .{ 960, 1400 };
+    _ = try fixture.driver.frame(&shown, Shown.declare, &events);
+    _ = try fixture.driver.frame(&shown, Shown.declare, &.{});
+    const frame = try fixture.driver.pressKeys(&shown, Shown.declare, &.{.tab});
+    const options: zui_design.AuditOptions = .fromTokens(&resolved, permutation.axes.contrast);
+    var room: [page_room]zui_design.Finding = undefined;
+    const findings = zui_design.audit(frame, options, &room);
+    for (findings.slice()) |finding| std.debug.print("{s} {any}: {any}\n", .{ @typeName(Component), permutation.axes, finding });
+    try testing.expectEqual(0, findings.slice().len + findings.dropped);
+}
+
+test "every appearance component's glance permutations audit clean" {
+    inline for (zui_appearance.previews.all) |Component| {
+        const Glance = zui_design.Permutations(Component, .glance);
+        for (0..Glance.count) |index| {
+            const permutation = Glance.at(index);
+            try auditGlance(Component, permutation, Glance.preview(permutation));
+        }
+    }
+}
+
+test "every appearance component audits clean in every scheme" {
+    inline for (zui_appearance.previews.all) |Component| {
+        const Glance = zui_design.Permutations(Component, .glance);
+        for (std.enums.values(zui_design.Scheme)) |scheme| {
+            for (0..Glance.preview_count) |preview| {
+                const permutation: zui_design.Permutation = .{
+                    .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast() },
+                    .preview = @intCast(preview),
+                };
+                try auditGlance(Component, permutation, Glance.preview(permutation));
+            }
+        }
+    }
+}

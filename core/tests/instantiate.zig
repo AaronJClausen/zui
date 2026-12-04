@@ -20,6 +20,7 @@ const zui_motion = @import("zui_motion");
 const zui_color = @import("zui_color");
 const zui_design = @import("zui_design");
 const zui_curves = @import("zui_curves");
+const zui_appearance = @import("zui_appearance");
 
 /// A freestanding target has no default log output, so an application there
 /// brings its own, as this one does.
@@ -617,6 +618,34 @@ export fn zuiCheckCurves(weight: f32) usize {
     const frame = ui.endFrame();
     defer ui.release(frame);
     return frame.paths().verbs.len;
+}
+
+var check_appearance: zui_appearance.State(zui.design.Tokens(Ui, void)) = .{ .designs = &.{zui_design.default} };
+var check_appearance_with_roles: zui_appearance.State(zui.design.Tokens(Ui, CheckRoles)) = .{ .designs = &.{zui_design.default}, .design_labels = &.{"zui"} };
+
+export fn zuiCheckAppearance(ui: *Ui) usize {
+    var changes: usize = 0;
+    const followed = check_appearance.follow(ui.environment());
+    if (followed.pass_on != null) changes += 1;
+    if (check_appearance_with_roles.follow(ui.environment()).resolved) changes += 1;
+    const appearance = zui_appearance.of(zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui)){ .skin = .{ .tokens = &check_appearance.tokens } });
+    inline for (zui_appearance.all) |setting| {
+        if (appearance.setting(ui, .of("appearance." ++ @tagName(setting)), setting, &check_appearance)) changes += 1;
+        if (check_appearance.shown(setting) == null) changes += 1;
+        check_appearance.reset(setting);
+    }
+    if (appearance.row(ui, .of("appearance.row"), .theme, &check_appearance)) changes += 1;
+    if (appearance.panel(ui, .of("appearance.all"), zui_appearance.all, &check_appearance)) changes += 1;
+    if (appearance.panel(ui, .of("appearance.look"), zui_appearance.look, &check_appearance)) changes += 1;
+    if (appearance.panel(ui, .of("appearance.needs"), zui_appearance.needs, &check_appearance)) changes += 1;
+    check_appearance.chooseDesign(0);
+    check_appearance.write(.spacing, .compact);
+    const with_roles = zui_appearance.of(zui_widgets.Widgets(Ui, zui_widgets.DesignSkinWith(Ui, CheckRoles)){ .skin = .{ .tokens = &check_appearance_with_roles.tokens } });
+    if (with_roles.panel(ui, .of("appearance.with_roles"), &.{ .accent, .design }, &check_appearance_with_roles)) changes += 1;
+    inline for (zui_appearance.previews.all) |Component| {
+        Component.declare(appearance.widgets, ui, zui_design.Permutations(Component, .glance).preview(.{}));
+    }
+    return changes;
 }
 
 export fn zuiCheckFlattening(tolerance: f32) usize {
