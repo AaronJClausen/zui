@@ -189,7 +189,9 @@ test "a straight polyline read from its points makes the records the flattening'
     const widths = [_]f32{ 1, 3, 3, std.math.nan(f32), 8, 2, 5, 1 };
     const colors = [_]zui.Color{ .rgb(0xff0000), .rgb(0x00ff00), .rgb(0x00ff00), half_white, .transparent, .rgb(0x0000ff), white, .rgb(0x102030) };
     const strokes = [_]Paint.Stroke{ strokeOf(3, white, .mitre, .square), strokeOf(2, half_white, .bevel, .round), strokeOf(4, white, .round, .butt) };
-    for (strokes) |paint| for ([_]Paint.Trail{ .none, .widths_and_colors }) |trail| {
+    for ([_]f32{ 0, 16 }, [_][2]u32{ .{ 64, 32 }, .{ 112, 64 } }) |shift, size| for (strokes) |paint| for ([_]Paint.Trail{ .none, .widths_and_colors }) |trail| {
+        var shifted = points;
+        for (&shifted) |*point| point.* = .{ point[0] + shift, point[1] + shift };
         var straight: Paths = .{};
         var walked: Paths = .{};
         for ([_]*Paths{ &straight, &walked }) |paths| {
@@ -199,11 +201,11 @@ test "a straight polyline read from its points makes the records the flattening'
         var trailed = paint;
         trailed.trail = trail;
         const verbs = [_]zui.PathVerb{ .move, .line, .line, .line, .line, .line, .line, .line };
-        straight.add(&points, &verbs, &.{}, .{ .stroke = trailed });
-        walked.add(&(points ++ [_][2]f32{.{ -100, -100 }}), &(verbs ++ [_]zui.PathVerb{.move}), &.{}, .{ .stroke = trailed });
-        var straight_drawing = try drawn(.{ 64, 32 }, &straight);
+        straight.add(&shifted, &verbs, &.{}, .{ .stroke = trailed });
+        walked.add(&(shifted ++ [_][2]f32{.{ -100, -100 }}), &(verbs ++ [_]zui.PathVerb{.move}), &.{}, .{ .stroke = trailed });
+        var straight_drawing = try drawn(size, &straight);
         defer straight_drawing.deinit();
-        var walked_drawing = try drawn(.{ 64, 32 }, &walked);
+        var walked_drawing = try drawn(size, &walked);
         defer walked_drawing.deinit();
         const made_straight = straight_drawing.builder.scene();
         const made_walking = walked_drawing.builder.scene();

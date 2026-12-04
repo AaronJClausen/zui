@@ -465,6 +465,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             in_first_run: bool = false,
             /// Walks the dashes without making anything.
             makes_nothing: bool = false,
+            /// Every segment's painted area lies within the clip, which
+            /// has area, so each touches a pixel without testing it.
+            within_clip: bool = false,
             segments: u32 = 0,
 
             /// A path that is one open polyline, a `move` and then only
@@ -478,10 +481,16 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 for (verbs[1..]) |verb| if (verb != .line) return false;
                 const origin = flattening.options.origin;
                 const farthest = flattening.farthest;
+                var low: [2]f32 = @splat(std.math.inf(f32));
+                var high: [2]f32 = @splat(-std.math.inf(f32));
                 for (points) |point| {
                     const placed: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
                     if (!(@abs(placed[0]) <= farthest) or !(@abs(placed[1]) <= farthest)) return false;
+                    low = .{ @min(low[0], placed[0]), @min(low[1], placed[1]) };
+                    high = .{ @max(high[0], placed[0]), @max(high[1], placed[1]) };
                 }
+                run.within_clip = run.reachesWithinClip(low, high);
+                defer run.within_clip = false;
                 const start: zui.paths.FlatPoint = .{ .point = .{ origin[0] + points[0][0], origin[1] + points[0][1] }, .from = 0, .to = 0, .amount = 0 };
                 run.closure_after = null;
                 run.in_first_run = true;
@@ -495,6 +504,28 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 }
                 try run.end(false);
                 return true;
+            }
+
+            /// Whether every segment between points from `low` to `high`,
+            /// in layout units, paints within the clip, which has area:
+            /// the box grown by the widest half width the stroke takes
+            /// times the furthest its ends reach, and by a pixel more for
+            /// rounding. False under a transform, or with a reach that is
+            /// not finite.
+            fn reachesWithinClip(run: *const StrokeRun, low: [2]f32, high: [2]f32) bool {
+                const pass = run.pass;
+                const clip = pass.clip_box;
+                if (pass.transform != 0 or !(clip[0] < clip[2] and clip[1] < clip[3])) return false;
+                const scale = pass.pixels_per_unit;
+                if (!(scale > 0)) return false;
+                var widest = halfWidth(run.paint.width, scale);
+                for (run.trail.widths) |width| widest = @max(widest, halfWidth(width, scale));
+                const mitres = run.paint.trail == .none and run.paint.join == .mitre;
+                const reach_per_width = if (mitres) @max(std.math.sqrt2, run.paint.mitre_limit) else std.math.sqrt2;
+                const reach = widest * reach_per_width * 1.001 + 1;
+                if (!std.math.isFinite(reach)) return false;
+                return low[0] * scale - reach >= clip[0] and low[1] * scale - reach >= clip[1] and
+                    high[0] * scale + reach <= clip[2] and high[1] * scale + reach <= clip[3];
             }
 
             /// Reads one subpath from `flattening`, just past its `start`,
@@ -654,7 +685,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const points: [4][2]f32 = .{ if (before) |earlier| earlier.point else zero, from.point, to.point, if (after) |later| later.point else zero };
                 const half_widths: [4]f32 = .{ if (before) |earlier| earlier.half_width else 0, from.half_width, to.half_width, if (after) |later| later.half_width else 0 };
                 const painted_area = finiteBox(scene_.segmentPaintedArea(points, half_widths, start, finish));
-                if (!pass.touchesAnyPixel(painted_area)) return pass.cull();
+                if (!run.within_clip and !pass.touchesAnyPixel(painted_area)) return pass.cull();
                 const record = try pass.addTouchingPrimitive() orelse return;
                 record.segment = .{
                     .header = .{ .start = start, .finish = finish, .clip = pass.clip, .transform = pass.transform },

@@ -108,4 +108,8 @@ step. Step 6 done: a stroke without dashes whose path is one open
 polyline, every point within reach, is read from its points, making the
 records the flattening's walk makes, which a test holds; the chart from
 14.4 M instructions to 11.1 M, the sparklines from 16.6 M to 14.4 M, the
-trail from 0.46 M to 0.35 M. Next: step 7, the clip tested once.
+trail from 0.46 M to 0.35 M. Step 7 done: such a polyline whose points,
+grown by the stroke's widest reach, lie within the clip skips each
+segment's touch test; the chart from 11.1 M instructions to 10.5 M, the
+sparklines from 14.4 M to 14.1 M. Next: step 8, segments written in
+runs.
