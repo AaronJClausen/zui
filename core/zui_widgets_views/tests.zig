@@ -936,7 +936,7 @@ const Pointer = union(enum) { away, hovering: zui.Id, clicked: zui.Id };
 
 fn auditGlanceWithPointer(comptime Component: type, permutation: zui_design.Permutation, preview: anytype, pointer: Pointer) !void {
     var resolved: zui.design.Tokens(Ui, void) = .{};
-    _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(.{}), &resolved);
+    _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(zui_design.default.factors, .{}), &resolved);
     const skinned: Widgets = .{ .skin = .{ .tokens = &resolved } };
     var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
     for (permutation.axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
@@ -990,7 +990,7 @@ test "every view audits clean in every scheme and density" {
             for (std.enums.values(zui.design.Density)) |density| {
                 for (0..Glance.preview_count) |preview| {
                     const permutation: zui_design.Permutation = .{
-                        .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast(), .density = density },
+                        .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast(), .spacing = density },
                         .preview = @intCast(preview),
                     };
                     try auditGlance(Component, permutation, Glance.preview(permutation));
@@ -1008,7 +1008,7 @@ test "a node graph audits clean with its selected node hovered, another hovered,
     for (std.enums.values(zui_design.Scheme)) |scheme| {
         for (std.enums.values(zui.design.Density)) |density| {
             const permutation: zui_design.Permutation = .{
-                .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast(), .density = density },
+                .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast(), .spacing = density },
                 .preview = 0,
             };
             const pointers = [_]Pointer{

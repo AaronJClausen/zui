@@ -469,7 +469,7 @@ pub fn App(comptime config: Config) type {
                 return;
             }
             if (app.stage_tokens_for != index) {
-                _ = zui_design.resolve(app.design, Reviewed.permutation(index).axes.preferences(.{}), &app.stage_tokens);
+                _ = zui_design.resolve(app.design, Reviewed.permutation(index).axes.preferences(app.design.factors, .{}), &app.stage_tokens);
                 app.stage_tokens_for = index;
             }
             app.declareReview(ui, index);

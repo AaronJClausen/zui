@@ -284,7 +284,7 @@ test "a zuiDistinguish pair drawn alike in the tokens is found, and one with a c
 
 test "options from tokens take their page, focus ring, floor and title size" {
     var tokens: design.Tokens(Ui, void) = .{};
-    _ = zui_design.resolve(harbor, .{ .theme = .dark, .pointer = .touch }, &tokens);
+    _ = zui_design.resolve(harbor, .{ .theme = .dark, .pointer = .coarse }, &tokens);
     const from_tokens: zui_design.AuditOptions = .fromTokens(&tokens, .high);
     try testing.expectEqual(tokens.colors.get(.idle).get(.background), from_tokens.page_background);
     try testing.expectEqual(tokens.colors.get(.focused).get(.focus), from_tokens.focus_ring_color.?);

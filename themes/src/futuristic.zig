@@ -33,8 +33,8 @@ pub const futuristic: zui.design.Design = .{
         .neutral = .{ .lightness = 0.9541, .chroma = 0.0127, .hue = 244.26 },
     },
     .type = .{ .ratio = 1.25, .body_size = 15, .x_height = 6 },
+    .factors = .{ .corner_shape = .continuous, .corner_radius = .smooth },
     .shapes = .init(.{ .control = .smooth, .container = .smooth, .popup = .smooth, .chip = .smooth, .image = .smooth, .indicator = .bubble }),
-    .corner_shape = .continuous,
     .motion = .{
         .state = .{ .duration = 0.1, .easing = .ease_out },
         .press = .{ .duration = 0.06, .easing = .ease_out },

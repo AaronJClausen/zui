@@ -118,25 +118,25 @@ is built with these shapes:
 
 **Done when.**
 
-- [ ] choosing each density writes its spacing and its text size, and
+- [x] choosing each density writes its spacing and its text size, and
   `densityOf` names it; changing either reads null; the same holds of
   `designOf` for `zui_design.default` and each of `zui_themes`' eighteen
   designs, in tests of `core/zui_design/` and `themes/`
-- [ ] no resolve reads a `Density`; at `comfortable` every shipped
+- [x] no resolve reads a `Density`; at `comfortable` every shipped
   design's tokens are what they were, and at `compact` and `roomy` its
   spacing, control heights, icon sizes and radii are
-- [ ] a text scale of 1.5 multiplies every text size, and choosing a
+- [x] a text scale of 1.5 multiplies every text size, and choosing a
   density or a design leaves it at 1.5
-- [ ] a field of `Factors` or of the needs without a description in
+- [x] a field of `Factors` or of the needs without a description in
   `zui_design.settings` fails the build, naming the field
-- [ ] the review's verdicts load under their rewritten keys; a
+- [x] the review's verdicts load under their rewritten keys; a
   permutation whose drawing did not change keeps its hash and its
   verdict, and the rest are judged again
-- [ ] `resolve` allocates nothing and runs at comptime for every design
+- [x] `resolve` allocates nothing and runs at comptime for every design
   at every named density; its time is reported against the parent
   commit, and `counts` stay within 2% of it
-- [ ] the tour's test passes in every design, in pixels and in cells
-- [ ] SPEC.md §18's examples, the feature tour's and `README.md`'s
+- [x] the tour's test passes in every design, in pixels and in cells
+- [x] SPEC.md §18's examples, the feature tour's and `README.md`'s
   compile against the new shapes
 
 **Waits for** `11-polish:64-appearance-in-spec`.
@@ -144,4 +144,30 @@ is built with these shapes:
 **Spec.** §18.1, §18.3, §18.5, §18.6, §18.7, §18.8, §18.10, §18.11,
 §18.12, §19.11.
 
-**Status.** Not started.
+**Status.** Done. `zui.design` gains `Factors`, `Spacing`, `TextSize`,
+`Face` (moved from `zui_themes`), `BorderWidth`, `Pointer`, `Typeface`,
+`Typefaces`, `Lengths` and `SpacingTable` (`fromNamed`, `fromSpaces`);
+`Design` holds `factors` and `spacing` in place of `corner_shape` and
+`density`, and `TypeScale.typefaces`. `zui_design` gains `settings.zig`:
+`Setting`, `SettingDescription`, `settings`, `ValueOf`, `descriptionOf`,
+`ChoiceOf`, `choose`, `densityOf`, `designOf` and `density_factors`;
+`Choices` and `Preferences` take §18.3's shape but for `contrast`,
+`reduced_transparency` and the page; `CornerPreference` is gone, the
+review's `Axes.corners` a `CornerStep` about the preset. Four
+compile-error cases pin §18.12's messages for the corner radius, a
+factor and a need without a description, and `choose` given `.design`.
+Every design of `zui_themes` and `zui_design.default` presets its face,
+corner shape and control radius; their tokens at `compact`,
+`comfortable` and `roomy`, in all four schemes, hash to the 57 values
+recorded at `ec084d5` (`themes/src/presets_tests.zig`), and `designOf`
+names each of the nineteen. The review's 46 keys were renamed `density=`
+to `spacing=` in place with their hashes unchanged, and
+`zig build approve` rewrote only the report's image names. The tour maps
+its Settings page onto `choose` and `Typefaces`.
+`apps/test_card/src/card.zig`'s compact preferences became the default's
+factors at `compact`; its cells match their snapshots. Measured against
+`ec084d5`: `resolve(default, .{ .theme = .dark })` in ReleaseFast,
+outside benchmarking mode, fastest 36.8–37.2 µs against 37.1–37.2 µs
+over six alternating runs, unchanged; `counts`, all 205 values +0.00%.
+`bench-compare` was not run: the CPU was not in benchmarking mode, and
+no scenario resolves a design.

@@ -28,7 +28,7 @@ pub const Selector = enum {
     component,
     theme,
     contrast,
-    density,
+    spacing,
     text_scale,
     color_adjustment,
     direction,

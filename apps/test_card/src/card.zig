@@ -56,7 +56,11 @@ pub const ids = zui.ids(.{ "card", "scroll_box", "scroll_rows", "tooltip_anchor"
 
 /// The preferences the card's tokens are resolved for: zui's default
 /// design, light and compact, whatever the environment reports.
-pub const preferences: zui_design.Preferences = .{ .theme = .light, .density = .compact };
+pub const preferences: zui_design.Preferences = compact: {
+    var factors = zui_design.default.factors;
+    factors.spacing = .compact;
+    break :compact .{ .theme = .light, .factors = factors };
+};
 
 /// What the `identity` region says the card was drawn by.
 pub const Identity = struct {

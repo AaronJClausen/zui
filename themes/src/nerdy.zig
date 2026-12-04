@@ -13,7 +13,7 @@ const Profile = @import("profile.zig").Profile;
 ///   green to a terminal's cyan, 195, so a passed check is not taken for
 ///   the accent.
 /// - **Type:** the application's monospace font for every role
-///   (`Profile.face`), at 14 on a ratio of 1.2. The x-height is Liberation
+///   (`factors.face`), at 14 on a ratio of 1.2. The x-height is Liberation
 ///   Mono's at 14, 0.4 of its size, near enough.
 /// - **Shapes:** `sharp` controls, chips and indicators and `square`
 ///   cards, menus and images, the corners chamfered like a block of
@@ -38,8 +38,8 @@ pub const nerdy: zui.design.Design = .{
         .success_hue = 195,
     },
     .type = .{ .ratio = 1.2, .body_size = 14, .x_height = 5.6 },
+    .factors = .{ .face = .monospace, .corner_shape = .chamfer, .corner_radius = .sharp },
     .shapes = .init(.{ .control = .sharp, .container = .square, .popup = .square, .chip = .sharp, .image = .square, .indicator = .sharp }),
-    .corner_shape = .chamfer,
     .motion = .{
         .state = .{ .duration = 0.04, .easing = .linear },
         .press = .{ .duration = 0.04, .easing = .linear },
@@ -59,4 +59,4 @@ pub const nerdy: zui.design.Design = .{
 };
 
 /// Terminal software, in the application's monospace face throughout.
-pub const profile: Profile = .{ .kind = .application, .face = .monospace };
+pub const profile: Profile = .{ .kind = .application };

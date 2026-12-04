@@ -1006,13 +1006,13 @@ system's (§19.13.5).
 - **How the user points** is CSS's `pointer`, `hover`, `any-pointer` and
   `any-hover`: a skin makes targets larger when `fine` is false and
   shows on press what it would show on hover when `hover` is false.
-- **What a design follows** *(planned:
-  `11-polish:65-factors-and-presets`)*. `zui_design` reads the theme,
-  contrast, reduced transparency, text scale, reduced motion, accent and
-  pointing as the needs of §18.3, each as a description in
-  `zui_design.settings` says (§18.10), so a field the environment gains
-  that a need follows is described there once. `contrast` stays the two
-  levels a system reports; the dial a user turns is `zui_design`'s.
+- **What a design follows.** `zui_design` reads the theme, contrast,
+  reduced transparency, text scale, reduced motion, accent and pointing
+  as the needs of §18.3, each as a description in `zui_design.settings`
+  says (§18.10), so a field the environment gains that a need follows is
+  described there once. `contrast` stays the two levels a system
+  reports; the dial a user turns is `zui_design`'s. Until the
+  environment reports pointing, the pointer need follows `fine`.
 - **The window's own state.** `window_state` replaces
   `window_maximized`: a custom title bar shows restore while it is
   `maximized`, and leaves itself out while it is `fullscreen`.
@@ -5986,7 +5986,7 @@ Tokens are resolved when a preference changes, never during a frame. A
 frame reads plain values, as a theme's field is read, so there is still
 no cascade.
 
-**The look and the needs** *(planned: `11-polish:65-factors-and-presets`
+**The look and the needs** *(planned: `11-polish:66-colors-from-bases`
 to `11-polish:75-pinned-colors`)*. What a user sets is in two groups.
 The *look* is what a design presets: spacing, text size, face, corner
 shape, corner radius, border width and accent, each a factor in a small
@@ -6025,12 +6025,11 @@ pub const design = struct {
     pub const Density = enum { compact, comfortable, roomy };       // a name for a spacing and a text size (§18.5)
     pub const ControlSize = enum { small, medium, large };
 
-    // planned: 11-polish:65-factors-and-presets, 11-polish:69-border-width
     pub const Factors = struct { ... };                             // the look: a design's presets, a user's choice
     pub const Spacing = enum { compact, snug, comfortable, airy, roomy };
     pub const TextSize = enum { smallest, smaller, regular, larger, largest };
     pub const Face = enum { application, monospace, comic_neue };
-    pub const BorderWidth = enum { none, thin, medium, thick };
+    pub const BorderWidth = enum { none, thin, medium, thick };   // read from 11-polish:69-border-width
     pub const Pointer = enum { fine, coarse };
     pub const Typeface = struct { fonts: Design.Fonts = .{}, faces: Design.Faces = .{} };
     pub const Typefaces = std.EnumArray(Face, ?Typeface);          // the application's fonts of each face, given once
@@ -6096,7 +6095,7 @@ pub const design = struct {
   integer values of the application's `FontId`, and its seeds are OKLCH
   as `zui.design.Oklch`.
 
-  *(Planned: `11-polish:65-factors-and-presets` to
+  *(Planned: `11-polish:66-colors-from-bases` to
   `11-polish:75-pinned-colors`.)* A `Design` gives its presets of the
   look, `factors`, and keeps what is not a factor:
 
@@ -6129,8 +6128,7 @@ pub const design = struct {
   whatever the face. An application gives its `Typefaces` once, and
   points each design it offers at them.
 
-- **`Factors`** *(planned: `11-polish:65-factors-and-presets`)* is the
-  look, a field for each factor, each in steps:
+- **`Factors`** is the look, a field for each factor, each in steps:
 
   ```zig
   pub const Factors = struct {
@@ -6311,14 +6309,14 @@ its cue:
 
 ### 18.3 Preferences and resolution
 
-*(The shape below is planned: `11-polish:65-factors-and-presets` gives
-`Choices` and `Preferences` their factors and `choose`, `densityOf` and
-`designOf`, `11-polish:70-contrast-dial` and
-`11-polish:73-translucent-surfaces` their dials,
-`11-polish:71-page-color` the page, and `17-draw:09-color-filter` the
-filter's three switches. Today they hold `density`, `corners`, a
-`contrast` of `normal` or `high` and a switch for reduced transparency;
-ARCHITECTURE.md §7 lists the difference.)*
+*(Partly planned: `11-polish:70-contrast-dial` and
+`11-polish:73-translucent-surfaces` give `Choices` and `Preferences`
+their dials, `11-polish:71-page-color` the page, and
+`17-draw:09-color-filter` the filter's three switches. Today they hold
+the factors, the pointer and the system's accent as below, but a
+`contrast` of `normal` or `high` and `reduced_transparency`, a switch,
+where `contrast` and `transparency` are dials, no page and none of the
+filter's switches; ARCHITECTURE.md §7 lists the difference.)*
 
 ```zig
 pub const Choices = struct {
@@ -6673,10 +6671,6 @@ if (!std.meta.eql(preferences, app.preferences)) {
 
 ### 18.5 Spacing and density
 
-*(Planned: `11-polish:65-factors-and-presets`. Today a design's table
-and the control heights are by `Density`, three columns, and the `sharp`
-radius reads the density; ARCHITECTURE.md §7.)*
-
 Spacing is a factor in five steps. The design's table, `Design.spacing`,
 gives each step a length per `Space` tier, a control's height and its
 icon's size, and nothing a resolve reads is indexed by `Density`. The
@@ -6772,10 +6766,9 @@ pub const SpacingTable = struct {
   `zui.design.FaceMetrics.of(text.fontMetrics(font).?)`, is sized to it;
   a font whose face is not given is set at the body size.
 
-- **The face is a factor** *(planned:
-  `11-polish:65-factors-and-presets`)*. Where `Design.type.typefaces` is
-  given, every role is set in the fonts of `factors.face`'s `Typeface`
-  and sized by its faces: `application` the application's text face,
+- **The face is a factor.** Where `Design.type.typefaces` is given,
+  every role is set in the fonts of `factors.face`'s `Typeface` and
+  sized by its faces: `application` the application's text face,
   `monospace` its monospace face in every role and weight, `comic_neue`
   `zui_fonts`' Comic Neue, which has no italic. A face whose typeface is
   null is set in `application`'s, and `zui_appearance` offers only the
@@ -6801,8 +6794,7 @@ pub const SpacingTable = struct {
   step to 0.5 for `display`, so body text doubles at 200% and headings
   do not outgrow the screen.
 
-- **Text size is not the text scale** *(planned:
-  `11-polish:65-factors-and-presets`)*. The factor `text_size` is a step
+- **Text size is not the text scale.** The factor `text_size` is a step
   about the design's body size, each step 1.125 times the one before, a
   ratio exact in binary, and it multiplies every role alike:
 
@@ -6826,19 +6818,16 @@ pub const SpacingTable = struct {
   `continuous` (a superellipse, with no break in curvature where the
   corner meets the side) or `chamfer` (a 45° cut);
   `Decoration.corner_shape` sets it for an element's four corners.
-  `Design.shapes` maps each `ShapeRole` to a `CornerSize`, and
-  `Design.corner_shape` sets the family. `Preferences.corners` moves
-  every role one size sharper or rounder.
+  `Design.shapes` maps each `ShapeRole` to a `CornerSize`.
 
-  *(Planned: `11-polish:65-factors-and-presets`.)* Both are factors.
-  `factors.corner_shape` is the family, and `factors.corner_radius` the
-  `control` role's `CornerSize`. `Design.shapes` gives each role's size
-  at the design's presets, so every other role keeps its distance from
-  the control's: a role is moved by `corner_radius` less
-  `shapes.get(.control)`, held at `square` and `bubble`, which moves
-  them together as `Preferences.corners` does today, and
-  `CornerPreference` goes. A design whose `factors.corner_radius` is not
-  its `shapes.get(.control)` fails to compile (§18.12).
+  Both are factors. `factors.corner_shape` is the family, and
+  `factors.corner_radius` the `control` role's `CornerSize`.
+  `Design.shapes` gives each role's size at the design's presets, so
+  every other role keeps its distance from the control's: a role is
+  moved by `corner_radius` less `shapes.get(.control)`, held at `square`
+  and `bubble`, which moves them together. A design whose
+  `factors.corner_radius` is not its `shapes.get(.control)` fails to
+  compile (§18.12).
 
   | `CornerSize` | radius |
   |---|---|
@@ -6936,8 +6925,7 @@ pub const SpacingTable = struct {
 scale (1, 1.5, 2), color adjustment, reading direction, corner
 preference, reduced transparency, each `WidgetState`, and its content.
 
-*(Planned: `11-polish:65-factors-and-presets`,
-`11-polish:69-border-width`, `11-polish:70-contrast-dial`,
+*(Planned: `11-polish:69-border-width`, `11-polish:70-contrast-dial`,
 `11-polish:73-translucent-surfaces`.)* With the factors and the dials,
 `Axes` is, in this order:
 
@@ -7030,10 +7018,9 @@ parser reads a former name.
 
 - **The workbench** is a mode of the review: one component in a grid of
   its glance permutations, restyled as its design file is saved, with a
-  badge the moment a check fails. *(Planned:
-  `11-polish:65-factors-and-presets`, `11-polish:75-pinned-colors`.)*
-  Its design file sets the factors and the pins as it sets any other
-  field of `Design`.
+  badge the moment a check fails. Its design file sets the factors, and
+  *(planned: `11-polish:75-pinned-colors`)* the pins, as it sets any
+  other field of `Design`.
 
 ### 18.9 Surfaces by kind *(planned: `11-polish:72-surface-kinds`, `11-polish:73-translucent-surfaces`)*
 
@@ -7111,7 +7098,7 @@ pub const SurfaceKind = union(enum) {
   floor that makes that possible, and the raise is reported. Where the
   host shows the system's material, the chrome lets it through.
 
-### 18.10 Settings as data *(planned: `11-polish:65-factors-and-presets`, `11-polish:67-appearance-settings`)*
+### 18.10 Settings as data *(`zui_appearance` planned: `11-polish:67-appearance-settings`)*
 
 `zui_design.settings` describes each factor and need, and the names read
 from them, so a module draws every setting from the description and a
@@ -7131,7 +7118,7 @@ pub fn SettingDescription(comptime Value: type) type {
         pub const Chosen = Value;                  // its choice's type, without the `?`
         kind: SettingKind,
         group: SettingGroup,
-        follows_system: ?fn (environment: *const zui.Environment) ?Value = null,  // what a null choice reads; null where the system says nothing
+        follows_system: ?*const fn (environment: *const zui.Environment) ?Value = null,  // what a null choice reads; null where the system says nothing
         named_from: []const Setting = &.{},        // a name read from these, "Custom" when they match none
         range: [2]f32 = .{ 0, 1 },                 // a range's ends
     };
@@ -7141,6 +7128,12 @@ pub const settings = .{ .design = SettingDescription(usize){ .kind = .many, .gro
 pub fn ValueOf(comptime setting: Setting) type
 pub fn descriptionOf(comptime setting: Setting) SettingDescription(ValueOf(setting))  // @field(settings, @tagName(setting))
 ```
+
+Until `11-polish:71-page-color` and `11-polish:73-translucent-surfaces`,
+`Setting` names `reduced_transparency` where it names `transparency`,
+and has no `page`; until `17-draw:09-color-filter`, none of the filter's
+three. `follows_system` is a pointer to a function, so a description is
+a value a panel can hold at run time.
 
 - **The kinds**, and the control `zui_appearance` draws for each: a
   choice among few, an enum of up to four tags, as a segmented control;
@@ -7183,7 +7176,7 @@ pub fn descriptionOf(comptime setting: Setting) SettingDescription(ValueOf(setti
 - **A name read from others** shows "Custom" while they match none, and
   choosing a name writes them (§18.3).
 
-### 18.11 What the build proves *(planned: `11-polish:65-factors-and-presets` to `11-polish:75-pinned-colors`)*
+### 18.11 What the build proves *(planned: `11-polish:66-colors-from-bases` to `11-polish:75-pinned-colors`)*
 
 - **At comptime,** a design resolved with `comptime zui_design.resolve`
   is checked in what it is resolved with, and a repair its own seeds,
@@ -7198,7 +7191,7 @@ pub fn descriptionOf(comptime setting: Setting) SettingDescription(ValueOf(setti
   adjustment, is repaired and returned in `Repairs`, as a chosen accent
   is, and never fails, even when it is resolved at comptime.
 
-### 18.12 Compile errors *(planned: `11-polish:65-factors-and-presets` to `11-polish:75-pinned-colors`)*
+### 18.12 Compile errors *(planned: `11-polish:66-colors-from-bases` to `11-polish:75-pinned-colors`)*
 
 For a design declared as `demo.design` and roles declared as
 `demo.Roles`, each pinned by a compile-error case:
@@ -8370,15 +8363,14 @@ item, and presses a control to 0.97 of its size. Its fonts are left for
 the application to fill from its `FontId`s, and it resolves at comptime
 in every scheme with nothing repaired.
 
-*(Planned: `11-polish:65-factors-and-presets` to
-`11-polish:75-pinned-colors`.)* `resolve` reads the factors, the needs
-and the bases (§18.3, §18.4) where it reads the density and the tables
-today; `densityOf` and `designOf` answer the names the factors make,
-`choose` writes one setting into `Choices`, and `settings` describes
-each factor and need as data (§18.10). `zui_design.default` presets
-`comfortable` spacing, `regular` text, the `application` face,
-`continuous` corners, a `smooth` control and `thin` borders, and gives
-no page, so its pages are today's.
+`resolve` reads the factors and the needs (§18.3), and *(planned:
+`11-polish:66-colors-from-bases` to `11-polish:75-pinned-colors`)* the
+bases (§18.4) where it reads the tables today; `densityOf` and
+`designOf` answer the names the factors make, `choose` writes one
+setting into `Choices`, and `settings` describes each factor and need as
+data (§18.10). `zui_design.default` presets `comfortable` spacing,
+`regular` text, the `application` face, `continuous` corners, a `smooth`
+control and `thin` borders, and gives no page, so its pages are today's.
 
 ### 19.12 `zui_profile`
 

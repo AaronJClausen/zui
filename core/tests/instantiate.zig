@@ -1223,7 +1223,7 @@ export fn zuiCheckDesign(state_index: u8) usize {
     const plain_tokens: zui.design.Tokens(Ui, void) = .{};
     const label = plain_tokens.look(CheckChip, .label, state);
     const check_design: zui.design.Design = .{ .seeds = .{ .accent = .{ .lightness = 0.6, .chroma = 0.1, .hue = 200 }, .neutral = .{ .lightness = 0.5, .chroma = 0, .hue = 0 } } };
-    const shape: zui.CornerShape = check_design.corner_shape;
+    const shape: zui.CornerShape = check_design.factors.corner_shape;
     return @intFromBool(container.decoration.background != null) + @intFromBool(close.decoration.border != null) + body.decoration.background.?.r +
         count.text.color.g + label.text.color.b + @as(usize, @intFromFloat(container.padding.left + close.min_size[0] + check_tokens.space(.m))) +
         @intFromEnum(shape) + CheckChip.zuiAppearance.unchecked_colors.len;
@@ -1289,17 +1289,32 @@ export fn zuiCheckPermutations(index: usize) usize {
     var buffer: [256]u8 = undefined;
     const text = std.fmt.bufPrint(&buffer, "{f}", .{Full.key(permutation)}) catch return 0;
     const parsed = zui_design.PermutationKey.parse(text) catch return 1;
-    const preferences = parsed.axes.preferences(.{});
+    const preferences = parsed.axes.preferences(resolved_design.factors, .{});
     const changes = parsed.axes.environmentChanges();
     return Pairs.count + zui_design.Permutations(PreviewedBadge, .glance).count + zui_design.Permutations(PreviewedBadge, .sweep).count +
-        Full.preview(permutation).count + @intFromBool(parsed.eql(Full.key(permutation))) + @intFromEnum(preferences.density) + changes.len;
+        Full.preview(permutation).count + @intFromBool(parsed.eql(Full.key(permutation))) + @intFromEnum(preferences.factors.?.spacing) + changes.len;
+}
+
+var chosen_appearance: zui_design.Choices = .{};
+
+export fn zuiCheckChoices(text_scale: f32, roomy: bool) usize {
+    zui_design.choose(&chosen_appearance, resolved_design.factors, .density, if (roomy) .roomy else .compact);
+    zui_design.choose(&chosen_appearance, resolved_design.factors, .corner_shape, .chamfer);
+    zui_design.choose(&chosen_appearance, resolved_design.factors, .text_scale, text_scale);
+    zui_design.choose(&chosen_appearance, resolved_design.factors, .pointer, .coarse);
+    const factors = chosen_appearance.factors orelse resolved_design.factors;
+    const offered = [_]zui.design.Design{ zui_design.default, resolved_design };
+    const preferences: zui_design.Preferences = .from(&resolved_environment, chosen_appearance);
+    const named_density: usize = if (zui_design.densityOf(factors)) |density| @intFromEnum(density) else 9;
+    const named_design: usize = zui_design.designOf(factors, &offered, 1) orelse 9;
+    return named_density + named_design + @intFromEnum(zui_design.descriptionOf(.text_scale).kind) + @intFromEnum(preferences.pointer);
 }
 
 const MeasuredFontMetrics = struct { ascent: f32, descent: f32, line_gap: f32 = 0, x_height: f32, cap_height: f32 };
 var measured_body_face: MeasuredFontMetrics = .{ .ascent = 950, .descent = -290, .x_height = 496, .cap_height = 668 };
 
 export fn zuiCheckDesignResolve() f32 {
-    const preferences: zui_design.Preferences = .from(&resolved_environment, .{ .accent = .rgb(0xff8800), .color_adjustment = .red_green_deutan });
+    const preferences: zui_design.Preferences = .from(&resolved_environment, .{ .factors = .{ .accent = .rgb(0xff8800) }, .color_adjustment = .red_green_deutan });
     var design_with_faces = resolved_design;
     design_with_faces.type.faces.regular = .of(measured_body_face);
     design_with_faces.type.faces.italic = .of(measured_body_face);

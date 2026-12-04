@@ -11,7 +11,8 @@ const design_id: zui.Id = .of("settings.design");
 /// preferences it last followed.
 fn tokensIn(comptime kit: type, app: *const tour.Tour(kit), design: usize) kit.Tokens {
     var tokens: kit.Tokens = .{};
-    _ = zui_design.resolve(kit.designWith(app.fonts, design), app.appearance.preferences.?, &tokens);
+    const typefaces = kit.typefacesOf(app.fonts);
+    _ = zui_design.resolve(kit.designWith(&typefaces, design), app.appearance.preferences.?, &tokens);
     return tokens;
 }
 
@@ -26,7 +27,8 @@ test "the designs are zui's default, then every design zui_themes declares, grou
     }
     try testing.expectEqualStrings("Libadwaita", designs.labels[2]);
     try testing.expectEqualStrings("For children", designs.labels[designs.indexOf("for_children").?]);
-    try testing.expectEqual(.comic_neue, designs.all[designs.indexOf("for_children").?].profile.face);
+    try testing.expectEqual(.comic_neue, designs.all[designs.indexOf("for_children").?].design.factors.face);
+    for (designs.all, 0..) |named, index| try testing.expectEqual(index, zui_design.designOf(named.design.factors, designs.all_designs, index).?);
     try testing.expectEqual(@as(?usize, null), designs.indexOf("aqua"));
     const options: tour.Options = try .parse(&.{ "tour", "--design", "breeze" });
     try testing.expectEqual(@as(?usize, 3), options.design);

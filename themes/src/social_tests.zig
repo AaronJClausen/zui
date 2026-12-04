@@ -18,9 +18,9 @@ test "Social meets every contrast target in every scheme, density and color adju
 
 test "Social draws buttons, chips, avatars and indicators as pills and circles at every density and corner preference" {
     for (std.enums.values(design.Density)) |density| {
-        for ([_]zui_design.CornerPreference{ .sharper, .as_designed, .rounder }) |corners| {
+        for ([_]zui_design.CornerStep{ .sharper, .as_designed, .rounder }) |corners| {
             var tokens: checks.Tokens = .{};
-            _ = zui_design.resolve(language, .{ .density = density, .corners = corners }, &tokens);
+            _ = zui_design.resolve(language, (zui_design.Axes{ .spacing = density, .corners = corners }).preferences(language.factors, .{}), &tokens);
             for ([_]design.ShapeRole{ .control, .chip, .image, .indicator }) |role| {
                 const radius = tokens.corner_radii.get(role).top_left;
                 if (corners == .sharper) try testing.expect(radius >= 16) else try testing.expectEqual(zui_design.bubble_radius, radius);

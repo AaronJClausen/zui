@@ -3,10 +3,6 @@ const zui = @import("zui");
 const zui_design = @import("zui_design");
 const zui_themes = @import("zui_themes");
 
-/// The face a design sets its text in, which `Kit.designWith` maps to the
-/// tour's typefaces.
-pub const Face = zui_themes.Face;
-
 /// A design the tour can be drawn in, as its Settings page and `--design`
 /// name it.
 pub const Named = struct {
@@ -33,6 +29,14 @@ pub const all: []const Named = listed: {
         }
     }
     break :listed named;
+};
+
+/// Each design, in `all`'s order, for `zui_design.designOf`.
+pub const all_designs: []const zui.design.Design = listed: {
+    var listed: [all.len]zui.design.Design = undefined;
+    for (all, &listed) |named, *design| design.* = named.design;
+    const frozen = listed;
+    break :listed &frozen;
 };
 
 /// Each design's label, in `all`'s order.

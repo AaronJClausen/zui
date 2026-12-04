@@ -608,11 +608,12 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expectEqual(@as(f32, 1), app.zoom);
     try driven.frames(2);
     const resolved = app.appearance.preferences.?;
-    try testing.expectEqual(zui.design.Density.roomy, resolved.density);
+    try testing.expectEqual(zui.design.Density.roomy, zui_design.densityOf(resolved.factors.?).?);
     try testing.expectEqual(zui.Environment.Contrast.normal, resolved.contrast);
     try testing.expectEqual(@as(f32, 1.05), resolved.text_scale);
     try testing.expectEqual(app.preference_choices.color_adjustment, resolved.color_adjustment);
-    try testing.expectEqual(app.preference_choices.accent, resolved.accent);
+    try testing.expectEqual(app.preference_choices.accent, resolved.factors.?.accent);
+    try testing.expectEqual(@as(?usize, null), zui_design.designOf(resolved.factors.?, kit.designs.all_designs, app.preference_choices.design));
     try testing.expect(try driven.tabReaches(.of("settings.reset"), most));
     try driven.press(&.{.enter});
     try testing.expect(std.meta.eql(app.preference_choices, kit.PreferenceChoices{}));
@@ -685,12 +686,12 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expectEqual(@as(?bool, false), app.preference_choices.reduced_transparency);
     try testing.expect(try driven.tabReaches(.of("settings.larger_targets"), most));
     try driven.press(&.{.space});
-    try testing.expectEqual(zui.design.Target.touch, app.preference_choices.pointer);
+    try testing.expectEqual(zui.design.Pointer.coarse, app.preference_choices.pointer);
     try testing.expect(try driven.tabReaches(zui.Id.of("settings.corners").indexedChild("segment", 1), most));
     try driven.press(&.{.right});
-    try testing.expectEqual(zui_design.CornerPreference.rounder, app.preference_choices.corners);
+    try testing.expectEqual(zui_design.CornerStep.rounder, app.preference_choices.corners);
     try driven.frames(2);
-    try testing.expectEqual(zui.design.Target.touch, app.appearance.preferences.?.pointer);
+    try testing.expectEqual(zui.design.Pointer.coarse, app.appearance.preferences.?.pointer);
     try testing.expectEqual(zui_design.touch_floor, app.appearance.tokens.target_floors.get(.pointer));
 
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 7), most));
@@ -1218,13 +1219,13 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
     harness.ui.release(harness.frameToAudit(.settings, .light));
     const before = harness.tour.appearance.tokens;
     const before_preferences = harness.tour.appearance.preferences.?;
-    try testing.expectEqual(zui.design.Density.comfortable, before_preferences.density);
+    try testing.expectEqual(null, before_preferences.factors);
 
     harness.tour.preference_choices = .{ .density = .compact, .color_adjustment = .red_green_protan, .contrast = .high, .text_scale = 1.5 };
     const audited = harness.frameToAudit(.settings, .light);
     defer harness.ui.release(audited);
     const after = harness.tour.appearance.preferences.?;
-    try testing.expectEqual(zui.design.Density.compact, after.density);
+    try testing.expectEqual(zui.design.Density.compact, zui_design.densityOf(after.factors.?).?);
     try testing.expectEqual(zui_design.ColorAdjustment.red_green_protan, after.color_adjustment);
     try testing.expectEqual(zui.Environment.Contrast.high, after.contrast);
     try testing.expectEqual(@as(f32, 1.5), after.text_scale);

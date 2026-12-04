@@ -92,8 +92,8 @@ ZON, a verdict to a line, sorted by key:
 ```zig
 .{
     .verdicts = .{
-        .{ .key = "zui_widgets.previews.Button/primary/theme=dark,contrast=high,density=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", .hash = 0x25f1ac53d6f173d1, .judgement = .flagged, .remark = "The label crowds the edge", .region = .{ 20, 16, 160, 48 } },
-        .{ .key = "zui_widgets.previews.Button/primary/theme=light,contrast=normal,density=comfortable,text_scale=100%,color_adjustment=off,direction=left_to_right,corners=as_designed,reduced_transparency=false,state=idle", .hash = 0xcb9420fba1eb1366, .judgement = .accepted },
+        .{ .key = "zui_widgets.previews.Button/primary/theme=dark,contrast=high,spacing=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", .hash = 0x25f1ac53d6f173d1, .judgement = .flagged, .remark = "The label crowds the edge", .region = .{ 20, 16, 160, 48 } },
+        .{ .key = "zui_widgets.previews.Button/primary/theme=light,contrast=normal,spacing=comfortable,text_scale=100%,color_adjustment=off,direction=left_to_right,corners=as_designed,reduced_transparency=false,state=idle", .hash = 0xcb9420fba1eb1366, .judgement = .accepted },
     },
 }
 ```
@@ -118,7 +118,7 @@ and the findings it does not share with its defaults, each naming the
 color roles to change or the element to look at:
 
 ```markdown
-### Under density=compact, text_scale=200%
+### Under spacing=compact, text_scale=200%
 
 - **plain**: unanswered
   ![plain](images/16e9367223cf8656.png)
@@ -156,8 +156,8 @@ its name, each struct and table in part, over `Config.design`:
 .{
     .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.17, .hue = 30 } },
     .shapes = .{ .chip = .smooth, .control = .soft },
-    .corner_shape = .round,
-    .density = .{ .compact = .{ .s = 6 } },
+    .factors = .{ .corner_shape = .round, .corner_radius = .soft },
+    .spacing = .{ .steps = .{ .compact = .{ .space = .{ .s = 6 } } } },
     .motion = .{ .press_scale = 0.95 },
 }
 ```

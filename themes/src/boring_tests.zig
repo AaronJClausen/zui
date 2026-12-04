@@ -36,6 +36,6 @@ test "Boring shapes and spaces as the default does" {
         try testing.expectEqual(zui_design.default.shapes.get(role), language.shapes.get(role));
     }
     for (std.enums.values(design.Density)) |density| {
-        try testing.expectEqual(zui_design.default.density.get(density), language.density.get(density));
+        try testing.expectEqual(zui_design.default.spacing.get(checks.spacingOf(density)).space, language.spacing.get(checks.spacingOf(density)).space);
     }
 }

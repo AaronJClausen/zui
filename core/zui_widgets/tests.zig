@@ -960,7 +960,7 @@ test "every widget in the design skin meets its contrast and target floor in eve
     inline for (comptime std.enums.values(zui_design.Scheme)) |scheme| {
         inline for (comptime std.enums.values(zui.design.Density)) |density| {
             const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-            const tokens = comptime TokensIn(Ui, .{ .theme = theme, .contrast = scheme.environmentContrast(), .density = density });
+            const tokens = comptime TokensIn(Ui, (zui_design.Axes{ .theme = theme, .contrast = scheme.environmentContrast(), .spacing = density }).preferences(zui_design.default.factors, .{}));
             var fixture: Fixture = .{};
             try fixture.init();
             defer fixture.deinit();
@@ -996,7 +996,7 @@ test "the design skin's focus ring stands apart from every focused control, fill
         [_]zui.Id{ SkinnedForm.ids.checked, SkinnedForm.ids.unchecked, SkinnedForm.ids.slider, SkinnedForm.ids.dropdown };
     inline for (comptime std.enums.values(zui_design.Scheme)) |scheme| {
         const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-        const tokens = comptime TokensIn(Ui, .{ .theme = theme, .contrast = scheme.environmentContrast(), .density = .comfortable });
+        const tokens = comptime TokensIn(Ui, .{ .theme = theme, .contrast = scheme.environmentContrast() });
         const ring_color = tokens.colors.get(.focused).get(.focus);
         var fixture: Fixture = .{};
         try fixture.init();

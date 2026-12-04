@@ -9,12 +9,12 @@
 ### Under theme=dark, contrast=high
 
 - **primary**: flagged
-  ![primary](images/eb7cd6355ca05d49.png)
+  ![primary](images/a304932f7b681136.png)
 
-### Under theme=dark, contrast=high, density=compact, text_scale=200%, direction=right_to_left
+### Under theme=dark, contrast=high, spacing=compact, text_scale=200%, direction=right_to_left
 
 - **primary**: flagged, "The label crowds the edge" over 20, 16, 160x48
-  ![primary](images/d5e2afdac1ee3571.png)
+  ![primary](images/d478d8aa515930fb.png)
 
 ## `zui_widgets.previews.Chip`
 
@@ -23,35 +23,35 @@
 ### At the defaults
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/fab741c7dda79707.png)
+  ![filter](images/e29be7e6a741980e.png)
 - **selected**: stale, drawn differently since its verdict
-  ![selected](images/49ac88aaf68f74f6.png)
+  ![selected](images/ff147e562be0d663.png)
 - **tag**: stale, drawn differently since its verdict
-  ![tag](images/ab963a3bef0de7d0.png)
+  ![tag](images/9ca48a06884c7c82.png)
 
 ### Under theme=dark
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/eca76927de7a50f6.png)
+  ![filter](images/8badebb1ef8ef8db.png)
 
 ### Under theme=dark, contrast=high
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/ae3e8311f9089fe0.png)
+  ![filter](images/3571911cf59cc7fe.png)
 
-### Under density=compact, text_scale=200%
-
-- **filter**: stale, drawn differently since its verdict
-  ![filter](images/16bc2188f24041a5.png)
-
-### Under theme=dark, contrast=high, density=compact, text_scale=200%, direction=right_to_left
+### Under spacing=compact, text_scale=200%
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/5bb4db062dce4ff1.png)
+  ![filter](images/3545e0706b68f08e.png)
+
+### Under theme=dark, contrast=high, spacing=compact, text_scale=200%, direction=right_to_left
+
+- **filter**: stale, drawn differently since its verdict
+  ![filter](images/bb57ba62f407dcff.png)
 - **selected**: stale, drawn differently since its verdict
-  ![selected](images/152109bad1cbc168.png)
+  ![selected](images/81f5e999082d939f.png)
 - **tag**: stale, drawn differently since its verdict
-  ![tag](images/a079bec1b26f4311.png)
+  ![tag](images/5eaf047a6b6fd631.png)
 
 ## `zui_widgets.previews.Divider`
 
@@ -66,8 +66,8 @@ Every permutation is accepted, and the audit found nothing.
 ### At the defaults
 
 - **short**: accepted
-  ![short](images/95001fe89cb5e053.png)
+  ![short](images/2a391ed7a5807a4f.png)
   - text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change `background`
 - **long**: accepted
-  ![long](images/f94b16e167ccf7e2.png)
+  ![long](images/3dc758744b66407c.png)
   - text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change `background`

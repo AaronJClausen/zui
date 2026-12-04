@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_design = @import("zui_design.zig");
 
 const Density = zui.design.Density;
+const Factors = zui.design.Factors;
 const WidgetState = zui.WidgetState;
 
 /// The text scales a component is seen at.
@@ -20,33 +21,51 @@ pub const TextScale = enum {
     }
 };
 
+/// The control's corner radius one step either side of a design's preset,
+/// held at `square` and `bubble`.
+pub const CornerStep = enum {
+    sharper,
+    as_designed,
+    rounder,
+
+    /// The corner radius this step makes of `preset`.
+    pub fn of(self: CornerStep, preset: zui.design.CornerSize) zui.design.CornerSize {
+        return zui_design.cornerSizeMovedBy(preset, @as(i8, @intFromEnum(self)) - 1);
+    }
+};
+
 /// One value of every axis a component is seen under but its content; the
 /// defaults are what a user who changed nothing sees.
 pub const Axes = struct {
     theme: zui.Environment.Theme = .light,
     contrast: zui.Environment.Contrast = .normal,
-    density: Density = .comfortable,
+    /// The spacing step each density names.
+    spacing: Density = .comfortable,
     text_scale: TextScale = .@"100%",
     color_adjustment: zui_design.ColorAdjustment = .off,
     direction: zui.ReadingDirection = .left_to_right,
-    corners: zui_design.CornerPreference = .as_designed,
+    corners: CornerStep = .as_designed,
     reduced_transparency: bool = false,
     state: WidgetState = .idle,
 
-    /// `base`, the user's other preferences, under these axes.
+    /// `base`, the user's other preferences, under these axes, the
+    /// factors moved from `base.factors`, or from `presets`, the design's,
+    /// where it is null.
     ///
     /// ```zig
-    /// _ = zui_design.resolve(app.design, permutation.axes.preferences(.{}), &tokens);
+    /// _ = zui_design.resolve(app.design, permutation.axes.preferences(app.design.factors, .{}), &tokens);
     /// ```
-    pub fn preferences(self: Axes, base: zui_design.Preferences) zui_design.Preferences {
+    pub fn preferences(self: Axes, presets: Factors, base: zui_design.Preferences) zui_design.Preferences {
         var result = base;
         result.theme = self.theme;
         result.contrast = self.contrast;
         result.text_scale = self.text_scale.factor();
         result.reduced_transparency = self.reduced_transparency;
-        result.density = self.density;
         result.color_adjustment = self.color_adjustment;
-        result.corners = self.corners;
+        var factors = base.factors orelse presets;
+        factors.spacing = zui_design.density_factors.get(self.spacing).spacing;
+        factors.corner_radius = self.corners.of(factors.corner_radius);
+        result.factors = factors;
         return result;
     }
 
@@ -73,7 +92,7 @@ pub const Axes = struct {
 pub const Axis = enum {
     theme,
     contrast,
-    density,
+    spacing,
     text_scale,
     color_adjustment,
     direction,
@@ -180,7 +199,7 @@ pub fn previewCountOf(comptime Component: type) usize {
 /// const Glance = zui_design.Permutations(Chip, .glance);
 /// for (0..Glance.count) |index| {
 ///     const permutation = Glance.at(index);
-///     _ = zui_design.resolve(app.design, permutation.axes.preferences(.{}), &tokens);
+///     _ = zui_design.resolve(app.design, permutation.axes.preferences(app.design.factors, .{}), &tokens);
 ///     declareChip(&ui, Glance.preview(permutation), tokens.look(Chip, .container, permutation.axes.state));
 /// }
 /// ```
@@ -249,12 +268,12 @@ pub fn Permutations(comptime Component: type, comptime level: Level) type {
 /// extreme together, right to left; each further preview at the defaults
 /// and at every extreme together.
 fn glanceOf(comptime preview_count: usize) [5 + 2 * (preview_count - 1)]Permutation {
-    const extremes: Axes = .{ .theme = .dark, .contrast = .high, .density = .compact, .text_scale = .@"200%", .direction = .right_to_left };
+    const extremes: Axes = .{ .theme = .dark, .contrast = .high, .spacing = .compact, .text_scale = .@"200%", .direction = .right_to_left };
     var result: [5 + 2 * (preview_count - 1)]Permutation = undefined;
     result[0] = .{};
     result[1] = .{ .axes = .{ .theme = .dark } };
     result[2] = .{ .axes = .{ .theme = .dark, .contrast = .high } };
-    result[3] = .{ .axes = .{ .density = .compact, .text_scale = .@"200%" } };
+    result[3] = .{ .axes = .{ .spacing = .compact, .text_scale = .@"200%" } };
     result[4] = .{ .axes = extremes };
     for (1..preview_count) |preview_index| {
         result[3 + 2 * preview_index] = .{ .preview = @intCast(preview_index) };

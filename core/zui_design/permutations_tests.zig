@@ -89,7 +89,7 @@ test "glance shows the defaults and the extremes, and each further preview at bo
     try testing.expectEqual(.dark, extremes.theme);
     try testing.expectEqual(.high, extremes.contrast);
     try testing.expectEqual(.@"200%", extremes.text_scale);
-    try testing.expectEqual(.compact, extremes.density);
+    try testing.expectEqual(.compact, extremes.spacing);
     try testing.expectEqual(.right_to_left, extremes.direction);
 
     const LabelGlance = zui_design.Permutations(Label, .glance);
@@ -113,7 +113,7 @@ test "sweep moves one axis at a time from the defaults" {
 test "full is every combination, decoded by index" {
     const Full = zui_design.Permutations(Label, .full);
     try testing.expectEqual(2 * 2 * 3 * 3 * 5 * 2 * 3 * 2 * 5 * 3, Full.count);
-    try testing.expectEqual(zui_design.Permutation{ .axes = .{ .density = .compact, .corners = .sharper } }, Full.at(0));
+    try testing.expectEqual(zui_design.Permutation{ .axes = .{ .spacing = .compact, .corners = .sharper } }, Full.at(0));
     const last = Full.at(Full.count - 1);
     try testing.expectEqual(.dark, last.axes.theme);
     try testing.expectEqual(.monochrome, last.axes.color_adjustment);
@@ -127,7 +127,7 @@ test "a key formats and parses back, and a malformed one is refused" {
     const key = Glance.key(Glance.at(8));
     var buffer: [512]u8 = undefined;
     const text = try std.fmt.bufPrint(&buffer, "{f}", .{key});
-    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,density=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", text);
+    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,spacing=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", text);
     const parsed: zui_design.PermutationKey = try .parse(text);
     try testing.expect(parsed.eql(key));
 
@@ -139,18 +139,21 @@ test "a key formats and parses back, and a malformed one is refused" {
 }
 
 test "axes become preferences and the environment changes that set them" {
-    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .density = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .reduced_transparency = true, .direction = .right_to_left };
-    const preferences = axes.preferences(.{ .pointer = .touch, .accent = .rgb(0xff8800) });
+    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .spacing = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .reduced_transparency = true, .direction = .right_to_left };
+    const presets: design.Factors = .{ .corner_radius = .smooth, .text_size = .larger };
+    const preferences = axes.preferences(presets, .{ .pointer = .coarse, .system_accent = .rgb(0xff8800) });
     try testing.expectEqual(zui_design.Preferences{
+        .factors = .{ .spacing = .roomy, .corner_radius = .soft, .text_size = .larger },
         .theme = .dark,
         .text_scale = 1.5,
         .reduced_transparency = true,
-        .accent = .rgb(0xff8800),
-        .density = .roomy,
+        .system_accent = .rgb(0xff8800),
         .color_adjustment = .red_green_deutan,
-        .corners = .rounder,
-        .pointer = .touch,
+        .pointer = .coarse,
     }, preferences);
+    const chosen: design.Factors = .{ .corner_radius = .square };
+    try testing.expectEqual(design.CornerSize.square, (zui_design.Axes{ .corners = .sharper }).preferences(presets, .{ .factors = chosen }).factors.?.corner_radius);
+    try testing.expectEqual(design.CornerSize.bubble, (zui_design.Axes{ .corners = .rounder }).preferences(.{ .corner_radius = .bubble }, .{}).factors.?.corner_radius);
     const changes = axes.environmentChanges();
     try testing.expectEqual(zui.EnvironmentChange{ .direction = .right_to_left }, changes[4]);
     try testing.expectEqual(zui.EnvironmentChange{ .text_scale = 1.5 }, changes[2]);
@@ -183,7 +186,7 @@ test "a change of one color moves only the hashes of the permutations that draw 
     for (0..Sweep.count) |index| {
         const permutation = Sweep.at(index);
         var tokens: design.Tokens(Ui, void) = .{};
-        _ = zui_design.resolve(harbor, permutation.axes.preferences(.{}), &tokens);
+        _ = zui_design.resolve(harbor, permutation.axes.preferences(harbor.factors, .{}), &tokens);
         const before = hashOfPermutation(&ui, &tokens, permutation);
         try testing.expectEqual(before, hashOfPermutation(&ui, &tokens, permutation));
         for (std.enums.values(zui.WidgetState)) |state| tokens.colors.getPtr(state).set(.danger, .rgb(0x123456));

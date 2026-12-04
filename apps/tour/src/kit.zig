@@ -170,12 +170,15 @@ pub fn Kit(comptime spec: Spec) type {
             preferences: ?zui_design.Preferences = null,
             /// Its place in `designs.all`.
             design: usize = 0,
+            /// The tour's fonts of each face, which every design is set in.
+            typefaces: zui.design.Typefaces = .initFill(null),
 
             pub fn follow(self: *Appearance, design: usize, preferences: zui_design.Preferences, fonts: Fonts) void {
                 if (self.preferences) |current| if (design == self.design and std.meta.eql(current, preferences)) return;
                 self.preferences = preferences;
                 self.design = design;
-                _ = zui_design.resolve(designWith(fonts, design), preferences, &self.tokens);
+                self.typefaces = typefacesOf(fonts);
+                _ = zui_design.resolve(designWith(&self.typefaces, design), preferences, &self.tokens);
             }
 
             pub fn colors(self: *const Appearance) Colors {
@@ -185,8 +188,8 @@ pub fn Kit(comptime spec: Spec) type {
 
         /// What the user chose in Settings over what the system reports:
         /// each preference the system reports is null while it follows the
-        /// system's. Every field of `zui_design.Choices` is one here, by
-        /// the same name, so one the environment gains joins with a line.
+        /// system's. The density, the corners and the accent are the look's
+        /// factors, moved from the chosen design's presets.
         pub const PreferenceChoices = struct {
             /// Its place in `designs.all`; zui's default is the first.
             design: usize = 0,
@@ -199,13 +202,28 @@ pub fn Kit(comptime spec: Spec) type {
             accent: ?zui.Color = null,
             density: zui.design.Density = .comfortable,
             color_adjustment: zui_design.ColorAdjustment = .off,
-            /// `.touch` makes every target as large as a finger needs.
-            pointer: zui.design.Target = .pointer,
-            corners: zui_design.CornerPreference = .as_designed,
+            /// `.coarse` makes every target as large as a finger needs.
+            pointer: zui.design.Pointer = .fine,
+            corners: zui_design.CornerStep = .as_designed,
 
+            /// These choices as `zui_design` takes them: the chosen
+            /// design's presets moved by the density, the corners and the
+            /// accent, null where nothing moves them.
             pub fn designChoices(self: PreferenceChoices) zui_design.Choices {
-                var choices: zui_design.Choices = .{};
-                inline for (@typeInfo(zui_design.Choices).@"struct".fields) |field| @field(choices, field.name) = @field(self, field.name);
+                const presets = designs.all[self.design].design.factors;
+                var choices: zui_design.Choices = .{
+                    .theme = self.theme,
+                    .contrast = self.contrast,
+                    .reduced_transparency = self.reduced_transparency,
+                    .text_scale = self.text_scale,
+                    .reduced_motion = self.reduced_motion,
+                    .pointer = self.pointer,
+                    .color_adjustment = self.color_adjustment,
+                };
+                zui_design.choose(&choices, presets, .density, self.density);
+                zui_design.choose(&choices, presets, .corner_radius, self.corners.of(presets.corner_radius));
+                zui_design.choose(&choices, presets, .accent, self.accent orelse presets.accent);
+                if (choices.factors.?.eql(presets)) choices.factors = null;
                 return choices;
             }
         };
@@ -237,27 +255,28 @@ pub fn Kit(comptime spec: Spec) type {
             return tokens.colors.get(.idle).get(.background);
         }
 
-        /// The design at `design` in `designs.all`, drawing its text in
-        /// the tour's `fonts` of the face it asks for.
-        pub fn designWith(fonts: Fonts, design: usize) zui.design.Design {
+        /// The design at `design` in `designs.all`, setting its text in
+        /// `typefaces`, the tour's fonts of each face.
+        pub fn designWith(typefaces: *const zui.design.Typefaces, design: usize) zui.design.Design {
             var with_fonts = designs.all[design].design;
-            with_fonts.type.fonts = fontsOfFace(fonts, designs.all[design].profile.face);
+            with_fonts.type.typefaces = typefaces;
             return with_fonts;
         }
 
-        fn fontsOfFace(fonts: Fonts, face: designs.Face) zui.design.Design.Fonts {
+        /// The tour's `fonts` of each face.
+        pub fn typefacesOf(fonts: Fonts) zui.design.Typefaces {
             const mono = fontIndex(fonts.mono);
-            return switch (face) {
-                .application => .{
+            return .init(.{
+                .application = .{ .fonts = .{
                     .regular = fontIndex(fonts.body),
                     .strong = fontIndex(fonts.bold),
                     .monospace = mono,
                     .italic = fontIndex(fonts.italic),
                     .strong_italic = fontIndex(fonts.bold_italic),
-                },
-                .monospace => .{ .regular = mono, .strong = mono, .monospace = mono },
-                .comic_neue => .{ .regular = fontIndex(fonts.comic_neue), .strong = fontIndex(fonts.comic_neue_bold), .monospace = mono },
-            };
+                } },
+                .monospace = .{ .fonts = .{ .regular = mono, .strong = mono, .monospace = mono } },
+                .comic_neue = .{ .fonts = .{ .regular = fontIndex(fonts.comic_neue), .strong = fontIndex(fonts.comic_neue_bold), .monospace = mono } },
+            });
         }
 
         fn fontIndex(font: Ui.FontId) u32 {

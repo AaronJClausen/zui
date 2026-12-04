@@ -34,5 +34,5 @@ test "Fun's headings are big and its corners round, no role under `soft` but the
     for (std.enums.values(design.ShapeRole)) |role| {
         try testing.expect(@intFromEnum(language.shapes.get(role)) >= @intFromEnum(design.CornerSize.soft));
     }
-    try testing.expectEqual(zui.CornerShape.round, language.corner_shape);
+    try testing.expectEqual(zui.CornerShape.round, language.factors.corner_shape);
 }

@@ -18,7 +18,7 @@ test "Nerdy meets every contrast target in every scheme, density and color adjus
 }
 
 test "Nerdy is set in monospace throughout, its page and its accent on one green" {
-    try testing.expectEqual(zui_themes.Face.monospace, zui_themes.profiles.nerdy.face);
+    try testing.expectEqual(zui.design.Face.monospace, language.factors.face);
     try testing.expect(@abs(language.seeds.accent.hue - language.seeds.neutral.hue) < 5);
     var tokens: checks.Tokens = .{};
     _ = zui_design.resolve(language, .{ .theme = .dark }, &tokens);
@@ -31,5 +31,5 @@ test "Nerdy is set in monospace throughout, its page and its accent on one green
 
 test "Nerdy's success is a terminal's cyan, not taken for its green accent" {
     try testing.expect(@abs(language.seeds.success_hue.? - language.seeds.accent.hue) >= 40);
-    try testing.expectEqual(zui.CornerShape.chamfer, language.corner_shape);
+    try testing.expectEqual(zui.CornerShape.chamfer, language.factors.corner_shape);
 }

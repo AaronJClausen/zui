@@ -17,11 +17,11 @@ test "Professional meets every contrast target in every scheme, density and colo
 }
 
 test "Professional's comfortable column is the default's compact, and no tier at any density is wider than the default's" {
-    const default_density = zui_design.default.density;
-    try testing.expectEqual(default_density.get(.compact), language.density.get(.comfortable));
+    const default_spacing = zui_design.default.spacing;
+    try testing.expectEqual(default_spacing.get(.compact).space, language.spacing.get(.comfortable).space);
     for (std.enums.values(design.Density)) |density| {
         for (std.enums.values(design.Space)) |tier| {
-            try testing.expect(language.density.get(density).get(tier) <= default_density.get(density).get(tier));
+            try testing.expect(language.spacing.get(checks.spacingOf(density)).space.get(tier) <= default_spacing.get(checks.spacingOf(density)).space.get(tier));
         }
     }
 }

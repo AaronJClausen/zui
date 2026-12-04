@@ -39,10 +39,10 @@ test "Maximalist's categories are all vivid and 45 degrees apart, and its headin
 test "Maximalist spaces every tier at least as wide as the default's, and its shapes do not agree" {
     for (std.enums.values(design.Density)) |density| {
         for (std.enums.values(design.Space)) |tier| {
-            try testing.expect(language.density.get(density).get(tier) >= zui_design.default.density.get(density).get(tier));
+            try testing.expect(language.spacing.get(checks.spacingOf(density)).space.get(tier) >= zui_design.default.spacing.get(checks.spacingOf(density)).space.get(tier));
         }
     }
-    try testing.expectEqual(zui_design.default.density.get(.comfortable), language.density.get(.compact));
+    try testing.expectEqual(zui_design.default.spacing.get(.comfortable).space, language.spacing.get(.compact).space);
     try testing.expect(language.shapes.get(.control) != language.shapes.get(.container));
     try testing.expect(language.shapes.get(.container) != language.shapes.get(.popup));
 }

@@ -39,8 +39,8 @@ pub const niche: zui.design.Design = .{
         .success_hue = 185,
     },
     .type = .{ .ratio = 1.5, .body_size = 14, .x_height = 5.6 },
+    .factors = .{ .corner_shape = .round, .corner_radius = .square },
     .shapes = .init(.{ .control = .square, .container = .square, .popup = .square, .chip = .bubble, .image = .bubble, .indicator = .bubble }),
-    .corner_shape = .round,
     .motion = .{
         .state = .{ .duration = 0.08, .easing = .ease_out },
         .press = .{ .duration = 0.06, .easing = .ease_out },

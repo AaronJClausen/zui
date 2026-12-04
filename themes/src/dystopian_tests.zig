@@ -17,7 +17,7 @@ test "Dystopian meets every contrast target in every scheme, density and color a
 }
 
 test "Dystopian is set in monospace throughout, on muted sulfur and concrete" {
-    try testing.expectEqual(zui_themes.Face.monospace, zui_themes.profiles.dystopian.face);
+    try testing.expectEqual(zui.design.Face.monospace, language.factors.face);
     try testing.expectEqual(zui_themes.Kind.game, zui_themes.profiles.dystopian.kind);
     try testing.expect(language.seeds.accent.chroma <= 0.12);
     try testing.expect(language.seeds.neutral.chroma <= 0.01);
@@ -28,7 +28,7 @@ test "Dystopian is set in monospace throughout, on muted sulfur and concrete" {
 test "Dystopian's corners are square or sharp at every density, but its indicators'" {
     for (std.enums.values(design.Density)) |density| {
         var tokens: checks.Tokens = .{};
-        _ = zui_design.resolve(language, .{ .density = density }, &tokens);
+        _ = zui_design.resolve(language, .{ .factors = checks.factorsAt(language, density) }, &tokens);
         for (std.enums.values(design.ShapeRole)) |role| {
             const radius = tokens.corner_radii.get(role).top_left;
             if (role == .indicator) try testing.expectEqual(zui_design.bubble_radius, radius) else try testing.expect(radius <= 4);

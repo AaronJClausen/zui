@@ -9,7 +9,7 @@ const Profile = @import("profile.zig").Profile;
 ///   apart from every status hue.
 /// - **Neutral:** #FFF8E7, a warm cream of chroma 0.024, like paper.
 /// - **Status hues:** the resolver's, red, amber and green.
-/// - **Type:** Comic Neue (`Profile.face`), whose rounded strokes and
+/// - **Type:** Comic Neue (`factors.face`), whose rounded strokes and
 ///   single-storey letters are the ones a child learns to write, at 18 on a
 ///   ratio of 1.25. The x-height is Atkinson Hyperlegible's at 18, 0.4 of
 ///   its size, for an application that keeps its own face.
@@ -23,7 +23,7 @@ const Profile = @import("profile.zig").Profile;
 ///   default's roomy so a slider beside its label in a narrow card keeps a
 ///   pointer's width at 18.
 ///   Control heights and target floors are the resolver's, raised to a
-///   finger's by `Preferences.pointer = .touch`, which an application for
+///   finger's by `Preferences.pointer = .coarse`, which an application for
 ///   children chooses for its users.
 /// - **Motion:** slower and softer than the default's: 180 ms for a hover,
 ///   240 to 300 ms for a popover or a dialog, loose springs, and a control
@@ -44,13 +44,13 @@ pub const for_children: zui.design.Design = .{
         .neutral = .{ .lightness = 0.98, .chroma = 0.0235, .hue = 88.23 },
     },
     .type = .{ .ratio = 1.25, .body_size = 18, .x_height = 7.2 },
+    .factors = .{ .face = .comic_neue, .corner_shape = .continuous, .corner_radius = .soft },
     .shapes = .init(.{ .control = .soft, .container = .soft, .popup = .soft, .chip = .bubble, .image = .soft, .indicator = .bubble }),
-    .corner_shape = .continuous,
-    .density = .init(.{
-        .compact = .init(.{ .none = 0, .hair = 1, .xs = 4, .s = 8, .m = 12, .l = 16, .xl = 24, .xxl = 32 }),
-        .comfortable = .init(.{ .none = 0, .hair = 2, .xs = 6, .s = 10, .m = 14, .l = 20, .xl = 28, .xxl = 40 }),
-        .roomy = .init(.{ .none = 0, .hair = 2, .xs = 8, .s = 12, .m = 20, .l = 32, .xl = 40, .xxl = 56 }),
-    }),
+    .spacing = .fromSpaces(
+        .init(.{ .none = 0, .hair = 1, .xs = 4, .s = 8, .m = 12, .l = 16, .xl = 24, .xxl = 32 }),
+        .init(.{ .none = 0, .hair = 2, .xs = 6, .s = 10, .m = 14, .l = 20, .xl = 28, .xxl = 40 }),
+        .init(.{ .none = 0, .hair = 2, .xs = 8, .s = 12, .m = 20, .l = 32, .xl = 40, .xxl = 56 }),
+    ),
     .motion = .{
         .state = .{ .duration = 0.18, .easing = .ease_out },
         .press = .{ .duration = 0.12, .easing = .ease_out },
@@ -70,4 +70,4 @@ pub const for_children: zui.design.Design = .{
 };
 
 /// Software for children, in Comic Neue.
-pub const profile: Profile = .{ .kind = .application, .face = .comic_neue };
+pub const profile: Profile = .{ .kind = .application };

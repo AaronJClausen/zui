@@ -39,8 +39,8 @@ pub const colourful: zui.design.Design = .{
         .neutral = .{ .lightness = 0.9867, .chroma = 0.0189, .hue = 162.95 },
     },
     .type = .{ .ratio = 1.25, .body_size = 16, .x_height = 6.4 },
+    .factors = .{ .corner_shape = .continuous, .corner_radius = .smooth },
     .shapes = .init(.{ .control = .smooth, .container = .soft, .popup = .soft, .chip = .bubble, .image = .soft, .indicator = .bubble }),
-    .corner_shape = .continuous,
     .motion = .{
         .state = .{ .duration = 0.14, .easing = .ease_out },
         .press = .{ .duration = 0.1, .easing = .ease_out },

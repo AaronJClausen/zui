@@ -169,7 +169,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
 
         fn examine(examination: *Self, design: zui.design.Design, index: usize, painter: anytype) void {
             const axes = Reviewed.permutation(index).axes;
-            _ = zui_design.resolve(design, axes.preferences(.{}), &examination.tokens);
+            _ = zui_design.resolve(design, axes.preferences(design.factors, .{}), &examination.tokens);
             const frame = examination.settledFrame(index);
             defer examination.ui.release(frame);
 

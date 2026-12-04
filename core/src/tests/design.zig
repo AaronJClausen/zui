@@ -170,14 +170,29 @@ test "an extended-color context gets an unchecked color converted" {
     try testing.expectEqual(zui.ExtendedColor.fromColor(.rgb(0xff00ff)), tokens.look(Logo, .mark, .idle).decoration.background.?);
 }
 
-test "a design's defaults are the spec's density table and type scale" {
+test "a design's defaults are the spec's spacing table, type scale and presets" {
     const harbor: design.Design = .{ .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 }, .neutral = .{ .lightness = 0.5, .chroma = 0.01, .hue = 250 } } };
-    try testing.expectEqual(@as(f32, 12), harbor.density.get(.comfortable).get(.m));
-    try testing.expectEqual(@as(f32, 48), harbor.density.get(.roomy).get(.xxl));
+    try testing.expectEqual(@as(f32, 12), harbor.spacing.get(.comfortable).space.get(.m));
+    try testing.expectEqual(@as(f32, 48), harbor.spacing.get(.roomy).space.get(.xxl));
+    try testing.expectEqual(@as(f32, 40), harbor.spacing.get(.airy).space.get(.xxl));
+    try testing.expectEqual(@as(f32, 32), harbor.spacing.get(.snug).control_heights.get(.medium));
     try testing.expectEqual(@as(f32, 1.2), harbor.type.ratio);
     try testing.expectEqual(@as(f32, 15), harbor.type.body_size);
     try testing.expectEqual(design.CornerSize.bubble, harbor.shapes.get(.chip));
-    try testing.expectEqual(zui.CornerShape.round, harbor.corner_shape);
+    try testing.expectEqual(zui.CornerShape.round, harbor.factors.corner_shape);
+    try testing.expectEqual(harbor.shapes.get(.control), harbor.factors.corner_radius);
+    try testing.expectEqual(design.Spacing.comfortable, harbor.factors.spacing);
+    try testing.expectEqual(design.TextSize.regular, harbor.factors.text_size);
+}
+
+test "factors are equal in every step, and accents by their bytes" {
+    const plain: design.Factors = .{};
+    try testing.expect(plain.eql(.{}));
+    try testing.expect(!plain.eql(.{ .spacing = .snug }));
+    try testing.expect(!plain.eql(.{ .accent = .rgb(0x102030) }));
+    const accented: design.Factors = .{ .accent = .rgb(0x102030) };
+    try testing.expect(accented.eql(.{ .accent = .rgb(0x102030) }));
+    try testing.expect(!accented.eql(.{ .accent = .rgb(0x102031) }));
 }
 
 test "a color choice names its built-in role" {

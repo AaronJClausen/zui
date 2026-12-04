@@ -17,4 +17,5 @@ test {
     _ = @import("futuristic_tests.zig");
     _ = @import("dystopian_tests.zig");
     _ = @import("alien_tests.zig");
+    _ = @import("presets_tests.zig");
 }

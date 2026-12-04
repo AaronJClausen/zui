@@ -19,7 +19,7 @@ test "Tooling meets every contrast target in every scheme, density and color adj
 test "Tooling's corners are square on every role but the indicator, at every density" {
     for (std.enums.values(design.Density)) |density| {
         var tokens: checks.Tokens = .{};
-        _ = zui_design.resolve(language, .{ .density = density }, &tokens);
+        _ = zui_design.resolve(language, .{ .factors = checks.factorsAt(language, density) }, &tokens);
         for (std.enums.values(design.ShapeRole)) |role| {
             const radius = tokens.corner_radii.get(role).top_left;
             if (role == .indicator) try testing.expectEqual(zui_design.bubble_radius, radius) else try testing.expectEqual(0, radius);
@@ -28,7 +28,7 @@ test "Tooling's corners are square on every role but the indicator, at every den
 }
 
 test "Tooling's roomy column is the default's compact, and its data is set in monospace at the body's size" {
-    try testing.expectEqual(zui_design.default.density.get(.compact), language.density.get(.roomy));
+    try testing.expectEqual(zui_design.default.spacing.get(.compact).space, language.spacing.get(.roomy).space);
     var with_fonts = language;
     with_fonts.type.fonts = .{ .regular = 1, .strong = 2, .monospace = 3 };
     var tokens: checks.Tokens = .{};

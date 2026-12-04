@@ -947,7 +947,12 @@ test "a link shorter than the pointer's floor is hit across the whole floor, its
 }
 
 const steppers_text_scale = 3;
-const large_text_tokens = TokensIn(Ui, false, .{ .theme = .dark, .density = .compact, .text_scale = steppers_text_scale });
+const large_text_tokens = TokensIn(Ui, false, .{ .theme = .dark, .factors = compact_factors, .text_scale = steppers_text_scale });
+const compact_factors: zui.design.Factors = factors: {
+    var factors = zui_design.default.factors;
+    factors.spacing = .compact;
+    break :factors factors;
+};
 const large_text_widgets: Widgets = .{ .skin = .{ .tokens = &large_text_tokens } };
 
 const StackedSteppers = struct {
@@ -1304,7 +1309,7 @@ const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
     var resolved: zui.design.Tokens(Ui, void) = .{};
-    _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(.{}), &resolved);
+    _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(zui_design.default.factors, .{}), &resolved);
     const skinned: Widgets = .{ .skin = .{ .tokens = &resolved } };
     var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
     for (permutation.axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
@@ -1353,7 +1358,7 @@ test "every input audits clean in every scheme and density" {
             for (std.enums.values(zui.design.Density)) |density| {
                 for (0..Glance.preview_count) |preview| {
                     const permutation: zui_design.Permutation = .{
-                        .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast(), .density = density },
+                        .axes = .{ .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark, .contrast = scheme.environmentContrast(), .spacing = density },
                         .preview = @intCast(preview),
                     };
                     try auditGlance(Component, permutation, Glance.preview(permutation));

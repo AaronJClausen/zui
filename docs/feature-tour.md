@@ -2790,9 +2790,15 @@ pub const Settings = struct {
     tokens: zui.design.Tokens(Ui, void) = .{},
     preferences: ?zui_design.Preferences = null,
 
+    const compact: zui_design.Choices = choices: {
+        var choices: zui_design.Choices = .{};
+        zui_design.choose(&choices, zui_design.default.factors, .density, .compact);
+        break :choices choices;
+    };
+
     /// Called before each frame; resolves only when a preference changed.
     pub fn widgets(self: *Settings, ui: *const Ui) Widgets {
-        const preferences: zui_design.Preferences = .from(ui.environment(), .{ .density = .compact });
+        const preferences: zui_design.Preferences = .from(ui.environment(), compact);
         if (self.preferences == null or !std.meta.eql(self.preferences.?, preferences)) {
             self.preferences = preferences;
             _ = zui_design.resolve(zui_design.default, preferences, &self.tokens);
@@ -2922,14 +2928,14 @@ pub var tokens: zui.design.Tokens(Ui, DarkroomRoles) = .{};
 OKLCH, and every role is a lightness on one in light, dark and high
 contrast; a hovered, focused or pressed fill moves toward the role drawn
 on it, and a disabled one greys and fades. Spacing comes from the
-density the user chose, which moves the small tiers further than the
+spacing step, one of five, which moves the small tiers further than the
 large so grouping survives a compact layout; corners come from the
-design's shape table moved a size sharper or rounder at the user's word;
-target floors stay at 24 units, 44 for touch, and the focus ring at 2
-wide and 2 out from the part it rings, at every density; and a part that
-draws text pads by half of the user's text scale past 1, so large text
-has room. Each type role is a step of the design's scale, sized by its
-font's x-height when the design is given the face's metrics
+design's shape table, every role moved with the control's corner radius;
+target floors stay at 24 units, 44 for a coarse pointer, and the focus
+ring at 2 wide and 2 out from the part it rings, at every spacing; and a
+part that draws text pads by half of the user's text scale past 1, so
+large text has room. Each type role is a step of the design's scale,
+sized by its font's x-height when the design is given the face's metrics
 (`.faces.regular = .of(text.fontMetrics(body).?)`), so two faces look
 one size, and each has an italic for emphasis in `italic_text_styles`,
 set in the design's `italic` or `strong_italic` font and sized by that
@@ -2972,7 +2978,7 @@ it there, as a `zui.EnvironmentChange` in its next record.
 pub const darkroom: zui.design.Design = .{
     .name = "appearance.darkroom",
     .seeds = .{ .accent = .{ .lightness = 0.6, .chroma = 0.15, .hue = 35 }, .neutral = .{ .lightness = 0.5, .chroma = 0.01, .hue = 35 } },
-    .corner_shape = .continuous,
+    .factors = .{ .corner_shape = .continuous },
 };
 
 pub const Appearance = struct {
@@ -3003,6 +3009,45 @@ pub const print_proof_tokens = proof: {
 
 comptime {
     zui_design.checkDistinguished(darkroom, .{AlbumChip});
+}
+```
+
+<a id="design-factors"></a>
+
+### Factors: the look one setting at a time · *shipped*
+
+A design's look is its presets, `Design.factors`: spacing in five steps,
+`compact`, `snug`, `comfortable`, `airy` and `roomy`; text size in five
+steps of 1.125 about the design's body size; the face; the corner shape;
+the control's corner radius, which every other role keeps its distance
+from; border width; and the accent. A user changes them one at a time
+with `zui_design.choose`, over the presets of the design in use, while
+the needs, the theme, contrast, text scale, pointer and the rest, stay
+theirs: no density or design changes a text scale of 1.5. A density and
+a design are names for sets of factors. `densityOf` answers `compact`,
+`comfortable` or `roomy` when the spacing and the text size are one's,
+`designOf` the design among those you offer whose presets the factors
+equal, the one last chosen where two are equal, and each answers null,
+"Custom", when they match none. `zui_design.settings` describes every
+factor and need as data, its kind, its group and what it follows of the
+system, and a field of `Factors` or of the needs without a description
+fails to compile, naming the field.
+
+`src/appearance.zig`
+
+```zig
+pub fn chooseDensity(app: *App, density: zui.design.Density) void {
+    zui_design.choose(&app.choices, app.design().factors, .density, density);
+}
+
+pub fn chooseCorners(app: *App, radius: zui.design.CornerSize) void {
+    zui_design.choose(&app.choices, app.design().factors, .corner_radius, radius);
+}
+
+pub fn designLabel(app: *const App) []const u8 {
+    const factors = app.choices.factors orelse app.design().factors;
+    const index = zui_design.designOf(factors, &offered_designs, app.last_chosen) orelse return "Custom";
+    return design_labels[index];
 }
 ```
 
@@ -3190,21 +3235,23 @@ For games: `futuristic` (electric cyan, crisp squircles), `dystopian`
 green on violet, organic corners, swaying motion). Each meets every
 contrast target in light, dark and high contrast, under every color
 vision and at every density, with nothing repaired. A design is data and
-embeds no font, so each declares a `profile` beside it in
-`zui_themes.profiles`: the kind of software it is for, which a list of
-designs groups by, and the face it sets its text in, which you map to
-fonts you have.
+embeds no font, so it presets the face it sets its text in,
+`factors.face`, and you give the fonts you have of each face once, as
+`zui.design.Typefaces`; beside it in `zui_themes.profiles` is the kind
+of software it is for, which a list of designs groups by.
 
 `src/appearance.zig`
 
 ```zig
+const typefaces: zui.design.Typefaces = .init(.{
+    .application = .{ .fonts = .{ .regular = @intFromEnum(FontId.body), .strong = @intFromEnum(FontId.body_bold), .monospace = @intFromEnum(FontId.mono) } },
+    .monospace = .{ .fonts = .{ .regular = @intFromEnum(FontId.mono), .strong = @intFromEnum(FontId.mono), .monospace = @intFromEnum(FontId.mono) } },
+    .comic_neue = .{ .fonts = .{ .regular = @intFromEnum(FontId.comic_neue), .strong = @intFromEnum(FontId.comic_neue_bold), .monospace = @intFromEnum(FontId.mono) } },
+});
+
 pub fn designFor(comptime name: []const u8) zui.design.Design {
     var design: zui.design.Design = @field(zui_themes, name);
-    design.type.fonts = switch (@field(zui_themes.profiles, name).face) {
-        .application => .{ .regular = @intFromEnum(FontId.body), .strong = @intFromEnum(FontId.body_bold), .monospace = @intFromEnum(FontId.mono) },
-        .monospace => .{ .regular = @intFromEnum(FontId.mono), .strong = @intFromEnum(FontId.mono), .monospace = @intFromEnum(FontId.mono) },
-        .comic_neue => .{ .regular = @intFromEnum(FontId.comic_neue), .strong = @intFromEnum(FontId.comic_neue_bold), .monospace = @intFromEnum(FontId.mono) },
-    };
+    design.type.typefaces = &typefaces;
     return design;
 }
 ```
@@ -3355,7 +3402,7 @@ your own target hands the file's bytes to `loadDesign` when
 .{
     .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 32 } },
     .shapes = .{ .chip = .smooth },
-    .density = .{ .compact = .{ .s = 6 } },
+    .spacing = .{ .steps = .{ .compact = .{ .space = .{ .s = 6 } } } },
 }
 ```
 

@@ -22,12 +22,13 @@ const permutations_file = @import("permutations.zig");
 const default_file = @import("default.zig");
 const elevation = @import("elevation.zig");
 const categories_file = @import("categories.zig");
+const settings_file = @import("settings.zig");
 
 const design = zui.design;
 const Design = design.Design;
 const CornerSize = design.CornerSize;
-const Density = design.Density;
 const ControlSize = design.ControlSize;
+const Factors = design.Factors;
 const Target = design.Target;
 const TypeRole = design.TypeRole;
 
@@ -41,27 +42,27 @@ pub const default = default_file.default;
 /// `off` leaves the design's.
 pub const ColorAdjustment = color_adjustment.ColorAdjustment;
 
-/// Every shape role one `CornerSize` sharper or rounder than its design
-/// gives it; `square` and `bubble` go no further.
-pub const CornerPreference = enum { sharper, as_designed, rounder };
-
-/// What the user chose in the application. Each preference the system
-/// also reports is null while it follows the system's, and the user's
-/// value while they fix it; set back to null, it follows the system's
-/// again, whatever the system says by then.
+/// What the user chose in the application: the look, as factors, and the
+/// needs. Each need the system also reports is null while it follows the
+/// system's, and the user's value while they fix it; set back to null, it
+/// follows the system's again, whatever the system says by then.
 ///
 /// ```zig
-/// app.choices.theme = .dark; // fixed by the user
-/// app.choices.theme = null; // the system's again
+/// zui_design.choose(&app.choices, app.design.factors, .spacing, .compact);
+/// zui_design.choose(&app.choices, app.design.factors, .theme, .dark); // fixed by the user
+/// zui_design.choose(&app.choices, app.design.factors, .theme, null); // the system's again
 /// const preferences: zui_design.Preferences = .from(ui.environment(), app.choices);
 /// ```
 ///
-/// A preference the environment gains joins with one line, its
-/// `zui.Environment` field's name and type made optional, and a field of
-/// the same name in `Preferences`; `Preferences.from` finds it by name.
+/// A need the environment gains joins as a field here and in
+/// `Preferences`, and its description in `settings`, which says what it
+/// follows; a field without a description fails the build.
 pub const Choices = struct {
+    /// Null for the design's presets.
+    factors: ?Factors = null,
     theme: ?zui.Environment.Theme = null,
     contrast: ?zui.Environment.Contrast = null,
+    reduced_transparency: ?bool = null,
     text_scale: ?f32 = null,
     /// Core's motion and the widgets read reduced motion from
     /// `ui.environment()`, not from the preferences, so an application
@@ -69,51 +70,93 @@ pub const Choices = struct {
     /// `zui.EnvironmentChange` in its next record, and the system's
     /// again when it is set back to null.
     reduced_motion: ?bool = null,
-    reduced_transparency: ?bool = null,
-    /// Replaces the design's accent seed's hue and chroma.
-    accent: ?zui.Color = null,
-    density: Density = .comfortable,
+    pointer: ?design.Pointer = null,
     color_adjustment: ColorAdjustment = .off,
-    corners: CornerPreference = .as_designed,
-    pointer: Target = .pointer,
 };
 
 /// Everything a resolve reads besides the design. Two are equal when
 /// `std.meta.eql` says so, which is when the tokens need resolving again.
 pub const Preferences = struct {
+    /// Null for the design's presets.
+    factors: ?Factors = null,
     theme: zui.Environment.Theme = .light,
     contrast: zui.Environment.Contrast = .normal,
-    /// What text is multiplied by, 1 at the user's normal size.
+    reduced_transparency: bool = false,
+    /// What text is multiplied by, 1 at the user's normal size, whatever
+    /// the text size factor.
     text_scale: f32 = 1,
     /// Read by no resolve: core's motion reads the environment's.
     reduced_motion: bool = false,
-    reduced_transparency: bool = false,
-    /// The user's accent, which replaces the design's seed's hue and chroma.
-    accent: ?zui.Color = null,
-    density: Density = .comfortable,
+    /// `.coarse` raises every target floor and control height to a
+    /// finger's.
+    pointer: design.Pointer = .fine,
+    /// The environment's accent, drawn while `factors.accent` is null.
+    system_accent: ?zui.Color = null,
     color_adjustment: ColorAdjustment = .off,
-    corners: CornerPreference = .as_designed,
-    /// `.touch` raises every target floor to a finger's.
-    pointer: Target = .pointer,
 
-    /// The user's `choices`, each one left null taken from the
-    /// environment: its theme, contrast, text scale, reduced motion,
-    /// reduced transparency and accent.
+    /// The user's `choices`, each need left null following the system
+    /// as its description in `settings` says.
     ///
     /// ```zig
-    /// const preferences: zui_design.Preferences = .from(ui.environment(), .{ .theme = .dark, .density = .compact });
+    /// const preferences: zui_design.Preferences = .from(ui.environment(), .{ .theme = .dark });
     /// ```
     pub fn from(environment: *const zui.Environment, choices: Choices) Preferences {
-        var preferences: Preferences = .{};
-        inline for (@typeInfo(Choices).@"struct".fields) |field| {
-            @field(preferences, field.name) = if (comptime @hasField(zui.Environment, field.name))
-                @field(choices, field.name) orelse @field(environment, field.name)
+        var preferences: Preferences = .{ .factors = choices.factors };
+        inline for (comptime needFieldNames()) |name| {
+            const chosen = @field(choices, name);
+            @field(preferences, name) = if (@typeInfo(@TypeOf(chosen)) != .optional)
+                chosen
+            else if (chosen) |fixed|
+                fixed
+            else if (comptime @field(settings, name).follows_system) |follow|
+                follow(environment) orelse @field(Preferences{}, name)
             else
-                @field(choices, field.name);
+                @field(Preferences{}, name);
         }
+        preferences.system_accent = (comptime settings.accent.follows_system.?)(environment);
         return preferences;
     }
+
+    fn needFieldNames() []const []const u8 {
+        comptime {
+            settings_file.checkDescribed(@TypeOf(settings));
+            var names: []const []const u8 = &.{};
+            for (std.meta.fieldNames(Choices)) |name| {
+                if (!std.mem.eql(u8, name, "factors")) names = names ++ .{name};
+            }
+            return names;
+        }
+    }
 };
+
+/// A setting a panel offers: a factor, a need, or a name read from them.
+pub const Setting = settings_file.Setting;
+/// The control a setting is drawn as.
+pub const SettingKind = settings_file.SettingKind;
+/// Whether a setting is of the look or a need.
+pub const SettingGroup = settings_file.SettingGroup;
+/// What a setting is, as data a panel draws it from.
+pub const SettingDescription = settings_file.SettingDescription;
+/// Each `Setting`'s description, as a field of its name.
+pub const settings = settings_file.settings;
+/// A setting's value, without the `?` of its choice.
+pub const ValueOf = settings_file.ValueOf;
+/// `setting`'s description in `settings`.
+pub const descriptionOf = settings_file.descriptionOf;
+/// What `choose` takes for a setting.
+pub const ChoiceOf = settings_file.ChoiceOf;
+/// Writes one setting into the user's choices.
+pub const choose = settings_file.choose;
+/// The density the factors make, or null.
+pub const densityOf = settings_file.densityOf;
+/// The design among an application's whose presets the factors are, or
+/// null.
+pub const designOf = settings_file.designOf;
+/// The spacing and text size each density names.
+pub const density_factors = settings_file.density_factors;
+/// Fails the build on a field of `zui.design.Factors` or of `Choices`
+/// that `Settings` has no field for.
+pub const checkDescribed = settings_file.checkDescribed;
 
 /// What a resolve changed from its design to meet a target.
 pub const Repairs = repairs_file.Repairs;
@@ -141,18 +184,27 @@ pub const Repair = repairs_file.Repair;
 /// Each `Elevation` is one shadow, the `shadow` role at the level's alpha,
 /// and a rim in the `rim` role, from `elevation_levels`.
 ///
-/// Spacing is the design's density table at `preferences.density`, and a
-/// part that draws text pads by its tiers times half of `text_scale` past
-/// 1 added to 1. No density lowers the target floors, `pointer_floor` and
-/// `touch_floor`, or narrows `focus_ring_width`. Control heights and icon
-/// sizes are `control_heights` and `icon_sizes` at the density.
+/// The look is `preferences.factors`, or the design's presets where it is
+/// null; at comptime a design whose `factors.corner_radius` is not its
+/// `shapes`' control's fails to compile. The accent is the factors', else
+/// `system_accent`, else the seed's.
+///
+/// Spacing, control heights and icon sizes are the design's
+/// `Design.spacing` at the spacing step, and a part that draws text pads
+/// by its tiers times half of `text_scale` past 1 added to 1. No spacing
+/// lowers the target floors, `pointer_floor` and `touch_floor`, or
+/// narrows `focus_ring_width`. Every shape role moves from its size in
+/// `shapes` by as many steps as `corner_radius` is from the control's,
+/// held at `square` and `bubble`, in `corner_shape`.
 ///
 /// Each type role is a step of the design's modular scale from body text,
-/// sized in each font whose face the design gives so its x-height is the
-/// design's (`bodySizeIn`), and multiplied by `text_scale` to a power of 1
-/// up to `body`, falling to 0.5 at `display`. Its line height is
-/// `lineHeightFor` and its letter spacing `trackingFor` its size. The
-/// measure is 66 characters of half the body size.
+/// in the typeface of `factors.face` where the design gives
+/// `type.typefaces`, sized in each font whose face is given so its
+/// x-height is the design's (`bodySizeIn`), multiplied by the text size's
+/// factor and by `text_scale` to a power of 1 up to `body`, falling to
+/// 0.5 at `display`. Its line height is `lineHeightFor` and its letter
+/// spacing `trackingFor` its size. The measure is 66 characters of half
+/// the body size.
 ///
 /// Each of `Design.categories` takes the accent's tones for its fill, its
 /// container and the text on each, on its own hue and chroma, and each
@@ -178,25 +230,29 @@ pub const Repair = repairs_file.Repair;
 /// ```
 pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytype) Repairs {
     @setEvalBranchQuota(2_000_000);
+    if (@inComptime()) failOnPresetsTheShapesContradict(resolved_design);
+    const factors = preferences.factors orelse resolved_design.factors;
     var repairs: Repairs = .{};
-    const palettes = palettesFor(resolved_design.seeds, preferences, &repairs);
+    const palettes = palettesFor(resolved_design, preferences, &repairs);
     writeColors(palettes, tokens);
     writeCategories(resolved_design.categories, .of(preferences.theme, preferences.contrast), &repairs, tokens);
     elevation.write(palettes.get(.idle), .of(preferences.theme, preferences.contrast), tokens);
     if (@inComptime()) failOnRepairsTheDesignNeeds(resolved_design, preferences, &repairs);
-    tokens.spacing = resolved_design.density.get(preferences.density);
+    const lengths = resolved_design.spacing.get(factors.spacing);
+    tokens.spacing = lengths.space;
     tokens.text_padding_scale = 1 + (preferences.text_scale - 1) / 2;
-    writeTextStyles(resolved_design.type, preferences.text_scale, tokens);
+    writeTextStyles(resolved_design.type, factors, preferences.text_scale, tokens);
+    const corner_steps = @as(i8, @intFromEnum(factors.corner_radius)) - @intFromEnum(resolved_design.shapes.get(.control));
     for (std.enums.values(design.ShapeRole)) |role| {
-        const size = cornerSizeFor(resolved_design.shapes.get(role), preferences.corners);
-        tokens.corner_radii.set(role, .all(cornerRadiusOf(size, preferences.density)));
-        tokens.corner_shapes.set(role, resolved_design.corner_shape);
+        const size = cornerSizeMovedBy(resolved_design.shapes.get(role), corner_steps);
+        tokens.corner_radii.set(role, .all(cornerRadiusOf(size, factors.spacing)));
+        tokens.corner_shapes.set(role, factors.corner_shape);
     }
     tokens.target_floors = targetFloorsFor(preferences.pointer);
     for (std.enums.values(ControlSize)) |size| {
-        const height = control_heights.get(size).get(preferences.density);
-        tokens.control_heights.set(size, if (preferences.pointer == .touch) @max(height, touch_floor) else height);
-        tokens.icon_sizes.set(size, icon_sizes.get(size).get(preferences.density));
+        const height = lengths.control_heights.get(size);
+        tokens.control_heights.set(size, if (preferences.pointer == .coarse) @max(height, touch_floor) else height);
+        tokens.icon_sizes.set(size, lengths.icon_sizes.get(size));
     }
     tokens.outline_width = outline_width;
     tokens.focus_ring_width = focus_ring_width;
@@ -227,9 +283,22 @@ fn failOnHalfAnIconFont(resolved_design: Design) void {
         @compileError("zui_design: " ++ resolved_design.name ++ " gives icons but names no icon font in type.fonts.icons to draw them in");
 }
 
+fn failOnPresetsTheShapesContradict(resolved_design: Design) void {
+    const preset = resolved_design.factors.corner_radius;
+    const control = resolved_design.shapes.get(.control);
+    if (preset != control)
+        @compileError("zui_design: " ++ resolved_design.name ++ "'s factors.corner_radius is ." ++ @tagName(preset) ++ ", but its shapes.control is ." ++ @tagName(control) ++ "; give the control the size its factors preset");
+}
+
+/// The accent drawn: the factors', else the system's; null for the seed's.
+fn chosenAccentOf(resolved_design: Design, preferences: Preferences) ?zui.Color {
+    const factors = preferences.factors orelse resolved_design.factors;
+    return factors.accent orelse preferences.system_accent;
+}
+
 fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences, repairs: *const Repairs) void {
     for (repairs.slice()) |repair| {
-        const moves_chosen_accent = preferences.accent != null and repair.category == null and
+        const moves_chosen_accent = chosenAccentOf(resolved_design, preferences) != null and repair.category == null and
             (palette.rampOf(repair.foreground, repair.scheme) == .accent or palette.rampOf(repair.background, repair.scheme) == .accent);
         const adapts_to_chosen_color_adjustment = repair.kind != .contrast and preferences.color_adjustment != .off;
         if (moves_chosen_accent or adapts_to_chosen_color_adjustment) continue;
@@ -302,28 +371,11 @@ pub const bubble_radius: f32 = 1 << 16;
 
 /// The width of an outline that shows a part's edge or state.
 pub const outline_width: f32 = 1;
-/// The width of the focus ring, which no density narrows.
+/// The width of the focus ring, which no spacing narrows.
 pub const focus_ring_width: f32 = 2;
 /// The gap between a part's edge and its focus ring, so the ring shows on
 /// a fill of any color.
 pub const focus_ring_offset: f32 = 2;
-
-pub const ByControlSize = std.EnumArray(ControlSize, std.EnumArray(Density, f32));
-
-/// A control's height at each size and density; under
-/// `Preferences.pointer = .touch` none is below `touch_floor`.
-pub const control_heights: ByControlSize = .init(.{
-    .small = .init(.{ .compact = 24, .comfortable = 28, .roomy = 32 }),
-    .medium = .init(.{ .compact = 28, .comfortable = 36, .roomy = 44 }),
-    .large = .init(.{ .compact = 36, .comfortable = 44, .roomy = 52 }),
-});
-
-/// The side of a control's icon at each size and density.
-pub const icon_sizes: ByControlSize = .init(.{
-    .small = .init(.{ .compact = 12, .comfortable = 16, .roomy = 16 }),
-    .medium = .init(.{ .compact = 16, .comfortable = 20, .roomy = 24 }),
-    .large = .init(.{ .compact = 20, .comfortable = 24, .roomy = 28 }),
-});
 
 /// Each elevation's shadow and rim in each scheme.
 pub const elevation_levels = elevation.levels;
@@ -331,28 +383,24 @@ pub const elevation_levels = elevation.levels;
 pub const ElevationLevel = elevation.Level;
 
 /// A part a pointer hits is at least this wide and tall, whatever the
-/// density.
+/// spacing.
 pub const pointer_floor: f32 = 24;
 /// A part a finger hits, or any part a pointer hits under
-/// `Preferences.pointer = .touch`, is at least this wide and tall.
+/// `Preferences.pointer = .coarse`, is at least this wide and tall.
 pub const touch_floor: f32 = 44;
 
-/// `size` moved one step by `preference`.
-pub fn cornerSizeFor(size: CornerSize, preference: CornerPreference) CornerSize {
-    const sizes = std.enums.values(CornerSize);
-    const index = @intFromEnum(size);
-    return switch (preference) {
-        .as_designed => size,
-        .sharper => sizes[index -| 1],
-        .rounder => sizes[@min(index + 1, sizes.len - 1)],
-    };
+/// `size` moved `steps` rounder, or sharper where negative, held at
+/// `square` and `bubble`.
+pub fn cornerSizeMovedBy(size: CornerSize, steps: i8) CornerSize {
+    const largest: i8 = @intFromEnum(CornerSize.bubble);
+    return @enumFromInt(std.math.clamp(@as(i8, @intFromEnum(size)) + steps, 0, largest));
 }
 
 /// The radius of each corner of a shape role at `size`.
-pub fn cornerRadiusOf(size: CornerSize, density: Density) f32 {
+pub fn cornerRadiusOf(size: CornerSize, spacing: design.Spacing) f32 {
     return switch (size) {
         .square => 0,
-        .sharp => if (density == .compact) 2 else 4,
+        .sharp => if (spacing == .compact) 2 else 4,
         .smooth => 8,
         .soft => 16,
         .bubble => bubble_radius,
@@ -372,10 +420,11 @@ pub const partnerOf = palette.partnerOf;
 /// context's color type, with each checked pair's contrast solved and the
 /// status fills held apart for color adjustment in the idle palette, so the
 /// state layers derive from solved colors.
-pub fn palettesFor(seeds: Design.Seeds, preferences: Preferences, repairs: *Repairs) palette.PalettesByState {
-    const ramps = palette.rampSeeds(seedsFor(seeds, preferences.color_adjustment), preferences.accent);
+pub fn palettesFor(resolved_design: Design, preferences: Preferences, repairs: *Repairs) palette.PalettesByState {
+    const chosen_accent = chosenAccentOf(resolved_design, preferences);
+    const ramps = palette.rampSeeds(seedsFor(resolved_design.seeds, preferences.color_adjustment), chosen_accent);
     const scheme: palette.Scheme = .of(preferences.theme, preferences.contrast);
-    var idle = palette.idlePalette(ramps, scheme, preferences.reduced_transparency, preferences.accent);
+    var idle = palette.idlePalette(ramps, scheme, preferences.reduced_transparency, chosen_accent);
     contrast.solve(&idle, scheme, repairs);
     color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), repairs);
     return palette.stateLayers(idle, contrast.layerShares(idle, scheme));
@@ -410,7 +459,7 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
         for (std.enums.values(Scheme)) |scheme| {
             var ignored: Repairs = .{};
             const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-            palettes.set(scheme, palettesFor(resolved_design.seeds, .{ .theme = theme, .contrast = scheme.environmentContrast() }, &ignored));
+            palettes.set(scheme, palettesFor(resolved_design, .{ .theme = theme, .contrast = scheme.environmentContrast() }, &ignored));
         }
         for (components) |Component| distinguish.checkComponent(resolved_design.name, Component, palettes);
     }
@@ -436,6 +485,8 @@ pub const Findings = audit_file.Findings;
 pub const Axes = permutations_file.Axes;
 /// An axis of `Axes`, or the component's preview.
 pub const Axis = permutations_file.Axis;
+/// The control's corner radius a step either side of a design's preset.
+pub const CornerStep = permutations_file.CornerStep;
 /// The text scales a component is seen at.
 pub const TextScale = permutations_file.TextScale;
 /// One way a component is seen: its axes and its preview.
@@ -521,10 +572,10 @@ fn writeCategories(seeds: std.EnumArray(design.Category, design.Oklch), scheme: 
     }
 }
 
-fn targetFloorsFor(pointer: Target) std.EnumArray(Target, f32) {
+fn targetFloorsFor(pointer: design.Pointer) std.EnumArray(Target, f32) {
     return .init(.{
         .none = 0,
-        .pointer = if (pointer == .touch) touch_floor else pointer_floor,
+        .pointer = if (pointer == .coarse) touch_floor else pointer_floor,
         .touch = touch_floor,
     });
 }
@@ -621,12 +672,27 @@ fn italicFontOf(scale: Design.TypeScale, slot: FontSlot) FontAndFace {
     return .{ .font_index = font_index, .face = italic_face orelse upright.face };
 }
 
-fn writeTextStyles(scale: Design.TypeScale, text_scale: f32, tokens: anytype) void {
+/// `scale` with the fonts and faces of `face`'s typeface, or of
+/// `application`'s where it has none, keeping its icon font; as given
+/// where the design gives no typefaces.
+fn typeScaleIn(scale: Design.TypeScale, face: design.Face) Design.TypeScale {
+    const typefaces = scale.typefaces orelse return scale;
+    const typeface = typefaces.get(face) orelse typefaces.get(.application) orelse return scale;
+    var set = scale;
+    set.fonts = typeface.fonts;
+    set.fonts.icons = scale.fonts.icons;
+    set.faces = typeface.faces;
+    return set;
+}
+
+fn writeTextStyles(design_scale: Design.TypeScale, factors: Factors, text_scale: f32, tokens: anytype) void {
     @setEvalBranchQuota(100_000);
     const TextStyle = @TypeOf(tokens.text_styles).Value;
     const text_color = tokens.colors.get(.idle).get(.on_surface);
+    const scale = typeScaleIn(design_scale, factors.face);
+    const text_size_factor = factors.text_size.factor();
     for (std.enums.values(TypeRole)) |role| {
-        const role_scale = std.math.pow(f32, scale.ratio, scaleStepOf(role)) * std.math.pow(f32, text_scale, textScalePowerOf(role));
+        const role_scale = std.math.pow(f32, scale.ratio, scaleStepOf(role)) * text_size_factor * std.math.pow(f32, text_scale, textScalePowerOf(role));
         const slot = fontSlotOf(role);
         tokens.text_styles.set(role, textStyleIn(TextStyle, scale, uprightFontOf(scale, slot), role_scale, text_color));
         tokens.italic_text_styles.set(role, textStyleIn(TextStyle, scale, italicFontOf(scale, slot), role_scale, text_color));
@@ -658,4 +724,5 @@ test {
     _ = @import("permutations_tests.zig");
     _ = @import("default_tests.zig");
     _ = @import("categories.zig");
+    _ = @import("settings_tests.zig");
 }

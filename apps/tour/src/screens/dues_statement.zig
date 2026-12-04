@@ -209,7 +209,11 @@ pub fn Using(comptime kit: type) type {
                 if (view.theme) |theme| preferences.theme = theme;
                 if (view.contrast) |contrast| preferences.contrast = contrast;
                 preferences.text_scale = text_scale;
-                if (compact) preferences.density = .compact;
+                if (compact) {
+                    var factors = preferences.factors orelse kit.designs.all[shell.preference_choices.design].design.factors;
+                    factors.spacing = .compact;
+                    preferences.factors = factors;
+                }
                 appearance.follow(shell.preference_choices.design, preferences, shell.fonts);
                 return .{
                     .tokens = &appearance.tokens,

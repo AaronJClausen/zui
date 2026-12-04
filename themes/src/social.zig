@@ -35,8 +35,8 @@ pub const social: zui.design.Design = .{
         .neutral = .{ .lightness = 0.977, .chroma = 0.004, .hue = 286.33 },
     },
     .type = .{ .ratio = 1.2, .body_size = 15, .x_height = 6 },
+    .factors = .{ .corner_shape = .continuous, .corner_radius = .bubble },
     .shapes = .init(.{ .control = .bubble, .container = .soft, .popup = .soft, .chip = .bubble, .image = .bubble, .indicator = .bubble }),
-    .corner_shape = .continuous,
     .motion = .{
         .state = .{ .duration = 0.12, .easing = .ease_out },
         .press = .{ .duration = 0.08, .easing = .ease_out },

@@ -1,9 +1,9 @@
 # zui_themes
 
 Designs an application resolves with `zui_design` in place of
-`zui_design.default`, each a `zui.design.Design` made from seeds, type,
-shapes, density and motion alone. A design is data in the core's
-vocabulary, so the module imports only `zui`.
+`zui_design.default`, each a `zui.design.Design` made from presets,
+seeds, type, shapes, spacing and motion alone. A design is data in the
+core's vocabulary, so the module imports only `zui`.
 
 The design languages of the desktops zui runs on:
 
@@ -18,7 +18,7 @@ vocabulary. The first nine are `Kind.application`, then `fun`,
 `maximalist` and `niche` are `website`, and `futuristic`, `dystopian`
 and `alien` are `game`:
 
-| Design | For | Accent | Body text | Face | Corners | Density |
+| Design | For | Accent | Body text | Face | Corners | Spacing |
 |---|---|---|---|---|---|---|
 | `zui_themes.professional` | office software, a CRM, accounting | #3B5B8C, chroma 0.09 | 14 on a 1.15 scale | the application's | `sharp`, `smooth` menus and dialogs | comfortable is the default's compact |
 | `zui_themes.tooling` | editors, debuggers, profilers | #0E7C86 | 13 on a 1.125 scale, data in monospace | the application's | `square` but the indicator | roomy is the default's compact |
@@ -37,8 +37,9 @@ and `alien` are `game`:
 | `zui_themes.alien` | first contact, exploration games | #7DDF3A on violet, all three status hues moved | 15 on a 1.25 scale | the application's | `soft` and pills, continuous | the default's, swaying |
 
 Each changes the default's seeds (its accent, its neutral and, where it
-says so, its status hues), its type scale, its shape roles and corner
-shape, its density table where it spaces differently, and its motion,
+says so, its status hues), its type scale, its shape roles, its presets
+(`Design.factors`: its face, its corner shape and its control's corner
+radius), its spacing table where it spaces differently, and its motion,
 and keeps every tone, so each meets the same contrast targets as the
 default in light, dark and high contrast, at every density and under
 every color adjustment the user may choose. Each value's source is in
@@ -54,14 +55,17 @@ check against `zui_color`'s conversion.
 
 ## Kinds and faces
 
-A design bundles no font, so what it asks of the application beside its
-`Design` is its `Profile`, in `zui_themes.profiles` under the design's
-name: the `Kind` of software it is for (`desktop`, `application`,
-`website` or `game`), which an application offering several designs
-groups them by, and the `Face` it sets its text in, which the
-application maps to a font it has:
+Beside each `Design`, `zui_themes.profiles` gives its `Profile` under
+the design's name: the `Kind` of software it is for (`desktop`,
+`application`, `website` or `game`), which an application offering
+several designs groups them by.
 
-| `Face` | Regular and strong | Bundled as |
+A design bundles no font. Its presets name the `zui.design.Face` it sets
+its text in, `factors.face`, and the application gives the fonts it has
+of each face once, as `zui.design.Typefaces`, pointing each design it
+offers at them:
+
+| `zui.design.Face` | Regular and strong | Bundled as |
 |---|---|---|
 | `application` | the application's own text face | |
 | `monospace` | the application's monospace font for every role | `zui_fonts.liberation_mono_regular` |
@@ -70,12 +74,13 @@ application maps to a font it has:
 `code` and `numeric` stay in the monospace font whatever the face.
 
 ```zig
+const typefaces: zui.design.Typefaces = .init(.{
+    .application = .{ .fonts = .{ .regular = @intFromEnum(FontId.body), .strong = @intFromEnum(FontId.body_bold), .monospace = @intFromEnum(FontId.mono) } },
+    .monospace = .{ .fonts = .{ .regular = @intFromEnum(FontId.mono), .strong = @intFromEnum(FontId.mono), .monospace = @intFromEnum(FontId.mono) } },
+    .comic_neue = .{ .fonts = .{ .regular = @intFromEnum(FontId.comic_neue), .strong = @intFromEnum(FontId.comic_neue_bold), .monospace = @intFromEnum(FontId.mono) } },
+});
 var app_design = zui_themes.for_children;
-app_design.type.fonts = switch (zui_themes.profiles.for_children.face) {
-    .application => .{ .regular = @intFromEnum(FontId.body), .strong = @intFromEnum(FontId.body_bold), .monospace = @intFromEnum(FontId.mono) },
-    .monospace => .{ .regular = @intFromEnum(FontId.mono), .strong = @intFromEnum(FontId.mono), .monospace = @intFromEnum(FontId.mono) },
-    .comic_neue => .{ .regular = @intFromEnum(FontId.comic_neue), .strong = @intFromEnum(FontId.comic_neue_bold), .monospace = @intFromEnum(FontId.mono) },
-};
+app_design.type.typefaces = &typefaces;
 ```
 
 A new design is one file, `src/<name>.zig`, declaring
@@ -83,12 +88,12 @@ A new design is one file, `src/<name>.zig`, declaring
 and one test file, `src/<name>_tests.zig` on `design_checks.zig`;
 `src/root.zig` exports both, the design and its entry in `profiles`, and
 `src/tests.zig` imports the tests. A face it needs that zui does not
-bundle is added to `text/fonts/` and to `Face`.
+bundle is added to `text/fonts/` and to `zui.design.Face`.
 
 ## Using one
 
-Fill in the application's fonts, then resolve the design whenever the
-preferences change, as with the default:
+Point it at the application's typefaces, then resolve the design
+whenever the preferences change, as with the default:
 
 ```zig
 const app_design: zui.design.Design = design: {
@@ -96,11 +101,7 @@ const app_design: zui.design.Design = design: {
         .windows => zui_themes.fluent,
         else => zui_themes.libadwaita,
     };
-    language.type.fonts = .{
-        .regular = @intFromEnum(FontId.body),
-        .strong = @intFromEnum(FontId.body_bold),
-        .monospace = @intFromEnum(FontId.mono),
-    };
+    language.type.typefaces = &typefaces;
     break :design language;
 };
 
@@ -113,7 +114,18 @@ if (!std.meta.eql(preferences, app.preferences)) {
 
 The user's accent, which the Windows and Linux hosts report in
 `zui.Environment.accent`, replaces the design's accent seed through
-`Preferences.from`, and an accent in `zui_design.Choices` replaces both.
+`Preferences.from`, and an accent the user chooses, `factors.accent`,
+replaces both.
+
+A user changes the look one factor at a time with `zui_design.choose`,
+over the design's presets; `densityOf` and `designOf` name what the
+factors make, or answer null, "Custom":
+
+```zig
+zui_design.choose(&app.choices, app_design.factors, .density, .compact);
+zui_design.choose(&app.choices, app_design.factors, .corner_radius, .soft);
+const named = zui_design.designOf(app.choices.factors orelse app_design.factors, &offered, app.last_chosen);
+```
 
 The package is reached by path, naming the repository's `themes/`
 directory in the application's `build.zig.zon`, and its module is
@@ -135,17 +147,17 @@ directory in the application's `build.zig.zon`, and its module is
   light, not a terminal's black in both. Fluent's success hue is moved
   from WinUI's 143 to 148 so that, at those tones, it stays apart from
   danger under tritanopia.
-- **Targets are the resolver's.** Control heights and target floors
-  follow the density and `Preferences.pointer`, not the design, so for
-  children's large targets come from its spacing, its text and an
-  application choosing `.pointer = .touch` for its users.
+- **Targets are the resolver's.** Target floors follow
+  `Preferences.pointer`, not the design, and control heights the
+  spacing, so for children's large targets come from its spacing, its
+  text and an application choosing `.pointer = .coarse` for its users.
 - **Categories are not held apart under a color adjustment.**
   Colourful's eight categories are told apart by hue in typical vision,
   and each is named in text beside it; maximalist's are the same, and
   hobby's earth tones, at a chroma of 0.1 or less, are told apart least
   of all.
 - **A look that needs drawing is not here.** Every design is seeds,
-  type, shape, density and motion. What a design cannot say in them, a
+  type, shape, spacing and motion. What a design cannot say in them, a
   bevel, a texture, a frame or a pixel grid, waits for
   `11-polish:50-decorated-designs`; futuristic and alien are a game's
   colors, type and corners, not its panels' glow or its creatures'
@@ -172,7 +184,7 @@ colors, sizes, spacing, corners and motion), never from its assets.
 ## Building
 
 ```sh
-zig build test    # resolves each design in every scheme and density, at comptime too, and checks each one's own claims
+zig build test    # resolves each design in every scheme and density, at comptime too, checks each one's own claims, its tokens at each density against those recorded before the factors, and that designOf names it
 zig build check
 ```
 

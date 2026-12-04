@@ -48,8 +48,8 @@ pub const fluent: zui.design.Design = .{
         .success_hue = 148,
     },
     .type = .{ .ratio = 1.2, .body_size = 14, .x_height = 5.26 },
+    .factors = .{ .corner_shape = .round, .corner_radius = .sharp },
     .shapes = .init(.{ .control = .sharp, .container = .sharp, .popup = .smooth, .chip = .sharp, .image = .sharp, .indicator = .bubble }),
-    .corner_shape = .round,
     .motion = .{
         .state = .{ .duration = 0.083, .easing = .ease_out },
         .press = .{ .duration = 0.083, .easing = .ease_out },

@@ -568,10 +568,10 @@ pub fn Using(comptime kit: type) type {
             widgets.labeledRowWith(ui, shell.message(.settings_reduce_transparency, .{}), .{ .description = shell.message(.settings_reduce_transparency_description, .{}), .divider_above = true });
             changed = systemDropdown(ui, shell, .of("settings.reduced_transparency"), bool, &chosen.reduced_transparency, system.reduced_transparency, &fixed_switches, shell.message(.settings_reduce_transparency, .{})) or changed;
             ui.close();
-            var larger_targets = chosen.pointer == .touch;
+            var larger_targets = chosen.pointer == .coarse;
             widgets.labeledRowWith(ui, shell.message(.settings_larger_targets, .{}), .{ .description = shell.message(.settings_larger_targets_description, .{}), .divider_above = true });
             if (widgets.toggle(ui, .of("settings.larger_targets"), "", &larger_targets, .{ .label = shell.message(.settings_larger_targets, .{}) })) {
-                chosen.pointer = if (larger_targets) .touch else .pointer;
+                chosen.pointer = if (larger_targets) .coarse else .fine;
                 changed = true;
             }
             ui.close();

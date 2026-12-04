@@ -405,8 +405,8 @@ test "a design file sets any part of the design, the rest kept, and names what i
         \\    .seeds = .{ .accent = .{ .hue = 30, .chroma = 0.2 }, .danger_hue = -20 },
         \\    .type = .{ .ratio = 1.25, .fonts = .{ .italic = 3 } },
         \\    .shapes = .{ .chip = .smooth, .control = .soft, },
-        \\    .corner_shape = .chamfer,
-        \\    .density = .{ .compact = .{ .s = 6 } },
+        \\    .factors = .{ .corner_shape = .chamfer, .corner_radius = .soft, .face = .monospace },
+        \\    .spacing = .{ .steps = .{ .compact = .{ .space = .{ .s = 6 } } } },
         \\    .motion = .{ .press = .{ .easing = .linear }, .press_scale = 0.95 },
         \\    .categories = .{ .teal = .{ .hue = 180 } },
         \\}
@@ -422,9 +422,13 @@ test "a design file sets any part of the design, the rest kept, and names what i
     try testing.expectEqual(.smooth, design.shapes.get(.chip));
     try testing.expectEqual(.soft, design.shapes.get(.control));
     try testing.expectEqual(default.shapes.get(.container), design.shapes.get(.container));
-    try testing.expectEqual(.chamfer, design.corner_shape);
-    try testing.expectEqual(6, design.density.get(.compact).get(.s));
-    try testing.expectEqual(default.density.get(.compact).get(.m), design.density.get(.compact).get(.m));
+    try testing.expectEqual(.chamfer, design.factors.corner_shape);
+    try testing.expectEqual(.soft, design.factors.corner_radius);
+    try testing.expectEqual(.monospace, design.factors.face);
+    try testing.expectEqual(default.factors.spacing, design.factors.spacing);
+    try testing.expectEqual(6, design.spacing.get(.compact).space.get(.s));
+    try testing.expectEqual(default.spacing.get(.compact).space.get(.m), design.spacing.get(.compact).space.get(.m));
+    try testing.expectEqual(default.spacing.get(.compact).control_heights, design.spacing.get(.compact).control_heights);
     try testing.expectEqual(.linear, design.motion.press.easing);
     try testing.expectEqual(default.motion.press.duration, design.motion.press.duration);
     try testing.expectEqual(0.95, design.motion.press_scale);
@@ -435,7 +439,7 @@ test "a design file sets any part of the design, the rest kept, and names what i
     const named = zui_review.readDesign(default, ".{ .name = \"mine\" }").problem;
     try testing.expectEqual(1, named.line);
     try testing.expectEqual(5, named.column);
-    try testing.expect(std.mem.startsWith(u8, named.expected, "one of `.seeds`, `.type`, `.shapes`"));
+    try testing.expect(std.mem.startsWith(u8, named.expected, "one of `.factors`, `.seeds`, `.type`, `.shapes`"));
     const not_a_number = zui_review.readDesign(default, ".{ .seeds = .{ .accent = .{ .hue = .red } } }").problem;
     try testing.expectEqual(36, not_a_number.column);
     try testing.expectEqualStrings("a number", not_a_number.expected);

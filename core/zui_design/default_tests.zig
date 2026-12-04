@@ -183,7 +183,9 @@ test "the categories follow neither a chosen accent nor a chosen color adjustmen
     var plain: Tokens = .{};
     var chosen: Tokens = .{};
     _ = zui_design.resolve(zui_design.default, .{}, &plain);
-    _ = zui_design.resolve(zui_design.default, .{ .accent = .rgb(0xd04090), .color_adjustment = .red_green_deutan }, &chosen);
+    var accented = zui_design.default.factors;
+    accented.accent = .rgb(0xd04090);
+    _ = zui_design.resolve(zui_design.default, .{ .factors = accented, .color_adjustment = .red_green_deutan }, &chosen);
     for (plain.categories.values, chosen.categories.values) |designed, kept| try testing.expectEqual(designed, kept);
 }
 
@@ -202,15 +204,21 @@ test "a category of any hue and chroma meets its targets in every scheme with no
     }
 }
 
-test "control heights and icon sizes follow the density, and a touch pointer raises every height to a finger's" {
+fn defaultAt(spacing: design.Spacing) design.Factors {
+    var factors = zui_design.default.factors;
+    factors.spacing = spacing;
+    return factors;
+}
+
+test "control heights and icon sizes follow the spacing, and a coarse pointer raises every height to a finger's" {
     var tokens: Tokens = .{};
-    _ = zui_design.resolve(zui_design.default, .{ .density = .compact }, &tokens);
+    _ = zui_design.resolve(zui_design.default, .{ .factors = defaultAt(.compact) }, &tokens);
     try testing.expectEqual(28, tokens.control_heights.get(.medium));
     try testing.expectEqual(16, tokens.icon_sizes.get(.medium));
-    _ = zui_design.resolve(zui_design.default, .{ .density = .roomy }, &tokens);
+    _ = zui_design.resolve(zui_design.default, .{ .factors = defaultAt(.roomy) }, &tokens);
     try testing.expectEqual(52, tokens.control_heights.get(.large));
     try testing.expectEqual(28, tokens.icon_sizes.get(.large));
-    _ = zui_design.resolve(zui_design.default, .{ .density = .compact, .pointer = .touch }, &tokens);
+    _ = zui_design.resolve(zui_design.default, .{ .factors = defaultAt(.compact), .pointer = .coarse }, &tokens);
     for (tokens.control_heights.values) |height| try testing.expect(height >= zui_design.touch_floor);
     try testing.expectEqual(zui_design.focus_ring_offset, tokens.focus_ring_offset);
 }

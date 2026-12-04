@@ -12,7 +12,7 @@ const Profile = @import("profile.zig").Profile;
 ///   degrees of the accent's.
 /// - **Status hues:** the resolver's, red, amber and green.
 /// - **Type:** the application's monospace font for every role
-///   (`Profile.face`), body text at 14 on a ratio of 1.333, so a heading
+///   (`factors.face`), body text at 14 on a ratio of 1.333, so a heading
 ///   is a loudspeaker over the filing. The x-height is Liberation Mono's
 ///   at 14, 0.4 of its size, near enough.
 /// - **Shapes:** `square` cards, menus and images, `sharp` controls and
@@ -37,8 +37,8 @@ pub const dystopian: zui.design.Design = .{
         .neutral = .{ .lightness = 0.9235, .chroma = 0.0067, .hue = 106.53 },
     },
     .type = .{ .ratio = 1.333, .body_size = 14, .x_height = 5.6 },
+    .factors = .{ .face = .monospace, .corner_shape = .round, .corner_radius = .sharp },
     .shapes = .init(.{ .control = .sharp, .container = .square, .popup = .square, .chip = .sharp, .image = .square, .indicator = .bubble }),
-    .corner_shape = .round,
     .motion = .{
         .state = .{ .duration = 0.3, .easing = .ease_in },
         .press = .{ .duration = 0.2, .easing = .ease_in },
@@ -58,4 +58,4 @@ pub const dystopian: zui.design.Design = .{
 };
 
 /// A regime's paperwork, in the application's monospace face throughout.
-pub const profile: Profile = .{ .kind = .game, .face = .monospace };
+pub const profile: Profile = .{ .kind = .game };

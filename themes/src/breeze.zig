@@ -49,13 +49,13 @@ pub const breeze: zui.design.Design = .{
         .success_hue = 152.37,
     },
     .type = .{ .ratio = 1.16, .body_size = 13.33, .x_height = 5.25 },
+    .factors = .{ .corner_shape = .round, .corner_radius = .sharp },
     .shapes = .init(.{ .control = .sharp, .container = .sharp, .popup = .sharp, .chip = .sharp, .image = .sharp, .indicator = .bubble }),
-    .corner_shape = .round,
-    .density = .init(.{
-        .compact = .init(.{ .none = 0, .hair = 1, .xs = 1, .s = 3, .m = 4, .l = 5, .xl = 7, .xxl = 12 }),
-        .comfortable = .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 6, .l = 8, .xl = 10, .xxl = 18 }),
-        .roomy = .init(.{ .none = 0, .hair = 2, .xs = 3, .s = 5, .m = 8, .l = 11, .xl = 13, .xxl = 24 }),
-    }),
+    .spacing = .fromSpaces(
+        .init(.{ .none = 0, .hair = 1, .xs = 1, .s = 3, .m = 4, .l = 5, .xl = 7, .xxl = 12 }),
+        .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 6, .l = 8, .xl = 10, .xxl = 18 }),
+        .init(.{ .none = 0, .hair = 2, .xs = 3, .s = 5, .m = 8, .l = 11, .xl = 13, .xxl = 24 }),
+    ),
     .motion = .{
         .state = .{ .duration = 0.1, .easing = .ease_out },
         .press = .{ .duration = 0.1, .easing = .ease_out },

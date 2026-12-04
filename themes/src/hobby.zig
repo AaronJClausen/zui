@@ -34,8 +34,8 @@ pub const hobby: zui.design.Design = .{
         .neutral = .{ .lightness = 0.9528, .chroma = 0.0127, .hue = 86.83 },
     },
     .type = .{ .ratio = 1.2, .body_size = 15, .x_height = 6 },
+    .factors = .{ .corner_shape = .round, .corner_radius = .smooth },
     .shapes = .init(.{ .control = .smooth, .container = .smooth, .popup = .smooth, .chip = .smooth, .image = .smooth, .indicator = .bubble }),
-    .corner_shape = .round,
     .categories = .init(.{
         .blue = .{ .lightness = 0.55, .chroma = 0.07, .hue = 240 },
         .violet = .{ .lightness = 0.55, .chroma = 0.07, .hue = 315 },

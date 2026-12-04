@@ -39,8 +39,8 @@ pub const alien: zui.design.Design = .{
         .success_hue = 190,
     },
     .type = .{ .ratio = 1.25, .body_size = 15, .x_height = 6 },
+    .factors = .{ .corner_shape = .continuous, .corner_radius = .soft },
     .shapes = .init(.{ .control = .soft, .container = .soft, .popup = .soft, .chip = .bubble, .image = .bubble, .indicator = .bubble }),
-    .corner_shape = .continuous,
     .motion = .{
         .state = .{ .duration = 0.3, .easing = .ease_in_out },
         .press = .{ .duration = 0.2, .easing = .ease_in_out },

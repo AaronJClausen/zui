@@ -17,11 +17,11 @@ test "For children meets every contrast target in every scheme, density and colo
 }
 
 test "For children spaces every density wider than the default's, its compact as the default's comfortable" {
-    const default_density = zui_design.default.density;
-    try testing.expectEqual(default_density.get(.comfortable), language.density.get(.compact));
+    const default_spacing = zui_design.default.spacing;
+    try testing.expectEqual(default_spacing.get(.comfortable).space, language.spacing.get(.compact).space);
     for (std.enums.values(design.Density)) |density| {
         for (std.enums.values(design.Space)) |tier| {
-            try testing.expect(language.density.get(density).get(tier) >= default_density.get(density).get(tier));
+            try testing.expect(language.spacing.get(checks.spacingOf(density)).space.get(tier) >= default_spacing.get(checks.spacingOf(density)).space.get(tier));
         }
     }
 }
@@ -38,13 +38,13 @@ test "For children sets its text large in Comic Neue, rounds every corner and sq
         try testing.expect(@intFromEnum(language.shapes.get(role)) >= @intFromEnum(design.CornerSize.soft));
     }
     try testing.expect(language.motion.press_scale < zui_design.default.motion.press_scale);
-    try testing.expectEqual(zui_themes.Face.comic_neue, zui_themes.profiles.for_children.face);
+    try testing.expectEqual(zui.design.Face.comic_neue, language.factors.face);
 }
 
 test "For children's targets are a finger's under a touch pointer at every density" {
     for (std.enums.values(design.Density)) |density| {
         var tokens: checks.Tokens = .{};
-        _ = zui_design.resolve(language, .{ .density = density, .pointer = .touch }, &tokens);
+        _ = zui_design.resolve(language, .{ .factors = checks.factorsAt(language, density), .pointer = .coarse }, &tokens);
         for (tokens.control_heights.values) |height| try testing.expect(height >= zui_design.touch_floor);
         try testing.expectEqual(zui_design.touch_floor, tokens.target_floors.get(.pointer));
     }

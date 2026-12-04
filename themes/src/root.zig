@@ -1,6 +1,6 @@
 //! Designs an application resolves with `zui_design` in place of
-//! `zui_design.default`, each a `zui.design.Design` made from seeds, type,
-//! shapes, density and motion alone: the design languages of the desktops
+//! `zui_design.default`, each a `zui.design.Design` made from presets, seeds,
+//! type, shapes, spacing and motion alone: the design languages of the desktops
 //! zui runs on, Windows' Fluent, GNOME's libadwaita and KDE's Breeze; and
 //! fifteen for kinds of software: professional, tooling, colourful, for
 //! children, nerdy, social, angular, boring and hobby for applications,
@@ -9,10 +9,11 @@
 //! one meets the same contrast targets in light, dark and high contrast,
 //! and follows the system's accent through `zui_design.Preferences`.
 //!
-//! A design is data and bundles no font. Beside each, `profiles` gives
-//! its `Profile`: the `Kind` of software it is for, and the `Face` it
-//! sets its text in, which the application maps to a font it has, such as
-//! `zui_fonts.comic_neue_regular` for `.comic_neue`.
+//! A design is data and bundles no font: its presets name the
+//! `zui.design.Face` it sets its text in, whose fonts the application
+//! gives once as `zui.design.Typefaces`, such as
+//! `zui_fonts.comic_neue_regular` for `.comic_neue`. Beside each,
+//! `profiles` gives its `Profile`: the `Kind` of software it is for.
 //!
 //! ```zig
 //! const app_design = design: {
@@ -20,11 +21,7 @@
 //!         .windows => zui_themes.fluent,
 //!         else => zui_themes.libadwaita,
 //!     };
-//!     language.type.fonts = .{
-//!         .regular = @intFromEnum(FontId.atkinson_regular),
-//!         .strong = @intFromEnum(FontId.atkinson_bold),
-//!         .monospace = @intFromEnum(FontId.liberation_mono),
-//!     };
+//!     language.type.typefaces = &app_typefaces;
 //!     break :design language;
 //! };
 //!
@@ -39,7 +36,6 @@
 const profile = @import("profile.zig");
 
 pub const Kind = profile.Kind;
-pub const Face = profile.Face;
 pub const Profile = profile.Profile;
 
 /// Windows 11's Fluent 2, as WinUI 3 draws it.
@@ -82,7 +78,7 @@ pub const alien = @import("alien.zig").alien;
 /// Each design's `Profile`, under its design's name.
 ///
 /// ```zig
-/// const face = @field(zui_themes.profiles, "for_children").face; // .comic_neue
+/// const kind = @field(zui_themes.profiles, "for_children").kind; // .application
 /// ```
 pub const profiles = struct {
     pub const fluent: Profile = @import("fluent.zig").profile;

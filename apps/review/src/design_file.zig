@@ -21,8 +21,8 @@ pub const DesignRead = union(enum) {
 /// .{
 ///     .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.17, .hue = 30 } },
 ///     .shapes = .{ .chip = .smooth, .control = .soft },
-///     .corner_shape = .round,
-///     .density = .{ .compact = .{ .s = 6 } },
+///     .factors = .{ .corner_shape = .round, .corner_radius = .soft },
+///     .spacing = .{ .steps = .{ .compact = .{ .space = .{ .s = 6 } } } },
 ///     .motion = .{ .press_scale = 0.95 },
 /// }
 /// ```

@@ -30,7 +30,7 @@ test "Alien's accent and neutral are near complements, and its status hues are n
 }
 
 test "Alien has no edge: continuous corners, soft or pill on every role" {
-    try testing.expectEqual(zui.CornerShape.continuous, language.corner_shape);
+    try testing.expectEqual(zui.CornerShape.continuous, language.factors.corner_shape);
     for (std.enums.values(design.ShapeRole)) |role| {
         try testing.expect(@intFromEnum(language.shapes.get(role)) >= @intFromEnum(design.CornerSize.soft));
     }

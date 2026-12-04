@@ -37,8 +37,8 @@ pub const angular: zui.design.Design = .{
         .neutral = .{ .lightness = 0.9612, .chroma = 0, .hue = 0 },
     },
     .type = .{ .ratio = 1.333, .body_size = 15, .x_height = 6 },
+    .factors = .{ .corner_shape = .chamfer, .corner_radius = .smooth },
     .shapes = .init(.{ .control = .smooth, .container = .soft, .popup = .soft, .chip = .bubble, .image = .smooth, .indicator = .bubble }),
-    .corner_shape = .chamfer,
     .motion = .{
         .state = .{ .duration = 0.09, .easing = .linear },
         .press = .{ .duration = 0.09, .easing = .linear },

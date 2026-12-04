@@ -33,8 +33,8 @@ pub const boring: zui.design.Design = .{
         .neutral = .{ .lightness = 0.9674, .chroma = 0.0013, .hue = 286.38 },
     },
     .type = .{ .ratio = 1.125, .body_size = 14, .x_height = 5.6 },
+    .factors = .{ .corner_shape = .continuous, .corner_radius = .smooth },
     .shapes = .init(.{ .control = .smooth, .container = .soft, .popup = .soft, .chip = .bubble, .image = .smooth, .indicator = .bubble }),
-    .corner_shape = .continuous,
     .motion = .{
         .state = .{ .duration = 0, .easing = .linear },
         .press = .{ .duration = 0, .easing = .linear },

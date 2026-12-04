@@ -20,15 +20,31 @@ pub const Sources = struct {
     success: ?u24,
 };
 
-pub fn preferencesOf(scheme: zui_design.Scheme, density: design.Density) zui_design.Preferences {
-    return preferencesFor(scheme, density, .off);
+/// `language`'s presets at the spacing and text size `density` names.
+pub fn factorsAt(language: design.Design, density: design.Density) design.Factors {
+    var factors = language.factors;
+    const named = zui_design.density_factors.get(density);
+    factors.spacing = named.spacing;
+    factors.text_size = named.text_size;
+    return factors;
 }
 
-pub fn preferencesFor(scheme: zui_design.Scheme, density: design.Density, color_adjustment: zui_design.ColorAdjustment) zui_design.Preferences {
+/// The spacing step `density` names.
+pub fn spacingOf(density: design.Density) design.Spacing {
+    return zui_design.density_factors.get(density).spacing;
+}
+
+/// `language` at `density` in `scheme`, with no color adjustment.
+pub fn preferencesOf(language: design.Design, scheme: zui_design.Scheme, density: design.Density) zui_design.Preferences {
+    return preferencesFor(language, scheme, density, .off);
+}
+
+/// `language` at `density` in `scheme`, under `color_adjustment`.
+pub fn preferencesFor(language: design.Design, scheme: zui_design.Scheme, density: design.Density, color_adjustment: zui_design.ColorAdjustment) zui_design.Preferences {
     return .{
         .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark,
         .contrast = scheme.environmentContrast(),
-        .density = density,
+        .factors = factorsAt(language, density),
         .color_adjustment = color_adjustment,
     };
 }
@@ -42,7 +58,7 @@ pub fn repairsAtComptime(comptime language: design.Design) u32 {
         for (std.enums.values(zui_design.Scheme)) |scheme| {
             for (std.enums.values(design.Density)) |density| {
                 var tokens: Tokens = .{};
-                count += zui_design.resolve(language, preferencesOf(scheme, density), &tokens).kept_count;
+                count += zui_design.resolve(language, preferencesOf(language, scheme, density), &tokens).kept_count;
             }
         }
         break :count count;
@@ -56,7 +72,7 @@ pub fn expectEveryPairMeetsItsTarget(language: design.Design) !void {
         for (std.enums.values(zui_design.Scheme)) |scheme| {
             for (std.enums.values(design.Density)) |density| {
                 var tokens: Tokens = .{};
-                const repairs = zui_design.resolve(language, preferencesFor(scheme, density, color_adjustment), &tokens);
+                const repairs = zui_design.resolve(language, preferencesFor(language, scheme, density, color_adjustment), &tokens);
                 for (repairs.slice()) |repair| {
                     if (repair.kind != .contrast) continue;
                     std.debug.print("{s}: {t} on {t} repaired for contrast in {s} at {t} for {t} color adjustment\n", .{ language.name, repair.foreground, repair.background, scheme.name(), density, color_adjustment });
@@ -84,7 +100,7 @@ pub fn expectTheStatusRolesApartForEveryColorAdjustment(language: design.Design)
     for (std.enums.values(zui_design.ColorAdjustment)) |color_adjustment| {
         for (std.enums.values(zui_design.Scheme)) |scheme| {
             var tokens: Tokens = .{};
-            const repairs = zui_design.resolve(language, preferencesFor(scheme, .comfortable, color_adjustment), &tokens);
+            const repairs = zui_design.resolve(language, preferencesFor(language, scheme, .comfortable, color_adjustment), &tokens);
             for (repairs.slice()) |repair| try testing.expect(repair.kind != .needs_non_color_cue);
             const colors = tokens.colors.get(.idle);
             for (status_roles, 0..) |first, index| {
@@ -123,9 +139,8 @@ pub fn expectTheDefaultsTones(language: design.Design) !void {
     for (std.enums.values(zui_design.Scheme)) |scheme| {
         var language_repairs: zui_design.Repairs = .{};
         var default_repairs: zui_design.Repairs = .{};
-        const preferences = preferencesOf(scheme, .comfortable);
-        const own = zui_design.palettesFor(language.seeds, preferences, &language_repairs).get(.idle);
-        const default = zui_design.palettesFor(zui_design.default.seeds, preferences, &default_repairs).get(.idle);
+        const own = zui_design.palettesFor(language, preferencesOf(language, scheme, .comfortable), &language_repairs).get(.idle);
+        const default = zui_design.palettesFor(zui_design.default, preferencesOf(zui_design.default, scheme, .comfortable), &default_repairs).get(.idle);
         try testing.expectEqual(0, language_repairs.kept_count);
         for (std.enums.values(design.ColorRole)) |role| {
             try testing.expectEqual(default.get(role).color.lightness, own.get(role).color.lightness);
@@ -175,15 +190,23 @@ pub fn expectTheSystemsAccent(language: design.Design, system_accent: u24) !void
     }
 }
 
-/// What the design declares besides its colors reaches its tokens.
+/// What the design declares besides its colors reaches its tokens, at
+/// every spacing step, and its presets match its shapes.
 pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
-    for (std.enums.values(design.Density)) |density| {
+    try testing.expectEqual(language.shapes.get(.control), language.factors.corner_radius);
+    try testing.expectEqual(null, language.factors.accent);
+    try testing.expectEqual(design.Spacing.comfortable, language.factors.spacing);
+    try testing.expectEqual(design.TextSize.regular, language.factors.text_size);
+    for (std.enums.values(design.Spacing)) |spacing| {
+        var factors = language.factors;
+        factors.spacing = spacing;
         var tokens: Tokens = .{};
-        _ = zui_design.resolve(language, .{ .density = density }, &tokens);
-        try testing.expectEqual(language.density.get(density), tokens.spacing);
+        _ = zui_design.resolve(language, .{ .factors = factors }, &tokens);
+        try testing.expectEqual(language.spacing.get(spacing).space, tokens.spacing);
+        try testing.expectEqual(language.spacing.get(spacing).control_heights, tokens.control_heights);
         for (std.enums.values(design.ShapeRole)) |role| {
-            try testing.expectEqual(zui_design.cornerRadiusOf(language.shapes.get(role), density), tokens.corner_radii.get(role).top_left);
-            try testing.expectEqual(language.corner_shape, tokens.corner_shapes.get(role));
+            try testing.expectEqual(zui_design.cornerRadiusOf(language.shapes.get(role), spacing), tokens.corner_radii.get(role).top_left);
+            try testing.expectEqual(language.factors.corner_shape, tokens.corner_shapes.get(role));
         }
         try testing.expectApproxEqAbs(language.type.body_size, tokens.text_styles.get(.body).size, 0.001);
         try testing.expectApproxEqAbs(language.type.body_size * language.type.ratio, tokens.text_styles.get(.title).size, 0.001);

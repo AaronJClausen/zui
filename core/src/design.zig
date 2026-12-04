@@ -47,8 +47,8 @@ pub const ColorRole = enum {
     rim,
 };
 
-/// A spacing tier, from no space to the widest; a density gives each its
-/// length on a base unit of 4.
+/// A spacing tier, from no space to the widest; each spacing step gives
+/// each its length on a base unit of 4.
 pub const Space = enum { none, hair, xs, s, m, l, xl, xxl };
 
 /// The only way a design names a text style: each is a step of the type
@@ -66,13 +66,160 @@ pub const CornerSize = enum { square, sharp, smooth, soft, bubble };
 /// a part that takes no input.
 pub const Target = enum { none, pointer, touch };
 
-/// How tightly a design spaces its parts, the user's choice in the
-/// application: the column of `Design.density` it reads.
+/// A name for a spacing step and a text size, which `zui_design.densityOf`
+/// reads from the factors; no resolve reads it.
 pub const Density = enum { compact, comfortable, roomy };
 
-/// How large a control is drawn, which a density gives a height and an
-/// icon size.
+/// How large a control is drawn, which each spacing step gives a height
+/// and an icon size.
 pub const ControlSize = enum { small, medium, large };
+
+/// How tightly the parts are spaced: a column of `Design.spacing`.
+/// `compact`, `comfortable` and `roomy` are the densities'.
+pub const Spacing = enum { compact, snug, comfortable, airy, roomy };
+
+/// Every text role's size, a step of 1.125 either side of the design's
+/// body size at `regular`.
+pub const TextSize = enum {
+    smallest,
+    smaller,
+    regular,
+    larger,
+    largest,
+
+    /// What every type role's size is multiplied by.
+    pub fn factor(self: TextSize) f32 {
+        const steps_from_regular = @as(f32, @floatFromInt(@intFromEnum(self))) - @as(f32, @floatFromInt(@intFromEnum(TextSize.regular)));
+        return std.math.pow(f32, 1.125, steps_from_regular);
+    }
+};
+
+/// The face text is set in, whose fonts the application gives once in
+/// `Typefaces`: a design is data, so it names a face and embeds none.
+pub const Face = enum {
+    /// The application's own text face, in its regular, bold and italics.
+    application,
+    /// The application's monospace face, in every text role and weight.
+    monospace,
+    /// Comic Neue, `zui_fonts.comic_neue_regular` and
+    /// `zui_fonts.comic_neue_bold`, which has no italic in zui.
+    comic_neue,
+};
+
+/// How wide an outline, a divider and a rim are drawn: 0, 1, 1.5 and 2.
+pub const BorderWidth = enum { none, thin, medium, thick };
+
+/// How precisely the user points: `coarse`, a finger, raises every target
+/// floor and control height to 44.
+pub const Pointer = enum { fine, coarse };
+
+/// The fonts of one `Face` and their metrics, as a design's type scale
+/// names them.
+pub const Typeface = struct {
+    fonts: Design.Fonts = .{},
+    faces: Design.Faces = .{},
+};
+
+/// Each face's typeface, null for a face the application does not offer,
+/// which is set in `application`'s.
+///
+/// ```zig
+/// const typefaces: zui.design.Typefaces = .init(.{
+///     .application = .{ .fonts = .{ .regular = @intFromEnum(FontId.atkinson_regular), .strong = @intFromEnum(FontId.atkinson_bold), .monospace = @intFromEnum(FontId.liberation_mono) } },
+///     .monospace = .{ .fonts = .{ .regular = @intFromEnum(FontId.liberation_mono), .strong = @intFromEnum(FontId.liberation_mono), .monospace = @intFromEnum(FontId.liberation_mono) } },
+///     .comic_neue = null,
+/// });
+/// app_design.type.typefaces = &typefaces;
+/// ```
+pub const Typefaces = std.EnumArray(Face, ?Typeface);
+
+/// The look, a factor at a time: a design's presets, or what a user chose
+/// in their place. Each is a step, so a preset is matched exactly.
+pub const Factors = struct {
+    spacing: Spacing = .comfortable,
+    text_size: TextSize = .regular,
+    face: Face = .application,
+    corner_shape: style.CornerShape = .round,
+    /// The `control` shape role's size; every other role keeps its
+    /// distance from it.
+    corner_radius: CornerSize = .sharp,
+    border_width: BorderWidth = .thin,
+    /// Null for the system's accent, else the design's seed.
+    accent: ?style.Color = null,
+
+    /// Equal in every factor, the accent compared by its bytes.
+    pub fn eql(self: Factors, other: Factors) bool {
+        inline for (std.meta.fields(Factors)) |field| {
+            const own = @field(self, field.name);
+            const others = @field(other, field.name);
+            const same = if (field.type == ?style.Color)
+                (own == null and others == null) or (own != null and others != null and std.mem.eql(u8, std.mem.asBytes(&own.?), std.mem.asBytes(&others.?)))
+            else
+                own == others;
+            if (!same) return false;
+        }
+        return true;
+    }
+};
+
+/// What one spacing step gives: a length per tier, and a control's height
+/// and its icon's side at each size.
+pub const Lengths = struct {
+    space: std.EnumArray(Space, f32),
+    control_heights: std.EnumArray(ControlSize, f32),
+    icon_sizes: std.EnumArray(ControlSize, f32),
+
+    /// Each value the mean of `first`'s and `second`'s, rounded down to a
+    /// whole unit.
+    pub fn between(first: Lengths, second: Lengths) Lengths {
+        var result = first;
+        for (&result.space.values, first.space.values, second.space.values) |*value, low, high| value.* = @floor((low + high) / 2);
+        for (&result.control_heights.values, first.control_heights.values, second.control_heights.values) |*value, low, high| value.* = @floor((low + high) / 2);
+        for (&result.icon_sizes.values, first.icon_sizes.values, second.icon_sizes.values) |*value, low, high| value.* = @floor((low + high) / 2);
+        return result;
+    }
+};
+
+/// A design's `Lengths` at each spacing step.
+pub const SpacingTable = struct {
+    steps: std.EnumArray(Spacing, Lengths),
+
+    /// `snug` and `airy` each the mean of the steps either side, rounded
+    /// down to a whole unit.
+    pub fn fromNamed(compact: Lengths, comfortable: Lengths, roomy: Lengths) SpacingTable {
+        return .{ .steps = .init(.{
+            .compact = compact,
+            .snug = .between(compact, comfortable),
+            .comfortable = comfortable,
+            .airy = .between(comfortable, roomy),
+            .roomy = roomy,
+        }) };
+    }
+
+    /// As `fromNamed`, with the default table's control heights and icon
+    /// sizes.
+    ///
+    /// ```zig
+    /// .spacing = .fromSpaces(
+    ///     .init(.{ .none = 0, .hair = 1, .xs = 1, .s = 3, .m = 4, .l = 5, .xl = 7, .xxl = 12 }),
+    ///     .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 6, .l = 8, .xl = 10, .xxl = 18 }),
+    ///     .init(.{ .none = 0, .hair = 2, .xs = 3, .s = 5, .m = 8, .l = 11, .xl = 13, .xxl = 24 }),
+    /// ),
+    /// ```
+    pub fn fromSpaces(compact: std.EnumArray(Space, f32), comfortable: std.EnumArray(Space, f32), roomy: std.EnumArray(Space, f32)) SpacingTable {
+        const defaults = Design.default_spacing.steps;
+        return fromNamed(
+            .{ .space = compact, .control_heights = defaults.get(.compact).control_heights, .icon_sizes = defaults.get(.compact).icon_sizes },
+            .{ .space = comfortable, .control_heights = defaults.get(.comfortable).control_heights, .icon_sizes = defaults.get(.comfortable).icon_sizes },
+            .{ .space = roomy, .control_heights = defaults.get(.roomy).control_heights, .icon_sizes = defaults.get(.roomy).icon_sizes },
+        );
+    }
+
+    /// The lengths at `step`.
+    pub fn get(self: SpacingTable, step: Spacing) Lengths {
+        return self.steps.get(step);
+    }
+};
 
 /// An icon a component draws: a dropdown's and a disclosure's chevrons, a
 /// check, a close button, a search field's, a field's error, the four
@@ -203,21 +350,24 @@ pub const Oklch = struct {
 /// ```zig
 /// pub const harbor: zui.design.Design = .{
 ///     .name = "themes.harbor",
+///     .factors = .{ .corner_shape = .continuous },
 ///     .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 }, .neutral = .{ .lightness = 0.5, .chroma = 0.01, .hue = 250 } },
 ///     .type = .{ .ratio = 1.25, .fonts = .{ .regular = fonts.inter, .strong = fonts.inter_bold, .monospace = fonts.mono } },
-///     .corner_shape = .continuous,
 /// };
 /// ```
 pub const Design = struct {
     /// How a resolver's messages name the design, as its declaration,
     /// `demo.design`.
     name: []const u8 = "the design",
+    /// Its presets of the look, which a user's factors replace; its
+    /// `corner_radius` is `shapes`' control's.
+    factors: Factors = .{},
     seeds: Seeds,
     type: TypeScale = .{},
+    /// Each role's size at the presets.
     shapes: std.EnumArray(ShapeRole, CornerSize) = default_shapes,
-    corner_shape: style.CornerShape = .round,
-    /// The length of each tier at each density, in layout units.
-    density: DensityTable = default_density,
+    /// What each spacing step gives, in layout units.
+    spacing: SpacingTable = default_spacing,
     motion: Motion = .{},
     /// Where `type.fonts.icons` draws each `Icon`; the two are given
     /// together or not at all.
@@ -260,6 +410,10 @@ pub const Design = struct {
         x_height: f32 = 6,
         fonts: Fonts = .{},
         faces: Faces = .{},
+        /// The application's fonts of each face; given, every text style
+        /// is set in `factors.face`'s, and `fonts` is read only for its
+        /// icons.
+        typefaces: ?*const Typefaces = null,
     };
 
     /// Each font's face, as the application's font system measures it.
@@ -304,12 +458,20 @@ pub const Design = struct {
         icons: ?u32 = null,
     };
 
-    pub const DensityTable = std.EnumArray(Density, std.EnumArray(Space, f32));
-
-    pub const default_density: DensityTable = .init(.{
-        .compact = .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 8, .l = 12, .xl = 16, .xxl = 24 }),
-        .comfortable = .init(.{ .none = 0, .hair = 1, .xs = 4, .s = 8, .m = 12, .l = 16, .xl = 24, .xxl = 32 }),
-        .roomy = .init(.{ .none = 0, .hair = 2, .xs = 6, .s = 10, .m = 16, .l = 24, .xl = 32, .xxl = 48 }),
+    /// zui's own lengths at each spacing step, which a design that
+    /// gives no table of its own spaces by.
+    pub const default_spacing: SpacingTable = .fromNamed(.{
+        .space = .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 8, .l = 12, .xl = 16, .xxl = 24 }),
+        .control_heights = .init(.{ .small = 24, .medium = 28, .large = 36 }),
+        .icon_sizes = .init(.{ .small = 12, .medium = 16, .large = 20 }),
+    }, .{
+        .space = .init(.{ .none = 0, .hair = 1, .xs = 4, .s = 8, .m = 12, .l = 16, .xl = 24, .xxl = 32 }),
+        .control_heights = .init(.{ .small = 28, .medium = 36, .large = 44 }),
+        .icon_sizes = .init(.{ .small = 16, .medium = 20, .large = 24 }),
+    }, .{
+        .space = .init(.{ .none = 0, .hair = 2, .xs = 6, .s = 10, .m = 16, .l = 24, .xl = 32, .xxl = 48 }),
+        .control_heights = .init(.{ .small = 32, .medium = 44, .large = 52 }),
+        .icon_sizes = .init(.{ .small = 16, .medium = 24, .large = 28 }),
     });
 
     pub const default_shapes: std.EnumArray(ShapeRole, CornerSize) = .init(.{
@@ -640,7 +802,7 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         corner_shapes: std.EnumArray(ShapeRole, style.CornerShape) = .initFill(.round),
         /// The least width and height of a part with each target.
         target_floors: std.EnumArray(Target, f32) = .initFill(0),
-        /// A control's height at each size, at the user's density.
+        /// A control's height at each size, at the spacing step.
         control_heights: std.EnumArray(ControlSize, f32) = .initFill(0),
         /// The side of the icon a control of each size draws.
         icon_sizes: std.EnumArray(ControlSize, f32) = .initFill(0),

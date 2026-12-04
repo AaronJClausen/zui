@@ -17,10 +17,10 @@ test "Angular meets every contrast target in every scheme, density and color adj
 }
 
 test "Angular cuts every corner at every density, none square, its chips and indicators cut to hexagons and diamonds" {
-    try testing.expectEqual(zui.CornerShape.chamfer, language.corner_shape);
+    try testing.expectEqual(zui.CornerShape.chamfer, language.factors.corner_shape);
     for (std.enums.values(design.Density)) |density| {
         var tokens: checks.Tokens = .{};
-        _ = zui_design.resolve(language, .{ .density = density }, &tokens);
+        _ = zui_design.resolve(language, .{ .factors = checks.factorsAt(language, density) }, &tokens);
         for (std.enums.values(design.ShapeRole)) |role| {
             try testing.expect(tokens.corner_radii.get(role).top_left > 0);
             try testing.expectEqual(zui.CornerShape.chamfer, tokens.corner_shapes.get(role));

@@ -49,13 +49,13 @@ pub const libadwaita: zui.design.Design = .{
         .success_hue = 157.74,
     },
     .type = .{ .ratio = 1.18, .body_size = 14.67, .x_height = 6.62 },
+    .factors = .{ .corner_shape = .round, .corner_radius = .smooth },
     .shapes = .init(.{ .control = .smooth, .container = .soft, .popup = .soft, .chip = .bubble, .image = .smooth, .indicator = .bubble }),
-    .corner_shape = .round,
-    .density = .init(.{
-        .compact = .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 8, .l = 12, .xl = 16, .xxl = 24 }),
-        .comfortable = .init(.{ .none = 0, .hair = 1, .xs = 3, .s = 6, .m = 12, .l = 18, .xl = 24, .xxl = 36 }),
-        .roomy = .init(.{ .none = 0, .hair = 2, .xs = 4, .s = 8, .m = 16, .l = 24, .xl = 32, .xxl = 48 }),
-    }),
+    .spacing = .fromSpaces(
+        .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 8, .l = 12, .xl = 16, .xxl = 24 }),
+        .init(.{ .none = 0, .hair = 1, .xs = 3, .s = 6, .m = 12, .l = 18, .xl = 24, .xxl = 36 }),
+        .init(.{ .none = 0, .hair = 2, .xs = 4, .s = 8, .m = 16, .l = 24, .xl = 32, .xxl = 48 }),
+    ),
     .motion = .{
         .state = .{ .duration = 0.2, .easing = .ease_out },
         .press = .{ .duration = 0.2, .easing = .ease_out },
