@@ -218,6 +218,55 @@ test "a straight polyline read from its points makes the records the flattening'
     };
 }
 
+test "an open subpath of curves read from its points makes the records the flattening's walk makes" {
+    const points = [_][2]f32{
+        .{ 4, 20 },
+        .{ 20, 20 },
+        .{ 10, 2 },
+        .{ 30, 4 },
+        .{ 30, 4.0001 },
+        .{ 44, 30 },
+        .{ 50, 6 },
+        .{ 50, 6 },
+        .{ 50, 6 },
+        .{ 50, 6 },
+        .{ 58, 6 },
+        .{ 120, 40 },
+        .{ 2, 40 },
+        .{ 66, 18 },
+    };
+    const verbs = [_]zui.PathVerb{ .move, .cubic, .line, .quadratic, .cubic, .cubic, .line };
+    const widths = [_]f32{ 1, 3, 3, 2, 6, 4, 4, 2, 2, 2, 5, 1, 1, 3 };
+    const colors = [_]zui.Color{ .rgb(0xff0000), .rgb(0x00ff00), .rgb(0x00ff00), half_white, .transparent, .rgb(0x0000ff), white, white, white, white, .rgb(0x102030), half_white, half_white, white };
+    const strokes = [_]Paint.Stroke{ strokeOf(3, white, .mitre, .square), strokeOf(2, half_white, .bevel, .round), strokeOf(4, white, .round, .butt) };
+    for ([_]f32{ 0, 16 }, [_][2]u32{ .{ 80, 48 }, .{ 128, 80 } }) |shift, size| for (strokes) |paint| for ([_]Paint.Trail{ .none, .widths_and_colors }) |trail| {
+        var shifted = points;
+        for (&shifted) |*point| point.* = .{ point[0] + shift, point[1] + shift };
+        var read: Paths = .{};
+        var walked: Paths = .{};
+        for ([_]*Paths{ &read, &walked }) |paths| {
+            @memcpy(paths.widths[0..widths.len], &widths);
+            @memcpy(paths.colors[0..colors.len], &colors);
+        }
+        var trailed = paint;
+        trailed.trail = trail;
+        read.add(&shifted, &verbs, &.{}, .{ .stroke = trailed });
+        walked.add(&(shifted ++ [_][2]f32{.{ -100, -100 }}), &(verbs ++ [_]zui.PathVerb{.move}), &.{}, .{ .stroke = trailed });
+        var read_drawing = try drawn(size, &read);
+        defer read_drawing.deinit();
+        var walked_drawing = try drawn(size, &walked);
+        defer walked_drawing.deinit();
+        const made_reading = read_drawing.builder.scene();
+        const made_walking = walked_drawing.builder.scene();
+        try testing.expect(made_reading.primitives.len >= 12);
+        try testing.expectEqual(made_walking.diagnostics.segments, made_reading.diagnostics.segments);
+        const culled_dot: u32 = @intFromBool(paint.cap == .round);
+        try testing.expectEqual(made_walking.diagnostics.culled, made_reading.diagnostics.culled + culled_dot);
+        try testing.expectEqual(made_walking.primitives.len, made_reading.primitives.len);
+        for (made_reading.primitives, made_walking.primitives) |a, b| try testing.expectEqual(std.mem.toBytes(a), std.mem.toBytes(b));
+    };
+}
+
 test "a stroke's pieces are segments, each holding its neighbours, the two records of a joint the same there" {
     var paths: Paths = .{};
     paths.stroke(&.{ .{ 2, 10 }, .{ 10, 10 }, .{ 10, 2 }, .{ 20, 2 } }, false, strokeOf(2, white, .mitre, .square));

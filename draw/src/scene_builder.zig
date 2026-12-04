@@ -498,15 +498,25 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             within_clip: bool = false,
             segments: u32 = 0,
 
-            /// A path that is one open polyline, a `move` and then only
-            /// `line`s, every point within the flattening's reach, read
-            /// from its points as `subpath` reads it through the
-            /// flattening; false, having made nothing, for any other.
-            fn straightPolyline(run: *StrokeRun, flattening: zui.paths.Flattening) Full!bool {
+            /// A path that is one open subpath, a `move` and then only
+            /// `line`s, or on a device that draws paths `line`s,
+            /// `quadratic`s and `cubic`s, every point within the
+            /// flattening's reach, read from its points as `subpath` reads
+            /// it through the flattening; false, having made nothing, for
+            /// any other.
+            fn openSubpath(run: *StrokeRun, flattening: zui.paths.Flattening) Full!bool {
                 const points = flattening.points;
                 const verbs = flattening.verbs;
-                if (points.len == 0 or verbs.len != points.len or verbs[0] != .move) return false;
-                if (verbCount(verbs[1..], .line) != verbs.len - 1) return false;
+                if (points.len == 0 or verbs.len == 0 or verbs[0] != .move) return false;
+                const lines = verbCount(verbs[1..], .line);
+                const curved = lines != verbs.len - 1;
+                if (curved) {
+                    if (!run.pass.device.paths) return false;
+                    const quadratics = verbCount(verbs[1..], .quadratic);
+                    const cubics = verbCount(verbs[1..], .cubic);
+                    if (lines + quadratics + cubics != verbs.len - 1) return false;
+                    if (1 + lines + 2 * quadratics + 3 * cubics != points.len) return false;
+                } else if (verbs.len != points.len) return false;
                 const origin = flattening.options.origin;
                 const farthest = flattening.farthest;
                 var low: [2]f32 = @splat(std.math.inf(f32));
@@ -523,7 +533,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 defer run.within_clip = false;
                 const start: zui.paths.FlatPoint = .{ .point = .{ origin[0] + points[0][0], origin[1] + points[0][1] }, .from = 0, .to = 0, .amount = 0 };
                 if (run.pass.device.paths) {
-                    if (run.trail.widths.len == 0 and run.trail.colors.len == 0) try run.straightSegments(false, flattening, start) else try run.straightSegments(true, flattening, start);
+                    const trailed = run.trail.widths.len != 0 or run.trail.colors.len != 0;
+                    switch (@as(u2, @intFromBool(trailed)) << 1 | @intFromBool(curved)) {
+                        0b00 => try run.straightSegments(.{ .trailed = false, .curved = false }, flattening, start),
+                        0b01 => try run.straightSegments(.{ .trailed = false, .curved = true }, flattening, start),
+                        0b10 => try run.straightSegments(.{ .trailed = true, .curved = false }, flattening, start),
+                        0b11 => try run.straightSegments(.{ .trailed = true, .curved = true }, flattening, start),
+                    }
                     return true;
                 }
                 run.closure_after = null;
@@ -540,25 +556,30 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 return true;
             }
 
-            /// `straightPolyline`'s segments on a device that draws paths:
+            /// What an open subpath's reader is specialized for: a trail's
+            /// widths or colors, and verbs other than `line`.
+            const SubpathShape = struct { trailed: bool, curved: bool };
+
+            /// `openSubpath`'s segments on a device that draws paths:
             /// its points kept and dropped, and each segment made, as
             /// `push`, `end` and `piece` make them, its records written one
             /// after another into the open batch, which is found once, and
-            /// counted once the line is done. A stroke without a trail
-            /// takes its own width and color at every point, as `vertexAt`
-            /// finds, unless `trailed`.
-            fn straightSegments(run: *StrokeRun, comptime trailed: bool, flattening: zui.paths.Flattening, start: zui.paths.FlatPoint) Full!void {
+            /// counted once the line is done.
+            fn straightSegments(run: *StrokeRun, comptime shape: SubpathShape, flattening: zui.paths.Flattening, start: zui.paths.FlatPoint) Full!void {
                 const pass = run.pass;
                 var writer: SegmentWriter = .of(pass.builder);
                 const ends: StraightEnds = .{ .cap = run.cap(), .joint = run.fixedJoint() };
-                var reader: StraightReader(trailed) = .{
+                var reader: SubpathReader(shape) = .{
                     .run = run,
                     .points = flattening.points,
+                    .verbs = flattening.verbs,
                     .origin = flattening.options.origin,
+                    .tolerance = flattening.options.tolerance,
                     .scale = pass.pixels_per_unit,
                     .shortest_squared = flattening.shortest_squared,
                     .half_width = halfWidth(run.paint.width, pass.pixels_per_unit),
                     .last_kept = start.point,
+                    .current = start.point,
                     .last = undefined,
                 };
                 const first = run.vertexAt(start);
@@ -570,21 +591,21 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 };
                 var before = from;
                 if (reader.next()) |after| {
-                    try run.straightSegment(trailed, &writer, ends, null, &from, &to, &after);
+                    try run.straightSegment(shape.trailed, &writer, ends, null, &from, &to, &after);
                     from = to;
                     to = after;
-                    if (!trailed and run.within_clip and from.half_width != 0) {
-                        if (ends.joint) |joint| try run.straightJoints(&writer, &reader, joint, &before, &from, &to);
+                    if (!shape.trailed and run.within_clip and from.half_width != 0) {
+                        if (ends.joint) |joint| try run.straightJoints(shape.curved, &writer, &reader, joint, &before, &from, &to);
                     }
                     while (reader.next()) |later| {
-                        try run.straightSegment(trailed, &writer, ends, &before, &from, &to, &later);
+                        try run.straightSegment(shape.trailed, &writer, ends, &before, &from, &to, &later);
                         before = from;
                         from = to;
                         to = later;
                     }
-                    try run.straightSegment(trailed, &writer, ends, &before, &from, &to, null);
+                    try run.straightSegment(shape.trailed, &writer, ends, &before, &from, &to, null);
                 } else {
-                    try run.straightSegment(trailed, &writer, ends, null, &from, &to, null);
+                    try run.straightSegment(shape.trailed, &writer, ends, null, &from, &to, null);
                 }
                 writer.finish(pass);
                 run.segments += writer.made;
@@ -595,7 +616,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// `straightSegment` makes them, from the line's points kept
             /// four at a time in one vector. `before`, `from` and `to`
             /// are left at the last three points.
-            fn straightJoints(run: *StrokeRun, writer: *SegmentWriter, reader: *StraightReader(false), joint: primitives.End, before: *StrokeVertex, from: *StrokeVertex, to: *StrokeVertex) Full!void {
+            fn straightJoints(run: *StrokeRun, comptime curved: bool, writer: *SegmentWriter, reader: *SubpathReader(.{ .trailed = false, .curved = curved }), joint: primitives.End, before: *StrokeVertex, from: *StrokeVertex, to: *StrokeVertex) Full!void {
                 const pass = run.pass;
                 const header: primitives.SegmentHeader = .{ .start = joint, .finish = joint, .clip = pass.clip, .transform = pass.transform };
                 const half_widths: [4]f32 = @splat(from.half_width);
@@ -611,32 +632,60 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 to.point = .{ window[4], window[5] };
             }
 
-            /// A straight line's points in turn, each kept as the
+            /// An open subpath's points in turn, each kept as the
             /// flattening keeps it and pushed as `push` pushes it.
-            fn StraightReader(comptime trailed: bool) type {
+            fn SubpathReader(comptime shape: SubpathShape) type {
                 return struct {
                     run: *const StrokeRun,
                     points: []const [2]f32,
+                    verbs: []const zui.PathVerb,
                     origin: [2]f32,
+                    tolerance: f32,
                     scale: f32,
                     shortest_squared: f32,
                     half_width: f32,
-                    next_index: usize = 1,
+                    next_point: u32 = 1,
+                    next_verb: u32 = 1,
                     last_kept: [2]f32,
+                    /// Where the last verb read ends, kept or not.
+                    current: [2]f32,
+                    current_index: u32 = 0,
+                    curve: Curve = .{},
                     /// The last point pushed, in pixels.
                     last: [2]f32,
 
-                    /// The next point pushed, in pixels, for a line without
+                    const Curve = struct {
+                        controls: [4][2]f32 = undefined,
+                        control_count: u8 = 0,
+                        piece_count: u32 = 0,
+                        /// The first piece not yet in `batch`, or 0 once
+                        /// the curve is spent.
+                        next_piece: u32 = 0,
+                        from: u32 = 0,
+                        to: u32 = 0,
+                        batch: PieceBatch = .{},
+                    };
+
+                    const batch_lanes = 8;
+                    const Lanes = @Vector(batch_lanes, f32);
+
+                    /// The points of up to `batch_lanes` pieces found at once.
+                    const PieceBatch = struct {
+                        xs: [batch_lanes]f32 = undefined,
+                        ys: [batch_lanes]f32 = undefined,
+                        amounts: [batch_lanes]f32 = undefined,
+                        count: u8 = 0,
+                        next: u8 = 0,
+                    };
+
+                    const unit_weights: [4]f32 = @splat(1);
+
+                    /// The next point pushed, in pixels, for a stroke without
                     /// a trail, whose points all take its width and color.
                     inline fn nextPoint(reader: *@This()) ?[2]f32 {
-                        comptime std.debug.assert(!trailed);
-                        while (reader.next_index < reader.points.len) {
-                            const point = reader.points[reader.next_index];
-                            reader.next_index += 1;
-                            const reached: [2]f32 = .{ reader.origin[0] + point[0], reader.origin[1] + point[1] };
-                            if (distanceSquared(reader.last_kept, reached) < reader.shortest_squared) continue;
-                            reader.last_kept = reached;
-                            const pixels: [2]f32 = .{ reached[0] * reader.scale, reached[1] * reader.scale };
+                        comptime std.debug.assert(!shape.trailed);
+                        while (reader.nextKept()) |kept| {
+                            const pixels: [2]f32 = .{ kept.point[0] * reader.scale, kept.point[1] * reader.scale };
                             if (distanceSquared(pixels, reader.last) < shortest_piece * shortest_piece) continue;
                             reader.last = pixels;
                             return pixels;
@@ -645,20 +694,96 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     }
 
                     inline fn next(reader: *@This()) ?StrokeVertex {
-                        if (!trailed) return .{ .point = reader.nextPoint() orelse return null, .half_width = reader.half_width, .color = reader.run.paint.color };
-                        while (reader.next_index < reader.points.len) {
-                            const index = reader.next_index;
-                            reader.next_index += 1;
-                            const point = reader.points[index];
-                            const reached: [2]f32 = .{ reader.origin[0] + point[0], reader.origin[1] + point[1] };
-                            if (distanceSquared(reader.last_kept, reached) < reader.shortest_squared) continue;
-                            reader.last_kept = reached;
-                            const vertex = reader.run.vertexAt(.{ .point = reached, .from = @intCast(index - 1), .to = @intCast(index), .amount = 1 });
+                        if (!shape.trailed) return .{ .point = reader.nextPoint() orelse return null, .half_width = reader.half_width, .color = reader.run.paint.color };
+                        while (reader.nextKept()) |kept| {
+                            const vertex = reader.run.vertexAt(kept);
                             if (distanceSquared(vertex.point, reader.last) < shortest_piece * shortest_piece) continue;
                             reader.last = vertex.point;
                             return vertex;
                         }
                         return null;
+                    }
+
+                    /// The next point the flattening keeps, in layout units.
+                    inline fn nextKept(reader: *@This()) ?zui.paths.FlatPoint {
+                        if (!shape.curved) {
+                            while (reader.next_point < reader.points.len) {
+                                const index = reader.next_point;
+                                reader.next_point += 1;
+                                const reached = reader.placed(index);
+                                if (!reader.keeps(reached)) continue;
+                                return .{ .point = reached, .from = index - 1, .to = index, .amount = 1 };
+                            }
+                            return null;
+                        }
+                        while (true) {
+                            const curve = &reader.curve;
+                            if (curve.next_piece != 0) {
+                                const batch = &curve.batch;
+                                if (batch.next == batch.count) {
+                                    if (curve.next_piece == curve.piece_count) {
+                                        curve.next_piece = 0;
+                                        const curve_end = curve.controls[curve.control_count - 1];
+                                        if (reader.keeps(curve_end)) return .{ .point = curve_end, .from = curve.from, .to = curve.to, .amount = 1 };
+                                        continue;
+                                    }
+                                    reader.findBatch();
+                                }
+                                const lane = batch.next;
+                                batch.next += 1;
+                                const point: [2]f32 = .{ batch.xs[lane], batch.ys[lane] };
+                                if (reader.keeps(point)) return .{ .point = point, .from = curve.from, .to = curve.to, .amount = batch.amounts[lane] };
+                                continue;
+                            }
+                            if (reader.next_verb == reader.verbs.len) return null;
+                            const verb = reader.verbs[reader.next_verb];
+                            reader.next_verb += 1;
+                            const first = reader.next_point;
+                            if (verb == .line) {
+                                reader.next_point += 1;
+                                const reached = reader.placed(first);
+                                const kept: zui.paths.FlatPoint = .{ .point = reached, .from = reader.current_index, .to = first, .amount = 1 };
+                                reader.current = reached;
+                                reader.current_index = first;
+                                if (reader.keeps(reached)) return kept;
+                                continue;
+                            }
+                            const control_count: u8 = if (verb == .quadratic) 3 else 4;
+                            curve.control_count = control_count;
+                            curve.controls[0] = reader.current;
+                            for (curve.controls[1..control_count], first..) |*control, index| control.* = reader.placed(@intCast(index));
+                            reader.next_point += control_count - 1;
+                            curve.piece_count = zui.paths.pieceCount(curve.controls[0..control_count], unit_weights[0..control_count], reader.tolerance);
+                            curve.next_piece = 1;
+                            curve.batch = .{};
+                            curve.from = reader.current_index;
+                            curve.to = reader.next_point - 1;
+                            reader.current = curve.controls[control_count - 1];
+                            reader.current_index = curve.to;
+                        }
+                    }
+
+                    /// The curve's next pieces' points, as `curvePoint` finds
+                    /// each, short of its last.
+                    fn findBatch(reader: *@This()) void {
+                        const curve = &reader.curve;
+                        const pieces: @Vector(batch_lanes, u32) = @as(@Vector(batch_lanes, u32), @splat(curve.next_piece)) + std.simd.iota(u32, batch_lanes);
+                        const amounts = @as(Lanes, @floatFromInt(pieces)) / @as(Lanes, @splat(@floatFromInt(curve.piece_count)));
+                        const xs, const ys = zui.paths.curvePoints(Lanes, curve.controls[0..curve.control_count], unit_weights[0..curve.control_count], amounts);
+                        const count: u8 = @intCast(@min(batch_lanes, curve.piece_count - curve.next_piece));
+                        curve.batch = .{ .xs = xs, .ys = ys, .amounts = amounts, .count = count };
+                        curve.next_piece += count;
+                    }
+
+                    inline fn placed(reader: *const @This(), index: u32) [2]f32 {
+                        const point = reader.points[index];
+                        return .{ reader.origin[0] + point[0], reader.origin[1] + point[1] };
+                    }
+
+                    inline fn keeps(reader: *@This(), point: [2]f32) bool {
+                        if (distanceSquared(reader.last_kept, point) < reader.shortest_squared) return false;
+                        reader.last_kept = point;
+                        return true;
                     }
                 };
             }
@@ -1170,7 +1295,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     .dashes = .of(paint.dashes, paint.dash_offset, pass.pixels_per_unit),
                     .clamped = clamped,
                 };
-                if (!(run.dashes == null and try run.straightPolyline(template))) {
+                if (!(run.dashes == null and try run.openSubpath(template))) {
                     var flattening = template;
                     while (flattening.next()) |step| switch (step) {
                         .start => |start| try run.subpath(&flattening, start),

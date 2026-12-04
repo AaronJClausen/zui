@@ -105,6 +105,32 @@ test "a quarter of a circle of radius 100 pixels takes 15 pieces at a weight of 
     try testing.expectEqual(119, paths.pieceCount(&controls, &.{ 1, 50, 1 }, 0.25));
 }
 
+test "curvePoints gives each lane the point curvePoint gives, bit for bit" {
+    const Lanes = @Vector(8, f32);
+    const cubic = [_][2]f32{ .{ -3.25, 7 }, .{ 130.5, -0.0 }, .{ -90, 41.75 }, .{ 12, 0.125 } };
+    const quadratic = [_][2]f32{ .{ 0, -0.0 }, .{ 100.125, 300 }, .{ -7, 1e-3 } };
+    const curves = [_]struct { controls: []const [2]f32, weights: []const f32 }{
+        .{ .controls = &cubic, .weights = &.{ 1, 1, 1, 1 } },
+        .{ .controls = &cubic, .weights = &.{ 1, 0.3, 2.5, 1 } },
+        .{ .controls = &quadratic, .weights = &.{ 1, 1, 1 } },
+        .{ .controls = &quadratic, .weights = &.{ 1, @sqrt(0.5), 1 } },
+    };
+    for (curves) |curve| for ([_]u32{ 3, 7, 61, 1024 }) |piece_count| {
+        var first: u32 = 0;
+        while (first < piece_count) : (first += 8) {
+            const pieces = @as(@Vector(8, u32), @splat(first)) + std.simd.iota(u32, 8);
+            const amounts = @as(Lanes, @floatFromInt(pieces)) / @as(Lanes, @splat(@floatFromInt(piece_count)));
+            const xs: [8]f32, const ys: [8]f32 = paths.curvePoints(Lanes, curve.controls, curve.weights, amounts);
+            const each_amount: [8]f32 = amounts;
+            for (each_amount, xs, ys) |amount, x, y| {
+                const alone = paths.curvePoint(curve.controls, curve.weights, amount);
+                try testing.expectEqual(@as(u32, @bitCast(alone[0])), @as(u32, @bitCast(x)));
+                try testing.expectEqual(@as(u32, @bitCast(alone[1])), @as(u32, @bitCast(y)));
+            }
+        }
+    };
+}
+
 test "pieces grow with the square root of the scale and stop at most_pieces" {
     const controls = [_][2]f32{ .{ 0, 0 }, .{ 50, 100 }, .{ 100, 0 } };
     const at_one = paths.pieceCount(&controls, &.{ 1, 1, 1 }, 0.25);

@@ -229,21 +229,36 @@ pub fn pieceCount(controls: []const [2]f32, weights: []const f32, tolerance: f32
 
 /// The point at `t` of a rational Bézier curve of 3 or 4 controls.
 pub fn curvePoint(controls: []const [2]f32, weights: []const f32, t: f32) [2]f32 {
-    const s = 1 - t;
-    const basis: [4]f32 = if (controls.len == 3)
-        .{ s * s, 2 * (s * t), t * t, 0 }
+    return curvePoints(f32, controls, weights, t);
+}
+
+/// `curvePoint` at each lane of `t`, `T` being `f32` or a vector of
+/// them: every lane's point is the one `curvePoint` gives, bit for bit.
+///
+/// ```zig
+/// const amounts: @Vector(8, f32) = .{ 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8 };
+/// const xs, const ys = zui.paths.curvePoints(@Vector(8, f32), &controls, &weights, amounts);
+/// ```
+pub fn curvePoints(comptime T: type, controls: []const [2]f32, weights: []const f32, t: T) [2]T {
+    const s = every(T, 1) - t;
+    const basis: [4]T = if (controls.len == 3)
+        .{ s * s, every(T, 2) * (s * t), t * t, every(T, 0) }
     else
-        .{ (s * s) * s, 3 * ((s * s) * t), 3 * (s * (t * t)), (t * t) * t };
-    var x: f32 = 0;
-    var y: f32 = 0;
-    var w: f32 = 0;
+        .{ (s * s) * s, every(T, 3) * ((s * s) * t), every(T, 3) * (s * (t * t)), (t * t) * t };
+    var x = every(T, 0);
+    var y = every(T, 0);
+    var w = every(T, 0);
     for (controls, weights, 0..) |control, weight, i| {
-        const b = basis[i] * weight;
-        x += b * control[0];
-        y += b * control[1];
+        const b = basis[i] * every(T, weight);
+        x += b * every(T, control[0]);
+        y += b * every(T, control[1]);
         w += b;
     }
     return .{ x / w, y / w };
+}
+
+fn every(comptime T: type, value: f32) T {
+    return if (@typeInfo(T) == .vector) @splat(value) else value;
 }
 
 /// How a `Flattening` reads a path, besides its columns.

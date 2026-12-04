@@ -118,4 +118,14 @@ counted when it ends; between its first and last segment, a line without
 a trail whose joints are all alike and that lies within the clip keeps
 its last points in one vector and writes each record whole; the chart
 from 10.5 M instructions to 2.0 M, the sparklines from 14.1 M to 8.7 M,
-the trail from 0.35 M to 0.18 M. Next: step 9, curves.
+the trail from 0.35 M to 0.18 M. Step 9 done: on a device that draws
+paths, an open subpath of `line`s, `quadratic`s and `cubic`s is read
+from its points as the straight polyline is, each curve's points found
+eight at a time by `zui.paths.curvePoints`, which gives each the point
+`curvePoint` gives bit for bit, so no point, record or pixel changes,
+which tests hold; the node graph from 9.9 M instructions to 2.7 M, the
+shapes between elements from 1.35 M to 0.64 M. After the four steps, per
+build: the chart 2.0 M instructions, the sparklines 8.6 M, the node
+graph 2.7 M, the trail 0.19 M, the shapes between elements 0.64 M. Next:
+the owner's measurement with `bench-vector` and `bench-compare` in
+benchmarking mode.
