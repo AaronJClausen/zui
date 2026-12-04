@@ -66,4 +66,12 @@ in.
 
 **Spec.** §13.6.2, §20.2.
 
-**Status.** Not started.
+**Status.** In progress. Step 1 done: a fill is flattened once, its
+pieces kept at the free end of the edge table, and its bands' edges
+counted and placed band by band in the outline's order, so its edges and
+pixels are the same; where they do not fit beside the table's edges,
+each band walks the outline again, as before. Callgrind, per build at a
+scale of 1 (`bench-vector -- --builds-only`): the sparklines from 42.3 M
+instructions to 24.7 M, the shapes between elements from 2.20 M to 2.01
+M; the icons' build from 1,610 µs to 494 µs. Next: step 2, the trail's
+colors.

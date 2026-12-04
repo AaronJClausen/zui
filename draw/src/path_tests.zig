@@ -473,6 +473,39 @@ test "a fill under a transform is cut into bands on the device, and keeps its ar
     try testing.expectApproxEqAbs(100, area, 0.5);
 }
 
+test "a fill's bands are the same when its outline is walked again for each band" {
+    var paths: Paths = .{};
+    const circle = zui.paths.Arc.of(.{ 20, 18 }, .{ 15, 22 }, 0, 2 * std.math.pi);
+    var points: [9][2]f32 = undefined;
+    var weights: [4]f32 = undefined;
+    points[0] = circle.startPoint();
+    for (0..4) |index| {
+        const conic = circle.conic(@intCast(index));
+        points[1 + 2 * index] = conic.control;
+        points[2 + 2 * index] = conic.end;
+        weights[index] = conic.weight;
+    }
+    paths.add(&points, &.{ .move, .conic, .conic, .conic, .conic, .close }, &weights, .{ .fill = .{ .color = white, .rule = .even_odd } });
+    paths.command(.{ .transform_begin = .{ .rotation = 0.3 } });
+    paths.commands[1].bounds = rect(10, 10, 20, 20);
+    paths.fill(&.{ .{ 15, 15 }, .{ 25, 12 }, .{ 27, 25 }, .{ 13, 28 }, .{ 20, 20 } }, half_white, .non_zero);
+    paths.command(.transform_end);
+
+    var roomy: Drawing(.sdr) = try .init(.{ 40, 36 }, .{});
+    defer roomy.deinit();
+    const once = try roomy.draw(&paths, on_device);
+    try testing.expect(once.diagnostics.bands >= 8);
+    var tight: Drawing(.sdr) = try .init(.{ 40, 36 }, .{ .edges = @intCast(once.edges.len) });
+    defer tight.deinit();
+    const walked = try tight.draw(&paths, on_device);
+    try testing.expectEqual(once.diagnostics.bands, walked.diagnostics.bands);
+    try testing.expectEqual(once.diagnostics.needed.get(.edges), walked.diagnostics.needed.get(.edges));
+    try testing.expectEqualSlices(zui_draw.FillEdge, once.edges, walked.edges);
+    try testing.expectEqual(once.primitives.len, walked.primitives.len);
+    for (once.primitives, walked.primitives) |made_once, made_walking| try testing.expectEqual(std.mem.toBytes(made_once), std.mem.toBytes(made_walking));
+    try testing.expectEqualSlices([4]u8, roomy.texels, tight.texels);
+}
+
 test "a path past a capacity is left out whole and counted, and the commands after it still drawn" {
     var paths: Paths = .{};
     var zig_zag: [12][2]f32 = undefined;

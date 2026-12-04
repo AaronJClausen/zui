@@ -2,6 +2,7 @@
 //! zig build bench-vector                 # print the table
 //! zig build bench-vector -- --frames 20  # time each build 20 times
 //! zig build bench-vector -- --scene trail # build only the trail
+//! zig build bench-vector -- --builds-only # the paths' builds at a scale of 1, for a profiler
 //! ```
 //!
 //! Always ReleaseFast. Builds the six scenes of lines, curves, shapes and
@@ -73,7 +74,7 @@ const Measurement = struct {
     builder_bytes: usize,
 };
 
-fn measure(comptime drawing: Drawing, gpa: std.mem.Allocator, io: Io, scene: *const vector_scenes.Scene, scale: f32, frames: usize, texels: [][4]u8) !Measurement {
+fn measure(comptime drawing: Drawing, gpa: std.mem.Allocator, io: Io, scene: *const vector_scenes.Scene, scale: f32, frames: usize, texels: [][4]u8, draws_reference: bool) !Measurement {
     const Ui = drawing.Ui();
     const Builder = zui_draw.SceneBuilder(Ui.RenderCommand);
     var counting: CountingAllocator = .{ .backing = gpa };
@@ -118,14 +119,14 @@ fn measure(comptime drawing: Drawing, gpa: std.mem.Allocator, io: Io, scene: *co
     const width: u32 = @intFromFloat(vector_scenes.viewport[0] * scale);
     const height: u32 = @intFromFloat(vector_scenes.viewport[1] * scale);
     const target: zui_draw.reference.SdrTarget = .{ .texels = texels[0 .. width * height], .width = width, .height = height };
-    var reference_min_ns: u64 = std.math.maxInt(u64);
-    for (0..3) |_| {
+    var reference_min_ns: u64 = if (draws_reference) std.math.maxInt(u64) else 0;
+    if (draws_reference) for (0..3) |_| {
         zui_draw.reference.clear(target, zui.Color.black);
         const start = Io.Timestamp.now(io, .awake);
         zui_draw.reference.drawScene(built, target, {});
         const end = Io.Timestamp.now(io, .awake);
         reference_min_ns = @min(reference_min_ns, @as(u64, @intCast(start.durationTo(end).nanoseconds)));
-    }
+    };
     if (counting.allocations != allocations_at_init) return error.BuilderAllocated;
     return .{
         .commands = frame.commands().len,
@@ -149,7 +150,7 @@ fn build(comptime drawing: Drawing, builder: anytype, frame: anytype) void {
 }
 
 fn usage() error{InvalidArgument} {
-    std.debug.print("usage: zig build bench-vector [-- --frames <count>] [--scene chart|sparklines|node_graph|icons|trail|connectors]\n", .{});
+    std.debug.print("usage: zig build bench-vector [-- --frames <count>] [--scene chart|sparklines|node_graph|icons|trail|connectors] [--builds-only]\n", .{});
     return error.InvalidArgument;
 }
 
@@ -159,10 +160,14 @@ pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     var frames: usize = 50;
     var only: ?vector_scenes.Kind = null;
+    var builds_only = false;
     var index: usize = 1;
     while (index < arguments.len) : (index += 2) {
         const value = if (index + 1 < arguments.len) arguments[index + 1] else "";
-        if (std.mem.eql(u8, arguments[index], "--frames")) {
+        if (std.mem.eql(u8, arguments[index], "--builds-only")) {
+            builds_only = true;
+            index -= 1;
+        } else if (std.mem.eql(u8, arguments[index], "--frames")) {
             frames = std.fmt.parseInt(usize, value, 10) catch return usage();
         } else if (std.mem.eql(u8, arguments[index], "--scene")) {
             only = std.meta.stringToEnum(vector_scenes.Kind, value) orelse return usage();
@@ -177,11 +182,11 @@ pub fn main(init: std.process.Init) !void {
     const out = &stdout_writer.interface;
     try out.print("{s:<30} {s:>5} {s:>8} {s:>8} {s:>12} {s:>8} {s:>11} {s:>11} {s:>13} {s:>11}\n", .{ "scene, in boxes", "scale", "points", "commands", "primitives", "KiB", "build min", "build med", "reference", "init KiB" });
     for (std.enums.values(vector_scenes.Kind)) |kind| {
-        if (only != null and only != kind) continue;
+        if (builds_only or (only != null and only != kind)) continue;
         var scene: vector_scenes.Scene = try .init(gpa, kind);
         defer scene.deinit(gpa);
         for (scales) |scale| {
-            const measured = try measure(.boxes, gpa, io, &scene, scale, frames, texels);
+            const measured = try measure(.boxes, gpa, io, &scene, scale, frames, texels, true);
             try out.print("{s:<30} {d:>5.2} {d:>8} {d:>8} {d:>12} {d:>8.1} {d:>9.1}us {d:>9.1}us {d:>10.2} ms {d:>11}\n", .{
                 kind.title(),
                 scale,
@@ -204,8 +209,8 @@ pub fn main(init: std.process.Init) !void {
         if (only != null and only != kind) continue;
         var scene: vector_scenes.Scene = try .init(gpa, kind);
         defer scene.deinit(gpa);
-        for (scales) |scale| {
-            const measured = try measure(.paths, gpa, io, &scene, scale, frames, texels);
+        for (if (builds_only) scales[0..1] else &scales) |scale| {
+            const measured = try measure(.paths, gpa, io, &scene, scale, frames, texels, !builds_only);
             var verdict_buffer: [32]u8 = undefined;
             const verdict = if (scale != 1) "" else verdict: {
                 const meets = microseconds(measured.build_median_ns) < budgetMicroseconds(kind) and measured.batches == 1;

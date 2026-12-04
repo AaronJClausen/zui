@@ -374,9 +374,18 @@ segments, bands, edges and batches, its build, the reference drawing it
 and the builder's memory, and at a scale of 1 whether its median build
 and one batch meet SPEC.md §20.2's budget, which the summary counts.
 `-- --scene <kind>` (`chart`, `sparklines`, `node_graph`, `icons`,
-`trail` or `connectors`) builds that scene alone. It fails on any
-allocation after `init` and on anything a frame or a scene leaves out; a
-budget missed is printed, not failed, until the budgets hold.
+`trail` or `connectors`) builds that scene alone. `-- --builds-only`
+builds the paths alone at a scale of 1, without the boxes or the
+reference, for a profiler: under Callgrind, each scene's path builds are
+the inclusive count of `buildWithPaths` over 3 + `--frames` builds,
+
+```sh
+valgrind --tool=callgrind <zui-draw-vector-bench> --builds-only --scene chart --frames 5
+```
+
+It fails on any allocation after `init` and on anything a frame or a
+scene leaves out; a budget missed is printed, not failed, until the
+budgets hold.
 
 ## What a build spends its time on
 

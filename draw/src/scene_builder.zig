@@ -922,29 +922,116 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// bottom within the clip, each made with the edges that cross
             /// its rows, each cut to them, so a band adds no winding to
             /// the rows of the next that its touched pixels reach.
+            ///
+            /// The outline is flattened once, its pieces kept at the free
+            /// end of the edge table; where they and the bands' edges do
+            /// not fit there together, each band walks the outline again.
             fn fillPath(pass: *Pass, template: zui.paths.Flattening, fill: PathPaint.Fill, clamped: *bool) Full!void {
                 if (isTransparent(fill.color)) return pass.cull();
                 if (!pass.device.paths) return pass.lowerFill(template, fill, clamped);
-                const to_device: ?primitives.AffineMap = if (pass.transform == 0) null else pass.builder.transform_storage[pass.transform].to_device;
+                const builder = pass.builder;
+                const to_device: ?primitives.AffineMap = if (pass.transform == 0) null else builder.transform_storage[pass.transform].to_device;
                 var top: f32 = std.math.inf(f32);
                 var bottom: f32 = -std.math.inf(f32);
+                const free_edges = builder.edge_storage.len - builder.edge_count;
+                var piece_count: usize = 0;
                 var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = to_device };
-                while (outline.next()) |piece| {
+                while (outline.next()) |piece| : (piece_count += 1) {
                     top = @min(top, piece[0][1], piece[1][1]);
                     bottom = @max(bottom, piece[0][1], piece[1][1]);
+                    if (piece_count < free_edges) builder.edge_storage[builder.edge_storage.len - 1 - piece_count] = .{ piece[0][0], piece[0][1], piece[1][0], piece[1][1] };
                 }
                 if (!(top < bottom)) return pass.cull();
                 const clip = pass.clip_box;
                 const first_band = bandIndex(@floor(@max(top, clip[1] - 1) / band_rows));
                 const last_band = bandIndex(@ceil(@min(bottom, clip[3] + 1) / band_rows));
                 const color = pass.deviceColor(fill.color, clamped);
-                var bands: u32 = 0;
-                var band = first_band;
-                while (band < last_band) : (band += 1) {
-                    if (try pass.fillBand(template, to_device, fill.rule, color, band, top, bottom)) bands += 1;
-                }
+                const kept_pieces: ?[]const primitives.FillEdge = if (piece_count <= free_edges) builder.edge_storage[builder.edge_storage.len - piece_count ..] else null;
+                const banded: ?u32 = if (kept_pieces) |pieces| try pass.fillBandsOfPieces(pieces, fill.rule, color, first_band, last_band, top, bottom) else null;
+                const bands = banded orelse bands: {
+                    var bands: u32 = 0;
+                    var band = first_band;
+                    while (band < last_band) : (band += 1) {
+                        if (try pass.fillBand(template, to_device, fill.rule, color, band, top, bottom)) bands += 1;
+                    }
+                    break :bands bands;
+                };
                 if (bands == 0) pass.cull();
-                pass.builder.diagnostics.bands += bands;
+                builder.diagnostics.bands += bands;
+            }
+
+            /// The bands from `first_band` to `last_band` cut from
+            /// `pieces`, the outline's, kept last to first at the end of
+            /// the edge table: each piece's edges counted into their bands,
+            /// then placed, band after band and in the outline's order
+            /// within each, as `fillBand` makes them. Null when the edges
+            /// would reach the pieces, or there are more bands than it
+            /// counts.
+            fn fillBandsOfPieces(pass: *Pass, pieces: []const primitives.FillEdge, rule: zui.FillRule, color: Color, first_band: i32, last_band: i32, top: f32, bottom: f32) Full!?u32 {
+                const builder = pass.builder;
+                if (last_band - first_band > most_bands) return null;
+                const band_count: usize = @intCast(@max(0, last_band - first_band));
+                var band_ends_storage: [most_bands]u32 = undefined;
+                const band_ends = band_ends_storage[0..band_count];
+                @memset(band_ends, 0);
+                var edge_total: usize = 0;
+                var index = pieces.len;
+                while (index > 0) {
+                    index -= 1;
+                    const range = pieceBands(pieces[index], first_band, last_band) orelse continue;
+                    for (band_ends[range[0]..range[1]]) |*count| count.* += 1;
+                    edge_total += range[1] - range[0];
+                }
+                const first_edge = builder.edge_count;
+                if (edge_total > builder.edge_storage.len - pieces.len - first_edge) return null;
+                builder.diagnostics.needed.getPtr(.edges).* += @intCast(edge_total);
+                var band_start = first_edge;
+                for (band_ends) |*end| {
+                    const count = end.*;
+                    end.* = band_start;
+                    band_start += count;
+                }
+                index = pieces.len;
+                while (index > 0) {
+                    index -= 1;
+                    const piece = pieces[index];
+                    const range = pieceBands(piece, first_band, last_band) orelse continue;
+                    for (band_ends[range[0]..range[1]], range[0]..) |*end, band_offset| {
+                        const row_top = @as(f32, @floatFromInt(first_band + @as(i32, @intCast(band_offset)))) * band_rows;
+                        builder.edge_storage[end.*] = cutEdge(piece, row_top, row_top + band_rows);
+                        end.* += 1;
+                    }
+                }
+                var kept_end = first_edge;
+                var start = first_edge;
+                var bands: u32 = 0;
+                for (band_ends, 0..) |end, band_offset| {
+                    defer start = end;
+                    if (end == start) continue;
+                    const edges = builder.edge_storage[start..end];
+                    var left: f32 = std.math.inf(f32);
+                    var right: f32 = -std.math.inf(f32);
+                    for (edges) |edge| {
+                        left = @min(left, edge[0], edge[2]);
+                        right = @max(right, edge[0], edge[2]);
+                    }
+                    const row_top = @as(f32, @floatFromInt(first_band + @as(i32, @intCast(band_offset)))) * band_rows;
+                    const bounds: [4]f32 = .{ @floor(left), @max(row_top, @floor(top)), @ceil(right), @min(row_top + band_rows, @ceil(bottom)) };
+                    const record = if (bounds[0] < bounds[2] and pass.touchesAnyDevicePixel(bounds)) try pass.addTouchingPrimitive() else null;
+                    const made = record orelse continue;
+                    if (kept_end != start) std.mem.copyForwards(primitives.FillEdge, builder.edge_storage[kept_end..][0..edges.len], edges);
+                    made.fill = .{
+                        .header = .{ .rule = rule, .clip = pass.clip },
+                        .bounds = bounds,
+                        .first_edge = kept_end,
+                        .edge_count = @intCast(edges.len),
+                        .color = color,
+                    };
+                    kept_end += @intCast(edges.len);
+                    bands += 1;
+                }
+                builder.edge_count = kept_end;
+                return bands;
             }
 
             /// Whether the band of rows `8 × band` to `8 × band + 8` was
@@ -957,18 +1044,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 var left: f32 = std.math.inf(f32);
                 var right: f32 = -std.math.inf(f32);
                 var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = to_device };
-                while (outline.next()) |piece| {
-                    const from, const to = piece;
-                    if (from[1] == to[1]) continue;
-                    const upper = @max(@min(from[1], to[1]), row_top);
-                    const lower = @min(@max(from[1], to[1]), row_bottom);
-                    if (!(upper < lower)) continue;
-                    const run = (to[0] - from[0]) / (to[1] - from[1]);
-                    const at_upper = from[0] + (upper - from[1]) * run;
-                    const at_lower = from[0] + (lower - from[1]) * run;
-                    try pass.appendEdge(if (from[1] < to[1]) .{ at_upper, upper, at_lower, lower } else .{ at_lower, lower, at_upper, upper });
-                    left = @min(left, at_upper, at_lower);
-                    right = @max(right, at_upper, at_lower);
+                while (outline.next()) |ends| {
+                    const piece: primitives.FillEdge = .{ ends[0][0], ends[0][1], ends[1][0], ends[1][1] };
+                    if (piece[1] == piece[3]) continue;
+                    if (!(@max(@min(piece[1], piece[3]), row_top) < @min(@max(piece[1], piece[3]), row_bottom))) continue;
+                    const edge = cutEdge(piece, row_top, row_bottom);
+                    try pass.appendEdge(edge);
+                    left = @min(left, edge[0], edge[2]);
+                    right = @max(right, edge[0], edge[2]);
                 }
                 if (builder.edge_count == first_edge) return false;
                 const bounds: [4]f32 = .{ @floor(left), @max(row_top, @floor(top)), @ceil(right), @min(row_bottom, @ceil(bottom)) };
@@ -1660,6 +1743,33 @@ const band_rows: f32 = 8;
 /// The shortest piece of a path, in pixels: a point nearer the one before
 /// it is dropped.
 const shortest_piece: f32 = 1.0 / 1024.0;
+
+/// The most bands a fill's rows within a clip, grown by a row each way,
+/// reach.
+const most_bands = target_side_limit / 8 + 2;
+
+/// The bands, as offsets from `first_band`, whose rows `piece` crosses,
+/// below `last_band`; null for none, or for a horizontal piece.
+fn pieceBands(piece: primitives.FillEdge, first_band: i32, last_band: i32) ?[2]usize {
+    if (piece[1] == piece[3]) return null;
+    const first = @max(first_band, bandIndex(@floor(@min(piece[1], piece[3]) / band_rows)));
+    const end = @min(last_band, bandIndex(@ceil(@max(piece[1], piece[3]) / band_rows)));
+    if (first >= end) return null;
+    return .{ @intCast(first - first_band), @intCast(end - first_band) };
+}
+
+/// The part of `piece`, which is not horizontal, from `row_top` to
+/// `row_bottom`, which it crosses, from its upper end to its lower.
+fn cutEdge(piece: primitives.FillEdge, row_top: f32, row_bottom: f32) primitives.FillEdge {
+    const from: [2]f32 = .{ piece[0], piece[1] };
+    const to: [2]f32 = .{ piece[2], piece[3] };
+    const upper = @max(@min(from[1], to[1]), row_top);
+    const lower = @min(@max(from[1], to[1]), row_bottom);
+    const run = (to[0] - from[0]) / (to[1] - from[1]);
+    const at_upper = from[0] + (upper - from[1]) * run;
+    const at_lower = from[0] + (lower - from[1]) * run;
+    return if (from[1] < to[1]) .{ at_upper, upper, at_lower, lower } else .{ at_lower, lower, at_upper, upper };
+}
 
 fn bandIndex(row_over_band_rows: f32) i32 {
     return @intFromFloat(std.math.clamp(row_over_band_rows, -0x1p22, 0x1p22));
