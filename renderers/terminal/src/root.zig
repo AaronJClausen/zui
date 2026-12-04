@@ -183,4 +183,5 @@ test {
     _ = @import("input.zig");
     _ = @import("terminal.zig");
     _ = @import("host.zig");
+    _ = @import("presentation.zig");
 }

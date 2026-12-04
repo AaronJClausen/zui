@@ -3,6 +3,7 @@ const zui = @import("zui");
 const Terminal = @import("terminal.zig").Terminal;
 const InputDecoder = @import("input.zig").InputDecoder;
 const cell_scale = @import("cells.zig").scale;
+const presentation = @import("presentation.zig");
 
 /// What a `HostWith` host does beyond the contract.
 pub const HostOptions = struct {
@@ -18,8 +19,12 @@ pub const Host = HostWith(.{});
 /// zui's host contract on the terminal the process runs in: raw mode on
 /// the alternate screen, input decoded from the bytes the terminal sends,
 /// waits until input, a resize, a wake or the instant `nextFrame` names.
-/// Its surface is `.terminal`: the window's size in cells and a writer on
-/// stdout, which `zui_terminal.Renderer` draws through. Its records declare
+/// It keeps a frame clock at 60 Hz: a terminal reports no vblank, so a tick
+/// is every sixtieth of a second from `init`, a record predicts the next
+/// one, `.next_display_frame` waits for it, and a frame is shown when its
+/// bytes are flushed, inside synchronized output so the terminal shows it
+/// whole. A resize appends `.redraw` to the next record. Its surface is
+/// `.terminal`: the window's size in cells and a writer on stdout, which `zui_terminal.Renderer` draws through. Its records declare
 /// the cell as their scale, `zui_terminal.scale`, and a viewport of the
 /// cells at that scale and the record's zoom. Ctrl+C reaches the
 /// application as a key and a `.terminate_requested` lifecycle event, and
@@ -45,15 +50,23 @@ pub fn HostWith(comptime options: HostOptions) type {
         io: std.Io,
         terminal: Terminal,
         decoder: InputDecoder = .{},
-        output: std.Io.File.Writer,
+        output: presentation.StampedOutput,
+        frame_clock: presentation.TickClock = .{},
         output_buffer: [64 * 1024]u8 = undefined,
         read_buffer: [4096]u8 = undefined,
         closed: bool = false,
 
         pub fn init(self: *Self, io: std.Io, window: zui.WindowOptions) !void {
             _ = window;
-            self.* = .{ .io = io, .terminal = try Terminal.enter(io), .output = undefined };
-            self.output = std.Io.File.stdout().writer(io, &self.output_buffer);
+            self.initOn(io, try Terminal.enter(io));
+        }
+
+        /// `init` on a terminal that `Terminal.attach` made, which a program
+        /// drives over pipes or a pseudo-terminal.
+        pub fn initOn(self: *Self, io: std.Io, terminal: Terminal) void {
+            self.* = .{ .io = io, .terminal = terminal, .output = undefined };
+            self.output = .init(terminal.stdout, io, &self.output_buffer);
+            self.frame_clock = .{ .origin = terminal.now() };
         }
 
         pub fn deinit(self: *Self) void {
@@ -70,7 +83,9 @@ pub fn HostWith(comptime options: HostOptions) type {
             std.debug.assert(window == .main);
             const at = self.terminal.now();
             self.decoder.feed(self.terminal.readAvailable(&self.read_buffer), at);
-            return self.recordDecoded(at, self.terminal.size(), record);
+            if (!self.recordDecoded(at, self.terminal.size(), record)) return false;
+            if (self.terminal.takeResize()) record.append(.redraw);
+            return true;
         }
 
         /// Ends a wait from any thread; a wake while the loop is not waiting
@@ -83,12 +98,33 @@ pub fn HostWith(comptime options: HostOptions) type {
         /// comes without waiting for input.
         pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
             if (self.closed) return;
-            self.terminal.wait(next);
+            self.terminal.wait(switch (next) {
+                .next_display_frame => .{ .at = self.frame_clock.nextTickAfter(self.terminal.now()) },
+                else => next,
+            });
+        }
+
+        /// A fixed 60 Hz: the next tick, the interval and the last frame
+        /// flushed. A terminal is always ready for a frame; a write to a slow
+        /// one blocks the submit instead.
+        pub fn zuiFrameClock(self: *Self, window: zui.WindowId) zui.FrameClock {
+            std.debug.assert(window == .main);
+            return .{
+                .predicted = self.frame_clock.nextTickAfter(self.terminal.now()),
+                .refresh_ns = presentation.refresh_ns,
+                .shown = self.output.lastShown(),
+            };
+        }
+
+        /// Names the frame the next flush of the output shows.
+        pub fn zuiPresenting(self: *Self, window: zui.WindowId, frame: zui.PresentedFrame) void {
+            std.debug.assert(window == .main);
+            self.output.expectFlushOf(frame.frame);
         }
 
         pub fn zuiSurface(self: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
-            return self.terminal.surface(&self.output.interface);
+            return self.terminal.surface(self.output.writer());
         }
 
         /// A terminal has no cursor shapes and no IME window to place.
@@ -99,7 +135,7 @@ pub fn HostWith(comptime options: HostOptions) type {
         fn recordDecoded(self: *Self, at: zui.Instant, size_in_cells: [2]u16, record: *zui.RecordBuilder) bool {
             if (self.closed) return false;
             const zoom = record.params.zoom;
-            record.begin(.{ .now = at, .scale = cell_scale, .viewport = .{
+            record.begin(.{ .now = at, .predicted = self.frame_clock.nextTickAfter(at), .scale = cell_scale, .viewport = .{
                 @as(f32, @floatFromInt(size_in_cells[0])) / (cell_scale[0] * zoom),
                 @as(f32, @floatFromInt(size_in_cells[1])) / (cell_scale[1] * zoom),
             } });
@@ -156,6 +192,18 @@ test "a poll records what was typed in a viewport of whole cells" {
     try std.testing.expectEqual(zui.Key.h, recorded[0].key_down.key);
     try std.testing.expectEqualStrings("hé", recorded[recorded.len - 1].text);
     try std.testing.expect(recorded[recorded.len - 1].text.ptr == builder.text_buffer.ptr);
+}
+
+test "a record predicts the next tick of its frame clock, after the instant it was polled" {
+    var host = testHost(.{});
+    var events: [8]zui.Event = undefined;
+    var text: [8]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+    try std.testing.expect(host.recordDecoded(.fromNanoseconds(5), .{ 10, 3 }, &builder));
+    try std.testing.expectEqual(zui.Instant.fromNanoseconds(presentation.refresh_ns), builder.params.predicted.?);
+    host.frame_clock.origin = .fromNanoseconds(100);
+    try std.testing.expect(host.recordDecoded(.fromNanoseconds(100 + presentation.refresh_ns), .{ 10, 3 }, &builder));
+    try std.testing.expectEqual(zui.Instant.fromNanoseconds(100 + 2 * presentation.refresh_ns), builder.params.predicted.?);
 }
 
 test "close ends the run at the next poll" {

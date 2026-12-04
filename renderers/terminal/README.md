@@ -93,6 +93,25 @@ macOS a resize's SIGWINCH writes to the same pipe, so it ends the wait
 at once and the next frame is drawn at the new size; an idle wait never
 wakes on its own.
 
+The host keeps a frame clock (`zuiFrameClock`, `zuiPresenting`) at a
+fixed 60 Hz, since a terminal reports no vblank: ticks fall every
+sixtieth of a second from `init`, each record's `predicted` is the next
+tick after it was polled, and `zuiWait(.next_display_frame)` ends at
+that tick, or earlier at input, a resize or a wake. `zuiPresenting`
+names the frame the next flush of the host's output writer shows, and
+`shown` is the instant that flush finished. Each frame is written inside
+synchronized output (`CSI ? 2026 h` to `CSI ? 2026 l`), so a terminal
+that supports it shows the whole frame at once and one that does not
+ignores the mode. A resize appends one `.redraw` to the next record
+(SIGWINCH on Linux and macOS, the console's buffer-size record on
+Windows); the terminal's focus reports stay environment changes.
+`Terminal.wait` alone, with no clock, returns at once for
+`.next_display_frame`. `Terminal.attach` and `Host.initOn` serve a host
+on pipes or a pseudo-terminal of the program's own, as the pacing checks
+of `src/conformance.zig` drive it; they are not available on Windows. An
+application with nothing animating asks for `.on_event`, and the wait
+polls with no timeout: no tick wakes it.
+
 Layout stays in pixel-like units: a cell is 8×16 units, so a UI written
 for a pixel renderer still lays out sensibly. The cell has one source,
 `zui_terminal.scale`, `.{ 1.0 / 8.0, 1.0 / 16.0 }`: the host declares it

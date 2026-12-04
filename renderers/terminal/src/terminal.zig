@@ -19,6 +19,8 @@ pub const Terminal = struct {
     stdout: std.Io.File,
     /// Left over from a UTF-16 surrogate pair split across console records.
     pending_high_surrogate: ?u16 = null,
+    /// A console resize record, read by `readAvailable`, that `takeResize` has not reported.
+    console_resized: if (is_windows) bool else void = if (is_windows) false else {},
 
     pub fn enter(io: std.Io) !Terminal {
         if (restoration.armed.load(.acquire)) return error.TerminalAlreadyEntered;
@@ -30,6 +32,19 @@ pub const Terminal = struct {
         }
         errdefer self.leave();
         try self.stdout.writeStreamingAll(io, screen.enter_sequence);
+        return self;
+    }
+
+    /// Serves `stdin` and `stdout` as a terminal without changing their
+    /// modes or drawing the alternate screen, so a program can drive a host
+    /// over pipes or a pseudo-terminal it owns. A resize signal and a wake
+    /// reach it as they reach an entered terminal, and `leave` ends it. Not
+    /// available on Windows, whose console has no such streams.
+    pub fn attach(io: std.Io, stdin: std.Io.File, stdout: std.Io.File) !Terminal {
+        if (is_windows) return error.Unsupported;
+        var self: Terminal = .{ .io = io, .stdin = stdin, .stdout = stdout };
+        try self.openWakePipe();
+        handleSignals();
         return self;
     }
 
@@ -78,8 +93,19 @@ pub const Terminal = struct {
         return .{ .context = &wake, .wakeFn = Wake.wakeFrom };
     }
 
+    /// Whether the terminal was resized since the last call.
+    pub fn takeResize(self: *Terminal) bool {
+        if (is_windows) {
+            defer self.console_resized = false;
+            return self.console_resized;
+        }
+        return wake.resized.swap(false, .acq_rel);
+    }
+
     /// Sleeps as `next` says: not at all, until its instant, or until input,
-    /// a resize or a wake.
+    /// a resize or a wake. A terminal reports no display frames, so
+    /// `.next_display_frame` returns at once, as for any host without a
+    /// frame clock; the host turns it into the instant of its next tick.
     pub fn wait(self: *Terminal, next: zui.NextFrame) void {
         const timeout_milliseconds: ?u32 = switch (next) {
             .immediately, .next_display_frame => return,
@@ -130,9 +156,7 @@ pub const Terminal = struct {
 
     fn enterPosix(self: *Terminal) !void {
         const original = try posix.tcgetattr(self.stdin.handle);
-        var pipe_ends: [2]posix.fd_t = undefined;
-        if (posix.errno(posix.system.pipe(&pipe_ends)) != .SUCCESS) return error.PipeFailed;
-        wake = .{ .read_end = pipe_ends[0], .write_end = pipe_ends[1] };
+        try self.openWakePipe();
         errdefer wake.close();
 
         var raw = original;
@@ -152,6 +176,13 @@ pub const Terminal = struct {
         handleSignals();
     }
 
+    fn openWakePipe(self: *Terminal) !void {
+        _ = self;
+        var pipe_ends: [2]posix.fd_t = undefined;
+        if (posix.errno(posix.system.pipe(&pipe_ends)) != .SUCCESS) return error.PipeFailed;
+        wake = .{ .read_end = pipe_ends[0], .write_end = pipe_ends[1] };
+    }
+
     /// With ENABLE_VIRTUAL_TERMINAL_INPUT, keys and mouse reports arrive as
     /// the same VT sequences a POSIX terminal sends, carried one UTF-16 unit
     /// per key record. Records are only read once counted, so this never
@@ -166,6 +197,7 @@ pub const Terminal = struct {
 
         var length: usize = 0;
         for (records[0..record_count]) |record| {
+            if (record.EventType == WINDOW_BUFFER_SIZE_EVENT) self.console_resized = true;
             if (record.EventType != KEY_EVENT) continue;
             const key = record.Event.KeyEvent;
             if (key.bKeyDown == .FALSE or key.uChar == 0) continue;
@@ -304,6 +336,7 @@ fn onEndingSignal(signal: posix.SIG) callconv(.c) void {
 }
 
 fn onResize(_: posix.SIG) callconv(.c) void {
+    wake.resized.store(true, .release);
     wake.wake();
 }
 
@@ -339,6 +372,8 @@ const Wake = if (is_windows) struct {
     /// holds at most one byte and a write never blocks, not even in a
     /// signal handler.
     pending: std.atomic.Value(bool) = .init(false),
+    /// Set by a resize signal until `takeResize` reports it.
+    resized: std.atomic.Value(bool) = .init(false),
 
     fn wakeFrom(context: *anyopaque) void {
         const self: *@This() = @ptrCast(@alignCast(context));
@@ -384,6 +419,7 @@ const ENABLE_WINDOW_INPUT = 0x0008;
 const ENABLE_EXTENDED_FLAGS = 0x0080;
 const ENABLE_VIRTUAL_TERMINAL_INPUT = 0x0200;
 const KEY_EVENT = 0x0001;
+const WINDOW_BUFFER_SIZE_EVENT = 0x0004;
 const FOCUS_EVENT = 0x0010;
 
 const KEY_EVENT_RECORD = extern struct {

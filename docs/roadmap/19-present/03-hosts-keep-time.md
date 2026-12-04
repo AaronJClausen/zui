@@ -56,16 +56,16 @@ only for the Windows slice.
 **Spec.** §6.6, §16.3; the frame clock as `19-present:01-contract`
 writes it.
 
-**Status.** In progress: slices 1 (Wayland) and 2 (X11) done. The
-Wayland host keeps a frame clock for each window: it binds
-`wp_presentation`, asks in `zuiPresenting` for the frame callback and a
-feedback (up to four in flight, the rest counted) carried by the frame's
-commit, reports `shown`, `refresh_ns` and `predicted` (the first refresh
-after now) in `zuiFrameClock` and each record, holds `ready` while its
-last frame is unanswered (past 100 ms, as for a hidden window, ready
-only for input), ends `zuiWait(.next_display_frame)` at the answer or
-the predicted refresh, and appends one `.redraw` on a configure. The X11
-host does the same through the Present extension, opening
+**Status.** In progress: slices 1 (Wayland), 2 (X11) and 3 (the
+terminal) done. The Wayland host keeps a frame clock for each window: it
+binds `wp_presentation`, asks in `zuiPresenting` for the frame callback
+and a feedback (up to four in flight, the rest counted) carried by the
+frame's commit, reports `shown`, `refresh_ns` and `predicted` (the first
+refresh after now) in `zuiFrameClock` and each record, holds `ready`
+while its last frame is unanswered (past 100 ms, as for a hidden window,
+ready only for input), ends `zuiWait(.next_display_frame)` at the answer
+or the predicted refresh, and appends one `.redraw` on a configure. The
+X11 host does the same through the Present extension, opening
 `libxcb-present.so.0` at run time (nothing more linked): each window
 selects `PresentCompleteNotify`, `zuiPresenting` sends a
 `PresentNotifyMSC` for the blank after the last one reported (up to four
@@ -86,12 +86,27 @@ predicts nothing. The Linux `Host` forwards both clocks. The gated tests
 refresh measured at 143.98 Hz and 240 frames paced by
 `.next_display_frame` in 1.667 s, 143.98 frames a second (another run,
 137.7, a few frames taking two blanks); the X11 conformance suite gains
-ten tests, nine of them driving the blanks by hand. Remaining: the
-terminal, the web and Windows; acknowledging a configure in the commit
-of the frame drawn at its size, with `unacknowledged_size` (possibly
-with `19-present:04-loss-and-resize`); two displays at different rates;
-on real Xorg, a check that a `NotifyMSC` is not reported a blank late;
-and the jitter, before and after. A hidden window beside an idle one
-wakes the wait at each predicted refresh, since the loop asks
+ten tests, nine of them driving the blanks by hand. The terminal host
+(`renderers/terminal/`) keeps a frame clock at a fixed 60 Hz: ticks
+every sixtieth of a second from `init`, `predicted` the next tick after
+the poll, `zuiWait(.next_display_frame)` ending at it (or at input, a
+resize or a wake, ready always, since a write to a slow terminal blocks
+the submit), `shown` the instant the frame's flush finished (a stamping
+output writer, read from any thread), each frame already inside
+synchronized output (`Screen.present`), and one `.redraw` appended on a
+resize (SIGWINCH, the console's buffer-size record on Windows, not
+compiled here beyond `zig build check`). `Terminal.attach` and
+`Host.initOn` serve a host on pipes; the package's `conformance` step
+passes `findPacingViolation` on one, checks every frame arrives inside
+synchronized output, a resize appends one `.redraw`, and an idle
+`.on_event` wait sleeps through six ticks until a wake and ends at once
+for input or a wake: sixty frames paced by `.next_display_frame` took a
+second, 59.97 frames a second. Remaining: the web and Windows;
+acknowledging a configure in the commit of the frame drawn at its size,
+with `unacknowledged_size` (possibly with
+`19-present:04-loss-and-resize`); two displays at different rates; on
+real Xorg, a check that a `NotifyMSC` is not reported a blank late; and
+the jitter, before and after. A hidden window beside an idle one wakes
+the wait at each predicted refresh, since the loop asks
 `.next_display_frame` for the hidden one; an idle application's CPU is
 to be measured with the other hosts.
