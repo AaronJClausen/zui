@@ -107,6 +107,7 @@ pub const Face = enum {
 };
 
 /// How wide an outline, a divider and a rim are drawn: 0, 1, 1.5 and 2.
+/// An outline that shows a state is never narrower than 1.
 pub const BorderWidth = enum { none, thin, medium, thick };
 
 /// How precisely the user points: `coarse`, a finger, raises every target
@@ -623,7 +624,8 @@ pub fn PartAppearance(comptime ExtraRoles: type) type {
         surface: ?Choice = null,
         text: ?Choice = null,
         icon: ?Choice = null,
-        /// Drawn `outline_width` wide while the part is not focused.
+        /// Drawn while the part is not focused, `outline_width` wide in
+        /// `outline_muted` or `rim` and `state_outline_width` in any other.
         outline: ?Choice = null,
         /// A part of the same component, as an enum literal. A part that
         /// draws text or an icon names one; an outline without one is drawn
@@ -826,7 +828,14 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         control_heights: std.EnumArray(ControlSize, f32) = .initFill(0),
         /// The side of the icon a control of each size draws.
         icon_sizes: std.EnumArray(ControlSize, f32) = .initFill(0),
+        /// The border width factor's: an `outline_muted` edge, a rim and a
+        /// divider are drawn this wide, and not at all at 0.
         outline_width: f32 = 0,
+        /// Every other outline shows a state, and is drawn this wide:
+        /// `outline_width`, but never below 1.
+        state_outline_width: f32 = 0,
+        /// Wider than `state_outline_width`, so the ring never reads as a
+        /// border.
         focus_ring_width: f32 = 0,
         /// The gap between a part's edge and its focus ring.
         focus_ring_offset: f32 = 0,
@@ -918,9 +927,18 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             if (draws_focus_ring) {
                 result.decoration.border = .{ .color = self.colors.get(state).get(.focus), .widths = .all(self.focus_ring_width), .offset = self.focus_ring_offset };
             } else if (colors.outline) |outline| {
-                result.decoration.border = .{ .color = self.colorOf(outline, state), .widths = .all(self.outline_width) };
+                const width = if (comptime showsState(outline)) self.state_outline_width else self.outline_width;
+                if (width > 0) result.decoration.border = .{ .color = self.colorOf(outline, state), .widths = .all(width) };
             }
             return result;
+        }
+
+        /// Every outline but a muted edge or a rim: `outline` and `focus`,
+        /// which have a contrast target, and a role such as `accent` that
+        /// marks a selection, which would vanish with the factor at none.
+        fn showsState(comptime choice: anytype) bool {
+            const role = choice.colorRole() orelse return true;
+            return role != .outline_muted and role != .rim;
         }
 
         fn colorOf(self: *const Self, comptime choice: anytype, comptime state: WidgetState) Ui.Color {

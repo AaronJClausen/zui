@@ -1121,7 +1121,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .slider_empty => sized(skin.styled(.slider_empty, state), .{ 0, slider_track_thickness }),
                 .slider_thumb => thumb: {
                     var thumb = sized(skin.styled(.slider_thumb, state), @splat(slider_thumb_side));
-                    if (thumb.border) |*border| border.widths = .all(slider_thumb_border_width);
+                    if (thumb.border) |*border| border.widths = .all(slider_thumb_border_in_state_outlines * tokens.state_outline_width);
                     break :thumb thumb;
                 },
                 .slider_bubble => bubble: {
@@ -1140,7 +1140,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .text_field => sized(skin.styled(.text_field, state), .{ 0, medium_height }),
                 .text_field_error => field: {
                     var field = sized(skin.styled(.text_field_error, state), .{ 0, medium_height });
-                    if (field.border) |*border| border.widths = .all(text_field_error_border_width);
+                    if (field.border) |*border| border.widths = .all(text_field_error_border_in_state_outlines * tokens.state_outline_width);
                     break :field field;
                 },
                 .text_field_placeholder => skin.styled(.text_field_placeholder, state),
@@ -1165,7 +1165,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 },
                 .card_title => skin.styled(.card_title, state),
                 .card_body => skin.styled(.card_body, state),
-                .divider => sized(skin.styled(.divider, state), .{ divider_thickness, 0 }),
+                .divider => sized(skin.styled(.divider, state), .{ tokens.outline_width, 0 }),
                 .divider_label => skin.styled(.divider_label, state),
                 .scroll_area => skin.styled(.scroll_area, state),
                 .scroll_track => track: {
@@ -1212,8 +1212,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .radio_group => skin.styled(.radio_group, state),
                 .radio_group_horizontal => skin.styled(.radio_group_horizontal, state),
                 .radio => sized(skin.styled(.radio, state), .{ tokens.target_floors.get(.pointer), tokens.control_heights.get(.small) }),
-                .radio_circle => skin.radioCircle(.radio_circle, checkbox_border_width, state),
-                .radio_circle_selected => skin.radioCircle(.radio_circle_selected, radio_ring_width, state),
+                .radio_circle => skin.radioCircle(.radio_circle, skin.checkboxBorderWidth(), state),
+                .radio_circle_selected => skin.radioCircle(.radio_circle_selected, skin.checkboxBorderWidth() + radio_mark_ring_widening, state),
                 .segmented => sized(skin.styled(.segmented, state), .{ 0, medium_height }),
                 .segment => sized(skin.styled(.segment, state), .{ 0, skin.pillHeight() }),
                 .segment_selected => sized(skin.styled(.segment_selected, state), .{ 0, skin.pillHeight() }),
@@ -1223,7 +1223,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     thumb.motion = .{ .spring = tokens.motion.toggle };
                     break :thumb thumb;
                 },
-                .segmented_separator => sized(skin.styled(.segmented_separator, state), .{ divider_thickness, segmented_separator_share }),
+                .segmented_separator => sized(skin.styled(.segmented_separator, state), .{ tokens.outline_width, segmented_separator_share }),
                 .number_stepper => sized(skin.styled(.number_stepper, state), .{ 0, medium_height }),
                 .number_stepper_value => skin.styled(.number_stepper_value, state),
                 .number_stepper_unit => skin.styled(.number_stepper_unit, state),
@@ -1279,7 +1279,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .menu_icon => sized(skin.styled(.menu_icon, state), .{ small_icon, 0 }),
                 .menu_shortcut => skin.styled(.menu_shortcut, state),
                 .menu_check => sized(withGlyph(skin.styled(.menu_check, state), "•"), .{ small_icon, 0 }),
-                .menu_separator => sized(skin.styled(.menu_separator, state), .{ 0, divider_thickness }),
+                .menu_separator => sized(skin.styled(.menu_separator, state), .{ 0, tokens.outline_width }),
                 .menu_section => skin.styled(.menu_section, state),
                 .popover => panel: {
                     var panel = sized(skin.lifted(.popover, state, .floating), .{ popover_greatest_width, 0 });
@@ -1343,11 +1343,11 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .badge_success => skin.badge(.badge_success, state),
                 .badge_warning => skin.badge(.badge_warning, state),
                 .badge_danger => skin.badge(.badge_danger, state),
-                .badge_dot => ringed(sized(skin.styled(.badge_dot, state), @splat(badge_dot_side + 2 * surface_ring_width))),
-                .badge_dot_accent => ringed(sized(skin.styled(.badge_dot_accent, state), @splat(badge_dot_side + 2 * surface_ring_width))),
-                .badge_dot_success => ringed(sized(skin.styled(.badge_dot_success, state), @splat(badge_dot_side + 2 * surface_ring_width))),
-                .badge_dot_warning => ringed(sized(skin.styled(.badge_dot_warning, state), @splat(badge_dot_side + 2 * surface_ring_width))),
-                .badge_dot_danger => ringed(sized(skin.styled(.badge_dot_danger, state), @splat(badge_dot_side + 2 * surface_ring_width))),
+                .badge_dot => skin.ringed(sized(skin.styled(.badge_dot, state), @splat(badge_dot_side + 2 * skin.surfaceRingWidth()))),
+                .badge_dot_accent => skin.ringed(sized(skin.styled(.badge_dot_accent, state), @splat(badge_dot_side + 2 * skin.surfaceRingWidth()))),
+                .badge_dot_success => skin.ringed(sized(skin.styled(.badge_dot_success, state), @splat(badge_dot_side + 2 * skin.surfaceRingWidth()))),
+                .badge_dot_warning => skin.ringed(sized(skin.styled(.badge_dot_warning, state), @splat(badge_dot_side + 2 * skin.surfaceRingWidth()))),
+                .badge_dot_danger => skin.ringed(sized(skin.styled(.badge_dot_danger, state), @splat(badge_dot_side + 2 * skin.surfaceRingWidth()))),
                 .readout => skin.styled(.readout, state),
                 .readout_unit => skin.styled(.readout_unit, state),
                 .spinner_track => skin.styled(.spinner_track, state),
@@ -1375,10 +1375,10 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .avatar_xlarge => sized(skin.styled(.avatar_xlarge, state), .{ avatar_sides.get(.xlarge), 0 }),
                 inline .avatar_blue, .avatar_violet, .avatar_rose, .avatar_coral, .avatar_amber, .avatar_green, .avatar_teal, .avatar_graphite => |category_part| skin.categorical(comptime categoryOfAvatar(category_part)),
                 .avatar_overflow => skin.styled(.avatar_overflow, state),
-                .avatar_stack => ringed(skin.styled(.avatar_stack, state)),
-                .avatar_presence_online => ringed(skin.styled(.avatar_presence_online, state)),
-                .avatar_presence_away => ringed(skin.styled(.avatar_presence_away, state)),
-                .avatar_presence_offline => ringed(skin.styled(.avatar_presence_offline, state)),
+                .avatar_stack => skin.ringed(skin.styled(.avatar_stack, state)),
+                .avatar_presence_online => skin.ringed(skin.styled(.avatar_presence_online, state)),
+                .avatar_presence_away => skin.ringed(skin.styled(.avatar_presence_away, state)),
+                .avatar_presence_offline => skin.ringed(skin.styled(.avatar_presence_offline, state)),
                 .progress_track => sized(skin.styled(.progress_track, state), .{ 0, progress_track_thickness }),
                 .progress_fill => fill: {
                     var fill = skin.styled(.progress_fill, state);
@@ -1402,7 +1402,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .table_row => skin.tableRow(.table_row, state),
                 .table_row_selected => skin.tableRow(.table_row_selected, state),
                 .table_cell_numeric => skin.styled(.table_cell_numeric, state),
-                .table_resize_handle => sized(skin.styled(.table_resize_handle, state), .{ @max(resize_hit_width, tokens.target_floors.get(.pointer)), resize_line_thickness }),
+                .table_resize_handle => sized(skin.styled(.table_resize_handle, state), .{ @max(resize_hit_width, tokens.target_floors.get(.pointer)), tokens.state_outline_width }),
                 .tree_row => skin.treeRow(.tree_row, state),
                 .tree_row_selected => skin.treeRow(.tree_row_selected, state),
                 .tree_chevron_expanded, .tree_chevron_collapsed => chevron: {
@@ -1410,15 +1410,15 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     chevron.motion = .{ .tween = tokens.motion.disclosure };
                     break :chevron chevron;
                 },
-                .tree_guide => sized(skin.styled(.tree_guide, state), .{ divider_thickness, 0 }),
-                .split_divider => sized(skin.styled(.split_divider, state), .{ divider_thickness, @max(resize_hit_width, tokens.target_floors.get(.pointer)) }),
-                .split_divider_active => sized(skin.styled(.split_divider_active, state), .{ split_divider_active_thickness, @max(resize_hit_width, tokens.target_floors.get(.pointer)) }),
+                .tree_guide => sized(skin.styled(.tree_guide, state), .{ tokens.outline_width, 0 }),
+                .split_divider => sized(skin.styled(.split_divider, state), .{ tokens.outline_width, @max(resize_hit_width, tokens.target_floors.get(.pointer)) }),
+                .split_divider_active => sized(skin.styled(.split_divider_active, state), .{ split_divider_active_in_state_outlines * tokens.state_outline_width, @max(resize_hit_width, tokens.target_floors.get(.pointer)) }),
                 .toolbar => bar: {
                     var bar = sized(skin.styled(.toolbar, state), .{ 0, tokens.control_heights.get(.large) });
                     if (bar.border) |*border| border.widths = .{ .bottom = tokens.outline_width };
                     break :bar bar;
                 },
-                .toolbar_separator => sized(skin.styled(.toolbar_separator, state), .{ divider_thickness, toolbar_separator_length }),
+                .toolbar_separator => sized(skin.styled(.toolbar_separator, state), .{ tokens.outline_width, toolbar_separator_length }),
                 .status_bar => bar: {
                     var bar = sized(skin.styled(.status_bar, state), .{ 0, status_bar_height });
                     if (bar.border) |*border| border.widths = .{ .top = tokens.outline_width };
@@ -1448,14 +1448,14 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .property_label => skin.styled(.property_label, state),
                 .property_changed => sized(skin.styled(.property_changed, state), @splat(property_changed_side)),
                 .color_plane => sized(skin.styled(.color_plane, state), .{ color_plane_width, color_plane_height }),
-                .color_gamut_edge => sized(skin.styled(.color_gamut_edge, state), .{ divider_thickness, 0 }),
+                .color_gamut_edge => sized(skin.styled(.color_gamut_edge, state), .{ data_guide_thickness, 0 }),
                 .color_hue_strip => skin.colorStrip(.color_hue_strip, state),
                 .color_alpha_strip => skin.colorStrip(.color_alpha_strip, state),
                 .color_checker => sized(skin.styled(.color_checker, state), @splat(color_checker_side)),
                 .color_handle => handle: {
                     var handle = sized(skin.styled(.color_handle, state), @splat(color_handle_side));
-                    handle.border = .{ .color = Ui.Color.white, .widths = .all(color_handle_border_width) };
-                    handle.shadow = .{ .color = faded(tokens.colors.get(.idle).get(.shadow), color_handle_ring_share), .spread = color_handle_ring_width };
+                    handle.border = .{ .color = Ui.Color.white, .widths = .all(color_handle_border_in_state_outlines * tokens.state_outline_width) };
+                    handle.shadow = .{ .color = faded(tokens.colors.get(.idle).get(.shadow), color_handle_ring_share), .spread = tokens.state_outline_width };
                     break :handle handle;
                 },
                 .color_swatch => sized(skin.styled(.color_swatch, state), @splat(color_swatch_side)),
@@ -1472,20 +1472,16 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .calendar_next => sized(withGlyph(skin.styled(.calendar_navigation, state), ">"), .{ small_icon, tokens.control_heights.get(.small) }),
                 .calendar_weekday => sized(skin.styled(.calendar_weekday, state), .{ medium_height, tokens.control_heights.get(.small) }),
                 .calendar_day => sized(skin.styled(.calendar_day, state), @splat(medium_height)),
-                .calendar_today => today: {
-                    var today = sized(skin.styled(.calendar_today, state), @splat(medium_height));
-                    if (today.border) |*border| border.widths = .all(calendar_today_ring_width);
-                    break :today today;
-                },
+                .calendar_today => sized(skin.styled(.calendar_today, state), @splat(medium_height)),
                 .calendar_day_selected => sized(skin.styled(.calendar_day_selected, state), @splat(medium_height)),
                 .calendar_day_in_range => sized(skin.styled(.calendar_day_in_range, state), @splat(medium_height)),
                 .calendar_day_outside => sized(skin.styled(.calendar_day_outside, state), @splat(medium_height)),
                 .time_field => sized(skin.styled(.time_field, state), .{ 0, medium_height }),
                 .time_segment => sized(skin.styled(.time_segment, state), @splat(tokens.target_floors.get(.pointer))),
                 .time_separator => skin.styled(.time_separator, state),
-                .drop_zone => skin.dropZone(.drop_zone, state, drop_zone_border_width, 1),
-                .drop_zone_dragging_over => skin.dropZone(.drop_zone_dragging_over, state, drop_zone_active_border_width, drop_zone_fill_share),
-                .drop_zone_rejected => skin.dropZone(.drop_zone_rejected, state, drop_zone_active_border_width, drop_zone_fill_share),
+                .drop_zone => skin.dropZone(.drop_zone, state, drop_zone_border_in_state_outlines * tokens.state_outline_width, 1),
+                .drop_zone_dragging_over => skin.dropZone(.drop_zone_dragging_over, state, drop_zone_active_border_in_state_outlines * tokens.state_outline_width, drop_zone_fill_share),
+                .drop_zone_rejected => skin.dropZone(.drop_zone_rejected, state, drop_zone_active_border_in_state_outlines * tokens.state_outline_width, drop_zone_fill_share),
                 .drop_zone_icon => sized(skin.styled(.drop_zone_icon, state), .{ tokens.icon_sizes.get(.large), 0 }),
                 .code_view => skin.styled(.code_view, state),
                 .code_view_gutter => gutter: {
@@ -1511,12 +1507,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 },
                 .sparkline_endpoint => skin.ringedDot(.sparkline_endpoint, state, sparkline_endpoint_side),
                 .sparkline_baseline => baseline: {
-                    var baseline = sized(skin.styled(.sparkline_baseline, state), .{ sparkline_dash_length, divider_thickness });
+                    var baseline = sized(skin.styled(.sparkline_baseline, state), .{ sparkline_dash_length, data_guide_thickness });
                     baseline.gap = sparkline_dash_gap;
                     break :baseline baseline;
                 },
                 .chart_plot => skin.styled(.chart_plot, state),
-                .chart_grid => sized(skin.styled(.chart_grid, state), .{ 0, divider_thickness }),
+                .chart_grid => sized(skin.styled(.chart_grid, state), .{ 0, data_guide_thickness }),
                 .chart_axis_label => skin.styled(.chart_axis_label, state),
                 inline .chart_series_1, .chart_series_2, .chart_series_3, .chart_series_4, .chart_series_5, .chart_series_6 => |series_part| skin.seriesFill(comptime seriesIndexOf(series_part)),
                 .chart_point => skin.ringedDot(.chart_point, state, chart_point_side),
@@ -1526,13 +1522,13 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .timeline_range => skin.styled(.timeline_range, state),
                 .timeline_playhead => sized(skin.styled(.timeline_playhead, state), .{ timeline_playhead_width, 0 }),
                 .timeline_playhead_handle => sized(skin.styled(.timeline_playhead_handle, state), @splat(timeline_handle_side)),
-                .timeline_tick => sized(skin.styled(.timeline_tick, state), .{ divider_thickness, timeline_major_tick_length }),
+                .timeline_tick => sized(skin.styled(.timeline_tick, state), .{ data_guide_thickness, timeline_major_tick_length }),
                 .timeline_tick_label => skin.styled(.timeline_tick_label, state),
                 .timeline_marker => sized(skin.styled(.timeline_marker, state), @splat(timeline_marker_side)),
                 .node_graph_canvas => sized(skin.styled(.node_graph_canvas, state), @splat(node_graph_grid_spacing)),
                 .node_graph_grid_dot => sized(skin.styled(.node_graph_grid_dot, state), @splat(node_graph_dot_side)),
                 .node_graph_node => skin.graphNode(.node_graph_node, state, .raised, tokens.outline_width),
-                .node_graph_node_selected => skin.graphNode(.node_graph_node_selected, state, .floating, node_graph_selected_border_width),
+                .node_graph_node_selected => skin.graphNode(.node_graph_node_selected, state, .floating, node_graph_selected_border_in_state_outlines * tokens.state_outline_width),
                 .node_graph_node_title => skin.styled(.node_graph_node_title, state),
                 .node_graph_port_label => skin.styled(.node_graph_port_label, state),
                 .node_graph_port => skin.ringedDot(.node_graph_port, state, node_graph_port_side),
@@ -1547,7 +1543,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .minimap_viewport => viewport: {
                     var viewport = skin.styled(.minimap_viewport, state);
                     if (viewport.background) |color| viewport.background = faded(color, minimap_viewport_share);
-                    if (viewport.border) |*border| border.widths = .all(minimap_viewport_border_width);
+                    if (viewport.border) |*border| border.widths = .all(minimap_viewport_border_in_state_outlines * tokens.state_outline_width);
                     break :viewport viewport;
                 },
             };
@@ -1561,9 +1557,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         /// A dot `side` across, ringed outside that in the surface beneath it.
         fn ringedDot(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, side: f32) Style(Ui) {
-            var dot = sized(skin.styled(designed, state), @splat(side + 2 * surface_ring_width));
-            if (dot.border) |*border| border.widths = .all(surface_ring_width);
-            return dot;
+            return skin.ringed(sized(skin.styled(designed, state), @splat(side + 2 * skin.surfaceRingWidth())));
         }
 
         /// The accent first, then the categories in the order the chart's
@@ -1641,10 +1635,14 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         /// The ring a dot or an avatar draws in the surface beneath it.
-        fn ringed(style: Style(Ui)) Style(Ui) {
+        fn ringed(skin: *const Skin, style: Style(Ui)) Style(Ui) {
             var with_ring = style;
-            if (with_ring.border) |*border| border.widths = .all(surface_ring_width);
+            if (with_ring.border) |*border| border.widths = .all(skin.surfaceRingWidth());
             return with_ring;
+        }
+
+        fn surfaceRingWidth(skin: *const Skin) f32 {
+            return surface_ring_in_outlines * skin.tokens.outline_width;
         }
 
         /// A popup standing at `elevation`: that level's surface, rim and
@@ -1776,8 +1774,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         fn checkboxBox(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             var box = sized(skin.styled(designed, state), @splat(skin.checkboxSide()));
             box.corner_radius = .all(checkbox_corner_radius);
-            if (box.border) |*border| border.widths = .all(checkbox_border_width);
+            if (box.border) |*border| border.widths = .all(skin.checkboxBorderWidth());
             return box;
+        }
+
+        fn checkboxBorderWidth(skin: *const Skin) f32 {
+            return checkbox_border_in_state_outlines * skin.tokens.state_outline_width;
         }
 
         // A comptime `designed` analyses this once per part for every `Ui`,
@@ -1820,19 +1822,21 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
 const label_column_width = 160;
 const checkbox_corner_radius = 4;
-const checkbox_border_width = 1.5;
+const checkbox_border_in_state_outlines = 1.5;
 const check_mark_share = 0.45;
 const check_mark_corner_radius = 2;
 const slider_track_thickness = 4;
 const slider_thumb_side = 20;
-const slider_thumb_border_width = 2;
+const slider_thumb_border_in_state_outlines = 2;
 const caret_width = 2;
 const slider_bubble_offset = 8;
 const slider_tick_side = 4;
 /// A slider of more steps draws no ticks, which would run together.
 const slider_ticks_most = 64;
-const text_field_error_border_width = 2;
-const radio_ring_width = 5.5;
+const text_field_error_border_in_state_outlines = 2;
+/// Beyond the checkbox's border, which a selected radio's ring is, so the
+/// ring leaves a dot of its fill in the middle.
+const radio_mark_ring_widening = 4;
 const segmented_separator_share = 0.5;
 const link_underline_thickness = 1;
 const link_underline_resting_share = 0.4;
@@ -1881,7 +1885,6 @@ const enter_scale = 0.96;
 /// An overlay kept inside the window stays this far from its edges.
 const viewport_margin = 8;
 const card_pressed_scale = 0.985;
-const divider_thickness = 1;
 const scroll_thumb_widening = 4;
 const scroll_thumb_least_length = 32;
 const scroll_thumb_inset = 2;
@@ -1897,7 +1900,7 @@ const badge_dot_side = 8;
 /// Shown in place of a count past it, as "99+".
 const badge_count_most = 99;
 /// Of a dot, an avatar in a stack and a presence dot, in the surface beneath.
-const surface_ring_width = 2;
+const surface_ring_in_outlines = 2;
 /// The most bytes of a readout's formatted value; a longer value shows the
 /// readout's overflow text.
 pub const readout_value_capacity = 32;
@@ -1933,8 +1936,7 @@ const table_row_hover_share = 0.5;
 /// The approved width a table's resize handle and a split pane's divider
 /// take the pointer in, which the pointer's target floor widens.
 const resize_hit_width = 8;
-const resize_line_thickness = 1;
-const split_divider_active_thickness = 3;
+const split_divider_active_in_state_outlines = 3;
 const toolbar_separator_length = 20;
 const status_bar_height = 24;
 const command_palette_layer = 110;
@@ -1947,15 +1949,16 @@ const color_plane_height = 160;
 const color_strip_thickness = 12;
 const color_checker_side = 8;
 const color_handle_side = 18;
-const color_handle_border_width = 2;
-const color_handle_ring_width = 1;
+const color_handle_border_in_state_outlines = 2;
 const color_handle_ring_share = 0.4;
 const color_swatch_side = 24;
-const calendar_today_ring_width = 1;
-const drop_zone_border_width = 1.5;
-const drop_zone_active_border_width = 2;
+const drop_zone_border_in_state_outlines = 1.5;
+const drop_zone_active_border_in_state_outlines = 2;
 const drop_zone_fill_share = 0.4;
 const code_view_current_line_share = 0.5;
+/// A grid line, a tick, a baseline or an edge drawn with data, which no
+/// border width thins.
+const data_guide_thickness = 1;
 const sparkline_stroke_width = 1.5;
 const sparkline_area_share = 0.24;
 const sparkline_endpoint_side = 6;
@@ -1974,11 +1977,11 @@ const node_graph_grid_spacing = 24;
 const node_graph_dot_side = 1.5;
 const node_graph_port_side = 10;
 const node_graph_edge_width = 2;
-const node_graph_selected_border_width = 2;
+const node_graph_selected_border_in_state_outlines = 2;
 const minimap_width = 160;
 const minimap_height = 100;
 const minimap_viewport_share = 0.12;
-const minimap_viewport_border_width = 1.5;
+const minimap_viewport_border_in_state_outlines = 1.5;
 const badge_count_overflow = std.fmt.comptimePrint("{d}+", .{badge_count_most});
 
 const keyboard_scroll_step = 40;

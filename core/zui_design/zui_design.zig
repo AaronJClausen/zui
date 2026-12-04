@@ -199,7 +199,8 @@ pub const Repair = repairs_file.Repair;
 /// `Design.spacing` at the spacing step, and a part that draws text pads
 /// by its tiers times half of `text_scale` past 1 added to 1. No spacing
 /// lowers the target floors, `pointer_floor` and `touch_floor`, or
-/// narrows `focus_ring_width`. Every shape role moves from its size in
+/// narrows `focus_ring_width`; the outlines and the ring are as wide as
+/// `borderWidthsOf` makes `border_width`. Every shape role moves from its size in
 /// `shapes` by as many steps as `corner_radius` is from the control's,
 /// held at `square` and `bubble`, in `corner_shape`.
 ///
@@ -262,8 +263,10 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
         tokens.control_heights.set(size, if (preferences.pointer == .coarse) @max(height, touch_floor) else height);
         tokens.icon_sizes.set(size, lengths.icon_sizes.get(size));
     }
-    tokens.outline_width = outline_width;
-    tokens.focus_ring_width = focus_ring_width;
+    const border_widths = borderWidthsOf(factors.border_width, preferences.contrast);
+    tokens.outline_width = border_widths.outline;
+    tokens.state_outline_width = border_widths.state_outline;
+    tokens.focus_ring_width = border_widths.focus_ring;
     tokens.focus_ring_offset = focus_ring_offset;
     tokens.measure = measure_characters * average_character_width * tokens.text_styles.get(.body).size;
     tokens.motion = resolved_design.motion;
@@ -390,10 +393,40 @@ fn hundredthsPast(comptime move: repairs_file.LightnessMove) []const u8 {
 /// shorter side makes a pill.
 pub const bubble_radius: f32 = 1 << 16;
 
-/// The width of an outline that shows a part's edge or state.
-pub const outline_width: f32 = 1;
-/// The width of the focus ring, which no spacing narrows.
-pub const focus_ring_width: f32 = 2;
+/// The widths the tokens draw outlines and the focus ring at.
+pub const BorderWidths = struct {
+    outline: f32,
+    state_outline: f32,
+    focus_ring: f32,
+};
+
+/// The widths `border_width` draws at: the factor's for an outline, a rim
+/// and a divider, never below 1 for an outline that shows a state, and the
+/// focus ring the wider of 2 and that outline and 1 more. At high contrast
+/// no outline is narrower than 1.
+///
+/// | `BorderWidth` | outline | state outline | focus ring |
+/// |---|---|---|---|
+/// | `none` | 0 | 1 | 2 |
+/// | `thin` | 1 | 1 | 2 |
+/// | `medium` | 1.5 | 1.5 | 2.5 |
+/// | `thick` | 2 | 2 | 3 |
+pub fn borderWidthsOf(border_width: design.BorderWidth, contrast_setting: zui.Environment.Contrast) BorderWidths {
+    const factor: f32 = switch (border_width) {
+        .none => 0,
+        .thin => 1,
+        .medium => 1.5,
+        .thick => 2,
+    };
+    const least_outline: f32 = if (contrast_setting == .high) 1 else 0;
+    const state_outline = @max(factor, 1);
+    return .{
+        .outline = @max(factor, least_outline),
+        .state_outline = state_outline,
+        .focus_ring = @max(2, state_outline + 1),
+    };
+}
+
 /// The gap between a part's edge and its focus ring, so the ring shows on
 /// a fill of any color.
 pub const focus_ring_offset: f32 = 2;
@@ -535,6 +568,8 @@ pub const Axes = permutations_file.Axes;
 pub const Axis = permutations_file.Axis;
 /// The control's corner radius a step either side of a design's preset.
 pub const CornerStep = permutations_file.CornerStep;
+/// The border widths a component is seen at: none, thin and thick.
+pub const BorderWidthStep = permutations_file.BorderWidthStep;
 /// The text scales a component is seen at.
 pub const TextScale = permutations_file.TextScale;
 /// One way a component is seen: its axes and its preview.

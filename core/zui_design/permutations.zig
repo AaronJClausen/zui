@@ -34,6 +34,22 @@ pub const CornerStep = enum {
     }
 };
 
+/// The border widths a component is seen at: none, the default and the
+/// widest.
+pub const BorderWidthStep = enum {
+    none,
+    thin,
+    thick,
+
+    pub fn factor(self: BorderWidthStep) zui.design.BorderWidth {
+        return switch (self) {
+            .none => .none,
+            .thin => .thin,
+            .thick => .thick,
+        };
+    }
+};
+
 /// One value of every axis a component is seen under but its content; the
 /// defaults are what a user who changed nothing sees.
 pub const Axes = struct {
@@ -45,6 +61,7 @@ pub const Axes = struct {
     color_adjustment: zui_design.ColorAdjustment = .off,
     direction: zui.ReadingDirection = .left_to_right,
     corners: CornerStep = .as_designed,
+    border_width: BorderWidthStep = .thin,
     reduced_transparency: bool = false,
     state: WidgetState = .idle,
 
@@ -65,6 +82,7 @@ pub const Axes = struct {
         var factors = base.factors orelse presets;
         factors.spacing = zui_design.density_factors.get(self.spacing).spacing;
         factors.corner_radius = self.corners.of(factors.corner_radius);
+        factors.border_width = self.border_width.factor();
         result.factors = factors;
         return result;
     }
@@ -97,6 +115,7 @@ pub const Axis = enum {
     color_adjustment,
     direction,
     corners,
+    border_width,
     reduced_transparency,
     state,
     preview,

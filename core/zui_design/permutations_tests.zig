@@ -75,9 +75,9 @@ test "every pair of two axes' values is in some permutation of pairs, at a size 
     try expectEveryPairCovered(Plain);
     try expectEveryPairCovered(Label);
     try expectEveryPairCovered(Swatch);
-    try testing.expectEqual(27, zui_design.Permutations(Plain, .pairs).count);
-    try testing.expectEqual(28, zui_design.Permutations(Label, .pairs).count);
-    try testing.expectEqual(27, zui_design.Permutations(Swatch, .pairs).count);
+    try testing.expectEqual(28, zui_design.Permutations(Plain, .pairs).count);
+    try testing.expectEqual(29, zui_design.Permutations(Label, .pairs).count);
+    try testing.expectEqual(28, zui_design.Permutations(Swatch, .pairs).count);
     try testing.expect(zui_design.Permutations(Plain, .pairs).count >= 5 * 5);
 }
 
@@ -101,7 +101,7 @@ test "glance shows the defaults and the extremes, and each further preview at bo
 
 test "sweep moves one axis at a time from the defaults" {
     const Sweep = zui_design.Permutations(Label, .sweep);
-    try testing.expectEqual(1 + 1 + 1 + 2 + 2 + 4 + 1 + 2 + 1 + 4 + 2, Sweep.count);
+    try testing.expectEqual(1 + 1 + 1 + 2 + 2 + 4 + 1 + 2 + 2 + 1 + 4 + 2, Sweep.count);
     try testing.expectEqual(zui_design.Permutation{}, Sweep.at(0));
     for (1..Sweep.count) |index| {
         var moved: usize = 0;
@@ -112,8 +112,8 @@ test "sweep moves one axis at a time from the defaults" {
 
 test "full is every combination, decoded by index" {
     const Full = zui_design.Permutations(Label, .full);
-    try testing.expectEqual(2 * 2 * 3 * 3 * 5 * 2 * 3 * 2 * 5 * 3, Full.count);
-    try testing.expectEqual(zui_design.Permutation{ .axes = .{ .spacing = .compact, .corners = .sharper } }, Full.at(0));
+    try testing.expectEqual(2 * 2 * 3 * 3 * 5 * 2 * 3 * 3 * 2 * 5 * 3, Full.count);
+    try testing.expectEqual(zui_design.Permutation{ .axes = .{ .spacing = .compact, .corners = .sharper, .border_width = .none } }, Full.at(0));
     const last = Full.at(Full.count - 1);
     try testing.expectEqual(.dark, last.axes.theme);
     try testing.expectEqual(.monochrome, last.axes.color_adjustment);
@@ -127,7 +127,7 @@ test "a key formats and parses back, and a malformed one is refused" {
     const key = Glance.key(Glance.at(8));
     var buffer: [512]u8 = undefined;
     const text = try std.fmt.bufPrint(&buffer, "{f}", .{key});
-    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,spacing=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,reduced_transparency=false,state=idle", text);
+    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,spacing=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,border_width=thin,reduced_transparency=false,state=idle", text);
     const parsed: zui_design.PermutationKey = try .parse(text);
     try testing.expect(parsed.eql(key));
 
@@ -139,11 +139,11 @@ test "a key formats and parses back, and a malformed one is refused" {
 }
 
 test "axes become preferences and the environment changes that set them" {
-    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .spacing = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .reduced_transparency = true, .direction = .right_to_left };
+    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .spacing = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .border_width = .thick, .reduced_transparency = true, .direction = .right_to_left };
     const presets: design.Factors = .{ .corner_radius = .smooth, .text_size = .larger };
     const preferences = axes.preferences(presets, .{ .pointer = .coarse, .system_accent = .rgb(0xff8800) });
     try testing.expectEqual(zui_design.Preferences{
-        .factors = .{ .spacing = .roomy, .corner_radius = .soft, .text_size = .larger },
+        .factors = .{ .spacing = .roomy, .corner_radius = .soft, .border_width = .thick, .text_size = .larger },
         .theme = .dark,
         .text_scale = 1.5,
         .reduced_transparency = true,

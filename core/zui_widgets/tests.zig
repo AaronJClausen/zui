@@ -982,6 +982,71 @@ test "every widget in the design skin meets its contrast and target floor in eve
     }
 }
 
+fn tokensAtBorderWidth(border_width: zui.design.BorderWidth, contrast: zui.Environment.Contrast) zui.design.Tokens(Ui, void) {
+    var factors = zui_design.default.factors;
+    factors.border_width = border_width;
+    var tokens: zui.design.Tokens(Ui, void) = .{};
+    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark, .contrast = contrast, .factors = factors }, &tokens);
+    return tokens;
+}
+
+fn isMutedEdgeOrRim(tokens: *const zui.design.Tokens(Ui, void), state: zui.WidgetState, color: zui.Color) bool {
+    if (color.eql(tokens.colors.get(state).get(.outline_muted)) or color.eql(tokens.colors.get(state).get(.rim))) return true;
+    for (tokens.elevations.values) |lift| if (lift.rim) |rim| if (color.eql(rim)) return true;
+    return false;
+}
+
+test "at no border width the design skin draws no muted edge, rim or divider, and a control's edge stays" {
+    const tokens = tokensAtBorderWidth(.none, .normal);
+    const skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &tokens };
+    for (std.enums.values(zui_widgets.Part)) |part| {
+        for (std.enums.values(zui.WidgetState)) |state| {
+            const style = skin.zuiStyle(part, state, &.{});
+            const border = style.border orelse continue;
+            const widest = @max(@max(border.widths.left, border.widths.right), @max(border.widths.top, border.widths.bottom));
+            if (widest > 0 and isMutedEdgeOrRim(&tokens, state, border.color)) {
+                std.debug.print("{t} {t} draws a muted edge or rim {d} wide\n", .{ part, state, widest });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+    const divider_thickness: []const struct { zui_widgets.Part, usize } = &.{
+        .{ .divider, 0 },       .{ .menu_separator, 1 }, .{ .toolbar_separator, 0 }, .{ .segmented_separator, 0 },
+        .{ .split_divider, 0 }, .{ .tree_guide, 0 },
+    };
+    for (divider_thickness) |line| try testing.expectEqual(0, skin.zuiStyle(line[0], .idle, &.{}).size[line[1]]);
+    try testing.expectEqual(zui.Edges.all(2), skin.zuiStyle(.text_field, .focused, &.{}).focus_ring.?.widths);
+    try testing.expectEqual(zui.Edges.all(2), skin.zuiStyle(.text_field_error, .idle, &.{}).border.?.widths);
+    try testing.expectEqual(zui.Edges.all(1.5), skin.zuiStyle(.checkbox_box, .idle, &.{}).border.?.widths);
+    try testing.expectEqual(zui.Edges.all(2), skin.zuiStyle(.checkbox_box, .idle, &.{}).focus_ring.?.widths);
+}
+
+test "the design skin's widths keep their ratio to the border width, and none is below 1 at high contrast" {
+    const thin = tokensAtBorderWidth(.thin, .normal);
+    const thick = tokensAtBorderWidth(.thick, .normal);
+    const thin_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &thin };
+    const thick_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &thick };
+    for (std.enums.values(zui_widgets.Part)) |part| {
+        const ring_of_its_own = part == .radio_circle_selected or part == .color_swatch_selected;
+        if (ring_of_its_own) continue;
+        const at_thin = thin_skin.zuiStyle(part, .idle, &.{}).border orelse continue;
+        const at_thick = thick_skin.zuiStyle(part, .idle, &.{}).border.?;
+        try testing.expectEqual(2 * at_thin.widths.left, at_thick.widths.left);
+        try testing.expectEqual(2 * at_thin.widths.top, at_thick.widths.top);
+    }
+
+    for (std.enums.values(zui.design.BorderWidth)) |border_width| {
+        const tokens = tokensAtBorderWidth(border_width, .high);
+        const skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &tokens };
+        for (std.enums.values(zui_widgets.Part)) |part| {
+            const border = skin.zuiStyle(part, .idle, &.{}).border orelse continue;
+            for ([_]f32{ border.widths.left, border.widths.right, border.widths.top, border.widths.bottom }) |width| {
+                try testing.expect(width == 0 or width >= 1);
+            }
+        }
+    }
+}
+
 test "the design skin's focus ring stands apart from every focused control, filled ones too, in every scheme" {
     const SkinnedForm = EveryWidget(Widgets);
     const OnPage = struct {

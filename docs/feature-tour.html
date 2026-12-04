@@ -2330,6 +2330,24 @@ pub fn designLabel(app: *const App) []const u8 {
 </script>
       </article>
 
+      <article class="feature" id="design-border-width" data-title="Border width">
+        <div class="feature-head"><h3>Border width: outlines from none</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">Factors.border_width</code> is <code class="z">none</code>, <code class="z">thin</code>, <code class="z">medium</code> or <code class="z">thick</code>, 0, 1, 1.5 and 2. <code class="z">Tokens.outline_width</code> is the factor's: a muted edge, an elevation's rim and a divider follow it down to none, and an outline of width 0 draws no border. Every other outline shows a state, a checkbox's edge or a selected radio's ring, and is drawn at <code class="z">Tokens.state_outline_width</code>, never below 1; the focus ring is the wider of 2 and that width and 1 more, so it never reads as a border. At high contrast no outline is narrower than 1. The widgets' own widths, a checkbox's 1.5 or a slider thumb's 2, are multiples of the tokens, so at <code class="z">thin</code> every command is what it was. The review sees each component at <code class="z">none</code>, <code class="z">thin</code> and <code class="z">thick</code>.</p>
+<script type="text/x-zig" data-file="src/sidebar.zig">
+pub fn chooseBorderWidth(app: *App, width: zui.design.BorderWidth) void {
+    zui_design.choose(&app.choices, app.design().factors, .border_width, width);
+}
+
+pub fn openSidebar(ui: *Ui, tokens: *const Tokens) void {
+    const colors = tokens.colors.get(.idle);
+    ui.open(.{ .id = .of("sidebar"), .decoration = .{
+        .background = colors.get(.surface),
+        .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = tokens.outline_width } },
+    } });
+}
+</script>
+      </article>
+
       <article class="feature" id="design-appearance-settings" data-title="zui_appearance">
         <div class="feature-head"><h3>Appearance settings: <code>zui_appearance</code></h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">zui_appearance</code> draws any setting <code class="z">zui_design.settings</code> describes as the control its kind deserves: a segmented control for a choice among few, a dropdown for one among many, a slider with a stop at each step, a slider for a range, swatches with a color picker in a popover, and a switch. A setting the system also reports offers "System" first, with what the system says, and a name read from others, the density or the design, reads "Custom" while the factors match none. Offer one setting in a toolbar, a row on a page of your own, or a panel of those you list, laid out in zui's order and groups with a reset. You keep one <code class="z">State</code>: each frame <code class="z">follow</code> resolves the tokens when a choice or the environment changed and hands back the reduced motion to pass on to the environment. Its words are a struct of English you replace a field at a time, and a panel that lists a setting twice, or none, fails to compile. The tour's Settings › Appearance and Accessibility are two such panels, in the tour's own words.</p>
@@ -2486,7 +2504,7 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
 
       <article class="feature" id="design-permutations" data-title="zui_design.Permutations">
         <div class="feature-head"><h3><code>zui_design.Permutations</code>: every way a component is seen</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui_design.Permutations(Component, level)</code> lists the ways a component is seen: every theme, contrast, density, text scale, color adjustment, reading direction, corner preference, reduced transparency and widget state, and the content it declares in <code class="z">zuiPreviews</code>. <code class="z">glance</code> is the defaults and the extremes together, about five; <code class="z">sweep</code> moves one axis at a time; <code class="z">pairs</code> is a covering array made at comptime, so every pair of two axes' values is seen at least once in under thirty; and <code class="z">full</code> is every combination, decoded by index. Each permutation's axes become the <code class="z">Preferences</code> to resolve, the environment changes to send and the state to look up. Its <code class="z">PermutationKey</code> prints as a short line and parses back, and <code class="z">zui_design.hashCommands</code> hashes the frame it draws the same in every build mode and on every target, so a verdict kept by key goes stale exactly when what the permutation draws changes.</p>
+        <p><code class="z">zui_design.Permutations(Component, level)</code> lists the ways a component is seen: every theme, contrast, density, text scale, color adjustment, reading direction, corner preference, border width, reduced transparency and widget state, and the content it declares in <code class="z">zuiPreviews</code>. <code class="z">glance</code> is the defaults and the extremes together, about five; <code class="z">sweep</code> moves one axis at a time; <code class="z">pairs</code> is a covering array made at comptime, so every pair of two axes' values is seen at least once in under thirty; and <code class="z">full</code> is every combination, decoded by index. Each permutation's axes become the <code class="z">Preferences</code> to resolve, the environment changes to send and the state to look up. Its <code class="z">PermutationKey</code> prints as a short line and parses back, and <code class="z">zui_design.hashCommands</code> hashes the frame it draws the same in every build mode and on every target, so a verdict kept by key goes stale exactly when what the permutation draws changes.</p>
 <script type="text/x-zig" data-file="src/review.zig">
 pub const AlbumChip = struct {
     pub const Content = struct { title: []const u8 };

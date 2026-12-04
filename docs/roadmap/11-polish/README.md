@@ -20,7 +20,6 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started; waits for `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` The test card's review mode | not started; redone on `17-draw:03-cpu-reference` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
-| `11-polish:69-border-width` Border width as a factor | not started; waits on `11-polish:65-factors-and-presets` |
 | `11-polish:70-contrast-dial` Contrast as a dial | not started; waits on `11-polish:65-factors-and-presets` and `11-polish:66-colors-from-bases` |
 | `11-polish:71-page-color` A page color the user chooses | not started; waits on `11-polish:65-factors-and-presets` and `11-polish:66-colors-from-bases` |
 | `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | not started; waits on `11-polish:66-colors-from-bases` |

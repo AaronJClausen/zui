@@ -162,9 +162,32 @@ test "examining twice hashes every permutation the same" {
     try testing.expect(distinct > Reviewed.count / 2);
 }
 
-test "every component's glance permutations pass the audit in zui's default and in each of zui_themes' designs" {
+test "every component's glance permutations pass the audit in zui's default and in each of zui_themes' designs, at every border width" {
     const WidgetPermutations = zui_review.Catalog(zui_review.widget_components, .glance);
-    const Examined = zui_review.Examination(WidgetPermutations, zui_truetype.Text);
+    try expectGlanceAuditClean(WidgetPermutations);
+    try expectGlanceAuditClean(AtBorderWidth(WidgetPermutations, .none));
+    try expectGlanceAuditClean(AtBorderWidth(WidgetPermutations, .thick));
+}
+
+/// `Catalogued` with every permutation at `step`.
+fn AtBorderWidth(comptime Catalogued: type, comptime step: zui_design.BorderWidthStep) type {
+    return struct {
+        pub const count = Catalogued.count;
+        pub const componentName = Catalogued.componentName;
+        pub const componentOf = Catalogued.componentOf;
+        pub const openStage = Catalogued.openStage;
+        pub const declare = Catalogued.declare;
+
+        pub fn permutation(index: usize) zui_design.Permutation {
+            var at_step = Catalogued.permutation(index);
+            at_step.axes.border_width = step;
+            return at_step;
+        }
+    };
+}
+
+fn expectGlanceAuditClean(comptime Catalogued: type) !void {
+    const Examined = zui_review.Examination(Catalogued, zui_truetype.Text);
     const examination = try testing.allocator.create(Examined);
     defer testing.allocator.destroy(examination);
     const finding_room = try testing.allocator.alloc(zui_review.StoredFinding, 256);
@@ -187,8 +210,8 @@ test "every component's glance permutations pass the audit in zui's default and 
         for (examination.results, 0..) |result, index| {
             if (!result.failsAudit()) continue;
             failing += 1;
-            const permutation = WidgetPermutations.permutation(index);
-            std.debug.print("{s}: {s} preview {d}, {any}: {d} findings\n", .{ design.name, WidgetPermutations.componentName(WidgetPermutations.componentOf(index)), permutation.preview, permutation.axes, result.finding_count + result.findings_dropped });
+            const permutation = Catalogued.permutation(index);
+            std.debug.print("{s}: {s} preview {d}, {any}: {d} findings\n", .{ design.name, Catalogued.componentName(Catalogued.componentOf(index)), permutation.preview, permutation.axes, result.finding_count + result.findings_dropped });
         }
         try testing.expectEqual(0, failing);
         try testing.expect(examination.diagnosticsOk());

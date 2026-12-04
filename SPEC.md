@@ -6028,7 +6028,7 @@ pub const design = struct {
     pub const Spacing = enum { compact, snug, comfortable, airy, roomy };
     pub const TextSize = enum { smallest, smaller, regular, larger, largest };
     pub const Face = enum { application, monospace, comic_neue };
-    pub const BorderWidth = enum { none, thin, medium, thick };   // read from 11-polish:69-border-width
+    pub const BorderWidth = enum { none, thin, medium, thick };
     pub const Pointer = enum { fine, coarse };
     pub const Typeface = struct { fonts: Design.Fonts = .{}, faces: Design.Faces = .{} };
     pub const Typefaces = std.EnumArray(Face, ?Typeface);          // the application's fonts of each face, given once
@@ -6191,19 +6191,18 @@ pub const design = struct {
   measure, the design's `motion`, and its icon font and each `Icon`'s
   codepoint in it; `tokens.space(.m)` reads a tier, and
   `tokens.icon(.check)` an icon, an `IconGlyph`, or null when the design
-  has no icon font, so the component draws none. Every field but
-  `motion` is empty until a resolver writes it. *(Planned:
-  `11-polish:69-border-width`, `11-polish:72-surface-kinds`,
-  `11-polish:73-translucent-surfaces`.)* `outline_width` is the border
-  width factor's, and `state_outline_width`, never below 1, is what an
-  outline in a role with a contrast target is drawn at (§18.7); `kinds`
-  holds each `SurfaceKind`'s idle color and the text of each `Emphasis`
-  on it, read as `tokens.kind(.{ .depth = .raised })` (§18.9); and a
-  part's `Look` carries the backdrop blur of its surface's material.
-  `tokens.look(Component, part, state)` answers a part's decoration,
-  padding, gap, text style and minimum size in one `WidgetState`, and
-  checks the component's appearance the first time it is read, so a
-  component no tokens read costs nothing.
+  has no icon font, so the component draws none. `outline_width` is the
+  border width factor's, and `state_outline_width`, never below 1, is
+  what an outline that shows a state is drawn at (§18.7). Every field
+  but `motion` is empty until a resolver writes it. *(Planned:
+  `11-polish:72-surface-kinds`, `11-polish:73-translucent-surfaces`.)*
+  `kinds` holds each `SurfaceKind`'s idle color and the text of each
+  `Emphasis` on it, read as `tokens.kind(.{ .depth = .raised })`
+  (§18.9); and a part's `Look` carries the backdrop blur of its
+  surface's material. `tokens.look(Component, part, state)` answers a
+  part's decoration, padding, gap, text style and minimum size in one
+  `WidgetState`, and checks the component's appearance the first time it
+  is read, so a component no tokens read costs nothing.
 
 ### 18.2 The appearance contract
 
@@ -6851,9 +6850,9 @@ pub const SpacingTable = struct {
   | `bubble` | half the shorter side |
 
 - **Elevation.** Each `Elevation` is one shadow, since an element draws
-  one, and a 1-unit rim in the `rim` role. Its shadow is the `shadow`
-  role at the level's alpha, denser in dark, where height reads mostly
-  from a lighter surface and the lit rim:
+  one, and a rim `outline_width` wide in the `rim` role. Its shadow is
+  the `shadow` role at the level's alpha, denser in dark, where height
+  reads mostly from a lighter surface and the lit rim:
 
   | `Elevation` | for | surface | offset | blur | spread | alpha: light | dark |
   |---|---|---|---|---|---|---|---|
@@ -6862,8 +6861,7 @@ pub const SpacingTable = struct {
   | `modal` | a dialog, a toast | `surface_overlay` | 0, 12 | 32 | −4 | 0.16 | 0.50 |
   | `topmost` | a command palette, a dragged row | `surface_overlay` | 0, 20 | 48 | −6 | 0.20 | 0.58 |
 
-- **Border width** *(planned: `11-polish:69-border-width`)* is a factor
-  from none:
+- **Border width** is a factor from none:
 
   | `BorderWidth` | `outline_width` | `state_outline_width` | `focus_ring_width` |
   |---|---|---|---|
@@ -6872,17 +6870,22 @@ pub const SpacingTable = struct {
   | `medium` | 1.5 | 1.5 | 2.5 |
   | `thick` | 2 | 2 | 3 |
 
-  `Tokens.outline_width` is the factor's: an outline in a role with no
-  contrast target (`outline_muted`), an elevation's rim and a divider
-  follow it down to none. An outline in a role with a contrast target
-  (§18.4: `outline`, `focus`), which shows a state, is drawn at
-  `state_outline_width`, the wider of the factor's and 1. The focus ring
-  is the wider of 2 and `state_outline_width` + 1, so it never reads as
-  a border; its offset stays 2. A need wins: at a contrast of c every
-  outline is at least c wide, so at 1 none is narrower than 1. A
+  `Tokens.outline_width` is the factor's: an outline in `outline_muted`
+  or `rim`, which marks only an edge, an elevation's rim and a divider
+  follow it down to none, and a width of 0 draws no border. Every other
+  outline shows a state and is drawn at `state_outline_width`, the wider
+  of the factor's and 1: one in a role with a contrast target (§18.4:
+  `outline`, `focus`), and one in a role such as `accent` or
+  `on_surface` that marks a selected radio, swatch or node, which would
+  vanish at none though its role has no target of its own. The focus
+  ring is the wider of 2 and `state_outline_width` + 1, so it never
+  reads as a border; its offset stays 2. A need wins: at a contrast of c
+  every outline is at least c wide, so at 1 none is narrower than 1. A
   widget's own widths (a checkbox's 1.5, a slider thumb's 2) are
   multiples of `state_outline_width` or `outline_width` that keep their
-  ratio at `thin`, so at `thin` every command is what it was.
+  ratio at `thin`, so at `thin` every command is what it was; a selected
+  radio's ring is its border and 4 more, the dot it leaves its fill, and
+  the lines drawn with data, a chart's grid, a tick, a baseline, keep 1.
 
 - **Emission clamps** each corner to half the element's shorter side, so
   `bubble` is any radius that large.
@@ -6936,9 +6939,10 @@ pub const SpacingTable = struct {
 
 **The axes** a component is seen under: theme, contrast, density, text
 scale (1, 1.5, 2), color adjustment, reading direction, corner
-preference, reduced transparency, each `WidgetState`, and its content.
+preference, border width, reduced transparency, each `WidgetState`, and
+its content.
 
-*(Planned: `11-polish:69-border-width`, `11-polish:70-contrast-dial`,
+*(Planned: `11-polish:70-contrast-dial`,
 `11-polish:73-translucent-surfaces`.)* With the factors and the dials,
 `Axes` is, in this order:
 

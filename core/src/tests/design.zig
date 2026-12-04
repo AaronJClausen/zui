@@ -58,6 +58,7 @@ fn filledTokens(comptime ExtraRoles: type) design.Tokens(Ui, ExtraRoles) {
         .spacing = .init(.{ .none = 0, .hair = 1, .xs = 4, .s = 8, .m = 12, .l = 16, .xl = 24, .xxl = 32 }),
         .target_floors = .init(.{ .none = 0, .pointer = 24, .touch = 44 }),
         .outline_width = 1,
+        .state_outline_width = 1,
         .focus_ring_width = 2,
         .measure = 600,
     };
@@ -118,6 +119,28 @@ test "a part's target sets its least size, and draws the focus ring while focuse
     const focused = tokens.look(Chip, .close, .focused);
     try testing.expectEqual(colorFor(.focused, @intFromEnum(design.ColorRole.focus)), focused.decoration.border.?.color);
     try testing.expectEqual(zui.Edges.all(2), focused.decoration.border.?.widths);
+}
+
+const Panel = struct {
+    pub const Part = enum { edge, field };
+
+    pub const zuiAppearance = design.Appearance(Part, .{
+        .edge = .{ .surface = .surface, .outline = .outline_muted },
+        .field = .{ .surface = .surface, .outline = .outline, .target = .pointer },
+    });
+};
+
+test "an outline that shows a state is drawn at the state outline's width, any other at the outline's, and none at 0" {
+    var tokens = filledTokens(void);
+    tokens.outline_width = 0;
+    tokens.state_outline_width = 1.5;
+    tokens.focus_ring_width = 2.5;
+    try testing.expectEqual(null, tokens.look(Panel, .edge, .idle).decoration.border);
+    try testing.expectEqual(zui.Edges.all(1.5), tokens.look(Panel, .field, .idle).decoration.border.?.widths);
+    try testing.expectEqual(zui.Edges.all(2.5), tokens.look(Panel, .field, .focused).decoration.border.?.widths);
+
+    tokens.outline_width = 2;
+    try testing.expectEqual(zui.Edges.all(2), tokens.look(Panel, .edge, .idle).decoration.border.?.widths);
 }
 
 test "a state's own roles replace the part's in that state alone" {

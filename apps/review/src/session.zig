@@ -33,6 +33,7 @@ pub const Selector = enum {
     color_adjustment,
     direction,
     corners,
+    border_width,
     reduced_transparency,
     state,
     preview,

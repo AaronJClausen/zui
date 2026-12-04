@@ -47,6 +47,7 @@ fn poisonedTokens() Tokens {
         .corner_shapes = .initFill(.chamfer),
         .target_floors = .initFill(-1),
         .outline_width = -1,
+        .state_outline_width = -1,
         .focus_ring_width = -1,
         .measure = -1,
         .motion = .{ .press_scale = -1 },
@@ -66,6 +67,7 @@ fn expectEveryFieldWritten(tokens: *const Tokens) !void {
     for (tokens.corner_shapes.values) |shape| try testing.expectEqual(harbor.factors.corner_shape, shape);
     for (tokens.target_floors.values) |floor| try testing.expect(floor >= 0);
     try testing.expect(tokens.outline_width > 0);
+    try testing.expect(tokens.state_outline_width > 0);
     try testing.expect(tokens.focus_ring_width > 0);
     try testing.expect(tokens.measure > 0);
     try testing.expect(tokens.motion.press_scale > 0);
@@ -222,6 +224,32 @@ test "target floors hold at every spacing, and a coarse pointer raises them" {
         _ = zui_design.resolve(harbor, .{ .factors = spacedAt(harbor.factors, spacing), .pointer = .coarse }, &tokens);
         try testing.expectEqual(44, tokens.target_floors.get(.pointer));
         for (tokens.control_heights.values) |height| try testing.expect(height >= zui_design.touch_floor);
+    }
+}
+
+test "border width sets the outlines and the ring, which is wider than the outline it replaces at every step" {
+    const expected: std.EnumArray(zui.design.BorderWidth, [3]f32) = .init(.{
+        .none = .{ 0, 1, 2 },
+        .thin = .{ 1, 1, 2 },
+        .medium = .{ 1.5, 1.5, 2.5 },
+        .thick = .{ 2, 2, 3 },
+    });
+    for (std.enums.values(zui.design.BorderWidth)) |border_width| {
+        var factors = harbor.factors;
+        factors.border_width = border_width;
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(harbor, .{ .factors = factors }, &tokens);
+        const widths = expected.get(border_width);
+        try testing.expectEqual(widths[0], tokens.outline_width);
+        try testing.expectEqual(widths[1], tokens.state_outline_width);
+        try testing.expectEqual(widths[2], tokens.focus_ring_width);
+        try testing.expect(tokens.focus_ring_width > tokens.state_outline_width);
+        try testing.expectEqual(zui_design.focus_ring_offset, tokens.focus_ring_offset);
+
+        _ = zui_design.resolve(harbor, .{ .factors = factors, .contrast = .high }, &tokens);
+        try testing.expect(tokens.outline_width >= 1);
+        try testing.expect(tokens.state_outline_width >= 1);
+        try testing.expect(tokens.focus_ring_width > tokens.state_outline_width);
     }
 }
 

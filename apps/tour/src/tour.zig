@@ -21,6 +21,8 @@ const rail_most_width = 360;
 const title_bar_height = 48;
 const caption_button_width = 46;
 const caption_glyph_side = 10;
+/// A caption glyph's line, drawn as an icon is, which no border width thins.
+const caption_glyph_stroke = 1;
 const loop_dot_side = 8;
 /// The performance panel's counters scroll in no less than this, however
 /// short the window.
@@ -648,7 +650,7 @@ pub fn Tour(comptime kit: type) type {
                 .id = ids.title_bar,
                 .chrome = if (custom) .title_bar else null,
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(title_bar_height) }, .padding = .{ .left = 16, .right = if (custom) 0 else 16 }, .child_gap = 12, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = 1 } } },
+                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
@@ -730,7 +732,7 @@ pub fn Tour(comptime kit: type) type {
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = frame_shell.message(.account_label, .{}), .state = .{ .expanded = tour.account_menu_open } },
                 .layout = .{ .padding = .all(2) },
-                .decoration = .{ .corner_radius = .all(title_bar_height / 2), .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null },
+                .decoration = .{ .corner_radius = .all(title_bar_height / 2), .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(frame_shell.tokens.focus_ring_width) } else null },
             });
             const name = profile.name.slice();
             widgets.avatar(ui, ids.@"account.avatar", .{ .name = if (name.len == 0) "?" else name, .size = .small });
@@ -776,15 +778,15 @@ pub fn Tour(comptime kit: type) type {
                         .hovered, .pressed => if (kind == .close_button) colors.get(.danger) else colors.get(.secondary_container),
                         else => null,
                     },
-                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null,
+                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(frame_shell.tokens.focus_ring_width) } else null,
                 },
                 .layout = .{ .sizing = .{ .width = .fixed(caption_button_width), .height = .grow }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             defer ui.close();
             const glyph = if (kind == .close_button and (state == .hovered or state == .pressed)) colors.get(.on_danger) else colors.get(.on_surface);
             switch (kind) {
-                .minimize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(1) } }, .decoration = .{ .background = glyph } }),
-                .maximize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(caption_glyph_side) } }, .decoration = .{ .border = .{ .color = glyph, .widths = .all(1) }, .corner_radius = .all(if (restoring) 3 else 1) } }),
+                .minimize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(caption_glyph_stroke) } }, .decoration = .{ .background = glyph } }),
+                .maximize_button => ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(caption_glyph_side), .height = .fixed(caption_glyph_side) } }, .decoration = .{ .border = .{ .color = glyph, .widths = .all(caption_glyph_stroke) }, .corner_radius = .all(if (restoring) 3 else 1) } }),
                 else => frame_shell.labelColored(ui, .body, glyph, "X"),
             }
             return ui.clicked(id);
@@ -853,7 +855,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = ids.rail,
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fitBetween(rail_least_width, rail_most_width), .height = .grow } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = 1 } } },
+                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = frame_shell.message(.rail_label, .{}) });
@@ -894,7 +896,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = captain_portal.role_strip_id,
                 .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 2), .child_gap = 10, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = 1 } } },
+                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(16) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(1.5) } });
@@ -928,7 +930,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = ids.strip,
                 .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 4), .child_gap = 16, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .top = 1 } } },
+                .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .top = frame_shell.tokens.outline_width } } },
             });
             defer ui.close();
             sparkline(ui, frame_shell, &tour.perf, strip_sparkline_height);
@@ -984,7 +986,7 @@ pub fn Tour(comptime kit: type) type {
                 .layout = .{ .padding = .symmetric(8, 1), .child_alignment = .{ .y = .center } },
                 .decoration = .{
                     .background = shared.Emphasis.warning.container(colors),
-                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else .{ .color = shared.Emphasis.warning.fill(colors), .widths = .all(1) },
+                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(frame_shell.tokens.focus_ring_width) } else .{ .color = shared.Emphasis.warning.fill(colors), .widths = .all(frame_shell.tokens.state_outline_width) },
                     .corner_radius = .all(4),
                 },
             });
@@ -1274,7 +1276,7 @@ pub fn Tour(comptime kit: type) type {
                 .layout = .{ .sizing = .{ .height = .grow }, .padding = .symmetric(8, 0), .child_gap = 12, .child_alignment = .{ .y = .center } },
                 .decoration = .{
                     .background = if (ui.hovered(ids.performance)) colors.get(.secondary_container) else null,
-                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null,
+                    .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(frame_shell.tokens.focus_ring_width) } else null,
                 },
             });
             defer ui.close();

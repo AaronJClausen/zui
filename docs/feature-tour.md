@@ -3060,6 +3060,38 @@ pub fn designLabel(app: *const App) []const u8 {
 }
 ```
 
+<a id="design-border-width"></a>
+
+### Border width: outlines from none · *shipped*
+
+`Factors.border_width` is `none`, `thin`, `medium` or `thick`, 0, 1, 1.5
+and 2. `Tokens.outline_width` is the factor's: a muted edge, an
+elevation's rim and a divider follow it down to none, and an outline of
+width 0 draws no border. Every other outline shows a state, a checkbox's
+edge or a selected radio's ring, and is drawn at
+`Tokens.state_outline_width`, never below 1; the focus ring is the wider
+of 2 and that width and 1 more, so it never reads as a border. At high
+contrast no outline is narrower than 1. The widgets' own widths, a
+checkbox's 1.5 or a slider thumb's 2, are multiples of the tokens, so at
+`thin` every command is what it was. The review sees each component at
+`none`, `thin` and `thick`.
+
+`src/sidebar.zig`
+
+```zig
+pub fn chooseBorderWidth(app: *App, width: zui.design.BorderWidth) void {
+    zui_design.choose(&app.choices, app.design().factors, .border_width, width);
+}
+
+pub fn openSidebar(ui: *Ui, tokens: *const Tokens) void {
+    const colors = tokens.colors.get(.idle);
+    ui.open(.{ .id = .of("sidebar"), .decoration = .{
+        .background = colors.get(.surface),
+        .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = tokens.outline_width } },
+    } });
+}
+```
+
 <a id="design-appearance-settings"></a>
 
 ### Appearance settings: `zui_appearance` · *shipped*
@@ -3343,17 +3375,17 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
 
 `zui_design.Permutations(Component, level)` lists the ways a component
 is seen: every theme, contrast, density, text scale, color adjustment,
-reading direction, corner preference, reduced transparency and widget
-state, and the content it declares in `zuiPreviews`. `glance` is the
-defaults and the extremes together, about five; `sweep` moves one axis
-at a time; `pairs` is a covering array made at comptime, so every pair
-of two axes' values is seen at least once in under thirty; and `full` is
-every combination, decoded by index. Each permutation's axes become the
-`Preferences` to resolve, the environment changes to send and the state
-to look up. Its `PermutationKey` prints as a short line and parses back,
-and `zui_design.hashCommands` hashes the frame it draws the same in
-every build mode and on every target, so a verdict kept by key goes
-stale exactly when what the permutation draws changes.
+reading direction, corner preference, border width, reduced transparency
+and widget state, and the content it declares in `zuiPreviews`. `glance`
+is the defaults and the extremes together, about five; `sweep` moves one
+axis at a time; `pairs` is a covering array made at comptime, so every
+pair of two axes' values is seen at least once in under thirty; and
+`full` is every combination, decoded by index. Each permutation's axes
+become the `Preferences` to resolve, the environment changes to send and
+the state to look up. Its `PermutationKey` prints as a short line and
+parses back, and `zui_design.hashCommands` hashes the frame it draws the
+same in every build mode and on every target, so a verdict kept by key
+goes stale exactly when what the permutation draws changes.
 
 `src/review.zig`
 

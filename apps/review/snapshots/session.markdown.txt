@@ -9,12 +9,12 @@
 ### Under theme=dark, contrast=high
 
 - **primary**: flagged
-  ![primary](images/a304932f7b681136.png)
+  ![primary](images/a65fe6b0ddd58d15.png)
 
 ### Under theme=dark, contrast=high, spacing=compact, text_scale=200%, direction=right_to_left
 
 - **primary**: flagged, "The label crowds the edge" over 20, 16, 160x48
-  ![primary](images/d478d8aa515930fb.png)
+  ![primary](images/2dc5aef6a2086b46.png)
 
 ## `zui_widgets.previews.Chip`
 
@@ -23,35 +23,35 @@
 ### At the defaults
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/e29be7e6a741980e.png)
+  ![filter](images/668022088692a9d9.png)
 - **selected**: stale, drawn differently since its verdict
-  ![selected](images/ff147e562be0d663.png)
+  ![selected](images/9a48430e317bc4aa.png)
 - **tag**: stale, drawn differently since its verdict
-  ![tag](images/9ca48a06884c7c82.png)
+  ![tag](images/760afb611cb764b4.png)
 
 ### Under theme=dark
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/8badebb1ef8ef8db.png)
+  ![filter](images/79a0025603c5d3da.png)
 
 ### Under theme=dark, contrast=high
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/3571911cf59cc7fe.png)
+  ![filter](images/681ef43444c83970.png)
 
 ### Under spacing=compact, text_scale=200%
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/3545e0706b68f08e.png)
+  ![filter](images/3fce6bd0fcf0cf6b.png)
 
 ### Under theme=dark, contrast=high, spacing=compact, text_scale=200%, direction=right_to_left
 
 - **filter**: stale, drawn differently since its verdict
-  ![filter](images/bb57ba62f407dcff.png)
+  ![filter](images/d6610228ce57d911.png)
 - **selected**: stale, drawn differently since its verdict
-  ![selected](images/81f5e999082d939f.png)
+  ![selected](images/0a489711b5b318dd.png)
 - **tag**: stale, drawn differently since its verdict
-  ![tag](images/5eaf047a6b6fd631.png)
+  ![tag](images/d2e4e3f17e8e2ce7.png)
 
 ## `zui_widgets.previews.Divider`
 
@@ -66,8 +66,8 @@ Every permutation is accepted, and the audit found nothing.
 ### At the defaults
 
 - **short**: accepted
-  ![short](images/2a391ed7a5807a4f.png)
+  ![short](images/0029b61a1f8e158f.png)
   - text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change `background`
 - **long**: accepted
-  ![long](images/3dc758744b66407c.png)
+  ![long](images/688dbc72600f7155.png)
   - text contrast Lc 57.8 under Lc 75, 3.25:1 under 4.5:1; change `background`
