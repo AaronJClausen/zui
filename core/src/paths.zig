@@ -364,8 +364,11 @@ pub const Flattening = struct {
                 return step;
             }
             if (self.curve.next_piece != 0) {
-                self.nextCurvePiece();
+                if (self.nextCurvePiece()) |reached| return .{ .line = reached };
                 continue;
+            }
+            if (self.subpath == .open) {
+                if (self.nextLine()) |reached| return .{ .line = reached };
             }
             if (self.next_verb == self.verbs.len) {
                 if (self.subpath != .open) return null;
@@ -452,20 +455,38 @@ pub const Flattening = struct {
         curve.to = end_index;
     }
 
-    fn nextCurvePiece(self: *Flattening) void {
+    /// The open subpath's `line` verbs read on to the first point kept,
+    /// as `readVerb` reads them; null at any other verb, or at a point
+    /// `readVerb` must end the subpath before.
+    inline fn nextLine(self: *Flattening) ?FlatPoint {
+        while (self.next_verb < self.verbs.len and self.verbs[self.next_verb] == .line and self.next_point < self.points.len) {
+            const index = self.next_point;
+            const end = self.placed(self.points[index]);
+            if (!(@abs(end[0]) <= self.farthest) or !(@abs(end[1]) <= self.farthest)) return null;
+            self.next_verb += 1;
+            self.next_point += 1;
+            const reached: FlatPoint = .{ .point = end, .from = self.current_index, .to = index, .amount = 1 };
+            self.current = end;
+            self.current_index = index;
+            if (self.keeps(end)) return reached;
+        }
+        return null;
+    }
+
+    /// The curve's next point, or null where it is dropped.
+    fn nextCurvePiece(self: *Flattening) ?FlatPoint {
         const curve = &self.curve;
         const last = curve.controls[curve.control_count - 1];
         if (curve.next_piece == curve.piece_count) {
-            self.addPoint(.{ .point = last, .from = curve.from, .to = curve.to, .amount = 1 });
             curve.next_piece = 0;
             self.current = last;
             self.current_index = curve.to;
-            return;
+            return if (self.keeps(last)) .{ .point = last, .from = curve.from, .to = curve.to, .amount = 1 } else null;
         }
         const amount = @as(f32, @floatFromInt(curve.next_piece)) / @as(f32, @floatFromInt(curve.piece_count));
         const point = curvePoint(curve.controls[0..curve.control_count], curve.weights[0..curve.control_count], amount);
-        self.addPoint(.{ .point = point, .from = curve.from, .to = curve.to, .amount = amount });
         curve.next_piece += 1;
+        return if (self.keeps(point)) .{ .point = point, .from = curve.from, .to = curve.to, .amount = amount } else null;
     }
 
     fn placed(self: *const Flattening, point: [2]f32) [2]f32 {
@@ -509,9 +530,15 @@ pub const Flattening = struct {
     }
 
     fn addPoint(self: *Flattening, reached: FlatPoint) void {
-        if (distanceSquared(reached.point, self.last_kept) < self.shortest_squared) return;
-        self.last_kept = reached.point;
-        self.queue(.{ .line = reached });
+        if (self.keeps(reached.point)) self.queue(.{ .line = reached });
+    }
+
+    /// Whether `point` is far enough from the last point kept to be kept
+    /// in its place.
+    inline fn keeps(self: *Flattening, point: [2]f32) bool {
+        if (distanceSquared(point, self.last_kept) < self.shortest_squared) return false;
+        self.last_kept = point;
+        return true;
     }
 
     fn queue(self: *Flattening, step: FlatStep) void {

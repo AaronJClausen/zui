@@ -77,4 +77,8 @@ M; the icons' build from 1,610 µs to 494 µs. Step 2 done: a trail's
 point takes its own color at an amount of 0 or 1, or between equal
 colors, without an OKLab mix, which for `zui.Color` gives the same color
 exactly at every one of them; the trail from 3.02 M instructions to 0.81
-M. Next: step 3, a cheaper `Flattening.next`.
+M. Step 3 done: `Flattening.next` returns a polyline's points and a
+curve's pieces as it reads them, without the queue, the same points; the
+chart from 25.5 M instructions to 20.7 M, the sparklines from 25.0 M to
+20.5 M, the node graph from 15.7 M to 14.8 M. Next: step 4, the stroke
+walk.
