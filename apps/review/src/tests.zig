@@ -420,10 +420,15 @@ test "a design file that is not one keeps the last good design, and the workbenc
     try testing.expectEqual(null, review.loadDesign(".{}"));
     try testing.expectEqual(null, bench.problem);
     try testing.expectEqual(generation + 1, bench.generation);
+
+    try testing.expectEqual(null, review.loadDesign(".{ .pins = .{ .{ .role = \"surface\", .light = .{ .checked = .rgb(0xf0f0f0) } } } }"));
+    try testing.expect(review.loadDesign(".{ .pins = .{ .{ .role = \"accent\", .light = 2 } } }") != null);
+    try testing.expectEqualStrings("surface", bench.design.pins[0].role);
+    try testing.expectEqual(zui.Color.rgb(0xf0f0f0), bench.design.pins[0].light.?.checked);
 }
 
 test "a design file sets any part of the design, the rest kept, and names what it expected where it is not one" {
-    const read = zui_review.readDesign(zui_design.default,
+    const read = zui_review.readDesign(zui_design.default, &test_design_pins,
         \\.{
         \\    .seeds = .{ .accent = .{ .hue = 30, .chroma = 0.2 }, .danger_hue = -20 },
         \\    .type = .{ .ratio = 1.25, .fonts = .{ .italic = 3 } },
@@ -458,16 +463,57 @@ test "a design file sets any part of the design, the rest kept, and names what i
     try testing.expectEqual(180, design.categories.get(.teal).hue);
     try testing.expectEqualStrings(default.name, design.name);
 
-    try testing.expectEqual(default, zui_review.readDesign(default, ".{}").design);
-    const named = zui_review.readDesign(default, ".{ .name = \"mine\" }").problem;
+    try testing.expectEqual(default, zui_review.readDesign(default, &test_design_pins, ".{}").design);
+    const named = zui_review.readDesign(default, &test_design_pins, ".{ .name = \"mine\" }").problem;
     try testing.expectEqual(1, named.line);
     try testing.expectEqual(5, named.column);
     try testing.expect(std.mem.startsWith(u8, named.expected, "one of `.factors`, `.seeds`, `.type`, `.shapes`"));
-    const not_a_number = zui_review.readDesign(default, ".{ .seeds = .{ .accent = .{ .hue = .red } } }").problem;
+    const not_a_number = zui_review.readDesign(default, &test_design_pins, ".{ .seeds = .{ .accent = .{ .hue = .red } } }").problem;
     try testing.expectEqual(36, not_a_number.column);
     try testing.expectEqualStrings("a number", not_a_number.expected);
-    try testing.expectEqualStrings("the end of the file", zui_review.readDesign(default, ".{} .{}").problem.expected);
-    try testing.expectEqualStrings("`.{` opening `.ratio`, `.body_size`, `.x_height`, `.fonts` or `.faces`", zui_review.readDesign(default, ".{ .type = 2 }").problem.expected);
+    try testing.expectEqualStrings("the end of the file", zui_review.readDesign(default, &test_design_pins, ".{} .{}").problem.expected);
+    try testing.expectEqualStrings("`.{` opening `.ratio`, `.body_size`, `.x_height`, `.fonts` or `.faces`", zui_review.readDesign(default, &test_design_pins, ".{ .type = 2 }").problem.expected);
+}
+
+var test_design_pins: zui_review.DesignPins = .{};
+
+const pinned_design_file =
+    \\.{
+    \\    .pins = .{
+    \\        .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a2f3a) } },
+    \\        .{ .role = "accent", .light = .{ .unchecked = .{ .color = .rgba(0xff00ff80), .reason = "the brand's \"logo\"" } } },
+    \\    },
+    \\    .factors = .{ .accent = .{ .r = 10, .g = 20, .b = 30, .a = 255 } },
+    \\}
+;
+
+test "a design file's pins replace the design's, kept with their names and reasons after the file's bytes are gone" {
+    const default = zui_design.default;
+    const source = try testing.allocator.dupeZ(u8, pinned_design_file);
+    const design = zui_review.readDesign(default, &test_design_pins, source).design;
+    @memset(source, 0);
+    testing.allocator.free(source);
+    try testing.expectEqual(2, design.pins.len);
+    try testing.expectEqualStrings("surface_raised", design.pins[0].role);
+    try testing.expectEqual(null, design.pins[0].light);
+    try testing.expectEqual(zui.Color.rgb(0x2a2f3a), design.pins[0].dark.?.checked);
+    try testing.expectEqualStrings("accent", design.pins[1].role);
+    const unchecked = design.pins[1].light.?.unchecked;
+    try testing.expectEqual(zui.Color.rgba(0xff00ff80), unchecked.color);
+    try testing.expectEqualStrings("the brand's \"logo\"", unchecked.reason);
+    try testing.expectEqual(zui.Color{ .r = 10, .g = 20, .b = 30 }, design.factors.accent.?);
+
+    var tokens: zui.design.Tokens(zui.Context(.{}), void) = .{};
+    _ = zui_design.resolve(design, .{ .theme = .dark }, &tokens);
+    try testing.expectEqual(zui.Color.rgb(0x2a2f3a), tokens.colors.get(.idle).get(.surface_raised));
+
+    try testing.expectEqual(0, zui_review.readDesign(design, &test_design_pins, ".{ .pins = .{} }").design.pins.len);
+    const color_problem = zui_review.readDesign(default, &test_design_pins, ".{ .pins = .{ .{ .role = \"accent\", .light = .{ .checked = .rgb(-1) } } } }").problem;
+    try testing.expectEqualStrings("a color as 0xRRGGBB", color_problem.expected);
+    const tag_problem = zui_review.readDesign(default, &test_design_pins, ".{ .pins = .{ .{ .role = \"accent\", .light = .{ .pinned = .rgb(0) } } } }").problem;
+    try testing.expectEqualStrings("one of `.checked` or `.unchecked`", tag_problem.expected);
+    const named = zui_review.readDesign(default, &test_design_pins, ".{ .pins = .{ .{ .role = accent } } }").problem;
+    try testing.expectEqualStrings("a string", named.expected);
 }
 
 test "a workbench's component is named by its type name or the last part of it" {

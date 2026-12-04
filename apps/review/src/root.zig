@@ -68,6 +68,7 @@ pub const writeCheck = report_file.writeCheck;
 pub const imageFileName = report_file.imageFileName;
 pub const DesignRead = design_file.DesignRead;
 pub const readDesign = design_file.readDesign;
+pub const DesignPins = design_file.DesignPins;
 pub const Workbench = workbench_file.Workbench;
 pub const WorkbenchGrid = workbench_file.Grid;
 pub const Problem = zon.Problem;
@@ -226,6 +227,10 @@ pub fn App(comptime config: Config) type {
             hashes: [Reviewed.count]u64,
             verdicts: Verdicts,
             session: ReviewSession,
+            /// The pins of the design file read last and of the one being
+            /// read, so a file that is not one keeps the design before it.
+            design_pins: [2]DesignPins,
+            design_pins_read_last: u1,
         };
 
         host: *Host,
@@ -287,6 +292,7 @@ pub fn App(comptime config: Config) type {
             };
             storage.verdicts = .init(&storage.verdict_room);
             storage.session = .{ .verdicts = &storage.verdicts, .hashes = &storage.hashes };
+            storage.design_pins_read_last = 0;
             _ = zui_design.resolve(app.design, .{}, &app.chrome_tokens);
             if (options.workbench_component) |name| {
                 try app.openWorkbench(start.gpa, name);
@@ -349,8 +355,13 @@ pub fn App(comptime config: Config) type {
         /// its problem, which this returns.
         pub fn loadDesign(app: *Self, source: [:0]const u8) ?Problem {
             const bench = app.workbench orelse return null;
-            switch (readDesign(config.design, source)) {
-                .design => |design| bench.restyle(&app.storage.examination, design),
+            const storage = app.storage;
+            const reading = storage.design_pins_read_last +% 1;
+            switch (readDesign(config.design, &storage.design_pins[reading], source)) {
+                .design => |design| {
+                    storage.design_pins_read_last = reading;
+                    bench.restyle(&storage.examination, design);
+                },
                 .problem => |problem| bench.problem = problem,
             }
             app.frames_since_change = 0;

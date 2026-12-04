@@ -159,14 +159,23 @@ its name, each struct and table in part, over `Config.design`:
     .factors = .{ .corner_shape = .round, .corner_radius = .soft },
     .spacing = .{ .steps = .{ .compact = .{ .space = .{ .s = 6 } } } },
     .motion = .{ .press_scale = 0.95 },
+    .pins = .{
+        .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a2f3a) } },
+        .{ .role = "accent", .light = .{ .unchecked = .{ .color = .rgb(0xff00ff), .reason = "the brand's logo" } } },
+    },
 }
 ```
 
-`zui_review.readDesign(base, bytes)` reads one through
+Its pins, so a pin is tried while the review runs, are given whole and
+replace the design's; a color is `.rgb(0x…)`, `.rgba(0x…)` or its
+fields. `zui_review.readDesign(base, &pins, bytes)` reads one through
 `std.zig.Tokenizer`, allocating nothing, into a `DesignRead`: the
-design, or the problem's line, column and what was expected. A file that
-is not a design file keeps the last good design, and the workbench shows
-its problem above the grid.
+design, or the problem's line, column and what was expected. The pins,
+with their roles' names and reasons, are kept in a
+`zui_review.DesignPins`, at most 64 of them and 4096 bytes of names and
+reasons, which the design read points into until it is read into again;
+the app keeps two, so a file that is not a design file keeps the last
+good design, and the workbench shows its problem above the grid.
 
 The module reads no file. A target hands the file's bytes, up to
 `max_design_file_bytes`, to `App.loadDesign`, which restyles and wakes
@@ -210,7 +219,7 @@ Run from `apps/review/`; the tests measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | run a scripted session through the review's own loop on a renderer that draws nothing: accept, flag and remark on a region of the stage, check the arrows and brackets, write the verdicts and read them back, change a chip's corners and find stale exactly the chip's permutations, whose hashes moved; compare the verdict file and the report, in Markdown and HTML, with `snapshots/`; run `check-verdicts` on a review not yet done, which must fail; open the workbench through a host whose file watch the test publishes into, save a design that restyles every permutation and one that fails the audit, and find the badges on exactly the failing permutations in the next frame, and a malformed file named by its line and column; read design files; examine every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation at `glance` in zui's default and each design of `zui_themes`, at each border width, finding nothing in the audit; and check the compile errors |
+| `zig build test` | run a scripted session through the review's own loop on a renderer that draws nothing: accept, flag and remark on a region of the stage, check the arrows and brackets, write the verdicts and read them back, change a chip's corners and find stale exactly the chip's permutations, whose hashes moved; compare the verdict file and the report, in Markdown and HTML, with `snapshots/`; run `check-verdicts` on a review not yet done, which must fail; open the workbench through a host whose file watch the test publishes into, save a design that restyles every permutation and one that fails the audit, and find the badges on exactly the failing permutations in the next frame, and a malformed file named by its line and column, keeping the last good design's pins; read design files and their pins; examine every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation at `glance` in zui's default and each design of `zui_themes`, at each border width, finding nothing in the audit; and check the compile errors |
 | `zig build check` | compile the tests and the tools natively, and the tests for `wasm32-freestanding` |
 | `zig build approve` | write the scripted session's verdict file and report into `snapshots/` again |
 | `zig build check-verdicts -- <file> [--report <dir>]` | examine every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation at `glance` against a verdict file, print each one stale, unanswered, flagged or failing the audit, and fail when there is one; with `--report`, write the report there too |
