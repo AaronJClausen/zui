@@ -308,10 +308,9 @@ pub fn sheenMaterial(comptime colors: Colors) gpu.MaterialDescription {
 /// with its parameters: its first and second colors, sRGB-encoded with
 /// straight alpha, packed two channels to a parameter in parameters 0 to 3,
 /// its pattern in 4, its phase in 5 and the width of one wave in pixels in
-/// 6. Its fragment stage has no DXBC yet, so Direct3D 12 draws its
-/// fallback, counted in `Diagnostics.lowered_materials`.
+/// 6.
 pub fn patternMaterial(comptime colors: Colors) gpu.MaterialDescription {
-    return .{ .name = "pattern", .shaders = comptime shadersAwaitingDxbc(.primitiveVertex(colors), .pattern_material_fragment) };
+    return .{ .name = "pattern", .shaders = comptime shadersOf(.primitiveVertex(colors), .pattern_material_fragment) };
 }
 
 pub const PresentOptions = struct {
@@ -357,21 +356,6 @@ fn shadersOf(comptime vertex: Variant, comptime fragment: Variant) contract.Shad
         .glsl_es = assembledCode(vertex, fragment, .glsl_es),
         .spirv = .{ .vertex = .{ .code = vertex.spirv() }, .fragment = .{ .code = fragment.spirv() } },
         .hlsl = .{ .vertex = .{ .code = vertex.dxbc() }, .fragment = .{ .code = fragment.dxbc() } },
-        .wgsl = assembledCode(vertex, fragment, .wgsl),
-        .msl = .{
-            .vertex = .{ .code = vertex.source(.msl), .entry = metal_bindings.entry_point },
-            .fragment = .{ .code = fragment.source(.msl), .entry = metal_bindings.entry_point },
-        },
-    };
-}
-
-/// `shadersOf` for a fragment stage whose DXBC is not compiled yet: no HLSL.
-fn shadersAwaitingDxbc(comptime vertex: Variant, comptime fragment: Variant) contract.Shaders {
-    return .{
-        .glsl = assembledCode(vertex, fragment, .glsl),
-        .glsl_es = assembledCode(vertex, fragment, .glsl_es),
-        .spirv = .{ .vertex = .{ .code = vertex.spirv() }, .fragment = .{ .code = fragment.spirv() } },
-        .hlsl = null,
         .wgsl = assembledCode(vertex, fragment, .wgsl),
         .msl = .{
             .vertex = .{ .code = vertex.source(.msl), .entry = metal_bindings.entry_point },

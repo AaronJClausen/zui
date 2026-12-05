@@ -138,7 +138,7 @@ level at a glyph and 0 at every other kind; with text, 91.4 draws a
 frame on average and 187 at most, the batches drawn in runs of the
 narrow programs, and 2,175,516 bytes written a frame on average, most of
 it the glyph atlas; without text, 40.2 draws and 177,298 bytes. Slice 4
-is done but for DXBC: images, the pattern material and the blur on the
+is done: images, the pattern material and the blur on the
 page. `zui_webgl.Renderer` forwards `makeImage`, `updateImage` and
 `destroyImage`, and `test-draw` draws a third canvas, a frame of a 4 × 4
 image at its size, eightfold and stretched, tinted and rounded
@@ -152,10 +152,15 @@ a parameter; `zui_webgl.Renderer` and `zui_gpu_renderer.Default` list it
 as their first material, and the tour's kit offers it
 (`Kit.materialOfPattern`), so the Harbour map's satellite sea is drawn
 through it on the page and natively; `renderers/gpu`'s `conformance`
-checks its solid and aurora pixels on Vulkan, OpenGL and OpenGL ES. Its
-DXBC waits for `fxc`: its stage is in
-`shader_sources.Variant.awaiting_dxbc`, out of `Variant.all`, and
-Direct3D 12 draws its fallback, counted in `lowered_materials`. The
+checks its solid and aurora pixels on Direct3D 12, Vulkan, OpenGL and
+OpenGL ES. Its DXBC, `material_pattern.frag.dxbc`, was compiled by
+`zig build shaders-dxbc` with `fxc` 10.1 of Windows SDK 10.0.26100 and
+its stage joined `Variant.all`, so `awaiting_dxbc` is gone and Direct3D 12
+draws the pattern material instead of its fallback; the other eleven DXBC
+files came out byte for byte as committed. On the RTX 2060 SUPER and
+with `ZUI_DIRECT3D12_ADAPTER=warp`, `renderers/gpu`'s pattern material
+check passes with no lowered material, and `gpu/direct3d`'s `test` makes
+every pipeline from DXBC. The
 scene builder records a blur batch's radius in pixels
 (`Batch.backdrop_blur_radius`), and
 `zui_draw.reference.drawSceneBlurringBackdrops` blurs what lies beneath
@@ -167,9 +172,8 @@ among them; with text, 91.8 draws a frame on average and 187 at most and
 2,175,620 bytes on average (2,240,848 at most); without text, 40.5 draws
 and 177,318 bytes, the rise the Harbour map's *Map* control the kit now
 offers. The image frame differs by 1 level at most at an image and 0 at
-an interior, in 4 draws and 2,097,984 bytes. Waiting on Windows:
-`zig build shaders-dxbc` in `gpu/` for `material_pattern`, then list it
-in `Variant.all`. Next, the test card's scenes on the page. `test-gpu`,
+an interior, in 4 draws and 2,097,984 bytes. Next, the test card's
+scenes on the page. `test-gpu`,
 `test-demo`, `test-input`, `test-draw` and `test-site` pass, and
 `test-host` passed 5 of 5 runs, each forced, on an idle machine. The
 tour's Harbour map draws its satellite sea only with a material handle

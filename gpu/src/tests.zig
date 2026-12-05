@@ -410,11 +410,10 @@ test "the blur's passes, the sheen material and the present have code in every l
     }
 }
 
-test "the pattern material has code in every language but DXBC" {
+test "the pattern material has code in every language" {
     const pattern = zui_gpu.pipelines.patternMaterial(.color);
     try testing.expectEqualStrings("pattern", pattern.name);
-    try testing.expectEqual(null, pattern.shaders.hlsl);
-    for ([_]zui_gpu.ShaderLanguage{ .glsl, .glsl_es, .spirv, .wgsl, .msl }) |language| {
+    for (std.enums.values(zui_gpu.ShaderLanguage)) |language| {
         try testing.expect(pipelineOfMaterial(pattern, .rgba8_unorm, 64).codeFor(language) != null);
     }
     const primitive_shaders = zui_gpu.pipelines.primitives(.{ .colors = .extended_color }).shaders;

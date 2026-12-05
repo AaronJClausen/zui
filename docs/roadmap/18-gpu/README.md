@@ -31,7 +31,7 @@ slices it then.
 |---|---|
 | `18-gpu:02-shaders` The shaders | in progress, waiting on CI |
 | `18-gpu:03-direct3d` Direct3D | in progress: *Done when* met here, the renderer suite in SDR and scRGB through `18-gpu:09-gpu-renderer`; waiting on CI's WARP run |
-| `18-gpu:05-webgl2` WebGL 2 | in progress: slices 1 to 4, the backend offscreen in a page and on a `.web` canvas's swapchain, passing the contract's suite in headless Chromium, the page drawn through it by `zui_gpu`'s shaders, and images, the pattern material and the blur on the page, compared with the CPU reference; waiting on Windows: `zig build shaders-dxbc` in `gpu/` for `material_pattern`, then list it in `Variant.all`; next the test card on the page |
+| `18-gpu:05-webgl2` WebGL 2 | in progress: slices 1 to 4, the backend offscreen in a page and on a `.web` canvas's swapchain, passing the contract's suite in headless Chromium, the page drawn through it by `zui_gpu`'s shaders, and images, the pattern material and the blur on the page, compared with the CPU reference; the pattern material's DXBC compiled and in `Variant.all`, Direct3D 12 drawing it; next the test card on the page |
 | `18-gpu:06-vulkan` Vulkan | in progress: slices 1 to 3, offscreen and in Wayland and X11 windows, passing the contract and the test card in both, and first in the GPU renderer's backends on Linux, `ZUI_GPU_BACKENDS=vulkan` falling to OpenGL; next Vulkan on Windows |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |

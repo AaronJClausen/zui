@@ -64,8 +64,7 @@ fn addShaderSteps(b: *std.Build) void {
     const update_dxbc = b.addUpdateSourceFiles();
     regenerate_spirv.dependOn(&update_spirv.step);
     regenerate_dxbc.dependOn(&update_dxbc.step);
-    inline for (shader_sources.Variant.all ++ shader_sources.Variant.awaiting_dxbc, 0..) |variant, index| {
-        const has_dxbc = index < shader_sources.Variant.all.len;
+    inline for (shader_sources.Variant.all) |variant| {
         const stage = comptime variant.stage.glslangName();
         const name = comptime variant.name;
         inline for (.{ shader_sources.Dialect.glsl, shader_sources.Dialect.glsl_es }) |dialect| {
@@ -86,7 +85,7 @@ fn addShaderSteps(b: *std.Build) void {
         compile_spirv.addFileArg(vulkan_source);
         update_spirv.addCopyFileToSource(spirv, comptime variant.spirvPath());
 
-        if (has_dxbc and variant.shares_hlsl_and_msl_of == null) {
+        if (variant.shares_hlsl_and_msl_of == null) {
             const hlsl_source = sources.add("hlsl/" ++ name ++ ".hlsl", comptime variant.source(.hlsl));
             const compile_dxbc = b.addSystemCommand(&.{ "fxc", "/nologo", "/WX", "/T", comptime variant.stage.fxcProfile(), "/E", "main", "/Qstrip_debug", "/Qstrip_priv" });
             compile_dxbc.setName("fxc " ++ name);

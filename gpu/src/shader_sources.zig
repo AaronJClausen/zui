@@ -247,11 +247,6 @@ pub const Variant = struct {
     /// compiled once, as that stage's.
     shares_hlsl_and_msl_of: ?[]const u8 = null,
 
-    /// Stages whose SPIR-V is committed and whose DXBC is not yet, as `fxc`
-    /// runs only on Windows; each joins `all` once `zig build shaders-dxbc`
-    /// has written its DXBC.
-    pub const awaiting_dxbc = [_]Variant{.pattern_material_fragment};
-
     /// Every stage whose SPIR-V and DXBC are committed.
     pub const all = [_]Variant{
         .primitiveVertex(.color),
@@ -263,6 +258,7 @@ pub const Variant = struct {
         .blur_horizontally_fragment,
         .blurred_backdrop_fragment,
         .sheen_material_fragment,
+        .pattern_material_fragment,
         .presentFragment(.sdr),
         .presentFragment(.scrgb_fp16),
     } ++ primitiveVariantFragments(.color) ++ primitiveVariantFragments(.extended_color);
