@@ -727,6 +727,38 @@ test "a second click within the double-click interval and distance counts on" {
     try finish(&harness);
 }
 
+test "each click and each element acted on says whose events acted" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try declareButtons(&harness, &.{});
+    try finish(&harness);
+    const on_a = support.mouse(.{ 10, 10 });
+    const on_b = support.mouse(.{ 150, 10 });
+    const events = [_]zui.Event{
+        .{ .pointer_down = .{ .pointer = on_a } },
+        .{ .pointer_up = .{ .pointer = on_a } },
+        .{ .pointer_down = .{ .pointer = on_b } },
+        .{ .pointer_up = .{ .pointer = on_b } },
+        .{ .text = "typed" },
+    };
+    harness.now = harness.now.addNanoseconds(support.frame_interval_ns);
+    harness.ui.beginFrame(&.{ .params = .{ .now = harness.now, .viewport = .{ 800, 600 } }, .events = &events, .origin_starts = .{ .application = 2, .agent = 4 } });
+    const ui = &harness.ui;
+    buttons(ui, .{});
+    try testing.expectEqual(zui.EventOrigin.host, ui.click(a).?.origin);
+    try testing.expectEqual(zui.EventOrigin.application, ui.click(b).?.origin);
+    try testing.expectEqual(zui.EventOrigins.initOne(.host), ui.inputOrigins(a));
+    try testing.expectEqual(zui.EventOrigins.initMany(&.{ .application, .agent }), ui.inputOrigins(b));
+    try testing.expectEqual(zui.EventOrigins.initEmpty(), ui.inputOrigins(.of("elsewhere")));
+    try finish(&harness);
+
+    _ = try declareButtons(&harness, &.{});
+    try testing.expectEqual(zui.EventOrigins.initEmpty(), harness.ui.inputOrigins(b));
+    try finish(&harness);
+}
+
 test "Enter clicks the focused element with the key's modifiers" {
     var harness: Harness = .{};
     try harness.init();

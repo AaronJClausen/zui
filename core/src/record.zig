@@ -61,6 +61,31 @@ pub const FrameParams = struct {
     }
 };
 
+/// Where the application's and an agent's events begin in a record's
+/// events: each origin's events are together, the host's first. A start
+/// past the events' count means that origin made none.
+pub const OriginStarts = struct {
+    application: u32 = no_events,
+    agent: u32 = no_events,
+
+    pub const no_events = std.math.maxInt(u32);
+
+    pub fn originOf(self: OriginStarts, index: usize) input.EventOrigin {
+        if (index >= self.agent) return .agent;
+        if (index >= self.application) return .application;
+        return .host;
+    }
+
+    /// Where `origin`'s events begin.
+    pub fn startOf(self: OriginStarts, origin: input.EventOrigin) u32 {
+        return switch (origin) {
+            .host => 0,
+            .application => @min(self.application, self.agent),
+            .agent => self.agent,
+        };
+    }
+};
+
 /// Everything inbound for one frame. It is borrowed: zui copies what it
 /// keeps before `beginFrame` returns. A `Context` with sources takes
 /// `FrameRecordWith(Ui.Deliveries)` instead, as `Ui.FrameRecord`.
@@ -68,6 +93,12 @@ pub const FrameRecord = struct {
     params: FrameParams,
     /// In arrival order.
     events: []const input.Event = &.{},
+    /// All the host's by default, as a record made by hand.
+    origin_starts: OriginStarts = .{},
+
+    pub fn originOf(self: *const FrameRecord, index: usize) input.EventOrigin {
+        return self.origin_starts.originOf(index);
+    }
 };
 
 /// `FrameRecord` with recorded deliveries, for a `Context` with sources.
@@ -76,9 +107,15 @@ pub fn FrameRecordWith(comptime Deliveries: type) type {
         params: FrameParams,
         /// In arrival order.
         events: []const input.Event = &.{},
+        /// All the host's by default, as a record made by hand.
+        origin_starts: OriginStarts = .{},
         /// Set to replay: each source takes its recorded delivery instead
         /// of swapping.
         deliveries: ?*const Deliveries = null,
+
+        pub fn originOf(self: *const @This(), index: usize) input.EventOrigin {
+            return self.origin_starts.originOf(index);
+        }
     };
 }
 
@@ -126,6 +163,9 @@ pub const RecordBuilder = struct {
     /// Bytes of text and dropped paths refused since `begin`, with their
     /// events or because `text_buffer` was full.
     dropped_text_bytes: u32 = 0,
+    /// Whose events `append` adds now; `handTo` moves it on.
+    origin: input.EventOrigin = .host,
+    origin_starts: OriginStarts = .{},
 
     /// The parameters a host measures; zoom is the application's.
     pub const HostParams = struct {
@@ -150,12 +190,35 @@ pub const RecordBuilder = struct {
         self.text_len = 0;
         self.dropped_events = 0;
         self.dropped_text_bytes = 0;
+        self.origin = .host;
+        self.origin_starts = .{};
     }
 
-    /// Keeps `event` if there is room. When there is none the newest is
-    /// dropped, so what is kept stays in arrival order. A `.text` or
-    /// `.files_dropped` event appended here borrows its bytes;
-    /// `appendText` and `appendFilesDropped` copy them.
+    /// Makes the events appended from now on `origin`'s: `zui_app` hands
+    /// the builder from the host's `zuiPoll` to the application's
+    /// `zuiRecord`, and to an agent after it. Only forward; handing it back
+    /// is a programmer error, which a safe build panics on.
+    ///
+    /// ```zig
+    /// _ = host.zuiPoll(.main, &builder);
+    /// builder.handTo(.application);
+    /// app.zuiRecord(&builder);
+    /// ```
+    pub fn handTo(self: *RecordBuilder, origin: input.EventOrigin) void {
+        if (@intFromEnum(origin) < @intFromEnum(self.origin)) {
+            if (std.debug.runtime_safety) std.debug.panic("zui: a record builder is handed only forward, from the host to the application to an agent; it was handed from {t} back to {t}", .{ self.origin, origin });
+            return;
+        }
+        const start: u32 = @intCast(self.event_count);
+        if (self.origin == .host and origin != .host) self.origin_starts.application = start;
+        if (origin == .agent and self.origin != .agent) self.origin_starts.agent = start;
+        self.origin = origin;
+    }
+
+    /// Keeps `event` if there is room, copying the bytes it points to into
+    /// `text_buffer`, so the host may reuse its own at once: text cut at a
+    /// character, dropped paths whole. When there is no room for the event
+    /// the newest is dropped, so what is kept stays in arrival order.
     pub fn append(self: *RecordBuilder, event: input.Event) void {
         if (self.event_count == self.event_buffer.len) {
             self.dropped_events +|= 1;
@@ -166,13 +229,19 @@ pub const RecordBuilder = struct {
             }
             return;
         }
+        switch (event) {
+            .text => |text| self.appendText(text),
+            .files_dropped => |drop| self.appendFilesDropped(drop),
+            else => self.keep(event),
+        }
+    }
+
+    fn keep(self: *RecordBuilder, event: input.Event) void {
         self.event_buffer[self.event_count] = event;
         self.event_count += 1;
     }
 
-    /// Copies committed UTF-8 into `text_buffer`, so the host may reuse its
-    /// own at once, and appends it as a `.text` event. What does not fit is
-    /// cut at a character boundary.
+    /// `append(.{ .text = text })`.
     pub fn appendText(self: *RecordBuilder, text: []const u8) void {
         if (self.event_count == self.event_buffer.len) return self.append(.{ .text = text });
         const room = self.text_buffer.len - self.text_len;
@@ -185,12 +254,11 @@ pub const RecordBuilder = struct {
         const copy = self.text_buffer[self.text_len..][0..kept];
         @memcpy(copy, text[0..kept]);
         self.text_len += kept;
-        self.append(.{ .text = copy });
+        self.keep(.{ .text = copy });
     }
 
-    /// Copies the drop's paths into `text_buffer`, so the host may reuse its
-    /// own at once, and appends it. Paths that do not fit are dropped whole,
-    /// and a drop with none left is not appended.
+    /// `append(.{ .files_dropped = drop })`: paths that do not fit are
+    /// dropped whole, and a drop with none left is not appended.
     pub fn appendFilesDropped(self: *RecordBuilder, drop: input.FilesDropped) void {
         if (self.event_count == self.event_buffer.len) return self.append(.{ .files_dropped = drop });
         const start = self.text_len;
@@ -207,7 +275,7 @@ pub const RecordBuilder = struct {
         if (self.text_len == start) return;
         var copy = drop;
         copy.path_list = self.text_buffer[start..self.text_len];
-        self.append(.{ .files_dropped = copy });
+        self.keep(.{ .files_dropped = copy });
     }
 
     /// Valid until the next `begin`.
@@ -218,13 +286,13 @@ pub const RecordBuilder = struct {
     /// The record for a `Context` without sources. It borrows the
     /// builder's memory until the next `begin`.
     pub fn record(self: *const RecordBuilder) FrameRecord {
-        return .{ .params = self.params, .events = self.events() };
+        return .{ .params = self.params, .events = self.events(), .origin_starts = self.origin_starts };
     }
 
     /// The record for a `Context` with sources, which swap rather than
     /// replay: `builder.recordWith(Ui.Deliveries)`.
     pub fn recordWith(self: *const RecordBuilder, comptime Deliveries: type) FrameRecordWith(Deliveries) {
-        return .{ .params = self.params, .events = self.events() };
+        return .{ .params = self.params, .events = self.events(), .origin_starts = self.origin_starts };
     }
 
     fn saturatingCount(count: usize) u32 {

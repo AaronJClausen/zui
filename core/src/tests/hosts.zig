@@ -359,6 +359,57 @@ test "a record builder copies dropped paths, and drops whole the paths that do n
     try testing.expectEqual(@as(u32, 16), builder.dropped_text_bytes);
 }
 
+test "append copies what an event points to, as appendText and appendFilesDropped do" {
+    var event_buffer: [4]zui.Event = undefined;
+    var text_buffer: [16]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
+    builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
+
+    var host_text = "héllo".*;
+    var host_paths = "/a\x00".*;
+    builder.append(.{ .text = &host_text });
+    builder.append(.{ .files_dropped = .{ .position = .{ 1, 2 }, .path_list = &host_paths, .at = .zero } });
+    host_text = @splat('x');
+    host_paths = @splat('x');
+    builder.append(.{ .text = "0123456789" });
+
+    const events = builder.events();
+    try testing.expectEqual(@as(usize, 3), events.len);
+    try testing.expectEqualStrings("héllo", events[0].text);
+    try testing.expectEqualStrings("/a\x00", events[1].files_dropped.path_list);
+    try testing.expectEqualStrings("0123456", events[2].text);
+    try testing.expectEqual(@as(u32, 3), builder.dropped_text_bytes);
+}
+
+test "a record builder is handed on from the host to the application to an agent, and its record says whose each event is" {
+    var event_buffer: [8]zui.Event = undefined;
+    var builder: zui.RecordBuilder = .init(&event_buffer, &.{});
+    builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
+    builder.append(.{ .pointer_leave = .mouse });
+    builder.handTo(.application);
+    builder.append(.{ .pointer_leave = .mouse });
+    builder.append(.{ .pointer_leave = .mouse });
+    builder.handTo(.agent);
+    builder.append(.{ .pointer_leave = .mouse });
+
+    var record = builder.record();
+    try testing.expectEqual(zui.OriginStarts{ .application = 1, .agent = 3 }, record.origin_starts);
+    const expected = [_]zui.EventOrigin{ .host, .application, .application, .agent };
+    for (expected, 0..) |origin, index| try testing.expectEqual(origin, record.originOf(index));
+
+    builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
+    builder.append(.{ .pointer_leave = .mouse });
+    builder.handTo(.agent);
+    record = builder.record();
+    try testing.expectEqual(zui.OriginStarts{ .application = 1, .agent = 1 }, record.origin_starts);
+    try testing.expectEqual(zui.EventOrigin.host, record.originOf(0));
+    try testing.expectEqual(@as(u32, 1), record.origin_starts.startOf(.application));
+
+    builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
+    try testing.expectEqual(zui.EventOrigin.host, builder.origin);
+    try testing.expectEqual(zui.OriginStarts{}, builder.record().origin_starts);
+}
+
 test "a record builder makes the record of a context with sources" {
     const Deliveries = struct { count: ?u32 = null };
     var event_buffer: [1]zui.Event = undefined;

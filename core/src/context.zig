@@ -1181,7 +1181,7 @@ pub fn Context(comptime config: Config) type {
             self.memory.states.evict(self.stateGeneration(), limits.state_frames_until_eviction);
             evicting.end();
             const applying = Tracing.begin(.apply_events);
-            self.applyEvents(frame, record.events);
+            self.applyEvents(frame, record.events, record.origin_starts);
             applying.end();
             if (has_sources) self.swapSources(frame, record, sources);
             if (self.relay_listener) |listener| self.relay(listener, record, sources);
@@ -1253,6 +1253,7 @@ pub fn Context(comptime config: Config) type {
             var applied: FrameRecord = .{
                 .params = record.params,
                 .events = record.events[0..@min(record.events.len, limits.max_events_per_frame)],
+                .origin_starts = record.origin_starts,
             };
             if (has_sources) applied.deliveries = record.deliveries orelse delivered: {
                 const delivered = &self.memory.relayed_deliveries;
@@ -2275,7 +2276,7 @@ pub fn Context(comptime config: Config) type {
         // frame's hit regions
         // =============================================================
 
-        fn applyEvents(self: *Self, frame: *Frame, events: []const input.Event) void {
+        fn applyEvents(self: *Self, frame: *Frame, events: []const input.Event, origin_starts: record_types.OriginStarts) void {
             const input_state = &self.memory.input;
             const results = &self.memory.results;
             input_state.clearFrameEvents();
@@ -2301,12 +2302,30 @@ pub fn Context(comptime config: Config) type {
                 frame.diagnostics.exceeded.insert(.max_events_per_frame);
                 frame.diagnostics.needed.set(.max_events_per_frame, @intCast(@min(events.len, std.math.maxInt(u32))));
             }
-            for (events[0..kept]) |event| switch (event) {
+            for (events[0..kept], 0..) |event, event_index| {
+                input_state.applying_origin = origin_starts.originOf(event_index);
+                self.applyEvent(frame, event);
+            }
+
+            if (features.gestures and input_state.timers_armed) self.runGestureTimers();
+            if (features.gestures and input_state.coasting_count != 0) self.requestFrameAt(self.now_instant.addSeconds(interaction.Gestures.momentum_frame_seconds));
+
+            for (&input_state.contacts) |*slot| {
+                if (slot.*) |*contact| if (contact.hover_stale) {
+                    _ = self.refreshHover(contact);
+                };
+            }
+        }
+
+        fn applyEvent(self: *Self, frame: *Frame, event: input.Event) void {
+            const input_state = &self.memory.input;
+            const results = &self.memory.results;
+            switch (event) {
                 .pointer_move => |move| {
                     // A touch exists only while it is down; a hovering pen or
                     // mouse is added by its first move.
                     const found = if (move.pointer.kind == .touch) input_state.find(move.pointer.id) else self.contactFor(frame, move.pointer);
-                    const contact = found orelse continue;
+                    const contact = found orelse return;
                     contact.pointer = move.pointer;
                     contact.hover_stale = contact.hovers();
                     if (features.gestures and contact.buttons.contains(.primary)) {
@@ -2316,7 +2335,7 @@ pub fn Context(comptime config: Config) type {
                     }
                 },
                 .pointer_down => |down| {
-                    const contact = self.contactFor(frame, down.pointer) orelse continue;
+                    const contact = self.contactFor(frame, down.pointer) orelse return;
                     contact.pointer = down.pointer;
                     const pressed_region = self.topmostAt(down.pointer.position);
                     const hot = self.refreshHoverFrom(contact, pressed_region);
@@ -2343,7 +2362,7 @@ pub fn Context(comptime config: Config) type {
                     }
                 },
                 .pointer_up => |up| {
-                    const contact = input_state.find(up.pointer.id) orelse continue;
+                    const contact = input_state.find(up.pointer.id) orelse return;
                     contact.pointer = up.pointer;
                     const hot = self.refreshHover(contact);
                     contact.buttons.remove(up.button);
@@ -2370,7 +2389,7 @@ pub fn Context(comptime config: Config) type {
                         contact.secondary_target = 0;
                     }
                     if (up.button != .primary and up.button == contact.auxiliary_button) {
-                        if (contact.auxiliary_target != 0) if (hot) |region| if (results.regions[region].hash == contact.auxiliary_target) self.pointerClick(contact.auxiliary_target, .{ .button = up.button, .modifiers = contact.auxiliary_modifiers, .kind = up.pointer.kind }, up.pointer);
+                        if (contact.auxiliary_target != 0) if (hot) |region| if (results.regions[region].hash == contact.auxiliary_target) self.pointerClick(contact.auxiliary_target, .{ .button = up.button, .modifiers = contact.auxiliary_modifiers, .kind = up.pointer.kind, .origin = input_state.applying_origin }, up.pointer);
                         contact.auxiliary_target = 0;
                     }
                     if (!contact.hovers() and contact.buttons.count() == 0) contact.lifted = true;
@@ -2385,12 +2404,13 @@ pub fn Context(comptime config: Config) type {
                 },
                 .wheel => |wheel| self.applyWheel(wheel),
                 .key_down => |key_event| {
+                    defer input_state.actOn(input_state.focus, input_state.applying_origin);
                     input_state.key_events[input_state.key_event_count] = key_event;
                     input_state.key_event_count += 1;
                     if (showsFocus(key_event)) input_state.focus_visible = true;
                     switch (key_event.key) {
                         .tab => input_state.focus = results.nextFocus(input_state.focus, !key_event.modifiers.shift),
-                        .enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus, .{ .modifiers = key_event.modifiers }),
+                        .enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus, .{ .modifiers = key_event.modifiers, .origin = input_state.applying_origin }),
                         .menu => if (input_state.focus != 0) input_state.addContextRequest(input_state.focus),
                         .escape => cancelPresses(input_state),
                         else => {},
@@ -2403,6 +2423,7 @@ pub fn Context(comptime config: Config) type {
                 .action => |request| if (features.semantics) self.applyAction(request),
                 .redraw => {},
                 .text => |typed| {
+                    input_state.actOn(input_state.focus, input_state.applying_origin);
                     const room = limits.max_text_input_bytes - input_state.text_len;
                     const copied: u16 = @intCast(@min(typed.len, room));
                     @memcpy(input_state.text[input_state.text_len..][0..copied], typed[0..copied]);
@@ -2411,15 +2432,6 @@ pub fn Context(comptime config: Config) type {
                     needed.set(.max_text_input_bytes, needed.get(.max_text_input_bytes) +| @as(u32, @intCast(@min(typed.len, std.math.maxInt(u32)))));
                     if (copied < typed.len) frame.diagnostics.exceeded.insert(.max_text_input_bytes);
                 },
-            };
-
-            if (features.gestures and input_state.timers_armed) self.runGestureTimers();
-            if (features.gestures and input_state.coasting_count != 0) self.requestFrameAt(self.now_instant.addSeconds(interaction.Gestures.momentum_frame_seconds));
-
-            for (&input_state.contacts) |*slot| {
-                if (slot.*) |*contact| if (contact.hover_stale) {
-                    _ = self.refreshHover(contact);
-                };
             }
         }
 
@@ -2520,6 +2532,7 @@ pub fn Context(comptime config: Config) type {
             const region = results.regions[hot orelse return];
             if (region.flags.disabled) return;
             contact.press_target = region.hash;
+            input_state.actOn(region.hash, input_state.applying_origin);
             if (region.flags.focusable) input_state.focus = region.hash;
         }
 
@@ -2532,8 +2545,9 @@ pub fn Context(comptime config: Config) type {
             const target = request.target;
             const flags = results.regionFlags(target);
             if (target == 0 or flags.disabled) return;
+            input_state.actOn(target, input_state.applying_origin);
             switch (request.action) {
-                .invoke => if (flags.interactive) input_state.addClick(target, .{}),
+                .invoke => if (flags.interactive) input_state.addClick(target, .{ .origin = input_state.applying_origin }),
                 .focus => if (results.isFocusable(target)) {
                     input_state.focus = target;
                     input_state.focus_visible = true;
@@ -2765,7 +2779,7 @@ pub fn Context(comptime config: Config) type {
         /// accepts double taps, which delays it.
         fn tap(self: *Self, region_index: u32, contact: *const InputState.Slot, released: input.Pointer) void {
             const region = &self.memory.results.regions[region_index];
-            const tapped: input.Click = .{ .modifiers = contact.press_modifiers, .kind = released.kind };
+            const tapped: input.Click = .{ .modifiers = contact.press_modifiers, .kind = released.kind, .origin = self.memory.input.applying_origin };
             if (features.gestures and region.gestures.double_tap) self.memory.input.tapDelayed(region.hash, released.at, tapped) else self.pointerClick(region.hash, tapped, released);
         }
 
@@ -3291,6 +3305,18 @@ pub fn Context(comptime config: Config) type {
         pub fn click(self: *const Self, element_id: Id) ?input.Click {
             if (element_id.isNone()) return null;
             return self.memory.input.clickOf(element_id.hash);
+        }
+
+        /// Whose events pressed, clicked, focused, typed into or acted on
+        /// the element this frame: the host's, the application's or an
+        /// agent's (`RecordBuilder.handTo`).
+        ///
+        /// ```zig
+        /// if (ui.clicked(send) and !ui.inputOrigins(send).contains(.agent)) app.send();
+        /// ```
+        pub fn inputOrigins(self: *const Self, element_id: Id) input.EventOrigins {
+            if (element_id.isNone()) return .initEmpty();
+            return self.memory.input.originsActingOn(element_id.hash);
         }
 
         pub fn focused(self: *const Self, element_id: Id) bool {

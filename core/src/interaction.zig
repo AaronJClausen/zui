@@ -604,6 +604,9 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         const max_context_requests = @as(u32, max_events) + max_contacts;
         const max_double_taps = if (has_gestures) max_events else 0;
         const max_pending_taps = if (has_gestures) max_contacts else 0;
+        /// An event presses and focuses, or clicks and focuses, one
+        /// element at most, and a tap that waited clicks one.
+        const max_acted_on = 2 * @as(u32, max_events) + max_pending_taps;
 
         /// A tap on an element that accepts double taps, waiting to see
         /// whether a second one follows.
@@ -658,6 +661,13 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         clicks: [@as(u32, max_events) + max_pending_taps]ClickOf,
         click_count: u32,
         last_click: ?LastClick,
+        /// Whose event is being applied.
+        applying_origin: input.EventOrigin,
+        /// The elements this frame's events pressed, clicked, focused,
+        /// typed into or acted on, and whose events they were.
+        acted_on: [max_acted_on]u64,
+        acted_on_origins: [max_acted_on]input.EventOrigins,
+        acted_on_count: u32,
         dropped_paths: [max_path_bytes]u8,
         dropped_path_len: u32,
         drops: [if (max_path_bytes == 0) 0 else max_events]input.FilesDropped,
@@ -730,6 +740,8 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.key_event_count = 0;
             self.text_len = 0;
             self.click_count = 0;
+            self.acted_on_count = 0;
+            self.applying_origin = .host;
             self.dropped_path_len = 0;
             self.drop_count = 0;
             self.lifecycle = .initEmpty();
@@ -827,10 +839,29 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             return null;
         }
 
+        /// Notes that `origin`'s input acted on `hash` this frame.
+        pub fn actOn(self: *Self, hash: u64, origin: input.EventOrigin) void {
+            if (hash == 0) return;
+            for (self.acted_on[0..self.acted_on_count], self.acted_on_origins[0..self.acted_on_count]) |acted, *origins| {
+                if (acted == hash) return origins.insert(origin);
+            }
+            self.acted_on[self.acted_on_count] = hash;
+            self.acted_on_origins[self.acted_on_count] = .initOne(origin);
+            self.acted_on_count += 1;
+        }
+
+        pub fn originsActingOn(self: *const Self, hash: u64) input.EventOrigins {
+            for (self.acted_on[0..self.acted_on_count], self.acted_on_origins[0..self.acted_on_count]) |acted, origins| {
+                if (acted == hash) return origins;
+            }
+            return .initEmpty();
+        }
+
         /// Each click takes an event or a tap that waited, one per
         /// pending slot, so `clicks` cannot overflow. A second click of one
         /// button on one element replaces the first.
         pub fn addClick(self: *Self, hash: u64, click: input.Click) void {
+            self.actOn(hash, click.origin);
             for (self.clicks[0..self.click_count]) |*entry| {
                 if (entry.hash == hash and entry.click.button == click.button) {
                     entry.click = click;

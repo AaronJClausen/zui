@@ -956,11 +956,13 @@ fn shortcuts(app: *App, ui: *Ui) void {
 click of any button on an element: the button, how many clicks in a row
 within the system's double-click interval and distance, the modifiers
 held at the press, and the pointer's kind. Enter, Space and an `invoke`
-action click as the primary button with a count of 1. A key also says
-where it is, `physical`, by its USB HID usage, so a binding by position
-holds on any layout. The hosts report pointer modifiers and physical
-keys with `20-input:04-hosts-adopt`; `zui_testing.Driver` makes them
-today.
+action click as the primary button with a count of 1. A click's
+`origin`, and `inputOrigins(id)` for anything else that acted on an
+element, say whether the user, the application or an agent did it. A key
+also says where it is, `physical`, by its USB HID usage, so a binding by
+position holds on any layout. The hosts report pointer modifiers and
+physical keys with `20-input:04-hosts-adopt`; `zui_testing.Driver` makes
+them today.
 
 `src/ui/library.zig`
 

@@ -114,6 +114,9 @@ pub fn Driver(comptime Ui: type) type {
         /// Held for every key the driver presses and every pointer event it
         /// makes.
         modifiers: zui.Modifiers = .{},
+        /// Whose events the driver makes: the host's, or, to test what an
+        /// application or an agent does, theirs.
+        origin: zui.EventOrigin = .host,
 
         /// One frame from `events`: begin, declare, end, and release. The
         /// returned frame stays readable until the next frame begins.
@@ -141,11 +144,16 @@ pub fn Driver(comptime Ui: type) type {
         fn run(self: *Self, app: anytype, comptime declare: anytype, events: []const zui.Event, deliveries: ?*const DeliveriesOrVoid) !*const Ui.Frame {
             self.now = self.now.addNanoseconds(self.frame_interval_ns);
             const params: zui.FrameParams = .{ .now = self.now, .viewport = self.viewport, .scale = self.scale };
+            const origin_starts: zui.OriginStarts = switch (self.origin) {
+                .host => .{},
+                .application => .{ .application = 0 },
+                .agent => .{ .application = 0, .agent = 0 },
+            };
             if (Ui.has_sources) {
                 const sources = self.sources orelse @panic("zui_testing: this Driver's context has sources; set `.sources = &app.sources`");
-                self.ui.beginFrame(&.{ .params = params, .events = events, .deliveries = deliveries }, sources);
+                self.ui.beginFrame(&.{ .params = params, .events = events, .origin_starts = origin_starts, .deliveries = deliveries }, sources);
             } else {
-                self.ui.beginFrame(&.{ .params = params, .events = events });
+                self.ui.beginFrame(&.{ .params = params, .events = events, .origin_starts = origin_starts });
             }
             declare(app, self.ui);
             const ended = self.ui.endFrame();
@@ -465,7 +473,7 @@ pub fn Recording(comptime Ui: type) type {
                 else => event,
             };
             self.event_count += events.len;
-            var kept: Ui.FrameRecord = .{ .params = record.params, .events = events };
+            var kept: Ui.FrameRecord = .{ .params = record.params, .events = events, .origin_starts = record.origin_starts };
             if (Ui.has_sources) {
                 self.deliveries[self.record_count] = record.deliveries.?.*;
                 kept.deliveries = &self.deliveries[self.record_count];

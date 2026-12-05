@@ -367,3 +367,44 @@ test "the host suite leaves the pacing checks off unless asked, as no host keeps
     const conformance: zui_testing.HostConformance = .{ .io = testing.io };
     try testing.expect(!conformance.pacing);
 }
+
+const OriginUi = zui.Context(.{ .limits = .{ .max_elements = 8 } });
+
+const OriginButton = struct {
+    clicks: u32 = 0,
+    agent_clicks: u32 = 0,
+
+    const id: zui.Id = .of("send");
+
+    fn declare(self: *OriginButton, ui: *OriginUi) void {
+        ui.box(.{ .id = id, .interactive = true, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(20) } } });
+        if (ui.click(id)) |click| {
+            self.clicks += 1;
+            if (click.origin == .agent) self.agent_clicks += 1;
+        }
+    }
+};
+
+test "a driver acts as an agent when told, and a recording replays each event with its origin" {
+    var ui: OriginUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    var recording: zui_testing.Recording(OriginUi) = try .init(testing.allocator, .{ .records = 4 });
+    defer recording.deinit(testing.allocator);
+    ui.relayTo(recording.listener());
+    var button: OriginButton = .{};
+    var driver: zui_testing.Driver(OriginUi) = .{ .ui = &ui };
+    _ = try driver.frame(&button, OriginButton.declare, &.{});
+    driver.origin = .agent;
+    _ = try driver.click(&button, OriginButton.declare, OriginButton.id);
+    try testing.expectEqual(@as(u32, 1), button.agent_clicks);
+    try testing.expect(ui.inputOrigins(OriginButton.id).contains(.agent));
+    ui.relayTo(null);
+
+    var replayed_ui: OriginUi = try .init(testing.allocator, testing.io);
+    defer replayed_ui.deinit(testing.allocator);
+    var replayed: OriginButton = .{};
+    var replayer: zui_testing.Driver(OriginUi) = .{ .ui = &replayed_ui };
+    for (recording.records()) |*record| _ = try replayer.replay(&replayed, OriginButton.declare, record);
+    try testing.expectEqual(@as(u32, 1), replayed.clicks);
+    try testing.expectEqual(@as(u32, 1), replayed.agent_clicks);
+}

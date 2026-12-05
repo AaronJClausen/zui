@@ -182,23 +182,26 @@ test "a relayed session is the records applied, with each source's delivery, and
 
 const SourcelessUi = zui.Context(.{ .limits = .{ .max_elements = 8 } });
 
-test "a context without sources relays its records without deliveries" {
+test "a context without sources relays its records without deliveries, with their events' origins" {
     const Count = struct {
         var relayed: u32 = 0;
         var last_viewport: [2]f32 = .{ 0, 0 };
+        var last_origins: zui.OriginStarts = .{};
 
         fn keep(_: *anyopaque, record: *const SourcelessUi.FrameRecord) void {
             relayed += 1;
             last_viewport = record.params.viewport;
+            last_origins = record.origin_starts;
         }
     };
     var ui: SourcelessUi = try .init(testing.allocator, testing.io);
     defer ui.deinit(testing.allocator);
     var unused: u8 = 0;
     ui.relayTo(.{ .context = &unused, .relayFn = Count.keep });
-    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 320, 200 } } });
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 320, 200 } }, .events = &.{ .redraw, .redraw }, .origin_starts = .{ .application = 1 } });
     ui.release(ui.endFrame());
     try testing.expectEqual(@as(u32, 1), Count.relayed);
     try testing.expectEqual([2]f32{ 320, 200 }, Count.last_viewport);
+    try testing.expectEqual(zui.OriginStarts{ .application = 1 }, Count.last_origins);
     try testing.expect(!@hasField(SourcelessUi.FrameRecord, "deliveries"));
 }

@@ -93,19 +93,35 @@ The slices, each a commit:
 **Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
 them.
 
-**Status.** In progress: slice 1 is done. Every pointer event carries
-the buttons held and the modifiers, a pen's twist and a touch's contact
-size, a move its relative motion, the wheel its unit, phase, device and
-modifiers, which the core scales (`lines` of 40/3 units until the
-environment has a UI font, `pages` of the container's bounds, `steps` by
-`Environment.wheel_scroll`), and a key its `PhysicalKey`; `Lifecycle`
-has background and foreground; `ui.click(id)` reports a click of any
-button with its count, modifiers and kind, its origin the host until
-slice 2; the driver makes them (`clickButton`). Additive, so no host or
-app changed. Counted (`zig build counts`), a frame without the new
-events declares in fewer instructions than before, since `isHovered` and
-`isPressed` now visit only the occupied pointer slots: 4,096 interactive
-boxes 1,105,519 to 706,635 (−36%), pressed −23%, clicked every frame
-−22%, the documents view −12%; no scenario grew past +0.5%. Next: slice
-2, origins and a builder that copies. Slice 3 edits `hosts/` and
-`apps/`, which needs the orchestrator's leave.
+**Status.** In progress: slices 1 and 2 are done.
+
+Slice 1: every pointer event carries the buttons held and the modifiers,
+a pen's twist and a touch's contact size, a move its relative motion,
+the wheel its unit, phase, device and modifiers, which the core scales
+(`lines` of 40/3 units until the environment has a UI font, `pages` of
+the container's bounds, `steps` by `Environment.wheel_scroll`), and a
+key its `PhysicalKey`; `Lifecycle` has background and foreground;
+`ui.click(id)` reports a click of any button with its count, modifiers
+and kind; the driver makes them (`clickButton`).
+
+Slice 2: a record says where the application's and an agent's events
+begin (`OriginStarts`, `originOf`); `RecordBuilder.handTo` moves only
+forward, and `zui_app` hands the builder to the application before
+`zuiRecord`; the core keeps the origin of what each event did,
+`Click.origin` and `ui.inputOrigins(id)`; relay, `Recording` and replay
+keep the origins; the driver acts as the application or an agent when
+told (`Driver.origin`); `append` copies what an event points to, with
+`appendText` and `appendFilesDropped` its shorthands until the hosts
+move to it. Both slices only add, so no host or app changed.
+
+Counted (`zig build counts` against `525d876`), a frame without the new
+events declares in fewer instructions, since the hover and press queries
+visit only the occupied pointer slots: 4,096 interactive boxes 1,105,519
+to 706,656 (−36%), pressed −23%, clicked every frame −22%, the documents
+view −12%; the most any scenario grew is 4,000 children of one parent's
+declare, +1.52%, under the gate's 2%.
+
+Next: slice 3, which edits the four files of `hosts/` and `apps/` whose
+exhaustive `switch` breaks, as the owner allowed, once the work beside
+it has landed on `main`. The wire, slice 6, waits for the web host's
+work to land.

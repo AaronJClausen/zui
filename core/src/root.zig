@@ -183,6 +183,7 @@ pub const Instant = record.Instant;
 pub const FrameParams = record.FrameParams;
 pub const FrameRecord = record.FrameRecord;
 pub const FrameRecordWith = record.FrameRecordWith;
+pub const OriginStarts = record.OriginStarts;
 pub const Relay = record.Relay;
 pub const RecordBuilder = record.RecordBuilder;
 pub const NextFrame = record.NextFrame;

@@ -1265,7 +1265,7 @@ pub const FrameRecord = struct {   // §6.2, with:
     origin_starts: OriginStarts = .{},   // where the application's and the agent's events begin; all the host's by default
     pub fn originOf(self: *const FrameRecord, index: usize) EventOrigin
 };
-pub const OriginStarts = struct { application: u32 = no_events, agent: u32 = no_events };   // clamped to the events' count
+pub const OriginStarts = struct { application: u32 = no_events, agent: u32 = no_events };   // clamped to the events' count; originOf(index), startOf(origin)
 
 pub fn handTo(self: *RecordBuilder, origin: EventOrigin) void   // RecordBuilder: host, then application, then agent; never back
 pub fn inputOrigins(self: *const Self, id: Id) EventOrigins    // the origins of this frame's events that pressed, clicked, focused, typed into, adjusted or acted on `id`
@@ -7873,8 +7873,9 @@ changed from its default.
 - **`Driver(Ui)`**: runs complete frames from events, by element id,
   with points as fractions of the element's previous rectangle: `click`,
   `clickButton` of any button, every pointer event with the driver's
-  `modifiers` held, `tap`, `drag`, `pinch`, multi-pointer drags,
-  `typeText`, `pressKeys`, `action`, and
+  `modifiers` held and of its `origin`, the host's unless told to act as
+  the application or an agent, `tap`, `drag`, `pinch`, multi-pointer
+  drags, `typeText`, `pressKeys`, `action`, and
   `frameDelivering(.{ .catalog = .{ .ready = &catalog } })` to set any
   source's state without threads. A context with sources takes them as
   `.sources = &app.sources`; in `frameDelivering`, a source not named

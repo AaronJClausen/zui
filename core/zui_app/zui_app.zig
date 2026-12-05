@@ -415,7 +415,7 @@ pub fn loopOf(comptime Host: type) Loop {
 ///   a pointer to it;
 /// - optionally `pub fn zuiRecord(app: *App, record: *zui.RecordBuilder) void`,
 ///   run after the host's poll, for the application's zoom and the events
-///   it makes itself, after the host's;
+///   it makes itself, after the host's and of the `application` origin;
 /// - optionally `pub fn zuiObserve(app: *App, ui: *const Ui, frame: *const
 ///   Ui.Frame) void`, run on the UI thread with each frame `endFrame`
 ///   returns, before it is submitted, for an inspector that reads it:
@@ -956,7 +956,10 @@ pub fn Session(comptime App: type) type {
             const waited = self.host_waited;
             self.host_waited = false;
             if (!self.host.zuiPoll(.main, &self.builder)) return null;
-            if (@hasDecl(App, "zuiRecord")) self.app.zuiRecord(&self.builder);
+            if (@hasDecl(App, "zuiRecord")) {
+                self.builder.handTo(.application);
+                self.app.zuiRecord(&self.builder);
+            }
             self.noticeDroppedInput(&self.builder);
             const format = self.host.zuiSurface(.main).format;
             if (waited or self.isDue(&self.ui, .main, &self.builder, self.drawn, format)) {
@@ -1057,7 +1060,10 @@ pub fn Session(comptime App: type) type {
                     window.closing = true;
                     continue;
                 }
-                if (@hasDecl(App, "zuiRecord")) self.app.zuiRecord(window.id, &window.builder);
+                if (@hasDecl(App, "zuiRecord")) {
+                    window.builder.handTo(.application);
+                    self.app.zuiRecord(window.id, &window.builder);
+                }
                 self.noticeDroppedInput(&window.builder);
                 const format = self.host.zuiSurface(window.id).format;
                 if (!self.isDue(&window.ui, window.id, &window.builder, window.drawn, format)) continue;
