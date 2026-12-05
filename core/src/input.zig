@@ -33,8 +33,9 @@ pub const Pointer = struct {
     contact: [2]f32 = .{ 0, 0 },
 };
 
-/// A pen's barrel button is `secondary`.
-pub const Button = enum { primary, secondary, middle };
+/// A pen's barrel button is `secondary`. Past `forward`, buttons are
+/// numbered as the platform numbers them.
+pub const Button = enum(u5) { primary, secondary, middle, back, forward, _ };
 
 /// A set of buttons, each the bit of its `Button`'s value:
 ///
@@ -301,16 +302,73 @@ pub const Key = enum {
     f10,
     f11,
     f12,
+    f13,
+    f14,
+    f15,
+    f16,
+    f17,
+    f18,
+    f19,
+    f20,
+    f21,
+    f22,
+    f23,
+    f24,
 
-    /// A key the host could not map; its `scancode` still identifies it.
+    num_lock,
+    scroll_lock,
+    print_screen,
+    pause,
+
+    numpad_0,
+    numpad_1,
+    numpad_2,
+    numpad_3,
+    numpad_4,
+    numpad_5,
+    numpad_6,
+    numpad_7,
+    numpad_8,
+    numpad_9,
+    numpad_add,
+    numpad_subtract,
+    numpad_multiply,
+    numpad_divide,
+    numpad_decimal,
+    numpad_enter,
+    numpad_equals,
+
+    media_play_pause,
+    media_stop,
+    media_next_track,
+    media_previous_track,
+    volume_up,
+    volume_down,
+    volume_mute,
+    browser_back,
+    browser_forward,
+
+    /// A key the host could not map; its `physical` or `scancode` still
+    /// identifies it.
     unidentified,
 };
 
-pub const Modifiers = packed struct(u4) {
+pub const Modifiers = packed struct(u8) {
     shift: bool = false,
     control: bool = false,
     alt: bool = false,
     super: bool = false,
+    /// AltGr, which a Windows layout reports as Control and Alt together.
+    alt_graph: bool = false,
+    /// Locks that are on, not keys held.
+    caps_lock: bool = false,
+    num_lock: bool = false,
+    _: u1 = 0,
+
+    /// Shift, Control, Alt and the system key alone: what a chord compares.
+    pub fn held(self: Modifiers) Modifiers {
+        return .{ .shift = self.shift, .control = self.control, .alt = self.alt, .super = self.super };
+    }
 };
 
 /// Where a key is, by its position on a US keyboard, whatever the layout:
@@ -507,22 +565,186 @@ pub const Event = union(enum) {
     /// A hovering pointer left the surface.
     pointer_leave: PointerId,
     wheel: Wheel,
+    /// A touchpad's pinch, swipe or hold that the OS recognized.
+    os_gesture: OsGesture,
     key_down: KeyEvent,
     key_up: KeyEvent,
-    /// Committed UTF-8.
+    /// Committed UTF-8, put at the caret over the selection.
     text: []const u8,
-    /// One setting of the environment changed; the others are kept.
-    environment: EnvironmentChange,
-    files_dropped: FilesDropped,
-    lifecycle: Lifecycle,
+    /// The input method's text being composed in the focused field.
+    composition: Composition,
+    /// A change the host made to the text-input session's field.
+    text_edit: TextEdit,
+    gamepad: GamepadEvent,
     /// An assistive technology's request, through the host's
     /// accessibility bridge. Ignored without `Config.features.semantics`.
     action: ActionEvent,
+    /// One setting of the environment changed; the others are kept.
+    environment: EnvironmentChange,
+    /// Data from outside the window entering, moving over or leaving it.
+    drag_over: DragOver,
+    /// Files, granted files, text or links dropped from outside.
+    data_dropped: DataDropped,
+    files_dropped: FilesDropped,
+    /// Where the host put a popup surface.
+    popup_placed: PopupPlaced,
+    /// The host closed a popup surface, named by its element's id hash.
+    popup_closed: u64,
+    lifecycle: Lifecycle,
     /// The platform asks for the surface to be drawn again, as after it
     /// was uncovered or its contents were lost. It changes no state; the
     /// record that carries it is declared and drawn like any other.
     redraw,
 };
+
+/// A touchpad's gesture that the OS recognized; touches it did not stay
+/// pointer events.
+pub const OsGesture = struct {
+    kind: Kind,
+    phase: Phase,
+    /// The fingers' centroid, in layout units.
+    position: [2]f32,
+    fingers: u8,
+    /// A pinch's, since it began.
+    scale: f32 = 1,
+    /// A pinch's, since it began, in radians, clockwise.
+    rotation: f32 = 0,
+    /// The centroid's motion since the last event, in layout units.
+    translation: [2]f32 = .{ 0, 0 },
+    modifiers: Modifiers = .{},
+    at: Instant,
+
+    pub const Kind = enum(u8) { pinch, swipe, hold };
+    pub const Phase = enum(u8) { began, changed, ended, cancelled };
+};
+
+/// The input method's preedit in the focused field. Its offsets are UTF-8
+/// byte offsets.
+pub const Composition = struct {
+    /// The field's id hash.
+    field: u64,
+    /// Empty ends the composition without committing.
+    text: []const u8,
+    /// A byte offset in `text`.
+    caret: u32,
+    /// The clause being converted, which the field highlights.
+    target: [2]u32 = .{ 0, 0 },
+    /// The field's range it is shown in place of, when it composes over
+    /// text already there.
+    replace: ?[2]u32 = null,
+    at: Instant,
+};
+
+/// A change the host made to the field of the text-input session: a
+/// deletion around the caret, a correction, a selection moved by the
+/// keyboard's own cursor control.
+pub const TextEdit = struct {
+    /// The field's id hash.
+    field: u64,
+    /// The session's revision it was made against.
+    revision: u32,
+    /// A byte range of the field's text.
+    replace: [2]u32,
+    /// What takes its place; empty deletes.
+    text: []const u8,
+    /// The selection after, in the new text; null puts the caret after
+    /// `text`.
+    selection: ?[2]u32 = null,
+    at: Instant,
+};
+
+/// The host's number for a pad while it stays connected.
+pub const GamepadId = enum(u8) { _ };
+
+/// A pad connected or gone, or a button or an axis that changed.
+pub const GamepadEvent = struct {
+    pad: GamepadId,
+    change: Change,
+    at: Instant,
+
+    pub const Change = union(enum) {
+        connected: GamepadInfo,
+        disconnected,
+        /// 0 to 1; a digital button only 0 or 1.
+        button: struct { button: GamepadButton, value: f32 },
+        /// −1 to 1, positive right and down.
+        axis: struct { axis: GamepadAxis, value: f32 },
+    };
+};
+
+pub const GamepadInfo = struct {
+    vendor: u16 = 0,
+    product: u16 = 0,
+    /// The buttons and axes are where the standard layout has them.
+    standard: bool,
+    rumble: bool,
+};
+
+/// Named by where the standard layout has them: `south` is A on one pad
+/// and the cross on another.
+pub const GamepadButton = enum(u8) { south, east, west, north, left_shoulder, right_shoulder, left_trigger, right_trigger, back, start, left_stick, right_stick, dpad_up, dpad_down, dpad_left, dpad_right, guide, misc, _ };
+
+pub const GamepadAxis = enum(u8) { left_x, left_y, right_x, right_y, _ };
+
+/// A path; a grant, the host's name for a file the platform lent the
+/// application, opened through the host; text; a link.
+pub const DataKind = enum(u8) { path, grant, text, uri };
+
+pub const DataKinds = std.EnumSet(DataKind);
+
+pub const DragOver = struct {
+    phase: Phase,
+    /// Layout units, from the surface's top-left.
+    position: [2]f32,
+    /// What the drag offers.
+    kinds: DataKinds,
+    /// Which the platform reads as copy, move or link.
+    modifiers: Modifiers = .{},
+    at: Instant,
+
+    pub const Phase = enum(u8) { entered, moved, left };
+};
+
+/// Data dropped from outside. zui does not hit-test it: compare its
+/// position with `rectOf`.
+///
+/// ```zig
+/// for (ui.dataDropped()) |drop| {
+///     var items = drop.iterator();
+///     while (items.next()) |item| if (item.kind == .path) app.open(item.bytes);
+/// }
+/// ```
+pub const DataDropped = struct {
+    /// Layout units, from the surface's top-left.
+    position: [2]f32,
+    /// Each item: its `DataKind` as one byte, its UTF-8, then a 0 byte.
+    items: []const u8,
+    at: Instant,
+
+    pub fn iterator(self: DataDropped) DataItems {
+        return .{ .items = self.items };
+    }
+};
+
+pub const DataItem = struct { kind: DataKind, bytes: []const u8 };
+
+pub const DataItems = struct {
+    items: []const u8,
+    next_index: usize = 0,
+
+    /// Null at the end, or at an item that is not whole.
+    pub fn next(self: *DataItems) ?DataItem {
+        if (self.next_index + 2 > self.items.len) return null;
+        const kind = std.enums.fromInt(DataKind, self.items[self.next_index]) orelse return null;
+        const start = self.next_index + 1;
+        const end = std.mem.indexOfScalarPos(u8, self.items, start, 0) orelse return null;
+        self.next_index = end + 1;
+        return .{ .kind = kind, .bytes = self.items[start..end] };
+    }
+};
+
+/// Where the host put a popup surface, in the window's layout units.
+pub const PopupPlaced = struct { id: u64, origin: [2]f32, size: [2]f32 };
 
 /// Files the user dropped onto the surface.
 pub const FilesDropped = struct {
@@ -620,8 +842,10 @@ pub const Environment = struct {
     /// without `custom_title_bar`, or where the system kept its own.
     custom_title_bar: bool = false,
     /// The window fills its monitor's work area: a custom title bar shows
-    /// restore in place of maximize.
+    /// restore in place of maximize. Kept in step with `window_state`
+    /// until every host reports that.
     window_maximized: bool = false,
+    window_state: WindowState = .normal,
     /// The user's accent color, opaque, in sRGB. Null where the system has
     /// none, the user set none, or the host cannot read it.
     accent: ?Color = null,
@@ -635,9 +859,20 @@ pub const Environment = struct {
     pub const Theme = enum(u8) { light, dark };
     pub const Contrast = enum(u8) { normal, high };
     pub const Power = enum(u8) { plugged, battery, saver };
+    /// A custom title bar shows restore while `maximized`; a fullscreen
+    /// window shows none.
+    pub const WindowState = enum(u8) { normal, maximized, fullscreen, minimized };
 
     pub fn apply(self: *Environment, change: EnvironmentChange) void {
         switch (change) {
+            .window_maximized => |maximized| {
+                self.window_maximized = maximized;
+                if (maximized) self.window_state = .maximized else if (self.window_state == .maximized) self.window_state = .normal;
+            },
+            .window_state => |window_state| {
+                self.window_state = window_state;
+                self.window_maximized = window_state == .maximized;
+            },
             inline else => |value, setting| @field(self, @tagName(setting)) = value,
         }
     }
@@ -663,6 +898,7 @@ pub const EnvironmentChange = union(enum) {
     system_material: bool,
     custom_title_bar: bool,
     window_maximized: bool,
+    window_state: Environment.WindowState,
     accent: ?Color,
     double_click_seconds: f32,
     double_click_distance: f32,

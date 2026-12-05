@@ -8,7 +8,7 @@ const zui_wire = @import("zui_wire.zig");
 const testing = std.testing;
 
 const Text = zui_testing.FixedMetricsText(u16);
-const small_limits: zui.Limits = .{ .max_elements = 64, .max_text_bytes = 1024, .max_render_commands = 64, .measure_cache_entries = 64, .string_cache_entries = 64, .max_events_per_frame = 32 };
+const small_limits: zui.Limits = .{ .max_elements = 64, .max_text_bytes = 1024, .max_render_commands = 64, .measure_cache_entries = 64, .string_cache_entries = 64, .max_events_per_frame = 64 };
 
 /// Writes into memory a test reads back.
 const Stream = struct {
@@ -40,6 +40,7 @@ const EventsUi = zui.Context(.{ .limits = small_limits, .Text = Text });
 const pen: zui.Pointer = .{ .id = @enumFromInt(3), .kind = .pen, .position = .{ 12.5, -4 }, .at = at(7), .buttons = .of(&.{ .primary, .secondary }), .modifiers = .{ .alt = true }, .pressure = 0.25, .tilt = .{ 0.1, -0.2 }, .twist = 1.5, .contact = .{ 2, 3 } };
 const every_event = [_]zui.Event{
     .{ .pointer_down = .{ .pointer = pen, .button = .secondary } },
+    .{ .pointer_down = .{ .pointer = pen, .button = @enumFromInt(9) } },
     .{ .pointer_up = .{ .pointer = pen } },
     .{ .pointer_move = .{ .pointer = pen, .relative = .{ .delta = .{ -3, 0.5 }, .accelerated = true } } },
     .{ .pointer_cancel = pen.id },
@@ -47,7 +48,18 @@ const every_event = [_]zui.Event{
     .{ .wheel = .{ .position = .{ 1, 2 }, .delta = .{ 0, -1.5 }, .unit = .steps, .phase = .momentum, .device = .touchpad, .modifiers = .{ .control = true }, .at = at(8) } },
     .{ .key_down = .{ .key = .z, .physical = .key_w, .modifiers = .{ .control = true, .shift = true }, .repeat = true, .scancode = 0x2c, .at = at(9) } },
     .{ .key_up = .{ .key = .unidentified, .scancode = 0xe05b, .at = at(10) } },
+    .{ .key_down = .{ .key = .numpad_enter, .physical = .numpad_enter, .modifiers = .{ .alt_graph = true, .caps_lock = true, .num_lock = true }, .at = at(10) } },
     .{ .text = "héllo" },
+    .{ .os_gesture = .{ .kind = .pinch, .phase = .changed, .position = .{ 5, 6 }, .fingers = 2, .scale = 1.5, .rotation = 0.25, .translation = .{ 1, -1 }, .modifiers = .{ .control = true }, .at = at(10) } },
+    .{ .composition = .{ .field = 0xfeed, .text = "かな", .caret = 3, .target = .{ 0, 3 }, .replace = .{ 2, 4 }, .at = at(10) } },
+    .{ .text_edit = .{ .field = 0xfeed, .revision = 7, .replace = .{ 1, 3 }, .text = "é", .selection = .{ 3, 3 }, .at = at(10) } },
+    .{ .gamepad = .{ .pad = @enumFromInt(1), .change = .{ .connected = .{ .vendor = 0x45e, .product = 0x2ea, .standard = true, .rumble = true } }, .at = at(10) } },
+    .{ .gamepad = .{ .pad = @enumFromInt(1), .change = .{ .axis = .{ .axis = .left_y, .value = -0.5 } }, .at = at(10) } },
+    .{ .gamepad = .{ .pad = @enumFromInt(1), .change = .disconnected, .at = at(10) } },
+    .{ .drag_over = .{ .phase = .moved, .position = .{ 3, 4 }, .kinds = .initMany(&.{ .path, .uri }), .at = at(10) } },
+    .{ .data_dropped = .{ .position = .{ 30, 40 }, .items = "\x00/a.png\x00\x03https://example.com/\x00", .at = at(11) } },
+    .{ .popup_placed = .{ .id = 0xabc, .origin = .{ 10, 20 }, .size = .{ 100, 50 } } },
+    .{ .popup_closed = 0xabc },
     .{ .environment = .{ .theme = .dark } },
     .{ .environment = .{ .contrast = .high } },
     .{ .environment = .{ .reduced_motion = true } },
@@ -61,6 +73,7 @@ const every_event = [_]zui.Event{
     .{ .environment = .{ .system_material = true } },
     .{ .environment = .{ .custom_title_bar = true } },
     .{ .environment = .{ .window_maximized = true } },
+    .{ .environment = .{ .window_state = .fullscreen } },
     .{ .environment = .{ .accent = .rgb(0x3366ff) } },
     .{ .environment = .{ .double_click_seconds = 0.5 } },
     .{ .environment = .{ .double_click_distance = 4 } },
@@ -87,7 +100,7 @@ test "every kind of event round-trips, with each record's parameters written as 
     const records = [_]EventsUi.FrameRecord{
         .{ .params = .{ .now = at(16), .viewport = .{ 800, 600 }, .scale = @splat(1.5), .zoom = 1.25, .predicted = at(24) }, .events = &every_event },
         .{ .params = .{ .now = at(32), .viewport = .{ 800, 600 }, .scale = @splat(1.5), .zoom = 1.25 } },
-        .{ .params = .{ .now = at(48), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 }, .events = every_event[8..9] },
+        .{ .params = .{ .now = at(48), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 }, .events = every_event[10..11] },
         .{ .params = .{ .now = at(1), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 } },
     };
     var stream: Stream = .init();

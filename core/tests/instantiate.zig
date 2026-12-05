@@ -98,6 +98,11 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     ui.state(save, Expanded).open = ui.keyPressed(.enter) and ui.chordPressed(.{ .key = .tab, .modifiers = .{ .shift = true } }) and ui.typedText().len == 1 and ui.keyEvents().len == 2;
     if (ui.click(save)) |click| ui.state(save, Expanded).open = click.count == 2 and click.modifiers.control and ui.physicalKeyPressed(.key_w);
     if (ui.inputOrigins(save).contains(.agent)) ui.state(save, Expanded).open = false;
+    for (ui.dataDropped()) |drop| {
+        var items = drop.iterator();
+        while (items.next()) |item| if (item.kind == .path) ui.requestFocus(save);
+    }
+    if (ui.gamepadEvents().len + ui.osGestures().len > 0) ui.state(save, Expanded).open = true;
     ui.setScrollOffset(list, ui.scrollOffset(list));
     ui.requestFocus(save);
     ui.requestTextInput(save, list);

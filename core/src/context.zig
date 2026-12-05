@@ -2403,23 +2403,18 @@ pub fn Context(comptime config: Config) type {
                     if (contact.buttons.count() == 0) input_state.remove(contact) else contact.hover_count = 0;
                 },
                 .wheel => |wheel| self.applyWheel(wheel),
-                .key_down => |key_event| {
-                    defer input_state.actOn(input_state.focus, input_state.applying_origin);
-                    input_state.key_events[input_state.key_event_count] = key_event;
-                    input_state.key_event_count += 1;
-                    if (showsFocus(key_event)) input_state.focus_visible = true;
-                    switch (key_event.key) {
-                        .tab => input_state.focus = results.nextFocus(input_state.focus, !key_event.modifiers.shift),
-                        .enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus, .{ .modifiers = key_event.modifiers, .origin = input_state.applying_origin }),
-                        .menu => if (input_state.focus != 0) input_state.addContextRequest(input_state.focus),
-                        .escape => cancelPresses(input_state),
-                        else => {},
-                    }
-                },
+                .key_down => |key_event| self.applyKeyDown(key_event),
                 .key_up => {},
                 .environment => |change| self.current_environment.apply(change),
                 .lifecycle => |change| input_state.lifecycle.insert(change),
                 .files_dropped => |drop| keepDrop(frame, input_state, drop),
+                .data_dropped => |drop| keepDataDrop(frame, input_state, drop),
+                .os_gesture => |gesture| {
+                    input_state.os_gestures[input_state.os_gesture_count] = gesture;
+                    input_state.os_gesture_count += 1;
+                },
+                .gamepad => |pad_event| self.applyGamepad(pad_event),
+                .composition, .text_edit, .drag_over, .popup_placed, .popup_closed => {},
                 .action => |request| if (features.semantics) self.applyAction(request),
                 .redraw => {},
                 .text => |typed| {
@@ -2435,13 +2430,91 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
+        fn applyKeyDown(self: *Self, key_event: input.KeyEvent) void {
+            const input_state = &self.memory.input;
+            defer input_state.actOn(input_state.focus, input_state.applying_origin);
+            input_state.key_events[input_state.key_event_count] = key_event;
+            input_state.key_event_count += 1;
+            if (showsFocus(key_event)) input_state.focus_visible = true;
+            switch (key_event.key) {
+                .tab => input_state.focus = self.memory.results.nextFocus(input_state.focus, !key_event.modifiers.shift),
+                .enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus, .{ .modifiers = key_event.modifiers, .origin = input_state.applying_origin }),
+                .menu => if (input_state.focus != 0) input_state.addContextRequest(input_state.focus),
+                .escape => cancelPresses(input_state),
+                else => {},
+            }
+        }
+
+        /// Keeps the event for `gamepadEvents`, and on a pad of the
+        /// standard layout presses the key its D-pad, `south` or `east`
+        /// stands for, once for each press, so the widgets work from a
+        /// sofa.
+        fn applyGamepad(self: *Self, pad_event: input.GamepadEvent) void {
+            const input_state = &self.memory.input;
+            input_state.gamepad_events[input_state.gamepad_event_count] = pad_event;
+            input_state.gamepad_event_count += 1;
+            const pad = @intFromEnum(pad_event.pad);
+            switch (pad_event.change) {
+                .connected => |info| {
+                    input_state.standard_pads.setValue(pad, info.standard);
+                    input_state.pad_keys_held[pad] = .initEmpty();
+                },
+                .disconnected => {
+                    input_state.standard_pads.unset(pad);
+                    input_state.pad_keys_held[pad] = .initEmpty();
+                },
+                .button => |changed| {
+                    if (!input_state.standard_pads.isSet(pad)) return;
+                    const key: input.Key = switch (changed.button) {
+                        .dpad_up => .up,
+                        .dpad_down => .down,
+                        .dpad_left => .left,
+                        .dpad_right => .right,
+                        .south => .enter,
+                        .east => .escape,
+                        else => return,
+                    };
+                    const navigation_key = std.meta.stringToEnum(InputState.PadKey, @tagName(key)).?;
+                    const held = &input_state.pad_keys_held[pad];
+                    const down = changed.value >= 0.5;
+                    if (down and !held.contains(navigation_key)) self.applyKeyDown(.{ .key = key, .at = pad_event.at });
+                    held.setPresent(navigation_key, down);
+                },
+                .axis => {},
+            }
+        }
+
+        /// Keeps the items that fit whole, and the drop if any did.
+        fn keepDataDrop(frame: *Frame, input_state: *InputState, drop: input.DataDropped) void {
+            const needed = &frame.diagnostics.needed;
+            needed.set(.max_dropped_path_bytes, needed.get(.max_dropped_path_bytes) +| std.math.lossyCast(u32, drop.items.len));
+            if (input_state.dropped_path_len + drop.items.len > limits.max_dropped_path_bytes) frame.diagnostics.exceeded.insert(.max_dropped_path_bytes);
+            if (comptime limits.max_dropped_path_bytes == 0) return;
+            const start = input_state.dropped_path_len;
+            var items = drop.iterator();
+            while (items.next()) |item| {
+                const item_len = item.bytes.len + 2;
+                if (item_len > limits.max_dropped_path_bytes - input_state.dropped_path_len) continue;
+                const kept_item = input_state.dropped_paths[input_state.dropped_path_len..][0..item_len];
+                kept_item[0] = @intFromEnum(item.kind);
+                @memcpy(kept_item[1..][0..item.bytes.len], item.bytes);
+                kept_item[item_len - 1] = 0;
+                input_state.dropped_path_len += @intCast(item_len);
+            }
+            if (input_state.dropped_path_len == start) return;
+            var kept = drop;
+            kept.items = input_state.dropped_paths[start..input_state.dropped_path_len];
+            input_state.data_drops[input_state.data_drop_count] = kept;
+            input_state.data_drop_count += 1;
+        }
+
         /// A key that navigates, or any key but a modifier pressed without
         /// Ctrl, Alt or the system key held: Space on a clicked button
         /// shows its ring, a shortcut does not.
         fn showsFocus(key_event: input.KeyEvent) bool {
             switch (key_event.key) {
                 .tab => return true,
-                .shift, .control, .alt, .super, .caps_lock => return false,
+                .shift, .control, .alt, .super, .caps_lock, .num_lock, .scroll_lock => return false,
                 else => {},
             }
             const held = key_event.modifiers;
@@ -3419,6 +3492,34 @@ pub fn Context(comptime config: Config) type {
         pub fn filesDropped(self: *const Self) []const input.FilesDropped {
             const input_state = &self.memory.input;
             return input_state.drops[0..input_state.drop_count];
+        }
+
+        /// Data dropped onto the surface this frame, in order. Hit-test a
+        /// drop's position with `rectOf` to find the element it landed on.
+        pub fn dataDropped(self: *const Self) []const input.DataDropped {
+            const input_state = &self.memory.input;
+            return input_state.data_drops[0..input_state.data_drop_count];
+        }
+
+        /// This frame's gamepad events, in order. The core keeps no pad's
+        /// state; keep what you need in `state(id, T)`.
+        ///
+        /// ```zig
+        /// for (ui.gamepadEvents()) |pad_event| switch (pad_event.change) {
+        ///     .axis => |moved| if (moved.axis == .left_x) ship.steer = moved.value,
+        ///     else => {},
+        /// };
+        /// ```
+        pub fn gamepadEvents(self: *const Self) []const input.GamepadEvent {
+            const input_state = &self.memory.input;
+            return input_state.gamepad_events[0..input_state.gamepad_event_count];
+        }
+
+        /// This frame's touchpad gestures that the OS recognized, in order,
+        /// such as a three-finger swipe.
+        pub fn osGestures(self: *const Self) []const input.OsGesture {
+            const input_state = &self.memory.input;
+            return input_state.os_gestures[0..input_state.os_gesture_count];
         }
 
         /// What the OS reported about the application's life this frame.

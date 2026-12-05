@@ -93,7 +93,7 @@ The slices, each a commit:
 **Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
 them.
 
-**Status.** In progress: slices 1 and 2 are done.
+**Status.** In progress: slices 1 to 3 are done.
 
 Slice 1: every pointer event carries the buttons held and the modifiers,
 a pen's twist and a touch's contact size, a move its relative motion,
@@ -114,6 +114,28 @@ told (`Driver.origin`); `append` copies what an event points to, with
 `appendText` and `appendFilesDropped` its shorthands until the hosts
 move to it. Both slices only add, so no host or app changed.
 
+Slice 3: `Button` has back, forward and numbered buttons; `Key` the
+keypad, Num Lock, Scroll Lock, Print Screen, Pause, F13 to F24, the
+media and browser keys; `Modifiers` is a byte with AltGr and the locks,
+and a chord compares shift, control, alt and super alone
+(`Modifiers.held`); `Event` has `os_gesture`, `composition`,
+`text_edit`, `gamepad`, `drag_over`, `data_dropped`, `popup_placed` and
+`popup_closed`, with `osGestures()`, `gamepadEvents()` and
+`dataDropped()`; a standard pad's D-pad, `south` and `east` press the
+arrows, Enter and Escape, once for each press; `append` and `Recording`
+copy a composition's, an edit's and a drop's bytes;
+`Environment.window_state`. Four switches changed, in
+`hosts/native/linux/chrome.zig`, `hosts/native/windows/menu.zig`,
+`hosts/web/src/browser_input.zig` and `apps/test_card/src/card.zig`, as
+the owner allowed. `files_dropped`, `filesDropped()` and
+`window_maximized` stay beside `data_dropped`, `dataDropped()` and
+`window_state`, which the core keeps in step with it, since the hosts
+and apps that make and read them beyond a switch are
+`20-input:04-hosts-adopt`'s; slice 7 removes them once those have moved.
+The core does not apply a composition, an edit, a drag over, a popup's
+placement or an OS gesture yet: slices 4 and 7, and
+`20-input:03-frame-requests`.
+
 Counted (`zig build counts` against `525d876`), a frame without the new
 events declares in fewer instructions, since the hover and press queries
 visit only the occupied pointer slots: 4,096 interactive boxes 1,105,519
@@ -121,7 +143,9 @@ to 706,656 (−36%), pressed −23%, clicked every frame −22%, the documents
 view −12%; the most any scenario grew is 4,000 children of one parent's
 declare, +1.52%, under the gate's 2%.
 
-Next: slice 3, which edits the four files of `hosts/` and `apps/` whose
-exhaustive `switch` breaks, as the owner allowed, once the work beside
-it has landed on `main`. The wire, slice 6, waits for the web host's
-work to land.
+Counted after slice 3 against the same base, no scenario grew by more
+than 0.48% (1,000 new strings with warm words, declare), and the gains
+of slice 2 hold.
+
+Next: slice 4, the text-input session. The wire, slice 6, waits for the
+web host's work to land.

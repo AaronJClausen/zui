@@ -626,6 +626,71 @@ test "chords match the modifiers held at the key" {
     try finish(&harness);
 }
 
+test "a chord ignores the locks that are on" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const ui = harness.beginEvents(&.{.{ .key_down = .{ .key = .s, .modifiers = .{ .control = true, .caps_lock = true, .num_lock = true }, .at = .zero } }});
+    try testing.expect(ui.chordPressed(.{ .key = .s, .modifiers = .{ .control = true } }));
+    try testing.expect(!ui.chordPressed(.{ .key = .s, .modifiers = .{ .control = true, .alt = true } }));
+    try finish(&harness);
+}
+
+test "a standard pad's D-pad moves focus and its south button clicks, once for each press" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const pad: zui.GamepadId = @enumFromInt(2);
+    _ = try step(&harness, .{}, .{});
+    try finish(&harness);
+    var ui = harness.beginEvents(&.{
+        .{ .gamepad = .{ .pad = pad, .change = .{ .connected = .{ .standard = true, .rumble = false } }, .at = .zero } },
+        .{ .key_down = .{ .key = .tab, .at = .zero } },
+        .{ .gamepad = .{ .pad = pad, .change = .{ .button = .{ .button = .south, .value = 1 } }, .at = .zero } },
+        .{ .gamepad = .{ .pad = pad, .change = .{ .button = .{ .button = .south, .value = 0.9 } }, .at = .zero } },
+    });
+    buttons(ui, .{});
+    try testing.expectEqual(@as(usize, 3), ui.gamepadEvents().len);
+    try testing.expect(ui.clicked(a));
+    try testing.expectEqual(@as(u8, 1), ui.click(a).?.count);
+    try testing.expectEqual(@as(usize, 2), ui.keyEvents().len);
+    try finish(&harness);
+
+    ui = harness.beginEvents(&.{
+        .{ .gamepad = .{ .pad = pad, .change = .{ .button = .{ .button = .south, .value = 0 } }, .at = .zero } },
+        .{ .gamepad = .{ .pad = pad, .change = .{ .button = .{ .button = .dpad_right, .value = 1 } }, .at = .zero } },
+    });
+    buttons(ui, .{});
+    try testing.expect(!ui.clicked(a));
+    try testing.expect(ui.keyPressed(.right));
+    try finish(&harness);
+
+    ui = harness.beginEvents(&.{
+        .{ .gamepad = .{ .pad = @enumFromInt(3), .change = .{ .connected = .{ .standard = false, .rumble = false } }, .at = .zero } },
+        .{ .gamepad = .{ .pad = @enumFromInt(3), .change = .{ .button = .{ .button = .dpad_up, .value = 1 } }, .at = .zero } },
+    });
+    buttons(ui, .{});
+    try testing.expect(!ui.keyPressed(.up));
+    try testing.expectEqual(@as(usize, 2), ui.gamepadEvents().len);
+    try finish(&harness);
+}
+
+test "the OS's touchpad gestures are reported for the frame that carries them" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    var ui = harness.beginEvents(&.{.{ .os_gesture = .{ .kind = .swipe, .phase = .ended, .position = .{ 5, 5 }, .fingers = 3, .translation = .{ -40, 0 }, .at = .zero } }});
+    try testing.expectEqual(@as(usize, 1), ui.osGestures().len);
+    try testing.expectEqual(@as(u8, 3), ui.osGestures()[0].fingers);
+    try finish(&harness);
+    ui = harness.begin();
+    try testing.expectEqual(@as(usize, 0), ui.osGestures().len);
+    try finish(&harness);
+}
+
 test "a key's physical position is matched whatever the layout made of it" {
     var harness: Harness = .{};
     try harness.init();
@@ -864,6 +929,18 @@ test "environment events change only the settings they name, and the change last
     _ = try harness.end();
 }
 
+test "a window's state and whether it is maximized change together, whichever the host reports" {
+    var environment: zui.Environment = .{};
+    environment.apply(.{ .window_maximized = true });
+    try testing.expectEqual(zui.Environment.WindowState.maximized, environment.window_state);
+    environment.apply(.{ .window_state = .fullscreen });
+    try testing.expect(!environment.window_maximized);
+    environment.apply(.{ .window_maximized = false });
+    try testing.expectEqual(zui.Environment.WindowState.fullscreen, environment.window_state);
+    environment.apply(.{ .window_state = .maximized });
+    try testing.expect(environment.window_maximized);
+}
+
 test "lifecycle events are reported for the frame that carries them" {
     var harness: Harness = .{};
     try harness.init();
@@ -905,6 +982,31 @@ test "dropped files are copied for the frame, and paths beyond the limit are dro
     try testing.expectEqual(@as(usize, 0), ui.filesDropped().len);
     frame = ui.endFrame();
     try testing.expect(frame.diagnostics.ok());
+    ui.release(frame);
+}
+
+test "dropped data is copied for the frame by kind, and items beyond the limit are dropped whole" {
+    const SmallDropUi = zui.Context(.{ .limits = .{ .max_elements = 16, .max_dropped_path_bytes = 16 } });
+    var ui = try SmallDropUi.init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+
+    var host_items = "\x00/a\x00\x02note\x00\x03https://example.com\x00".*;
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } }, .events = &.{
+        .{ .data_dropped = .{ .position = .{ 1, 2 }, .items = &host_items, .at = .zero } },
+    } });
+    host_items = @splat('x');
+    const drops = ui.dataDropped();
+    try testing.expectEqual(@as(usize, 1), drops.len);
+    var items = drops[0].iterator();
+    const path = items.next().?;
+    try testing.expectEqual(zui.DataKind.path, path.kind);
+    try testing.expectEqualStrings("/a", path.bytes);
+    const note = items.next().?;
+    try testing.expectEqual(zui.DataKind.text, note.kind);
+    try testing.expectEqualStrings("note", note.bytes);
+    try testing.expectEqual(@as(?zui.DataItem, null), items.next());
+    const frame = ui.endFrame();
+    try testing.expect(frame.diagnostics.exceeded.contains(.max_dropped_path_bytes));
     ui.release(frame);
 }
 

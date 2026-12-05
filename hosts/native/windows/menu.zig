@@ -172,7 +172,7 @@ fn keyName(key: zui.Key) []const u8 {
             break :blk &[_]u8{std.ascii.toUpper(name[0])};
         },
         inline .digit_0, .digit_1, .digit_2, .digit_3, .digit_4, .digit_5, .digit_6, .digit_7, .digit_8, .digit_9 => |digit| @tagName(digit)["digit_".len..],
-        inline .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12 => |function_key| comptime blk: {
+        inline .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12, .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20, .f21, .f22, .f23, .f24 => |function_key| comptime blk: {
             const name = @tagName(function_key);
             break :blk "F" ++ name[1..];
         },
@@ -197,6 +197,27 @@ fn keyName(key: zui.Key) []const u8 {
         .alt => "Alt",
         .super => "Win",
         .caps_lock => "Caps Lock",
+        .num_lock => "Num Lock",
+        .scroll_lock => "Scroll Lock",
+        .print_screen => "PrtSc",
+        .pause => "Pause",
+        inline .numpad_0, .numpad_1, .numpad_2, .numpad_3, .numpad_4, .numpad_5, .numpad_6, .numpad_7, .numpad_8, .numpad_9 => |numpad_key| "Num " ++ @tagName(numpad_key)["numpad_".len..],
+        .numpad_add => "Num +",
+        .numpad_subtract => "Num -",
+        .numpad_multiply => "Num *",
+        .numpad_divide => "Num /",
+        .numpad_decimal => "Num .",
+        .numpad_enter => "Num Enter",
+        .numpad_equals => "Num =",
+        .media_play_pause => "Play/Pause",
+        .media_stop => "Stop",
+        .media_next_track => "Next Track",
+        .media_previous_track => "Previous Track",
+        .volume_up => "Volume Up",
+        .volume_down => "Volume Down",
+        .volume_mute => "Mute",
+        .browser_back => "Browser Back",
+        .browser_forward => "Browser Forward",
         .minus => "-",
         .equals => "=",
         .left_bracket => "[",

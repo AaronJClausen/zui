@@ -142,7 +142,7 @@ pub const ChromePresses = struct {
                 else => return self.handed(button, .{ .resize = kind }),
             },
             .secondary => if (kind == .title_bar) return self.handed(button, .{ .show_window_menu = point }),
-            .middle => {},
+            .middle, .back, .forward, _ => {},
         }
         return .reaches_zui;
     }

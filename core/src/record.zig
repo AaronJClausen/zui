@@ -222,18 +222,72 @@ pub const RecordBuilder = struct {
     pub fn append(self: *RecordBuilder, event: input.Event) void {
         if (self.event_count == self.event_buffer.len) {
             self.dropped_events +|= 1;
-            switch (event) {
-                .text => |text| self.dropped_text_bytes +|= saturatingCount(text.len),
-                .files_dropped => |drop| self.dropped_text_bytes +|= saturatingCount(drop.path_list.len),
-                else => {},
-            }
+            self.dropped_text_bytes +|= saturatingCount(borrowedBytes(event).len);
             return;
         }
         switch (event) {
             .text => |text| self.appendText(text),
             .files_dropped => |drop| self.appendFilesDropped(drop),
+            .data_dropped => |drop| self.appendDataDropped(drop),
+            .composition => |composition| {
+                var copy = composition;
+                copy.text = self.copyText(composition.text);
+                self.keep(.{ .composition = copy });
+            },
+            .text_edit => |edit| {
+                var copy = edit;
+                copy.text = self.copyText(edit.text);
+                self.keep(.{ .text_edit = copy });
+            },
             else => self.keep(event),
         }
+    }
+
+    /// The bytes an event points to, which `append` copies.
+    pub fn borrowedBytes(event: input.Event) []const u8 {
+        return switch (event) {
+            .text => |text| text,
+            .files_dropped => |drop| drop.path_list,
+            .data_dropped => |drop| drop.items,
+            .composition => |composition| composition.text,
+            .text_edit => |edit| edit.text,
+            else => &.{},
+        };
+    }
+
+    /// As much of `text` as fits in `text_buffer`, cut at a character.
+    fn copyText(self: *RecordBuilder, text: []const u8) []const u8 {
+        const room = self.text_buffer.len - self.text_len;
+        var kept = @min(text.len, room);
+        if (kept < text.len) {
+            while (kept > 0 and text[kept] & 0b1100_0000 == 0b1000_0000) kept -= 1;
+            self.dropped_text_bytes +|= saturatingCount(text.len - kept);
+        }
+        const copy = self.text_buffer[self.text_len..][0..kept];
+        @memcpy(copy, text[0..kept]);
+        self.text_len += kept;
+        return copy;
+    }
+
+    fn appendDataDropped(self: *RecordBuilder, drop: input.DataDropped) void {
+        const start = self.text_len;
+        var items = drop.iterator();
+        while (items.next()) |item| {
+            const item_len = item.bytes.len + 2;
+            if (item_len > self.text_buffer.len - self.text_len) {
+                self.dropped_text_bytes +|= saturatingCount(item_len);
+                continue;
+            }
+            const kept_item = self.text_buffer[self.text_len..][0..item_len];
+            kept_item[0] = @intFromEnum(item.kind);
+            @memcpy(kept_item[1..][0..item.bytes.len], item.bytes);
+            kept_item[item_len - 1] = 0;
+            self.text_len += item_len;
+        }
+        if (self.text_len == start) return;
+        var copy = drop;
+        copy.items = self.text_buffer[start..self.text_len];
+        self.keep(.{ .data_dropped = copy });
     }
 
     fn keep(self: *RecordBuilder, event: input.Event) void {
@@ -244,16 +298,8 @@ pub const RecordBuilder = struct {
     /// `append(.{ .text = text })`.
     pub fn appendText(self: *RecordBuilder, text: []const u8) void {
         if (self.event_count == self.event_buffer.len) return self.append(.{ .text = text });
-        const room = self.text_buffer.len - self.text_len;
-        var kept = @min(text.len, room);
-        if (kept < text.len) {
-            while (kept > 0 and text[kept] & 0b1100_0000 == 0b1000_0000) kept -= 1;
-            self.dropped_text_bytes +|= saturatingCount(text.len - kept);
-        }
-        if (kept == 0) return;
-        const copy = self.text_buffer[self.text_len..][0..kept];
-        @memcpy(copy, text[0..kept]);
-        self.text_len += kept;
+        const copy = self.copyText(text);
+        if (copy.len == 0) return;
         self.keep(.{ .text = copy });
     }
 

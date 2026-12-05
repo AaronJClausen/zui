@@ -381,6 +381,29 @@ test "append copies what an event points to, as appendText and appendFilesDroppe
     try testing.expectEqual(@as(u32, 3), builder.dropped_text_bytes);
 }
 
+test "append copies a composition's, a text edit's and a data drop's bytes" {
+    var event_buffer: [4]zui.Event = undefined;
+    var text_buffer: [32]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
+    builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
+
+    var preedit = "かな".*;
+    var correction = "the".*;
+    var items = "\x02hi\x00".*;
+    builder.append(.{ .composition = .{ .field = 1, .text = &preedit, .caret = 6, .at = .zero } });
+    builder.append(.{ .text_edit = .{ .field = 1, .revision = 2, .replace = .{ 0, 3 }, .text = &correction, .at = .zero } });
+    builder.append(.{ .data_dropped = .{ .position = .{ 0, 0 }, .items = &items, .at = .zero } });
+    preedit = @splat('x');
+    correction = @splat('x');
+    items = @splat('x');
+
+    const events = builder.events();
+    try testing.expectEqualStrings("かな", events[0].composition.text);
+    try testing.expectEqualStrings("the", events[1].text_edit.text);
+    try testing.expectEqualStrings("\x02hi\x00", events[2].data_dropped.items);
+    try testing.expectEqual(@as(u32, 0), builder.dropped_text_bytes);
+}
+
 test "a record builder is handed on from the host to the application to an agent, and its record says whose each event is" {
     var event_buffer: [8]zui.Event = undefined;
     var builder: zui.RecordBuilder = .init(&event_buffer, &.{});

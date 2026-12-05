@@ -620,6 +620,9 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             }
         };
 
+        /// The keys a standard pad's buttons stand for.
+        pub const PadKey = enum { up, down, left, right, enter, escape };
+
         /// A drag released this frame, with a payload, where it was released.
         pub const Drop = struct {
             source: u64,
@@ -672,6 +675,17 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         dropped_path_len: u32,
         drops: [if (max_path_bytes == 0) 0 else max_events]input.FilesDropped,
         drop_count: u16,
+        data_drops: [if (max_path_bytes == 0) 0 else max_events]input.DataDropped,
+        data_drop_count: u16,
+        gamepad_events: [max_events]input.GamepadEvent,
+        gamepad_event_count: u16,
+        os_gestures: [max_events]input.OsGesture,
+        os_gesture_count: u16,
+        /// Pads that reported the standard layout when they connected.
+        standard_pads: std.StaticBitSet(256),
+        /// The keys each pad's D-pad, `south` and `east` hold down, so each
+        /// press is one key.
+        pad_keys_held: [256]std.EnumSet(PadKey),
         lifecycle: input.LifecycleSet,
         manipulated: [max_manipulations]ManipulatedElement,
         manipulated_count: u32,
@@ -719,6 +733,8 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.occupied = .initEmpty();
             self.presses_begun = 0;
             self.last_click = null;
+            self.standard_pads = .initEmpty();
+            self.pad_keys_held = @splat(.initEmpty());
             self.pending_taps = @splat(null);
             self.timers_armed = false;
             self.coasting_count = 0;
@@ -744,6 +760,9 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.applying_origin = .host;
             self.dropped_path_len = 0;
             self.drop_count = 0;
+            self.data_drop_count = 0;
+            self.gamepad_event_count = 0;
+            self.os_gesture_count = 0;
             self.lifecycle = .initEmpty();
             self.manipulated_count = 0;
             self.context_request_count = 0;
@@ -979,7 +998,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
 
         pub fn chordPressed(self: *const Self, chord: input.Chord) bool {
             for (self.key_events[0..self.key_event_count]) |event| {
-                if (event.key == chord.key and event.modifiers == chord.modifiers) return true;
+                if (event.key == chord.key and event.modifiers.held() == chord.modifiers.held()) return true;
             }
             return false;
         }

@@ -454,7 +454,7 @@ pub fn Recording(comptime Ui: type) type {
         fn keep(context: *anyopaque, record: *const Ui.FrameRecord) void {
             const self: *Self = @ptrCast(@alignCast(context));
             var bytes_needed: usize = 0;
-            for (record.events) |event| bytes_needed += borrowedBytes(event).len;
+            for (record.events) |event| bytes_needed += zui.RecordBuilder.borrowedBytes(event).len;
             const fits = self.record_count < self.kept.len and
                 record.events.len <= self.events.len - self.event_count and
                 bytes_needed <= self.bytes.len - self.byte_count;
@@ -463,15 +463,17 @@ pub fn Recording(comptime Ui: type) type {
                 return;
             }
             const events = self.events[self.event_count..][0..record.events.len];
-            for (record.events, events) |event, *kept_event| kept_event.* = switch (event) {
-                .text => |text| .{ .text = self.copy(text) },
-                .files_dropped => |drop| copied: {
-                    var copied_drop = drop;
-                    copied_drop.path_list = self.copy(drop.path_list);
-                    break :copied .{ .files_dropped = copied_drop };
-                },
-                else => event,
-            };
+            for (record.events, events) |event, *kept_event| {
+                kept_event.* = event;
+                switch (kept_event.*) {
+                    .text => |*text| text.* = self.copy(text.*),
+                    .files_dropped => |*drop| drop.path_list = self.copy(drop.path_list),
+                    .data_dropped => |*drop| drop.items = self.copy(drop.items),
+                    .composition => |*composition| composition.text = self.copy(composition.text),
+                    .text_edit => |*edit| edit.text = self.copy(edit.text),
+                    else => {},
+                }
+            }
             self.event_count += events.len;
             var kept: Ui.FrameRecord = .{ .params = record.params, .events = events, .origin_starts = record.origin_starts };
             if (Ui.has_sources) {
@@ -480,14 +482,6 @@ pub fn Recording(comptime Ui: type) type {
             }
             self.kept[self.record_count] = kept;
             self.record_count += 1;
-        }
-
-        fn borrowedBytes(event: zui.Event) []const u8 {
-            return switch (event) {
-                .text => |text| text,
-                .files_dropped => |drop| drop.path_list,
-                else => &.{},
-            };
         }
 
         fn copy(self: *Self, bytes: []const u8) []const u8 {

@@ -781,6 +781,7 @@ pub const Modifiers = packed struct(u8) {
     alt_graph: bool = false,        // AltGr, which a Windows layout reports as Control and Alt together
     caps_lock: bool = false, num_lock: bool = false,   // locks on, not keys held
     _: u1 = 0,
+    pub fn held(self: Modifiers) Modifiers   // shift, control, alt and super alone: what a chord compares
 };
 ```
 

@@ -236,8 +236,8 @@ pub fn Card(comptime Ui: type) type {
                     .pointer_up => |*release| release.pointer.at = at,
                     .key_down, .key_up => |*key| key.at = at,
                     .wheel => |*wheel| wheel.at = at,
-                    .text, .lifecycle, .pointer_cancel, .pointer_leave, .redraw => {},
-                    .environment, .files_dropped, .action => continue,
+                    .text, .composition, .text_edit, .lifecycle, .pointer_cancel, .pointer_leave, .redraw => {},
+                    .environment, .files_dropped, .data_dropped, .drag_over, .os_gesture, .gamepad, .popup_placed, .popup_closed, .action => continue,
                 }
                 record.event_buffer[kept] = restamped;
                 kept += 1;

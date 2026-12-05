@@ -54,7 +54,7 @@ pub fn wheelDelta(delta: [2]f32, browser_delta_mode: u32, viewport: [2]f32) [2]f
 /// `KeyboardEvent.shiftKey`, `ctrlKey`, `altKey` and `metaKey`, in that
 /// order from the lowest bit, as `zui.Modifiers` holds them.
 pub fn modifiers(browser_modifier_bits: u32) zui.Modifiers {
-    return @bitCast(@as(u4, @truncate(browser_modifier_bits)));
+    return @bitCast(@as(u8, @as(u4, @truncate(browser_modifier_bits))));
 }
 
 /// What a key means in the user's layout: its `KeyboardEvent.key` where
