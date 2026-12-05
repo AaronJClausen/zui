@@ -21,8 +21,8 @@ const resolver_warning_hue = 75;
 const resolver_success_hue = 150;
 
 test "Alien's accent and neutral are near complements, and its status hues are none of the resolver's" {
-    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) >= 150);
-    try testing.expect(language.seeds.neutral.chroma >= 0.02);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.?.hue) >= 150);
+    try testing.expect(language.seeds.neutral.?.chroma >= 0.02);
     const seeds = language.seeds;
     try testing.expect(checks.hueDistance(seeds.danger_hue.?, resolver_danger_hue) >= 20);
     try testing.expect(checks.hueDistance(seeds.warning_hue.?, resolver_warning_hue) >= 20);

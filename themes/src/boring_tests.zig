@@ -18,7 +18,7 @@ test "Boring meets every contrast target in every scheme, density and color adju
 
 test "Boring's accent and neutral are all but grey, and its type scale is flatter than the default's" {
     try testing.expect(language.seeds.accent.chroma <= 0.03);
-    try testing.expect(language.seeds.neutral.chroma <= 0.005);
+    try testing.expect(language.seeds.neutral.?.chroma <= 0.005);
     try testing.expect(language.type.ratio < zui_design.default.type.ratio);
     var tokens: checks.Tokens = .{};
     _ = zui_design.resolve(language, .{}, &tokens);

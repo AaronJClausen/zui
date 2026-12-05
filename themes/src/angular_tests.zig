@@ -34,6 +34,6 @@ test "Angular cuts every corner at every density, none square, its chips and ind
 test "Angular's tweens are all linear and its type scale is steep" {
     for (checks.tweensOf(language.motion)) |tween| try testing.expectEqual(zui.motion.Easing.linear, tween.easing);
     try testing.expect(language.type.ratio >= 1.3);
-    try testing.expectEqual(0, language.seeds.neutral.chroma);
+    try testing.expectEqual(0, language.seeds.neutral.?.chroma);
     try testing.expectEqual(zui_themes.Kind.application, zui_themes.profiles.angular.kind);
 }

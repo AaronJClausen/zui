@@ -20,8 +20,8 @@ test "Dystopian is set in monospace throughout, on muted sulfur and concrete" {
     try testing.expectEqual(zui.design.Face.monospace, language.factors.face);
     try testing.expectEqual(zui_themes.Kind.game, zui_themes.profiles.dystopian.kind);
     try testing.expect(language.seeds.accent.chroma <= 0.12);
-    try testing.expect(language.seeds.neutral.chroma <= 0.01);
-    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) <= 5);
+    try testing.expect(language.seeds.neutral.?.chroma <= 0.01);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.?.hue) <= 5);
     try testing.expect(language.seeds.accent.hue >= 90 and language.seeds.accent.hue <= 120);
 }
 

@@ -29,6 +29,6 @@ test "Professional's comfortable column is the default's compact, and no tier at
 test "Professional's accent is restrained and its neutral all but grey" {
     try testing.expect(language.seeds.accent.chroma <= 0.1);
     try testing.expect(language.seeds.accent.chroma < zui_design.default.seeds.accent.chroma / 1.5);
-    try testing.expect(language.seeds.neutral.chroma <= 0.005);
+    try testing.expect(language.seeds.neutral.?.chroma <= 0.005);
     try testing.expectEqual(zui_themes.Kind.application, zui_themes.profiles.professional.kind);
 }

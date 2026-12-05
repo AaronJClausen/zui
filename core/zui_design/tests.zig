@@ -1138,6 +1138,7 @@ test "the status fills stay apart in lightness under every simulation, for an ac
 
 test "status fills that collapse are moved apart, keeping their contrast, and reported" {
     var red_success = harbor;
+    red_success.seeds.accent.chroma = zui_design.most_status_chroma;
     red_success.seeds.success_hue = 20;
     var tokens: Tokens = .{};
     const repairs = zui_design.resolve(red_success, .{ .contrast = 1 }, &tokens);

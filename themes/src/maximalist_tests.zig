@@ -18,8 +18,8 @@ test "Maximalist meets every contrast target in every scheme, density and color 
 
 test "Maximalist's accent is as saturated as the default's rules hold and its neutral is visibly tinted" {
     try testing.expect(language.seeds.accent.chroma >= 0.25);
-    try testing.expect(language.seeds.neutral.chroma >= 0.018);
-    try testing.expect(language.seeds.neutral.chroma > 2 * zui_design.default.seeds.neutral.chroma);
+    try testing.expect(language.seeds.neutral.?.chroma >= 0.018);
+    try testing.expect(language.seeds.neutral.?.chroma > 2 * zui_design.default.seeds.neutral.?.chroma);
 }
 
 test "Maximalist's categories are all vivid and 45 degrees apart, and its headings tower over its text" {

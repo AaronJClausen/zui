@@ -19,8 +19,8 @@ test "Colourful meets every contrast target in every scheme, density and color a
 
 test "Colourful's accent is vivid, and its tinted neutral is a second color on a hue far from the accent's" {
     try testing.expect(language.seeds.accent.chroma >= 0.22);
-    try testing.expect(language.seeds.neutral.chroma >= 0.015);
-    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) >= 90);
+    try testing.expect(language.seeds.neutral.?.chroma >= 0.015);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.?.hue) >= 90);
 }
 
 test "Colourful's seven hued categories are vivid and 40 degrees apart, and each fill is a color of its own in light and dark" {

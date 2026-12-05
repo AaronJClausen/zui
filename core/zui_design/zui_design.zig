@@ -644,22 +644,50 @@ fn pinsThemeOf(preferences: Preferences, placed_page: PlacedPage) zui.Environmen
 }
 
 /// The page the user chose, repaired where its text cannot pass, else the
-/// design's page in the theme.
+/// design's page in the theme. A chosen page, and one derived from a
+/// design of an accent alone, stands its depths `.even_contrast` apart; a
+/// design of an accent alone carries each role's chroma as its lightness
+/// allows.
 fn placedPageOf(resolved_design: Design, preferences: Preferences, repairs: *Repairs) PlacedPage {
-    const contrast_dial = contrastDialIn(preferences.contrast);
-    if (preferences.page) |chosen| return page_file.placeChosen(chosen, contrast_dial, repairs);
-    return .of(pageOf(resolved_design, preferences.theme), contrast_dial);
+    const role_chroma: palette.RoleChroma = if (resolved_design.seeds.neutral == null) .carried else .shares;
+    const placing: page_file.Placing = .{ .contrast = contrastDialIn(preferences.contrast), .role_chroma = role_chroma };
+    if (preferences.page) |chosen| return page_file.placeChosen(chosen, placing, repairs);
+    var design_placing = placing;
+    if (pageIsDerived(resolved_design, preferences.theme)) design_placing.depth_spacing = .even_contrast;
+    return .of(pageOf(resolved_design, preferences.theme), design_placing);
+}
+
+/// Whether `resolved_design`'s page in `theme` is derived from its accent:
+/// it gives neither that page nor a neutral seed.
+fn pageIsDerived(resolved_design: Design, theme: zui.Environment.Theme) bool {
+    const given_page = switch (theme) {
+        .light => resolved_design.bases.light_page,
+        .dark => resolved_design.bases.dark_page,
+    };
+    return given_page == null and resolved_design.seeds.neutral == null;
 }
 
 /// `resolved_design`'s page in `theme`: its own, or the resolver's
-/// lightness on its neutral seed's hue and chroma.
+/// lightness on its neutral's hue and chroma (`neutralOf`).
 pub fn pageOf(resolved_design: Design, theme: zui.Environment.Theme) design.Oklch {
-    const neutral = resolved_design.seeds.neutral;
+    const neutral = neutralOf(resolved_design.seeds);
     return switch (theme) {
         .light => resolved_design.bases.light_page orelse .{ .lightness = palette.default_light_page_lightness, .chroma = neutral.chroma, .hue = neutral.hue },
         .dark => resolved_design.bases.dark_page orelse .{ .lightness = palette.default_dark_page_lightness, .chroma = neutral.chroma, .hue = neutral.hue },
     };
 }
+
+/// The status ramps' chroma beside an accent seed's chroma: the accent's,
+/// held between `least_status_chroma` and `most_status_chroma`.
+pub const statusChromaBeside = palette.statusChromaBeside;
+pub const least_status_chroma = palette.least_status_chroma;
+pub const most_status_chroma = palette.most_status_chroma;
+
+/// A design's neutral seed, or, where it gives none, the accent seed's hue
+/// at `derived_neutral_share` of its chroma.
+pub const neutralOf = palette.neutralOf;
+/// The share of the accent seed's chroma a neutral left out takes.
+pub const derived_neutral_share = palette.derived_neutral_share;
 
 /// `seeds` with the status hues `color_adjustment` replaces them with.
 fn seedsFor(seeds: Design.Seeds, chosen_color_adjustment: ColorAdjustment) Design.Seeds {
@@ -989,4 +1017,5 @@ test {
     _ = @import("settings_tests.zig");
     _ = @import("pins_tests.zig");
     _ = @import("page_tests.zig");
+    _ = @import("automatic_tests.zig");
 }

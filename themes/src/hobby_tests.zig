@@ -19,7 +19,7 @@ test "Hobby meets every contrast target in every scheme, density and color adjus
 
 test "Hobby's accent and neutral are one warm family of browns and linens" {
     try testing.expect(language.seeds.accent.hue >= 40 and language.seeds.accent.hue <= 90);
-    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) <= 30);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.?.hue) <= 30);
     var tokens: checks.Tokens = .{};
     _ = zui_design.resolve(language, .{ .theme = .light }, &tokens);
     const page: zui_color.Oklch = .fromColor(tokens.colors.get(.idle).get(.background));

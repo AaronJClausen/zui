@@ -2987,17 +2987,17 @@ outlines, and the containers lie at offsets from the page, the neutral
 ones on its hue and chroma, and the fills lie on their seeds' tonal
 ramps. A page at L 0.70 or above takes light's rules and a darker one
 dark's, the contrast dial moves the page toward white or black, and a
-design that gives no page has zui's, L 0.979 and 0.185 on its neutral
-seed. A hovered, focused or pressed fill moves toward the role drawn on
-it, and a disabled one greys and fades. Spacing comes from the spacing
-step, one of five, which moves the small tiers further than the large so
-grouping survives a compact layout; corners come from the design's shape
-table, every role moved with the control's corner radius; target floors
-stay at 24 units, 44 for a coarse pointer, and the focus ring at 2 wide
-and 2 out from the part it rings, at every spacing; and a part that
-draws text pads by half of the user's text scale past 1, so large text
-has room. Each type role is a step of the design's scale, sized by its
-font's x-height when the design is given the face's metrics
+design that gives no page has zui's, L 0.979 and 0.185 on its neutral. A
+hovered, focused or pressed fill moves toward the role drawn on it, and
+a disabled one greys and fades. Spacing comes from the spacing step, one
+of five, which moves the small tiers further than the large so grouping
+survives a compact layout; corners come from the design's shape table,
+every role moved with the control's corner radius; target floors stay at
+24 units, 44 for a coarse pointer, and the focus ring at 2 wide and 2
+out from the part it rings, at every spacing; and a part that draws text
+pads by half of the user's text scale past 1, so large text has room.
+Each type role is a step of the design's scale, sized by its font's
+x-height when the design is given the face's metrics
 (`.faces.regular = .of(text.fontMetrics(body).?)`), so two faces look
 one size, and each has an italic for emphasis in `italic_text_styles`,
 set in the design's `italic` or `strong_italic` font and sized by that
@@ -3055,6 +3055,27 @@ never a compile error. Choosing a theme, or the system's, through
 `zui_design.choose` writes `page` null, and the design's page returns;
 `zui_appearance` draws the setting as swatches and a picker, "Design's
 own" first.
+
+An accent alone is a whole design. Leave out `Seeds.neutral` and the
+neutral is the accent's hue at a twentieth of its chroma, as the default
+design's is, and the pages follow from it. In such a design each role's
+chroma falls off toward white and black by what its lightness can carry
+in sRGB, and the depths of its page, from sunken to overlay, stand equal
+steps apart in contrast, as a page the user chose does, so the ladder
+looks the same in light, in dark and on a page between. Every status
+color's chroma follows the design's accent, held between 0.10 and 0.16,
+so a quiet design's warnings are quiet and still read as warnings; a
+chosen accent leaves them as they are. A design that gives its neutral
+or its pages keeps the rules' offsets and shares.
+
+`src/harbor.zig`
+
+```zig
+pub const harbor: zui.design.Design = .{
+    .name = "app.harbor",
+    .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 } },
+};
+```
 
 `src/appearance.zig`
 

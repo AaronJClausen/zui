@@ -510,10 +510,19 @@ pub const Design = struct {
         dark_page: ?Oklch = null,
     };
 
-    /// Each becomes a tonal ramp, and every role is taken from a ramp.
+    /// Each becomes a tonal ramp, and every role is taken from a ramp. An
+    /// accent alone gives a whole design:
+    ///
+    /// ```zig
+    /// .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 } },
+    /// ```
     pub const Seeds = struct {
         accent: Oklch,
-        neutral: Oklch,
+        /// Null is the accent's hue at a twentieth of its chroma, its
+        /// pages' depths standing equal steps apart in contrast and each
+        /// role's chroma what its lightness carries; given, the design
+        /// keeps the rules' offsets and shares.
+        neutral: ?Oklch = null,
         /// The hue of each status role, in degrees; null takes the
         /// resolver's own.
         danger_hue: ?f32 = null,

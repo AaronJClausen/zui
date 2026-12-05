@@ -78,6 +78,30 @@ pub fn contrastDialOf(contrast: zui.Environment.Contrast) f32 {
     };
 }
 
+/// How the depths, `surface_sunken` to `surface_overlay`, stand from the
+/// page.
+pub const DepthSpacing = enum {
+    /// At the rules' offsets in lightness, as a design that gives its page
+    /// or its neutral seed has them.
+    offsets,
+    /// Equal steps apart in WCAG 2's ratio, each `Rules.depth_step`, as a
+    /// page the user chose or one derived from the accent stands.
+    even_contrast,
+};
+
+/// How much chroma each role keeps of its ramp's.
+pub const RoleChroma = enum {
+    /// Its rule's `chroma_share`, as a design that gives its neutral seed
+    /// has it.
+    shares,
+    /// All of it, held to `carried_chroma_share` of the most sRGB carries
+    /// at the role's lightness and hue, so it falls off toward white and
+    /// black, as a design of an accent alone has it. The secondary
+    /// container and its text keep their shares, which make them quieter
+    /// than the accent's.
+    carried,
+};
+
 /// One side of the turn at a position of the contrast dial, from 0,
 /// normal contrast's rules, to 1, high contrast's: every rule and target
 /// lies in proportion between the two.
@@ -85,6 +109,8 @@ pub const DialedScheme = struct {
     side: zui.Environment.Theme,
     /// From 0 to 1; resolve holds a value outside at the nearer end.
     contrast: f32,
+    depth_spacing: DepthSpacing = .offsets,
+    role_chroma: RoleChroma = .shares,
 
     /// The end of the dial nearer this position, which names its rules in
     /// a message; 0.5 is high contrast's.
@@ -98,6 +124,13 @@ pub const DialedScheme = struct {
         return proportionally(ends.normal.page_shift, ends.high.page_shift, self.contrast);
     }
 
+    /// The WCAG 2 ratio between two adjacent depths when they stand
+    /// `.even_contrast` apart.
+    pub fn depthStep(self: DialedScheme) f32 {
+        const ends = self.endsOfRules();
+        return proportionally(ends.normal.depth_step, ends.high.depth_step, self.contrast);
+    }
+
     /// `role`'s rule here: its offset or lightness, its share of chroma and
     /// its alpha, each in proportion between the dial's ends.
     pub fn ruleOf(self: DialedScheme, role: ColorRole) Rule {
@@ -105,15 +138,39 @@ pub const DialedScheme = struct {
         const at_normal = ends.normal.roles.get(role);
         const at_high = ends.high.roles.get(role);
         const at = self.contrast;
-        return .{
+        var rule: Rule = .{
             .placement = switch (at_normal.placement) {
                 .from_page => |offset| .{ .from_page = proportionally(offset, at_high.placement.from_page, at) },
                 .on_ramp => |lightness| .{ .on_ramp = proportionally(lightness, at_high.placement.on_ramp, at) },
                 .from_surface => |offset| .{ .from_surface = proportionally(offset, at_high.placement.from_surface, at) },
+                .depth_steps => |steps| .{ .depth_steps = steps },
             },
             .chroma_share = proportionally(at_normal.chroma_share, at_high.chroma_share, at),
             .alpha = proportionally(at_normal.alpha, at_high.alpha, at),
         };
+        if (self.depth_spacing == .even_contrast) {
+            if (depthStepsOf(self.side, role)) |steps| rule.placement = .{ .depth_steps = steps };
+        }
+        if (self.role_chroma == .carried and !keepsItsShareOfChroma(role)) rule.chroma_share = 1;
+        return rule;
+    }
+
+    /// `role`'s chroma at `lightness` on a ramp of `ramp`'s hue and chroma
+    /// under `rule`.
+    pub fn chromaOf(self: DialedScheme, rule: Rule, ramp: Oklch, lightness: f32) f32 {
+        const shared = ramp.chroma * rule.chroma_share;
+        return switch (self.role_chroma) {
+            .shares => shared,
+            .carried => @min(shared, carried_chroma_share * oklab.mostChromaInSrgb(lightness, ramp.hue)),
+        };
+    }
+
+    /// A role's idle color under `rule`, its rule here, on a ramp of
+    /// `ramp`'s hue and chroma, from a page at `placed_page_lightness`,
+    /// before any pair is solved.
+    pub fn placedOn(self: DialedScheme, rule: Rule, ramp: Oklch, placed_page_lightness: f32) Oklch {
+        const lightness = lightnessOf(rule, placed_page_lightness, self);
+        return .{ .lightness = lightness, .chroma = self.chromaOf(rule, ramp, lightness), .hue = ramp.hue };
     }
 
     fn endsOfRules(self: DialedScheme) struct { normal: *const Rules, high: *const Rules } {
@@ -123,6 +180,40 @@ pub const DialedScheme = struct {
         };
     }
 };
+
+/// The share of the most chroma sRGB carries at a role's lightness and hue
+/// that a role keeps under `.carried`, short of the gamut's edge.
+pub const carried_chroma_share: f32 = 0.9;
+
+/// A secondary container and its text are the accent's, quieted: their
+/// share of chroma is what sets them apart from the accent's container.
+fn keepsItsShareOfChroma(role: ColorRole) bool {
+    return role == .secondary_container or role == .on_secondary_container;
+}
+
+/// How many depth steps `role` stands from the page on `side`, when it is
+/// a depth: in light every depth above the page is one step up, stopping
+/// at white, and in dark each depth is a step above the one below.
+pub fn depthStepsOf(side: zui.Environment.Theme, role: ColorRole) ?f32 {
+    return switch (role) {
+        .surface_sunken => -1,
+        .background, .surface_chrome => 0,
+        .surface => 1,
+        .surface_raised => if (side == .light) 1 else 2,
+        .surface_overlay => if (side == .light) 1 else 3,
+        else => null,
+    };
+}
+
+/// The lightness `steps` depth steps from a page at `page_lightness`, each
+/// step `step` in WCAG 2's ratio, toward white where `steps` is positive;
+/// a grey's, held between black and white.
+pub fn lightnessAtDepthSteps(page_lightness: f32, steps: f32, step: f32) f32 {
+    const flare = 0.05;
+    const page_luminance = page_lightness * page_lightness * page_lightness;
+    const luminance = (page_luminance + flare) * std.math.pow(f32, step, steps) - flare;
+    return std.math.cbrt(std.math.clamp(luminance, 0, 1));
+}
 
 /// The value `at` of the way from `at_normal` to `at_high`: exactly each
 /// end at 0 and at 1.
@@ -148,6 +239,9 @@ pub const Placement = union(enum) {
     /// This far from `surface`'s lightness as it is placed, held between 0
     /// and 1, so it still shows where white stops `surface`.
     from_surface: f32,
+    /// This many of the scheme's `depthStep` from the page's lightness,
+    /// toward white where positive.
+    depth_steps: f32,
 };
 
 /// How a role is placed: its lightness, the share of its ramp's chroma it
@@ -163,6 +257,11 @@ pub const Rules = struct {
     /// How far contrast moves the page's lightness: toward white by
     /// light's rules, toward black by dark's.
     page_shift: f32,
+    /// The WCAG 2 ratio between adjacent depths that stand
+    /// `.even_contrast` apart: what the rules' depths span, from
+    /// `surface_sunken` to the highest, divided into equal steps, from the
+    /// resolver's own page.
+    depth_step: f32,
     roles: std.EnumArray(ColorRole, Rule),
 };
 
@@ -179,6 +278,7 @@ pub fn lightnessOf(rule: Rule, placed_page_lightness: f32, scheme: DialedScheme)
         .from_page => |offset| std.math.clamp(placed_page_lightness + offset, 0, 1),
         .on_ramp => |lightness| lightness,
         .from_surface => |offset| std.math.clamp(lightnessOf(scheme.ruleOf(.surface), placed_page_lightness, scheme) + offset, 0, 1),
+        .depth_steps => |steps| lightnessAtDepthSteps(placed_page_lightness, steps, scheme.depthStep()),
     };
 }
 
@@ -211,14 +311,30 @@ pub const Palette = std.EnumArray(ColorRole, Shade);
 /// A `Palette` for each state's layer.
 pub const PalettesByState = std.EnumArray(WidgetState, Palette);
 
+/// The share of the accent seed's chroma a neutral left out takes: the
+/// default design's neutral is about a twentieth of its accent's.
+pub const derived_neutral_share: f32 = 0.05;
+
+/// `seeds`' neutral, or, where it gives none, the accent's hue at
+/// `derived_neutral_share` of its chroma.
+pub fn neutralOf(seeds: Seeds) Oklch {
+    return seeds.neutral orelse .{ .lightness = seeds.accent.lightness, .chroma = seeds.accent.chroma * derived_neutral_share, .hue = seeds.accent.hue };
+}
+
 /// The hue of each status role when the design gives none: red, amber and
 /// green in OKLCH.
 pub const default_danger_hue: f32 = 27;
 pub const default_warning_hue: f32 = 75;
 pub const default_success_hue: f32 = 150;
-/// The status ramps' chroma, vivid enough to read as status whatever the
-/// accent's chroma.
-pub const status_chroma: f32 = 0.16;
+/// The status ramps' chroma follows the accent seed's, held between these,
+/// so a quiet design's status colors are quiet and still read as status.
+pub const least_status_chroma: f32 = 0.10;
+pub const most_status_chroma: f32 = 0.16;
+
+/// The status ramps' chroma beside an accent seed of `accent_chroma`.
+pub fn statusChromaBeside(accent_chroma: f32) f32 {
+    return std.math.clamp(accent_chroma, least_status_chroma, most_status_chroma);
+}
 
 /// How far each state's layer moves a fill toward the role drawn on it,
 /// in OKLab.
@@ -232,8 +348,10 @@ pub const reduced_transparency_alpha: f32 = 0.85;
 
 /// Each ramp's hue and chroma, its lightness unused: the page's for the
 /// neutral, and the design's seeds, the accent's replaced by `accent` when
-/// the user chose one.
+/// the user chose one. The status ramps' chroma follows the design's
+/// accent seed, whatever accent was chosen.
 pub fn rampSeeds(seeds: Seeds, page: Oklch, accent: ?zui.Color) std.EnumArray(Ramp, Oklch) {
+    const status_chroma = statusChromaBeside(seeds.accent.chroma);
     return .init(.{
         .neutral = page,
         .accent = if (accent) |chosen| oklab.oklchOfColor(chosen) else seeds.accent,
@@ -263,9 +381,8 @@ pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32
     var palette: Palette = undefined;
     for (std.enums.values(ColorRole)) |role| {
         const rule = scheme.ruleOf(role);
-        const ramp = ramps.get(rampOf(role));
         const alpha = if (reduced_transparency and rule.alpha < 1 and !keepsAlphaUnderReducedTransparency(role)) @max(rule.alpha, reduced_transparency_alpha) else rule.alpha;
-        palette.set(role, .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness, scheme), .chroma = ramp.chroma * rule.chroma_share, .hue = ramp.hue }, .alpha = alpha });
+        palette.set(role, .{ .color = scheme.placedOn(rule, ramps.get(rampOf(role)), placed_page_lightness), .alpha = alpha });
     }
     if (chosen_accent) |accent| palette.getPtr(.accent).color = oklab.oklchOfColor(accent);
     return palette;
@@ -276,7 +393,7 @@ pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32
 /// that is not the accent's.
 pub fn shadeOnSeed(role: ColorRole, seed: Oklch, placed_page_lightness: f32, scheme: DialedScheme) Shade {
     const rule = scheme.ruleOf(role);
-    return .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness, scheme), .chroma = seed.chroma * rule.chroma_share, .hue = seed.hue }, .alpha = rule.alpha };
+    return .{ .color = scheme.placedOn(rule, seed, placed_page_lightness), .alpha = rule.alpha };
 }
 
 /// A shadow or a rim is drawn translucent so the surface beneath shows
@@ -515,6 +632,7 @@ fn onRamp(lightness: f32, chroma_share: f32) Rule {
 pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
     .light = .{
         .page_shift = 0,
+        .depth_step = 1.063,
         .roles = .init(.{
             .background = fromPage(0, 1),
             .surface = fromPage(0.021, 1),
@@ -558,6 +676,7 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
     },
     .dark = .{
         .page_shift = 0,
+        .depth_step = 1.074,
         .roles = .init(.{
             .background = fromPage(0, 1),
             .surface = fromPage(0.033, 1),
@@ -601,6 +720,7 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
     },
     .light_high_contrast = .{
         .page_shift = 0.021,
+        .depth_step = 1.107,
         .roles = .init(.{
             .background = fromPage(0, 1),
             .surface = fromPage(0, 1),
@@ -644,6 +764,7 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
     },
     .dark_high_contrast = .{
         .page_shift = -0.105,
+        .depth_step = 1.023,
         .roles = .init(.{
             .background = fromPage(0, 1),
             .surface = fromPage(0.02, 1),

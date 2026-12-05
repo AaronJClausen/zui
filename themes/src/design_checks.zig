@@ -166,7 +166,7 @@ pub fn expectTheDefaultsRules(language: design.Design) !void {
 
 pub fn expectSeedsConvertedFrom(language: design.Design, sources: Sources) !void {
     try expectSeedOf(sources.accent, language.seeds.accent);
-    try expectSeedOf(sources.neutral, language.seeds.neutral);
+    try expectSeedOf(sources.neutral, language.seeds.neutral.?);
     if (sources.danger) |danger| try expectHueOf(danger, language.seeds.danger_hue.?);
     if (sources.warning) |warning| try expectHueOf(warning, language.seeds.warning_hue.?);
     if (sources.success) |success| try expectHueOf(success, language.seeds.success_hue.?);

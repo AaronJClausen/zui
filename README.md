@@ -169,8 +169,10 @@ exe.root_module.addImport("zui_profile_viewer", zui.module("zui_profile_viewer")
 ```
 
 ```zig
+// An accent alone is a whole design; `zui_design.default` is zui's own.
+const app_design: zui.design.Design = .{ .name = "app.design", .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 } } };
 var tokens: zui.design.Tokens(Ui, void) = .{};
-_ = zui_design.resolve(zui_design.default, .from(ui.environment(), .{}), &tokens);
+_ = zui_design.resolve(app_design, .from(ui.environment(), .{}), &tokens);
 const widgets: zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui)) = .{ .skin = .{ .tokens = &tokens } };
 
 if (widgets.button(ui, .of("save"), "Save", .{})) save();

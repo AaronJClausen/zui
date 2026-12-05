@@ -6444,16 +6444,16 @@ if (!std.meta.eql(preferences, app.preferences)) {
 
 ### 18.4 Color, contrast and color vision
 
-- **From seeds.** `Design.seeds` gives an accent and a neutral in OKLCH,
-  and optionally a hue for each status role. Each becomes a tonal ramp,
-  and every role is taken from a ramp, placed by the rules below. Dark
-  is solved from the same ramps, not inverted: its raised surfaces are
-  lighter, not shadowed, and its filled roles are darker than their
-  light text, all but `warning`, a light amber under dark text in every
-  theme, which leaves the three status fills room to differ in
-  lightness. A chosen accent, the user's or the system's, is the accent
-  fill as it is, its lightness included; the design's accent seed gives
-  only its hue and chroma.
+- **From seeds.** `Design.seeds` gives an accent in OKLCH, and
+  optionally a neutral and a hue for each status role. Each becomes a
+  tonal ramp, and every role is taken from a ramp, placed by the rules
+  below. Dark is solved from the same ramps, not inverted: its raised
+  surfaces are lighter, not shadowed, and its filled roles are darker
+  than their light text, all but `warning`, a light amber under dark
+  text in every theme, which leaves the three status fills room to
+  differ in lightness. A chosen accent, the user's or the system's, is
+  the accent fill as it is, its lightness included; the design's accent
+  seed gives only its hue and chroma.
 
 - **From bases** *(the transparency dial planned:
   `11-polish:73-translucent-surfaces`)*. Every color is computed from
@@ -6473,7 +6473,7 @@ if (!std.meta.eql(preferences, app.preferences)) {
 
   | Base | Given by | Read |
   |---|---|---|
-  | the page, in light and in dark | `Design.bases.light_page` and `.dark_page`, or `Preferences.page` | its lightness, hue and chroma; null is L 0.979 in light and 0.185 in dark on the neutral seed's hue and chroma, today's page |
+  | the page, in light and in dark | `Design.bases.light_page` and `.dark_page`, or `Preferences.page` | its lightness, hue and chroma; null is L 0.979 in light and 0.185 in dark on the neutral's hue and chroma, today's page |
   | the accent | `Factors.accent`, the system's, or `Design.seeds.accent` | a chosen accent as it is; the seed's hue and chroma |
   | contrast | `Preferences.contrast`, 0 to 1 | the targets and the rules between their two ends |
   | transparency | `Preferences.transparency`, 0 to 1 | how much of each material's translucency is drawn (§18.9) |
@@ -6554,22 +6554,40 @@ if (!std.meta.eql(preferences, app.preferences)) {
   state layers; then the categories and the elevations. Every later step
   reads what the earlier ones wrote, and nothing is solved twice.
 
-- **The status roles' chroma** *(planned:
-  `11-polish:74-automatic-colors`)* follows the accent seed's, held
-  between 0.10 and 0.16, so a quiet design's warnings are quiet and
-  still read as warnings, and a design whose accent's chroma is 0.16 or
-  more keeps today's 0.16. A chosen accent leaves it as it is.
+- **The status roles' chroma** follows the accent seed's, held between
+  0.10 and 0.16, so a quiet design's warnings are quiet and still read
+  as warnings, and a design whose accent's chroma is 0.16 or more keeps
+  today's 0.16. A chosen accent leaves it as it is.
 
-- **Automatic first** *(planned: `11-polish:74-automatic-colors`)*. An
-  accent alone gives a whole design: `Seeds.neutral` becomes optional,
-  and left out it is the accent's hue at a twentieth of its chroma, as
-  the default design's neutral is, and the pages follow from it; a
-  role's chroma falls off toward white and black by what its lightness
-  can carry in sRGB; and the depths of a page chosen or derived stand
-  equal steps apart in contrast. A developer who wants more gives, in
-  order: the bases (`Design.bases`); a color of their own for a role (a
-  pin, below), still checked and its text still solved; an `.unchecked`
-  pin with its reason; and, past the resolver, `Tokens` written by hand.
+- **Automatic first.** An accent alone gives a whole design:
+
+  ```zig
+  pub const harbor: zui.design.Design = .{
+      .name = "app.harbor",
+      .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 } },
+  };
+  ```
+
+  `Seeds.neutral` left out is the accent's hue at a twentieth of its
+  chroma, as the default design's neutral is, and the pages follow from
+  it. In a design that leaves it out, a role's chroma falls off toward
+  white and black by what its lightness can carry in sRGB: each role
+  takes all of its ramp's chroma, held to nine tenths of the most sRGB
+  shows at its lightness and hue, in place of its share in the rules;
+  only `secondary_container` and its text keep their shares, which make
+  them quieter than the accent's container. The depths of a page chosen
+  or derived from the accent stand equal steps apart in contrast: each
+  depth is a whole number of steps from the page, in WCAG 2's ratio, as
+  `Depth` orders them (in light every depth above the page is one step
+  up, stopping at white), and a step is what the rules' depths span at
+  today's page divided evenly: 1.063 in light, 1.074 in dark, 1.107 in
+  light at contrast 1 and 1.023 in dark at contrast 1, in proportion
+  between. A design that gives its neutral or its page keeps the rules'
+  offsets and shares, so its colors are as before. A developer who wants
+  more gives, in order: the neutral and the bases (`Design.bases`); a
+  color of their own for a role (a pin, below), still checked and its
+  text still solved; an `.unchecked` pin with its reason; and, past the
+  resolver, `Tokens` written by hand.
 
 - **Pins.** `Design.pins` gives a role a color of its own in light, in
   dark or in both, by the role's name, a `ColorRole`'s or one of the

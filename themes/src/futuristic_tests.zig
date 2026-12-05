@@ -20,7 +20,7 @@ test "Futuristic meets every contrast target in every scheme, density and color 
 test "Futuristic is one cool family: a vivid cyan accent on a neutral within 15 degrees of its hue, in every scheme" {
     try testing.expect(language.seeds.accent.hue >= 200 and language.seeds.accent.hue <= 260);
     try testing.expect(language.seeds.accent.chroma >= 0.14);
-    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) <= 15);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.?.hue) <= 15);
     for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
         var tokens: checks.Tokens = .{};
         _ = zui_design.resolve(language, .{ .theme = theme }, &tokens);

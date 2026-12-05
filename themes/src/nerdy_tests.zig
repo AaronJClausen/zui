@@ -19,7 +19,7 @@ test "Nerdy meets every contrast target in every scheme, density and color adjus
 
 test "Nerdy is set in monospace throughout, its page and its accent on one green" {
     try testing.expectEqual(zui.design.Face.monospace, language.factors.face);
-    try testing.expect(@abs(language.seeds.accent.hue - language.seeds.neutral.hue) < 5);
+    try testing.expect(@abs(language.seeds.accent.hue - language.seeds.neutral.?.hue) < 5);
     var tokens: checks.Tokens = .{};
     _ = zui_design.resolve(language, .{ .theme = .dark }, &tokens);
     const colors = tokens.colors.get(.idle);

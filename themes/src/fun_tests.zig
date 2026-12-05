@@ -18,7 +18,7 @@ test "Fun meets every contrast target in every scheme, density and color adjustm
 
 test "Fun's accent is a warm orange on a cool sky, half the colour wheel apart" {
     try testing.expect(language.seeds.accent.chroma >= 0.18);
-    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.hue) >= 150);
+    try testing.expect(checks.hueDistance(language.seeds.accent.hue, language.seeds.neutral.?.hue) >= 150);
 }
 
 test "Fun squashes what is pressed further than any other design and sets its springs loose" {
