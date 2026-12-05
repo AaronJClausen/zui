@@ -1005,6 +1005,24 @@ fn shortcuts(app: *App, ui: *Ui) void {
 </script>
       </article>
 
+      <article class="feature" id="clicks" data-title="Clicks of any button">
+        <div class="feature-head"><h3>Clicks of any button, with modifiers and count</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">clicked</code> is the primary button's. <code class="z">click(id)</code> reports the frame's last click of any button on an element: the button, how many clicks in a row within the system's double-click interval and distance, the modifiers held at the press, and the pointer's kind. Enter, Space and an <code class="z">invoke</code> action click as the primary button with a count of 1. A key also says where it is, <code class="z">physical</code>, by its USB HID usage, so a binding by position holds on any layout. The hosts report pointer modifiers and physical keys with <code class="z">20-input:04-hosts-adopt</code>; <code class="z">zui_testing.Driver</code> makes them today.</p>
+<script type="text/x-zig" data-file="src/ui/library.zig">
+fn photoTile(app: *App, ui: *Ui, index: usize) void {
+    const id: zui.Id = .indexed("photo", index);
+    const click = ui.click(id) orelse return;
+    if (click.button == .middle) return app.openInNewTab(index);
+    if (click.button != .primary) return; // contextRequested(id) opens the menu
+    if (click.count == 2) app.viewer.open(index) else if (click.modifiers.control) app.selection.toggle(index) else if (click.modifiers.shift) app.selection.extendTo(index) else app.selection.selectOnly(index);
+}
+
+fn viewerKeys(app: *App, ui: *Ui) void {
+    if (ui.physicalKeyPressed(.key_w)) app.viewer.zoomIn(); // the same key on AZERTY
+}
+</script>
+      </article>
+
       <article class="feature" id="scroll" data-title="Scrolling and clipping">
         <div class="feature-head"><h3>Clipping, culling and wheel scrolling</h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">scroll</code> makes a container scroll with the wheel on the axes it names and clips them. <code class="z">clip</code> clips without scrolling. Content outside a clip is culled, so it emits no render commands. The offset lives in the state table under the container's id, so you can read it and set it.</p>

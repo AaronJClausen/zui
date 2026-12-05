@@ -37,15 +37,15 @@ fn at(milliseconds: u64) zui.Instant {
 
 const EventsUi = zui.Context(.{ .limits = small_limits, .Text = Text });
 
-const pen: zui.Pointer = .{ .id = @enumFromInt(3), .kind = .pen, .position = .{ 12.5, -4 }, .at = at(7), .pressure = 0.25, .tilt = .{ 0.1, -0.2 } };
+const pen: zui.Pointer = .{ .id = @enumFromInt(3), .kind = .pen, .position = .{ 12.5, -4 }, .at = at(7), .buttons = .of(&.{ .primary, .secondary }), .modifiers = .{ .alt = true }, .pressure = 0.25, .tilt = .{ 0.1, -0.2 }, .twist = 1.5, .contact = .{ 2, 3 } };
 const every_event = [_]zui.Event{
     .{ .pointer_down = .{ .pointer = pen, .button = .secondary } },
     .{ .pointer_up = .{ .pointer = pen } },
-    .{ .pointer_move = .{ .pointer = pen } },
+    .{ .pointer_move = .{ .pointer = pen, .relative = .{ .delta = .{ -3, 0.5 }, .accelerated = true } } },
     .{ .pointer_cancel = pen.id },
     .{ .pointer_leave = .mouse },
-    .{ .wheel = .{ .position = .{ 1, 2 }, .delta = .{ 0, -120 }, .at = at(8) } },
-    .{ .key_down = .{ .key = .z, .modifiers = .{ .control = true, .shift = true }, .repeat = true, .scancode = 0x2c, .at = at(9) } },
+    .{ .wheel = .{ .position = .{ 1, 2 }, .delta = .{ 0, -1.5 }, .unit = .steps, .phase = .momentum, .device = .touchpad, .modifiers = .{ .control = true }, .at = at(8) } },
+    .{ .key_down = .{ .key = .z, .physical = .key_w, .modifiers = .{ .control = true, .shift = true }, .repeat = true, .scancode = 0x2c, .at = at(9) } },
     .{ .key_up = .{ .key = .unidentified, .scancode = 0xe05b, .at = at(10) } },
     .{ .text = "héllo" },
     .{ .environment = .{ .theme = .dark } },
@@ -62,8 +62,12 @@ const every_event = [_]zui.Event{
     .{ .environment = .{ .custom_title_bar = true } },
     .{ .environment = .{ .window_maximized = true } },
     .{ .environment = .{ .accent = .rgb(0x3366ff) } },
+    .{ .environment = .{ .double_click_seconds = 0.5 } },
+    .{ .environment = .{ .double_click_distance = 4 } },
+    .{ .environment = .{ .wheel_scroll = .page } },
     .{ .files_dropped = .{ .position = .{ 30, 40 }, .path_list = "C:\\a.png\x00/b/c.txt\x00", .at = at(11) } },
     .{ .lifecycle = .terminate_requested },
+    .{ .lifecycle = .background },
     .{ .action = .{ .target = 0x5a5a_0000_1234_abcd, .action = .{ .scroll = .{ 0, -40 } } } },
     .redraw,
 };

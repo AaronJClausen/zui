@@ -948,6 +948,36 @@ fn shortcuts(app: *App, ui: *Ui) void {
 }
 ```
 
+<a id="clicks"></a>
+
+### Clicks of any button, with modifiers and count · *shipped*
+
+`clicked` is the primary button's. `click(id)` reports the frame's last
+click of any button on an element: the button, how many clicks in a row
+within the system's double-click interval and distance, the modifiers
+held at the press, and the pointer's kind. Enter, Space and an `invoke`
+action click as the primary button with a count of 1. A key also says
+where it is, `physical`, by its USB HID usage, so a binding by position
+holds on any layout. The hosts report pointer modifiers and physical
+keys with `20-input:04-hosts-adopt`; `zui_testing.Driver` makes them
+today.
+
+`src/ui/library.zig`
+
+```zig
+fn photoTile(app: *App, ui: *Ui, index: usize) void {
+    const id: zui.Id = .indexed("photo", index);
+    const click = ui.click(id) orelse return;
+    if (click.button == .middle) return app.openInNewTab(index);
+    if (click.button != .primary) return; // contextRequested(id) opens the menu
+    if (click.count == 2) app.viewer.open(index) else if (click.modifiers.control) app.selection.toggle(index) else if (click.modifiers.shift) app.selection.extendTo(index) else app.selection.selectOnly(index);
+}
+
+fn viewerKeys(app: *App, ui: *Ui) void {
+    if (ui.physicalKeyPressed(.key_w)) app.viewer.zoomIn(); // the same key on AZERTY
+}
+```
+
 <a id="scroll"></a>
 
 ### Clipping, culling and wheel scrolling · *shipped*

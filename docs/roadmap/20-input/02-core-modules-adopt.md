@@ -33,6 +33,48 @@ it is composed, a text field's session. Since the wire's version changes
 once, the chrome regions join it here, which ARCHITECTURE.md §7 lists as
 a difference.
 
+The slices, each a commit:
+
+1. **Pointer, wheel and keys, where nothing breaks.** Every pointer
+   event's buttons held and modifiers, a pen's twist, a touch's contact
+   size and the eraser; relative motion; the wheel's unit, phase, device
+   and modifiers, scaled by the core with `Environment.wheel_scroll`;
+   the physical key by HID usage and `physicalKeyPressed`; background
+   and foreground; `ui.click(id)` with its button, count, modifiers and
+   kind, counted by `double_click_seconds` and `double_click_distance`;
+   the driver making them.
+2. **Origins and a builder that copies.** `EventOrigin`, a record's
+   `origin_starts` and `originOf`, `RecordBuilder.handTo`, the origin
+   kept by relay, `Recording` and replay, `Click.origin` and
+   `ui.inputOrigins(id)`; `append` copying what an event points to;
+   `zui_app` handing the builder from the host to the application.
+3. **The vocabulary that breaks an exhaustive `switch`.** `Button`'s
+   back, forward and numbered buttons; `Key`'s keypad, locks, F13 to
+   F24, media and browser keys; `Modifiers` in a byte with AltGr and the
+   locks; every new `Event` case (`os_gesture`, `composition`,
+   `text_edit`, `gamepad`, `drag_over`, `data_dropped` for
+   `files_dropped`, `popup_placed`, `popup_closed`) with its query;
+   `window_state` for `window_maximized`. Each is a compile error in a
+   host or an app until handled (SPEC.md §7.6), so this slice edits
+   `hosts/` and `apps/` where they switch.
+4. **Composition, edits and the text-input session** (SPEC.md §7.4):
+   `requestTextInput(TextInputRequest)`, `HostRequests.text_input` as a
+   `TextInputSession` with the surrounding text, `ui.composition()` and
+   `ui.textEdits()`.
+5. **The widgets.** A table adds to its selection with a modified click
+   and selects a range; a text field requests the session, applies the
+   host's edits and draws the text being composed.
+6. **The wire.** Its next version, with origins, the new events and
+   requests, and chrome regions, with `zuiChromeRegions` on the wire
+   host. The code is at version 2 already (`0bc7eda`, the scale on each
+   axis), so this is version 3, and SPEC.md §19.6 says so.
+7. **The environment of SPEC.md §7.2 that is this item's:** insets, the
+   on-screen keyboard's area, pointing, assistive technology, popup
+   surfaces, pointer lock, the UI font (a wheel's line), hour cycle,
+   first weekday and the interaction settings, the gestures reading the
+   drag threshold, long press and double tap from it; Control and the
+   wheel zooming, and the OS gestures applied.
+
 **Done when.**
 
 - [ ] every suite passes on the new record, and a recorded session
@@ -51,4 +93,19 @@ a difference.
 **Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
 them.
 
-**Status.** Not started.
+**Status.** In progress: slice 1 is done. Every pointer event carries
+the buttons held and the modifiers, a pen's twist and a touch's contact
+size, a move its relative motion, the wheel its unit, phase, device and
+modifiers, which the core scales (`lines` of 40/3 units until the
+environment has a UI font, `pages` of the container's bounds, `steps` by
+`Environment.wheel_scroll`), and a key its `PhysicalKey`; `Lifecycle`
+has background and foreground; `ui.click(id)` reports a click of any
+button with its count, modifiers and kind, its origin the host until
+slice 2; the driver makes them (`clickButton`). Additive, so no host or
+app changed. Counted (`zig build counts`), a frame without the new
+events declares in fewer instructions than before, since `isHovered` and
+`isPressed` now visit only the occupied pointer slots: 4,096 interactive
+boxes 1,105,519 to 706,635 (−36%), pressed −23%, clicked every frame
+−22%, the documents view −12%; no scenario grew past +0.5%. Next: slice
+2, origins and a builder that copies. Slice 3 edits `hosts/` and
+`apps/`, which needs the orchestrator's leave.

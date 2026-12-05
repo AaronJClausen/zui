@@ -9,7 +9,8 @@ pub const PointerId = enum(u32) {
     _,
 };
 
-pub const PointerKind = enum { mouse, touch, pen };
+/// `eraser` is a pen's other end.
+pub const PointerKind = enum { mouse, touch, pen, eraser };
 
 pub const Pointer = struct {
     id: PointerId,
@@ -18,13 +19,58 @@ pub const Pointer = struct {
     position: [2]f32,
     /// When the host received it, not when zui applied it.
     at: Instant,
+    /// Every button held once this event has applied.
+    buttons: Buttons = .{},
+    /// As held at this event.
+    modifiers: Modifiers = .{},
     /// 0 to 1; 1 for devices without pressure.
     pressure: f32 = 1,
     /// A pen's tilt from vertical, in radians, on x and y.
     tilt: [2]f32 = .{ 0, 0 },
+    /// A pen's rotation about its own axis, in radians, clockwise.
+    twist: f32 = 0,
+    /// A touch's width and height, in layout units; 0 where unknown.
+    contact: [2]f32 = .{ 0, 0 },
 };
 
+/// A pen's barrel button is `secondary`.
 pub const Button = enum { primary, secondary, middle };
+
+/// A set of buttons, each the bit of its `Button`'s value:
+///
+/// ```zig
+/// const held: zui.Buttons = .of(&.{ .primary, .secondary });
+/// if (pointer.buttons.contains(.secondary)) showMenu();
+/// ```
+pub const Buttons = packed struct(u32) {
+    mask: u32 = 0,
+
+    pub fn of(buttons: []const Button) Buttons {
+        var set: Buttons = .{};
+        for (buttons) |button| set = set.with(button);
+        return set;
+    }
+
+    pub fn contains(self: Buttons, button: Button) bool {
+        return self.mask & bitOf(button) != 0;
+    }
+
+    pub fn with(self: Buttons, button: Button) Buttons {
+        return .{ .mask = self.mask | bitOf(button) };
+    }
+
+    pub fn without(self: Buttons, button: Button) Buttons {
+        return .{ .mask = self.mask & ~bitOf(button) };
+    }
+
+    pub fn isEmpty(self: Buttons) bool {
+        return self.mask == 0;
+    }
+
+    fn bitOf(button: Button) u32 {
+        return @as(u32, 1) << @intFromEnum(button);
+    }
+};
 
 pub const PointerButton = struct {
     pointer: Pointer,
@@ -33,6 +79,42 @@ pub const PointerButton = struct {
 
 pub const PointerMove = struct {
     pointer: Pointer,
+    relative: ?RelativeMotion = null,
+};
+
+/// The device's own motion since the last move, which keeps coming at a
+/// screen's edge and while the pointer is locked.
+pub const RelativeMotion = struct {
+    /// Layout units.
+    delta: [2]f32,
+    /// The system's pointer acceleration is in `delta`.
+    accelerated: bool,
+};
+
+/// Whose input an event is: the record builder sets it, and only forward,
+/// from the host to the application to an agent.
+pub const EventOrigin = enum(u2) { host, application, agent };
+
+pub const EventOrigins = std.EnumSet(EventOrigin);
+
+/// A click of any button, which `ui.click(id)` reports:
+///
+/// ```zig
+/// if (ui.click(row)) |click| {
+///     if (click.modifiers.shift) selectRange(anchor, index) else if (click.modifiers.control) toggle(index) else selectOnly(index);
+/// }
+/// ```
+pub const Click = struct {
+    button: Button = .primary,
+    /// 1 for a single click, 2 for a second within the environment's
+    /// double-click interval and distance, 3 for a third, and so on.
+    count: u8 = 1,
+    /// Held at the press, or at the key that clicked.
+    modifiers: Modifiers = .{},
+    /// What pressed it; a key or an assistive technology's `invoke`
+    /// clicks as the mouse.
+    kind: PointerKind = .mouse,
+    origin: EventOrigin = .host,
 };
 
 /// A transformation the user applied to an element, summed over a frame.
@@ -94,11 +176,42 @@ pub const PointerEvents = struct {
 pub const Wheel = struct {
     /// Where the pointer was, in layout units.
     position: [2]f32,
-    /// In layout units, as the OS reports it: positive moves the view down
-    /// and to the right, toward the end of the content but the start of a
-    /// mirrored row.
+    /// In `unit`s: positive moves the view down and to the right, toward
+    /// the end of the content but the start of a mirrored row.
     delta: [2]f32,
+    unit: WheelUnit = .units,
+    /// A touchpad's, where the platform reports it; a wheel that reports
+    /// phases sends its own momentum, so the core adds none.
+    phase: WheelPhase = .none,
+    device: WheelDevice = .unknown,
+    modifiers: Modifiers = .{},
     at: Instant,
+
+    /// The height of a line, in layout units, while the system reports no UI
+    /// font: three lines a notch scroll 40.
+    pub const line_units: f32 = 40.0 / 3.0;
+};
+
+pub const WheelUnit = enum(u8) {
+    /// Layout units, precise, scrolled as given.
+    units,
+    /// Lines of the system's UI font.
+    lines,
+    /// The scroll container's viewport.
+    pages,
+    /// A wheel's notches, in fractions on a high-resolution wheel, each
+    /// scrolling `Environment.wheel_scroll`.
+    steps,
+};
+
+pub const WheelPhase = enum(u8) { none, began, moved, ended, momentum, momentum_ended };
+
+pub const WheelDevice = enum(u8) { unknown, wheel, touchpad };
+
+/// What one step of a wheel scrolls.
+pub const WheelScroll = union(enum) {
+    lines: f32,
+    page,
 };
 
 /// A logical key: what the key means in the user's layout, not where it is.
@@ -200,12 +313,176 @@ pub const Modifiers = packed struct(u4) {
     super: bool = false,
 };
 
+/// Where a key is, by its position on a US keyboard, whatever the layout:
+/// its value is the key's USB HID usage on the keyboard page, its name the
+/// UI Events `code` in snake case, so a binding by position holds across
+/// layouts and platforms.
+///
+/// ```zig
+/// if (ui.physicalKeyPressed(.key_w)) player.walkForward(); // Z on a French keyboard
+/// ```
+pub const PhysicalKey = enum(u16) {
+    unidentified = 0x00,
+    key_a = 0x04,
+    key_b = 0x05,
+    key_c = 0x06,
+    key_d = 0x07,
+    key_e = 0x08,
+    key_f = 0x09,
+    key_g = 0x0a,
+    key_h = 0x0b,
+    key_i = 0x0c,
+    key_j = 0x0d,
+    key_k = 0x0e,
+    key_l = 0x0f,
+    key_m = 0x10,
+    key_n = 0x11,
+    key_o = 0x12,
+    key_p = 0x13,
+    key_q = 0x14,
+    key_r = 0x15,
+    key_s = 0x16,
+    key_t = 0x17,
+    key_u = 0x18,
+    key_v = 0x19,
+    key_w = 0x1a,
+    key_x = 0x1b,
+    key_y = 0x1c,
+    key_z = 0x1d,
+    digit_1 = 0x1e,
+    digit_2 = 0x1f,
+    digit_3 = 0x20,
+    digit_4 = 0x21,
+    digit_5 = 0x22,
+    digit_6 = 0x23,
+    digit_7 = 0x24,
+    digit_8 = 0x25,
+    digit_9 = 0x26,
+    digit_0 = 0x27,
+    enter = 0x28,
+    escape = 0x29,
+    backspace = 0x2a,
+    tab = 0x2b,
+    space = 0x2c,
+    minus = 0x2d,
+    equal = 0x2e,
+    bracket_left = 0x2f,
+    bracket_right = 0x30,
+    backslash = 0x31,
+    intl_hash = 0x32,
+    semicolon = 0x33,
+    quote = 0x34,
+    backquote = 0x35,
+    comma = 0x36,
+    period = 0x37,
+    slash = 0x38,
+    caps_lock = 0x39,
+    f1 = 0x3a,
+    f2 = 0x3b,
+    f3 = 0x3c,
+    f4 = 0x3d,
+    f5 = 0x3e,
+    f6 = 0x3f,
+    f7 = 0x40,
+    f8 = 0x41,
+    f9 = 0x42,
+    f10 = 0x43,
+    f11 = 0x44,
+    f12 = 0x45,
+    print_screen = 0x46,
+    scroll_lock = 0x47,
+    pause = 0x48,
+    insert = 0x49,
+    home = 0x4a,
+    page_up = 0x4b,
+    delete = 0x4c,
+    end = 0x4d,
+    page_down = 0x4e,
+    arrow_right = 0x4f,
+    arrow_left = 0x50,
+    arrow_down = 0x51,
+    arrow_up = 0x52,
+    num_lock = 0x53,
+    numpad_divide = 0x54,
+    numpad_multiply = 0x55,
+    numpad_subtract = 0x56,
+    numpad_add = 0x57,
+    numpad_enter = 0x58,
+    numpad_1 = 0x59,
+    numpad_2 = 0x5a,
+    numpad_3 = 0x5b,
+    numpad_4 = 0x5c,
+    numpad_5 = 0x5d,
+    numpad_6 = 0x5e,
+    numpad_7 = 0x5f,
+    numpad_8 = 0x60,
+    numpad_9 = 0x61,
+    numpad_0 = 0x62,
+    numpad_decimal = 0x63,
+    intl_backslash = 0x64,
+    context_menu = 0x65,
+    power = 0x66,
+    numpad_equal = 0x67,
+    f13 = 0x68,
+    f14 = 0x69,
+    f15 = 0x6a,
+    f16 = 0x6b,
+    f17 = 0x6c,
+    f18 = 0x6d,
+    f19 = 0x6e,
+    f20 = 0x6f,
+    f21 = 0x70,
+    f22 = 0x71,
+    f23 = 0x72,
+    f24 = 0x73,
+    open = 0x74,
+    help = 0x75,
+    select = 0x77,
+    again = 0x79,
+    undo = 0x7a,
+    cut = 0x7b,
+    copy = 0x7c,
+    paste = 0x7d,
+    find = 0x7e,
+    audio_volume_mute = 0x7f,
+    audio_volume_up = 0x80,
+    audio_volume_down = 0x81,
+    numpad_comma = 0x85,
+    intl_ro = 0x87,
+    kana_mode = 0x88,
+    intl_yen = 0x89,
+    convert = 0x8a,
+    non_convert = 0x8b,
+    lang1 = 0x90,
+    lang2 = 0x91,
+    lang3 = 0x92,
+    lang4 = 0x93,
+    lang5 = 0x94,
+    numpad_paren_left = 0xb6,
+    numpad_paren_right = 0xb7,
+    control_left = 0xe0,
+    shift_left = 0xe1,
+    alt_left = 0xe2,
+    meta_left = 0xe3,
+    control_right = 0xe4,
+    shift_right = 0xe5,
+    alt_right = 0xe6,
+    meta_right = 0xe7,
+    _,
+};
+
 pub const KeyEvent = struct {
+    /// What the keyboard's layout makes of it: for shortcuts and text
+    /// navigation.
     key: Key,
+    /// Where it is: for games and bindings by position.
+    physical: PhysicalKey = .unidentified,
     /// As held at this event.
     modifiers: Modifiers = .{},
+    /// Made by the platform's key repeat, or the host's where it repeats
+    /// keys itself.
     repeat: bool = false,
-    /// The host's physical code, opaque, for game-style bindings.
+    /// The platform's own code, opaque, for a key neither enum names.
     scancode: u32 = 0,
     /// When the host received it.
     at: Instant,
@@ -273,6 +550,11 @@ pub const Lifecycle = enum(u8) {
     @"suspend",
     /// The system woke from sleep.
     @"resume",
+    /// No window of the application can be seen. On a phone the process
+    /// may then end without another event: the last moment to keep state.
+    background,
+    /// A window of the application can be seen again.
+    foreground,
     /// The user or the system asked the application to end, as Ctrl+C, a
     /// console closing or the session ending do. The host closes the window
     /// after the record that carries it: `zuiPoll` returns false next.
@@ -343,6 +625,12 @@ pub const Environment = struct {
     /// The user's accent color, opaque, in sRGB. Null where the system has
     /// none, the user set none, or the host cannot read it.
     accent: ?Color = null,
+    /// The longest wait between two clicks or taps of one double click.
+    double_click_seconds: f32 = 0.3,
+    /// Layout units the second click may land from the first.
+    double_click_distance: f32 = 8,
+    /// What a wheel's step scrolls.
+    wheel_scroll: WheelScroll = .{ .lines = 3 },
 
     pub const Theme = enum(u8) { light, dark };
     pub const Contrast = enum(u8) { normal, high };
@@ -376,6 +664,9 @@ pub const EnvironmentChange = union(enum) {
     custom_title_bar: bool,
     window_maximized: bool,
     accent: ?Color,
+    double_click_seconds: f32,
+    double_click_distance: f32,
+    wheel_scroll: WheelScroll,
 };
 
 /// Turns the state a library reports once per frame (where the mouse is,
@@ -411,16 +702,17 @@ pub const InputSampler = struct {
     pub fn sample(self: *InputSampler, now: Instant, current: Sample, buffer: []Event) []const Event {
         var writer: EventWriter = .{ .buffer = buffer };
         if (current.pointer) |position| {
-            const pointer: Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = now };
+            var pointer: Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = now, .buttons = buttonsOf(self.previous_buttons), .modifiers = current.modifiers };
             const moved = if (self.previous_pointer) |previous| previous[0] != position[0] or previous[1] != position[1] else true;
             if (moved) writer.append(.{ .pointer_move = .{ .pointer = pointer } });
             for (std.enums.values(Button)) |button| {
                 const was_down = self.previous_buttons.contains(button);
                 const is_down = current.buttons.contains(button);
-                if (is_down and !was_down) writer.append(.{ .pointer_down = .{ .pointer = pointer, .button = button } });
-                if (!is_down and was_down) writer.append(.{ .pointer_up = .{ .pointer = pointer, .button = button } });
+                if (is_down == was_down) continue;
+                pointer.buttons = if (is_down) pointer.buttons.with(button) else pointer.buttons.without(button);
+                writer.append(if (is_down) .{ .pointer_down = .{ .pointer = pointer, .button = button } } else .{ .pointer_up = .{ .pointer = pointer, .button = button } });
             }
-            if (current.wheel[0] != 0 or current.wheel[1] != 0) writer.append(.{ .wheel = .{ .position = position, .delta = current.wheel, .at = now } });
+            if (current.wheel[0] != 0 or current.wheel[1] != 0) writer.append(.{ .wheel = .{ .position = position, .delta = current.wheel, .modifiers = current.modifiers, .at = now } });
             self.previous_buttons = current.buttons;
         } else if (self.previous_pointer != null) {
             writer.append(if (self.previous_buttons.count() != 0) .{ .pointer_cancel = .mouse } else .{ .pointer_leave = .mouse });
@@ -431,6 +723,13 @@ pub const InputSampler = struct {
         for (current.keys_pressed) |key| writer.append(.{ .key_down = .{ .key = key, .modifiers = current.modifiers, .at = now } });
         if (current.text.len != 0) writer.append(.{ .text = current.text });
         return writer.buffer[0..writer.count];
+    }
+
+    fn buttonsOf(held: std.EnumSet(Button)) Buttons {
+        var buttons: Buttons = .{};
+        var iterator = held.iterator();
+        while (iterator.next()) |button| buttons = buttons.with(button);
+        return buttons;
     }
 
     const EventWriter = struct {
@@ -454,6 +753,8 @@ test "the sampler reports what changed between samples" {
     try std.testing.expectEqual(@as(usize, 2), events.len);
     try std.testing.expectEqual(std.meta.Tag(Event).pointer_move, std.meta.activeTag(events[0]));
     try std.testing.expectEqual(std.meta.Tag(Event).pointer_down, std.meta.activeTag(events[1]));
+    try std.testing.expect(events[1].pointer_down.pointer.buttons.contains(.primary));
+    try std.testing.expect(events[0].pointer_move.pointer.buttons.isEmpty());
 
     events = sampler.sample(now, .{ .pointer = .{ 10, 10 }, .buttons = .initOne(.primary) }, &buffer);
     try std.testing.expectEqual(@as(usize, 0), events.len);
@@ -461,6 +762,7 @@ test "the sampler reports what changed between samples" {
     events = sampler.sample(now, .{ .pointer = .{ 10, 10 }, .keys_pressed = &.{.tab}, .text = "a" }, &buffer);
     try std.testing.expectEqual(@as(usize, 3), events.len);
     try std.testing.expectEqual(std.meta.Tag(Event).pointer_up, std.meta.activeTag(events[0]));
+    try std.testing.expect(events[0].pointer_up.pointer.buttons.isEmpty());
     try std.testing.expectEqual(Key.tab, events[1].key_down.key);
     try std.testing.expectEqualStrings("a", events[2].text);
 

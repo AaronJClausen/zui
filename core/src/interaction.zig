@@ -565,13 +565,20 @@ pub fn Contact(comptime max_chain: usize, comptime has_gestures: bool) type {
         lifted: bool,
         /// The element the secondary button's press began on, or 0.
         secondary_target: u64,
+        /// Held at the primary button's press.
+        press_modifiers: input.Modifiers,
+        /// The element the latest press of a button but the primary began
+        /// on, or 0, with that button and the modifiers held at it.
+        auxiliary_target: u64,
+        auxiliary_button: input.Button,
+        auxiliary_modifiers: input.Modifiers,
         /// Escape cancelled its primary press, so its release neither
         /// clicks nor hides the focus.
         press_cancelled: bool,
         gesture: if (has_gestures) PointerGesture else void,
 
         pub fn init(pointer: input.Pointer) Self {
-            return .{ .pointer = pointer, .buttons = .initEmpty(), .press_target = 0, .press_order = 0, .hover_stale = false, .hover_chain = undefined, .hover_count = 0, .lifted = false, .secondary_target = 0, .press_cancelled = false, .gesture = if (has_gestures) .pressedAt(pointer) else {} };
+            return .{ .pointer = pointer, .buttons = .initEmpty(), .press_target = 0, .press_order = 0, .hover_stale = false, .hover_chain = undefined, .hover_count = 0, .lifted = false, .secondary_target = 0, .press_modifiers = .{}, .auxiliary_target = 0, .auxiliary_button = .secondary, .auxiliary_modifiers = .{}, .press_cancelled = false, .gesture = if (has_gestures) .pressedAt(pointer) else {} };
         }
 
         pub fn hovers(self: *const Self) bool {
@@ -603,6 +610,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         pub const PendingTap = struct {
             hash: u64,
             released_at: Instant,
+            click: input.Click,
 
             pub fn due(self: PendingTap) Instant {
                 return self.released_at.addSeconds(Gestures.double_tap_seconds);
@@ -616,20 +624,40 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             position: [2]f32,
         };
 
+        /// A click this frame, of any button, on the element `hash`.
+        pub const ClickOf = struct {
+            hash: u64,
+            click: input.Click,
+        };
+
+        /// The last click of a pointer, which a second within the
+        /// double-click interval and distance counts on from.
+        pub const LastClick = struct {
+            hash: u64,
+            button: input.Button,
+            count: u8,
+            at: Instant,
+            position: [2]f32,
+        };
+
         pub const ManipulatedElement = struct {
             hash: u64,
             manipulation: input.Manipulation,
         };
 
         contacts: [max_contacts]?Slot,
+        /// The slots of `contacts` that hold one, so the queries every
+        /// element asks look at those alone.
+        occupied: std.bit_set.StaticBitSet(max_contacts),
         presses_begun: u64,
 
         key_events: [max_events]input.KeyEvent,
         key_event_count: u16,
         text: [max_text_bytes]u8,
         text_len: u16,
-        clicked: [@as(u32, max_events) + max_pending_taps]u64,
-        clicked_count: u32,
+        clicks: [@as(u32, max_events) + max_pending_taps]ClickOf,
+        click_count: u32,
+        last_click: ?LastClick,
         dropped_paths: [max_path_bytes]u8,
         dropped_path_len: u32,
         drops: [if (max_path_bytes == 0) 0 else max_events]input.FilesDropped,
@@ -678,7 +706,9 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
 
         pub fn reset(self: *Self) void {
             self.contacts = @splat(null);
+            self.occupied = .initEmpty();
             self.presses_begun = 0;
+            self.last_click = null;
             self.pending_taps = @splat(null);
             self.timers_armed = false;
             self.coasting_count = 0;
@@ -691,14 +721,15 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         }
 
         pub fn clearFrameEvents(self: *Self) void {
-            for (&self.contacts) |*slot| {
+            for (&self.contacts, 0..) |*slot, index| {
                 if (slot.*) |*contact| if (contact.lifted) {
                     slot.* = null;
+                    self.occupied.unset(index);
                 };
             }
             self.key_event_count = 0;
             self.text_len = 0;
-            self.clicked_count = 0;
+            self.click_count = 0;
             self.dropped_path_len = 0;
             self.drop_count = 0;
             self.lifecycle = .initEmpty();
@@ -742,9 +773,10 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
                 contact.lifted = false;
                 return contact;
             }
-            for (&self.contacts) |*slot| {
+            for (&self.contacts, 0..) |*slot, index| {
                 if (slot.* == null) {
                     slot.* = .init(pointer);
+                    self.occupied.set(index);
                     return &slot.*.?;
                 }
             }
@@ -752,38 +784,75 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         }
 
         pub fn remove(self: *Self, contact: *Slot) void {
-            for (&self.contacts) |*slot| {
-                if (slot.*) |*occupied| if (occupied == contact) {
+            for (&self.contacts, 0..) |*slot, index| {
+                if (slot.*) |*held| if (held == contact) {
                     slot.* = null;
+                    self.occupied.unset(index);
                     return;
                 };
             }
         }
 
         pub fn isHovered(self: *const Self, hash: u64) bool {
-            for (&self.contacts) |*slot| {
-                if (slot.*) |*contact| if (contact.isHovering(hash)) return true;
+            var held = self.occupied.iterator(.{});
+            while (held.next()) |index| {
+                if (self.contacts[index].?.isHovering(hash)) return true;
             }
             return false;
         }
 
         pub fn isPressed(self: *const Self, hash: u64) bool {
-            for (&self.contacts) |*slot| {
-                if (slot.*) |*contact| if (contact.press_target == hash and contact.buttons.contains(.primary)) return true;
+            var held = self.occupied.iterator(.{});
+            while (held.next()) |index| {
+                const contact = &self.contacts[index].?;
+                if (contact.press_target == hash and contact.buttons.contains(.primary)) return true;
             }
             return false;
         }
 
         pub fn isClicked(self: *const Self, hash: u64) bool {
-            return std.mem.indexOfScalar(u64, self.clicked[0..self.clicked_count], hash) != null;
+            for (self.clicks[0..self.click_count]) |*entry| {
+                if (entry.hash == hash and entry.click.button == .primary) return true;
+            }
+            return false;
+        }
+
+        /// The latest click of any button on `hash` this frame.
+        pub fn clickOf(self: *const Self, hash: u64) ?input.Click {
+            var index = self.click_count;
+            while (index > 0) {
+                index -= 1;
+                if (self.clicks[index].hash == hash) return self.clicks[index].click;
+            }
+            return null;
         }
 
         /// Each click takes an event or a tap that waited, one per
-        /// pending slot, so `clicked` cannot overflow.
-        pub fn addClick(self: *Self, hash: u64) void {
-            if (self.isClicked(hash)) return;
-            self.clicked[self.clicked_count] = hash;
-            self.clicked_count += 1;
+        /// pending slot, so `clicks` cannot overflow. A second click of one
+        /// button on one element replaces the first.
+        pub fn addClick(self: *Self, hash: u64, click: input.Click) void {
+            for (self.clicks[0..self.click_count]) |*entry| {
+                if (entry.hash == hash and entry.click.button == click.button) {
+                    entry.click = click;
+                    return;
+                }
+            }
+            self.clicks[self.click_count] = .{ .hash = hash, .click = click };
+            self.click_count += 1;
+        }
+
+        /// The click a pointer's release makes on `hash`, counted on from
+        /// the last within `interval_seconds` and `distance` of it.
+        pub fn countClick(self: *Self, hash: u64, click: input.Click, released: input.Pointer, interval_seconds: f32, distance: f32) input.Click {
+            var counted = click;
+            if (self.last_click) |last| {
+                const offset: [2]f32 = .{ released.position[0] - last.position[0], released.position[1] - last.position[1] };
+                const near = offset[0] * offset[0] + offset[1] * offset[1] <= distance * distance;
+                const soon = released.at.secondsSince(last.at) <= interval_seconds and !released.at.isBefore(last.at);
+                if (last.hash == hash and last.button == click.button and near and soon) counted.count = last.count +| 1;
+            }
+            self.last_click = .{ .hash = hash, .button = click.button, .count = counted.count, .at = released.at, .position = released.position };
+            return counted;
         }
 
         /// The mouse or a pen over the surface, whose hover the cursor follows.
@@ -825,7 +894,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         /// the window is a double tap, and a first waits to become a click.
         /// With every slot waiting, the one that has waited longest clicks
         /// now to make room.
-        pub fn tapDelayed(self: *Self, hash: u64, released_at: Instant) void {
+        pub fn tapDelayed(self: *Self, hash: u64, released_at: Instant, click: input.Click) void {
             for (&self.pending_taps) |*slot| {
                 const pending = slot.* orelse continue;
                 if (pending.hash != hash) continue;
@@ -837,7 +906,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
                     }
                     return;
                 }
-                self.addClick(hash);
+                self.addClick(hash, pending.click);
                 break;
             }
             var free: *?PendingTap = &self.pending_taps[0];
@@ -847,8 +916,8 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
                     break;
                 };
                 if (pending.released_at.isBefore(free.*.?.released_at)) free = slot;
-            } else self.addClick(free.*.?.hash);
-            free.* = .{ .hash = hash, .released_at = released_at };
+            } else self.addClick(free.*.?.hash, free.*.?.click);
+            free.* = .{ .hash = hash, .released_at = released_at, .click = click };
             self.timers_armed = true;
         }
 
@@ -880,6 +949,13 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         pub fn chordPressed(self: *const Self, chord: input.Chord) bool {
             for (self.key_events[0..self.key_event_count]) |event| {
                 if (event.key == chord.key and event.modifiers == chord.modifiers) return true;
+            }
+            return false;
+        }
+
+        pub fn physicalKeyPressed(self: *const Self, key: input.PhysicalKey) bool {
+            for (self.key_events[0..self.key_event_count]) |event| {
+                if (event.physical == key) return true;
             }
             return false;
         }

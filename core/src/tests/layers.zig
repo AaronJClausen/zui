@@ -124,6 +124,43 @@ test "the wheel scrolls the innermost container that can still move" {
     }
 }
 
+test "the core scales a wheel's lines, pages and steps into layout units" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const wheeled_list: zui.Id = .of("wheeled list");
+    const position: [2]f32 = .{ 10, 10 };
+    const Turn = struct { wheel: zui.Wheel, offset: f32 };
+    const turns = [_]Turn{
+        .{ .wheel = .{ .position = position, .delta = .{ 0, 0 }, .at = .zero }, .offset = 0 },
+        .{ .wheel = .{ .position = position, .delta = .{ 0, 3 }, .unit = .lines, .at = .zero }, .offset = 40 },
+        .{ .wheel = .{ .position = position, .delta = .{ 0, 1 }, .unit = .steps, .at = .zero }, .offset = 80 },
+        .{ .wheel = .{ .position = position, .delta = .{ 0, 1 }, .unit = .pages, .at = .zero }, .offset = 180 },
+        .{ .wheel = .{ .position = position, .delta = .{ 0, -0.5 }, .unit = .steps, .at = .zero }, .offset = 160 },
+    };
+    for (turns) |turn| {
+        const ui = harness.beginEvents(&.{.{ .wheel = turn.wheel }});
+        try testing.expectEqual(turn.offset, ui.scrollOffset(wheeled_list)[1]);
+        declareTallList(ui, wheeled_list);
+        _ = try harness.end();
+    }
+
+    const ui = harness.beginEvents(&.{
+        .{ .environment = .{ .wheel_scroll = .page } },
+        .{ .wheel = .{ .position = position, .delta = .{ 0, 2 }, .unit = .steps, .at = .zero } },
+    });
+    try testing.expectEqual(@as(f32, 360), ui.scrollOffset(wheeled_list)[1]);
+    declareTallList(ui, wheeled_list);
+    _ = try harness.end();
+}
+
+fn declareTallList(ui: *support.Ui, list_id: zui.Id) void {
+    ui.open(.{ .id = list_id, .layout = fixedColumn(200, 100), .scroll = .{} });
+    ui.box(.{ .layout = fixed(200, 1000) });
+    ui.close();
+}
+
 test "a scrolled axis does not shrink its children" {
     var harness: support.Harness = .{};
     try harness.init();

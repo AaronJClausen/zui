@@ -111,7 +111,8 @@ pub fn Driver(comptime Ui: type) type {
         scale: [2]f32 = .{ 1, 1 },
         now: zui.Instant = .zero,
         frame_interval_ns: u64 = std.time.ns_per_s / 60,
-        /// Held for every key the driver presses.
+        /// Held for every key the driver presses and every pointer event it
+        /// makes.
         modifiers: zui.Modifiers = .{},
 
         /// One frame from `events`: begin, declare, end, and release. The
@@ -163,11 +164,17 @@ pub fn Driver(comptime Ui: type) type {
         }
 
         fn mouseAt(self: *const Self, position: [2]f32) zui.Pointer {
-            return .{ .id = .mouse, .kind = .mouse, .position = position, .at = self.now };
+            return .{ .id = .mouse, .kind = .mouse, .position = position, .at = self.now, .modifiers = self.modifiers };
         }
 
         fn touchAt(self: *const Self, finger: usize, position: [2]f32) zui.Pointer {
-            return .{ .id = @enumFromInt(1 + finger), .kind = .touch, .position = position, .at = self.now };
+            return .{ .id = @enumFromInt(1 + finger), .kind = .touch, .position = position, .at = self.now, .modifiers = self.modifiers };
+        }
+
+        fn holding(pointer: zui.Pointer, button: zui.Button) zui.Pointer {
+            var held = pointer;
+            held.buttons = .of(&.{button});
+            return held;
         }
 
         pub fn hover(self: *Self, app: anytype, comptime declare: anytype, element_id: zui.Id) !*const Ui.Frame {
@@ -182,11 +189,26 @@ pub fn Driver(comptime Ui: type) type {
         }
 
         pub fn clickAt(self: *Self, app: anytype, comptime declare: anytype, element_id: zui.Id, fractions: [2]f32) !*const Ui.Frame {
+            return self.clickButtonAt(app, declare, element_id, fractions, .primary);
+        }
+
+        /// Presses and releases `button` on the element's center in one
+        /// frame, with `modifiers` held:
+        ///
+        /// ```zig
+        /// driver.modifiers = .{ .control = true };
+        /// _ = try driver.clickButton(&app, App.declare, .indexed("row", 4), .primary); // adds row 4 to the selection
+        /// ```
+        pub fn clickButton(self: *Self, app: anytype, comptime declare: anytype, element_id: zui.Id, button: zui.Button) !*const Ui.Frame {
+            return self.clickButtonAt(app, declare, element_id, .{ 0.5, 0.5 }, button);
+        }
+
+        pub fn clickButtonAt(self: *Self, app: anytype, comptime declare: anytype, element_id: zui.Id, fractions: [2]f32, button: zui.Button) !*const Ui.Frame {
             const pointer = self.mouseAt(try self.pointOn(element_id, fractions));
             return self.frame(app, declare, &.{
                 .{ .pointer_move = .{ .pointer = pointer } },
-                .{ .pointer_down = .{ .pointer = pointer } },
-                .{ .pointer_up = .{ .pointer = pointer } },
+                .{ .pointer_down = .{ .pointer = holding(pointer, button), .button = button } },
+                .{ .pointer_up = .{ .pointer = pointer, .button = button } },
             });
         }
 
@@ -194,7 +216,7 @@ pub fn Driver(comptime Ui: type) type {
         pub fn tap(self: *Self, app: anytype, comptime declare: anytype, element_id: zui.Id) !*const Ui.Frame {
             const pointer = self.touchAt(0, try self.pointOn(element_id, .{ 0.5, 0.5 }));
             return self.frame(app, declare, &.{
-                .{ .pointer_down = .{ .pointer = pointer } },
+                .{ .pointer_down = .{ .pointer = holding(pointer, .primary) } },
                 .{ .pointer_up = .{ .pointer = pointer } },
             });
         }
@@ -213,10 +235,10 @@ pub fn Driver(comptime Ui: type) type {
             const end_point = try self.pointOn(element_id, to);
             _ = try self.frame(app, declare, &.{
                 .{ .pointer_move = .{ .pointer = start } },
-                .{ .pointer_down = .{ .pointer = start } },
+                .{ .pointer_down = .{ .pointer = holding(start, .primary) } },
             });
             const end = self.mouseAt(end_point);
-            _ = try self.frame(app, declare, &.{.{ .pointer_move = .{ .pointer = end } }});
+            _ = try self.frame(app, declare, &.{.{ .pointer_move = .{ .pointer = holding(end, .primary) } }});
             return self.frame(app, declare, &.{.{ .pointer_up = .{ .pointer = self.mouseAt(end_point) } }});
         }
 
@@ -240,10 +262,10 @@ pub fn Driver(comptime Ui: type) type {
             var ends: [max_fingers][2]f32 = undefined;
             for (strokes, 0..) |stroke, finger| {
                 ends[finger] = try self.pointOn(element_id, stroke.to);
-                events[finger] = .{ .pointer_down = .{ .pointer = self.touchAt(finger, try self.pointOn(element_id, stroke.from)) } };
+                events[finger] = .{ .pointer_down = .{ .pointer = holding(self.touchAt(finger, try self.pointOn(element_id, stroke.from)), .primary) } };
             }
             _ = try self.frame(app, declare, events[0..strokes.len]);
-            for (0..strokes.len) |finger| events[finger] = .{ .pointer_move = .{ .pointer = self.touchAt(finger, ends[finger]) } };
+            for (0..strokes.len) |finger| events[finger] = .{ .pointer_move = .{ .pointer = holding(self.touchAt(finger, ends[finger]), .primary) } };
             _ = try self.frame(app, declare, events[0..strokes.len]);
             for (0..strokes.len) |finger| events[finger] = .{ .pointer_up = .{ .pointer = self.touchAt(finger, ends[finger]) } };
             return self.frame(app, declare, events[0..strokes.len]);

@@ -27,7 +27,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `20-input:02-core-modules-adopt` The core, the modules and the wire adopt it | not started |
+| `20-input:02-core-modules-adopt` The core, the modules and the wire adopt it | in progress: slice 1 of 7, pointers, the wheel and keys |
 | `20-input:03-frame-requests` Requests declaration can make | not started |
 | `20-input:04-hosts-adopt` The hosts report it | not started |
 | `20-input:05-system-settings` The interaction settings the system gives | not started |

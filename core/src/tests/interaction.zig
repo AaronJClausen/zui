@@ -626,6 +626,123 @@ test "chords match the modifiers held at the key" {
     try finish(&harness);
 }
 
+test "a key's physical position is matched whatever the layout made of it" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const ui = harness.beginEvents(&.{.{ .key_down = .{ .key = .z, .physical = .key_w, .at = .zero } }});
+    try testing.expect(ui.physicalKeyPressed(.key_w));
+    try testing.expect(!ui.physicalKeyPressed(.key_z));
+    try testing.expect(ui.keyPressed(.z));
+    try testing.expectEqual(@as(u16, 0x1a), @intFromEnum(zui.PhysicalKey.key_w));
+    try finish(&harness);
+}
+
+test "a click of any button reports the button, the modifiers held at its press and the pointer's kind" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try declareButtons(&harness, &.{});
+    try finish(&harness);
+
+    var pressed = support.mouse(.{ 10, 10 });
+    pressed.modifiers = .{ .control = true };
+    var ui = try declareButtons(&harness, &.{
+        .{ .pointer_down = .{ .pointer = pressed, .button = .secondary } },
+        .{ .pointer_up = .{ .pointer = support.mouse(.{ 10, 10 }), .button = .secondary } },
+    });
+    try testing.expectEqual(zui.Click{ .button = .secondary, .modifiers = .{ .control = true } }, ui.click(a).?);
+    try testing.expect(!ui.clicked(a));
+    try testing.expect(ui.contextRequested(a));
+    try testing.expectEqual(null, ui.click(b));
+    try finish(&harness);
+
+    var pen = support.mouse(.{ 150, 10 });
+    pen.kind = .pen;
+    pen.modifiers = .{ .shift = true };
+    ui = try declareButtons(&harness, &.{
+        .{ .pointer_down = .{ .pointer = pen, .button = .middle } },
+        .{ .pointer_up = .{ .pointer = pen, .button = .middle } },
+        .{ .pointer_down = .{ .pointer = pen } },
+        .{ .pointer_up = .{ .pointer = pen } },
+    });
+    try testing.expectEqual(zui.Click{ .modifiers = .{ .shift = true }, .kind = .pen }, ui.click(b).?);
+    try testing.expect(ui.clicked(b));
+    try testing.expectEqual(null, ui.click(a));
+    try finish(&harness);
+}
+
+test "a middle press released on another element is not a click" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try declareButtons(&harness, &.{});
+    try finish(&harness);
+    const ui = try declareButtons(&harness, &.{
+        .{ .pointer_down = .{ .pointer = support.mouse(.{ 10, 10 }), .button = .middle } },
+        .{ .pointer_up = .{ .pointer = support.mouse(.{ 150, 10 }), .button = .middle } },
+    });
+    try testing.expectEqual(null, ui.click(a));
+    try testing.expectEqual(null, ui.click(b));
+    try finish(&harness);
+}
+
+test "a second click within the double-click interval and distance counts on" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try declareButtons(&harness, &.{});
+    try finish(&harness);
+    const Click = struct { at_ms: u64, position: [2]f32, count: u8 };
+    const clicks = [_]Click{
+        .{ .at_ms = 100, .position = .{ 10, 10 }, .count = 1 },
+        .{ .at_ms = 300, .position = .{ 14, 12 }, .count = 2 },
+        .{ .at_ms = 500, .position = .{ 14, 12 }, .count = 3 },
+        .{ .at_ms = 900, .position = .{ 14, 12 }, .count = 1 },
+        .{ .at_ms = 1000, .position = .{ 40, 12 }, .count = 1 },
+    };
+    for (clicks) |expected| {
+        var pointer = support.mouse(expected.position);
+        pointer.at = .fromNanoseconds(expected.at_ms * std.time.ns_per_ms);
+        const ui = try declareButtons(&harness, &.{
+            .{ .pointer_down = .{ .pointer = pointer } },
+            .{ .pointer_up = .{ .pointer = pointer } },
+        });
+        try testing.expectEqual(expected.count, ui.click(a).?.count);
+        try finish(&harness);
+    }
+
+    var pointer = support.mouse(.{ 40, 12 });
+    pointer.at = .fromNanoseconds(1700 * std.time.ns_per_ms);
+    const ui = try declareButtons(&harness, &.{
+        .{ .environment = .{ .double_click_seconds = 1 } },
+        .{ .pointer_down = .{ .pointer = pointer } },
+        .{ .pointer_up = .{ .pointer = pointer } },
+    });
+    try testing.expectEqual(@as(u8, 2), ui.click(a).?.count);
+    try finish(&harness);
+}
+
+test "Enter clicks the focused element with the key's modifiers" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try declareButtons(&harness, &.{});
+    try finish(&harness);
+    harness.ui.requestFocus(b);
+    _ = try declareButtons(&harness, &.{});
+    try finish(&harness);
+    const ui = try declareButtons(&harness, &.{.{ .key_down = .{ .key = .enter, .modifiers = .{ .shift = true }, .at = .zero } }});
+    try testing.expectEqual(zui.Click{ .modifiers = .{ .shift = true } }, ui.click(b).?);
+    try testing.expect(ui.clicked(b));
+    try finish(&harness);
+}
+
 test "events and contacts beyond their limits are dropped and reported" {
     const SmallInputUi = zui.Context(.{ .limits = .{ .max_elements = 16, .max_events_per_frame = 2, .max_input_contacts = 1, .max_text_input_bytes = 4 } });
     var ui = try SmallInputUi.init(testing.allocator, testing.io);
@@ -720,8 +837,8 @@ test "lifecycle events are reported for the frame that carries them" {
     try harness.init();
     defer harness.deinit();
 
-    var ui = harness.beginEvents(&.{ .{ .lifecycle = .@"suspend" }, .{ .lifecycle = .terminate_requested } });
-    try testing.expectEqual(zui.LifecycleSet.initMany(&.{ .@"suspend", .terminate_requested }), ui.lifecycle());
+    var ui = harness.beginEvents(&.{ .{ .lifecycle = .@"suspend" }, .{ .lifecycle = .background }, .{ .lifecycle = .terminate_requested } });
+    try testing.expectEqual(zui.LifecycleSet.initMany(&.{ .@"suspend", .background, .terminate_requested }), ui.lifecycle());
     _ = try harness.end();
 
     ui = harness.begin();

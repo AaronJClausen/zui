@@ -744,7 +744,7 @@ pub const PointerMove = struct { pointer: Pointer, relative: ?RelativeMotion = n
 pub const RelativeMotion = struct { delta: [2]f32, accelerated: bool };   // layout units; whether the system's pointer acceleration is in it
 /// Past `forward`, numbered as the platform numbers them; a pen's barrel button is `secondary`.
 pub const Button = enum(u5) { primary, secondary, middle, back, forward, _ };
-pub const Buttons = packed struct(u32) { mask: u32 = 0, pub fn contains(self: Buttons, button: Button) bool };
+pub const Buttons = packed struct(u32) { mask: u32 = 0 };   // of(&.{ .primary }), contains, with, without, isEmpty
 
 pub const Wheel = struct {
     position: [2]f32,               // layout units, from the surface's top-left
@@ -771,7 +771,7 @@ pub const OsGesture = struct {
 pub const KeyEvent = struct {
     key: Key,                       // logical: what the keyboard's layout makes of it
     physical: PhysicalKey = .unidentified,   // where it is: by its position on a US keyboard, whatever the layout
-    modifiers: Modifiers,           // as held at this event
+    modifiers: Modifiers = .{},     // as held at this event
     repeat: bool = false,           // made by the platform's key repeat, or the host's where it repeats keys itself
     scancode: u32 = 0,              // the platform's own code, opaque, for a key neither enum names
     at: Instant,                    // when the host received it
@@ -860,11 +860,12 @@ The rules:
   `double_click_distance` as a double click; no host counts clicks.
 - **A wheel is scaled by the core.** `units` scroll as given; `steps`
   scroll `Environment.wheel_scroll` lines or a page each; `lines` are
-  the system's UI font's line height; `pages` are the scroll container's
-  viewport. A wheel that reports its phases is not given the core's own
-  momentum: the platform sends its own as `momentum`. Control held over
-  a region that accepts zoom zooms it, as a touchpad's pinch arrives on
-  a platform that sends it as a wheel.
+  the system's UI font's line height, 40/3 layout units while the host
+  reports no UI font, so three lines a step scroll 40 as before; `pages`
+  are the scroll container's viewport. A wheel that reports its phases
+  is not given the core's own momentum: the platform sends its own as
+  `momentum`. Control held over a region that accepts zoom zooms it, as
+  a touchpad's pinch arrives on a platform that sends it as a wheel.
 - **An OS gesture is touchpad input.** A pinch zooms the innermost
   region under its position that accepts zoom, as two touches would, and
   a hold stops momentum; `osGestures()` gives every one for the
@@ -2268,13 +2269,16 @@ pub fn measureText(self: *Self, content: []const u8, style: TextStyle) [2]f32   
   release on the same element by the same pointer, and lasts one frame.
   `click(id)` says more of it:
   `Click = struct { button: Button, count: u8, modifiers: Modifiers, kind: PointerKind, origin: EventOrigin }`,
-  `count` 2 for a second click within the environment's double-click
-  interval and distance (§7.2), and `modifiers` those held at the press,
-  so a table adds a row to its selection on a click with Control and a
-  range on one with Shift. A click by Enter, Space or an `invoke` action
-  has the primary button, a count of 1 and the key's modifiers.
-  `pressed` is true while any pointer whose press began on the element
-  is down. Escape ends every press still down without a click.
+  `count` 2 for a second click of the same button on the same element
+  within the environment's double-click interval and distance (§7.2) of
+  the last, measured between the releases, 3 for a third, and so on, and
+  `modifiers` those held at the press, so a table adds a row to its
+  selection on a click with Control and a range on one with Shift. A
+  click by Enter, Space or an `invoke` action has the primary button, a
+  count of 1, the key's modifiers and the mouse's kind. Two clicks of
+  one button on one element in one frame are one, the later. `pressed`
+  is true while any pointer whose press began on the element is down.
+  Escape ends every press still down without a click.
 - **Keyboard and accessibility activation.** Enter or Space on the
   focused element, and an `invoke` action naming the element, also count
   as `clicked`, so everything clickable works without a pointer.
@@ -7868,8 +7872,9 @@ changed from its default.
   wide plus its letter spacing), so tests never depend on fonts.
 - **`Driver(Ui)`**: runs complete frames from events, by element id,
   with points as fractions of the element's previous rectangle: `click`,
-  `tap`, `drag`, `pinch`, multi-pointer drags, `typeText`, `pressKeys`,
-  `action`, and
+  `clickButton` of any button, every pointer event with the driver's
+  `modifiers` held, `tap`, `drag`, `pinch`, multi-pointer drags,
+  `typeText`, `pressKeys`, `action`, and
   `frameDelivering(.{ .catalog = .{ .ready = &catalog } })` to set any
   source's state without threads. A context with sources takes them as
   `.sources = &app.sources`; in `frameDelivering`, a source not named

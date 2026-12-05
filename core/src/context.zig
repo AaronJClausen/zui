@@ -2322,6 +2322,7 @@ pub fn Context(comptime config: Config) type {
                     const hot = self.refreshHoverFrom(contact, pressed_region);
                     contact.buttons.insert(down.button);
                     if (down.button == .primary) {
+                        contact.press_modifiers = down.pointer.modifiers;
                         self.press(contact, hot);
                         if (features.gestures) {
                             contact.gesture = .pressedAt(down.pointer);
@@ -2333,7 +2334,13 @@ pub fn Context(comptime config: Config) type {
                             self.startZoom(contact, pressed_region);
                         }
                     }
-                    if (down.button == .secondary) contact.secondary_target = if (hot) |region| if (results.regions[region].flags.disabled) 0 else results.regions[region].hash else 0;
+                    if (down.button != .primary) {
+                        const target = if (hot) |region| if (results.regions[region].flags.disabled) 0 else results.regions[region].hash else 0;
+                        if (down.button == .secondary) contact.secondary_target = target;
+                        contact.auxiliary_target = target;
+                        contact.auxiliary_button = down.button;
+                        contact.auxiliary_modifiers = down.pointer.modifiers;
+                    }
                 },
                 .pointer_up => |up| {
                     const contact = input_state.find(up.pointer.id) orelse continue;
@@ -2346,7 +2353,7 @@ pub fn Context(comptime config: Config) type {
                         if (features.gestures and contact.gesture.held()) input_state.recognize(contact.gesture.recognizer, event);
                         if (features.gestures and !contact.gesture.held() and contact.gesture.long_press_owner != 0 and !up.pointer.at.isBefore(contact.gesture.longPressDue())) self.longPress(contact);
                         const claimed = features.gestures and contact.gesture.claimed();
-                        if (contact.press_target != 0 and !claimed) if (hot) |region| if (results.regions[region].hash == contact.press_target) self.tap(region, up.pointer.at);
+                        if (contact.press_target != 0 and !claimed) if (hot) |region| if (results.regions[region].hash == contact.press_target) self.tap(region, contact, up.pointer);
                         contact.press_target = 0;
                         if (features.gestures) {
                             contact.gesture.long_press_owner = 0;
@@ -2361,6 +2368,10 @@ pub fn Context(comptime config: Config) type {
                     if (up.button == .secondary) {
                         if (contact.secondary_target != 0) if (hot) |region| if (results.regions[region].hash == contact.secondary_target) input_state.addContextRequest(contact.secondary_target);
                         contact.secondary_target = 0;
+                    }
+                    if (up.button != .primary and up.button == contact.auxiliary_button) {
+                        if (contact.auxiliary_target != 0) if (hot) |region| if (results.regions[region].hash == contact.auxiliary_target) self.pointerClick(contact.auxiliary_target, .{ .button = up.button, .modifiers = contact.auxiliary_modifiers, .kind = up.pointer.kind }, up.pointer);
+                        contact.auxiliary_target = 0;
                     }
                     if (!contact.hovers() and contact.buttons.count() == 0) contact.lifted = true;
                 },
@@ -2379,7 +2390,7 @@ pub fn Context(comptime config: Config) type {
                     if (showsFocus(key_event)) input_state.focus_visible = true;
                     switch (key_event.key) {
                         .tab => input_state.focus = results.nextFocus(input_state.focus, !key_event.modifiers.shift),
-                        .enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus),
+                        .enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus, .{ .modifiers = key_event.modifiers }),
                         .menu => if (input_state.focus != 0) input_state.addContextRequest(input_state.focus),
                         .escape => cancelPresses(input_state),
                         else => {},
@@ -2522,7 +2533,7 @@ pub fn Context(comptime config: Config) type {
             const flags = results.regionFlags(target);
             if (target == 0 or flags.disabled) return;
             switch (request.action) {
-                .invoke => if (flags.interactive) input_state.addClick(target),
+                .invoke => if (flags.interactive) input_state.addClick(target, .{}),
                 .focus => if (results.isFocusable(target)) {
                     input_state.focus = target;
                     input_state.focus_visible = true;
@@ -2568,20 +2579,37 @@ pub fn Context(comptime config: Config) type {
                     const region = results.regions[region_index];
                     if (!results.hits(&region, wheel.position)) continue;
                     if (features.gestures and !region.flags.scrolls(axis) and region.pans(axis, .mouse)) {
-                        self.memory.input.manipulate(region.hash).translation[axis] -= wheel.delta[axis];
+                        self.memory.input.manipulate(region.hash).translation[axis] -= self.wheelUnits(wheel, axis, region.bounds);
                         break;
                     }
                     if (!region.flags.scrolls(axis)) continue;
                     const offset = self.memory.states.get(region.hash, interaction.ScrollState, self.stateGeneration(), .create) orelse break;
-                    const delta = if (axis == 0 and region.flags.scroll_x_reversed) -wheel.delta[0] else wheel.delta[axis];
+                    const units = self.wheelUnits(wheel, axis, region.bounds);
+                    const delta = if (axis == 0 and region.flags.scroll_x_reversed) -units else units;
                     const moved = std.math.clamp(offset.offset[axis] + delta, 0, region.max_scroll[axis]);
                     if (moved != offset.offset[axis]) {
                         offset.offset[axis] = moved;
-                        if (features.gestures) self.memory.input.manipulate(region.hash).translation[axis] -= wheel.delta[axis];
+                        if (features.gestures) self.memory.input.manipulate(region.hash).translation[axis] -= units;
                         break;
                     }
                 }
             }
+        }
+
+        /// The wheel's delta on `axis` in layout units, a page being
+        /// `scrolled_bounds`' extent on it.
+        fn wheelUnits(self: *const Self, wheel: input.Wheel, axis: usize, scrolled_bounds: style.Rect) f32 {
+            const page = if (axis == 0) scrolled_bounds.width else scrolled_bounds.height;
+            const delta = wheel.delta[axis];
+            return switch (wheel.unit) {
+                .units => delta,
+                .lines => delta * input.Wheel.line_units,
+                .pages => delta * page,
+                .steps => switch (self.current_environment.wheel_scroll) {
+                    .lines => |lines| delta * lines * input.Wheel.line_units,
+                    .page => delta * page,
+                },
+            };
         }
 
         /// Past the touch slop, the pointer's axis locks, and the innermost
@@ -2735,10 +2763,16 @@ pub fn Context(comptime config: Config) type {
 
         /// A tap on the element it pressed: a click, unless the element
         /// accepts double taps, which delays it.
-        fn tap(self: *Self, region_index: u32, released_at: Instant) void {
-            const input_state = &self.memory.input;
+        fn tap(self: *Self, region_index: u32, contact: *const InputState.Slot, released: input.Pointer) void {
             const region = &self.memory.results.regions[region_index];
-            if (features.gestures and region.gestures.double_tap) input_state.tapDelayed(region.hash, released_at) else input_state.addClick(region.hash);
+            const tapped: input.Click = .{ .modifiers = contact.press_modifiers, .kind = released.kind };
+            if (features.gestures and region.gestures.double_tap) self.memory.input.tapDelayed(region.hash, released.at, tapped) else self.pointerClick(region.hash, tapped, released);
+        }
+
+        fn pointerClick(self: *Self, hash: u64, released_click: input.Click, released: input.Pointer) void {
+            const settings = &self.current_environment;
+            const input_state = &self.memory.input;
+            input_state.addClick(hash, input_state.countClick(hash, released_click, released, settings.double_click_seconds, settings.double_click_distance));
         }
 
         fn longPressOwner(self: *Self, position: [2]f32, topmost: ?u32) u64 {
@@ -2780,7 +2814,7 @@ pub fn Context(comptime config: Config) type {
                     self.requestFrameAt(pending.due());
                     input_state.timers_armed = true;
                 } else {
-                    input_state.addClick(pending.hash);
+                    input_state.addClick(pending.hash, pending.click);
                     slot.* = null;
                 }
             }
@@ -3244,6 +3278,21 @@ pub fn Context(comptime config: Config) type {
             return !element_id.isNone() and self.memory.input.isClicked(element_id.hash);
         }
 
+        /// This frame's latest click of any button on the element: a press
+        /// and a release of one button by one pointer, Enter or Space while
+        /// it is focused, or an `invoke` action. A secondary click is also
+        /// `contextRequested`.
+        ///
+        /// ```zig
+        /// if (ui.click(row)) |click| {
+        ///     if (click.modifiers.control) toggle(index) else if (click.count == 2) open(index) else selectOnly(index);
+        /// }
+        /// ```
+        pub fn click(self: *const Self, element_id: Id) ?input.Click {
+            if (element_id.isNone()) return null;
+            return self.memory.input.clickOf(element_id.hash);
+        }
+
         pub fn focused(self: *const Self, element_id: Id) bool {
             return !element_id.isNone() and self.memory.input.focus == element_id.hash;
         }
@@ -3317,6 +3366,12 @@ pub fn Context(comptime config: Config) type {
 
         pub fn chordPressed(self: *const Self, chord: input.Chord) bool {
             return self.memory.input.chordPressed(chord);
+        }
+
+        /// A key pressed this frame at this position, whatever the layout
+        /// made of it.
+        pub fn physicalKeyPressed(self: *const Self, key: input.PhysicalKey) bool {
+            return self.memory.input.physicalKeyPressed(key);
         }
 
         /// This frame's key presses in the order they happened, for
