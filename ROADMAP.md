@@ -35,6 +35,7 @@ queue, and how items are labelled and judged. What remains is in
 | [`docs/roadmap/29-agents/`](docs/roadmap/29-agents/README.md) | stage 29, agents in development: `zui_agent` and `zui-agent`, through which a coding agent runs, sees, drives, debugs and audits an application, and scripts what it found |
 | [`docs/roadmap/30-assist/`](docs/roadmap/30-assist/README.md) | stage 30, agents for an application's users: `zui_assist`'s grants, plans approved and run as scripts, confirmations an agent cannot reach, the journal and its retention, models and an application's own actions |
 | [`docs/roadmap/31-compute/`](docs/roadmap/31-compute/README.md) | stage 31, sharing the GPU with a program's compute: a device the program made, no wait on work not zui's, zui's GPU time and each frame's budget, drawing into the program's frame, streams a compute kernel writes |
+| [`docs/roadmap/32-stats/`](docs/roadmap/32-stats/README.md) | stage 32, live frame statistics: `zui_stats`'s ring in shared memory, collected by `zui_app` only when declared, and the viewer `zui-stats` in another process; no readout in the application |
 | [`docs/roadmap/decisions.md`](docs/roadmap/decisions.md) | the decisions made, and those still open |
 | [`docs/progress/PROGRESS.md`](docs/progress/PROGRESS.md) | every item done or retired, by group |
 | [`docs/progress/former-ids.md`](docs/progress/former-ids.md) | the letter IDs items had before, and labels since renamed, for commit messages and older reports |
@@ -63,7 +64,7 @@ An item is named `{group}:{item}`, each part a number and a name:
   to `11`, the stages built first; `12-font-system`, and `14-macos` to
   `25-audio`, the platform plan's stages, which §21 lists in the order
   of the plan's waves, so their numbers are not their order;
-  `26-profile` to `31-compute`, stages added after the plan; and
+  `26-profile` to `32-stats`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
   aside. Its items live in `docs/roadmap/<group>/` until they are
   finished, then in `docs/progress/<group>/`.
@@ -108,6 +109,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [26, profiling](docs/roadmap/26-profile/README.md), [27, localization](docs/roadmap/27-locale/README.md), [28, content drawn elsewhere](docs/roadmap/28-embed/README.md) | added after the platform plan, at the owner's request of 2026-11-27: a profiler any application runs, `zui_locale`, and an element another thread, process or GPU queue draws | in progress: the profiler, localization and content streams are in the spec; `zui_locale`'s catalogs, plurals, numbers and dates are done; `zui_profile`'s I/O and waits, counters and sampling are done, `zui-profile setup` and `restore` leave Linux and Windows as they found them, and its collector, `report`, `query` and viewer are built |
 | [29, agents in development](docs/roadmap/29-agents/README.md), [30, agents for users](docs/roadmap/30-assist/README.md) | added at the owner's request of 2026-11-29: a coding agent runs, sees, drives, debugs and audits an application on zui by default in development, with feedback made for it and scripts made from what it did; an application's users bring their own agent or use the application's own actions, through grants, plans approved and run unchanged, confirmations only a person answers, and a journal that undoes any run for days | in progress: `zui_agent` and `zui-agent` (SPEC.md §19.14) and `zui_assist` (§19.15) are in the spec |
 | [31, sharing the GPU with a program's compute](docs/roadmap/31-compute/README.md) | added at the owner's request of 2026-12-01: zui on a device the program made, beside a compute library that places a game's simulations across every device, waiting on nothing that is not its own, reporting its GPU time, memory and each frame's budget, drawing into the program's frame, and showing streams a compute kernel writes | in progress: sharing the GPU is in the spec (SPEC.md §16.10, `31-compute:01-in-spec`) |
+| [32, live frame statistics](docs/roadmap/32-stats/README.md) | added at the owner's request of 2026-12-05: an application's frame statistics written, only when its build declares them, into a ring of shared memory that a viewer in another process finds, reads and draws on its own clock, on Linux, Windows and the web; no application draws a performance readout of its own | not started |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -194,6 +196,15 @@ last package has landed.
 | `20-input:05-system-settings` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
+| `32-stats:01-stats-in-spec` | `SPEC.md` | | |
+| `32-stats:02-web-transport` | `hosts/web/`, `SPEC.md` | `32-stats:01-stats-in-spec` | |
+| `32-stats:03-ring-and-format` | `core/zui_stats/`, `core/zui_profile/`, `core/build.zig` | `32-stats:01-stats-in-spec` | |
+| `32-stats:04-shared-memory` | `hosts/` | `32-stats:02-web-transport`, `32-stats:03-ring-and-format` | |
+| `32-stats:05-collection` | `core/zui_app/`, `renderers/`, `build.zig` | `32-stats:03-ring-and-format`, `32-stats:04-shared-memory` | |
+| `32-stats:06-viewer` | `apps/stats/`, `hosts/native/` | `32-stats:05-collection` | |
+| `32-stats:07-launch-key` | `core/zui_app/`, `hosts/web/` | `32-stats:06-viewer`, `20-input:02-core-modules-adopt` | |
+| `32-stats:08-web-viewer` | `hosts/web/` | `32-stats:02-web-transport`, `32-stats:04-shared-memory`, `32-stats:06-viewer` | |
+| `32-stats:09-tour-without-readout` | `apps/tour/`, `core/zui_debug/`, `docs/` | `32-stats:06-viewer`, `32-stats:08-web-viewer` | |
 | `18-gpu:07-webgpu` | `gpu/webgpu/`, `hosts/web/` | `18-gpu:05-webgl2` | |
 | `19-present:05-damage` | `draw/`, `gpu/` | `19-present:03-hosts-keep-time` | |
 | `31-compute:04-frame-budget` | `core/src/`, `core/zui_app/`, `hosts/` | `31-compute:03-gpu-timing`, `19-present:03-hosts-keep-time` | |
@@ -313,6 +324,11 @@ audited" under *Made*:
   held back from wave 3, and `23-accessibility:01-semantics`, brought
   forward from wave 6, since `29-agents` and `30-assist` read and act by
   semantics.
+- **`32-stats`,** added on 2026-12-05 at the owner's request, as one
+  block between `26-profile`'s scripted and guided runs and the rows
+  held back from wave 3, where it splits no group: after
+  `20-input:02-core-modules-adopt`, which its key combination waits for,
+  and beside the profiler, whose clock it shares.
 - **`29-agents`,** added on 2026-11-29 at the owner's request, after the
   second breaking change, which changes the record it drives, and ahead
   of what remains, since an agent that sees and drives an application
