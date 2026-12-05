@@ -39,4 +39,3 @@ slices it then.
 | `17-draw:14-views-on-paths` The views drawn with paths | not started |
 | `17-draw:15-outline-icons` Icons from outlines | not started |
 | `17-draw:16-anchored-shapes` Shapes between elements | not started |
-| `17-draw:17-cpu-renderer` The CPU renderer | in progress: GDI on Windows, `wl_shm` on Wayland and XCB on X11, every scene of the test card identical to its approved image in a window; the GPU renderer falls back to it, the tour and test card running on it on Wayland and X11; waiting on Windows: the same runs there with every GPU backend made to fail |

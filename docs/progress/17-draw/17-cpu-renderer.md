@@ -54,7 +54,7 @@ to change a window's path after `init`, a change to the host contract.
 
 - [x] the test card's scenes drawn into a window on Windows read back
   identical to their approved images
-- [ ] the tour and the test card run on the Windows host with every GPU
+- [x] the tour and the test card run on the Windows host with every GPU
   backend made to fail, saying so
 - [x] the same on Wayland and X11, a machine without EGL among them
 - [x] no allocation after `init`, a window's resize included
@@ -66,10 +66,9 @@ fallback.
 
 **Spec.** §13.6, §16.2, §16.4.
 
-**Status.** In progress: Windows, Wayland and X11 are done, and the
-fallback with them; what remains is the tour and the test card on the
-Windows host with every GPU backend made to fail, waiting on Windows.
-The package `renderers/cpu/`, `zui_cpu_renderer`: `Renderer`
+**Status.** Done: Windows, Wayland and X11, and the fallback with them,
+the tour and the test card run on all three with every GPU backend made
+to fail. The package `renderers/cpu/`, `zui_cpu_renderer`: `Renderer`
 (`RendererWith(options)`) is `zui_draw.CpuRendererOf` on `win32`,
 `wayland`, `x11` and `offscreen` surfaces. On Windows it presents a
 window's frame with GDI's `SetDIBitsToDevice` straight from the pixels
@@ -129,5 +128,21 @@ overflows and their diagnostics ok; with EGL given no vendor
 without EGL, the test card on both falls back by itself, OpenGL and
 OpenGL ES failing with `error.NoSuitableAdapter`, and ends the same. The
 renderer gained `presentsAlpha` and `glyphOverflows`, which the GPU
-renderer forwards. Remaining: the same run on the Windows host, waiting
-on Windows; the code compiles for `x86_64-windows`.
+renderer forwards. On the Windows host (an i9-10900K, Windows 11), in
+Debug and ReleaseSafe, with `ZUI_GPU_BACKENDS=none`, the same three runs
+of the native host's tour and test card say
+`drawing through the CPU renderer: no backend started: direct3d12 switched off by ZUI_GPU_BACKENDS`,
+end with the CPU renderer having drawn every frame (300, 420 and 6) and
+with 0 layer overflows, 0 glyph atlas overflows and their diagnostics
+ok, and the GPU renderer's `conformance`, with the variable set,
+presents every scene of the test card through the CPU renderer; the
+package's `test` and `conformance` pass on Windows, and the host's
+`smoke`, without the variable, still starts Direct3D 12. Windows has no
+counterpart of a machine without EGL that costs nothing to make:
+Direct3D 12 starts on WARP where no hardware adapter does, and
+`ZUI_DIRECT3D12_ADAPTER` only forces WARP, so the variable is the way a
+Windows run falls back, and the fallback after a real start failure
+(`error.DriverMissing` or `error.NoSuitableAdapter`) is what the Linux
+EGL run showed. The window was shown and the frames not looked at, so a
+Win32 window that shows the system's material is still unchecked on
+screen.
