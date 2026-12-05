@@ -293,10 +293,26 @@ pub const QS_SENDMESSAGE = 0x0040;
 pub const PM_NOREMOVE = 0x0000;
 pub const PM_QS_SENDMESSAGE = QS_SENDMESSAGE << 16;
 
+pub const DWMWA_CLOAKED = 14;
 pub const DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 pub const DWMWA_SYSTEMBACKDROP_TYPE = 38;
 pub const DWMSBT_MAINWINDOW = 2;
 pub const DWMSBT_TRANSIENTWINDOW = 3;
+
+/// Packed to a byte in the SDK; only the fields up to `qpcVBlank` are
+/// read, the rest kept as bytes for `cbSize`.
+pub const DWM_TIMING_INFO = extern struct {
+    cbSize: u32 = @sizeOf(DWM_TIMING_INFO),
+    rateRefresh: [2]u32 = .{ 0, 0 },
+    qpcRefreshPeriod: u64 align(1) = 0,
+    rateCompose: [2]u32 = .{ 0, 0 },
+    qpcVBlank: u64 align(1) = 0,
+    unread: [256]u8 = @splat(0),
+};
+
+comptime {
+    if (@sizeOf(DWM_TIMING_INFO) != 292) @compileError("DWM_TIMING_INFO does not match the SDK's layout");
+}
 
 pub const MARGINS = extern struct { left: c_int, right: c_int, top: c_int, bottom: c_int };
 
@@ -396,6 +412,8 @@ pub extern "user32" fn GetKeyState(virtual_key: c_int) callconv(.winapi) i16;
 pub extern "user32" fn ScreenToClient(hwnd: HWND, point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn GetWindowRect(hwnd: HWND, rect: *RECT) callconv(.winapi) BOOL;
 pub extern "user32" fn IsZoomed(hwnd: HWND) callconv(.winapi) BOOL;
+pub extern "user32" fn IsIconic(hwnd: HWND) callconv(.winapi) BOOL;
+pub extern "user32" fn IsWindowVisible(hwnd: HWND) callconv(.winapi) BOOL;
 pub extern "user32" fn GetSystemMetricsForDpi(index: c_int, dpi: UINT) callconv(.winapi) c_int;
 pub extern "user32" fn ClientToScreen(hwnd: HWND, point: *POINT) callconv(.winapi) BOOL;
 pub extern "user32" fn GetFocus() callconv(.winapi) ?HWND;
@@ -450,6 +468,8 @@ pub extern "kernel32" fn GetLocaleInfoEx(name: ?[*:0]const u16, kind: DWORD, dat
 pub extern "kernel32" fn CreateWaitableTimerExW(attributes: ?*anyopaque, name: ?[*:0]const u16, flags: DWORD, access: DWORD) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn SetWaitableTimer(timer: HANDLE, due_time: *const i64, period: LONG, routine: ?*anyopaque, argument: ?*anyopaque, resume_system: BOOL) callconv(.winapi) BOOL;
 pub extern "kernel32" fn CancelWaitableTimer(timer: HANDLE) callconv(.winapi) BOOL;
+pub extern "kernel32" fn QueryPerformanceCounter(count: *i64) callconv(.winapi) BOOL;
+pub extern "kernel32" fn QueryPerformanceFrequency(frequency: *i64) callconv(.winapi) BOOL;
 pub extern "kernel32" fn SetConsoleCtrlHandler(handler: ?HANDLER_ROUTINE, add: BOOL) callconv(.winapi) BOOL;
 pub extern "kernel32" fn GlobalAlloc(flags: UINT, bytes: usize) callconv(.winapi) ?HANDLE;
 pub extern "kernel32" fn GlobalLock(memory: HANDLE) callconv(.winapi) ?*anyopaque;
@@ -490,6 +510,9 @@ pub extern "user32" fn DisplayConfigGetDeviceInfo(packet: *DISPLAYCONFIG_DEVICE_
 pub extern "dwmapi" fn DwmExtendFrameIntoClientArea(hwnd: HWND, margins: *const MARGINS) callconv(.winapi) i32;
 pub extern "dwmapi" fn DwmGetColorizationColor(colorization: *DWORD, opaque_blend: *BOOL) callconv(.winapi) HRESULT;
 pub extern "dwmapi" fn DwmSetWindowAttribute(hwnd: HWND, attribute: DWORD, value: *const anyopaque, size: DWORD) callconv(.winapi) i32;
+pub extern "dwmapi" fn DwmGetWindowAttribute(hwnd: HWND, attribute: DWORD, value: *anyopaque, size: DWORD) callconv(.winapi) HRESULT;
+/// Since Windows 8.1, only for the whole desktop: `hwnd` must be null.
+pub extern "dwmapi" fn DwmGetCompositionTimingInfo(hwnd: ?HWND, info: *DWM_TIMING_INFO) callconv(.winapi) HRESULT;
 
 pub extern "advapi32" fn RegOpenKeyExW(key: HKEY, sub_key: [*:0]const u16, options: DWORD, access: DWORD, opened: *?HKEY) callconv(.winapi) LONG;
 pub extern "advapi32" fn RegCloseKey(key: HKEY) callconv(.winapi) LONG;

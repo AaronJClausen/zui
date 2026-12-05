@@ -145,9 +145,26 @@ while the user drags its edges or moves it. It:
 - sets the cursor a frame asks for, and places the IME's composition and
   candidate windows at the caret of a frame's text-input request,
   turning the IME off while no editable asks for one;
+- keeps a frame clock for each window from the desktop compositor's
+  refresh, which `DwmGetCompositionTimingInfo` reports for the whole
+  desktop: `refresh_ns` is its interval and `predicted` the first
+  refresh after now, in each record as in `zuiFrameClock`. The renderer
+  owns the swapchain, so a frame `zuiPresenting` notes is reported
+  `shown` at the first refresh after it, while the window is visible,
+  not minimized and not cloaked; up to four frames await their refresh,
+  and one presented past them is counted. Once a frame has been shown, a
+  window is not `ready` until its last frame is, and one that shows none
+  for 100 ms, as a minimized window, is ready for input alone; a window
+  never shown holds none, and a covered window still draws, since the
+  compositor composes it. Without the compositor's timing the clock
+  reports the defaults. `WM_PAINT`, a new size and a DPI change append
+  one `.redraw` to the window's next record;
 - waits as `nextFrame` says: at once, until an instant on a
-  high-resolution timer, or until input or a wake, which is sticky and
-  works from any thread;
+  high-resolution timer, until input or a wake, which is sticky and
+  works from any thread, or for `.next_display_frame` until the next
+  refresh, or the refresh that shows a frame held, input ending it only
+  while no frame is held, and with every window hidden past its 100 ms
+  until input;
 - offers zui's host services: the clipboard as text,
   `Host.zuiClipboard.write(host, text)` and `read(host, request, sink)`;
   `Host.zuiOpenUrl.open(host, url)`, which hands a URL to the system's
@@ -199,7 +216,10 @@ while the user drags its edges or moves it. It:
 
 It passes zui's host suite (`zui_testing.expectHostConforms`) against
 hidden windows, two of them for its many-windows steps, whose harness
-sends each window the messages Windows would.
+sends each window the messages Windows would, and with
+`ZUI_HOST_TEST_SHOWN_WINDOW` set, the suite's pacing checks
+(`findPacingViolation`) on a shown window: on a 144 Hz display, 240
+frames paced by `.next_display_frame` take 1.667 s.
 
 ## The Linux host
 

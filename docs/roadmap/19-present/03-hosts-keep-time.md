@@ -47,7 +47,7 @@ for a redraw (moved from `19-present:02-the-app-loop`).
   still uses no CPU
 - [ ] the jitter of an animation's frames is measured on each host,
   before and after
-- [ ] each host appends `.redraw` when its platform asks for a redraw
+- [x] each host appends `.redraw` when its platform asks for a redraw
 
 **Waits for** `19-present:02-the-app-loop`, `18-gpu:03-direct3d`,
 `18-gpu:04-opengl`. `18-gpu:03-direct3d` waits only on CI, which matters
@@ -56,14 +56,14 @@ only for the Windows slice.
 **Spec.** §6.6, §16.3; the frame clock as `19-present:01-contract`
 writes it.
 
-**Status.** In progress: slices 1 (Wayland), 2 (X11), 3 (the terminal)
-and 4 (the web) done. The Wayland host keeps a frame clock for each
-window: it binds `wp_presentation`, asks in `zuiPresenting` for the
-frame callback and a feedback (up to four in flight, the rest counted)
-carried by the frame's commit, reports `shown`, `refresh_ns` and
-`predicted` (the first refresh after now) in `zuiFrameClock` and each
-record, holds `ready` while its last frame is unanswered (past 100 ms,
-as for a hidden window, ready only for input), ends
+**Status.** In progress: slices 1 (Wayland), 2 (X11), 3 (the terminal),
+4 (the web) and 5 (Windows) done. The Wayland host keeps a frame clock
+for each window: it binds `wp_presentation`, asks in `zuiPresenting` for
+the frame callback and a feedback (up to four in flight, the rest
+counted) carried by the frame's commit, reports `shown`, `refresh_ns`
+and `predicted` (the first refresh after now) in `zuiFrameClock` and
+each record, holds `ready` while its last frame is unanswered (past 100
+ms, as for a hidden window, ready only for input), ends
 `zuiWait(.next_display_frame)` at the answer or the predicted refresh,
 and appends one `.redraw` on a configure. The X11 host does the same
 through the Present extension, opening `libxcb-present.so.0` at run time
@@ -141,12 +141,60 @@ frame, shown by the next (software WebGL draws 3 to 6 frames a second
 there, the nearest 175 ms apart), and a resize, a restored context and a
 page shown again each reached the tour as a `.redraw`; a headless
 browser's WebGL is too slow to show a full 60 frames a second, so that
-rate is measured only on the script. Remaining: Windows; acknowledging a
-configure in the commit of the frame drawn at its size, with
-`unacknowledged_size` (possibly with `19-present:04-loss-and-resize`);
-two displays at different rates; on real Xorg, a check that a
-`NotifyMSC` is not reported a blank late; and the jitter, before and
-after. A hidden window beside an idle one wakes the wait at each
-predicted refresh, since the loop asks `.next_display_frame` for the
-hidden one; an idle application's CPU is to be measured with the other
-hosts.
+rate is measured only on the script.
+
+The Windows host (`hosts/native/windows/`) keeps a frame clock for each
+window from the desktop compositor's refresh, which
+`DwmGetCompositionTimingInfo` reports for the whole desktop (in
+`dwmapi`, already linked, so nothing new is loaded), its performance
+counter turned to the host's clock (`frame_clock.zig`, under the host's
+lock, since `zuiPresenting` may come from the submit thread). The
+renderer owns the swapchain, Direct3D 12's through DirectComposition or
+the CPU renderer's GDI, so no report of a frame's presentation reaches
+the host: `zuiPresenting` notes the frame (up to four in flight, the
+rest counted), and the first refresh after it shows it while the window
+is visible, not minimized and not cloaked, as the web host takes the
+animation frame after; a frame of a window that shows none is discarded.
+That refresh is fixed when the frame is presented, since the phase
+Windows reports drifts between reads on this machine's display of
+variable refresh. `refresh_ns` is the compositor's interval and
+`predicted` the first refresh after now, in each record as in
+`zuiFrameClock`; once a frame has been shown, the window is not `ready`
+until its last frame is, and one that shows none past 100 ms, as a
+minimized or cloaked window, is ready for input alone; a window never
+shown holds none. `zuiWait(.next_display_frame)` ends at the soonest of
+the next refresh, the refresh that shows a held frame and the end of a
+hidden window's 100 ms, input ending it only while no frame is held
+until an instant, and sleeps until input or a wake once every window is
+hidden past it; without the compositor's timing the clock reports the
+defaults and the wait is `.immediately`, as before. `WM_PAINT`, a new
+size (not a minimize, but the restore after it) and a DPI change append
+one `.redraw`. The host's conformance suite gains five tests (the
+clock's defaults; a hidden window's frames holding nothing, two of six
+past the four slots counted; `ready` held and released, and the 100 ms
+rule, through `forced_window_shows_frames`; a bounded
+`.next_display_frame` wait; one `.redraw` for resizes, a DPI change and
+paints, none for a move), and `frame_clock.zig` six of its own. On this
+machine (Windows 11, an RTX 2060 SUPER, a 144 Hz display of variable
+refresh) the gated test passes `findPacingViolation` on a shown window
+filled through GDI, the refresh read at 144.001 Hz and 240 frames paced
+by `.next_display_frame` in 1.667 s, 144.00 frames a second; since the
+host takes a frame as shown at the refresh after it, that rate measures
+the host's wait, not what the display showed. `many-windows` draws one
+window animating at 143.6 frames a second and two at 144.0 and 143.6 (at
+`d570b04`, 144.0, and 143.6 and 143.3), and one under 654 pointer moves
+a second at 144.0 (143.9 and 144.0 before); the tour idles at 31.3 ms of
+CPU over 10 s, 0.312% of one core, 6 frames and 5 wakes, the same as at
+`d570b04` (two of Windows' 15.6 ms ticks), and two idle `many-windows`
+windows use none. Other workers ran GPU tests on the machine meanwhile.
+
+Remaining: acknowledging a configure in the commit of the frame drawn at
+its size, with `unacknowledged_size` (possibly with
+`19-present:04-loss-and-resize`); two displays at different rates (the
+Windows host reads the whole desktop's refresh, not the window's
+monitor's); on real Xorg, a check that a `NotifyMSC` is not reported a
+blank late; and the jitter, before and after. A covered window on
+Windows still draws, since the compositor composes it seen or not. A
+hidden window beside an idle one wakes the wait at each predicted
+refresh, since the loop asks `.next_display_frame` for the hidden one;
+an idle application's CPU is to be measured with the other hosts.

@@ -11,6 +11,7 @@ pub const file_dialog = @import("file_dialog.zig");
 pub const menu = @import("menu.zig");
 pub const chrome = @import("chrome.zig");
 pub const regional = @import("regional.zig");
+pub const frame_clock = @import("frame_clock.zig");
 const Inbox = @import("inbox.zig").Inbox;
 const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
 
@@ -31,6 +32,15 @@ const W = std.unicode.utf8ToUtf16LeStringLiteral;
 /// for changes; it bridges `Frame.semantics()` to UI Automation, reporting
 /// what an assistive technology asks for as `action` events; and it waits
 /// for `nextFrame` on its wake, its input and a high-resolution timer.
+///
+/// Each window keeps a frame clock from the desktop compositor's refresh,
+/// which `DwmGetCompositionTimingInfo` reports: the renderer owns the
+/// swapchain, so a frame `zuiPresenting` notes is taken as shown at the
+/// first refresh after it, while the window is visible, not minimized and
+/// not cloaked. Once one of its frames has been shown, a window is not
+/// `ready` until its last frame is, and one that shows none for longer
+/// than an answer takes is ready for input alone. `WM_PAINT`, a new size
+/// and a DPI change append `.redraw` to the window's next record.
 ///
 /// `init` opens `.main`, and `zuiOpenWindow` up to `max_windows - 1` more,
 /// each with its own events, scale, requests, chrome, accessibility and
@@ -214,6 +224,9 @@ pub const Host = struct {
     /// The locale in place of the user's, for tests that must not depend
     /// on the desktop; its reading direction is still Windows'.
     forced_locale: ?zui.Locale = null,
+    /// Whether every window shows its frames, in place of asking Windows,
+    /// for tests of the frame clock on windows never shown.
+    forced_window_shows_frames: ?bool = null,
     /// The key under `HKEY_CURRENT_USER` whose `TextScaleFactor` is the
     /// text size, watched for changes; another for tests that must not
     /// change the user's.
@@ -241,8 +254,8 @@ pub const Host = struct {
     notification_tip: [128]u16,
     notification_tip_len: usize,
 
-    /// Guards each window's inbox, requests, `in_use`, `awaiting_poll` and
-    /// `terminate_delivered`.
+    /// Guards each window's inbox, requests, `in_use`, `awaiting_poll`,
+    /// `terminate_delivered` and `frame_clock`.
     lock: win32.SRWLOCK,
     windows: [max_windows]Window,
 
@@ -324,6 +337,7 @@ pub const Host = struct {
         chrome_snapshot: chrome.ChromeSnapshot = .{},
         inbox: Inbox = .{},
         requests: zui.HostRequests = .{},
+        frame_clock: frame_clock.WindowFrameClock = .{},
         thread_state: WindowThreadState = .{},
         accessibility: accessibility.Bridge = undefined,
         menu_bar: services.MenuBar = .{},
@@ -367,9 +381,12 @@ pub const Host = struct {
         fn recordClientSize(self: *Window, hwnd: win32.HWND, dpi: u32) void {
             var client: win32.RECT = .{};
             _ = win32.GetClientRect(hwnd, &client);
+            const size: [2]u32 = .{ @intCast(@max(client.right - client.left, 0)), @intCast(@max(client.bottom - client.top, 0)) };
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
-            self.inbox.client_size = .{ @intCast(@max(client.right - client.left, 0)), @intCast(@max(client.bottom - client.top, 0)) };
+            const minimized = size[0] == 0 or size[1] == 0;
+            if (!minimized and (!std.meta.eql(size, self.inbox.client_size) or dpi != self.inbox.dpi)) self.inbox.push(.redraw);
+            self.inbox.client_size = size;
             self.inbox.dpi = dpi;
             self.awaitPoll();
         }
@@ -454,7 +471,7 @@ pub const Host = struct {
                         _ = win32.FillRect(painted, &paint.rcPaint, black);
                     };
                     _ = win32.EndPaint(hwnd, &paint);
-                    self.signalInput();
+                    self.deliver(.redraw);
                     return 0;
                 },
                 win32.WM_ERASEBKGND => return 1,
@@ -852,6 +869,7 @@ pub const Host = struct {
         const forced_locale = self.forced_locale;
         const text_scale_key = self.text_scale_key;
         const session_end_wait_ms = self.session_end_wait_ms;
+        const forced_window_shows_frames = self.forced_window_shows_frames;
         self.* = .{
             .io = io,
             .forced_scale = forced_scale,
@@ -862,6 +880,7 @@ pub const Host = struct {
             .forced_locale = forced_locale,
             .text_scale_key = text_scale_key,
             .session_end_wait_ms = session_end_wait_ms,
+            .forced_window_shows_frames = forced_window_shows_frames,
             .hwnd = undefined,
             .anchor = undefined,
             .window_thread = undefined,
@@ -991,6 +1010,7 @@ pub const Host = struct {
     pub fn zuiPoll(self: *Host, id: zui.WindowId, record: *zui.RecordBuilder) bool {
         const window = self.windowById(id) orelse return false;
         if (window.terminate_delivered) return false;
+        const timing = self.compositorTiming();
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
         window.awaiting_poll = false;
@@ -1001,10 +1021,12 @@ pub const Host = struct {
         const scale = self.forced_scale orelse @as(f32, @floatFromInt(inbox.dpi)) / win32.USER_DEFAULT_SCREEN_DPI;
         const pixels_per_unit = scale * record.params.zoom;
         window.pixels_per_unit = pixels_per_unit;
+        const polled_at = self.now();
         record.begin(.{
-            .now = self.now(),
+            .now = polled_at,
             .viewport = .{ @as(f32, @floatFromInt(inbox.client_size[0])) / pixels_per_unit, @as(f32, @floatFromInt(inbox.client_size[1])) / pixels_per_unit },
             .scale = @splat(scale),
+            .predicted = if (timing) |compositor| compositor.nextRefreshAfter(polled_at) else null,
         });
         if (inbox.drainInto(record, pixels_per_unit)) {
             window.terminate_delivered = true;
@@ -1055,29 +1077,154 @@ pub const Host = struct {
     }
 
     /// Returns on a wake or input in any window, and for `.at` also at the
-    /// instant. The wake is cleared after the wait, so one that came before
-    /// it ends it.
+    /// instant. `.next_display_frame` waits until the soonest of each
+    /// window's clock: the next refresh for a window whose frame is not
+    /// held, the refresh that shows the last frame of one whose is, or the
+    /// end of the `answer_expected_within_ns` a hidden window's frame is
+    /// held for; input ends it unless a window's frame is held until an
+    /// instant, and a wait on windows that are all hidden past it ends
+    /// only for input or a wake. Without the compositor's timing it waits
+    /// as `.immediately`. The wake is cleared after the wait, so one that
+    /// came before it ends it.
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer _ = win32.ResetEvent(self.woken);
-        const handles = [_]win32.HANDLE{ self.woken, self.input_arrived, self.timer };
+        const any_event = [_]win32.HANDLE{ self.woken, self.input_arrived };
         switch (next) {
-            .immediately, .next_display_frame => {},
-            .on_event => _ = win32.WaitForMultipleObjects(2, &handles, 0, win32.INFINITE),
-            .at => |instant| {
-                const remaining = instant.nanoseconds -| self.now().nanoseconds;
-                if (remaining == 0) return;
-                // Negative: relative, in 100 ns units, rounded up so it never fires early.
-                const due: i64 = -@as(i64, @intCast((remaining + 99) / 100));
-                if (win32.SetWaitableTimer(self.timer, &due, 0, null, null, 0) == 0) return;
-                _ = win32.WaitForMultipleObjects(3, &handles, 0, win32.INFINITE);
-                _ = win32.CancelWaitableTimer(self.timer);
-                // A high-resolution timer can still fire a few microseconds
-                // before the awake clock reaches the instant.
-                while (self.now().isBefore(instant) and win32.WaitForMultipleObjects(2, &handles, 0, 0) == win32.WAIT_TIMEOUT) {
-                    std.atomic.spinLoopHint();
-                }
+            .immediately => {},
+            .next_display_frame => {
+                const wait = self.displayFrameWait() orelse return;
+                if (wait.input_ends_it) self.waitUntil(wait.until, &any_event) else self.waitUntil(wait.until, &.{self.woken});
             },
+            .on_event => self.waitUntil(null, &any_event),
+            .at => |instant| self.waitUntil(instant, &any_event),
         }
+    }
+
+    /// Waits for one of `events`, or with `deadline` until it comes.
+    fn waitUntil(self: *Host, deadline: ?zui.Instant, events: []const win32.HANDLE) void {
+        const instant = deadline orelse {
+            _ = win32.WaitForMultipleObjects(@intCast(events.len), events.ptr, 0, win32.INFINITE);
+            return;
+        };
+        const remaining = instant.nanoseconds -| self.now().nanoseconds;
+        if (remaining == 0) return;
+        // Negative: relative, in 100 ns units, rounded up so it never fires early.
+        const due: i64 = -@as(i64, @intCast((remaining + 99) / 100));
+        if (win32.SetWaitableTimer(self.timer, &due, 0, null, null, 0) == 0) return;
+        var handles: [3]win32.HANDLE = undefined;
+        @memcpy(handles[0..events.len], events);
+        handles[events.len] = self.timer;
+        _ = win32.WaitForMultipleObjects(@intCast(events.len + 1), &handles, 0, win32.INFINITE);
+        _ = win32.CancelWaitableTimer(self.timer);
+        // A high-resolution timer can still fire a few microseconds
+        // before the awake clock reaches the instant.
+        while (self.now().isBefore(instant) and win32.WaitForMultipleObjects(@intCast(events.len), events.ptr, 0, 0) == win32.WAIT_TIMEOUT) {
+            std.atomic.spinLoopHint();
+        }
+    }
+
+    const DisplayFrameWait = struct {
+        /// Null when every window is hidden past its answer: only input or
+        /// a wake ends the wait.
+        until: ?zui.Instant,
+        input_ends_it: bool,
+    };
+
+    /// Null without the compositor's timing, or with no window open.
+    fn displayFrameWait(self: *Host) ?DisplayFrameWait {
+        const timing = self.compositorTiming() orelse return null;
+        var shows_frames: [max_windows]bool = undefined;
+        for (&self.windows, &shows_frames) |*window, *shows| shows.* = self.windowShowsFrames(window);
+        const now_instant = self.now();
+        win32.AcquireSRWLockExclusive(&self.lock);
+        defer win32.ReleaseSRWLockExclusive(&self.lock);
+        var wait: DisplayFrameWait = .{ .until = null, .input_ends_it = true };
+        var any_open = false;
+        for (&self.windows, shows_frames) |*window, shows| if (window.in_use) {
+            any_open = true;
+            window.frame_clock.settle(now_instant, shows);
+            switch (window.frame_clock.hold(now_instant, shows)) {
+                .released => wait.until = earlier(wait.until, timing.nextRefreshAfter(now_instant)),
+                .until => |instant| {
+                    wait.until = earlier(wait.until, instant);
+                    wait.input_ends_it = false;
+                },
+                .until_input => {},
+            }
+        };
+        return if (any_open) wait else null;
+    }
+
+    fn earlier(a: ?zui.Instant, b: zui.Instant) zui.Instant {
+        const so_far = a orelse return b;
+        return if (b.isBefore(so_far)) b else so_far;
+    }
+
+    /// The desktop compositor's refresh, on the host's clock; null when
+    /// Windows does not report it.
+    fn compositorTiming(self: *const Host) ?frame_clock.CompositorTiming {
+        var info: win32.DWM_TIMING_INFO = .{};
+        if (win32.DwmGetCompositionTimingInfo(null, &info) < 0 or info.qpcRefreshPeriod == 0) return null;
+        var frequency: i64 = 0;
+        var counter: i64 = 0;
+        if (win32.QueryPerformanceFrequency(&frequency) == 0 or frequency <= 0) return null;
+        _ = win32.QueryPerformanceCounter(&counter);
+        const now_instant = self.now();
+        const ticks_per_second: u64 = @intCast(frequency);
+        const counter_now: u64 = @intCast(@max(counter, 0));
+        const refresh_at: zui.Instant = if (info.qpcVBlank <= counter_now)
+            .fromNanoseconds(now_instant.nanoseconds -| nanosecondsOfTicks(counter_now - info.qpcVBlank, ticks_per_second))
+        else
+            now_instant.addNanoseconds(nanosecondsOfTicks(info.qpcVBlank - counter_now, ticks_per_second));
+        return .{ .refresh_at = refresh_at, .refresh_ns = @max(1, nanosecondsOfTicks(info.qpcRefreshPeriod, ticks_per_second)) };
+    }
+
+    fn nanosecondsOfTicks(ticks: u64, ticks_per_second: u64) u64 {
+        return std.math.lossyCast(u64, @as(u128, ticks) * std.time.ns_per_s / ticks_per_second);
+    }
+
+    /// Visible, not minimized and not cloaked, as on another virtual
+    /// desktop; false for a slot with no window.
+    fn windowShowsFrames(self: *Host, window: *const Window) bool {
+        if (self.forced_window_shows_frames) |forced| return forced;
+        win32.AcquireSRWLockExclusive(&self.lock);
+        const open = window.in_use;
+        const hwnd = window.hwnd;
+        win32.ReleaseSRWLockExclusive(&self.lock);
+        if (!open) return false;
+        if (win32.IsWindowVisible(hwnd) == 0 or win32.IsIconic(hwnd) != 0) return false;
+        var cloaked: win32.DWORD = 0;
+        if (win32.DwmGetWindowAttribute(hwnd, win32.DWMWA_CLOAKED, &cloaked, @sizeOf(win32.DWORD)) < 0) return true;
+        return cloaked == 0;
+    }
+
+    /// `id`'s frame clock: `ready` unless one of its frames has been
+    /// shown and its last is not yet, or, later than an answer takes,
+    /// without input since its last poll; the compositor's next refresh and
+    /// its interval; and the last frame shown. A window that is not open,
+    /// or a desktop whose compositor reports no timing, reports the
+    /// defaults.
+    pub fn zuiFrameClock(self: *Host, id: zui.WindowId) zui.FrameClock {
+        const window = self.windowById(id) orelse return .{};
+        const timing = self.compositorTiming() orelse return .{};
+        const shows = self.windowShowsFrames(window);
+        const now_instant = self.now();
+        win32.AcquireSRWLockExclusive(&self.lock);
+        defer win32.ReleaseSRWLockExclusive(&self.lock);
+        return window.frame_clock.read(now_instant, timing, shows, window.awaiting_poll);
+    }
+
+    /// Notes `frame` as presented now, on the thread that submits it. Up
+    /// to `frame_clock.WindowFrameClock.capacity` frames await their
+    /// refresh at once; one presented past them is counted in the window's
+    /// `frame_clock.frames_untracked`, and never reported shown.
+    pub fn zuiPresenting(self: *Host, id: zui.WindowId, frame: zui.PresentedFrame) void {
+        const window = self.windowById(id) orelse return;
+        const timing = self.compositorTiming() orelse return;
+        const now_instant = self.now();
+        win32.AcquireSRWLockExclusive(&self.lock);
+        defer win32.ReleaseSRWLockExclusive(&self.lock);
+        window.frame_clock.presenting(frame.frame, now_instant, timing);
     }
 
     /// In `.scrgb_fp16` while the window's monitor runs in HDR, if the
@@ -1537,6 +1684,7 @@ pub fn onConsoleControl(control: win32.DWORD) callconv(.winapi) win32.BOOL {
 
 test {
     _ = @import("inbox.zig");
+    _ = frame_clock;
     _ = regional;
     _ = @import("registry_watch.zig");
     _ = keys;

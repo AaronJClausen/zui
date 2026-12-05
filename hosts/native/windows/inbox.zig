@@ -26,13 +26,15 @@ pub const Inbox = struct {
     pub const unscaled_dpi = 96;
 
     /// A move replaces the moves and leaves of its pointer queued just before
-    /// it, a leave replaces a leave, and a full inbox drops its oldest move
+    /// it, a leave replaces a leave, a redraw is dropped while one is
+    /// queued, and a full inbox drops its oldest move
     /// or leave to make room, so no press or release is lost to a flood of
     /// them. Moves outside the window, such as a drag under capture, each
     /// re-arm `TrackMouseEvent`, which posts a leave straight away: a move,
     /// leave, move flood.
     pub fn push(self: *Inbox, event: zui.Event) void {
         switch (event) {
+            .redraw => for (self.events[0..self.event_count]) |queued| if (queued == .redraw) return,
             .pointer_move => |move| while (self.event_count > 0 and hoveringPointer(self.events[self.event_count - 1]) == move.pointer.id) {
                 self.event_count -= 1;
             },

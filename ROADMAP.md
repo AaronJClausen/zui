@@ -181,7 +181,7 @@ last package has landed.
 | `17-draw:13-gpu-paths` | `gpu/` | `17-draw:12-reference-paths`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:14-views-on-paths` | `core/zui_widgets_views/`, `renderers/terminal/` | `17-draw:13-gpu-paths` | |
 | `17-draw:16-anchored-shapes` | `SPEC.md`, `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths`, `17-draw:08-stacking-contexts` | |
-| `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | in progress: slices 1 (Wayland), 2 (X11), 3 (the terminal) and 4 (the web) done; Windows next |
+| `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | in progress: slices 1 to 5 done (Wayland, X11, the terminal, the web and Windows); remaining: a resize acknowledged, two displays at different rates, real Xorg and the jitter |
 | `19-present:07-pushed-host-pacing` | `core/zui_testing/`, `hosts/web/` | | |
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |

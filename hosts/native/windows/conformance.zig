@@ -1844,3 +1844,234 @@ const widget_tokens: zui.design.Tokens(ControlsUi, void) = resolved: {
     _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &dark);
     break :resolved dark;
 };
+
+fn redrawsIn(polled: *const zui_testing.PolledRecord) usize {
+    var count: usize = 0;
+    for (polled.builder.events()) |event| {
+        if (event == .redraw) count += 1;
+    }
+    return count;
+}
+
+fn skipWithoutCompositorTiming(host: *Host) !u64 {
+    const refresh_ns = host.zuiFrameClock(.main).refresh_ns;
+    if (refresh_ns == 0) {
+        std.debug.print("skipped: the compositor reports no timing\n", .{});
+        return error.SkipZigTest;
+    }
+    return refresh_ns;
+}
+
+fn presentFrame(host: *Host, frame: u64) void {
+    host.zuiPresenting(.main, .{ .frame = frame, .pixel_size = .{ 320, 240 } });
+}
+
+/// Waits a display frame at a time, for up to a second, until the clock
+/// reports `frame` shown.
+fn awaitShown(host: *Host, frame: u64) !void {
+    const deadline = host.now().addSeconds(1);
+    while (host.now().isBefore(deadline)) {
+        if (host.zuiFrameClock(.main).shown) |shown| if (shown.frame >= frame) return;
+        host.zuiWait(.next_display_frame);
+    }
+    return error.FrameNotShown;
+}
+
+test "the frame clock reads the compositor's refresh and predicts the refresh after the poll, ready before any frame" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    const refresh_ns = try skipWithoutCompositorTiming(host);
+    try testing.expect(refresh_ns >= 2 * std.time.ns_per_ms and refresh_ns <= 100 * std.time.ns_per_ms);
+
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(host);
+    const polled_at = polled.builder.params.now;
+    const predicted = polled.builder.params.predicted.?;
+    try testing.expect(polled_at.isBefore(predicted));
+    try testing.expect(predicted.nanoseconds - polled_at.nanoseconds <= refresh_ns);
+
+    const clock = host.zuiFrameClock(.main);
+    try testing.expect(clock.ready);
+    try testing.expectEqual(@as(?zui.FrameShown, null), clock.shown);
+    try testing.expectEqual(@as(?[2]u32, null), clock.unacknowledged_size);
+}
+
+test "a hidden window's frames are never shown and hold nothing" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    _ = try skipWithoutCompositorTiming(host);
+    for (1..zui_host.windows.frame_clock.WindowFrameClock.capacity + 3) |frame| presentFrame(host, frame);
+    try testing.expect(host.zuiFrameClock(.main).ready);
+    try testing.expectEqual(@as(u32, 2), window.main().frame_clock.frames_untracked);
+    host.zuiWait(.next_display_frame);
+    try testing.expectEqual(@as(?zui.FrameShown, null), host.zuiFrameClock(.main).shown);
+}
+
+test "a shown window is not ready until the refresh that shows its last frame, and once it shows none for longer than an answer takes, ready only for input" {
+    var window: HiddenWindow = .{};
+    window.window_host.forced_window_shows_frames = true;
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    const refresh_ns = try skipWithoutCompositorTiming(host);
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(host);
+
+    presentFrame(host, 1);
+    try awaitShown(host, 1);
+
+    presentFrame(host, 2);
+    const started = host.now();
+    try awaitShown(host, 2);
+    try testing.expect(host.now().nanoseconds - started.nanoseconds <= 2 * refresh_ns + 5 * std.time.ns_per_ms);
+    try testing.expect(host.zuiFrameClock(.main).ready);
+
+    host.forced_window_shows_frames = false;
+    presentFrame(host, 3);
+    try testing.expect(!host.zuiFrameClock(.main).ready);
+    try testing.io.sleep(.fromNanoseconds(120 * std.time.ns_per_ms), .awake);
+    try testing.expect(!host.zuiFrameClock(.main).ready);
+    window.send(win32.WM_MOUSEMOVE, 0, win32.lparamFromPoint(4, 4));
+    try testing.expect(host.zuiFrameClock(.main).ready);
+    try testing.expectEqual(@as(u64, 2), host.zuiFrameClock(.main).shown.?.frame);
+
+    host.forced_window_shows_frames = true;
+    _ = polled.poll(host);
+    try testing.expect(host.zuiFrameClock(.main).ready);
+}
+
+test "a wait for the next display frame ends by the next refresh, and a hidden window's held past its answer only for input" {
+    var window: HiddenWindow = .{};
+    window.window_host.forced_window_shows_frames = true;
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    const refresh_ns = try skipWithoutCompositorTiming(host);
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(host);
+    for (0..8) |_| {
+        const started = host.now();
+        host.zuiWait(.next_display_frame);
+        try testing.expect(host.now().nanoseconds - started.nanoseconds <= refresh_ns + 5 * std.time.ns_per_ms);
+    }
+
+    presentFrame(host, 1);
+    try awaitShown(host, 1);
+    host.forced_window_shows_frames = false;
+    presentFrame(host, 2);
+    try testing.io.sleep(.fromNanoseconds(120 * std.time.ns_per_ms), .awake);
+    _ = polled.poll(host);
+    const sender = try std.Thread.spawn(.{}, sendKeyAfter, .{ host.hwnd, 150 * std.time.ns_per_ms });
+    defer sender.join();
+    const started = host.now();
+    host.zuiWait(.next_display_frame);
+    const waited = host.now().nanoseconds - started.nanoseconds;
+    try testing.expect(waited >= 100 * std.time.ns_per_ms and waited < 2 * std.time.ns_per_s);
+}
+
+fn sendKeyAfter(hwnd: win32.HWND, nanoseconds: u64) void {
+    testing.io.sleep(.fromNanoseconds(nanoseconds), .awake) catch {};
+    _ = win32.SendMessageW(hwnd, win32.WM_KEYDOWN, keys.virtualKeyFromKey(.k).?, 1);
+}
+
+test "a new size, a DPI change and a paint each append one redraw to the next record, however many come before it, and a move none" {
+    var window: HiddenWindow = .{};
+    try window.open(null);
+    defer window.close();
+    const host = &window.window_host;
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(host);
+    _ = polled.poll(host);
+    try testing.expectEqual(@as(usize, 0), redrawsIn(&polled));
+
+    const unchanged = win32.SWP_NOZORDER | win32.SWP_NOACTIVATE;
+    _ = win32.SetWindowPos(host.hwnd, null, 0, 0, 400, 300, unchanged | win32.SWP_NOMOVE);
+    _ = win32.SetWindowPos(host.hwnd, null, 0, 0, 420, 310, unchanged | win32.SWP_NOMOVE);
+    window.send(win32.WM_PAINT, 0, 0);
+    _ = polled.poll(host);
+    try testing.expectEqual(@as(usize, 1), redrawsIn(&polled));
+
+    _ = win32.SetWindowPos(host.hwnd, null, 30, 40, 0, 0, unchanged | win32.SWP_NOSIZE);
+    _ = polled.poll(host);
+    try testing.expectEqual(@as(usize, 0), redrawsIn(&polled));
+
+    window.send(win32.WM_PAINT, 0, 0);
+    _ = polled.poll(host);
+    try testing.expectEqual(@as(usize, 1), redrawsIn(&polled));
+
+    var client: win32.RECT = .{};
+    _ = win32.GetClientRect(host.hwnd, &client);
+    const dpi = win32.GetDpiForWindow(host.hwnd);
+    var suggested: win32.RECT = .{ .right = client.right * 2, .bottom = client.bottom * 2 };
+    _ = win32.AdjustWindowRectExForDpi(&suggested, win32.WS_OVERLAPPEDWINDOW, 0, 0, dpi);
+    window.send(win32.WM_DPICHANGED, 2 * win32.USER_DEFAULT_SCREEN_DPI * 0x10001, @bitCast(@intFromPtr(&suggested)));
+    _ = polled.poll(host);
+    try testing.expectEqual(@as(usize, 1), redrawsIn(&polled));
+}
+
+extern "kernel32" fn GetEnvironmentVariableW(name: [*:0]const u16, buffer: [*]u16, size: u32) callconv(.winapi) u32;
+extern "user32" fn GetDC(hwnd: ?win32.HWND) callconv(.winapi) ?win32.HDC;
+extern "user32" fn ReleaseDC(hwnd: ?win32.HWND, hdc: win32.HDC) callconv(.winapi) c_int;
+
+/// Fills the window through GDI, so the compositor has something new to
+/// show with each frame.
+const PacedWindow = struct {
+    window_host: *Host,
+
+    pub fn host(self: *PacedWindow) *Host {
+        return self.window_host;
+    }
+
+    pub fn present(self: *PacedWindow, _: zui.WindowId, frame: zui.PresentedFrame) void {
+        const hwnd = self.window_host.hwnd;
+        const hdc = GetDC(hwnd) orelse return;
+        defer _ = ReleaseDC(hwnd, hdc);
+        const brush = win32.GetStockObject(if (frame.frame % 2 == 0) win32.BLACK_BRUSH else 0) orelse return;
+        var client: win32.RECT = .{};
+        _ = win32.GetClientRect(hwnd, &client);
+        _ = win32.FillRect(hdc, &client, brush);
+    }
+};
+
+test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the host passes the pacing checks" {
+    var value: [1]u16 = undefined;
+    if (GetEnvironmentVariableW(std.unicode.utf8ToUtf16LeStringLiteral("ZUI_HOST_TEST_SHOWN_WINDOW"), &value, value.len) == 0) return error.SkipZigTest;
+    var window: HiddenWindow = .{};
+    try window.openWith(1, .{ .title = "zui host suite: pacing", .size = .{ 320, 240 } });
+    defer window.close();
+    const host = &window.window_host;
+    const refresh_ns = try skipWithoutCompositorTiming(host);
+    var harness: PacedWindow = .{ .window_host = host };
+    if (try zui_testing.findPacingViolation(Host, &harness, .{ .io = testing.io })) |violation| {
+        std.debug.print("{s}\n", .{violation.description()});
+        return violation.kind;
+    }
+
+    const frames = 240;
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    const started = host.now();
+    for (0..frames) |index| {
+        _ = polled.poll(host);
+        const drawn: zui.PresentedFrame = .{ .frame = 1000 + index, .pixel_size = .{ 320, 240 } };
+        host.zuiPresenting(.main, drawn);
+        harness.present(.main, drawn);
+        host.zuiWait(.next_display_frame);
+    }
+    const seconds = host.now().secondsSince(started);
+    std.debug.print("refresh {d:.3} Hz; {d} frames paced by .next_display_frame in {d:.3} s, {d:.2} frames a second; last shown {d}\n", .{
+        @as(f64, std.time.ns_per_s) / @as(f64, @floatFromInt(refresh_ns)),
+        frames,
+        seconds,
+        @as(f32, frames) / seconds,
+        host.zuiFrameClock(.main).shown.?.frame,
+    });
+}
