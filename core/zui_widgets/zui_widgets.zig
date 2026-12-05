@@ -3702,6 +3702,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             leading_icon: ?zui.design.Icon = null,
             /// At the field's end, such as a unit; none when empty.
             trailing: []const u8 = "",
+            /// What the field is for, which chooses an on-screen keyboard
+            /// and what it offers; `password` and `pin` keep the text from
+            /// the input method.
+            purpose: zui.TextPurpose = .text,
             disabled: bool = false,
             width: zui.Sizing = .grow,
         };
@@ -3715,12 +3719,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         const Caret = struct {
             position: u32,
             was_focused: bool,
+            /// Advanced by every change the field makes itself, so an edit
+            /// the host made against an older one is dropped.
+            revision: u32,
         };
 
         /// One line of editable text. Clicking places the caret; typing
         /// inserts at it; Left, Right, Home, End, Backspace and Delete move
         /// and delete by character. Focusing with Tab puts the caret at
-        /// the end.
+        /// the end. While focused it holds the host's text-input session:
+        /// it applies the input method's and the on-screen keyboard's
+        /// edits, and draws the text being composed, underlined, at the
+        /// caret.
         ///
         /// ```zig
         /// _ = widgets.textField(ui, .of("email"), &app.email, .{
@@ -3743,6 +3753,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .label = options.label,
                 .leading_icon = options.leading_icon,
                 .trailing = options.trailing,
+                .purpose = options.purpose,
                 .disabled = options.disabled,
                 .width = if (framed) .grow else options.width,
             });
@@ -3772,6 +3783,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             shortcut: []const u8 = "",
             /// A button at the end that empties the field, while it has text.
             clearable: bool = false,
+            purpose: zui.TextPurpose = .text,
             disabled: bool,
             width: zui.Sizing,
         };
@@ -3794,14 +3806,27 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             var result: TextFieldResult = .{ .changed = cleared };
 
             var position = boundaryAtOrBefore(text.slice(), caret.position);
+            var moved_itself = cleared or (focused and !caret.was_focused);
             if (focused and !caret.was_focused) position = text.len;
             caret.was_focused = focused;
 
             if (!options.disabled and pointerActivated(ui, id)) if (ui.pointerLocal(scroll_id)) |local| {
                 position = positionAt(ui, text.slice(), text_style, local[0] + ui.scrollOffset(scroll_id)[0]);
+                moved_itself = true;
             };
 
             if (focused) {
+                for (ui.textEdits()) |edit| {
+                    if (edit.field != id.hash or edit.revision != caret.revision) continue;
+                    const start = boundaryAtOrBefore(text.slice(), @min(edit.replace[0], text.len));
+                    const end = boundaryAtOrBefore(text.slice(), std.math.clamp(edit.replace[1], start, text.len));
+                    text.remove(start, end);
+                    const inserted = text.insert(start, edit.text);
+                    position = if (edit.selection) |selection| boundaryAtOrBefore(text.slice(), @min(selection[1], text.len)) else start + inserted;
+                    result.changed = true;
+                }
+                const position_before_keys = position;
+                const len_before_keys = text.len;
                 for (ui.keyEvents()) |key_event| switch (key_event.key) {
                     .left => position = previousBoundary(text.slice(), position),
                     .right => position = nextBoundary(text.slice(), position),
@@ -3831,13 +3856,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const inserted = text.insert(position, printable[0..printable_len]);
                 position += inserted;
                 if (inserted != 0) result.changed = true;
+                if (position != position_before_keys or text.len != len_before_keys) moved_itself = true;
             }
             caret.position = @intCast(position);
+            if (moved_itself) caret.revision +%= 1;
 
-            const before = text.slice()[0..position];
-            const after = text.slice()[position..];
+            const composing = if (focused) ui.composition() else null;
+            const shown = shownAround(text.slice(), position, composing);
+            const before = text.slice()[0..shown.before_end];
+            const after = text.slice()[shown.after_start..];
             if (focused) if (ui.rectOf(scroll_id)) |visible| {
-                const caret_left = if (before.len == 0) 0 else ui.measureText(before, text_style)[0];
+                var caret_left = if (before.len == 0) 0 else ui.measureText(before, text_style)[0];
+                if (shown.composed_before.len != 0) caret_left += ui.measureText(shown.composed_before, text_style)[0];
                 const caret_right = caret_left + caret_look.size[0];
                 var offset = ui.scrollOffset(scroll_id);
                 if (caret_left < offset[0]) offset[0] = caret_left;
@@ -3869,6 +3899,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 if (options.placeholder.len != 0) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
             } else {
                 if (before.len != 0) ui.text(before, text_style);
+                composedText(ui, id.child("composed before"), shown.composed_before, text_style);
                 ui.box(.{
                     .id = id.child("caret"),
                     .decoration = .{
@@ -3876,6 +3907,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     },
                     .layout = .{ .sizing = .{ .width = .fixed(caret_look.size[0]), .height = .fixed(text_style.size) } },
                 });
+                composedText(ui, id.child("composed after"), shown.composed_after, text_style);
                 if (after.len != 0) ui.text(after, text_style);
             }
             ui.close();
@@ -3900,8 +3932,44 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.close();
             }
             ui.close();
-            ui.requestTextInput(.{ .editable = id, .caret = id.child("caret"), .text = text.slice(), .selection = .{ caret.position, caret.position } });
+            ui.requestTextInput(.{
+                .editable = id,
+                .caret = id.child("caret"),
+                .text = text.slice(),
+                .selection = .{ caret.position, caret.position },
+                .revision = caret.revision,
+                .purpose = options.purpose,
+            });
             return result;
+        }
+
+        const ShownAround = struct {
+            before_end: usize,
+            composed_before: []const u8 = "",
+            composed_after: []const u8 = "",
+            after_start: usize,
+        };
+
+        /// Where the field's text stops and starts again around the caret,
+        /// and the composed text on each side of the input method's caret,
+        /// shown in place of the range it replaces.
+        fn shownAround(text: []const u8, position: usize, composing: ?zui.Composition) ShownAround {
+            const preedit = composing orelse return .{ .before_end = position, .after_start = position };
+            var before_end = position;
+            var after_start = position;
+            if (preedit.replace) |replaced| {
+                before_end = boundaryAtOrBefore(text, @min(replaced[0], text.len));
+                after_start = boundaryAtOrBefore(text, std.math.clamp(replaced[1], before_end, text.len));
+            }
+            const split = boundaryAtOrBefore(preedit.text, @min(preedit.caret, preedit.text.len));
+            return .{ .before_end = before_end, .composed_before = preedit.text[0..split], .composed_after = preedit.text[split..], .after_start = after_start };
+        }
+
+        fn composedText(ui: *Ui, id: zui.Id, composed: []const u8, text_style: TextStyle) void {
+            if (composed.len == 0) return;
+            ui.open(.{ .id = id, .decoration = .{ .border = .{ .color = text_style.color, .widths = .{ .bottom = 1 } } } });
+            ui.text(composed, text_style);
+            ui.close();
         }
 
         /// The character boundary nearest to `x` units from the text's start.
@@ -5178,6 +5246,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .leading_part = .search_field_icon,
                 .shortcut = options.shortcut,
                 .clearable = true,
+                .purpose = .search,
                 .disabled = options.disabled,
                 .width = options.width,
             });

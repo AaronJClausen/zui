@@ -27,7 +27,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `20-input:02-core-modules-adopt` The core, the modules and the wire adopt it | in progress: slices 1 to 4 of 7, pointers, the wheel, keys, each event's origin, the new buttons, keys, modifiers and events, and the text-input session |
+| `20-input:02-core-modules-adopt` The core, the modules and the wire adopt it | in progress: slices 1 to 5 of 7, pointers, the wheel, keys, each event's origin, the new buttons, keys, modifiers and events, the text-input session, and the widgets on it |
 | `20-input:03-frame-requests` Requests declaration can make | not started |
 | `20-input:04-hosts-adopt` The hosts report it | not started |
 | `20-input:05-system-settings` The interaction settings the system gives | not started |

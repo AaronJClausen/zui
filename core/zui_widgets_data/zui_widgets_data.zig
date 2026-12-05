@@ -169,13 +169,16 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             sorted: bool = false,
             selection_changed: bool = false,
             resized: bool = false,
-            /// The index of the row Enter was pressed on.
+            /// The index of the row Enter was pressed on or double-clicked.
             activated: ?usize = null,
         };
 
         const TableState = struct {
             /// The row the keyboard is on, plus one; 0 before it is on one.
             cursor: usize,
+            /// Where a Shift-click's range starts, plus one: the row last
+            /// clicked or chosen without Shift.
+            anchor: usize,
             /// The column being resized, plus one.
             resizing: usize,
             width_at_grab: f32,
@@ -187,10 +190,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         /// declares as much as one of a hundred. Columns wider together
         /// than the table, as large text makes them, scroll sideways with
         /// their header rather than squeeze. A click selects a row,
-        /// and the arrows, Page Up and Down, Home and End move the
-        /// selection while the table is focused; with Ctrl they move only
-        /// the keyboard's row, and Ctrl+Space adds it to the selection or
-        /// takes it away. Enter activates the row. A click on a sortable
+        /// Ctrl-click adds it to the selection or takes it away, and
+        /// Shift-click selects the rows from the last one clicked, added to
+        /// the selection with Ctrl; the arrows, Page Up and Down, Home and
+        /// End move the selection while the table is focused; with Ctrl
+        /// they move only the keyboard's row, and Ctrl+Space adds it to the
+        /// selection or takes it away. Enter or a double click activates
+        /// the row. A click on a sortable
         /// column's title sorts by it, and a second reverses the order.
         /// `rows` is a slice of `Row` or a value with `count()` and
         /// `row(index)`; the application owns them.
@@ -235,7 +241,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const keyboard_on_rows = ui.focused(body_id) and ui.focusVisible();
             for (first..last) |index| {
                 const row = rowAt(Row, rows, index);
-                self.tableRow(ui, id, Row, &row, index, options, state, keyboard_on_rows, row_height, &result);
+                self.tableRow(ui, id, Row, rows, &row, index, options, state, keyboard_on_rows, row_height, &result);
             }
             if (last != count) spacer(ui, heightOf(count - last, row_height));
             ui.close();
@@ -267,6 +273,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .space => if (options.selection) |selection| {
                         const key = keyOf(Row, options, &rowAt(Row, rows, cursor), cursor);
                         if (only_cursor) _ = selection.toggle(key) else selection.only(key);
+                        state.anchor = cursor + 1;
                         result.selection_changed = true;
                         answered = true;
                         continue;
@@ -284,6 +291,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     const key = keyOf(Row, options, &rowAt(Row, rows, cursor), cursor);
                     if (from != cursor or !selection.contains(key) or selection.len != 1) {
                         selection.only(key);
+                        state.anchor = cursor + 1;
                         result.selection_changed = true;
                     }
                 }
@@ -347,7 +355,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const toward_end: f32 = if (ui.environment().direction == .right_to_left) -1 else 1;
             if (ui.pressed(handle_id)) {
                 if (ui.primaryPointer()) |pointer| {
-                    if (state.resizing != column_index + 1) state.* = .{ .cursor = state.cursor, .resizing = column_index + 1, .width_at_grab = current, .pointer_at_grab = pointer.position[0] };
+                    if (state.resizing != column_index + 1) state.* = .{ .cursor = state.cursor, .anchor = state.anchor, .resizing = column_index + 1, .width_at_grab = current, .pointer_at_grab = pointer.position[0] };
                     const resized = @max(column.least_width, state.width_at_grab + toward_end * (pointer.position[0] - state.pointer_at_grab));
                     if (resized != declared) {
                         widths[column_index] = resized;
@@ -379,17 +387,25 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        fn tableRow(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, row: *const Row, index: usize, options: TableOptions(Row), state: *TableState, keyboard_on_rows: bool, row_height: f32, result: *TableResult) void {
+        fn tableRow(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, rows: anytype, row: *const Row, index: usize, options: TableOptions(Row), state: *TableState, keyboard_on_rows: bool, row_height: f32, result: *TableResult) void {
             const row_id = id.indexedChild("row", index);
             const key = keyOf(Row, options, row, index);
-            if (ui.clicked(row_id)) {
+            if (ui.click(row_id)) |click| if (click.button == .primary) {
                 state.cursor = index + 1;
                 if (options.selection) |selection| {
-                    selection.only(key);
+                    const adds = click.modifiers.control or click.modifiers.super;
+                    if (click.modifiers.shift and state.anchor != 0) {
+                        if (!adds) selection.clear();
+                        selectRange(Row, rows, options, selection, state.anchor - 1, index);
+                    } else {
+                        if (adds) _ = selection.toggle(key) else selection.only(key);
+                        state.anchor = index + 1;
+                    }
                     result.selection_changed = true;
                 }
+                if (click.count == 2) result.activated = index;
                 ui.requestFocus(id.child("body"));
-            }
+            };
             const selected = if (options.selection) |selection| selection.contains(key) else false;
             const part: zui_widgets.Part = if (selected) .table_row_selected else if (options.alternate_rows and index % 2 == 1) .table_row_alternate else .table_row;
             const look = self.widgets.style(ui, part, ui.widgetState(row_id));
@@ -423,6 +439,15 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const text_scale = ui.environment().text_scale;
             if (column.width) |width| return .fixed(width * text_scale);
             return .{ .rule = .grow_from_min, .amount = 1, .min = column.least_width * text_scale };
+        }
+
+        /// Adds the rows from `from` to `to`, either way round, until the
+        /// set is full.
+        fn selectRange(comptime Row: type, rows: anytype, options: TableOptions(Row), selection: *KeySet, from: usize, to: usize) void {
+            const last = @min(@max(from, to), rowCount(rows) -| 1);
+            for (@min(from, to)..last + 1) |index| {
+                if (!selection.insert(keyOf(Row, options, &rowAt(Row, rows, index), index))) return;
+            }
         }
 
         fn keyOf(comptime Row: type, options: TableOptions(Row), row: *const Row, index: usize) u64 {

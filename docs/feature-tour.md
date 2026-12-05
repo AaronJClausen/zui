@@ -2420,12 +2420,16 @@ it; a number stepper steps with Up and Down, takes typed digits and
 scrubs when its value is dragged sideways; Escape clears a search field
 and a second Escape leaves it. A text field shows its label above it,
 its help or its error below it, an icon at its start and a unit at its
-end; a dragged slider shows its value in a bubble and may tick each
-step; the dropdown checks its selected option. Tabs, segmented controls,
-radio groups and enum dropdowns label each of the enum's tags from its
-identifier, or from `.labels`, a `zui_widgets.TagLabels(Enum)` with a
-field for every tag, so a translation of each comes from a catalog and a
-tag left without one is a compile error.
+end; while focused it holds the host's text-input session, so it applies
+the input method's and the on-screen keyboard's edits and draws the text
+being composed, underlined, at the caret, and its `purpose` chooses the
+keyboard, a `password` keeping its text from the input method; a dragged
+slider shows its value in a bubble and may tick each step; the dropdown
+checks its selected option. Tabs, segmented controls, radio groups and
+enum dropdowns label each of the enum's tags from its identifier, or
+from `.labels`, a `zui_widgets.TagLabels(Enum)` with a field for every
+tag, so a translation of each comes from a catalog and a tag left
+without one is a compile error.
 
 `src/ui/booking.zig`
 
@@ -2457,6 +2461,7 @@ fn booking(app: *App, ui: *Ui) void {
         .show_label = true,
         .help = "We send the receipt here.",
         .error_message = if (app.emailValid()) "" else "Enter a whole address.",
+        .purpose = .email,
     });
 }
 ```
@@ -2618,15 +2623,17 @@ through any `zui_widgets.Widgets` and styled by its skin. A table
 declares only the rows in view, so a million rows cost what a hundred
 do: its header stays put as they scroll, a click on a column's title
 sorts by it, its handles resize the columns, and numeric cells sit at
-their trailing edge. Rows are a slice or anything with `count()` and
-`row(index)`, made as they are asked for. A tree opens and closes its
-rows by their chevrons or the arrow keys, and marks the branch the
-keyboard is in. A split pane's divider drags, or moves by 16 with the
-arrows, each pane kept to its least size. Selections and expanded nodes
-are `KeySet`s over storage you own, which refuse a key past their
-capacity. A table that asks for `alternate_rows` draws every second row
-on `surface_alternate`, and a toolbar and a status bar stand on
-`surface_chrome`, the window's chrome.
+their trailing edge. A click selects a row, Ctrl-click adds one to the
+selection or takes it away, Shift-click selects the rows from the last
+one clicked, and a double click activates a row as Enter does. Rows are
+a slice or anything with `count()` and `row(index)`, made as they are
+asked for. A tree opens and closes its rows by their chevrons or the
+arrow keys, and marks the branch the keyboard is in. A split pane's
+divider drags, or moves by 16 with the arrows, each pane kept to its
+least size. Selections and expanded nodes are `KeySet`s over storage you
+own, which refuse a key past their capacity. A table that asks for
+`alternate_rows` draws every second row on `surface_alternate`, and a
+toolbar and a status bar stand on `surface_chrome`, the window's chrome.
 
 `src/ui/library.zig`
 

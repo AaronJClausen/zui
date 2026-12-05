@@ -381,6 +381,53 @@ test "the arrows move the selection, Ctrl moves only the keyboard's row, and Ent
     try testing.expect(frame.rectOf(rowId(199)).?.y + frame.rectOf(rowId(199)).?.height <= frame.rectOf(table_id.child("body")).?.y + frame.rectOf(table_id.child("body")).?.height + 0.5);
 }
 
+test "a table adds a Ctrl-clicked row to its selection, selects a range with Shift, and activates a double-clicked row" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var harbor: Harbor = undefined;
+    harbor.init(20);
+    _ = try driver.frame(&harbor, Harbor.declare, &.{});
+
+    _ = try driver.click(&harbor, Harbor.declare, rowId(2));
+    driver.modifiers = .{ .control = true };
+    _ = try driver.click(&harbor, Harbor.declare, rowId(5));
+    try testing.expectEqualSlices(u64, &.{ 2, 5 }, harbor.selection.keys());
+    _ = try driver.click(&harbor, Harbor.declare, rowId(2));
+    try testing.expectEqualSlices(u64, &.{5}, harbor.selection.keys());
+
+    driver.modifiers = .{ .shift = true };
+    _ = try driver.click(&harbor, Harbor.declare, rowId(4));
+    try testing.expectEqualSlices(u64, &.{ 2, 3, 4 }, harbor.selection.keys());
+    driver.modifiers = .{ .shift = true, .control = true };
+    _ = try driver.click(&harbor, Harbor.declare, rowId(6));
+    try testing.expectEqualSlices(u64, &.{ 2, 3, 4, 5, 6 }, harbor.selection.keys());
+
+    driver.modifiers = .{};
+    _ = try driver.click(&harbor, Harbor.declare, rowId(1));
+    try testing.expectEqual(@as(?usize, null), harbor.activated);
+    _ = try driver.click(&harbor, Harbor.declare, rowId(1));
+    try testing.expectEqual(@as(?usize, 1), harbor.activated);
+    try testing.expectEqualSlices(u64, &.{1}, harbor.selection.keys());
+}
+
+test "a Shift-click's range keeps the rows that fit the selection" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var harbor: Harbor = undefined;
+    harbor.init(20);
+    harbor.selection = .init(harbor.selected_storage[0..4]);
+    _ = try driver.frame(&harbor, Harbor.declare, &.{});
+    _ = try driver.click(&harbor, Harbor.declare, rowId(0));
+    driver.modifiers = .{ .shift = true };
+    _ = try driver.click(&harbor, Harbor.declare, rowId(6));
+    try testing.expectEqualSlices(u64, &.{ 0, 1, 2, 3 }, harbor.selection.keys());
+    try testing.expectEqual(@as(u32, 1), harbor.selection.refused);
+}
+
 test "a table of rows in a slice selects through its own key" {
     const Rows = struct {
         const shown = [_]Ship{ .{ .number = 7 }, .{ .number = 3 } };

@@ -446,6 +446,80 @@ test "a focused text field asks for text input at its caret" {
     try testing.expect(area.caret.x > frame.rectOf(Form.ids.name).?.x);
 }
 
+test "a focused text field applies the host's edits of its revision, drops older ones, and tells its text and revision" {
+    var fixture: Fixture = .{};
+    var form: Form = undefined;
+    try start(&fixture, &form, "Ada");
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const field = Form.ids.name.hash;
+
+    const focused = (try driver.focus(&form, Form.declare, Form.ids.name)).requests().text_input.?;
+    try testing.expectEqualStrings("Ada", focused.surrounding);
+    try testing.expectEqual([2]u32{ 3, 3 }, focused.selection);
+    const revision = focused.revision;
+
+    var session = (try driver.frame(&form, Form.declare, &.{
+        .{ .text_edit = .{ .field = field, .revision = revision, .replace = .{ 0, 3 }, .text = "Grace", .at = .zero } },
+        .{ .text_edit = .{ .field = field, .revision = revision -% 1, .replace = .{ 0, 5 }, .text = "", .at = .zero } },
+    })).requests().text_input.?;
+    try testing.expectEqualStrings("Grace", form.name.slice());
+    try testing.expectEqualStrings("Grace", session.surrounding);
+    try testing.expectEqual([2]u32{ 5, 5 }, session.selection);
+    try testing.expectEqual(revision, session.revision);
+
+    session = (try driver.frame(&form, Form.declare, &.{.{ .text = "!" }})).requests().text_input.?;
+    try testing.expectEqualStrings("Grace!", form.name.slice());
+    try testing.expectEqual(revision +% 1, session.revision);
+
+    session = (try driver.frame(&form, Form.declare, &.{
+        .{ .text_edit = .{ .field = field, .revision = revision, .replace = .{ 0, 6 }, .text = "", .at = .zero } },
+    })).requests().text_input.?;
+    try testing.expectEqualStrings("Grace!", form.name.slice());
+}
+
+test "a focused text field draws the text being composed at its caret, underlined, without changing its text" {
+    var fixture: Fixture = .{};
+    var form: Form = undefined;
+    try start(&fixture, &form, "Ada");
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const field = Form.ids.name.hash;
+
+    const plain = try driver.focus(&form, Form.declare, Form.ids.name);
+    const plain_caret = plain.rectOf(Form.ids.name.child("caret")).?;
+    const composing = try driver.frame(&form, Form.declare, &.{
+        .{ .composition = .{ .field = field, .text = "かな", .caret = 3, .at = .zero } },
+    });
+    try testing.expectEqualStrings("Ada", form.name.slice());
+    const composed_before = composing.rectOf(Form.ids.name.child("composed before")) orelse return error.CompositionNotDrawn;
+    const composed_after = composing.rectOf(Form.ids.name.child("composed after")) orelse return error.CompositionNotDrawn;
+    const caret = composing.rectOf(Form.ids.name.child("caret")).?;
+    try testing.expect(caret.x > plain_caret.x);
+    try testing.expect(composed_before.x < caret.x and composed_after.x >= caret.x);
+
+    const committed = try driver.frame(&form, Form.declare, &.{.{ .text = "かな" }});
+    try testing.expectEqualStrings("Adaかな", form.name.slice());
+    try testing.expectEqual(@as(?zui.Rect, null), committed.rectOf(Form.ids.name.child("composed before")));
+}
+
+test "a password field keeps its text from the input method" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var secret_bytes: [16]u8 = undefined;
+    var secret: zui_widgets.EditableText = .init(&secret_bytes, "hunter2");
+    const Secret = struct {
+        fn declare(text: *zui_widgets.EditableText, ui: *Ui) void {
+            _ = widgets.textField(ui, .of("secret"), text, .{ .purpose = .password });
+        }
+    };
+    _ = try fixture.driver.frame(&secret, Secret.declare, &.{});
+    const session = (try fixture.driver.focus(&secret, Secret.declare, .of("secret"))).requests().text_input.?;
+    try testing.expect(session.hints.concealed);
+    try testing.expectEqualStrings("", session.surrounding);
+}
+
 const AccessibleUi = zui.Context(.{
     .limits = .{ .max_elements = 256, .max_text_bytes = 4096, .max_depth = 16, .max_render_commands = 512, .state_slots = 256, .measure_cache_entries = 1024 },
     .Text = Text,

@@ -79,9 +79,9 @@ The slices, each a commit:
 
 - [ ] every suite passes on the new record, and a recorded session
   replays to the same commands
-- [ ] a table adds to its selection with a modified click, and selects a
+- [x] a table adds to its selection with a modified click, and selects a
   range
-- [ ] a text field draws the text being composed
+- [x] a text field draws the text being composed
 - [ ] the instruction counts of a frame without the new events do not
   grow past CI's gate
 - [ ] a frame on the wire carries its chrome regions, and the wire host
@@ -93,7 +93,7 @@ The slices, each a commit:
 **Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
 them.
 
-**Status.** In progress: slices 1 to 4 are done.
+**Status.** In progress: slices 1 to 5 are done.
 
 Slice 1: every pointer event carries the buttons held and the modifiers,
 a pen's twist and a touch's contact size, a move its relative motion,
@@ -156,6 +156,15 @@ dropped whole past it. The session's fields but the caret have defaults,
 and `TextInputArea` names it still, so the hosts, which build one from a
 caret, compile unchanged until `20-input:04-hosts-adopt`.
 
+Slice 5: a table's Ctrl-click adds a row to its selection or takes it
+away, Shift-click selects the rows from the last one clicked, with Ctrl
+added to the selection, keeping the keys that fit, and a double click
+activates a row; a text field holds the session while focused, telling
+its text, caret, revision and `purpose` (`TextFieldOptions.purpose`, a
+search field's `search`), applies the host's edits that name its
+revision without advancing it, drops older ones, and draws the text
+being composed, underlined, at the caret.
+
 Counted after slice 3 against the same base, no scenario grew by more
 than 0.48% (1,000 new strings with warm words, declare), and the gains
 of slice 2 hold.
@@ -165,5 +174,6 @@ one parent's declare, then 1.15%, 3,000 cells' endFrame, about one
 instruction an element in code the slice did not touch; both under the
 gate's 2%.
 
-Next: slice 5, the widgets. The wire, slice 6, waits for the web host's
-work to land.
+Next: slice 6, the wire, once the web host's work lands, then slice 7,
+the environment. The wire, slice 6, waits for the web host's work to
+land.
