@@ -167,7 +167,7 @@ pub const ExtraSources = struct {
     palettes: *const palette.PalettesByState,
     kinds: *const kinds_file.ShadesByKind,
     pinned: *const PinnedRoles,
-    scheme: palette.Scheme,
+    scheme: palette.DialedScheme,
     theme: Theme,
 };
 
@@ -202,7 +202,6 @@ pub fn extraShadesOf(comptime ExtraRoles: type, resolved_design: Design, sources
     var touched: std.EnumSet(ExtraRoles) = .initEmpty();
     for (comptime extraPairsOf(ExtraRoles)) |pair| pairs.solve(pair, sources.scheme, &touched, repairs);
 
-    const contrast_setting = sources.scheme.environmentContrast();
     var touched_roles = touched.iterator();
     while (touched_roles.next()) |role| {
         const own = shades.get(.idle).get(role);
@@ -216,7 +215,7 @@ pub fn extraShadesOf(comptime ExtraRoles: type, resolved_design: Design, sources
             continue;
         }
         const partner = pairs.layerPartnerOf(role, coloring, sources.kinds);
-        const share = if (partner.tier) |tier| contrast.layerShareOf(own, partner.color, tier.target(contrast_setting)) else 1;
+        const share = if (partner.tier) |tier| contrast.layerShareOf(own, partner.color, tier.target(sources.scheme.contrast)) else 1;
         for (std.enums.values(WidgetState)) |state| shades.getPtr(state).set(role, palette.fillAtShareIn(own, partner.color, share, state));
     }
     return shades;
@@ -338,13 +337,13 @@ fn ExtraPairs(comptime ExtraRoles: type) type {
             };
         }
 
-        fn solve(self: Self, pair: ExtraPair(ExtraRoles), scheme: palette.Scheme, touched: *std.EnumSet(ExtraRoles), repairs: *Repairs) void {
+        fn solve(self: Self, pair: ExtraPair(ExtraRoles), scheme: palette.DialedScheme, touched: *std.EnumSet(ExtraRoles), repairs: *Repairs) void {
             if (!self.isPinnedExtra(pair.foreground) and !self.isPinnedExtra(pair.background)) return;
             for ([_]Side{ pair.foreground, pair.background }) |side| if (side == .extra) touched.insert(side.extra);
             const foreground_pinning = self.pinningOfSide(pair.foreground);
             const background_pinning = self.pinningOfSide(pair.background);
             if (foreground_pinning == .unchecked or background_pinning == .unchecked) return;
-            const target = pair.tier.target(scheme.environmentContrast());
+            const target = pair.tier.target(scheme.contrast);
             const before: contrast.Contrast = .ofShades(self.shadeOf(pair.foreground).color, self.shadeOf(pair.background).color);
             if (before.meets(target)) return;
             const foreground_role, const foreground_name = repairFor(pair.foreground);
@@ -354,7 +353,8 @@ fn ExtraPairs(comptime ExtraRoles: type) type {
                 .background = background_role,
                 .foreground_name = foreground_name,
                 .background_name = background_name,
-                .scheme = scheme,
+                .scheme = scheme.nearerEnd(),
+                .contrast = scheme.contrast,
                 .target = target,
                 .before = before,
                 .foreground_pinned = foreground_pinning != .free,

@@ -190,7 +190,7 @@ pub const status_roles = [_]ColorRole{ .danger, .warning, .success };
 /// A pinned fill does not move, so the other of its pair does, and a pair
 /// both of whose fills are pinned is recorded as `.pinned`. A fill pinned
 /// `.unchecked` is not held apart from the others.
-pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.Scheme, least: f32, pinned: *const pins.PinnedRoles, repairs: *repairs_file.Repairs) void {
+pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.DialedScheme, least: f32, pinned: *const pins.PinnedRoles, repairs: *repairs_file.Repairs) void {
     for (status_roles, 0..) |first, index| {
         for (status_roles[index + 1 ..]) |second| {
             if (pinned.get(first) == .unchecked or pinned.get(second) == .unchecked) continue;
@@ -200,7 +200,8 @@ pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.Scheme, lea
                 .kind = .color_adjustment,
                 .foreground = first,
                 .background = second,
-                .scheme = scheme,
+                .scheme = scheme.nearerEnd(),
+                .contrast = scheme.contrast,
                 .nearest = before,
                 .foreground_pinned = pinned.get(first) != .free,
                 .background_pinned = pinned.get(second) != .free,
@@ -231,12 +232,12 @@ pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.Scheme, lea
 /// the two are `least` apart and `moving` still meets its target with its
 /// `on_*` role; null when none does, nor leaves the other status fills
 /// apart.
-fn separatingLightness(shades: *const palette.Palette, moving: ColorRole, fixed: ColorRole, scheme: palette.Scheme, least: f32) ?f32 {
+fn separatingLightness(shades: *const palette.Palette, moving: ColorRole, fixed: ColorRole, scheme: palette.DialedScheme, least: f32) ?f32 {
     const own = shades.get(moving).color;
     var search: SeparationSearch = .{
         .own = own,
         .text = encoded(shades.get(palette.partnerOf(moving)).color),
-        .target = tierOfPartner(moving).target(scheme.environmentContrast()),
+        .target = tierOfPartner(moving).target(scheme.contrast),
         .least = least,
     };
     const own_seen = seenOf(encoded(own));

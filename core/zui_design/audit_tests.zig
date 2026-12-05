@@ -290,5 +290,5 @@ test "options from tokens take their page, focus ring, floor and title size" {
     try testing.expectEqual(tokens.colors.get(.focused).get(.focus), from_tokens.focus_ring_color.?);
     try testing.expectEqual(44, from_tokens.target_floor);
     try testing.expectEqual(tokens.text_styles.get(.title).size, from_tokens.large_text_size);
-    try testing.expectEqual(.high, from_tokens.contrast);
+    try testing.expectEqual(1, from_tokens.contrast);
 }

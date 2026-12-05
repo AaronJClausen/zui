@@ -41,18 +41,18 @@ says so, its status hues), its type scale, its shape roles, its presets
 (`Design.factors`: its face, its corner shape and its control's corner
 radius), its spacing table where it spaces differently, and its motion,
 and keeps the resolver's rules and its pages, so each meets the same
-contrast targets as the default in light, dark and high contrast, at
-every density and under every color adjustment the user may choose. Each
-value's source is in its design's doc comment: learn.microsoft.com's
-Windows design pages for Fluent; libadwaita's stylesheets
-(`_colors.scss`, `_palette.scss`, `_common.scss`,
-`widgets/_labels.scss`), its CSS variables and
-`org.gnome.desktop.interface` for libadwaita; Breeze's colour schemes
-and `breezemetrics.h`, Kirigami's `Units` and `Heading`, and
-plasma-integration's default fonts for Breeze; and for the fifteen, the
-sRGB color each seed is converted from and the reason for each choice.
-The accent seeds are the sRGB colors converted to OKLCH, which the tests
-check against `zui_color`'s conversion.
+contrast targets as the default in light and dark at both ends of the
+contrast dial, at every density and under every color adjustment the
+user may choose, and at nine positions of the dial between. Each value's
+source is in its design's doc comment: learn.microsoft.com's Windows
+design pages for Fluent; libadwaita's stylesheets (`_colors.scss`,
+`_palette.scss`, `_common.scss`, `widgets/_labels.scss`), its CSS
+variables and `org.gnome.desktop.interface` for libadwaita; Breeze's
+colour schemes and `breezemetrics.h`, Kirigami's `Units` and `Heading`,
+and plasma-integration's default fonts for Breeze; and for the fifteen,
+the sRGB color each seed is converted from and the reason for each
+choice. The accent seeds are the sRGB colors converted to OKLCH, which
+the tests check against `zui_color`'s conversion.
 
 ## Kinds and faces
 

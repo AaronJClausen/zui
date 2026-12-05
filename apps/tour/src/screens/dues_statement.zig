@@ -13,7 +13,7 @@ const View = struct {
     name: Key,
     parameter: []const u8,
     theme: ?zui.Environment.Theme = null,
-    contrast: ?zui.Environment.Contrast = null,
+    contrast: ?f32 = null,
     text_factor: f32 = 1,
     mirrored: bool = false,
     density: Density = .comfortable,
@@ -22,7 +22,7 @@ const View = struct {
 const views = [_]View{
     .{ .name = .dues_view_dark, .parameter = ".theme = .dark", .theme = .dark },
     .{ .name = .dues_view_light, .parameter = ".theme = .light", .theme = .light },
-    .{ .name = .dues_view_high_contrast, .parameter = ".contrast = .high", .contrast = .high },
+    .{ .name = .dues_view_high_contrast, .parameter = ".contrast = 1", .contrast = 1 },
     .{ .name = .dues_view_large_text, .parameter = ".text_factor = 1.5", .text_factor = 1.5 },
     .{ .name = .dues_view_right_to_left, .parameter = ".mirrored = true", .mirrored = true },
     .{ .name = .dues_view_compact, .parameter = ".density = .compact", .density = .compact, .text_factor = 0.9 },

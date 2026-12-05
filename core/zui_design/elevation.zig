@@ -43,10 +43,10 @@ const dark: Levels = .init(.{
 });
 
 /// Each level of `scheme` in the context's types, from the idle palette.
-pub fn write(idle: palette.Palette, scheme: Scheme, tokens: anytype) void {
+pub fn write(idle: palette.Palette, scheme: palette.DialedScheme, tokens: anytype) void {
     const Color = @TypeOf(tokens.colors).Value.Value;
     for (std.enums.values(Elevation)) |elevation| {
-        const level = levels.get(scheme).get(elevation);
+        const level = levelAt(scheme, elevation);
         var shadow = idle.get(.shadow);
         shadow.alpha = level.alpha;
         tokens.elevations.set(elevation, .{
@@ -55,4 +55,19 @@ pub fn write(idle: palette.Palette, scheme: Scheme, tokens: anytype) void {
             .rim = if (level.rim) idle.get(.rim).encoded(Color) else null,
         });
     }
+}
+
+/// `elevation`'s level at `scheme`'s position of the dial: its shadow's
+/// measures in proportion between the ends, its surface and rim the
+/// nearer end's.
+fn levelAt(scheme: palette.DialedScheme, elevation: Elevation) Level {
+    const at_normal = levels.get(.of(scheme.side, .normal)).get(elevation);
+    const at_high = levels.get(.of(scheme.side, .high)).get(elevation);
+    const at = scheme.contrast;
+    var level = levels.get(scheme.nearerEnd()).get(elevation);
+    level.offset = .{ palette.proportionally(at_normal.offset[0], at_high.offset[0], at), palette.proportionally(at_normal.offset[1], at_high.offset[1], at) };
+    level.blur = palette.proportionally(at_normal.blur, at_high.blur, at);
+    level.spread = palette.proportionally(at_normal.spread, at_high.spread, at);
+    level.alpha = palette.proportionally(at_normal.alpha, at_high.alpha, at);
+    return level;
 }

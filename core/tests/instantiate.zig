@@ -1303,7 +1303,7 @@ var resolved_environment: zui.Environment = .{};
 
 const tokens_resolved_at_comptime = resolved: {
     var tokens: zui.design.Tokens(Ui, ResolvedRoles) = .{};
-    _ = zui_design.resolve(resolved_design, .{ .theme = .dark, .contrast = .high }, &tokens);
+    _ = zui_design.resolve(resolved_design, .{ .theme = .dark, .contrast = zui_design.contrastDialOf(.high) }, &tokens);
     break :resolved tokens;
 };
 

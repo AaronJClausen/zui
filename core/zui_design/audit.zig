@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const contrast = @import("contrast.zig");
 const color_adjustment = @import("color_adjustment.zig");
+const contrastDialOf = @import("palette.zig").contrastDialOf;
 
 const Rect = zui.Rect;
 const WidgetState = zui.WidgetState;
@@ -123,8 +124,9 @@ pub const Options = struct {
     checks: std.EnumSet(Check) = every_check,
     /// What is beneath every command: the color the renderer clears to.
     page_background: zui.Color,
-    /// Sets the targets of SPEC's contrast table.
-    contrast: zui.Environment.Contrast = .normal,
+    /// The contrast dial the targets are taken at, from 0, normal
+    /// contrast's, to 1, high contrast's.
+    contrast: f32 = 0,
     /// Text this size and larger is held to the large text's target.
     large_text_size: f32 = 18,
     /// The least width and height of an interactive element.
@@ -133,16 +135,26 @@ pub const Options = struct {
     focus_ring_color: ?zui.Color = null,
 
     /// The page, the focus ring, the floor and the large text's size of
-    /// `tokens`, a `*const zui.design.Tokens(Ui, ExtraRoles)`.
+    /// `tokens`, a `*const zui.design.Tokens(Ui, ExtraRoles)`, at one end
+    /// of the contrast dial.
+    ///
+    /// ```zig
+    /// const findings = zui_design.audit(frame, .fromTokens(&tokens, permutation.axes.contrast), &room);
+    /// ```
+    pub fn fromTokens(tokens: anytype, contrast_end: zui.Environment.Contrast) Options {
+        return .fromTokensAt(tokens, contrastDialOf(contrast_end));
+    }
+
+    /// As `fromTokens`, at any position of the contrast dial.
     ///
     /// ```zig
     /// var room: [64]zui_design.Finding = undefined;
-    /// const findings = zui_design.audit(frame, .fromTokens(&app.tokens, preferences.contrast), &room);
+    /// const findings = zui_design.audit(frame, .fromTokensAt(&app.tokens, preferences.contrast), &room);
     /// ```
-    pub fn fromTokens(tokens: anytype, contrast_setting: zui.Environment.Contrast) Options {
+    pub fn fromTokensAt(tokens: anytype, contrast_dial: f32) Options {
         return .{
             .page_background = encodedColor(tokens.colors.get(.idle).get(.background)),
-            .contrast = contrast_setting,
+            .contrast = contrast_dial,
             .large_text_size = tokens.text_styles.get(.title).size,
             .target_floor = tokens.target_floors.get(.pointer),
             .focus_ring_color = encodedColor(tokens.colors.get(.focused).get(.focus)),

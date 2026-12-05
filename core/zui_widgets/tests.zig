@@ -986,7 +986,7 @@ fn tokensAtBorderWidth(border_width: zui.design.BorderWidth, contrast: zui.Envir
     var factors = zui_design.default.factors;
     factors.border_width = border_width;
     var tokens: zui.design.Tokens(Ui, void) = .{};
-    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark, .contrast = contrast, .factors = factors }, &tokens);
+    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark, .contrast = zui_design.contrastDialOf(contrast), .factors = factors }, &tokens);
     return tokens;
 }
 
@@ -1061,7 +1061,7 @@ test "the design skin's focus ring stands apart from every focused control, fill
         [_]zui.Id{ SkinnedForm.ids.checked, SkinnedForm.ids.unchecked, SkinnedForm.ids.slider, SkinnedForm.ids.dropdown };
     inline for (comptime std.enums.values(zui_design.Scheme)) |scheme| {
         const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-        const tokens = comptime TokensIn(Ui, .{ .theme = theme, .contrast = scheme.environmentContrast() });
+        const tokens = comptime TokensIn(Ui, .{ .theme = theme, .contrast = zui_design.contrastDialOf(scheme.environmentContrast()) });
         const ring_color = tokens.colors.get(.focused).get(.focus);
         var fixture: Fixture = .{};
         try fixture.init();

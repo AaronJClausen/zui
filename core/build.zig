@@ -176,6 +176,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "design_corner_radius_not_control", .expected_error = "zui_design: demo.design's factors.corner_radius is .smooth, but its shapes.control is .sharp; give the control the size its factors preset" },
     .{ .name = "design_light_page_below_turn", .expected_error = "zui_design: demo.design's light page is L 0.52, darker than the turn at L 0.70; give a light page at L 0.70 or above" },
     .{ .name = "design_dark_page_above_turn", .expected_error = "zui_design: demo.design's dark page is L 0.74, at or above the turn at L 0.70; give a dark page below L 0.70" },
+    .{ .name = "design_contrast_off_the_dial", .expected_error = "zui_design: Preferences.contrast is 1.5; a dial is from 0 to 1" },
     .{ .name = "design_factor_without_description", .expected_error = "zui_design: zui.design.Factors.border_width has no description in zui_design.settings" },
     .{ .name = "design_need_without_description", .expected_error = "zui_design: zui_design.Choices.pointer has no description in zui_design.settings" },
     .{ .name = "design_choose_design", .expected_error = "zui_design: choose cannot choose a design; resolve that design and set Choices.factors to null" },

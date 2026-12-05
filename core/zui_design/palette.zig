@@ -17,8 +17,8 @@ const WidgetState = zui.WidgetState;
 /// A hue and chroma every role on it shares; only lightness varies along it.
 pub const Ramp = enum { neutral, accent, danger, warning, success };
 
-/// The side of the turn a palette's page is on, and the end of contrast it
-/// is resolved at.
+/// The side of the turn a palette's page is on, and the end of the
+/// contrast dial it is resolved at.
 pub const Scheme = enum {
     light,
     dark,
@@ -33,11 +33,25 @@ pub const Scheme = enum {
         };
     }
 
+    /// The end of the dial this scheme is: `.normal` at 0, `.high` at 1.
     pub fn environmentContrast(self: Scheme) zui.Environment.Contrast {
         return switch (self) {
             .light, .dark => .normal,
             .light_high_contrast, .dark_high_contrast => .high,
         };
+    }
+
+    /// The side of the turn whose rules this scheme takes.
+    pub fn side(self: Scheme) zui.Environment.Theme {
+        return switch (self) {
+            .light, .light_high_contrast => .light,
+            .dark, .dark_high_contrast => .dark,
+        };
+    }
+
+    /// This scheme as a position of the dial: its side at 0 or 1.
+    pub fn dialed(self: Scheme) DialedScheme {
+        return .{ .side = self.side(), .contrast = contrastDialOf(self.environmentContrast()) };
     }
 
     /// As a sentence names it: "dark high contrast".
@@ -50,6 +64,71 @@ pub const Scheme = enum {
         };
     }
 };
+
+/// The end of the contrast dial a system's contrast names: 0 for
+/// `.normal`, 1 for `.high`.
+///
+/// ```zig
+/// const preferences: zui_design.Preferences = .{ .contrast = zui_design.contrastDialOf(environment.contrast) };
+/// ```
+pub fn contrastDialOf(contrast: zui.Environment.Contrast) f32 {
+    return switch (contrast) {
+        .normal => 0,
+        .high => 1,
+    };
+}
+
+/// One side of the turn at a position of the contrast dial, from 0,
+/// normal contrast's rules, to 1, high contrast's: every rule and target
+/// lies in proportion between the two.
+pub const DialedScheme = struct {
+    side: zui.Environment.Theme,
+    /// From 0 to 1; resolve holds a value outside at the nearer end.
+    contrast: f32,
+
+    /// The end of the dial nearer this position, which names its rules in
+    /// a message; 0.5 is high contrast's.
+    pub fn nearerEnd(self: DialedScheme) Scheme {
+        return .of(self.side, if (self.contrast >= 0.5) .high else .normal);
+    }
+
+    /// How far the dial moves the page's lightness here.
+    pub fn pageShift(self: DialedScheme) f32 {
+        const ends = self.endsOfRules();
+        return proportionally(ends.normal.page_shift, ends.high.page_shift, self.contrast);
+    }
+
+    /// `role`'s rule here: its offset or lightness, its share of chroma and
+    /// its alpha, each in proportion between the dial's ends.
+    pub fn ruleOf(self: DialedScheme, role: ColorRole) Rule {
+        const ends = self.endsOfRules();
+        const at_normal = ends.normal.roles.get(role);
+        const at_high = ends.high.roles.get(role);
+        const at = self.contrast;
+        return .{
+            .placement = switch (at_normal.placement) {
+                .from_page => |offset| .{ .from_page = proportionally(offset, at_high.placement.from_page, at) },
+                .on_ramp => |lightness| .{ .on_ramp = proportionally(lightness, at_high.placement.on_ramp, at) },
+                .from_surface => |offset| .{ .from_surface = proportionally(offset, at_high.placement.from_surface, at) },
+            },
+            .chroma_share = proportionally(at_normal.chroma_share, at_high.chroma_share, at),
+            .alpha = proportionally(at_normal.alpha, at_high.alpha, at),
+        };
+    }
+
+    fn endsOfRules(self: DialedScheme) struct { normal: *const Rules, high: *const Rules } {
+        return .{
+            .normal = rules.getPtrConst(.of(self.side, .normal)),
+            .high = rules.getPtrConst(.of(self.side, .high)),
+        };
+    }
+};
+
+/// The value `at` of the way from `at_normal` to `at_high`: exactly each
+/// end at 0 and at 1.
+pub fn proportionally(at_normal: f32, at_high: f32, at: f32) f32 {
+    return at_normal * (1 - at) + at_high * at;
+}
 
 /// A page at this OKLab lightness or above is placed by light's rules,
 /// a darker one by dark's: about where black and white body text are
@@ -89,17 +168,17 @@ pub const Rules = struct {
 
 /// The page's lightness, held between 0 and 1, after `scheme`'s contrast
 /// moves it.
-pub fn pageLightnessIn(page_lightness: f32, scheme: Scheme) f32 {
-    return std.math.clamp(page_lightness + rules.get(scheme).page_shift, 0, 1);
+pub fn pageLightnessIn(page_lightness: f32, scheme: DialedScheme) f32 {
+    return std.math.clamp(page_lightness + scheme.pageShift(), 0, 1);
 }
 
 /// `rule`'s lightness from the page at `placed_page_lightness`, among
 /// `scheme`'s rules.
-fn lightnessOf(rule: Rule, placed_page_lightness: f32, scheme: Scheme) f32 {
+fn lightnessOf(rule: Rule, placed_page_lightness: f32, scheme: DialedScheme) f32 {
     return switch (rule.placement) {
         .from_page => |offset| std.math.clamp(placed_page_lightness + offset, 0, 1),
         .on_ramp => |lightness| lightness,
-        .from_surface => |offset| std.math.clamp(lightnessOf(rules.get(scheme).roles.get(.surface), placed_page_lightness, scheme) + offset, 0, 1),
+        .from_surface => |offset| std.math.clamp(lightnessOf(scheme.ruleOf(.surface), placed_page_lightness, scheme) + offset, 0, 1),
     };
 }
 
@@ -180,10 +259,10 @@ pub fn rampOf(role: ColorRole) Ramp {
 /// `placed_page_lightness`, `pageLightnessIn` the scheme. A
 /// `chosen_accent` is the accent fill as it is, its lightness included,
 /// in every scheme.
-pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32, scheme: Scheme, reduced_transparency: bool, chosen_accent: ?zui.Color) Palette {
+pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32, scheme: DialedScheme, reduced_transparency: bool, chosen_accent: ?zui.Color) Palette {
     var palette: Palette = undefined;
     for (std.enums.values(ColorRole)) |role| {
-        const rule = rules.get(scheme).roles.get(role);
+        const rule = scheme.ruleOf(role);
         const ramp = ramps.get(rampOf(role));
         const alpha = if (reduced_transparency and rule.alpha < 1 and !keepsAlphaUnderReducedTransparency(role)) @max(rule.alpha, reduced_transparency_alpha) else rule.alpha;
         palette.set(role, .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness, scheme), .chroma = ramp.chroma * rule.chroma_share, .hue = ramp.hue }, .alpha = alpha });
@@ -195,8 +274,8 @@ pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32
 /// `role`'s idle color in `scheme` on a ramp of `seed`'s hue and chroma,
 /// from a page at `placed_page_lightness`: the accent's rule, for a hue
 /// that is not the accent's.
-pub fn shadeOnSeed(role: ColorRole, seed: Oklch, placed_page_lightness: f32, scheme: Scheme) Shade {
-    const rule = rules.get(scheme).roles.get(role);
+pub fn shadeOnSeed(role: ColorRole, seed: Oklch, placed_page_lightness: f32, scheme: DialedScheme) Shade {
+    const rule = scheme.ruleOf(role);
     return .{ .color = .{ .lightness = lightnessOf(rule, placed_page_lightness, scheme), .chroma = seed.chroma * rule.chroma_share, .hue = seed.hue }, .alpha = rule.alpha };
 }
 
@@ -427,11 +506,12 @@ fn onRamp(lightness: f32, chroma_share: f32) Rule {
     return .{ .placement = .{ .on_ramp = lightness }, .chroma_share = chroma_share };
 }
 
-/// Each side of the turn at each end of contrast. Dark is placed from the
-/// same ramps, not inverted: its raised surfaces are lighter than its
-/// page. In light every depth above the page stops at white, told apart by
-/// its shadow and rim. High contrast moves the page and every pair further
-/// apart.
+/// Each side of the turn at each end of the contrast dial. Dark is placed
+/// from the same ramps, not inverted: its raised surfaces are lighter than
+/// its page. In light every depth above the page stops at white, told apart
+/// by its shadow and rim. High contrast moves the page and every pair
+/// further apart. A role is placed the same way at both ends of a side, so
+/// the dial can move it in proportion between them.
 pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
     .light = .{
         .page_shift = 0,
@@ -606,3 +686,15 @@ pub const rules: std.EnumArray(Scheme, Rules) = .init(.{
         }),
     },
 });
+
+comptime {
+    @setEvalBranchQuota(100_000);
+    for ([_]zui.Environment.Theme{ .light, .dark }) |side| {
+        for (std.enums.values(ColorRole)) |role| {
+            const at_normal = rules.get(.of(side, .normal)).roles.get(role).placement;
+            const at_high = rules.get(.of(side, .high)).roles.get(role).placement;
+            if (std.meta.activeTag(at_normal) != std.meta.activeTag(at_high))
+                @compileError("zui_design: " ++ @tagName(role) ++ " is placed ." ++ @tagName(at_normal) ++ " at normal contrast but ." ++ @tagName(at_high) ++ " at high, so the dial cannot move it between them");
+        }
+    }
+}

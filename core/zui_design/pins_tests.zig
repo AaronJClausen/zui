@@ -28,8 +28,8 @@ fn pinned(pins: []const design.Pin) design.Design {
     return with_pins;
 }
 
-fn meets(text: zui.Color, background: zui.Color, contrast_setting: zui.Environment.Contrast) bool {
-    return zui_design.Contrast.of(text, background).meets(zui_design.tierOf(.on_surface).?.target(contrast_setting));
+fn meets(text: zui.Color, background: zui.Color, contrast_end: zui.Environment.Contrast) bool {
+    return zui_design.Contrast.of(text, background).meets(zui_design.tierOf(.on_surface).?.target(zui_design.contrastDialOf(contrast_end)));
 }
 
 test "a pinned surface_raised in dark keeps on_surface meeting its target on it, and its state layers derive from it" {

@@ -15,7 +15,7 @@ fn recordedOf(name: []const u8, scheme: zui_design.Scheme) ?colors_recorded.Reco
     return null;
 }
 
-test "every shipped design's every role, in every state and scheme, encodes to the color the tables gave it" {
+test "every shipped design's every role, in every state and scheme, at the contrast dial's ends 0 and 1, encodes to the color the tables gave it" {
     var mismatched: usize = 0;
     for (design_checks.shipped) |language| {
         for (std.enums.values(zui_design.Scheme)) |scheme| {

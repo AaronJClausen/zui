@@ -915,7 +915,7 @@ test "an avatar of every category meets its text's contrast in every scheme" {
     };
     inline for (comptime std.enums.values(zui_design.Scheme)) |scheme| {
         const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-        const resolved = comptime TokensIn(Ui, .{ .theme = theme, .contrast = scheme.environmentContrast() });
+        const resolved = comptime TokensIn(Ui, .{ .theme = theme, .contrast = zui_design.contrastDialOf(scheme.environmentContrast()) });
         var shown: Everyone = .{ .widgets = .{ .skin = .{ .tokens = &resolved } } };
         var fixture: Fixture(Ui) = .{};
         try fixture.init();

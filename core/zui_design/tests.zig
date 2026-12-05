@@ -30,7 +30,8 @@ fn spacedAt(presets: design.Factors, spacing: design.Spacing) design.Factors {
     return factors;
 }
 const every_theme = std.enums.values(zui.Environment.Theme);
-const every_contrast = std.enums.values(zui.Environment.Contrast);
+/// The contrast dial's two ends, normal and high.
+const every_contrast = [_]f32{ 0, 1 };
 
 const poison: zui.Color = .rgba(0x12345601);
 
@@ -86,7 +87,7 @@ test "Preferences.from takes the environment's settings and the user's choices" 
     try testing.expectEqual(zui_design.Preferences{
         .factors = factors,
         .theme = .dark,
-        .contrast = .high,
+        .contrast = 1,
         .text_scale = 1.5,
         .reduced_motion = true,
         .reduced_transparency = true,
@@ -99,10 +100,10 @@ test "Preferences.from takes the environment's settings and the user's choices" 
 
 test "Preferences.from keeps every preference the user fixed over the system's" {
     const environment: zui.Environment = .{ .theme = .dark, .contrast = .high, .text_scale = 1.5, .reduced_motion = true, .reduced_transparency = true, .accent = .rgb(0x0078d4) };
-    const fixed: zui_design.Choices = .{ .theme = .light, .contrast = .normal, .text_scale = 0.75, .reduced_motion = false, .reduced_transparency = false, .pointer = .coarse };
+    const fixed: zui_design.Choices = .{ .theme = .light, .contrast = 0, .text_scale = 0.75, .reduced_motion = false, .reduced_transparency = false, .pointer = .coarse };
     const preferences: zui_design.Preferences = .from(&environment, fixed);
     try testing.expectEqual(zui.Environment.Theme.light, preferences.theme);
-    try testing.expectEqual(zui.Environment.Contrast.normal, preferences.contrast);
+    try testing.expectEqual(@as(f32, 0), preferences.contrast);
     try testing.expectEqual(@as(f32, 0.75), preferences.text_scale);
     try testing.expect(!preferences.reduced_motion);
     try testing.expect(!preferences.reduced_transparency);
@@ -251,7 +252,7 @@ test "border width sets the outlines and the ring, which is wider than the outli
         try testing.expect(tokens.focus_ring_width > tokens.state_outline_width);
         try testing.expectEqual(zui_design.focus_ring_offset, tokens.focus_ring_offset);
 
-        _ = zui_design.resolve(harbor, .{ .factors = factors, .contrast = .high }, &tokens);
+        _ = zui_design.resolve(harbor, .{ .factors = factors, .contrast = 1 }, &tokens);
         try testing.expect(tokens.outline_width >= 1);
         try testing.expect(tokens.state_outline_width >= 1);
         try testing.expect(tokens.focus_ring_width > tokens.state_outline_width);
@@ -682,7 +683,7 @@ test "roles take their seed's hue, and a chosen accent replaces it" {
 }
 
 test "dark raises its surfaces lighter, and high contrast moves text further from its surface" {
-    for ([_]zui.Environment.Contrast{ .normal, .high }) |contrast| {
+    for (every_contrast) |contrast| {
         const dark = palettesOf(harbor.seeds, .{ .theme = .dark, .contrast = contrast }).get(.idle);
         try testing.expect(dark.get(.surface_raised).color.lightness > dark.get(.surface).color.lightness);
         try testing.expect(dark.get(.surface).color.lightness > dark.get(.background).color.lightness);
@@ -692,7 +693,7 @@ test "dark raises its surfaces lighter, and high contrast moves text further fro
     }
     for (every_theme) |theme| {
         const normal = palettesOf(harbor.seeds, .{ .theme = theme }).get(.idle);
-        const high = palettesOf(harbor.seeds, .{ .theme = theme, .contrast = .high }).get(.idle);
+        const high = palettesOf(harbor.seeds, .{ .theme = theme, .contrast = 1 }).get(.idle);
         const normal_apart = @abs(normal.get(.on_surface).color.lightness - normal.get(.surface).color.lightness);
         const high_apart = @abs(high.get(.on_surface).color.lightness - high.get(.surface).color.lightness);
         try testing.expect(high_apart > normal_apart);
@@ -796,11 +797,11 @@ test "an extra role that declares a kind takes that kind's color, and its pair t
 test "a resolve at comptime matches one at run time" {
     const at_comptime = comptime resolved: {
         var tokens: design.Tokens(Ui, Roles) = .{};
-        _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = .high, .factors = withAccent(.rgb(0x10a050)) }, &tokens);
+        _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = 1, .factors = withAccent(.rgb(0x10a050)) }, &tokens);
         break :resolved tokens;
     };
     var at_run_time: design.Tokens(Ui, Roles) = .{};
-    _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = .high, .factors = withAccent(.rgb(0x10a050)) }, &at_run_time);
+    _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = 1, .factors = withAccent(.rgb(0x10a050)) }, &at_run_time);
     try testing.expectEqual(at_comptime.colors, at_run_time.colors);
     try testing.expectEqual(at_comptime.extra_colors, at_run_time.extra_colors);
 }
@@ -825,8 +826,8 @@ test "text roles take the text tier, outlines and the focus ring the non-text ti
     try testing.expectEqual(null, zui_design.tierOf(.outline_muted));
     try testing.expectEqual(null, zui_design.tierOf(.scrim));
     try testing.expectEqual(null, zui_design.tierOf(.accent));
-    try testing.expectEqual(contrast_solver.Target{ .lightness_contrast = 90, .ratio = 7 }, contrast_solver.Tier.text.target(.high));
-    try testing.expectEqual(contrast_solver.Target{ .lightness_contrast = 45, .ratio = 3 }, contrast_solver.Tier.non_text.target(.normal));
+    try testing.expectEqual(contrast_solver.Target{ .lightness_contrast = 90, .ratio = 7 }, contrast_solver.Tier.text.target(1));
+    try testing.expectEqual(contrast_solver.Target{ .lightness_contrast = 45, .ratio = 3 }, contrast_solver.Tier.non_text.target(0));
     for (zui_design.checked_pairs) |pair| try testing.expect(zui_design.tierOf(pair.foreground) != null);
     for (zui_design.checked_pairs, 0..) |pair, index| {
         for (zui_design.checked_pairs[index + 1 ..]) |other| try testing.expect(!std.meta.eql(pair, other));
@@ -837,7 +838,7 @@ test "text roles take the text tier, outlines and the focus ring the non-text ti
     try testing.expectEqual(22, zui_design.checked_pairs.len);
 }
 
-fn expectEveryPairMeetsItsTarget(tokens: *const Tokens, contrast_setting: zui.Environment.Contrast) !void {
+fn expectEveryPairMeetsItsTarget(tokens: *const Tokens, contrast_setting: f32) !void {
     for ([_]zui.WidgetState{ .idle, .hovered, .focused, .pressed }) |state| {
         const colors = tokens.colors.get(state);
         for (zui_design.checked_pairs) |pair| {
@@ -948,6 +949,69 @@ test "a seed of every hue meets every target in every state of every scheme, wit
     }
 }
 
+test "the contrast dial is at the system's end while it follows, stays where the user sets it, and follows again when set back" {
+    var environment: zui.Environment = .{ .contrast = .high };
+    var choices: zui_design.Choices = .{};
+    try testing.expectEqual(@as(f32, 1), zui_design.Preferences.from(&environment, choices).contrast);
+    choices.contrast = 0.5;
+    try testing.expectEqual(@as(f32, 0.5), zui_design.Preferences.from(&environment, choices).contrast);
+    environment.apply(.{ .contrast = .normal });
+    try testing.expectEqual(@as(f32, 0.5), zui_design.Preferences.from(&environment, choices).contrast);
+    choices.contrast = null;
+    try testing.expectEqual(@as(f32, 0), zui_design.Preferences.from(&environment, choices).contrast);
+    environment.apply(.{ .contrast = .high });
+    try testing.expectEqual(@as(f32, 1), zui_design.Preferences.from(&environment, choices).contrast);
+}
+
+test "a contrast outside the dial is taken at its nearer end at run time" {
+    for ([_][2]f32{ .{ -0.5, 0 }, .{ 1.5, 1 } }) |outside_and_end| {
+        var outside: Tokens = .{};
+        var at_end: Tokens = .{};
+        _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = outside_and_end[0] }, &outside);
+        _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = outside_and_end[1] }, &at_end);
+        try testing.expectEqual(at_end.colors, outside.colors);
+        try testing.expectEqual(at_end.outline_width, outside.outline_width);
+    }
+}
+
+test "a contrast between the dial's ends places every rule in proportion, the page's move included" {
+    const light = palettesOf(harbor.seeds, .{ .contrast = 0 }).get(.idle);
+    const halfway = palettesOf(harbor.seeds, .{ .contrast = 0.5 }).get(.idle);
+    const high = palettesOf(harbor.seeds, .{ .contrast = 1 }).get(.idle);
+    for ([_]design.ColorRole{ .background, .surface_sunken, .outline_muted }) |role| {
+        const between = (light.get(role).color.lightness + high.get(role).color.lightness) / 2;
+        try testing.expectApproxEqAbs(between, halfway.get(role).color.lightness, 0.0001);
+    }
+    try testing.expect(halfway.get(.background).color.lightness > light.get(.background).color.lightness);
+}
+
+test "a repair gives the contrast it was solved at, its scheme the nearer end, and a design between the ends is repaired at comptime too" {
+    const yellow = comptime zui.Color.rgb(0xffff00);
+    for ([_]f32{ 0.3, 0.7 }) |contrast_dial| {
+        var tokens: Tokens = .{};
+        const repairs = zui_design.resolve(harbor, .{ .contrast = contrast_dial, .factors = withAccent(yellow) }, &tokens);
+        const repair = repairs.slice()[0];
+        try testing.expectEqual(contrast_dial, repair.contrast);
+        try testing.expectEqual(if (contrast_dial < 0.5) zui_design.Scheme.light else .light_high_contrast, repair.scheme);
+        try testing.expectEqual(contrast_solver.Tier.text.target(contrast_dial), repair.target);
+        try expectEveryPairMeetsItsTarget(&tokens, contrast_dial);
+    }
+    const resolved_between_the_ends = comptime between: {
+        var at_comptime: Tokens = .{};
+        _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = 0.5 }, &at_comptime);
+        break :between at_comptime;
+    };
+    try expectEveryPairMeetsItsTarget(&resolved_between_the_ends, 0.5);
+}
+
+test "at a contrast of c no outline is narrower than c, so none narrower than 1 at the high end" {
+    try testing.expectEqual(@as(f32, 1), zui_design.borderWidthsOf(.none, 1).outline);
+    try testing.expectEqual(@as(f32, 0.5), zui_design.borderWidthsOf(.none, 0.5).outline);
+    try testing.expectEqual(@as(f32, 0), zui_design.borderWidthsOf(.none, 0).outline);
+    try testing.expectEqual(@as(f32, 1), zui_design.borderWidthsOf(.thin, 0.5).outline);
+    try testing.expectEqual(@as(f32, 2), zui_design.borderWidthsOf(.thick, 1).outline);
+}
+
 test "a chosen pure yellow accent keeps its lightness, and its pair is repaired and reported" {
     const yellow = comptime zui.Color.rgb(0xffff00);
     var tokens: Tokens = .{};
@@ -961,7 +1025,7 @@ test "a chosen pure yellow accent keeps its lightness, and its pair is repaired 
     try testing.expectApproxEqAbs(oklab.oklchOfColor(yellow).lightness, repair.background_moved.?.from, 0.0001);
     try testing.expect(repair.background_moved.?.to < repair.background_moved.?.from);
     try testing.expectEqual(0, repairs.dropped);
-    try expectEveryPairMeetsItsTarget(&tokens, .normal);
+    try expectEveryPairMeetsItsTarget(&tokens, 0);
 
     const repaired_at_comptime = comptime repaired: {
         var at_comptime: Tokens = .{};
@@ -984,7 +1048,7 @@ test "passingLightness keeps a passing color and finds the nearest lightness tha
     const white: design.Oklch = .{ .lightness = 1, .chroma = 0, .hue = 0 };
     const dark_grey: design.Oklch = .{ .lightness = 0.2, .chroma = 0, .hue = 0 };
     const mid_blue: design.Oklch = .{ .lightness = 0.65, .chroma = 0.12, .hue = 250 };
-    const body = contrast_solver.Tier.text.target(.normal);
+    const body = contrast_solver.Tier.text.target(0);
     try testing.expectEqual(0.2, zui_design.passingLightness(dark_grey, white, .foreground, body).?);
 
     const darker = zui_design.passingLightness(mid_blue, white, .foreground, body).?;
@@ -997,12 +1061,12 @@ test "passingLightness keeps a passing color and finds the nearest lightness tha
 
     const lighter_background = zui_design.passingLightness(dark_grey, mid_blue, .background, body).?;
     try testing.expect(lighter_background > mid_blue.lightness);
-    try testing.expectEqual(null, zui_design.passingLightness(.{ .lightness = 0.5, .chroma = 0, .hue = 0 }, white, .background, contrast_solver.Tier.text.target(.high)));
+    try testing.expectEqual(null, zui_design.passingLightness(.{ .lightness = 0.5, .chroma = 0, .hue = 0 }, white, .background, contrast_solver.Tier.text.target(1)));
 }
 
 test "repairs past capacity are counted as dropped" {
     var repairs: zui_design.Repairs = .{};
-    const repair: zui_design.Repair = .{ .foreground = .on_accent, .background = .accent, .scheme = .dark, .target = contrast_solver.Tier.text.target(.normal), .before = .{ .lightness_contrast = 50, .ratio = 3 } };
+    const repair: zui_design.Repair = .{ .foreground = .on_accent, .background = .accent, .scheme = .dark, .contrast = 0, .target = contrast_solver.Tier.text.target(0), .before = .{ .lightness_contrast = 50, .ratio = 3 } };
     for (0..zui_design.Repairs.capacity + 3) |_| repairs.record(repair);
     try testing.expectEqual(zui_design.Repairs.capacity, repairs.slice().len);
     try testing.expectEqual(3, repairs.dropped);
@@ -1076,7 +1140,7 @@ test "status fills that collapse are moved apart, keeping their contrast, and re
     var red_success = harbor;
     red_success.seeds.success_hue = 20;
     var tokens: Tokens = .{};
-    const repairs = zui_design.resolve(red_success, .{ .contrast = .high }, &tokens);
+    const repairs = zui_design.resolve(red_success, .{ .contrast = 1 }, &tokens);
     try testing.expectEqual(1, repairs.slice().len);
     const repair = repairs.slice()[0];
     try testing.expectEqual(.color_adjustment, repair.kind);
@@ -1087,7 +1151,7 @@ test "status fills that collapse are moved apart, keeping their contrast, and re
     try testing.expectEqual(null, repair.foreground_moved);
     try testing.expect(repair.background_moved.?.to > repair.background_moved.?.from);
     try expectStatusRolesApart(&tokens, zui_design.least_lightness_difference);
-    try expectEveryPairMeetsItsTarget(&tokens, .high);
+    try expectEveryPairMeetsItsTarget(&tokens, 1);
 }
 
 test "status fills no lightness can part while keeping their contrast are reported as needing a cue" {
@@ -1097,13 +1161,13 @@ test "status fills no lightness can part while keeping their contrast are report
         shades.getPtr(zui_design.partnerOf(role)).color = .{ .lightness = 0, .chroma = 0, .hue = 0 };
     }
     var repairs: zui_design.Repairs = .{};
-    color_adjustment.separateStatusRoles(&shades, .light, zui_design.least_lightness_difference, &.{}, &repairs);
+    color_adjustment.separateStatusRoles(&shades, zui_design.Scheme.light.dialed(), zui_design.least_lightness_difference, &.{}, &repairs);
     var needing_cue: usize = 0;
     for (repairs.slice()) |repair| needing_cue += @intFromBool(repair.kind == .needs_non_color_cue);
     try testing.expect(needing_cue > 0);
     for (color_adjustment.status_roles) |role| {
         const text = shades.get(zui_design.partnerOf(role)).color;
-        try testing.expect(zui_design.Contrast.ofShades(text, shades.get(role).color).meets(contrast_solver.Tier.text.target(.normal)));
+        try testing.expect(zui_design.Contrast.ofShades(text, shades.get(role).color).meets(contrast_solver.Tier.text.target(0)));
     }
 }
 
@@ -1116,7 +1180,7 @@ fn simulatedChromaticDistance(first: zui.Color, second: zui.Color, deficiency: z
     return @sqrt(green_red * green_red + blue_yellow * blue_yellow);
 }
 
-fn statusChromaticDistance(first: design.ColorRole, second: design.ColorRole, chosen: zui_design.ColorAdjustment, deficiency: zui_design.Deficiency, theme: zui.Environment.Theme, contrast_setting: zui.Environment.Contrast) f32 {
+fn statusChromaticDistance(first: design.ColorRole, second: design.ColorRole, chosen: zui_design.ColorAdjustment, deficiency: zui_design.Deficiency, theme: zui.Environment.Theme, contrast_setting: f32) f32 {
     var tokens: Tokens = .{};
     _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_adjustment = chosen }, &tokens);
     const idle = tokens.colors.get(.idle);
@@ -1135,7 +1199,7 @@ test "a chosen color adjustment moves the status hues off its confused axis, or 
                 const unadjusted = statusChromaticDistance(first, second, .off, deficiency, theme, contrast_setting);
                 const adapted = statusChromaticDistance(first, second, chosen, deficiency, theme, contrast_setting);
                 if (adapted <= unadjusted) {
-                    std.debug.print("{t} {t} {t}: {t} and {t} {d:.3} -> {d:.3}\n", .{ chosen, theme, contrast_setting, first, second, unadjusted, adapted });
+                    std.debug.print("{t} {t} {d}: {t} and {t} {d:.3} -> {d:.3}\n", .{ chosen, theme, contrast_setting, first, second, unadjusted, adapted });
                     return error.TestUnexpectedResult;
                 }
             }
@@ -1167,7 +1231,7 @@ test "a chosen color adjustment is adapted for, never fatally, at comptime" {
     };
     try testing.expect(repaired > 0);
     var tokens: Tokens = .{};
-    const repairs = zui_design.resolve(harbor, .{ .contrast = .high, .color_adjustment = .monochrome }, &tokens);
+    const repairs = zui_design.resolve(harbor, .{ .contrast = 1, .color_adjustment = .monochrome }, &tokens);
     for (repairs.slice()) |repair| try testing.expectEqual(.color_adjustment, repair.kind);
 }
 

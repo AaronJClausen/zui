@@ -100,7 +100,6 @@ pub fn Using(comptime kit: type) type {
         /// row kept a name from before the settings were `zui_design`'s;
         /// any other setting's are `settings_<setting>`.
         const word_stems = .{
-            .contrast = "settings_high_contrast",
             .color_adjustment = "settings_color_adjustments",
             .reduced_motion = "settings_reduce_motion",
             .reduced_transparency = "settings_reduce_transparency",

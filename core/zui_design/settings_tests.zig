@@ -188,7 +188,7 @@ test "a need that follows the system reads it through its description" {
     const preferences: zui_design.Preferences = .from(&environment, .{});
     try testing.expectEqual(zui.Color.rgb(0x3584e4), preferences.system_accent.?);
     try testing.expect(preferences.reduced_motion and preferences.reduced_transparency);
-    try testing.expectEqual(zui.Environment.Contrast.high, preferences.contrast);
+    try testing.expectEqual(@as(f32, 1), preferences.contrast);
 }
 
 test "resolve allocates nothing and runs at comptime for a design at every named density" {

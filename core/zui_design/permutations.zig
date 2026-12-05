@@ -54,6 +54,7 @@ pub const BorderWidthStep = enum {
 /// defaults are what a user who changed nothing sees.
 pub const Axes = struct {
     theme: zui.Environment.Theme = .light,
+    /// The contrast dial's ends: `.normal` at 0, `.high` at 1.
     contrast: zui.Environment.Contrast = .normal,
     /// The spacing step each density names.
     spacing: Density = .comfortable,
@@ -75,7 +76,7 @@ pub const Axes = struct {
     pub fn preferences(self: Axes, presets: Factors, base: zui_design.Preferences) zui_design.Preferences {
         var result = base;
         result.theme = self.theme;
-        result.contrast = self.contrast;
+        result.contrast = zui_design.contrastDialOf(self.contrast);
         result.text_scale = self.text_scale.factor();
         result.reduced_transparency = self.reduced_transparency;
         result.color_adjustment = self.color_adjustment;

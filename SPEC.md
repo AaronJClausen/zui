@@ -6313,14 +6313,13 @@ its cue:
 
 ### 18.3 Preferences and resolution
 
-*(Partly planned: `11-polish:70-contrast-dial` and
-`11-polish:73-translucent-surfaces` give `Choices` and `Preferences`
-their dials, `11-polish:71-page-color` the page, and
-`17-draw:09-color-filter` the filter's three switches. Today they hold
-the factors, the pointer and the system's accent as below, but a
-`contrast` of `normal` or `high` and `reduced_transparency`, a switch,
-where `contrast` and `transparency` are dials, no page and none of the
-filter's switches; ARCHITECTURE.md §7 lists the difference.)*
+*(Partly planned: `11-polish:73-translucent-surfaces` gives `Choices`
+and `Preferences` their transparency dial, `11-polish:71-page-color` the
+page, and `17-draw:09-color-filter` the filter's three switches. Today
+they hold the factors, the contrast dial, the pointer and the system's
+accent as below, but `reduced_transparency`, a switch, where
+`transparency` is a dial, no page and none of the filter's switches;
+ARCHITECTURE.md §7 lists the difference.)*
 
 ```zig
 pub const Choices = struct {
@@ -6448,7 +6447,7 @@ if (!std.meta.eql(preferences, app.preferences)) {
   fill as it is, its lightness included; the design's accent seed gives
   only its hue and chroma.
 
-- **From bases** *(the dials planned: `11-polish:70-contrast-dial` and
+- **From bases** *(the transparency dial planned:
   `11-polish:73-translucent-surfaces`, and the page a user chooses:
   `11-polish:71-page-color`)*. Every color is computed from five bases,
   in place of a table of lightness per role and scheme. A design gives
@@ -6591,14 +6590,13 @@ if (!std.meta.eql(preferences, app.preferences)) {
   | disabled | none: disabled text is not required to be read | |
 
   Both are measured on the color as it is encoded in sRGB, its alpha
-  ignored. *(Planned: `11-polish:70-contrast-dial`.)* Contrast is a
-  dial, `Preferences.contrast`, whose ends are these two columns:
-  between them each target lies in proportion, so at 0.5 body text needs
-  Lc 82.5 and 5.75:1, and no value asks less than the normal column.
-  *(Planned: `11-polish:73-translucent-surfaces`.)* Text on a
-  translucent surface is measured composited over the worst backdrop it
-  may lie over (§18.9), not on the surface's color alone. Each `on_*`
-  role is text; `outline` and `focus` are the non-text tier;
+  ignored. Contrast is a dial, `Preferences.contrast`, whose ends are
+  these two columns: between them each target lies in proportion, so at
+  0.5 body text needs Lc 82.5 and 5.75:1, and no value asks less than
+  the normal column. *(Planned: `11-polish:73-translucent-surfaces`.)*
+  Text on a translucent surface is measured composited over the worst
+  backdrop it may lie over (§18.9), not on the surface's color alone.
+  Each `on_*` role is text; `outline` and `focus` are the non-text tier;
   `outline_muted`, the surfaces, the fills, `scrim`, `shadow` and `rim`
   have no target. `on_surface` is checked on every surface it is drawn
   on, `background`, `surface`, `surface_raised`, `surface_sunken`,
@@ -6640,10 +6638,9 @@ if (!std.meta.eql(preferences, app.preferences)) {
   `Repairs`: what was measured (contrast, color vision, or a pair that
   needs a cue that is not color), the pair, the scheme, its contrast or
   its nearest simulation before, and the lightness each side took, the
-  first 32 kept and the rest counted as dropped. *(Planned:
-  `11-polish:70-contrast-dial`.)* A repair also gives the contrast it
-  was solved at, and its scheme names the rules and the nearer end of
-  the dial.
+  first 32 kept and the rest counted as dropped. A repair also gives the
+  contrast it was solved at, and its scheme names the rules and the
+  nearer end of the dial.
 
 - **Color vision.** Each color is simulated, as it is encoded in sRGB,
   under protanopia, deuteranopia, tritanopia and achromatopsia (Machado
@@ -6956,9 +6953,8 @@ scale (1, 1.5, 2), color adjustment, reading direction, corner
 preference, border width, reduced transparency, each `WidgetState`, and
 its content.
 
-*(Planned: `11-polish:70-contrast-dial`,
-`11-polish:73-translucent-surfaces`.)* With the factors and the dials,
-`Axes` is, in this order:
+*(Planned: `11-polish:73-translucent-surfaces`, for `transparency`.)*
+With the factors and the dials, `Axes` is, in this order:
 
 | Axis | Values | Of |
 |---|---|---|

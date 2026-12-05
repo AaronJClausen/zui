@@ -12,5 +12,5 @@ const red_success: zui.design.Design = .{
 
 comptime {
     var tokens: zui.design.Tokens(zui.Context(.{}), void) = .{};
-    _ = zui_design.resolve(red_success, .{ .contrast = .high }, &tokens);
+    _ = zui_design.resolve(red_success, .{ .contrast = zui_design.contrastDialOf(.high) }, &tokens);
 }

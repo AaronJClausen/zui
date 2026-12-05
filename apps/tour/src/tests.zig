@@ -736,7 +736,7 @@ test "reduced motion fixed by the user holds through the system's changes, and s
     try testing.expect(!app.appearance.preferences.?.reduced_motion);
 }
 
-test "Color adjustments and High contrast are changed by keyboard, in pixels and in cells" {
+test "Color adjustments and the contrast dial are changed by keyboard, in pixels and in cells" {
     inline for (.{ FakeRenderer(true, .pixel_grid), FakeRenderer(true, cells) }) |Renderer| {
         const kit = KitFor(Renderer);
         var driven: Driven(kit) = .{};
@@ -747,20 +747,23 @@ test "Color adjustments and High contrast are changed by keyboard, in pixels and
         app.screens.settings.section = .accessibility;
         try driven.frames(2);
         const accessibility = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
-        try testing.expect(textOf(accessibility, "High contrast"));
+        try testing.expect(textOf(accessibility, "Contrast"));
         try testing.expect(textOf(accessibility, "Color adjustments"));
         try testing.expect(textStartingWith(accessibility, "Hold the colors") != null);
         try testing.expect(!textOf(accessibility, "Color vision"));
 
         const contrast = tour.settings_accessibility_id.child("contrast");
-        try testing.expect(try driven.tabReaches(contrast.indexedChild("segment", 0), 60));
+        try testing.expect(try driven.tabReaches(contrast.child("system"), 60));
+        try driven.press(&.{.space});
+        try testing.expectEqual(@as(?f32, 0), app.appearance.choices.contrast);
+        try testing.expect(try driven.tabReaches(contrast, 2));
         try driven.press(&.{.right});
-        try testing.expectEqual(@as(?zui.Environment.Contrast, .normal), app.appearance.choices.contrast);
-        try driven.press(&.{.right});
-        try testing.expectEqual(@as(?zui.Environment.Contrast, .high), app.appearance.choices.contrast);
-        try driven.press(&.{.left});
-        try driven.press(&.{.left});
-        try testing.expectEqual(@as(?zui.Environment.Contrast, null), app.appearance.choices.contrast);
+        const turned_up = app.appearance.choices.contrast.?;
+        try testing.expect(turned_up > 0 and turned_up < 0.1);
+        try testing.expectEqual(turned_up, app.appearance.preferences.?.contrast);
+        try testing.expect(try driven.tabReaches(contrast.child("system"), 60));
+        try driven.press(&.{.space});
+        try testing.expectEqual(@as(?f32, null), app.appearance.choices.contrast);
 
         try testing.expect(try driven.tabReaches(tour.settings_accessibility_id.child("color_adjustment"), 60));
         inline for (.{ .red_green_protan, .red_green_deutan, .blue_yellow, .monochrome }, .{ "Red–green (protan)", "Red–green (deutan)", "Blue–yellow (tritan)", "Monochrome" }) |expected, label| {
@@ -791,7 +794,7 @@ test "every preference the system reports offers the system's first, saying what
     app.screens.settings.section = .accessibility;
     _ = try driven.frames(2);
     const accessibility = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
-    inline for (.{ "System (On)", "System (Off)", "System (125%)", "System (Standard)" }) |expected| {
+    inline for (.{ "System (100%)", "System (On)", "System (Off)", "System (125%)", "System (Standard)" }) |expected| {
         if (!textOf(accessibility, expected)) {
             std.debug.print("no \"{s}\" in Accessibility\n", .{expected});
             return error.NoSystemOption;
@@ -1336,14 +1339,14 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
     const before_preferences = harness.tour.appearance.preferences.?;
     try testing.expectEqual(null, before_preferences.factors);
 
-    harness.tour.appearance.choices = .{ .color_adjustment = .red_green_protan, .contrast = .high, .text_scale = 1.5 };
+    harness.tour.appearance.choices = .{ .color_adjustment = .red_green_protan, .contrast = 1, .text_scale = 1.5 };
     harness.tour.appearance.write(.density, .compact);
     const audited = harness.frameToAudit(.settings, .light);
     defer harness.ui.release(audited);
     const after = harness.tour.appearance.preferences.?;
     try testing.expectEqual(zui.design.Density.compact, zui_design.densityOf(after.factors.?).?);
     try testing.expectEqual(zui_design.ColorAdjustment.red_green_protan, after.color_adjustment);
-    try testing.expectEqual(zui.Environment.Contrast.high, after.contrast);
+    try testing.expectEqual(@as(f32, 1), after.contrast);
     try testing.expectEqual(@as(f32, 1.5), after.text_scale);
     try testing.expectEqual(zui.Environment.Contrast.normal, harness.ui.environment().contrast);
     const tokens = &harness.tour.appearance.tokens;

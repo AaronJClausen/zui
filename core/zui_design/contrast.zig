@@ -48,17 +48,30 @@ pub const Tier = enum {
     /// Icons, outlines that show a state, and the focus ring.
     non_text,
 
-    pub fn target(self: Tier, contrast: zui.Environment.Contrast) Target {
+    /// The least contrast this tier needs at `contrast_dial`, from 0,
+    /// normal contrast's targets, to 1, high contrast's, in proportion
+    /// between, so no position asks less than normal's.
+    pub fn target(self: Tier, contrast_dial: f32) Target {
+        const at_normal = self.targetAtEnd(.normal);
+        const at_high = self.targetAtEnd(.high);
+        return .{
+            .lightness_contrast = palette.proportionally(at_normal.lightness_contrast, at_high.lightness_contrast, contrast_dial),
+            .ratio = palette.proportionally(at_normal.ratio, at_high.ratio, contrast_dial),
+        };
+    }
+
+    /// The least contrast this tier needs at one end of the dial.
+    pub fn targetAtEnd(self: Tier, end: zui.Environment.Contrast) Target {
         return switch (self) {
-            .text => switch (contrast) {
+            .text => switch (end) {
                 .normal => .{ .lightness_contrast = 75, .ratio = 4.5 },
                 .high => .{ .lightness_contrast = 90, .ratio = 7 },
             },
-            .large_text => switch (contrast) {
+            .large_text => switch (end) {
                 .normal => .{ .lightness_contrast = 60, .ratio = 3 },
                 .high => .{ .lightness_contrast = 75, .ratio = 4.5 },
             },
-            .non_text => switch (contrast) {
+            .non_text => switch (end) {
                 .normal => .{ .lightness_contrast = 45, .ratio = 3 },
                 .high => .{ .lightness_contrast = 60, .ratio = 4.5 },
             },
@@ -118,8 +131,9 @@ pub const Pair = struct {
     foreground: ColorRole,
     background: ColorRole,
 
-    pub fn target(self: Pair, contrast: zui.Environment.Contrast) Target {
-        return tierOf(self.foreground).?.target(contrast);
+    /// Its foreground's tier's target at `contrast_dial`.
+    pub fn target(self: Pair, contrast_dial: f32) Target {
+        return tierOf(self.foreground).?.target(contrast_dial);
     }
 };
 
@@ -165,7 +179,7 @@ fn pairOf(role: ColorRole) ?Pair {
 /// solved first so the other text on that background is solved against
 /// where it lands; a pinned background moves its foreground alone. A pair
 /// that is still short of its target is recorded as `.pinned`.
-pub fn solve(shades: *palette.Palette, scheme: palette.Scheme, pinned: *const pins.PinnedRoles, repairs: *Repairs) void {
+pub fn solve(shades: *palette.Palette, scheme: palette.DialedScheme, pinned: *const pins.PinnedRoles, repairs: *Repairs) void {
     if (pinned.any) for (checked_pairs) |pair| {
         if (pinned.get(pair.foreground) != .free and pinned.get(pair.background) == .free) solvePair(shades, pair, scheme, pinned, repairs);
     };
@@ -174,11 +188,11 @@ pub fn solve(shades: *palette.Palette, scheme: palette.Scheme, pinned: *const pi
     }
 }
 
-fn solvePair(shades: *palette.Palette, pair: Pair, scheme: palette.Scheme, pinned: *const pins.PinnedRoles, repairs: *Repairs) void {
+fn solvePair(shades: *palette.Palette, pair: Pair, scheme: palette.DialedScheme, pinned: *const pins.PinnedRoles, repairs: *Repairs) void {
     const foreground_pinning = pinned.get(pair.foreground);
     const background_pinning = pinned.get(pair.background);
     if (foreground_pinning == .unchecked or background_pinning == .unchecked) return;
-    const target = pair.target(scheme.environmentContrast());
+    const target = pair.target(scheme.contrast);
     const foreground = shades.getPtr(pair.foreground);
     const background = shades.getPtr(pair.background);
     const before: Contrast = .ofShades(foreground.color, background.color);
@@ -186,7 +200,8 @@ fn solvePair(shades: *palette.Palette, pair: Pair, scheme: palette.Scheme, pinne
     var repair: repairs_file.Repair = .{
         .foreground = pair.foreground,
         .background = pair.background,
-        .scheme = scheme,
+        .scheme = scheme.nearerEnd(),
+        .contrast = scheme.contrast,
         .target = target,
         .before = before,
         .foreground_pinned = foreground_pinning != .free,
@@ -251,13 +266,13 @@ pub fn moveUntilMet(foreground: *Oklch, background: *Oklch, target: Target) Move
 /// role whose pairs pass at the full layers takes them; one that would keep
 /// less than `least_visible_layer_share` moves toward white or black, away
 /// from its partner, instead, when that passes.
-pub fn layerShares(idle: palette.Palette, scheme: palette.Scheme) palette.LayerShares {
+pub fn layerShares(idle: palette.Palette, scheme: palette.DialedScheme) palette.LayerShares {
     var idle_encoded: std.EnumArray(ColorRole, zui.Color) = undefined;
     for (std.enums.values(ColorRole)) |role| idle_encoded.set(role, encoded(idle.get(role).color));
     var shares: palette.LayerShares = .initFill(1);
     for (std.enums.values(ColorRole)) |role| {
         if (!palette.isLayered(role)) continue;
-        const layer: LayerCheck = .{ .idle = &idle, .idle_encoded = &idle_encoded, .role = role, .contrast = scheme.environmentContrast() };
+        const layer: LayerCheck = .{ .idle = &idle, .idle_encoded = &idle_encoded, .role = role, .contrast_dial = scheme.contrast };
         if (layer.passesAt(1)) continue;
         var failing: f32 = 1;
         var passing: f32 = 0;
@@ -307,7 +322,7 @@ const LayerCheck = struct {
     idle: *const palette.Palette,
     idle_encoded: *const std.EnumArray(ColorRole, zui.Color),
     role: ColorRole,
-    contrast: zui.Environment.Contrast,
+    contrast_dial: f32,
 
     fn passesAt(self: LayerCheck, share: f32) bool {
         const own = self.idle.get(self.role);
@@ -318,7 +333,7 @@ const LayerCheck = struct {
         for (checked_pairs) |pair| {
             if (pair.background != self.role) continue;
             const contrast: Contrast = .of(self.idle_encoded.get(pair.foreground), pressed_encoded);
-            if (!contrast.meets(pair.target(self.contrast))) return false;
+            if (!contrast.meets(pair.target(self.contrast_dial))) return false;
         }
         return true;
     }
@@ -333,7 +348,7 @@ pub const Side = enum { foreground, background };
 /// even white or black on that side fails.
 ///
 /// ```zig
-/// const on_accent = passingLightness(on_accent_shade, accent_shade, .foreground, Tier.text.target(.normal)) orelse unreachable;
+/// const on_accent = passingLightness(on_accent_shade, accent_shade, .foreground, Tier.text.target(0)) orelse unreachable;
 /// ```
 pub fn passingLightness(foreground: Oklch, background: Oklch, moved: Side, target: Target) ?f32 {
     const moving, const fixed = switch (moved) {

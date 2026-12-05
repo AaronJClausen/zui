@@ -12,5 +12,5 @@ const grey_raised_surface: zui.design.Design = .{
 
 comptime {
     var tokens: zui.design.Tokens(zui.Context(.{}), void) = .{};
-    _ = zui_design.resolve(grey_raised_surface, .{ .theme = .dark, .contrast = .high }, &tokens);
+    _ = zui_design.resolve(grey_raised_surface, .{ .theme = .dark, .contrast = zui_design.contrastDialOf(.high) }, &tokens);
 }

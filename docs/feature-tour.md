@@ -2933,18 +2933,18 @@ color whose lightness is read too: the surfaces, their text and
 outlines, and the containers lie at offsets from the page, the neutral
 ones on its hue and chroma, and the fills lie on their seeds' tonal
 ramps. A page at L 0.70 or above takes light's rules and a darker one
-dark's, high contrast moves the page toward white or black, and a design
-that gives no page has zui's, L 0.979 and 0.185 on its neutral seed. A
-hovered, focused or pressed fill moves toward the role drawn on it, and
-a disabled one greys and fades. Spacing comes from the spacing step, one
-of five, which moves the small tiers further than the large so grouping
-survives a compact layout; corners come from the design's shape table,
-every role moved with the control's corner radius; target floors stay at
-24 units, 44 for a coarse pointer, and the focus ring at 2 wide and 2
-out from the part it rings, at every spacing; and a part that draws text
-pads by half of the user's text scale past 1, so large text has room.
-Each type role is a step of the design's scale, sized by its font's
-x-height when the design is given the face's metrics
+dark's, the contrast dial moves the page toward white or black, and a
+design that gives no page has zui's, L 0.979 and 0.185 on its neutral
+seed. A hovered, focused or pressed fill moves toward the role drawn on
+it, and a disabled one greys and fades. Spacing comes from the spacing
+step, one of five, which moves the small tiers further than the large so
+grouping survives a compact layout; corners come from the design's shape
+table, every role moved with the control's corner radius; target floors
+stay at 24 units, 44 for a coarse pointer, and the focus ring at 2 wide
+and 2 out from the part it rings, at every spacing; and a part that
+draws text pads by half of the user's text scale past 1, so large text
+has room. Each type role is a step of the design's scale, sized by its
+font's x-height when the design is given the face's metrics
 (`.faces.regular = .of(text.fontMetrics(body).?)`), so two faces look
 one size, and each has an italic for emphasis in `italic_text_styles`,
 set in the design's `italic` or `strong_italic` font and sized by that
@@ -2956,20 +2956,20 @@ allocates nothing, and runs at comptime as well as at run time, so a
 design's dark high-contrast tokens can be a constant. Every pair of a
 role on its partner is held to APCA's lightness contrast and WCAG 2's
 ratio at once: Lc 75 and 4.5:1 for text, Lc 45 and 3:1 for outlines and
-the focus ring, more under high contrast, in every state's layer. A
-design whose own seeds or pages miss a target fails to compile with a
-message naming the pair, the scheme and the lightness that would pass,
-as does a light page below L 0.70 or a dark one at or above it; a color
-that arrives at run time, such as the user's accent, keeps its own
-lightness and is moved until it passes, and `resolve` returns each
-repair. Under simulated protanopia, deuteranopia, tritanopia and
-achromatopsia, the danger, warning and success fills stay at least 0.15
-apart in lightness, so they can be told apart without their hue; a user
-who turned on a color adjustment (`Preferences.color_adjustment`:
-`red_green_protan`, `red_green_deutan`, `blue_yellow` or `monochrome`;
-`off` by default) gets status hues moved off the axis they confuse, or
-the fills held further apart. Pairs your components list in
-`zuiDistinguish` are checked against your design with
+the focus ring, and up to Lc 90 and 7:1, and Lc 60 and 4.5:1, at high
+contrast, in every state's layer. A design whose own seeds or pages miss
+a target fails to compile with a message naming the pair, the scheme and
+the lightness that would pass, as does a light page below L 0.70 or a
+dark one at or above it; a color that arrives at run time, such as the
+user's accent, keeps its own lightness and is moved until it passes, and
+`resolve` returns each repair. Under simulated protanopia, deuteranopia,
+tritanopia and achromatopsia, the danger, warning and success fills stay
+at least 0.15 apart in lightness, so they can be told apart without
+their hue; a user who turned on a color adjustment
+(`Preferences.color_adjustment`: `red_green_protan`, `red_green_deutan`,
+`blue_yellow` or `monochrome`; `off` by default) gets status hues moved
+off the axis they confuse, or the fills held further apart. Pairs your
+components list in `zuiDistinguish` are checked against your design with
 `zui_design.checkDistinguished`, and one that would look alike without
 color fails to compile unless a part names its `.cue`.
 
@@ -2978,9 +2978,18 @@ reduced motion, reduced transparency and accent, follows the system
 while its field of `zui_design.Choices` is null and is the user's once
 set: `choices.theme = .dark` fixes the theme, and `choices.theme = null`
 follows the system's again from the next `Preferences.from`, whatever
-the system says by then. Core's motion and the widgets read reduced
-motion from the environment, so an application that fixes it also sends
-it there, as a `zui.EnvironmentChange` in its next record.
+the system says by then. Contrast is a dial, `Preferences.contrast` from
+0, normal contrast, to 1, high contrast: between them every target and
+every rule lies in proportion, so at 0.5 body text needs Lc 82.5 and
+5.75:1, and no value asks less than normal's. Following the system it is
+1 where the system asks for high contrast and 0 where it does not;
+`choices.contrast = 0.5` stays 0.5 whatever the system says. A design is
+proved at both ends when it is resolved at comptime; a value between is
+repaired at run time, each repair giving the contrast it was solved at,
+and `zui_appearance` draws the setting as a slider with "System" beside
+it. Core's motion and the widgets read reduced motion from the
+environment, so an application that fixes it also sends it there, as a
+`zui.EnvironmentChange` in its next record.
 
 `src/appearance.zig`
 
@@ -3004,7 +3013,12 @@ pub const Appearance = struct {
         if (self.preferences) |current| if (std.meta.eql(current, preferences)) return;
         self.preferences = preferences;
         const repairs = zui_design.resolve(darkroom, preferences, &self.tokens);
-        for (repairs.slice()) |repair| log.info("{t} on {t} repaired in {t}", .{ repair.foreground, repair.background, repair.scheme });
+        for (repairs.slice()) |repair| log.info("{t} on {t} repaired in {s} at contrast {d}", .{ repair.foreground, repair.background, repair.scheme.name(), repair.contrast });
+    }
+
+    /// Settings' contrast slider: null is its "System" checkbox, 0 to 1 the user's.
+    pub fn turnContrast(self: *Appearance, contrast: ?f32) void {
+        self.choices.contrast = contrast;
     }
 
     /// Settings' theme menu: null is its "System" item.
@@ -3015,7 +3029,7 @@ pub const Appearance = struct {
 
 pub const print_proof_tokens = proof: {
     var tokens: zui.design.Tokens(Ui, DarkroomRoles) = .{};
-    _ = zui_design.resolve(darkroom, .{ .contrast = .high }, &tokens);
+    _ = zui_design.resolve(darkroom, .{ .contrast = 1 }, &tokens);
     break :proof tokens;
 };
 
@@ -3113,11 +3127,12 @@ elevation's rim and a divider follow it down to none, and an outline of
 width 0 draws no border. Every other outline shows a state, a checkbox's
 edge or a selected radio's ring, and is drawn at
 `Tokens.state_outline_width`, never below 1; the focus ring is the wider
-of 2 and that width and 1 more, so it never reads as a border. At high
-contrast no outline is narrower than 1. The widgets' own widths, a
-checkbox's 1.5 or a slider thumb's 2, are multiples of the tokens, so at
-`thin` every command is what it was. The review sees each component at
-`none`, `thin` and `thick`.
+of 2 and that width and 1 more, so it never reads as a border. At a
+contrast of c no outline is narrower than c, so none is narrower than 1
+at high contrast. The widgets' own widths, a checkbox's 1.5 or a slider
+thumb's 2, are multiples of the tokens, so at `thin` every command is
+what it was. The review sees each component at `none`, `thin` and
+`thick`.
 
 `src/sidebar.zig`
 
@@ -3439,7 +3454,7 @@ measured against its target.
 ```zig
 pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
     var room: [64]zui_design.Finding = undefined;
-    var findings = zui_design.audit(frame, .fromTokens(&app.appearance.tokens, app.appearance.preferences.?.contrast), &room);
+    var findings = zui_design.audit(frame, .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast), &room);
     zui_design.auditDistinguished(&app.appearance.tokens, .{AlbumChip}, &findings);
     for (findings.slice()) |finding| switch (finding.measured) {
         .text_contrast => |measured| log.warn("text at element {?d}: Lc {d:.0}, needs {d:.0}", .{ finding.element, measured.measured.lightness_contrast, measured.target.lightness_contrast }),

@@ -19,4 +19,5 @@ test {
     _ = @import("alien_tests.zig");
     _ = @import("presets_tests.zig");
     _ = @import("colors_tests.zig");
+    _ = @import("contrast_dial_tests.zig");
 }

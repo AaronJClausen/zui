@@ -278,6 +278,30 @@ test "a range that follows the system shows its value, and moving it fixes one" 
     try testing.expect((try nodeOf(frame, settingId(.text_scale).child("system"))).state.checked != true);
 }
 
+test "contrast is a dial at the system's end until the user turns it, and follows the system again when set back" {
+    const Contrasted = App(.alone, &.{.contrast});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Contrasted = .{};
+    _ = try driver.frame(&app, Contrasted.declare, &.{.{ .environment = .{ .contrast = .high } }});
+    var frame = try driver.frame(&app, Contrasted.declare, &.{});
+    try testing.expectEqualStrings("System (100%)", (try nodeOf(frame, settingId(.contrast).child("system"))).label);
+    try testing.expectEqual(@as(f32, 1), app.state.preferences.?.contrast);
+    _ = try driver.focus(&app, Contrasted.declare, settingId(.contrast));
+    _ = try driver.pressKeys(&app, Contrasted.declare, &.{.left});
+    const turned_down = app.state.choices.contrast.?;
+    try testing.expect(turned_down < 1 and turned_down > 0.9);
+    _ = try driver.frame(&app, Contrasted.declare, &.{.{ .environment = .{ .contrast = .normal } }});
+    frame = try driver.frame(&app, Contrasted.declare, &.{});
+    try testing.expectEqual(turned_down, app.state.preferences.?.contrast);
+    _ = try driver.click(&app, Contrasted.declare, settingId(.contrast).child("system"));
+    _ = try driver.frame(&app, Contrasted.declare, &.{});
+    try testing.expectEqual(@as(?f32, null), app.state.choices.contrast);
+    try testing.expectEqual(@as(f32, 0), app.state.preferences.?.contrast);
+}
+
 test "a color takes a swatch, a color from its picker, and the system's again" {
     const Accented = App(.alone, &.{.accent});
     var fixture: Fixture = .{};
@@ -363,14 +387,14 @@ test "a panel's reset writes each listed setting back, and leaves the others" {
     zui_design.choose(&app.state.choices, app.state.presets(), .spacing, .roomy);
     zui_design.choose(&app.state.choices, app.state.presets(), .face, .monospace);
     zui_design.choose(&app.state.choices, app.state.presets(), .theme, .dark);
-    zui_design.choose(&app.state.choices, app.state.presets(), .contrast, .high);
+    zui_design.choose(&app.state.choices, app.state.presets(), .contrast, 1);
     frame = try driver.frame(&app, Reset.declare, &.{});
     try testing.expect(!(try nodeOf(frame, panel_id.child("reset"))).state.disabled);
     _ = try driver.click(&app, Reset.declare, panel_id.child("reset"));
     try testing.expectEqual(zui.design.Spacing.comfortable, app.state.factors().spacing);
     try testing.expectEqual(zui.design.Face.monospace, app.state.factors().face);
     try testing.expectEqual(@as(?zui.Environment.Theme, null), app.state.choices.theme);
-    try testing.expectEqual(@as(?zui.Environment.Contrast, .high), app.state.choices.contrast);
+    try testing.expectEqual(@as(?f32, 1), app.state.choices.contrast);
 }
 
 test "follow resolves the tokens only when the choices, the environment or the design change" {

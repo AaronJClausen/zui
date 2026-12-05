@@ -90,7 +90,7 @@ pub const settling_frames = 3;
 /// overlay lands in the frame it opens.
 const pinned_environment = [_]zui.EnvironmentChange{
     .{ .theme = preferences.theme },
-    .{ .contrast = preferences.contrast },
+    .{ .contrast = if (preferences.contrast >= 1) .high else .normal },
     .{ .text_scale = preferences.text_scale },
     .{ .reduced_motion = true },
     .{ .reduced_transparency = false },

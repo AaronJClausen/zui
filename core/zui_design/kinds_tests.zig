@@ -14,8 +14,8 @@ const every_scheme = std.enums.values(zui_design.Scheme);
 
 fn preferencesOf(scheme: zui_design.Scheme) zui_design.Preferences {
     return .{
-        .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark,
-        .contrast = scheme.environmentContrast(),
+        .theme = scheme.side(),
+        .contrast = zui_design.contrastDialOf(scheme.environmentContrast()),
     };
 }
 
@@ -63,7 +63,7 @@ test "a kind a role names takes that role's color, and the text of each emphasis
 test "the text of each emphasis meets its target on every kind, in every scheme" {
     for (every_scheme) |scheme| {
         const tokens = resolvedIn(scheme);
-        const target = zui_design.tierOf(.on_surface).?.target(scheme.environmentContrast());
+        const target = zui_design.tierOf(.on_surface).?.target(zui_design.contrastDialOf(scheme.environmentContrast()));
         for (design.SurfaceKind.all) |kind| {
             const colors = tokens.kind(kind);
             for (std.enums.values(design.Emphasis)) |emphasis| {

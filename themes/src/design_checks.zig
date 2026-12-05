@@ -49,11 +49,12 @@ pub fn preferencesOf(language: design.Design, scheme: zui_design.Scheme, density
     return preferencesFor(language, scheme, density, .off);
 }
 
-/// `language` at `density` in `scheme`, under `color_adjustment`.
+/// `language` at `density` in `scheme`, its end of the contrast dial,
+/// under `color_adjustment`.
 pub fn preferencesFor(language: design.Design, scheme: zui_design.Scheme, density: design.Density, color_adjustment: zui_design.ColorAdjustment) zui_design.Preferences {
     return .{
-        .theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark,
-        .contrast = scheme.environmentContrast(),
+        .theme = scheme.side(),
+        .contrast = scheme.dialed().contrast,
         .factors = factorsAt(language, density),
         .color_adjustment = color_adjustment,
     };
@@ -91,7 +92,7 @@ pub fn expectEveryPairMeetsItsTarget(language: design.Design) !void {
                 const colors = tokens.colors.get(.idle);
                 for (zui_design.checked_pairs) |pair| {
                     const measured: zui_design.Contrast = .of(colors.get(pair.foreground), colors.get(pair.background));
-                    if (!measured.meets(pair.target(scheme.environmentContrast()))) {
+                    if (!measured.meets(pair.target(scheme.dialed().contrast))) {
                         std.debug.print("{s}: {t} on {t} in {s} at {t} for {t} color adjustment is Lc {d:.1}, {d:.2}:1\n", .{ language.name, pair.foreground, pair.background, scheme.name(), density, color_adjustment, measured.lightness_contrast, measured.ratio });
                         return error.TestUnexpectedResult;
                     }
@@ -238,7 +239,7 @@ pub fn expectTheKinds(language: design.Design) !void {
         for (std.enums.values(design.Density)) |density| {
             var tokens: Tokens = .{};
             _ = zui_design.resolve(language, preferencesOf(language, scheme, density), &tokens);
-            const light = scheme == .light or scheme == .light_high_contrast;
+            const light = scheme.side() == .light;
             for (deepest_first[0 .. deepest_first.len - 1], deepest_first[1..]) |deeper, nearer| {
                 const deeper_lightness = lightnessOf(tokens.kind(.{ .depth = deeper }).surface);
                 const nearer_lightness = lightnessOf(tokens.kind(.{ .depth = nearer }).surface);
@@ -250,7 +251,7 @@ pub fn expectTheKinds(language: design.Design) !void {
                     return error.TestUnexpectedResult;
                 }
             }
-            const target = zui_design.tierOf(.on_surface).?.target(scheme.environmentContrast());
+            const target = zui_design.tierOf(.on_surface).?.target(scheme.dialed().contrast);
             for (design.SurfaceKind.all) |kind| {
                 const colors = tokens.kind(kind);
                 for (std.enums.values(design.Emphasis)) |emphasis| {

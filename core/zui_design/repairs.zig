@@ -19,7 +19,11 @@ pub const Repair = struct {
     /// For a contrast repair, the role `foreground` is drawn on; for the
     /// others, the second of two status fills.
     background: ColorRole,
+    /// The side of the turn whose rules it was solved by, at the end of
+    /// the contrast dial nearer `contrast`.
     scheme: palette.Scheme,
+    /// The position of the contrast dial it was solved at, from 0 to 1.
+    contrast: f32,
     /// The contrast a contrast repair's pair needs.
     target: contrast.Target = .{ .lightness_contrast = 0, .ratio = 1 },
     /// A contrast repair's pair as the design gave it.
@@ -78,7 +82,7 @@ pub const LightnessMove = struct {
 ///
 /// ```zig
 /// const repairs = zui_design.resolve(app.design, preferences, &app.tokens);
-/// for (repairs.slice()) |repair| log.info("{t}: {t} and {t} in {t}", .{ repair.kind, repair.foreground, repair.background, repair.scheme });
+/// for (repairs.slice()) |repair| log.info("{t}: {t} and {t} in {s} at contrast {d}", .{ repair.kind, repair.foreground, repair.background, repair.scheme.name(), repair.contrast });
 /// ```
 pub const Repairs = struct {
     pub const capacity = 32;

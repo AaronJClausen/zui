@@ -62,8 +62,8 @@ fn environmentTheme(environment: *const Environment) ?Environment.Theme {
     return environment.theme;
 }
 
-fn environmentContrast(environment: *const Environment) ?Environment.Contrast {
-    return environment.contrast;
+fn environmentContrast(environment: *const Environment) ?f32 {
+    return zui_design.contrastDialOf(environment.contrast);
 }
 
 fn environmentReducedTransparency(environment: *const Environment) ?bool {
@@ -105,7 +105,7 @@ pub const settings = .{
     .border_width = SettingDescription(design.BorderWidth){ .kind = .steps, .group = .look },
     .accent = SettingDescription(zui.Color){ .kind = .color, .group = .look, .follows_system = &environmentAccent },
     .theme = SettingDescription(Environment.Theme){ .kind = .few, .group = .needs, .follows_system = &environmentTheme },
-    .contrast = SettingDescription(Environment.Contrast){ .kind = .few, .group = .needs, .follows_system = &environmentContrast },
+    .contrast = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentContrast },
     .reduced_transparency = SettingDescription(bool){ .kind = .on_off, .group = .needs, .follows_system = &environmentReducedTransparency },
     .text_scale = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTextScale, .range = .{ 0.5, 2 } },
     .color_adjustment = SettingDescription(zui_design.ColorAdjustment){ .kind = .many, .group = .needs },

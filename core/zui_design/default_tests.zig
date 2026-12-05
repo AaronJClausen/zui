@@ -15,8 +15,8 @@ fn preferencesOf(scheme: zui_design.Scheme) zui_design.Preferences {
     return switch (scheme) {
         .light => .{ .theme = .light },
         .dark => .{ .theme = .dark },
-        .light_high_contrast => .{ .theme = .light, .contrast = .high },
-        .dark_high_contrast => .{ .theme = .dark, .contrast = .high },
+        .light_high_contrast => .{ .theme = .light, .contrast = 1 },
+        .dark_high_contrast => .{ .theme = .dark, .contrast = 1 },
     };
 }
 
@@ -75,7 +75,7 @@ test "the default design's danger fill is darker than success by the color-visio
         const nearest = zui_design.nearestOfColors(colors.get(.danger), colors.get(.success));
         try testing.expect(nearest.lightness_difference >= zui_design.least_lightness_difference);
         const on_danger: zui_design.Contrast = .of(colors.get(.on_danger), colors.get(.danger));
-        try testing.expect(on_danger.meets(zui_design.tierOf(.on_danger).?.target(scheme.environmentContrast())));
+        try testing.expect(on_danger.meets(zui_design.tierOf(.on_danger).?.target(zui_design.contrastDialOf(scheme.environmentContrast()))));
     }
 }
 
@@ -161,7 +161,7 @@ test "every category's text meets its target on its fill and on its container in
     for (std.enums.values(zui_design.Scheme)) |scheme| {
         var tokens: Tokens = .{};
         _ = zui_design.resolve(zui_design.default, preferencesOf(scheme), &tokens);
-        const target = zui_design.tierOf(.on_accent).?.target(scheme.environmentContrast());
+        const target = zui_design.tierOf(.on_accent).?.target(zui_design.contrastDialOf(scheme.environmentContrast()));
         for (tokens.categories.values) |colors| {
             try testing.expect(zui_design.Contrast.of(colors.on_fill, colors.fill).meets(target));
             try testing.expect(zui_design.Contrast.of(colors.on_container, colors.container).meets(target));

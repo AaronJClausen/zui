@@ -63,7 +63,9 @@ pub const Choices = struct {
     /// Null for the design's presets.
     factors: ?Factors = null,
     theme: ?zui.Environment.Theme = null,
-    contrast: ?zui.Environment.Contrast = null,
+    /// The contrast dial, from 0, normal contrast, to 1, high; null
+    /// follows the system's, 0 at `.normal` and 1 at `.high`.
+    contrast: ?f32 = null,
     reduced_transparency: ?bool = null,
     text_scale: ?f32 = null,
     /// Core's motion and the widgets read reduced motion from
@@ -82,7 +84,11 @@ pub const Preferences = struct {
     /// Null for the design's presets.
     factors: ?Factors = null,
     theme: zui.Environment.Theme = .light,
-    contrast: zui.Environment.Contrast = .normal,
+    /// The contrast dial: 0 for normal contrast's rules and targets, 1 for
+    /// high contrast's, and each in proportion between. A resolve takes a
+    /// value outside at the nearer end, and fails to compile on one at
+    /// comptime.
+    contrast: f32 = 0,
     reduced_transparency: bool = false,
     /// What text is multiplied by, 1 at the user's normal size, whatever
     /// the text size factor.
@@ -186,9 +192,11 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 /// surfaces, their text and outlines, and the containers lie at offsets
 /// from the page's lightness, the neutral ones on its hue and chroma; the
 /// fills and the text on them lie at a lightness of their own on their
-/// seed's tonal ramp, whose own lightness is not read. At comptime a
-/// design whose light page is below L 0.70, or whose dark page is not,
-/// fails to compile. An extra role is colored as `extraColoringOf` says.
+/// seed's tonal ramp, whose own lightness is not read. Every rule, the
+/// page's move among them, and every target lies in proportion between
+/// normal contrast's, at `preferences.contrast` 0, and high contrast's, at
+/// 1. At comptime a design whose light page is below L 0.70, or whose dark
+/// page is not, fails to compile. An extra role is colored as `extraColoringOf` says.
 ///
 /// Each of `Design.pins` gives its role, in `preferences.theme`, its own
 /// color, which no repair moves: the role it pairs with is solved against
@@ -204,9 +212,10 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 /// target in APCA and WCAG 2, then each pair of status fills is moved
 /// apart until they differ in lightness under every simulated color
 /// vision, and the returned `Repairs` lists each move.
-/// At comptime a move the design's own seeds or pages need is a compile
-/// error that names the lightness that passes; one a chosen accent or a
-/// chosen color vision needs is repaired.
+/// At comptime a move the design's own seeds or pages need at either end
+/// of the contrast dial is a compile error that names the lightness that
+/// passes; one a chosen accent, a chosen color vision or a contrast
+/// between the ends needs is repaired.
 ///
 /// Each `Elevation` is one shadow, the `shadow` role at the level's alpha,
 /// and a rim in the `rim` role, from `elevation_levels`.
@@ -260,6 +269,7 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     @setEvalBranchQuota(4_000_000);
     if (@inComptime()) failOnPresetsTheShapesContradict(resolved_design);
     if (@inComptime()) failOnPagesAcrossTheTurn(resolved_design);
+    if (@inComptime()) failOnContrastOffTheDial(preferences.contrast);
     const ExtraRoles = ExtraRolesOf(@TypeOf(tokens));
     var repairs: Repairs = .{};
     if (@inComptime()) pins_file.failOnPinsThatDoNotHold(resolved_design, ExtraRoles) else pins_file.passOverPins(resolved_design, ExtraRoles, &repairs);
@@ -297,7 +307,7 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
         tokens.control_heights.set(size, if (preferences.pointer == .coarse) @max(height, touch_floor) else height);
         tokens.icon_sizes.set(size, lengths.icon_sizes.get(size));
     }
-    const border_widths = borderWidthsOf(factors.border_width, preferences.contrast);
+    const border_widths = borderWidthsOf(factors.border_width, placed_page.scheme.contrast);
     tokens.outline_width = border_widths.outline;
     tokens.state_outline_width = border_widths.state_outline;
     tokens.focus_ring_width = border_widths.focus_ring;
@@ -328,6 +338,18 @@ fn failOnHalfAnIconFont(resolved_design: Design) void {
         @compileError("zui_design: " ++ resolved_design.name ++ " gives icons but names no icon font in type.fonts.icons to draw them in");
 }
 
+fn failOnContrastOffTheDial(contrast_dial: f32) void {
+    if (!(contrast_dial >= 0 and contrast_dial <= 1))
+        @compileError(std.fmt.comptimePrint("zui_design: Preferences.contrast is {d}; a dial is from 0 to 1", .{contrast_dial}));
+}
+
+/// `contrast_dial` held at the nearer end when it is outside 0 to 1, and
+/// at 1, the end that asks more, when it is not a number.
+fn contrastDialIn(contrast_dial: f32) f32 {
+    if (std.math.isNan(contrast_dial)) return 1;
+    return std.math.clamp(contrast_dial, 0, 1);
+}
+
 fn failOnPagesAcrossTheTurn(resolved_design: Design) void {
     const turn = hundredths(palette.turn_lightness);
     if (resolved_design.bases.light_page) |page| if (page.lightness < palette.turn_lightness)
@@ -355,6 +377,8 @@ fn chosenAccentOf(resolved_design: Design, preferences: Preferences) ?zui.Color 
 }
 
 fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences, repairs: *const Repairs) void {
+    const between_the_dials_ends = preferences.contrast > 0 and preferences.contrast < 1;
+    if (between_the_dials_ends) return;
     for (repairs.slice()) |repair| {
         const moves_chosen_accent = chosenAccentOf(resolved_design, preferences) != null and repair.category == null and
             (palette.rampOf(repair.foreground) == .accent or palette.rampOf(repair.background) == .accent);
@@ -470,8 +494,9 @@ pub const BorderWidths = struct {
 
 /// The widths `border_width` draws at: the factor's for an outline, a rim
 /// and a divider, never below 1 for an outline that shows a state, and the
-/// focus ring the wider of 2 and that outline and 1 more. At high contrast
-/// no outline is narrower than 1.
+/// focus ring the wider of 2 and that outline and 1 more. A need wins: at
+/// a `contrast_dial` of c every outline is at least c wide, so at 1, high
+/// contrast, none is narrower than 1.
 ///
 /// | `BorderWidth` | outline | state outline | focus ring |
 /// |---|---|---|---|
@@ -479,17 +504,16 @@ pub const BorderWidths = struct {
 /// | `thin` | 1 | 1 | 2 |
 /// | `medium` | 1.5 | 1.5 | 2.5 |
 /// | `thick` | 2 | 2 | 3 |
-pub fn borderWidthsOf(border_width: design.BorderWidth, contrast_setting: zui.Environment.Contrast) BorderWidths {
+pub fn borderWidthsOf(border_width: design.BorderWidth, contrast_dial: f32) BorderWidths {
     const factor: f32 = switch (border_width) {
         .none => 0,
         .thin => 1,
         .medium => 1.5,
         .thick => 2,
     };
-    const least_outline: f32 = if (contrast_setting == .high) 1 else 0;
     const state_outline = @max(factor, 1);
     return .{
-        .outline = @max(factor, least_outline),
+        .outline = @max(factor, contrast_dial),
         .state_outline = state_outline,
         .focus_ring = @max(2, state_outline + 1),
     };
@@ -580,19 +604,19 @@ fn rampsOf(resolved_design: Design, preferences: Preferences, placed_page: Place
     return palette.rampSeeds(seedsFor(resolved_design.seeds, preferences.color_adjustment), placed_page.page, chosenAccentOf(resolved_design, preferences));
 }
 
-/// The page a palette is placed from, as the design gives it, the scheme of
-/// its side of the turn and the contrast, and its lightness once that
+/// The page a palette is placed from, as the design gives it, its side of
+/// the turn at the contrast dial's position, and its lightness once that
 /// contrast moves it.
 const PlacedPage = struct {
     page: design.Oklch,
-    scheme: palette.Scheme,
+    scheme: palette.DialedScheme,
     lightness: f32,
 };
 
 fn placedPageOf(resolved_design: Design, preferences: Preferences) PlacedPage {
     const page = pageOf(resolved_design, preferences.theme);
     const side: zui.Environment.Theme = if (page.lightness >= palette.turn_lightness) .light else .dark;
-    const scheme: palette.Scheme = .of(side, preferences.contrast);
+    const scheme: palette.DialedScheme = .{ .side = side, .contrast = contrastDialIn(preferences.contrast) };
     return .{ .page = page, .scheme = scheme, .lightness = palette.pageLightnessIn(page.lightness, scheme) };
 }
 
@@ -634,8 +658,7 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
         var shades: distinguish.ShadesBySchemes = undefined;
         for (std.enums.values(Scheme)) |scheme| {
             var ignored: Repairs = .{};
-            const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-            const preferences: Preferences = .{ .theme = theme, .contrast = scheme.environmentContrast() };
+            const preferences: Preferences = .{ .theme = scheme.side(), .contrast = contrastDialOf(scheme.environmentContrast()) };
             const palettes = palettesFor(resolved_design, preferences, &ignored);
             const category_shades = categoryShadesOf(resolved_design.categories, placedPageOf(resolved_design, preferences), &ignored);
             shades.set(scheme, .{ .palettes = palettes, .kinds = kindShadesOf(resolved_design, preferences, &palettes, &category_shades, &ignored) });
@@ -709,8 +732,14 @@ pub const statusHuesFor = color_adjustment.statusHuesFor;
 
 /// A `Palette` for each state's layer.
 pub const PalettesByState = palette.PalettesByState;
-/// The theme and contrast a palette is resolved for.
+/// The side of the turn a palette is resolved by, at one end of the
+/// contrast dial.
 pub const Scheme = palette.Scheme;
+/// A side of the turn at any position of the contrast dial.
+pub const DialedScheme = palette.DialedScheme;
+/// The end of the contrast dial a system's contrast names: 0 for
+/// `.normal`, 1 for `.high`.
+pub const contrastDialOf = palette.contrastDialOf;
 /// The measures of a pair's contrast, APCA's Lc and WCAG 2's ratio.
 pub const Contrast = contrast.Contrast;
 /// The least `Contrast` a pair needs.

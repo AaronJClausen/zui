@@ -33,7 +33,7 @@ pub const Sources = struct {
     category_seeds: std.EnumArray(Category, Oklch),
     categories: *const CategoryShadesByCategory,
     placed_page_lightness: f32,
-    scheme: palette.Scheme,
+    scheme: palette.DialedScheme,
     pinned: *const pins.PinnedRoles,
 };
 
@@ -134,7 +134,7 @@ pub fn shadesOf(kind: SurfaceKind, sources: Sources, repairs: *repairs_file.Repa
         }
     }
     const neutral_text = takesTheSurfacesText(kind);
-    const target = contrast.Tier.text.target(sources.scheme.environmentContrast());
+    const target = contrast.Tier.text.target(sources.scheme.contrast);
     const surface_unchecked = if (named_role) |role| sources.pinned.get(role) == .unchecked else false;
     for (std.enums.values(Emphasis)) |emphasis| {
         var text = if (neutral_text) sources.idle.get(emphasisRoleOf(emphasis)) else switch (emphasis) {
@@ -155,7 +155,8 @@ pub fn shadesOf(kind: SurfaceKind, sources: Sources, repairs: *repairs_file.Repa
             if (neutral_text) repairs.record(.{
                 .foreground = emphasisRoleOf(emphasis),
                 .background = named_role.?,
-                .scheme = sources.scheme,
+                .scheme = sources.scheme.nearerEnd(),
+                .contrast = sources.scheme.contrast,
                 .target = target,
                 .before = before,
                 .foreground_moved = .{ .from = from, .to = text.color.lightness },
