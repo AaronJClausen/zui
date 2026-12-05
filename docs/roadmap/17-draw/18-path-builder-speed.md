@@ -179,8 +179,7 @@ The bands' two passes went from about 80 instructions a piece to about
 55, the sparklines from 6.00 M instructions to 4.76 M, the shapes
 between elements from 0.585 M to 0.580 M, the chart, the node graph and
 the trail unchanged; `counts` against `525d876` is unchanged for frames
-without paths. The wall-clock run of `bench-vector` and `bench-compare`
-in benchmarking mode is pending.
+without paths.
 
 What remains, per build at a scale of 1 against roughly 10.3 G
 instructions a second: the chart 1.73 M instructions (its budget about
@@ -189,13 +188,13 @@ instructions a second: the chart 1.73 M instructions (its budget about
 elements 0.58 M (about 0.41 M). In the sparklines, the strokes are about
 1 M and the fills about 130 instructions a piece over about 20,000
 pieces, of which placing each piece's cut edges into its bands is about
-40\. Measured at `a7bb2df` in benchmarking mode, `bench-vector`'s median
-builds as paths at a scale of 1, each in one batch: the chart 122.8 µs
-(budget 150, met; 2,430 at the start), the sparklines 808.3 µs (150;
-4,810), the node graph 266.5 µs (250; 2,043), the trail 14.1 µs (10;
-483\) and the shapes between elements 59.2 µs (40; 273), and the icons
-448.0 µs (15, `17-draw:15-outline-icons`'). `bench-compare` against
-`e00c7cc` calls no change for frames without paths, every scenario
-within its noise. Next: step 13's wall-clock run, what remains of the
-sparklines' cost, and what remains of the node graph's, the trail's and
-the shapes' strokes.
+40\. Measured at `07307e4` in benchmarking mode, `bench-vector`'s median
+builds as paths at a scale of 1, each in one batch: the chart 122.4 µs
+(budget 150, met; 2,430 at the start), the sparklines 560.9 µs (150;
+4,810; 808.3 before step 13), the node graph 266.3 µs (250; 2,043), the
+trail 13.9 µs (10; 483) and the shapes between elements 55.8 µs (40;
+273), and the icons 380.5 µs (15, `17-draw:15-outline-icons`').
+`bench-compare` against `98d89ec` calls no slowdown for frames without
+paths; the scenarios it calls faster are `20-input:02`'s, which landed
+between. Next: what remains of the sparklines' cost, and what remains of
+the node graph's, the trail's and the shapes' strokes.
