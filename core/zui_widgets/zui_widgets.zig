@@ -3900,7 +3900,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.close();
             }
             ui.close();
-            ui.requestTextInput(id, id.child("caret"));
+            ui.requestTextInput(.{ .editable = id, .caret = id.child("caret"), .text = text.slice(), .selection = .{ caret.position, caret.position } });
             return result;
         }
 

@@ -193,6 +193,11 @@ pub const PresentedFrame = record.PresentedFrame;
 pub const HostRequests = record.HostRequests;
 pub const Cursor = record.Cursor;
 pub const TextInputArea = record.TextInputArea;
+pub const TextInputSession = record.TextInputSession;
+pub const TextInputRequest = input.TextInputRequest;
+pub const TextPurpose = input.TextPurpose;
+pub const TextHints = input.TextHints;
+pub const EnterKey = input.EnterKey;
 
 pub const SemanticNode = semantics.SemanticNode;
 pub const Semantics = semantics.Semantics;

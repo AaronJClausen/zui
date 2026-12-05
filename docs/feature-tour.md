@@ -1460,20 +1460,32 @@ fn handleSystemEvents(app: *App, ui: *Ui) void {
 ### Requests to the host: cursor and text input · *shipped*
 
 A frame asks the host for things the renderer doesn't handle. The
-pointer shape comes from the hot element's `cursor`. The text-input area
-comes from `requestTextInput`, which an editable calls each frame with
-the element it draws as its caret, so the host can place the IME window
-and show an on-screen keyboard. The host reads them with
-`frame.requests()`. The web host places a hidden text field over the
-caret, so the browser's IME composes there and its committed text
-reaches the record.
+pointer shape comes from the hot element's `cursor`. The text-input
+session comes from `requestTextInput`, which a focused editable calls
+each frame with the element it draws as its caret, its text, its
+selection, its revision and what it is for, so the host can place the
+IME window and an on-screen keyboard can offer the right keys and
+predict from the text around the caret; a `password` or `pin` field
+sends none of its text. The host's preedit arrives as `ui.composition()`
+and its own edits as `ui.textEdits()`, beside `typedText()`. The host
+reads the requests with `frame.requests()`. The web host places a hidden
+text field over the caret, so the browser's IME composes there and its
+committed text reaches the record.
 
 `src/ui/search.zig`
 
 ```zig
 fn searchField(app: *App, ui: *Ui) void {
     const field: zui.Id = .of("search");
-    ui.requestTextInput(field, field.child("caret"));
+    ui.requestTextInput(.{
+        .editable = field,
+        .caret = field.child("caret"),
+        .text = app.search.slice(),
+        .selection = .{ app.search_caret, app.search_caret },
+        .revision = app.search_revision,
+        .purpose = .search,
+        .enter = .search,
+    });
 
     ui.open(.{ .id = field, .focusable = true, .cursor = .text, .layout = .{ .padding = .symmetric(8, 4), .sizing = .{ .width = .fixed(220) } } });
     defer ui.close();

@@ -93,7 +93,7 @@ The slices, each a commit:
 **Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
 them.
 
-**Status.** In progress: slices 1 to 3 are done.
+**Status.** In progress: slices 1 to 4 are done.
 
 Slice 1: every pointer event carries the buttons held and the modifiers,
 a pen's twist and a touch's contact size, a move its relative motion,
@@ -143,9 +143,27 @@ to 706,656 (−36%), pressed −23%, clicked every frame −22%, the documents
 view −12%; the most any scenario grew is 4,000 children of one parent's
 declare, +1.52%, under the gate's 2%.
 
+Slice 4: `requestTextInput(TextInputRequest)` opens the focused
+editable's session, which the frame carries as
+`HostRequests.text_input`, a `TextInputSession` with the field's bounds,
+up to 1,024 bytes of its text around the selection cut at characters
+(`surroundingRange`), copied into the frame against `max_text_bytes`,
+and none for a `password`, `pin` or concealed field; `ui.composition()`
+keeps the focused field's preedit across frames until it ends, is
+committed or focus moves; `ui.textEdits()` gives the host's edits of the
+focused field, sharing `max_text_input_bytes` with the typed text and
+dropped whole past it. The session's fields but the caret have defaults,
+and `TextInputArea` names it still, so the hosts, which build one from a
+caret, compile unchanged until `20-input:04-hosts-adopt`.
+
 Counted after slice 3 against the same base, no scenario grew by more
 than 0.48% (1,000 new strings with warm words, declare), and the gains
 of slice 2 hold.
 
-Next: slice 4, the text-input session. The wire, slice 6, waits for the
-web host's work to land.
+After slice 4, the most any scenario grew is 1.53%, 4,000 children of
+one parent's declare, then 1.15%, 3,000 cells' endFrame, about one
+instruction an element in code the slice did not touch; both under the
+gate's 2%.
+
+Next: slice 5, the widgets. The wire, slice 6, waits for the web host's
+work to land.

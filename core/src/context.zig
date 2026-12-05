@@ -1041,7 +1041,9 @@ pub fn Context(comptime config: Config) type {
         /// The hover-chain position of the element whose cursor the frame
         /// requests; an element nearer the pointer replaces it.
         cursor_chain_position: usize = no_cursor,
-        text_input_caret: ?u64 = null,
+        /// The focused editable's request this frame, its caret's id hash
+        /// beside it until the layout gives the caret's rectangle.
+        text_input: ?struct { caret: u64, session: record_types.TextInputSession } = null,
 
         /// Held from `beginFrame` to `endFrame` only: between frames the
         /// sources are the application's alone.
@@ -1175,7 +1177,7 @@ pub fn Context(comptime config: Config) type {
             self.frame_requested = false;
             self.requested_deadline = null;
             self.cursor_chain_position = no_cursor;
-            self.text_input_caret = null;
+            self.text_input = null;
             if (has_text) self.memory.cache.generation +%= 1;
             const evicting = Tracing.begin(.evict_state);
             self.memory.states.evict(self.stateGeneration(), limits.state_frames_until_eviction);
@@ -1302,9 +1304,7 @@ pub fn Context(comptime config: Config) type {
             if (features.semantics) self.finishSemantics(frame);
             if (features.chrome_regions) if (frame.frameSlot().chrome_list.declared_count != 0) finishChrome(frame);
             if (features.safety_sweeps) if (frame.sweep()) |failure| panicOnSweepFailure(frame, failure);
-            if (self.text_input_caret) |caret| if (frame.rectOf(.{ .hash = caret })) |rect| {
-                frame.host_requests.text_input = .{ .caret = rect };
-            };
+            if (self.text_input != null) @call(.never_inline, finishTextInput, .{ self, frame });
 
             const results = &self.memory.results;
             results.has_frame = true;
@@ -1478,20 +1478,48 @@ pub fn Context(comptime config: Config) type {
             return frames_ended -| frames_begun_at_read;
         }
 
+        fn finishTextInput(self: *Self, frame: *Frame) void {
+            const requested = self.text_input.?;
+            const caret_rect = frame.rectOf(.{ .hash = requested.caret }) orelse return;
+            var session = requested.session;
+            session.caret = caret_rect;
+            session.bounds = frame.rectOf(.{ .hash = session.field }) orelse caret_rect;
+            frame.host_requests.text_input = session;
+        }
+
         fn framesSinceReadWithoutSources(_: *const Self, comptime _: @EnumLiteral()) u64 {
             @compileError("zui: framesSinceRead() needs Config.Sources set to a struct of sources");
         }
 
-        /// Asks the host for text input at `caret`'s rectangle in this
-        /// frame, if `editable` is focused. An editable widget calls it
-        /// each frame, naming the element it draws as its caret:
+        /// Opens the text-input session for `request.editable` in this
+        /// frame, if it is focused: the host is told where its caret is
+        /// and the text around its selection, copied into the frame
+        /// against `max_text_bytes`, so an input method composes at the
+        /// caret. An editable calls it each frame, then applies
+        /// `typedText()`, `textEdits()` and `composition()`:
         ///
         /// ```zig
-        /// ui.requestTextInput(id, id.child("caret"));
+        /// ui.requestTextInput(.{ .editable = id, .caret = id.child("caret"), .text = text, .selection = .{ caret, caret }, .revision = revision });
         /// ```
-        pub fn requestTextInput(self: *Self, editable: Id, caret: Id) void {
-            _ = self.declaring();
-            if (self.focused(editable)) self.text_input_caret = caret.hash;
+        pub fn requestTextInput(self: *Self, request: input.TextInputRequest) void {
+            const frame = self.declaring();
+            if (!self.focused(request.editable)) return;
+            var hints = request.hints;
+            hints.concealed = hints.concealed or request.purpose == .password or request.purpose == .pin;
+            const range: [2]u32 = if (hints.concealed) .{ 0, 0 } else record_types.TextInputSession.surroundingRange(request.text, request.selection);
+            const surrounding = if (keeps_text_bytes) self.keepFrameText(frame, request.editable.hash, request.text[range[0]..range[1]]) else "";
+            self.text_input = .{ .caret = request.caret.hash, .session = .{
+                .field = request.editable.hash,
+                .caret = .{},
+                .surrounding = surrounding,
+                .surrounding_start = range[0],
+                .selection = request.selection,
+                .composing = request.composing,
+                .revision = request.revision,
+                .purpose = request.purpose,
+                .hints = hints,
+                .enter = request.enter,
+            } };
         }
 
         /// The current record's `now`: when it was polled, which timers,
@@ -2115,7 +2143,7 @@ pub fn Context(comptime config: Config) type {
             if (features.gestures and gestures.long_press) actions.insert(.show_menu);
             if (node_state.disabled) actions = .initEmpty();
             const value: semantics_module.Value = switch (declared.value) {
-                .text => |content| .{ .text = self.keepSemanticText(frame, hash, content) },
+                .text => |content| .{ .text = self.keepFrameText(frame, hash, content) },
                 else => declared.value,
             };
             const list = &frame.mutableFrameSlot().semantic_list;
@@ -2124,7 +2152,7 @@ pub fn Context(comptime config: Config) type {
                 .id = hash,
                 .parent = null,
                 .role = declared.role,
-                .label = self.keepSemanticText(frame, hash, declared.label),
+                .label = self.keepFrameText(frame, hash, declared.label),
                 .value = value,
                 .bounds = undefined,
                 .state = node_state,
@@ -2135,7 +2163,7 @@ pub fn Context(comptime config: Config) type {
         }
 
         /// Copies what fits of `content`, cut at a character boundary.
-        fn keepSemanticText(self: *Self, frame: *Frame, hash: u64, content: []const u8) []const u8 {
+        fn keepFrameText(self: *Self, frame: *Frame, hash: u64, content: []const u8) []const u8 {
             const room = limits.max_text_bytes - frame.text_bytes_used;
             var kept = @min(content.len, room);
             if (kept < content.len) {
@@ -2306,6 +2334,9 @@ pub fn Context(comptime config: Config) type {
                 input_state.applying_origin = origin_starts.originOf(event_index);
                 self.applyEvent(frame, event);
             }
+            if (input_state.composition) |composing| if (composing.field != input_state.focus) {
+                input_state.composition = null;
+            };
 
             if (features.gestures and input_state.timers_armed) self.runGestureTimers();
             if (features.gestures and input_state.coasting_count != 0) self.requestFrameAt(self.now_instant.addSeconds(interaction.Gestures.momentum_frame_seconds));
@@ -2414,12 +2445,15 @@ pub fn Context(comptime config: Config) type {
                     input_state.os_gesture_count += 1;
                 },
                 .gamepad => |pad_event| self.applyGamepad(pad_event),
-                .composition, .text_edit, .drag_over, .popup_placed, .popup_closed => {},
+                .composition => |composed| keepComposition(frame, input_state, composed),
+                .text_edit => |edit| keepTextEdit(frame, input_state, edit),
+                .drag_over, .popup_placed, .popup_closed => {},
                 .action => |request| if (features.semantics) self.applyAction(request),
                 .redraw => {},
                 .text => |typed| {
                     input_state.actOn(input_state.focus, input_state.applying_origin);
-                    const room = limits.max_text_input_bytes - input_state.text_len;
+                    input_state.composition = null;
+                    const room = limits.max_text_input_bytes - input_state.text_len - input_state.edit_text_len;
                     const copied: u16 = @intCast(@min(typed.len, room));
                     @memcpy(input_state.text[input_state.text_len..][0..copied], typed[0..copied]);
                     input_state.text_len += copied;
@@ -2443,6 +2477,48 @@ pub fn Context(comptime config: Config) type {
                 .escape => cancelPresses(input_state),
                 else => {},
             }
+        }
+
+        /// Keeps what fits of a composition, cut at a character, until the
+        /// next one, committed text or focus moving ends it.
+        fn keepComposition(frame: *Frame, input_state: *InputState, preedit: input.Composition) void {
+            if (preedit.text.len == 0) {
+                input_state.composition = null;
+                return;
+            }
+            var kept = @min(preedit.text.len, limits.max_text_input_bytes);
+            if (kept < preedit.text.len) {
+                while (kept > 0 and preedit.text[kept] & 0b1100_0000 == 0b1000_0000) kept -= 1;
+                frame.diagnostics.exceeded.insert(.max_text_input_bytes);
+            }
+            const needed = &frame.diagnostics.needed;
+            needed.set(.max_text_input_bytes, @max(needed.get(.max_text_input_bytes), std.math.lossyCast(u32, preedit.text.len)));
+            @memcpy(input_state.composition_text[0..kept], preedit.text[0..kept]);
+            var copy = preedit;
+            copy.text = input_state.composition_text[0..kept];
+            copy.caret = @min(preedit.caret, @as(u32, @intCast(kept)));
+            input_state.composition = copy;
+        }
+
+        /// Keeps an edit of the focused field whole, its text taken from
+        /// the end of the typed text's buffer, or drops and reports it.
+        fn keepTextEdit(frame: *Frame, input_state: *InputState, edit: input.TextEdit) void {
+            if (edit.field != input_state.focus or edit.field == 0) return;
+            const needed = &frame.diagnostics.needed;
+            needed.set(.max_text_input_bytes, needed.get(.max_text_input_bytes) +| std.math.lossyCast(u32, edit.text.len));
+            const room = limits.max_text_input_bytes - input_state.text_len - input_state.edit_text_len;
+            if (edit.text.len > room) {
+                frame.diagnostics.exceeded.insert(.max_text_input_bytes);
+                return;
+            }
+            input_state.actOn(edit.field, input_state.applying_origin);
+            input_state.edit_text_len += @intCast(edit.text.len);
+            const copy = input_state.text[limits.max_text_input_bytes - input_state.edit_text_len ..][0..edit.text.len];
+            @memcpy(copy, edit.text);
+            var kept = edit;
+            kept.text = copy;
+            input_state.text_edits[input_state.text_edit_count] = kept;
+            input_state.text_edit_count += 1;
         }
 
         /// Keeps the event for `gamepadEvents`, and on a pad of the
@@ -3484,6 +3560,28 @@ pub fn Context(comptime config: Config) type {
         pub fn typedText(self: *const Self) []const u8 {
             const input_state = &self.memory.input;
             return input_state.text[0..input_state.text_len];
+        }
+
+        /// The focused field's composition as it stands, kept across frames
+        /// until the input method ends or commits it. A field draws its
+        /// text at the caret, over `replace` when it has one, without
+        /// changing its own text.
+        pub fn composition(self: *const Self) ?input.Composition {
+            const input_state = &self.memory.input;
+            const composing = input_state.composition orelse return null;
+            return if (composing.field == input_state.focus) composing else null;
+        }
+
+        /// The host's edits of the focused field this frame, in order. A
+        /// field applies each that names its current revision, without
+        /// advancing it, and drops one that names an older revision.
+        ///
+        /// ```zig
+        /// for (ui.textEdits()) |edit| if (edit.revision == draft.revision) draft.replace(edit.replace, edit.text, edit.selection);
+        /// ```
+        pub fn textEdits(self: *const Self) []const input.TextEdit {
+            const input_state = &self.memory.input;
+            return input_state.text_edits[0..input_state.text_edit_count];
         }
 
         /// Files dropped onto the surface this frame, in the order they

@@ -2,6 +2,7 @@ const std = @import("std");
 const Instant = @import("record.zig").Instant;
 const ActionEvent = @import("semantics.zig").ActionEvent;
 const Color = @import("style.zig").Color;
+const Id = @import("id.zig").Id;
 
 /// Identifies one contact across its events: the mouse, one finger, one pen.
 pub const PointerId = enum(u32) {
@@ -634,6 +635,59 @@ pub const Composition = struct {
     replace: ?[2]u32 = null,
     at: Instant,
 };
+
+/// What a focused editable tells the host each frame through
+/// `ui.requestTextInput`. Its offsets are UTF-8 byte offsets in `text`.
+///
+/// ```zig
+/// ui.requestTextInput(.{
+///     .editable = id,
+///     .caret = id.child("caret"),
+///     .text = draft.slice(),
+///     .selection = .{ draft.anchor, draft.caret },
+///     .revision = draft.revision,
+///     .purpose = .email,
+/// });
+/// ```
+pub const TextInputRequest = struct {
+    editable: Id,
+    /// The element drawn as its caret: where the input method's window
+    /// goes.
+    caret: Id,
+    /// The field's whole text; the core sends the part around the
+    /// selection.
+    text: []const u8 = "",
+    /// The anchor and the active end.
+    selection: [2]u32 = .{ 0, 0 },
+    /// The range shown as being composed.
+    composing: ?[2]u32 = null,
+    /// Advanced by the field whenever its text or selection changes, but
+    /// not for the host's own edits.
+    revision: u32 = 0,
+    purpose: TextPurpose = .text,
+    hints: TextHints = .{},
+    enter: EnterKey = .default,
+};
+
+/// What a field is for, which chooses the on-screen keyboard and what it
+/// offers.
+pub const TextPurpose = enum(u8) { text, multiline, name, email, url, phone, number, decimal, pin, password, search, date, time, one_time_code, address };
+
+pub const TextHints = packed struct(u8) {
+    autocorrect: bool = true,
+    spellcheck: bool = true,
+    predict: bool = true,
+    capitalize: Capitalize = .sentences,
+    /// What is typed is not shown, learned or offered back; a `password`
+    /// or `pin` field is concealed whatever this says.
+    concealed: bool = false,
+    _: u2 = 0,
+
+    pub const Capitalize = enum(u2) { none, sentences, words, characters };
+};
+
+/// The action an on-screen keyboard's Enter key shows.
+pub const EnterKey = enum(u8) { default, newline, done, go, next, previous, search, send };
 
 /// A change the host made to the field of the text-input session: a
 /// deletion around the caret, a correction, a selection moved by the

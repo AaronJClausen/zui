@@ -659,8 +659,14 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
 
         key_events: [max_events]input.KeyEvent,
         key_event_count: u16,
+        /// Typed text from the start, the edits' text from the end.
         text: [max_text_bytes]u8,
         text_len: u16,
+        edit_text_len: u16,
+        text_edits: [max_events]input.TextEdit,
+        text_edit_count: u16,
+        composition: ?input.Composition,
+        composition_text: [max_text_bytes]u8,
         clicks: [@as(u32, max_events) + max_pending_taps]ClickOf,
         click_count: u32,
         last_click: ?LastClick,
@@ -733,6 +739,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.occupied = .initEmpty();
             self.presses_begun = 0;
             self.last_click = null;
+            self.composition = null;
             self.standard_pads = .initEmpty();
             self.pad_keys_held = @splat(.initEmpty());
             self.pending_taps = @splat(null);
@@ -755,6 +762,8 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             }
             self.key_event_count = 0;
             self.text_len = 0;
+            self.edit_text_len = 0;
+            self.text_edit_count = 0;
             self.click_count = 0;
             self.acted_on_count = 0;
             self.applying_origin = .host;

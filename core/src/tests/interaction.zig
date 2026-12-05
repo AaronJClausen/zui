@@ -1016,7 +1016,7 @@ fn editable(ui: *Ui) void {
     ui.open(.{ .id = field, .focusable = true, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) }, .padding = .{ .left = 30, .top = 12 } } });
     ui.box(.{ .id = field.child("caret"), .layout = .{ .sizing = .{ .width = .fixed(2), .height = .fixed(16) } } });
     ui.close();
-    ui.requestTextInput(field, field.child("caret"));
+    ui.requestTextInput(.{ .editable = field, .caret = field.child("caret") });
 }
 
 test "text input is requested at the caret only while its editable is focused" {
@@ -1025,7 +1025,7 @@ test "text input is requested at the caret only while its editable is focused" {
     defer harness.deinit();
 
     editable(harness.begin());
-    try testing.expectEqual(@as(?zui.TextInputArea, null), (try harness.end()).requests().text_input);
+    try testing.expectEqual(@as(?zui.TextInputSession, null), (try harness.end()).requests().text_input);
 
     editable(harness.beginWith(.{ .pointer = .{ 10, 10 }, .buttons = support.primaryDown() }));
     const requested = (try harness.end()).requests().text_input orelse return error.NoTextInputRequested;
@@ -1035,5 +1035,101 @@ test "text input is requested at the caret only while its editable is focused" {
     try testing.expect((try harness.end()).requests().text_input != null);
 
     editable(harness.beginWith(.{ .pointer = .{ 300, 300 }, .buttons = support.primaryDown() }));
-    try testing.expectEqual(@as(?zui.TextInputArea, null), (try harness.end()).requests().text_input);
+    try testing.expectEqual(@as(?zui.TextInputSession, null), (try harness.end()).requests().text_input);
+}
+
+const session_field: zui.Id = .of("session field");
+
+fn sessionField(ui: *Ui, request: zui.TextInputRequest) void {
+    ui.box(.{ .id = session_field, .focusable = true, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
+    var with_ids = request;
+    with_ids.editable = session_field;
+    with_ids.caret = session_field;
+    ui.requestTextInput(with_ids);
+}
+
+fn focusSessionField(harness: *Harness) !void {
+    sessionField(harness.begin(), .{ .editable = .none, .caret = .none });
+    _ = try harness.end();
+    const ui = harness.begin();
+    ui.requestFocus(session_field);
+    sessionField(ui, .{ .editable = .none, .caret = .none });
+    _ = try harness.end();
+}
+
+test "a text-input session carries the field's text around its selection, its purpose and its bounds" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    try focusSessionField(&harness);
+
+    var draft = "hello there".*;
+    sessionField(harness.begin(), .{ .editable = .none, .caret = .none, .text = &draft, .selection = .{ 5, 11 }, .composing = .{ 0, 5 }, .revision = 4, .purpose = .email, .enter = .send });
+    draft = @splat('x');
+    const session = (try harness.end()).requests().text_input orelse return error.NoTextInputRequested;
+    try testing.expectEqual(session_field.hash, session.field);
+    try testing.expectEqualStrings("hello there", session.surrounding);
+    try testing.expectEqual(@as(u32, 0), session.surrounding_start);
+    try testing.expectEqual([2]u32{ 5, 11 }, session.selection);
+    try testing.expectEqual(@as(?[2]u32, .{ 0, 5 }), session.composing);
+    try testing.expectEqual(@as(u32, 4), session.revision);
+    try testing.expectEqual(zui.TextPurpose.email, session.purpose);
+    try testing.expectEqual(zui.EnterKey.send, session.enter);
+    try testing.expectEqual(zui.Rect{ .width = 100, .height = 40 }, session.bounds);
+
+    sessionField(harness.begin(), .{ .editable = .none, .caret = .none, .text = "1234", .selection = .{ 4, 4 }, .purpose = .pin });
+    const concealed = (try harness.end()).requests().text_input.?;
+    try testing.expect(concealed.hints.concealed);
+    try testing.expectEqualStrings("", concealed.surrounding);
+}
+
+test "a session sends the text around the selection, cut at characters, when the field holds more than it carries" {
+    const capacity = zui.TextInputSession.surrounding_capacity;
+    const text = "é" ** capacity;
+    const range = zui.TextInputSession.surroundingRange(text, .{ capacity, capacity });
+    try testing.expect(range[1] - range[0] <= capacity);
+    try testing.expect(range[0] <= capacity and range[1] >= capacity);
+    try testing.expect(std.unicode.utf8ValidateSlice(text[range[0]..range[1]]));
+    try testing.expectEqual([2]u32{ 0, 5 }, zui.TextInputSession.surroundingRange("short", .{ 2, 2 }));
+    const long_selection = zui.TextInputSession.surroundingRange(text, .{ 0, 2 * capacity });
+    try testing.expectEqual(@as(u32, 0), long_selection[0]);
+}
+
+test "a composition lasts until it ends, is committed or focus moves, and a host's edits reach the focused field alone" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    try focusSessionField(&harness);
+
+    var preedit = "かな".*;
+    var ui = harness.beginEvents(&.{
+        .{ .composition = .{ .field = session_field.hash, .text = &preedit, .caret = 3, .target = .{ 0, 3 }, .at = .zero } },
+        .{ .text_edit = .{ .field = session_field.hash, .revision = 2, .replace = .{ 0, 5 }, .text = "Hello", .at = .zero } },
+        .{ .text_edit = .{ .field = 0xdead, .revision = 2, .replace = .{ 0, 1 }, .text = "x", .at = .zero } },
+        .{ .text = "ab" },
+    });
+    preedit = @splat('x');
+    sessionField(ui, .{ .editable = .none, .caret = .none });
+    try testing.expectEqual(@as(?zui.Composition, null), ui.composition());
+    try testing.expectEqualStrings("ab", ui.typedText());
+    try testing.expectEqual(@as(usize, 1), ui.textEdits().len);
+    try testing.expectEqualStrings("Hello", ui.textEdits()[0].text);
+    try testing.expectEqual([2]u32{ 0, 5 }, ui.textEdits()[0].replace);
+    _ = try harness.end();
+
+    ui = harness.beginEvents(&.{.{ .composition = .{ .field = session_field.hash, .text = "かな", .caret = 6, .at = .zero } }});
+    sessionField(ui, .{ .editable = .none, .caret = .none });
+    try testing.expectEqualStrings("かな", ui.composition().?.text);
+    _ = try harness.end();
+
+    ui = harness.begin();
+    sessionField(ui, .{ .editable = .none, .caret = .none });
+    try testing.expectEqualStrings("かな", ui.composition().?.text);
+    try testing.expectEqual(@as(usize, 0), ui.textEdits().len);
+    _ = try harness.end();
+
+    ui = harness.beginEvents(&.{.{ .composition = .{ .field = session_field.hash, .text = "", .caret = 0, .at = .zero } }});
+    sessionField(ui, .{ .editable = .none, .caret = .none });
+    try testing.expectEqual(@as(?zui.Composition, null), ui.composition());
+    _ = try harness.end();
 }

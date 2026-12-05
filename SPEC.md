@@ -1193,6 +1193,7 @@ pub const TextInputSession = struct {
     hints: TextHints,
     enter: EnterKey,
     pub const surrounding_capacity = 1024;
+    pub fn surroundingRange(text: []const u8, selection: [2]u32) [2]u32   // the part of `text` a session sends
 };
 pub const TextPurpose = enum { text, multiline, name, email, url, phone, number, decimal, pin, password, search, date, time, one_time_code, address };
 pub const TextHints = packed struct(u8) {

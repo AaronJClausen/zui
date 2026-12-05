@@ -105,7 +105,8 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     if (ui.gamepadEvents().len + ui.osGestures().len > 0) ui.state(save, Expanded).open = true;
     ui.setScrollOffset(list, ui.scrollOffset(list));
     ui.requestFocus(save);
-    ui.requestTextInput(save, list);
+    ui.requestTextInput(.{ .editable = save, .caret = list, .text = "draft", .selection = .{ 5, 5 }, .purpose = .email, .hints = .{ .capitalize = .none } });
+    if (ui.composition()) |composing| ui.state(save, Expanded).open = composing.text.len != 0 and ui.textEdits().len == 0;
     ui.requestFrameAt(ui.now().addSeconds(ui.dt() + ui.expectedOnScreen().secondsSince(ui.now()) + 0.5));
     _ = ui.pointerLocal(save);
     _ = ui.primaryPointer();

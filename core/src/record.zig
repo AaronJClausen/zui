@@ -372,17 +372,65 @@ pub const Cursor = enum(u8) {
 
 /// Where the focused editable's caret is, so the host can place the IME
 /// window beside it and show an on-screen keyboard.
-pub const TextInputArea = struct {
+/// The focused editable's text-input session, which a frame carries in
+/// `HostRequests.text_input`: where its caret is, and what it holds, so an
+/// input method composes at the caret and an on-screen keyboard predicts
+/// from the text around it. Its offsets are UTF-8 byte offsets in the
+/// field's text; `surrounding` lives as long as the frame.
+pub const TextInputSession = struct {
+    /// The editable's id hash.
+    field: u64 = 0,
     /// In layout units, from the surface's top-left.
     caret: Rect,
+    /// The editable's own, which an on-screen keyboard keeps in view.
+    bounds: Rect = .{},
+    /// Up to `surrounding_capacity` bytes of the text around the
+    /// selection, cut at characters; empty for a concealed field.
+    surrounding: []const u8 = "",
+    /// Where `surrounding` starts in the field's text.
+    surrounding_start: u32 = 0,
+    selection: [2]u32 = .{ 0, 0 },
+    composing: ?[2]u32 = null,
+    revision: u32 = 0,
+    purpose: input.TextPurpose = .text,
+    hints: input.TextHints = .{},
+    enter: input.EnterKey = .default,
+
+    pub const surrounding_capacity = 1024;
+
+    /// The part of `text` around `selection` that a session sends: all of
+    /// it when it fits, else `surrounding_capacity` bytes centred on the
+    /// selection, or from its start when the selection is longer, each end
+    /// moved inward to a character's start.
+    pub fn surroundingRange(text: []const u8, selection: [2]u32) [2]u32 {
+        if (text.len <= surrounding_capacity) return .{ 0, @intCast(text.len) };
+        const low = @min(@min(selection[0], selection[1]), text.len);
+        const high = @min(@max(selection[0], selection[1]), text.len);
+        const spare = surrounding_capacity -| (high - low);
+        var start = low -| spare / 2;
+        const end = @min(text.len, start + surrounding_capacity);
+        start = end -| surrounding_capacity;
+        var first = start;
+        while (first < end and isContinuation(text[first])) first += 1;
+        var last = end;
+        while (last > first and last < text.len and isContinuation(text[last])) last -= 1;
+        return .{ @intCast(first), @intCast(last) };
+    }
+
+    fn isContinuation(byte: u8) bool {
+        return byte & 0b1100_0000 == 0b1000_0000;
+    }
 };
+
+/// Hosts that construct a request from a caret alone still name it so.
+pub const TextInputArea = TextInputSession;
 
 /// What a frame asks of the host rather than the renderer.
 pub const HostRequests = struct {
     /// The shape for the hot element under the hovering pointer.
     cursor: Cursor = .default,
     /// Null when no editable is focused: the host hides its text input.
-    text_input: ?TextInputArea = null,
+    text_input: ?TextInputSession = null,
 };
 
 /// When the loop next turns. Declared soonest first, which `sooner` relies

@@ -439,7 +439,7 @@ test "a focused text field asks for text input at its caret" {
     defer fixture.deinit();
     const driver = &fixture.driver;
 
-    try testing.expectEqual(@as(?zui.TextInputArea, null), (try driver.frame(&form, Form.declare, &.{})).requests().text_input);
+    try testing.expectEqual(@as(?zui.TextInputSession, null), (try driver.frame(&form, Form.declare, &.{})).requests().text_input);
     const frame = try driver.focus(&form, Form.declare, Form.ids.name);
     const area = frame.requests().text_input orelse return error.NoTextInputRequested;
     try testing.expectEqual(frame.rectOf(Form.ids.name.child("caret")).?, area.caret);
