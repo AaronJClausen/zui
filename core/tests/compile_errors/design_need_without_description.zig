@@ -9,6 +9,7 @@ const SettingsWithoutPointer = struct {
     border_width: void,
     accent: void,
     theme: void,
+    page: void,
     contrast: void,
     reduced_transparency: void,
     text_scale: void,
