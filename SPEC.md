@@ -11617,6 +11617,7 @@ pub fn State(comptime Tokens: type) type {                  // a zui.design.Toke
         typefaces: ?*const zui.design.Typefaces = null,      // the fonts of each face the application offers, given once
         words: Words = .{},
         accent_swatches: []const zui.Color = &default_accent_swatches, // what a color offers before its picker
+        page_swatches: []const zui.Color = &default_page_swatches,     // what the page offers before its picker
         tokens: Tokens = .{},
         preferences: ?zui_design.Preferences = null,
         unlisted_designs: usize = 0,                         // the designs past the 32 a dropdown lists
@@ -11628,6 +11629,8 @@ pub fn State(comptime Tokens: type) type {                  // a zui.design.Toke
         pub fn reset(self: *@This(), comptime setting: zui_design.Setting) void // what a panel's reset writes
         pub fn factors(self: *const @This()) zui.design.Factors             // the choices', else the presets
         pub fn presets(self: *const @This()) zui.design.Factors
+        pub fn swatches(self: *const @This(), comptime setting: zui_design.Setting) []const zui.Color // `page_swatches` for the page, else `accent_swatches`
+        pub fn designPage(self: *const @This()) zui.Color                   // the design's page for the theme, where the page's picker opens
         pub fn systemEnvironment(self: *const @This(), environment: *const zui.Environment) zui.Environment // the system's reduced motion while the user fixes theirs
     };
 }
@@ -11639,6 +11642,7 @@ pub const Words = struct {
     on: []const u8 = "On",
     off: []const u8 = "Off",
     more_colors: []const u8 = "More colors",
+    design_own: []const u8 = "Design's own",                  // the page's first choice: the design's own
     groups: GroupWords = .{},                                // a title for each `SettingGroup`
     settings: SettingWords = .{},                            // a field per `Setting`: `label`, `description`, `values`, an enum's a label per tag
 };
@@ -11683,7 +11687,9 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   writing it through `zui_design.choose`, or `chooseDesign`. The control
   is `id`; a "System" checkbox or button `id.child("system")`; a color's
   swatches `id.indexedChild("swatch", i)`, its picker's button
-  `id.child("more")`.
+  `id.child("more")`. The page, which follows no system, has a "Design's
+  own" button first, `id.child("own")`, and its picker opens on the
+  design's page.
 - **A row** is the setting beside its label and a line of what it
   changes, in `zui_widgets`' `labeledRowWith` look. **A panel** is rows
   of the settings listed, in zui's order and `zui_design.SettingGroup`'s
