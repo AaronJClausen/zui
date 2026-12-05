@@ -5,3 +5,4 @@ __pycache__/
 hosts/native/**/*.png
 hosts/native/**/*.bmp
 zui-profile.trace
+.claude/worktrees/
