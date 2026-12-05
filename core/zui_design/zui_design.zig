@@ -13,6 +13,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const palette = @import("palette.zig");
+const oklab = @import("oklab.zig");
 const contrast = @import("contrast.zig");
 const repairs_file = @import("repairs.zig");
 const color_adjustment = @import("color_adjustment.zig");
@@ -25,6 +26,7 @@ const categories_file = @import("categories.zig");
 const kinds_file = @import("kinds.zig");
 const settings_file = @import("settings.zig");
 const pins_file = @import("pins.zig");
+const page_file = @import("page.zig");
 
 const design = zui.design;
 const Design = design.Design;
@@ -62,6 +64,9 @@ pub const ColorAdjustment = color_adjustment.ColorAdjustment;
 pub const Choices = struct {
     /// Null for the design's presets.
     factors: ?Factors = null,
+    /// The page as it is, which decides the theme by its lightness; null
+    /// for the design's page in the theme. Choosing a theme writes it null.
+    page: ?zui.Color = null,
     theme: ?zui.Environment.Theme = null,
     /// The contrast dial, from 0, normal contrast, to 1, high; null
     /// follows the system's, 0 at `.normal` and 1 at `.high`.
@@ -83,6 +88,9 @@ pub const Choices = struct {
 pub const Preferences = struct {
     /// Null for the design's presets.
     factors: ?Factors = null,
+    /// The page the user chose, null for the design's page in `theme`.
+    page: ?zui.Color = null,
+    /// A chosen page's own side of the turn, whatever `Choices.theme` says.
     theme: zui.Environment.Theme = .light,
     /// The contrast dial: 0 for normal contrast's rules and targets, 1 for
     /// high contrast's, and each in proportion between. A resolve takes a
@@ -122,6 +130,7 @@ pub const Preferences = struct {
                 @field(Preferences{}, name);
         }
         preferences.system_accent = (comptime settings.accent.follows_system.?)(environment);
+        if (preferences.page) |page| preferences.theme = themeOfPage(page);
         return preferences;
     }
 
@@ -166,6 +175,23 @@ pub const density_factors = settings_file.density_factors;
 /// that `Settings` has no field for.
 pub const checkDescribed = settings_file.checkDescribed;
 
+/// The theme a page of `page`'s color is drawn as: light at OKLab L 0.70
+/// or above, dark below.
+///
+/// ```zig
+/// const shown_theme = if (app.choices.page) |page| zui_design.themeOfPage(page) else app.choices.theme;
+/// ```
+pub fn themeOfPage(page: zui.Color) zui.Environment.Theme {
+    return page_file.sideOf(oklab.oklchOfColor(page).lightness);
+}
+
+/// `resolved_design`'s page in `theme` as a color, the first choice a
+/// page setting offers.
+pub fn pageColorOf(resolved_design: Design, theme: zui.Environment.Theme) zui.Color {
+    const page_shade: palette.Shade = .{ .color = pageOf(resolved_design, theme) };
+    return page_shade.encoded(zui.Color);
+}
+
 /// What a resolve changed from its design to meet a target.
 pub const Repairs = repairs_file.Repairs;
 /// One pair a resolve moved, with its contrast before and the lightness
@@ -186,9 +212,12 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 /// from `resolved_design` under `preferences`, allocating nothing. It runs
 /// at comptime too, which checks a static design during the build.
 ///
-/// Every color is placed from the design's page in `preferences.theme`
-/// (`pageOf`): a page at L 0.70 or above by light's rules, a darker one
-/// by dark's, and high contrast moves the page toward white or black. The
+/// Every color is placed from `preferences.page`, else the design's page in
+/// `preferences.theme` (`pageOf`): a page at L 0.70 or above by light's
+/// rules, a darker one by dark's, and high contrast moves the page toward
+/// white or black. A chosen page on whose surfaces no text meets its target
+/// moves away from the text, keeping its side, until text does, and the
+/// move is returned in `Repairs` as a `.page` repair. The
 /// surfaces, their text and outlines, and the containers lie at offsets
 /// from the page's lightness, the neutral ones on its hue and chroma; the
 /// fills and the text on them lie at a lightness of their own on their
@@ -198,7 +227,7 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 /// 1. At comptime a design whose light page is below L 0.70, or whose dark
 /// page is not, fails to compile. An extra role is colored as `extraColoringOf` says.
 ///
-/// Each of `Design.pins` gives its role, in `preferences.theme`, its own
+/// Each of `Design.pins` gives its role, in the page's theme, its own
 /// color, which no repair moves: the role it pairs with is solved against
 /// it, and its state layers derive from it. A pin `.unchecked` is drawn as
 /// given in every state and checked against nothing, and the status fill
@@ -214,8 +243,8 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 /// vision, and the returned `Repairs` lists each move.
 /// At comptime a move the design's own seeds or pages need at either end
 /// of the contrast dial is a compile error that names the lightness that
-/// passes; one a chosen accent, a chosen color vision or a contrast
-/// between the ends needs is repaired.
+/// passes; one a chosen accent, a chosen page, a chosen color vision or a
+/// contrast between the ends needs is repaired.
 ///
 /// Each `Elevation` is one shadow, the `shadow` role at the level's alpha,
 /// and a rim in the `rim` role, from `elevation_levels`.
@@ -274,17 +303,18 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     var repairs: Repairs = .{};
     if (@inComptime()) pins_file.failOnPinsThatDoNotHold(resolved_design, ExtraRoles) else pins_file.passOverPins(resolved_design, ExtraRoles, &repairs);
     const factors = preferences.factors orelse resolved_design.factors;
-    const palettes = palettesFor(resolved_design, preferences, &repairs);
-    const placed_page = placedPageOf(resolved_design, preferences);
+    const placed_page = placedPageOf(resolved_design, preferences, &repairs);
+    const palettes = palettesOn(resolved_design, preferences, placed_page, &repairs);
     const category_shades = categoryShadesOf(resolved_design.categories, placed_page, &repairs);
-    const kind_shades = kindShadesOf(resolved_design, preferences, &palettes, &category_shades, &repairs);
-    const pinned = pins_file.pinnedRolesOf(resolved_design, preferences.theme);
+    const kind_shades = kindShadesOf(resolved_design, preferences, placed_page, &palettes, &category_shades, &repairs);
+    const theme = pinsThemeOf(preferences, placed_page);
+    const pinned = pins_file.pinnedRolesOf(resolved_design, theme);
     const extra_shades = if (ExtraRoles == void) {} else pins_file.extraShadesOf(ExtraRoles, resolved_design, .{
         .palettes = &palettes,
         .kinds = &kind_shades,
         .pinned = &pinned,
         .scheme = placed_page.scheme,
-        .theme = preferences.theme,
+        .theme = theme,
     }, &repairs);
     writeColors(&palettes, &extra_shades, tokens);
     writeCategories(&category_shades, tokens);
@@ -378,14 +408,14 @@ fn chosenAccentOf(resolved_design: Design, preferences: Preferences) ?zui.Color 
 
 fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences, repairs: *const Repairs) void {
     const between_the_dials_ends = preferences.contrast > 0 and preferences.contrast < 1;
-    if (between_the_dials_ends) return;
+    if (between_the_dials_ends or preferences.page != null) return;
     for (repairs.slice()) |repair| {
         const moves_chosen_accent = chosenAccentOf(resolved_design, preferences) != null and repair.category == null and
             (palette.rampOf(repair.foreground) == .accent or palette.rampOf(repair.background) == .accent);
         const adapts_to_chosen_color_adjustment = repair.nearest != null and preferences.color_adjustment != .off;
         if (moves_chosen_accent or adapts_to_chosen_color_adjustment) continue;
         @compileError(switch (repair.kind) {
-            .contrast => repairMessage(resolved_design.name, repair),
+            .contrast, .page => repairMessage(resolved_design.name, repair),
             .color_adjustment, .needs_non_color_cue => separationMessage(resolved_design.name, repair),
             .pinned => pinnedMessage(resolved_design.name, repair),
         });
@@ -572,12 +602,15 @@ pub const partnerOf = palette.partnerOf;
 /// status fills held apart for color adjustment in the idle palette, so the
 /// state layers derive from solved colors.
 pub fn palettesFor(resolved_design: Design, preferences: Preferences, repairs: *Repairs) palette.PalettesByState {
+    return palettesOn(resolved_design, preferences, placedPageOf(resolved_design, preferences, repairs), repairs);
+}
+
+fn palettesOn(resolved_design: Design, preferences: Preferences, placed_page: PlacedPage, repairs: *Repairs) palette.PalettesByState {
     const chosen_accent = chosenAccentOf(resolved_design, preferences);
-    const placed_page = placedPageOf(resolved_design, preferences);
     const scheme = placed_page.scheme;
     const ramps = rampsOf(resolved_design, preferences, placed_page);
     var idle = palette.idlePalette(ramps, placed_page.lightness, scheme, preferences.reduced_transparency, chosen_accent);
-    const pinned = pins_file.pinnedRolesOf(resolved_design, preferences.theme);
+    const pinned = pins_file.pinnedRolesOf(resolved_design, pinsThemeOf(preferences, placed_page));
     pinned.applyTo(&idle);
     contrast.solve(&idle, scheme, &pinned, repairs);
     color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), &pinned, repairs);
@@ -586,9 +619,8 @@ pub fn palettesFor(resolved_design: Design, preferences: Preferences, repairs: *
     return layers;
 }
 
-fn kindShadesOf(resolved_design: Design, preferences: Preferences, palettes: *const palette.PalettesByState, category_shades: *const kinds_file.CategoryShadesByCategory, repairs: *Repairs) kinds_file.ShadesByKind {
-    const placed_page = placedPageOf(resolved_design, preferences);
-    const pinned = pins_file.pinnedRolesOf(resolved_design, preferences.theme);
+fn kindShadesOf(resolved_design: Design, preferences: Preferences, placed_page: PlacedPage, palettes: *const palette.PalettesByState, category_shades: *const kinds_file.CategoryShadesByCategory, repairs: *Repairs) kinds_file.ShadesByKind {
+    const pinned = pins_file.pinnedRolesOf(resolved_design, pinsThemeOf(preferences, placed_page));
     return kinds_file.allShadesOf(.{
         .idle = palettes.getPtrConst(.idle),
         .ramps = rampsOf(resolved_design, preferences, placed_page),
@@ -604,20 +636,19 @@ fn rampsOf(resolved_design: Design, preferences: Preferences, placed_page: Place
     return palette.rampSeeds(seedsFor(resolved_design.seeds, preferences.color_adjustment), placed_page.page, chosenAccentOf(resolved_design, preferences));
 }
 
-/// The page a palette is placed from, as the design gives it, its side of
-/// the turn at the contrast dial's position, and its lightness once that
-/// contrast moves it.
-const PlacedPage = struct {
-    page: design.Oklch,
-    scheme: palette.DialedScheme,
-    lightness: f32,
-};
+const PlacedPage = page_file.PlacedPage;
 
-fn placedPageOf(resolved_design: Design, preferences: Preferences) PlacedPage {
-    const page = pageOf(resolved_design, preferences.theme);
-    const side: zui.Environment.Theme = if (page.lightness >= palette.turn_lightness) .light else .dark;
-    const scheme: palette.DialedScheme = .{ .side = side, .contrast = contrastDialIn(preferences.contrast) };
-    return .{ .page = page, .scheme = scheme, .lightness = palette.pageLightnessIn(page.lightness, scheme) };
+/// The theme whose pins apply: a chosen page's side, else the theme.
+fn pinsThemeOf(preferences: Preferences, placed_page: PlacedPage) zui.Environment.Theme {
+    return if (preferences.page != null) placed_page.scheme.side else preferences.theme;
+}
+
+/// The page the user chose, repaired where its text cannot pass, else the
+/// design's page in the theme.
+fn placedPageOf(resolved_design: Design, preferences: Preferences, repairs: *Repairs) PlacedPage {
+    const contrast_dial = contrastDialIn(preferences.contrast);
+    if (preferences.page) |chosen| return page_file.placeChosen(chosen, contrast_dial, repairs);
+    return .of(pageOf(resolved_design, preferences.theme), contrast_dial);
 }
 
 /// `resolved_design`'s page in `theme`: its own, or the resolver's
@@ -659,9 +690,10 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
         for (std.enums.values(Scheme)) |scheme| {
             var ignored: Repairs = .{};
             const preferences: Preferences = .{ .theme = scheme.side(), .contrast = contrastDialOf(scheme.environmentContrast()) };
-            const palettes = palettesFor(resolved_design, preferences, &ignored);
-            const category_shades = categoryShadesOf(resolved_design.categories, placedPageOf(resolved_design, preferences), &ignored);
-            shades.set(scheme, .{ .palettes = palettes, .kinds = kindShadesOf(resolved_design, preferences, &palettes, &category_shades, &ignored) });
+            const placed_page = placedPageOf(resolved_design, preferences, &ignored);
+            const palettes = palettesOn(resolved_design, preferences, placed_page, &ignored);
+            const category_shades = categoryShadesOf(resolved_design.categories, placed_page, &ignored);
+            shades.set(scheme, .{ .palettes = palettes, .kinds = kindShadesOf(resolved_design, preferences, placed_page, &palettes, &category_shades, &ignored) });
         }
         for (components) |Component| distinguish.checkComponent(resolved_design.name, Component, shades);
     }
@@ -956,4 +988,5 @@ test {
     _ = @import("kinds_tests.zig");
     _ = @import("settings_tests.zig");
     _ = @import("pins_tests.zig");
+    _ = @import("page_tests.zig");
 }

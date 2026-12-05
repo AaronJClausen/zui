@@ -41,15 +41,12 @@ pub const accessibility_id: shared.zui.Id = .of("settings.accessibility");
 /// section is `sections_id.indexedChild("item", @intFromEnum(section))`.
 pub const sections_id: shared.zui.Id = .of("settings.sections");
 
-/// The needs the Appearance section shows beside the look: light
-/// or dark, and the page's color once `zui_design` describes it.
-const needs_beside_look: []const Setting = beside: {
-    var listed: []const Setting = &.{.theme};
-    if (@hasField(Setting, "page")) listed = listed ++ .{@field(Setting, "page")};
-    break :beside listed;
-};
+/// The needs the Appearance section shows beside the look: light or
+/// dark, and the page's color.
+const needs_beside_look: []const Setting = &.{ .theme, .page };
 
-/// The Appearance section's settings: the look, and light or dark.
+/// The Appearance section's settings: the look, light or dark, and the
+/// page's color.
 pub const appearance_settings: []const Setting = zui_appearance.look ++ needs_beside_look;
 
 /// The Accessibility section's settings: every other need.
@@ -118,6 +115,7 @@ pub fn Using(comptime kit: type) type {
                 .on = shell.message(.settings_on, .{}),
                 .off = shell.message(.settings_off, .{}),
                 .more_colors = shell.message(.settings_more_colors, .{}),
+                .design_own = shell.message(.settings_design_own, .{}),
                 .groups = .{ .look = shell.message(.settings_section_appearance, .{}), .needs = shell.message(.settings_section_accessibility, .{}) },
             };
             inline for (comptime std.enums.values(Setting)) |setting| {

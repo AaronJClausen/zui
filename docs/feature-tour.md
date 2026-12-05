@@ -3025,6 +3025,18 @@ it. Core's motion and the widgets read reduced motion from the
 environment, so an application that fixes it also sends it there, as a
 `zui.EnvironmentChange` in its next record.
 
+A user chooses the page as they choose the accent:
+`choices.page = .rgb(0xf7f1e3)` draws every page on that warm paper. Its
+lightness decides light's rules or dark's, whatever the theme, so
+`Preferences.from` makes `theme` the side it made, and its hue and
+chroma tint every surface. A page near the middle of lightness, on which
+no text would pass, moves away from its text, keeping its side, until
+text passes, and the move is returned in `Repairs` as a `.page` repair,
+never a compile error. Choosing a theme, or the system's, through
+`zui_design.choose` writes `page` null, and the design's page returns;
+`zui_appearance` draws the setting as swatches and a picker, "Design's
+own" first.
+
 `src/appearance.zig`
 
 ```zig
@@ -3055,9 +3067,14 @@ pub const Appearance = struct {
         self.choices.contrast = contrast;
     }
 
-    /// Settings' theme menu: null is its "System" item.
+    /// Settings' theme menu: null is its "System" item. Either returns the design's page.
     pub fn chooseTheme(self: *Appearance, theme: ?zui.Environment.Theme) void {
-        self.choices.theme = theme;
+        zui_design.choose(&self.choices, darkroom.factors, .theme, theme);
+    }
+
+    /// Settings' page swatches: null is its "Design's own" button.
+    pub fn choosePage(self: *Appearance, page: ?zui.Color) void {
+        self.choices.page = page;
     }
 };
 

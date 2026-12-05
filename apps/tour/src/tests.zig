@@ -700,6 +700,35 @@ test "a theme fixed by the user and set back to the system's follows the next ch
     try testing.expectEqual(zui.Environment.Theme.light, app.appearance.preferences.?.theme);
 }
 
+test "a page chosen in Settings is every screen's background and makes the theme its side, and a theme chosen after returns the design's page" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var driven: Driven(kit) = .{};
+    try driven.init();
+    defer driven.deinit();
+    const app = driven.tour;
+    _ = try driven.systemReports(&.{.{ .theme = .dark }});
+    try driven.chord(.comma);
+    app.screens.settings.section = .appearance;
+    try driven.frames(2);
+    const page_control = tour.settings_appearance_id.child("page");
+    const paper_swatch = 1;
+    const paper = app.appearance.page_swatches[paper_swatch];
+    try testing.expect(try driven.tabReaches(page_control.indexedChild("swatch", paper_swatch), 150));
+    try driven.press(&.{.space});
+    try driven.frames(1);
+    try testing.expectEqual(@as(?zui.Color, paper), app.appearance.choices.page);
+    try testing.expectEqual(paper, app.appearance.tokens.colors.get(.idle).get(.background));
+    try testing.expectEqual(zui.Environment.Theme.light, app.appearance.preferences.?.theme);
+    try testing.expectEqual(@as(?zui.Environment.Theme, .light), app.appearance.shown(.theme));
+
+    try testing.expect(try driven.tabReaches(tour.settings_appearance_id.child("theme").indexedChild("segment", 1), 150));
+    try driven.press(&.{.right});
+    try driven.frames(1);
+    try testing.expectEqual(@as(?zui.Color, null), app.appearance.choices.page);
+    try testing.expectEqual(zui.Environment.Theme.dark, app.appearance.preferences.?.theme);
+    try testing.expectEqual(app.appearance.designPage(), app.appearance.tokens.colors.get(.idle).get(.background));
+}
+
 test "reduced motion fixed by the user holds through the system's changes, and set back follows the system's" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var driven: Driven(kit) = .{};
@@ -845,7 +874,7 @@ fn keyboardStartOf(comptime which: zui_design.Setting, appearance: anytype) zui.
         .many => id,
         .steps, .range, .on_off => if (comptime followsSystem(which)) id.child("system") else id,
         .color => color: {
-            for (appearance.accent_swatches, 0..) |swatch, index| {
+            for (appearance.swatches(which), 0..) |swatch, index| {
                 if (!std.meta.eql(appearance.shown(which), @as(?zui.Color, swatch))) break :color id.indexedChild("swatch", index);
             }
             unreachable;

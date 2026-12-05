@@ -174,7 +174,7 @@ pub fn pageLightnessIn(page_lightness: f32, scheme: DialedScheme) f32 {
 
 /// `rule`'s lightness from the page at `placed_page_lightness`, among
 /// `scheme`'s rules.
-fn lightnessOf(rule: Rule, placed_page_lightness: f32, scheme: DialedScheme) f32 {
+pub fn lightnessOf(rule: Rule, placed_page_lightness: f32, scheme: DialedScheme) f32 {
     return switch (rule.placement) {
         .from_page => |offset| std.math.clamp(placed_page_lightness + offset, 0, 1),
         .on_ramp => |lightness| lightness,

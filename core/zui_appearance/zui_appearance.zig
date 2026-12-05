@@ -68,6 +68,17 @@ pub const default_accent_swatches = [_]zui.Color{
     .{ .r = 0x5c, .g = 0x67, .b = 0x73, .a = 255 },
 };
 
+/// The pages a page setting offers as swatches when the application gives
+/// none of its own: three light, then three dark.
+pub const default_page_swatches = [_]zui.Color{
+    .{ .r = 0xfa, .g = 0xfa, .b = 0xfa, .a = 255 },
+    .{ .r = 0xf7, .g = 0xf1, .b = 0xe3, .a = 255 },
+    .{ .r = 0xee, .g = 0xf3, .b = 0xf8, .a = 255 },
+    .{ .r = 0x1e, .g = 0x1f, .b = 0x22, .a = 255 },
+    .{ .r = 0x2b, .g = 0x26, .b = 0x20, .a = 255 },
+    .{ .r = 0x14, .g = 0x24, .b = 0x1f, .a = 255 },
+};
+
 /// The words a setting's control shows for its name, its description and
 /// each of its values.
 pub fn SettingWord(comptime Value: type) type {
@@ -125,6 +136,8 @@ pub const Words = struct {
     off: []const u8 = "Off",
     /// The button that opens a color setting's picker.
     more_colors: []const u8 = "More colors",
+    /// The first choice of a color that follows no system: the design's own.
+    design_own: []const u8 = "Design's own",
     groups: GroupWords = .{},
     settings: SettingWords = .{},
 };
@@ -140,6 +153,7 @@ const english_settings = .{
     .border_width = .{ "Border width", "How wide outlines and dividers are drawn." },
     .accent = .{ "Accent color", "The color of selection, focus and the main action." },
     .theme = .{ "Theme", "Light or dark." },
+    .page = .{ "Page color", "The color pages are drawn on; light or dark follows from it." },
     .contrast = .{ "Contrast", "Draws text and edges stronger, from the design's own at 0% to high contrast at 100%." },
     .reduced_transparency = .{ "Reduce transparency", "Surfaces stay opaque." },
     .text_scale = .{ "Text scale", "Makes text larger or smaller, as the system's text size does." },
@@ -206,8 +220,10 @@ pub fn State(comptime Tokens: type) type {
         /// The fonts of each face the application offers, given once.
         typefaces: ?*const zui.design.Typefaces = null,
         words: Words = .{},
-        /// What a color setting offers before its picker.
+        /// What the accent offers before its picker.
         accent_swatches: []const zui.Color = &default_accent_swatches,
+        /// What the page offers before its picker.
+        page_swatches: []const zui.Color = &default_page_swatches,
         tokens: Tokens = .{},
         /// What the tokens were last resolved under; null before the first
         /// `follow`.
@@ -252,12 +268,14 @@ pub fn State(comptime Tokens: type) type {
         }
 
         /// What `setting` shows: its value, or null for "System" while it
-        /// follows the system and for "Custom" while a name matches none.
+        /// follows the system and for "Custom" while a name matches none. A
+        /// chosen page shows the theme it makes.
         pub fn shown(self: *const Self, comptime setting: Setting) ?ValueOf(setting) {
             const name = @tagName(setting);
             return switch (setting) {
                 .design => zui_design.designOf(self.factors(), self.designs, self.designIndex()),
                 .density => zui_design.densityOf(self.factors()),
+                .theme => if (self.choices.page) |page| zui_design.themeOfPage(page) else self.choices.theme,
                 else => if (comptime @hasField(Factors, name)) @field(self.factors(), name) else @field(self.choices, name),
             };
         }
@@ -265,6 +283,19 @@ pub fn State(comptime Tokens: type) type {
         /// The look as chosen, or the design's presets.
         pub fn factors(self: *const Self) Factors {
             return self.choices.factors orelse self.presets();
+        }
+
+        /// The swatches a color setting offers before its picker.
+        pub fn swatches(self: *const Self, comptime setting: Setting) []const zui.Color {
+            return if (setting == .page) self.page_swatches else self.accent_swatches;
+        }
+
+        /// The design's own page in the theme last resolved, light before
+        /// the first.
+        pub fn designPage(self: *const Self) zui.Color {
+            const theme = if (self.preferences) |resolved| resolved.theme else .light;
+            if (self.designs.len == 0) return zui_design.pageColorOf(zui_design.default, theme);
+            return zui_design.pageColorOf(self.designs[self.designIndex()], theme);
         }
 
         /// The factors the design last chosen presets.
@@ -305,7 +336,8 @@ pub fn State(comptime Tokens: type) type {
         }
 
         /// Writes `setting` back: a factor, or a name, to the design's
-        /// presets, and a need to null, following the system.
+        /// presets, and a need to null, following the system, as
+        /// `zui_design.choose` writes it.
         pub fn reset(self: *Self, comptime setting: Setting) void {
             const name = @tagName(setting);
             switch (setting) {
@@ -317,7 +349,7 @@ pub fn State(comptime Tokens: type) type {
                 else => if (comptime @hasField(Factors, name)) {
                     if (self.choices.factors) |*chosen| @field(chosen, name) = @field(self.presets(), name);
                 } else {
-                    @field(self.choices, name) = @field(zui_design.Choices{}, name);
+                    zui_design.choose(&self.choices, self.presets(), setting, @field(zui_design.Choices{}, name));
                 },
             }
             if (self.choices.factors) |chosen| {
@@ -552,8 +584,9 @@ pub fn Appearance(comptime WidgetsType: type) type {
         fn color(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
             const has_system = comptime followsSystem(which);
             const shown = state.shown(which);
+            const swatches = state.swatches(which);
             var changed = false;
-            for (state.accent_swatches, 0..) |swatch, index| {
+            for (swatches, 0..) |swatch, index| {
                 if (ui.clicked(id.indexedChild("swatch", index)) and !std.meta.eql(shown, @as(?zui.Color, swatch))) {
                     state.write(which, swatch);
                     changed = true;
@@ -561,18 +594,22 @@ pub fn Appearance(comptime WidgetsType: type) type {
             }
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = wordOf(state, which).label }, .layout = .{ .child_gap = self.controlGap(ui), .child_alignment = .{ .y = .center } } });
             defer ui.close();
+            const unchosen = shown == null;
+            const unchosen_variant: zui_widgets.ButtonVariant = if (unchosen) .primary else .secondary;
             if (has_system) {
                 var system_bytes: [label_capacity]u8 = undefined;
-                const following = shown == null;
-                if (self.widgets.button(ui, id.child("system"), systemLabel(ui, which, state, &system_bytes), .{ .variant = if (following) .primary else .secondary, .size = .small }) and !following) {
+                if (self.widgets.button(ui, id.child("system"), systemLabel(ui, which, state, &system_bytes), .{ .variant = unchosen_variant, .size = .small }) and !unchosen) {
                     changed = writeSystem(state, which);
                 }
+            } else if (self.widgets.button(ui, id.child("own"), state.words.design_own, .{ .variant = unchosen_variant, .size = .small }) and !unchosen) {
+                state.write(which, null);
+                changed = true;
             }
-            for (state.accent_swatches, 0..) |swatch, index| self.declareSwatch(ui, id.indexedChild("swatch", index), swatch, std.meta.eql(shown, @as(?zui.Color, swatch)));
+            for (swatches, 0..) |swatch, index| self.declareSwatch(ui, id.indexedChild("swatch", index), swatch, std.meta.eql(shown, @as(?zui.Color, swatch)));
             const more_id = id.child("more");
             const picker = ui.state(id.child("picker_state"), PickerState);
             const opening = ui.clicked(more_id) and !picker.open;
-            if (opening) picker.color = shown orelse systemValue(ui, which, state) orelse if (state.accent_swatches.len != 0) state.accent_swatches[0] else .black;
+            if (opening) picker.color = shown orelse systemValue(ui, which, state) orelse if (which == .page) state.designPage() else if (swatches.len != 0) swatches[0] else .black;
             _ = self.widgets.button(ui, more_id, state.words.more_colors, .{ .variant = .secondary, .size = .small });
             if (self.widgets.popover(ui, id.child("popover"), more_id, &picker.open, .{ .label = wordOf(state, which).label })) |popover| {
                 if (zui_widgets_data.of(self.widgets).colorPicker(ui, id.child("picker"), &picker.color, .{ .alpha = false, .label = wordOf(state, which).label })) {

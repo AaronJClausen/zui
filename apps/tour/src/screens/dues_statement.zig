@@ -224,7 +224,10 @@ pub fn Using(comptime kit: type) type {
                 const compact = view.density == .compact;
                 const text_scale = shell.text_scale * view.text_factor;
                 var preferences = shell.preferences;
-                if (view.theme) |theme| preferences.theme = theme;
+                if (view.theme) |theme| {
+                    preferences.theme = theme;
+                    preferences.page = null;
+                }
                 if (view.contrast) |contrast| preferences.contrast = contrast;
                 preferences.text_scale = text_scale;
                 if (compact) {

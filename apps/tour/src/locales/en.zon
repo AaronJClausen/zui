@@ -352,6 +352,7 @@
     .settings_system_says = "System ({{}})",
     .settings_custom = "Custom",
     .settings_more_colors = "More colors",
+    .settings_design_own = "Design's own",
     .settings_light_or_dark = "Light or dark",
 
     .settings_appearance_description = "Every page follows these at once.",
@@ -361,6 +362,8 @@
     .settings_theme_description = "Light or dark; System follows the system's.",
     .settings_theme_light = "Light",
     .settings_theme_dark = "Dark",
+    .settings_page = "Page color",
+    .settings_page_description = "The color every page is drawn on; light or dark follows from it.",
     .settings_accent = "Accent",
     .settings_accent_description = "The color of selections, links and the primary buttons.",
     .settings_contrast = "Contrast",

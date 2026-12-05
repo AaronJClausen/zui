@@ -110,9 +110,10 @@ const muted_toward_surface: f32 = 0.3;
 /// moved toward the kind, and accent text the accent's hue at its regular
 /// text's lightness, unless the surface is neutral, where they are
 /// `on_surface_muted` and `on_surface_accent`. Each text is then moved in
-/// lightness until it meets its target on the kind. Where text a role
-/// names, on the surface its role names, cannot meet its target, the move
-/// is recorded in `repairs`.
+/// lightness until it meets its target on the kind; on a kind no role
+/// names where no lightness of it does, it goes to white or black and the
+/// kind's surface moves too. Where text a role names, on the surface its
+/// role names, cannot meet its target, the move is recorded in `repairs`.
 pub fn shadesOf(kind: SurfaceKind, sources: Sources, repairs: *repairs_file.Repairs) KindShades {
     const named_role = roleOf(kind);
     var shades: KindShades = .{ .surface = undefined, .text = undefined };
@@ -150,7 +151,13 @@ pub fn shadesOf(kind: SurfaceKind, sources: Sources, repairs: *repairs_file.Repa
         const before: contrast.Contrast = .ofShades(text.color, shades.surface.color);
         if (!before.meets(target)) {
             const from = text.color.lightness;
-            text.color.lightness = passingLightness(text.color, shades.surface.color, target);
+            if (passingLightness(text.color, shades.surface.color, target)) |lightness| {
+                text.color.lightness = lightness;
+            } else if (named_role == null) {
+                _ = contrast.moveUntilMet(&text.color, &shades.surface.color, target);
+            } else {
+                text.color.lightness = farthestLightnessFrom(text.color, shades.surface.color);
+            }
             text.pinned = null;
             if (neutral_text) repairs.record(.{
                 .foreground = emphasisRoleOf(emphasis),
@@ -184,12 +191,21 @@ fn accentAt(accent: Oklch, lightness: f32) Shade {
 
 /// The lightness nearest `text`'s at which it meets `target` on
 /// `surface`, searched away from the surface first and toward the other
-/// end when that side has none; the farther end when neither has one.
-fn passingLightness(text: Oklch, surface: Oklch, target: contrast.Target) f32 {
+/// end when that side has none; null when neither has one.
+fn passingLightness(text: Oklch, surface: Oklch, target: contrast.Target) ?f32 {
     if (contrast.passingLightness(text, surface, .foreground, target)) |lightness| return lightness;
-    var across = text;
-    across.lightness = if (text.lightness > surface.lightness) 0 else 1;
-    return contrast.passingLightness(across, surface, .foreground, target) orelse across.lightness;
+    return contrast.passingLightness(across(text, surface), surface, .foreground, target);
+}
+
+/// The end of lightness on the other side of `surface` from `text`.
+fn farthestLightnessFrom(text: Oklch, surface: Oklch) f32 {
+    return across(text, surface).lightness;
+}
+
+fn across(text: Oklch, surface: Oklch) Oklch {
+    var moved = text;
+    moved.lightness = if (text.lightness > surface.lightness) 0 else 1;
+    return moved;
 }
 
 /// Every kind's colors, by its `index`.

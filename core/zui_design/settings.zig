@@ -20,6 +20,7 @@ pub const Setting = enum {
     border_width,
     accent,
     theme,
+    page,
     contrast,
     reduced_transparency,
     text_scale,
@@ -105,6 +106,7 @@ pub const settings = .{
     .border_width = SettingDescription(design.BorderWidth){ .kind = .steps, .group = .look },
     .accent = SettingDescription(zui.Color){ .kind = .color, .group = .look, .follows_system = &environmentAccent },
     .theme = SettingDescription(Environment.Theme){ .kind = .few, .group = .needs, .follows_system = &environmentTheme },
+    .page = SettingDescription(zui.Color){ .kind = .color, .group = .needs },
     .contrast = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentContrast },
     .reduced_transparency = SettingDescription(bool){ .kind = .on_off, .group = .needs, .follows_system = &environmentReducedTransparency },
     .text_scale = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTextScale, .range = .{ 0.5, 2 } },
@@ -168,7 +170,9 @@ pub const density_factors: std.EnumArray(design.Density, DensityFactors) = .init
 /// Writes `value` for `setting` into `choices`. A factor, or a density,
 /// which writes its spacing and its text size, first copies `presets`,
 /// the design's factors, where the user has chosen none, so the others
-/// stay. A design is chosen by resolving it with `Choices.factors` null.
+/// stay. A theme, or null, writes `page` null, so the design's page in
+/// that theme returns. A design is chosen by resolving it with
+/// `Choices.factors` null.
 ///
 /// ```zig
 /// zui_design.choose(&app.choices, app.design.factors, .density, .compact);
@@ -189,6 +193,7 @@ pub fn choose(choices: *Choices, presets: Factors, comptime setting: Setting, va
         choices.factors = factors;
     } else {
         @field(choices, name) = value;
+        if (setting == .theme) choices.page = null;
     }
 }
 

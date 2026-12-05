@@ -58,6 +58,11 @@ pub const Repair = struct {
         /// one, or an extra role pinned on a built-in role, which every
         /// component shares and so does not move for it.
         pinned,
+        /// A page the user chose, on whose surfaces no lightness of
+        /// `foreground` met its target: `background` is the first surface
+        /// it fell short on, and `background_moved` the page's own move,
+        /// away from the text on its side of the turn.
+        page,
     };
 
     /// The name a message gives the foreground, an extra role's own.

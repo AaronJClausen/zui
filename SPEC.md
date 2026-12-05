@@ -6318,12 +6318,12 @@ its cue:
 ### 18.3 Preferences and resolution
 
 *(Partly planned: `11-polish:73-translucent-surfaces` gives `Choices`
-and `Preferences` their transparency dial, `11-polish:71-page-color` the
-page, and `17-draw:09-color-filter` the filter's three switches. Today
-they hold the factors, the contrast dial, the pointer and the system's
-accent as below, but `reduced_transparency`, a switch, where
-`transparency` is a dial, no page and none of the filter's switches;
-ARCHITECTURE.md §7 lists the difference.)*
+and `Preferences` their transparency dial, and `17-draw:09-color-filter`
+the filter's three switches. Today they hold the factors, the page, the
+contrast dial, the pointer and the system's accent as below, but
+`reduced_transparency`, a switch, where `transparency` is a dial, and
+none of the filter's switches; ARCHITECTURE.md §7 lists the
+difference.)*
 
 ```zig
 pub const Choices = struct {
@@ -6412,12 +6412,14 @@ if (!std.meta.eql(preferences, app.preferences)) {
   `zui_design.settings` (§18.10), so a need the environment gains is
   described there once, beside its fields in `Choices` and
   `Preferences`, and followed with no other code.
-- **A page the user chooses** *(planned: `11-polish:71-page-color`)* is
-  the base as it is (§18.4): its OKLab lightness decides the rules, so
-  `Preferences.theme` is `light` for a page at L 0.70 or above and
-  `dark` below, whatever `Choices.theme` says, and its hue and chroma
-  tint every surface. It is repaired as a chosen accent is, never
-  fatally (§18.4).
+- **A page the user chooses** is the base as it is (§18.4): its OKLab
+  lightness decides the rules, so `Preferences.from` makes
+  `Preferences.theme` `light` for a page at L 0.70 or above and `dark`
+  below, whatever `Choices.theme` says, and its hue and chroma tint
+  every surface. `zui_design.themeOfPage(color)` answers which, so a
+  theme setting shows the side a chosen page made, and
+  `zui_design.pageColorOf(design, theme)` gives the design's own page as
+  a color. It is repaired as a chosen accent is, never fatally (§18.4).
 - **A need wins over the look.** A compact spacing or a smaller text
   size leaves `text_scale` as it is (§18.6); at a contrast of 1 no
   outline is narrower than 1 (§18.7) and no surface is translucent
@@ -6452,10 +6454,9 @@ if (!std.meta.eql(preferences, app.preferences)) {
   only its hue and chroma.
 
 - **From bases** *(the transparency dial planned:
-  `11-polish:73-translucent-surfaces`, and the page a user chooses:
-  `11-polish:71-page-color`)*. Every color is computed from five bases,
-  in place of a table of lightness per role and scheme. A design gives
-  its pages, each an `Oklch` read whole:
+  `11-polish:73-translucent-surfaces`)*. Every color is computed from
+  five bases, in place of a table of lightness per role and scheme. A
+  design gives its pages, each an `Oklch` read whole:
 
   ```zig
   pub const reading_room: zui.design.Design = .{
@@ -6483,9 +6484,25 @@ if (!std.meta.eql(preferences, app.preferences)) {
   drawn by light's rules, darker ones by dark's: L 0.70 is about where
   black and white body text are equally far from APCA's Lc 75. Which way
   a depth steps, and whether text is dark or light, follow the rules.
-  `Preferences.theme` picks which of the design's two pages is the base;
-  a design whose light page is darker than L 0.70, or whose dark page is
+  `Preferences.theme` picks which of the design's two pages is the base,
+  unless the user chose a page, which is the base whatever the theme; a
+  design whose light page is darker than L 0.70, or whose dark page is
   not, fails to compile (§18.12).
+
+- **A chosen page that carries no text.** A page the user chose near the
+  middle of lightness, where black text, by light's rules, or white, by
+  dark's, falls short of the text tier's target on one of the surfaces
+  `on_surface` is checked on, moves away from that text to the nearest
+  lightness where it meets its target on all of them, so a light page
+  grows lighter and a dark one darker and neither crosses the turn. The
+  move is returned in `Repairs` as a `.page` repair: `on_surface`, the
+  first surface it fell short on, its contrast there before, and the
+  page's lightness before and after as the background's move. At normal
+  contrast black body text needs a surface of about L 0.83, so a light
+  page between the turn and there is always moved. What the page's move
+  still leaves short is solved as below: a container whose text meets
+  its target at no lightness moves too, and a kind no role names moves
+  its surface as a pair's background moves.
 
 - **The rules.** Each role is placed from its base, at contrast c
   between 0 and 1, each constant taken at c in proportion between its
@@ -6636,11 +6653,11 @@ if (!std.meta.eql(preferences, app.preferences)) {
   sets `name`.
 
 - **A color that arrives at run time,** the user's accent or the
-  system's, *(planned)* a page the user chose, or a contrast or
-  transparency between a dial's ends, is repaired the same way, never
-  fatally, even at comptime, and `resolve` returns each repair in
-  `Repairs`: what was measured (contrast, color vision, or a pair that
-  needs a cue that is not color), the pair, the scheme, its contrast or
+  system's, a page the user chose, or a contrast or transparency between
+  a dial's ends, is repaired the same way, never fatally, even at
+  comptime, and `resolve` returns each repair in `Repairs`: what was
+  measured (contrast, color vision, a pair that needs a cue that is not
+  color, or a chosen page moved), the pair, the scheme, its contrast or
   its nearest simulation before, and the lightness each side took, the
   first 32 kept and the rest counted as dropped. A repair also gives the
   contrast it was solved at, and its scheme names the rules and the
@@ -7169,11 +7186,11 @@ pub fn ValueOf(comptime setting: Setting) type
 pub fn descriptionOf(comptime setting: Setting) SettingDescription(ValueOf(setting))  // @field(settings, @tagName(setting))
 ```
 
-Until `11-polish:71-page-color` and `11-polish:73-translucent-surfaces`,
-`Setting` names `reduced_transparency` where it names `transparency`,
-and has no `page`; until `17-draw:09-color-filter`, none of the filter's
-three. `follows_system` is a pointer to a function, so a description is
-a value a panel can hold at run time.
+Until `11-polish:73-translucent-surfaces`, `Setting` names
+`reduced_transparency` where it names `transparency`; until
+`17-draw:09-color-filter`, none of the filter's three. `follows_system`
+is a pointer to a function, so a description is a value a panel can hold
+at run time.
 
 - **The kinds**, and the control `zui_appearance` draws for each: a
   choice among few, an enum of up to four tags, as a segmented control;
@@ -7203,8 +7220,9 @@ a value a panel can hold at run time.
   | `adjust_theme_colors`, `color_filter`, `color_filter_strength` | needs | on_off, few, range | `bool`, `zui.ColorFilter.Scope`, `f32` | | |
 
   `page` follows no system: null is the design's page, whose first
-  choice reads as the design's own. `Setting`'s order is zui's order in
-  a panel, and `group` its groups.
+  choice reads as the design's own. Choosing `theme`, or setting it back
+  to the system's, writes `page` null. `Setting`'s order is zui's order
+  in a panel, and `group` its groups.
 
 - **Every field is described.** A field of `Factors`, or of `Choices`
   but `factors`, with no description fails the build, naming it

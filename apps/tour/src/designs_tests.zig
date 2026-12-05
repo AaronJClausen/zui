@@ -77,7 +77,12 @@ test "Reset appearance takes the chosen design's own look back, and keeps the de
     harness.tour.openSettings(.appearance);
     harness.ui.release(harness.frame(tests.default_window));
     try testing.expectEqual(@as(?usize, null), harness.tour.appearance.shown(.design));
-    try harness.click(tour.settings_appearance_id.child("reset"));
+    const reset_id = tour.settings_appearance_id.child("reset");
+    for (0..150) |_| {
+        if (harness.ui.focused(reset_id)) break;
+        harness.pressKey(.tab);
+    } else return error.ResetNotReachedByTab;
+    harness.pressKey(.enter);
     try testing.expectEqual(libadwaita, harness.tour.appearance.design);
     try testing.expectEqual(@as(?usize, libadwaita), harness.tour.appearance.shown(.design));
     try testing.expectEqual(zui_design.Choices{}, harness.tour.appearance.choices);

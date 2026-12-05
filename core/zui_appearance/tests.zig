@@ -332,6 +332,41 @@ test "a color takes a swatch, a color from its picker, and the system's again" {
     try testing.expectEqual(system_accent, app.state.preferences.?.system_accent.?);
 }
 
+test "a page takes a swatch, the theme shows the side it makes, and the design's own or a theme returns the design's page" {
+    const Paged = App(.panel, &.{ .theme, .page });
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Paged = .{};
+    _ = try driver.frame(&app, Paged.declare, &.{.{ .environment = .{ .theme = .light } }});
+    var frame = try driver.frame(&app, Paged.declare, &.{});
+    try testing.expect(hasText(frame, "Design's own"));
+    try testing.expectEqual(app.state.designPage(), app.state.tokens.colors.get(.idle).get(.background));
+
+    const dark_swatch = 3;
+    const dark_page = zui_appearance.default_page_swatches[dark_swatch];
+    _ = try driver.click(&app, Paged.declare, settingId(.page).indexedChild("swatch", dark_swatch));
+    frame = try driver.frame(&app, Paged.declare, &.{});
+    try testing.expectEqual(@as(?zui.Color, dark_page), app.state.choices.page);
+    try testing.expectEqual(dark_page, app.state.tokens.colors.get(.idle).get(.background));
+    try testing.expectEqual(zui.Environment.Theme.dark, app.state.preferences.?.theme);
+    try testing.expectEqual(@as(?zui.Environment.Theme, .dark), app.state.shown(.theme));
+    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 2))).state.checked == true);
+
+    _ = try driver.click(&app, Paged.declare, settingId(.page).child("own"));
+    frame = try driver.frame(&app, Paged.declare, &.{});
+    try testing.expectEqual(@as(?zui.Color, null), app.state.choices.page);
+    try testing.expectEqual(zui.Environment.Theme.light, app.state.preferences.?.theme);
+
+    _ = try driver.click(&app, Paged.declare, settingId(.page).indexedChild("swatch", dark_swatch));
+    _ = try driver.click(&app, Paged.declare, settingId(.theme).indexedChild("segment", 0));
+    frame = try driver.frame(&app, Paged.declare, &.{});
+    try testing.expectEqual(@as(?zui.Color, null), app.state.choices.page);
+    try testing.expectEqual(@as(?zui.Environment.Theme, null), app.state.choices.theme);
+    try testing.expectEqual(app.state.designPage(), app.state.tokens.colors.get(.idle).get(.background));
+}
+
 test "the face offers only the faces given a typeface, and the one shown" {
     const Faced = App(.alone, &.{.face});
     var fixture: Fixture = .{};
