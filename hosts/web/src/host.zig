@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const browser_input = @import("browser_input.zig");
 const SteppedIo = @import("stepped_io.zig").SteppedIo;
+const AnimationFrameClock = @import("animation_frame_clock.zig").AnimationFrameClock;
 
 /// When the platform takes the host's next turn, as the host last asked.
 /// Each schedule replaces the one before.
@@ -143,12 +144,24 @@ pub const PageEnvironment = struct {
 /// - `writeClipboard(*Platform, []const u8) void`, UTF-8 to copy;
 /// - `readClipboard(*Platform, u32) void`: read the clipboard, answering
 ///   `answerClipboardRead` or `failClipboardRead` with that id later;
-/// - `openUrl(*Platform, []const u8) void`, a URL `zui.isOpenableUrl` took.
+/// - `openUrl(*Platform, []const u8) void`, a URL `zui.isOpenableUrl` took;
+/// - `watchAnimationFrame(*Platform) void`: tell the host of the next
+///   animation frame, `animationFrame` below, without taking a turn, so a
+///   frame drawn in a turn that no animation frame takes is still
+///   answered.
+///
+/// The host keeps a frame clock from the animation frames it is told of
+/// (`zui_web.AnimationFrameClock`): a frame is shown by the first
+/// animation frame that begins after it was presented, and the page takes
+/// no frame until the last one is shown, or its answer is 100 ms overdue
+/// and input has arrived. `zuiPresenting` reads the platform's clock, so
+/// it is called on the thread that takes the turns.
 ///
 /// ```zig
 /// const Host = zui_web.HostOn(WorkerPlatform);
 /// // From the page's messages, on the thread that takes the turns:
 /// host.attachCanvas(canvas_id, .{ css_width, css_height }, device_pixel_ratio);
+/// _ = host.animationFrame(animation_frame_timestamp);
 /// host.pointerMove(.{ .id = 1, .kind = 0, .position = .{ x, y }, .at_milliseconds = event_time });
 /// host.loseContext();
 /// host.changeSetting("theme", "dark");
@@ -184,6 +197,9 @@ pub fn HostOn(comptime Platform: type) type {
         clipboard_reads: u32 = 0,
         context_lost: bool = false,
         page_shown: bool = true,
+        frame_clock: AnimationFrameClock = .{},
+        /// The platform asked for a redraw since the last poll.
+        redraw_requested: bool = false,
         surfaces_suspended: bool = false,
         page_environment: PageEnvironment = .{},
         /// Null until the first poll reports every setting.
@@ -410,6 +426,10 @@ pub fn HostOn(comptime Platform: type) type {
         fn scheduleTurn(self: *Self, schedule: Schedule) void {
             self.scheduled = schedule;
             self.platform.schedule(schedule);
+            switch (schedule) {
+                .animation_frame, .ended => {},
+                .timer, .input => if (self.page_shown and self.frame_clock.hasUnansweredFrame()) self.platform.watchAnimationFrame(),
+            }
         }
 
         /// Something the page delivered needs a turn: on the next animation
@@ -427,14 +447,31 @@ pub fn HostOn(comptime Platform: type) type {
         /// the turn after it arrives.
         pub fn attachCanvas(self: *Self, id: u32, css_size: [2]f32, device_pixel_ratio: f32) void {
             self.canvas = id;
-            self.resize(css_size, device_pixel_ratio);
-        }
-
-        /// The canvas's new size in CSS pixels, or `devicePixelRatio`.
-        pub fn resize(self: *Self, css_size: [2]f32, device_pixel_ratio: f32) void {
             self.canvas_css_size = css_size;
             self.device_pixel_ratio = device_pixel_ratio;
             self.needTurn();
+        }
+
+        /// The canvas's new size in CSS pixels, or `devicePixelRatio`; a
+        /// change of either is a redraw in the next record.
+        pub fn resize(self: *Self, css_size: [2]f32, device_pixel_ratio: f32) void {
+            const changed = !std.meta.eql(self.canvas_css_size, css_size) or self.device_pixel_ratio != device_pixel_ratio;
+            self.canvas_css_size = css_size;
+            self.device_pixel_ratio = device_pixel_ratio;
+            if (changed) self.redraw_requested = true;
+            self.needTurn();
+        }
+
+        /// An animation frame of the page began at `at_milliseconds` on its
+        /// clock, the timestamp its callback is given: the frame clock
+        /// measures the refresh from it and shows the frame presented
+        /// before it. From the animation frame that takes a turn, before
+        /// the turn. True while a frame still waits for another animation
+        /// frame, which the platform's `watchAnimationFrame` is then asked
+        /// for again.
+        pub fn animationFrame(self: *Self, at_milliseconds: f64) bool {
+            const awaits_another = self.frame_clock.animationFrame(browser_input.instant(at_milliseconds));
+            return awaits_another and self.page_shown;
         }
 
         /// `webglcontextlost`: the surfaces are suspended on the next turn.
@@ -443,9 +480,11 @@ pub fn HostOn(comptime Platform: type) type {
             self.needTurn();
         }
 
-        /// `webglcontextrestored`: the surfaces resume on the next turn.
+        /// `webglcontextrestored`: the surfaces resume on the next turn, and
+        /// its record asks for a redraw.
         pub fn restoreContext(self: *Self) void {
             self.context_lost = false;
+            self.redraw_requested = true;
             self.needTurn();
         }
 
@@ -460,10 +499,13 @@ pub fn HostOn(comptime Platform: type) type {
 
         /// `document.visibilityState`: a page hidden is `suspend` in the
         /// next record, after which the surfaces are suspended and nothing
-        /// is drawn, and one shown again is `resume`, its surfaces resumed.
+        /// is drawn, and one shown again is `resume`, its surfaces resumed,
+        /// and a redraw. A hidden page shows no frame, so the one awaiting
+        /// an animation frame is forgotten.
         pub fn showPage(self: *Self, shown: bool) void {
             if (shown == self.page_shown) return;
             self.page_shown = shown;
+            if (shown) self.redraw_requested = true else self.frame_clock.forgetUnansweredFrame();
             self.deliver(.{ .lifecycle = if (shown) .@"resume" else .@"suspend" });
         }
 
@@ -549,8 +591,10 @@ pub fn HostOn(comptime Platform: type) type {
             std.debug.assert(window == .main);
             const css_pixels_per_unit = record.params.zoom;
             self.css_pixels_per_unit = css_pixels_per_unit;
+            const now = self.platform.now();
             record.begin(.{
-                .now = self.platform.now(),
+                .now = now,
+                .predicted = self.frame_clock.nextAnimationFrameAfter(now),
                 .viewport = .{ self.canvas_css_size[0] / css_pixels_per_unit, self.canvas_css_size[1] / css_pixels_per_unit },
                 .scale = @splat(self.device_pixel_ratio),
             });
@@ -565,7 +609,28 @@ pub fn HostOn(comptime Platform: type) type {
             record.dropped_events +|= self.inbox.dropped_events;
             record.dropped_text_bytes +|= self.inbox.dropped_text_bytes;
             self.inbox.clear();
+            if (self.redraw_requested) {
+                record.append(.redraw);
+                self.redraw_requested = false;
+            }
             return true;
+        }
+
+        /// What the page's animation frames say: the next one as the
+        /// record's `predicted` too, the refresh measured between them, and
+        /// the last frame shown by one. Not `ready` while the last frame
+        /// awaits the animation frame that shows it, until an answer is
+        /// 100 ms overdue and input has arrived.
+        pub fn zuiFrameClock(self: *Self, window: zui.WindowId) zui.FrameClock {
+            std.debug.assert(window == .main);
+            return self.frame_clock.read(self.platform.now(), self.inbox.event_count > 0);
+        }
+
+        /// The frame is shown by the first animation frame that begins from
+        /// now on.
+        pub fn zuiPresenting(self: *Self, window: zui.WindowId, frame: zui.PresentedFrame) void {
+            std.debug.assert(window == .main);
+            self.frame_clock.presenting(frame.frame, self.platform.now());
         }
 
         fn reportEnvironment(self: *Self, record: *zui.RecordBuilder) void {
@@ -677,6 +742,7 @@ fn checkPlatform(comptime Platform: type) void {
         .{ .name = "writeClipboard", .Expected = fn (*Platform, []const u8) void, .expected_name = "fn (*" ++ name ++ ", []const u8) void" },
         .{ .name = "readClipboard", .Expected = fn (*Platform, u32) void, .expected_name = "fn (*" ++ name ++ ", u32) void" },
         .{ .name = "openUrl", .Expected = fn (*Platform, []const u8) void, .expected_name = "fn (*" ++ name ++ ", []const u8) void" },
+        .{ .name = "watchAnimationFrame", .Expected = fn (*Platform) void, .expected_name = "fn (*" ++ name ++ ") void" },
     };
     for (page_calls) |call| {
         if (!@hasDecl(Platform, call.name)) @compileError("zui_web: " ++ name ++ " is not a web host's platform: missing `" ++ call.name ++ "`, which must be " ++ call.expected_name);
@@ -710,6 +776,11 @@ const ScriptedPlatform = struct {
     quitting: std.atomic.Value(bool) = .init(false),
     /// Delivered before the next turn.
     surface_change: ?SurfaceChange = null,
+    /// Set, a display of this refresh gives the page an animation frame at
+    /// each multiple of it from `display_origin`, on the real clock.
+    display_refresh_ns: ?u64 = null,
+    display_origin: zui.Instant = .zero,
+    animation_frames_watched: u32 = 0,
 
     const SurfaceChange = enum { context_lost, context_restored, page_hidden, page_shown };
 
@@ -754,6 +825,10 @@ const ScriptedPlatform = struct {
         self.opened_url_len = url.len;
     }
 
+    pub fn watchAnimationFrame(self: *ScriptedPlatform) void {
+        self.animation_frames_watched += 1;
+    }
+
     /// What the page answers the read it was asked for, as the browser's
     /// does on a later message.
     fn answerClipboardRead(self: *ScriptedPlatform, host: *ScriptedHost) void {
@@ -781,17 +856,32 @@ const ScriptedPlatform = struct {
                     .page_shown => host.showPage(true),
                 }
             }
-            switch (self.scheduled) {
-                .ended => return,
-                .animation_frame => {},
-                .timer => |instant| self.waitUntil(instant),
-                .input => self.waitUntil(self.now().addNanoseconds(longest_wait_ns)),
-            }
+            if (self.scheduled == .ended) return;
+            self.awaitSchedule(host, self.scheduled);
             if (self.quitting.load(.acquire)) return;
             self.answerClipboardRead(host);
             self.woken.reset();
             try host_turns.take();
         }
+    }
+
+    fn awaitSchedule(self: *ScriptedPlatform, host: *ScriptedHost, next: Schedule) void {
+        switch (next) {
+            .ended => {},
+            .animation_frame => self.awaitAnimationFrame(host),
+            .timer => |instant| self.waitUntil(instant),
+            .input => self.waitUntil(self.now().addNanoseconds(longest_wait_ns)),
+        }
+    }
+
+    /// With a display, until its next frame begins, which the host is told
+    /// of as the page does, by the instant it began; without one, no wait.
+    fn awaitAnimationFrame(self: *ScriptedPlatform, host: *ScriptedHost) void {
+        const refresh_ns = self.display_refresh_ns orelse return;
+        const since_origin = self.now().nanoseconds -| self.display_origin.nanoseconds;
+        const frame_began = self.display_origin.addNanoseconds((since_origin / refresh_ns + 1) * refresh_ns);
+        while (self.now().isBefore(frame_began)) self.io.sleep(.fromNanoseconds(frame_began.nanoseconds - self.now().nanoseconds), .awake) catch {};
+        _ = host.animationFrame(@as(f64, @floatFromInt(frame_began.nanoseconds)) / std.time.ns_per_ms);
     }
 
     fn waitUntil(self: *ScriptedPlatform, instant: zui.Instant) void {
@@ -1276,9 +1366,10 @@ test "a hidden page is suspend in the next record, then draws nothing, and shown
     try host.turns().take();
     try testing.expectEqual(1, driver.resumes);
     const events = driver.events();
-    try testing.expectEqual(2, events.len);
+    try testing.expectEqual(3, events.len);
     try testing.expectEqual(zui.PointerId.mouse, events[0].pointer_move.pointer.id);
     try testing.expectEqual(zui.Lifecycle.@"resume", events[1].lifecycle);
+    try testing.expectEqual(zui.Event.redraw, events[2]);
 }
 
 test "a page shown while its context is lost resumes its surfaces only once the context returns" {
@@ -1385,4 +1476,309 @@ test "a frame asking for text input places the field at its caret in CSS pixels,
     try testing.expectEqual(2, host.platform.text_input_count);
     try testing.expectEqualDeep(@as(?[4]f32, .{ 15, 30, 3, 24 }), host.platform.text_inputs[0]);
     try testing.expectEqual(@as(?[4]f32, null), host.platform.text_inputs[1]);
+}
+
+fn presentFrame(host: *ScriptedHost, number: u64) void {
+    host.zuiPresenting(.main, .{ .frame = number, .pixel_size = .{ 800, 600 } });
+}
+
+test "a record predicts the page's next animation frame once the refresh is measured" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host };
+    try startedHost(&driver);
+    try testing.expectEqual(@as(?zui.Instant, null), driver.builder.?.params.predicted);
+
+    _ = host.animationFrame(1000);
+    _ = host.animationFrame(1016);
+    host.platform.still_clock = at(1017);
+    try host.turns().take();
+    try testing.expectEqual(@as(?zui.Instant, at(1032)), driver.builder.?.params.predicted);
+    const clock = host.zuiFrameClock(.main);
+    try testing.expectEqual(@as(u64, 16 * std.time.ns_per_ms), clock.refresh_ns);
+    try testing.expectEqual(@as(?zui.Instant, at(1032)), clock.predicted);
+}
+
+test "the last frame is not ready until the animation frame after it begins, which shows it then" {
+    var host = scriptedHost();
+    _ = host.animationFrame(1000);
+    _ = host.animationFrame(1016);
+    host.platform.still_clock = at(1020);
+    try testing.expect(host.zuiFrameClock(.main).ready);
+
+    presentFrame(&host, 1);
+    try testing.expect(!host.zuiFrameClock(.main).ready);
+    try testing.expectEqual(@as(?zui.FrameShown, null), host.zuiFrameClock(.main).shown);
+    try testing.expect(!host.animationFrame(1032));
+    try testing.expect(host.zuiFrameClock(.main).ready);
+    try testing.expectEqual(@as(?zui.FrameShown, .{ .frame = 1, .at = at(1032) }), host.zuiFrameClock(.main).shown);
+}
+
+test "a frame unanswered past a hundred milliseconds is ready only for input" {
+    var host = scriptedHost();
+    presentFrame(&host, 1);
+    host.platform.still_clock = at(1099);
+    host.pointerMove(.{ .id = 1, .kind = 0, .position = .{ 1, 1 }, .at_milliseconds = 1 });
+    try testing.expect(!host.zuiFrameClock(.main).ready);
+    host.platform.still_clock = at(1100);
+    try testing.expect(host.zuiFrameClock(.main).ready);
+
+    var quiet_host = scriptedHost();
+    presentFrame(&quiet_host, 1);
+    quiet_host.platform.still_clock = at(5000);
+    try testing.expect(!quiet_host.zuiFrameClock(.main).ready);
+}
+
+test "a frame left unanswered by a turn that takes no animation frame is watched for" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host, .answers = &.{ .on_event, .{ .at = at(1500) }, .immediately } };
+    try startedHost(&driver);
+    try testing.expectEqual(0, host.platform.animation_frames_watched);
+
+    presentFrame(&host, 1);
+    try host.turns().take();
+    try testing.expectEqual(Schedule{ .timer = at(1500) }, host.platform.scheduled);
+    try testing.expectEqual(1, host.platform.animation_frames_watched);
+    try testing.expect(!host.animationFrame(1016));
+    try testing.expect(!host.frame_clock.hasUnansweredFrame());
+
+    presentFrame(&host, 2);
+    try host.turns().take();
+    try testing.expectEqual(Schedule.animation_frame, host.platform.scheduled);
+    try testing.expectEqual(1, host.platform.animation_frames_watched);
+}
+
+test "a frame left unanswered while the next turn waits for input is watched for" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host };
+    try startedHost(&driver);
+    presentFrame(&host, 1);
+    try host.turns().take();
+    try testing.expectEqual(Schedule.input, host.platform.scheduled);
+    try testing.expectEqual(1, host.platform.animation_frames_watched);
+}
+
+test "a hidden page forgets its unanswered frame, and watches for none" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host };
+    try startedHost(&driver);
+    presentFrame(&host, 1);
+    host.showPage(false);
+    try testing.expect(!host.frame_clock.hasUnansweredFrame());
+    try host.turns().take();
+    try testing.expect(host.zuiFrameClock(.main).ready);
+    try testing.expectEqual(0, host.platform.animation_frames_watched);
+}
+
+test "an animation frame that finds a frame still unanswered is one the platform watches for again" {
+    var host = scriptedHost();
+    _ = host.animationFrame(1000);
+    host.platform.still_clock = at(1020);
+    presentFrame(&host, 1);
+    try testing.expect(host.animationFrame(1010));
+    try testing.expect(!host.animationFrame(1030));
+    presentFrame(&host, 2);
+    host.showPage(false);
+    try testing.expect(!host.animationFrame(1040));
+}
+
+fn redrawsIn(driver: *const ScriptedDriver) usize {
+    var redraws: usize = 0;
+    for (driver.events()) |event| {
+        if (event == .redraw) redraws += 1;
+    }
+    return redraws;
+}
+
+test "each request of the platform to redraw is one .redraw in the next record" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host };
+    try startedHost(&driver);
+    try testing.expectEqual(0, redrawsIn(&driver));
+
+    host.resize(.{ 800, 600 }, 1);
+    try host.turns().take();
+    try testing.expectEqual(0, redrawsIn(&driver));
+
+    host.resize(.{ 1000, 600 }, 1);
+    try host.turns().take();
+    try testing.expectEqual(1, redrawsIn(&driver));
+    try host.turns().take();
+    try testing.expectEqual(0, redrawsIn(&driver));
+
+    host.resize(.{ 1000, 600 }, 2);
+    host.resize(.{ 1000, 500 }, 2);
+    try host.turns().take();
+    try testing.expectEqual(1, redrawsIn(&driver));
+    try testing.expectEqual(1, driver.events().len);
+
+    host.showPage(false);
+    try host.turns().take();
+    try testing.expectEqual(zui.Event{ .lifecycle = .@"suspend" }, driver.events()[0]);
+    try testing.expectEqual(0, redrawsIn(&driver));
+    host.showPage(true);
+    try host.turns().take();
+    try testing.expectEqual(2, driver.events().len);
+    try testing.expectEqual(zui.Event{ .lifecycle = .@"resume" }, driver.events()[0]);
+    try testing.expectEqual(zui.Event.redraw, driver.events()[1]);
+
+    host.loseContext();
+    try host.turns().take();
+    host.restoreContext();
+    try host.turns().take();
+    try testing.expectEqual(1, driver.events().len);
+    try testing.expectEqual(zui.Event.redraw, driver.events()[0]);
+}
+
+/// What `zui_app` does with a host that keeps a frame clock: it declares a
+/// frame, and tells the host it is presented, only while the clock is ready.
+const FramesDriver = struct {
+    host: *ScriptedHost,
+    frames_wanted: u32,
+    frames_presented: u32 = 0,
+    turns_not_ready: u32 = 0,
+    event_buffer: [8]zui.Event = undefined,
+    text_buffer: [8]u8 = undefined,
+    builder: ?zui.RecordBuilder = null,
+
+    const calls: zui.Driver.Calls = .{
+        .start = start,
+        .step = step,
+        .suspendSurfaces = suspendSurfaces,
+        .resumeSurfaces = resumeSurfaces,
+        .stop = stop,
+    };
+
+    fn driver(self: *FramesDriver) zui.Driver {
+        return .{ .context = self, .calls = &calls };
+    }
+
+    fn of(context: *anyopaque) *FramesDriver {
+        return @ptrCast(@alignCast(context));
+    }
+
+    fn start(_: *anyopaque, _: std.Io) anyerror!void {}
+
+    fn step(context: *anyopaque) anyerror!?zui.NextFrame {
+        const self = of(context);
+        if (self.frames_presented == self.frames_wanted) return null;
+        if (!self.host.zuiFrameClock(.main).ready) {
+            self.turns_not_ready += 1;
+            return .next_display_frame;
+        }
+        if (self.builder == null) self.builder = .init(&self.event_buffer, &self.text_buffer);
+        _ = self.host.zuiPoll(.main, &self.builder.?);
+        self.frames_presented += 1;
+        presentFrame(self.host, self.frames_presented);
+        return .next_display_frame;
+    }
+
+    fn suspendSurfaces(_: *anyopaque) void {}
+
+    fn resumeSurfaces(_: *anyopaque) anyerror!void {}
+
+    fn stop(_: *anyopaque) void {}
+};
+
+test "an animation draws one frame for each animation frame of the display, and no more" {
+    const refresh_ns = 10 * std.time.ns_per_ms;
+    var host: ScriptedHost = .{ .platform = .{ .io = testing.io, .display_refresh_ns = refresh_ns } };
+    host.platform.display_origin = host.platform.now();
+    host.attachCanvas(1, .{ 800, 600 }, 1);
+    var driver: FramesDriver = .{ .host = &host, .frames_wanted = 30 };
+    host.begin(testing.io, driver.driver());
+
+    const started = host.platform.now();
+    try host.platform.run(host.turns());
+    const elapsed_ns = host.platform.now().nanoseconds - started.nanoseconds;
+    try testing.expectEqual(30, driver.frames_presented);
+    try testing.expectEqual(0, driver.turns_not_ready);
+    try testing.expect(elapsed_ns >= 30 * refresh_ns);
+    try testing.expectEqual(0, host.platform.animation_frames_watched);
+    const clock = host.zuiFrameClock(.main);
+    try testing.expect(@abs(@as(i64, @intCast(clock.refresh_ns)) - refresh_ns) < refresh_ns / 100);
+    try testing.expectEqual(30, clock.shown.?.frame);
+}
+
+/// The scripted web host as a host zui waits on, which the pacing suite
+/// drives: its wait is the page's event loop waiting for the turn the host
+/// scheduled, an animation frame of the display, which the host is told of.
+const PulledScriptedHost = struct {
+    web_host: ScriptedHost,
+
+    pub const zui_surfaces = ScriptedHost.zui_surfaces;
+
+    pub fn zuiPoll(self: *PulledScriptedHost, window: zui.WindowId, record: *zui.RecordBuilder) bool {
+        return self.web_host.zuiPoll(window, record);
+    }
+
+    pub fn zuiWaker(self: *PulledScriptedHost) zui.Waker {
+        return self.web_host.zuiWaker();
+    }
+
+    pub fn zuiSurface(self: *PulledScriptedHost, window: zui.WindowId) zui.Surface {
+        return self.web_host.zuiSurface(window);
+    }
+
+    pub fn zuiApply(self: *PulledScriptedHost, window: zui.WindowId, requests: zui.HostRequests) void {
+        self.web_host.zuiApply(window, requests);
+    }
+
+    pub fn zuiFrameClock(self: *PulledScriptedHost, window: zui.WindowId) zui.FrameClock {
+        return self.web_host.zuiFrameClock(window);
+    }
+
+    pub fn zuiPresenting(self: *PulledScriptedHost, window: zui.WindowId, frame: zui.PresentedFrame) void {
+        self.web_host.zuiPresenting(window, frame);
+    }
+
+    pub fn zuiWait(self: *PulledScriptedHost, next: zui.NextFrame) void {
+        const schedule = self.web_host.scheduleAfter(next, null);
+        self.web_host.platform.awaitSchedule(&self.web_host, schedule);
+        self.web_host.platform.woken.reset();
+    }
+};
+
+const PacingHarness = struct {
+    pulled_host: PulledScriptedHost,
+
+    pub fn host(self: *PacingHarness) *PulledScriptedHost {
+        return &self.pulled_host;
+    }
+
+    pub fn present(_: *PacingHarness, _: zui.WindowId, _: zui.PresentedFrame) void {}
+};
+
+fn pacingHarnessOnADisplay(refresh_ns: u64) PacingHarness {
+    var harness: PacingHarness = .{ .pulled_host = .{ .web_host = .{ .platform = .{ .io = testing.io, .display_refresh_ns = refresh_ns } } } };
+    harness.pulled_host.web_host.platform.display_origin = harness.pulled_host.web_host.platform.now();
+    harness.pulled_host.web_host.attachCanvas(1, .{ 800, 600 }, 1);
+    return harness;
+}
+
+test "the web host's frame clock passes the pacing checks on a display of 60 Hz" {
+    var harness = pacingHarnessOnADisplay(16_666_667);
+    const web_host = &harness.pulled_host.web_host;
+    for (0..3) |_| web_host.platform.awaitAnimationFrame(web_host);
+    const violation = try zui_testing.findPacingViolation(PulledScriptedHost, &harness, .{ .io = testing.io, .paced_frames = 12 });
+    if (violation) |found| {
+        std.debug.print("{s}\n", .{found.description()});
+        return found.kind;
+    }
+}
+
+test "the web host's frame clock passes the pacing checks on a display of 144 Hz" {
+    var harness = pacingHarnessOnADisplay(6_944_444);
+    const web_host = &harness.pulled_host.web_host;
+    for (0..3) |_| web_host.platform.awaitAnimationFrame(web_host);
+    const violation = try zui_testing.findPacingViolation(PulledScriptedHost, &harness, .{ .io = testing.io, .paced_frames = 24 });
+    if (violation) |found| {
+        std.debug.print("{s}\n", .{found.description()});
+        return found.kind;
+    }
+}
+
+test "a web host that has seen no animation frame predicts nothing, and fails the pacing checks for it" {
+    var harness = pacingHarnessOnADisplay(16_666_667);
+    const violation = (try zui_testing.findPacingViolation(PulledScriptedHost, &harness, .{ .io = testing.io })).?;
+    try testing.expectEqual(error.NoPrediction, violation.kind);
 }

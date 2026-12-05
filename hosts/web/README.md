@@ -198,6 +198,37 @@ record. `zig build test` runs `zui_testing.expectPushedHostConforms` on
 it over a scripted platform whose loop waits on the real clock, and
 `check` compiles it for the browser as the tour target's host.
 
+The host keeps a frame clock from the page's animation frames
+(`src/animation_frame_clock.zig`, `AnimationFrameClock`), declaring
+`zuiFrameClock` and `zuiPresenting`. The platform tells it of each
+animation frame's timestamp, which the browser gives at the start of
+each of the display's frames (`animationFrame`; the worker does so
+before the turn an animation frame takes). The refresh is measured from
+them, in milliseconds and smoothed: an interval of a whole number of
+refreshes, as frames the page missed make, averages in as one, one
+shorter than 2 ms or longer than 50 ms (a hidden or throttled page)
+measures nothing, and any other, as a move to another display makes,
+replaces the estimate; until two frames have been seen, `refresh_ns` is
+0 and `predicted` is null. A record's `predicted`, and the clock's, is
+the first animation frame after now. `zuiPresenting` notes the frame,
+which the first animation frame to begin after it shows: that frame's
+timestamp is `shown.at`, the best the browser tells, since a page cannot
+ask when its pixels reached the screen. Until then the clock is not
+`ready`, so `zui_app` neither polls nor declares a frame, and what the
+turn after would take, `.next_display_frame` or `.immediately`, is an
+animation frame, one frame for each of the display's; an answer 100 ms
+overdue, as a covered page's is, readies the clock for input alone. A
+turn that schedules no animation frame (a timer, or input) asks the
+platform's `watchAnimationFrame` for one that takes no turn, so an idle
+page still hears its last frame shown and takes no turn for it. A hidden
+page forgets its unanswered frame and watches for none. One `.redraw` is
+appended to the next record when the canvas changes size or
+`devicePixelRatio`, the page becomes visible again, or a lost context is
+restored. `zui_testing.findPacingViolation` passes on the host over the
+scripted platform at 60 and 144 Hz, through a wrapper that gives the
+pushed host the `zuiWait` the check calls, which waits for the animation
+frame the host scheduled.
+
 **The browser's host** is `Host` (`src/browser_host.zig`), `HostOn` the
 imports of the dedicated worker it runs in, `web/host_worker.mjs`. The
 page, through `web/host_page.mjs`'s

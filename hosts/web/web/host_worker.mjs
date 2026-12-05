@@ -26,8 +26,12 @@
 // The module's `zuiWebRun` runs the application through `zui_app`, whose
 // host yields to this event loop by throwing from an import; from then
 // on, each turn is `zuiWebHostTurn`, from an animation frame or a timer as
-// the host schedules it. `globalThis.zuiHost` counts the turns and the
-// frames presented, holds the canvases by their ids, the module's exports
+// the host schedules it. Each animation frame's timestamp is given to the
+// host first, `zuiWebHostAnimationFrame`, which keeps its frame clock from
+// them; a turn that asks for no animation frame still asks to watch for
+// one, which reports its timestamp and takes no turn.
+// `globalThis.zuiHost` counts the turns, the animation frames seen and the
+// frames presented, keeps when the latest were, holds the canvases by their ids, the module's exports
 // and memory, keeps the page's settings and visibility as last delivered,
 // and calls its `onSchedule`, if set, with each turn the host schedules, for a check:
 //
@@ -44,7 +48,8 @@ const scheduleKinds = { animationFrame: 0, timer: 1, input: 2, ended: 3 };
 const textDecoder = new TextDecoder();
 
 const canvases = new Map();
-const progress = { turns: 0, framesDrawn: 0, contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, canvases, module: null, memory: null, onSchedule: null };
+const presentedAtKept = 1024;
+const progress = { turns: 0, animationFrames: 0, lastAnimationFrameAt: null, framesDrawn: 0, presentedAt: [], contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, canvases, module: null, memory: null, onSchedule: null };
 globalThis.zuiHost = progress;
 
 let wasm = null;
@@ -82,7 +87,7 @@ function schedule(kind, atMilliseconds) {
   progress.onSchedule?.({ now: performance.now(), kind: Object.keys(scheduleKinds).find((name) => scheduleKinds[name] === kind), atMilliseconds });
   cancelScheduled();
   if (failed) return;
-  if (kind === scheduleKinds.animationFrame) scheduled = { animationFrame: requestAnimationFrame(takeTurn) };
+  if (kind === scheduleKinds.animationFrame) scheduled = { animationFrame: requestAnimationFrame(takeTurnAtAnimationFrame) };
   else if (kind === scheduleKinds.timer) waitUntil(atMilliseconds);
 }
 
@@ -100,6 +105,38 @@ function timerFired(atMilliseconds) {
   if (performance.now() < atMilliseconds) waitUntil(atMilliseconds);
   else if ([...canvases.keys()].some(canvasIsBehind)) scheduled = { timer: setTimeout(() => timerFired(atMilliseconds), behindGpuPollMilliseconds) };
   else takeTurn();
+}
+
+// The host's frame clock is the animation frames' own timestamps, which
+// start each of the display's frames.
+function reportAnimationFrame(timestamp) {
+  if (timestamp !== progress.lastAnimationFrameAt) progress.animationFrames += 1;
+  progress.lastAnimationFrameAt = timestamp;
+  try {
+    return wasm.zuiWebHostAnimationFrame(timestamp);
+  } catch (error) {
+    fail(error);
+    return false;
+  }
+}
+
+function takeTurnAtAnimationFrame(timestamp) {
+  reportAnimationFrame(timestamp);
+  takeTurn();
+}
+
+let watchingAnimationFrame = false;
+
+// A frame drawn by a turn that schedules no animation frame is shown by
+// the next one all the same: it is watched for, without a turn, and again
+// while a frame still waits.
+function watchAnimationFrame() {
+  if (watchingAnimationFrame || failed) return;
+  watchingAnimationFrame = true;
+  requestAnimationFrame((timestamp) => {
+    watchingAnimationFrame = false;
+    if (!failed && reportAnimationFrame(timestamp)) watchAnimationFrame();
+  });
 }
 
 function takeTurn() {
@@ -136,6 +173,7 @@ function hostImports() {
     zuiWebHostWriteClipboard: (text, length) => parent.post({ type: "clipboardWrite", text: stringAt(text, length) }),
     zuiWebHostReadClipboard: (id) => parent.post({ type: "clipboardRead", id }),
     zuiWebHostOpenUrl: (url, length) => parent.post({ type: "openUrl", url: stringAt(url, length) }),
+    zuiWebHostWatchAnimationFrame: watchAnimationFrame,
   };
 }
 
@@ -144,6 +182,8 @@ function drawingImports() {
   const present = imports.zui_webgl2.zuiWebgl2Present;
   imports.zui_webgl2.zuiWebgl2Present = (context) => {
     progress.framesDrawn += 1;
+    progress.presentedAt.push(performance.now());
+    if (progress.presentedAt.length > presentedAtKept) progress.presentedAt.shift();
     return present(context);
   };
   return imports;

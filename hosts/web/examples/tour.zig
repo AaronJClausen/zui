@@ -51,8 +51,32 @@ export fn zuiTourTextReceivedBytes() usize {
     return text_received_len;
 }
 
+var redraws_received: u32 = 0;
+
+/// How many `.redraw` events the tour's records carried, for a check to
+/// read.
+export fn zuiTourRedrawsReceived() u32 {
+    return redraws_received;
+}
+
+/// The host's frame clock, for a check to read: the display's refresh in
+/// nanoseconds, 0 before it is measured.
+export fn zuiTourRefreshNanoseconds() f64 {
+    const tour = running_tour orelse return 0;
+    return @floatFromInt(Tour.Host.zuiFrameClock(tour.host, .main).refresh_ns);
+}
+
+/// The number of the last frame the host's clock reports shown, 0 before
+/// any.
+export fn zuiTourFrameShown() f64 {
+    const tour = running_tour orelse return 0;
+    const shown = Tour.Host.zuiFrameClock(tour.host, .main).shown orelse return 0;
+    return @floatFromInt(shown.frame);
+}
+
 fn keepTextReceived(record: *const zui.RecordBuilder) void {
     for (record.events()) |event| switch (event) {
+        .redraw => redraws_received += 1,
         .text => |typed| {
             const kept = @min(typed.len, text_received.len - text_received_len);
             @memcpy(text_received[text_received_len..][0..kept], typed[0..kept]);

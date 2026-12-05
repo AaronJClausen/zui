@@ -29,6 +29,7 @@ pub const BrowserPlatform = struct {
     extern "zui_web_host" fn zuiWebHostWriteClipboard(text: [*]const u8, length: usize) void;
     extern "zui_web_host" fn zuiWebHostReadClipboard(id: u32) void;
     extern "zui_web_host" fn zuiWebHostOpenUrl(url: [*]const u8, length: usize) void;
+    extern "zui_web_host" fn zuiWebHostWatchAnimationFrame() void;
 
     /// The worker's `performance.now()`.
     pub fn now(_: *BrowserPlatform) zui.Instant {
@@ -78,6 +79,12 @@ pub const BrowserPlatform = struct {
         zuiWebHostOpenUrl(url.ptr, url.len);
     }
 
+    /// Asks the worker for an animation frame that reports its timestamp
+    /// through `zuiWebHostAnimationFrame` and takes no turn.
+    pub fn watchAnimationFrame(_: *BrowserPlatform) void {
+        zuiWebHostWatchAnimationFrame();
+    }
+
     /// Keeps the turns for the exports and yields to the worker's event
     /// loop, abandoning the frames below, which the WebAssembly stack keeps
     /// unused from then on.
@@ -121,6 +128,15 @@ const exports = struct {
             return false;
         };
         return true;
+    }
+
+    /// An animation frame of the page began at `at_milliseconds`, the
+    /// timestamp its callback was given, on the worker's clock: called before
+    /// the turn an animation frame takes, and by a watched frame, which takes
+    /// none. True while a frame still waits for another animation frame.
+    export fn zuiWebHostAnimationFrame(at_milliseconds: f64) bool {
+        const web_host = running() orelse return false;
+        return web_host.animationFrame(at_milliseconds);
     }
 
     export fn zuiWebHostAnswerWake() void {

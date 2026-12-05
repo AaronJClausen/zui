@@ -9,7 +9,10 @@
 // a row of the rail shows the pointer the tour asks for on the page's
 // canvas, Ctrl+PageDown draws the next screen and the command palette,
 // which Ctrl+K opens, shows a page by its title; when its WebGL context is lost
-// through `WEBGL_lose_context` and restored, draw that screen again; hear
+// through `WEBGL_lose_context` and restored, draw that screen again; keep a
+// frame clock whose refresh is the animation frames' the page sees, and
+// draw no more frames than the display gave animation frames; take one
+// `.redraw` for a resize, a restored context and a page shown again; hear
 // the page's settings first, its system accent color among them, then
 // each change: an emulated dark scheme darkens the canvas and a light one
 // lightens it, more contrast changes it, a right-to-left document leaves
@@ -134,7 +137,14 @@ await inWorker(`(() => {
   return true;
 })()`);
 
-await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1.25, mobile: false });
+const redrawsReceived = () => inWorker("zuiHost.module.zuiTourRedrawsReceived()");
+async function expectRedrawAfter(what, act) {
+  const before = await redrawsReceived();
+  await act();
+  await waitUntil(async () => (await redrawsReceived()) > before, `the tour's records carried no .redraw after ${what}`);
+}
+
+await expectRedrawAfter("the canvas was resized", () => send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1.25, mobile: false }));
 await waitUntil(() => inWorker("((canvas) => canvas.width === 1600 && canvas.height === 1000)(zuiHost.canvases.get(0))"), "the canvas was not drawn at its new size");
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -268,13 +278,26 @@ const nextScreenChange = await inWorker("differingFrom('handbook')");
 await showPage("Settings");
 const settingsIdle = await idleTurns("Settings");
 
+// The host's clock is the animation frames', so it measures what the page sees.
+await waitUntil(async () => (await inWorker("zuiHost.module.zuiTourRefreshNanoseconds()")) > 0, "the host measured no refresh");
+const refreshMilliseconds = (await inWorker("zuiHost.module.zuiTourRefreshNanoseconds()")) / 1e6;
+const displayHertz = handbookIdle.animation / (idleMilliseconds / 1000);
+const refreshHertz = 1000 / refreshMilliseconds;
+const refreshDisagreementMost = 0.15;
+if (Math.abs(refreshHertz - displayHertz) > refreshDisagreementMost * displayHertz) {
+  await fail(`the host measured a refresh of ${refreshMilliseconds.toFixed(2)} ms, ${refreshHertz.toFixed(1)} Hz, but the page saw ${displayHertz.toFixed(1)} animation frames a second`);
+}
+if ((await inWorker("zuiHost.module.zuiTourFrameShown()")) === 0) await fail("the host's clock reported no frame shown after the tour drew");
+
 await inWorker("keepPixels('before the loss')");
 await inWorker("(globalThis.loseContext = zuiHost.canvases.get(0).getContext('webgl2').getExtension('WEBGL_lose_context'), loseContext.loseContext(), true)");
 await waitUntil(() => inWorker("zuiHost.contextsLost === 1"), "the worker did not hear its context was lost");
 await pause(200);
 const drawnWhileLost = await inWorker("zuiHost.framesDrawn");
+const redrawsBeforeRestore = await redrawsReceived();
 await inWorker("(loseContext.restoreContext(), true)");
 await waitUntil(() => inWorker("zuiHost.contextsRestored === 1"), "the worker did not hear its context was restored");
+await waitUntil(async () => (await redrawsReceived()) > redrawsBeforeRestore, "the tour's records carried no .redraw after the context was restored");
 await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > drawnWhileLost, "the worker drew no frame after its context was restored");
 await pause(500);
 const restoredChange = await inWorker("differingFrom('before the loss')");
@@ -349,8 +372,10 @@ const afterHidden = await inWorker("({ turns: zuiHost.turns, drawn: zuiHost.fram
 const drawnWhileHidden = afterHidden.drawn - beforeHidden.drawn;
 const turnsWhileHidden = afterHidden.turns - beforeHidden.turns;
 if (drawnWhileHidden > 0) await fail(`the worker drew ${drawnWhileHidden} frames in ${hiddenMilliseconds / 1000} s while the page was hidden`);
+const redrawsWhileHidden = await redrawsReceived();
 await send("Page.bringToFront");
 await waitUntil(() => inWorker(`zuiHost.pageShown === true && zuiHost.settings.window_focused === "true"`), "the worker did not hear the page was shown and had the focus");
+await waitUntil(async () => (await redrawsReceived()) > redrawsWhileHidden, "the tour's records carried no .redraw once the page was shown again");
 await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > afterHidden.drawn, "the worker drew no frame once the page was shown again");
 await pause(500);
 const shownChange = await inWorker("differingFrom('before hidden')");
@@ -367,16 +392,33 @@ await showPage("make waves");
 const movingMilliseconds = 4_000;
 const movingTurnsFewest = heartbeatTurnsMost(movingMilliseconds) + 1;
 const wallMovedFewest = screenChangeFewest;
+const wallCounts = () => inWorker("({ turns: zuiHost.turns, drawn: zuiHost.framesDrawn, animationFrames: zuiHost.animationFrames, shown: zuiHost.module.zuiTourFrameShown() })");
 async function wallMovement() {
   await pause(animationSettleMilliseconds);
   await inWorker("keepPixels('the wall')");
-  const before = await inWorker("zuiHost.turns");
+  const before = await wallCounts();
+  const windowStart = await inWorker("performance.now()");
   await pause(movingMilliseconds);
-  return { turns: (await inWorker("zuiHost.turns")) - before, moved: await inWorker("differingFrom('the wall')") };
+  const after = await wallCounts();
+  const presentIntervals = await inWorker(`((times) => times.slice(1).map((time, index) => time - times[index]))(zuiHost.presentedAt.filter((time) => time >= ${windowStart}))`);
+  return {
+    shortestPresentInterval: Math.min(...presentIntervals),
+    turns: after.turns - before.turns,
+    drawn: after.drawn - before.drawn,
+    animationFrames: after.animationFrames - before.animationFrames,
+    shownAdvanced: after.shown - before.shown,
+    moved: await inWorker("differingFrom('the wall')"),
+  };
 }
 async function expectWallMoving(when) {
   const movement = await wallMovement();
   const seconds = movingMilliseconds / 1000;
+  if (movement.drawn > movement.animationFrames + 1) await fail(`the worker drew ${movement.drawn} frames in ${seconds} s on Sea state 9${when}, more than the ${movement.animationFrames} animation frames the display gave it`);
+  const presentedFasterThanTheDisplay = 0.75 * refreshMilliseconds;
+  if (movement.shortestPresentInterval < presentedFasterThanTheDisplay) {
+    await fail(`the worker presented two frames ${movement.shortestPresentInterval.toFixed(1)} ms apart on Sea state 9${when}, faster than the display's ${refreshMilliseconds.toFixed(1)} ms`);
+  }
+  if (movement.shownAdvanced <= 0) await fail(`the host's clock reported no newer frame shown in ${seconds} s on Sea state 9${when}`);
   if (movement.turns < movingTurnsFewest) await fail(`the worker took ${movement.turns} turns in ${seconds} s on Sea state 9${when}, so its wall does not move`);
   if (movement.moved < wallMovedFewest) await fail(`${(movement.moved * 100).toFixed(1)}% of the canvas changed in ${seconds} s on Sea state 9${when}, so its wall does not move`);
   return movement;
@@ -460,7 +502,8 @@ console.log(
     `after a lost context came back, ${(restoredChange * 100).toFixed(2)}% of Settings differs from before; ` +
     `the canvas's luminance went from ${darkLuminance.toFixed(0)} dark to ${lightLuminance.toFixed(0)} light, more contrast changed ${(contrastChange * 100).toFixed(1)}% of it ` +
     `and a right-to-left document ${(rightToLeftDocumentChange * 100).toFixed(2)}%; hidden, the worker drew no frame and took ${turnsWhileHidden} turns in ${hiddenMilliseconds / 1000} s; ` +
-    `on Sea state 9 it took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
+    `its clock measured a refresh of ${refreshMilliseconds.toFixed(2)} ms (${refreshHertz.toFixed(1)} Hz) against the page's ${displayHertz.toFixed(1)} animation frames a second; ` +
+    `on Sea state 9 it drew ${moving.drawn} frames, the nearest ${moving.shortestPresentInterval.toFixed(0)} ms apart, on ${moving.animationFrames} animation frames and took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
     `${reducedMotionIdle.turns} in ${idleMilliseconds / 1000} s with reduced motion, changing ${(stillWallChange * 100).toFixed(2)}% in ${quietMilliseconds / 1000} s, and ${movingAgain.turns} after; ` +
     `Settings' hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
 );

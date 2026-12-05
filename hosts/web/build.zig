@@ -23,7 +23,7 @@ pub fn build(b: *std.Build) void {
     web_module.sanitize_thread = core_options.sanitize_thread;
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = web_module });
     linkThroughLlvmOnLinux(unit_tests);
-    const test_step = b.step("test", "Run the unit tests, the web host's conformance on a scripted page, and the compile errors");
+    const test_step = b.step("test", "Run the unit tests, the web host's conformance on a scripted page, its frame clock's pacing checks on a scripted display, and the compile errors");
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     for (compile_error_cases) |case| {
         const failing_object = b.addObject(.{
@@ -54,7 +54,7 @@ pub fn build(b: *std.Build) void {
     const site_step = b.step("site", "Write the published page, the tour on the web host with its scripts, its module and its fonts' licences, to zig-out/site");
     const tour_step = b.step("tour", "Write the tour on the web host, its page, its worker's scripts and its module, to zig-out/tour");
     const review_step = b.step("review", "Write the appearance review on the web host, its page, its worker's scripts and its module, to zig-out/review");
-    const test_host = b.step("test-host", "Open the tour on the web host in headless Chromium, and check it draws the tour, sleeps while idle, its input reaches the tour, it shows the cursor the tour asks for, a lost WebGL context comes back with the tour's screen kept, the page's settings restyle it, a hidden page draws nothing, typed and composed text reaches the tour once, and the clipboard goes both ways; and open the appearance review on the web host, and check it draws");
+    const test_host = b.step("test-host", "Open the tour on the web host in headless Chromium, and check it draws the tour, sleeps while idle, its input reaches the tour, it shows the cursor the tour asks for, a lost WebGL context comes back with the tour's screen kept, its frame clock measures the page's animation frames and it draws no more frames than they give, a resize, a restored context and a page shown again are each a redraw, the page's settings restyle it, a hidden page draws nothing, typed and composed text reaches the tour once, and the clipboard goes both ways; and open the appearance review on the web host, and check it draws");
     const test_site = b.step("test-site", "Serve the published page without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour on the web host draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input");
     const test_gpu = b.step("test-gpu", "Run zui_gpu_webgl's suite in headless Chromium: the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a registered canvas drawn and an unregistered one refused; needs no display");
     const browser = b.option([]const u8, "browser", "The Chromium that `test-draw` runs headless (default: chromium)") orelse "chromium";

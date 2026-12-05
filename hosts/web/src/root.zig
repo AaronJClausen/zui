@@ -10,6 +10,7 @@ const host = @import("host.zig");
 pub const HostOn = host.HostOn;
 pub const Schedule = host.Schedule;
 pub const Turns = host.Turns;
+pub const AnimationFrameClock = @import("animation_frame_clock.zig").AnimationFrameClock;
 pub const BrowserPointer = host.BrowserPointer;
 pub const PageEnvironment = host.PageEnvironment;
 const browser_host = @import("browser_host.zig");
