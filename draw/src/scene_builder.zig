@@ -1342,40 +1342,43 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
             /// The bands from `first_band` to `last_band` cut from
             /// `pieces`, the outline's, kept last to first at the end of
-            /// the edge table: each piece's edges counted into their bands,
-            /// then placed, band after band and in the outline's order
+            /// the edge table: each piece's bands found once and kept just
+            /// below the pieces, counted, and its edges placed by a
+            /// counting sort, band after band and in the outline's order
             /// within each, as `fillBand` makes them. Null when the edges
-            /// would reach the pieces, or there are more bands than it
+            /// would reach the kept bands, or there are more bands than it
             /// counts.
             fn fillBandsOfPieces(pass: *Pass, pieces: []const primitives.FillEdge, rule: zui.FillRule, color: Color, first_band: i32, last_band: i32, top: f32, bottom: f32) Full!?u32 {
                 const builder = pass.builder;
                 if (last_band - first_band > most_bands) return null;
-                const band_count: usize = @intCast(@max(0, last_band - first_band));
-                var band_ends_storage: [most_bands]u32 = undefined;
-                const band_ends = band_ends_storage[0..band_count];
-                @memset(band_ends, 0);
-                var edge_total: usize = 0;
+                if (last_band <= first_band) return 0;
+                const band_count: usize = @intCast(last_band - first_band);
+                const first_edge = builder.edge_count;
+                const free_below_pieces = builder.edge_storage.len - pieces.len - first_edge;
+                const band_range_slots = edgeSlotsHoldingBandRanges(pieces.len);
+                if (band_range_slots > free_below_pieces) return null;
+                const band_range_storage: []BandRange = @ptrCast(builder.edge_storage[builder.edge_storage.len - pieces.len - band_range_slots ..][0..band_range_slots]);
+                const band_ranges = band_range_storage[0..pieces.len];
+                var band_storage: [most_bands + 1]u32 = undefined;
+                const band_changes = band_storage[0 .. band_count + 1];
+                @memset(band_changes, 0);
+                const edge_total = findPieceBands(pieces, band_ranges, band_changes, first_band, last_band);
+                if (edge_total > free_below_pieces - band_range_slots) return null;
+                builder.diagnostics.needed.getPtr(.edges).* += @intCast(edge_total);
+                const band_ends = band_storage[0..band_count];
+                var edges_in_band: u32 = 0;
+                var band_start = first_edge;
+                for (band_ends) |*end| {
+                    edges_in_band +%= end.*;
+                    end.* = band_start;
+                    band_start += edges_in_band;
+                }
                 var index = pieces.len;
                 while (index > 0) {
                     index -= 1;
-                    const range = pieceBands(pieces[index], first_band, last_band) orelse continue;
-                    for (band_ends[range[0]..range[1]]) |*count| count.* += 1;
-                    edge_total += range[1] - range[0];
-                }
-                const first_edge = builder.edge_count;
-                if (edge_total > builder.edge_storage.len - pieces.len - first_edge) return null;
-                builder.diagnostics.needed.getPtr(.edges).* += @intCast(edge_total);
-                var band_start = first_edge;
-                for (band_ends) |*end| {
-                    const count = end.*;
-                    end.* = band_start;
-                    band_start += count;
-                }
-                index = pieces.len;
-                while (index > 0) {
-                    index -= 1;
+                    const range = band_ranges[index];
+                    if (range[0] == range[1]) continue;
                     const piece = pieces[index];
-                    const range = pieceBands(piece, first_band, last_band) orelse continue;
                     for (band_ends[range[0]..range[1]], range[0]..) |*end, band_offset| {
                         const row_top = @as(f32, @floatFromInt(first_band + @as(i32, @intCast(band_offset)))) * band_rows;
                         builder.edge_storage[end.*] = cutEdge(piece, row_top, row_top + band_rows);
@@ -1389,12 +1392,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     defer start = end;
                     if (end == start) continue;
                     const edges = builder.edge_storage[start..end];
-                    var left: f32 = std.math.inf(f32);
-                    var right: f32 = -std.math.inf(f32);
+                    var lowest: @Vector(4, f32) = @splat(std.math.inf(f32));
+                    var highest: @Vector(4, f32) = @splat(-std.math.inf(f32));
                     for (edges) |edge| {
-                        left = @min(left, edge[0], edge[2]);
-                        right = @max(right, edge[0], edge[2]);
+                        lowest = @min(lowest, @as(@Vector(4, f32), edge));
+                        highest = @max(highest, @as(@Vector(4, f32), edge));
                     }
+                    const left = @min(lowest[0], lowest[2]);
+                    const right = @max(highest[0], highest[2]);
                     const row_top = @as(f32, @floatFromInt(first_band + @as(i32, @intCast(band_offset)))) * band_rows;
                     const bounds: [4]f32 = .{ @floor(left), @max(row_top, @floor(top)), @ceil(right), @min(row_top + band_rows, @ceil(bottom)) };
                     const record = if (bounds[0] < bounds[2] and pass.touchesAnyDevicePixel(bounds)) try pass.addTouchingPrimitive() else null;
@@ -2209,14 +2214,71 @@ inline fn keepPiece(edges: []primitives.FillEdge, free_edges: usize, piece_index
     if (piece_index < free_edges) edges[edges.len - 1 - piece_index] = .{ from[0], from[1], to[0], to[1] };
 }
 
-/// The bands, as offsets from `first_band`, whose rows `piece` crosses,
-/// below `last_band`; null for none, or for a horizontal piece.
-fn pieceBands(piece: primitives.FillEdge, first_band: i32, last_band: i32) ?[2]usize {
-    if (piece[1] == piece[3]) return null;
-    const first = @max(first_band, bandIndex(@floor(@min(piece[1], piece[3]) / band_rows)));
-    const end = @min(last_band, bandIndex(@ceil(@max(piece[1], piece[3]) / band_rows)));
-    if (first >= end) return null;
-    return .{ @intCast(first - first_band), @intCast(end - first_band) };
+/// The first band a piece crosses and the band past its last, as offsets
+/// from a fill's first band; equal for a piece that crosses none.
+const BandRange = [2]u16;
+
+comptime {
+    std.debug.assert(most_bands <= std.math.maxInt(u16));
+}
+
+fn edgeSlotsHoldingBandRanges(piece_count: usize) usize {
+    return std.math.divCeil(usize, piece_count * @sizeOf(BandRange), @sizeOf(primitives.FillEdge)) catch unreachable;
+}
+
+/// Into `band_ranges`, the bands from `first_band` to below `last_band`
+/// whose rows each of `pieces` crosses, eight pieces at a time; none for a
+/// horizontal piece. Each range adds one at its first band of
+/// `band_changes` and takes one away at its end, wrapping, so the running
+/// sum of `band_changes` is each band's count of edges. Returns how many
+/// edges the ranges hold.
+fn findPieceBands(pieces: []const primitives.FillEdge, band_ranges: []BandRange, band_changes: []u32, first_band: i32, last_band: i32) usize {
+    const lanes = 8;
+    const coordinates: []const f32 = @ptrCast(pieces);
+    var edge_counts: @Vector(lanes, u32) = @splat(0);
+    var index: usize = 0;
+    while (index + lanes <= pieces.len) : (index += lanes) {
+        const chunk: @Vector(4 * lanes, f32) = coordinates[4 * index ..][0 .. 4 * lanes].*;
+        const firsts, const ends = bandRangesOf(lanes, @shuffle(f32, chunk, undefined, everyFourth(lanes, 1)), @shuffle(f32, chunk, undefined, everyFourth(lanes, 3)), first_band, last_band);
+        edge_counts += ends - firsts;
+        const first_offsets: [lanes]u16 = @as(@Vector(lanes, u16), @intCast(firsts));
+        const end_offsets: [lanes]u16 = @as(@Vector(lanes, u16), @intCast(ends));
+        for (band_ranges[index..][0..lanes], first_offsets, end_offsets) |*range, first, end| {
+            range.* = .{ first, end };
+            band_changes[first] +%= 1;
+            band_changes[end] -%= 1;
+        }
+    }
+    var edge_total: usize = @reduce(.Add, edge_counts);
+    for (pieces[index..], band_ranges[index..]) |piece, *range| {
+        const firsts, const ends = bandRangesOf(1, @splat(piece[1]), @splat(piece[3]), first_band, last_band);
+        range.* = .{ @intCast(firsts[0]), @intCast(ends[0]) };
+        band_changes[range[0]] +%= 1;
+        band_changes[range[1]] -%= 1;
+        edge_total += range[1] - range[0];
+    }
+    return edge_total;
+}
+
+/// The band offsets of pieces whose ends lie on `from_rows` and `to_rows`:
+/// from the band of the upper end's row to the band past the lower's,
+/// within `first_band` and `last_band`, and empty for a horizontal piece.
+inline fn bandRangesOf(comptime lanes: comptime_int, from_rows: @Vector(lanes, f32), to_rows: @Vector(lanes, f32), first_band: i32, last_band: i32) [2]@Vector(lanes, u32) {
+    const Rows = @Vector(lanes, f32);
+    const lowest: Rows = @splat(@floatFromInt(first_band));
+    const highest: Rows = @splat(@floatFromInt(last_band));
+    const rows_per_band: Rows = @splat(band_rows);
+    const first = @min(@max(@floor(@min(from_rows, to_rows) / rows_per_band), lowest), highest);
+    const below_last = @min(@max(@ceil(@max(from_rows, to_rows) / rows_per_band), lowest), highest);
+    const end = @select(f32, from_rows == to_rows, first, below_last);
+    const offset: @Vector(lanes, i32) = @splat(first_band);
+    return .{ @intCast(@as(@Vector(lanes, i32), @intFromFloat(first)) - offset), @intCast(@as(@Vector(lanes, i32), @intFromFloat(end)) - offset) };
+}
+
+fn everyFourth(comptime lanes: comptime_int, comptime start: i32) [lanes]i32 {
+    var mask: [lanes]i32 = undefined;
+    for (&mask, 0..) |*lane, index| lane.* = start + 4 * @as(i32, @intCast(index));
+    return mask;
 }
 
 /// The part of `piece`, which is not horizontal, from `row_top` to

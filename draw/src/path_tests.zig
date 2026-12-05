@@ -627,6 +627,33 @@ test "a fill's bands are the same when its outline is walked again for each band
     try testing.expectEqualSlices([4]u8, roomy.texels, tight.texels);
 }
 
+test "a fill's pieces banded once make the bands the outline walked again for each band makes, at any room in the edge table" {
+    const points = [_][2]f32{
+        .{ 2, -30 }, .{ 10, 8 },  .{ 14, 8 },   .{ 18, 16 }, .{ 20, 13.5 }, .{ 22, 24 },  .{ 26, 24 },   .{ 27, 23.9 },
+        .{ 30, 70 }, .{ 33, 31 }, .{ 35, 2.5 }, .{ 36, 32 }, .{ 37, 0 },    .{ 38, 40 },  .{ 38, 7.99 }, .{ 30, 8.01 },
+        .{ 28, 4 },  .{ 24, 33 }, .{ 20, 17 },  .{ 15, 30 }, .{ 9, 30 },    .{ 4, 5.25 },
+    };
+    for ([_]zui.FillRule{ .non_zero, .even_odd }) |rule| {
+        var paths: Paths = .{};
+        paths.fill(&points, half_white, rule);
+        var roomy: Drawing(.sdr) = try .init(.{ 40, 36 }, .{});
+        defer roomy.deinit();
+        const once = try roomy.draw(&paths, on_device);
+        try testing.expect(once.diagnostics.bands >= 4);
+        for (once.edges.len..once.edges.len + points.len + 8) |room| {
+            var tight: Drawing(.sdr) = try .init(.{ 40, 36 }, .{ .edges = @intCast(room) });
+            defer tight.deinit();
+            const made = try tight.draw(&paths, on_device);
+            try testing.expectEqual(once.diagnostics.bands, made.diagnostics.bands);
+            try testing.expectEqual(once.diagnostics.needed.get(.edges), made.diagnostics.needed.get(.edges));
+            try testing.expectEqualSlices(zui_draw.FillEdge, once.edges, made.edges);
+            try testing.expectEqual(once.primitives.len, made.primitives.len);
+            for (once.primitives, made.primitives) |made_roomy, made_tight| try testing.expectEqual(std.mem.toBytes(made_roomy), std.mem.toBytes(made_tight));
+            try testing.expectEqualSlices([4]u8, roomy.texels, tight.texels);
+        }
+    }
+}
+
 test "a straight path with a point past reach, or not a number, is walked as the flattening walks it, wherever the point is" {
     var points: [11][2]f32 = undefined;
     for (&points, 0..) |*point, index| point.* = .{ 4 + 5 * @as(f32, @floatFromInt(index)), if (index % 2 == 0) 6 else 20 };

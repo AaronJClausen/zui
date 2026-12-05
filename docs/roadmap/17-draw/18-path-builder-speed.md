@@ -80,6 +80,14 @@ Two further steps, approved by the owner on 2026-12-04:
 12. A straight fill's pieces counted into their bands as its outline is
     read, rather than in a pass of their own.
 
+Step 12 left each piece's bands found twice, so the owner approved a
+further step on 2026-12-04:
+
+13. A fill's pieces banded once: each piece's first and last band found
+    as integer rows from its ends, eight pieces at a time in one vector
+    pass, kept beside the piece, and the cut edges placed by a counting
+    sort that reads them, rather than each pass finding them again.
+
 **Done when.**
 
 - [ ] the chart, the sparklines, the node graph, the trail and the
@@ -156,27 +164,38 @@ into the bands of the clip's rows as its outline is read gives the same
 counts, but clearing a count for every band of the clip for each fill
 cost more than the pass it saved, since each piece's bands are still
 found once in each pass; the sparklines went from 6.00 M instructions to
-6.21 M, the shapes between elements from 0.58 M to 0.72 M.
+6.21 M, the shapes between elements from 0.58 M to 0.72 M. Step 13 done:
+a fill's pieces are banded once, eight at a time in one vector pass,
+each piece's first band and the band past its last kept as two 16-bit
+offsets in the edge table just below the pieces, and counted by adding
+one at the first and taking one away at the end, so a band's count is a
+running sum; the placing pass reads the kept offsets, and a band's
+bounds are found four coordinates at a time. Where the edges and the
+kept offsets do not fit beside the pieces, each band walks the outline
+again, as before. A test holds the edges, bands, records and pixels to
+the walk's at every room in the edge table, by both rules, with
+horizontal pieces, pieces on the bands' rows and pieces past the clip.
+The bands' two passes went from about 80 instructions a piece to about
+55, the sparklines from 6.00 M instructions to 4.76 M, the shapes
+between elements from 0.585 M to 0.580 M, the chart, the node graph and
+the trail unchanged; `counts` against `525d876` is unchanged for frames
+without paths. The wall-clock run of `bench-vector` and `bench-compare`
+in benchmarking mode is pending.
 
 What remains, per build at a scale of 1 against roughly 10.3 G
 instructions a second: the chart 1.73 M instructions (its budget about
-1.5 M), the sparklines 6.00 M (about 1.5 M), the node graph 2.66 M
+1.5 M), the sparklines 4.76 M (about 1.5 M), the node graph 2.66 M
 (about 2.6 M), the trail 0.18 M (about 0.10 M), the shapes between
 elements 0.58 M (about 0.41 M). In the sparklines, the strokes are about
-1 M and the fills about 190 instructions a piece over about 20,000
-pieces, of which the bands' two passes are about 80: each finds the
-piece's bands again with a floor, a clamp and a conversion, and the
-second cuts the piece into each. A banding scheme that finds each
-piece's bands once, as integer rows from its ends in one vector pass,
-keeps them beside the piece, and places the cut edges by a counting sort
-that reads them, is the next lever; it is an item of its own, not this
-one's. Measured at `a7bb2df` in benchmarking mode, `bench-vector`'s
-median builds as paths at a scale of 1, each in one batch: the chart
-122.8 µs (budget 150, met; 2,430 at the start), the sparklines 808.3 µs
-(150; 4,810), the node graph 266.5 µs (250; 2,043), the trail 14.1 µs
-(10; 483) and the shapes between elements 59.2 µs (40; 273), and the
-icons 448.0 µs (15, `17-draw:15-outline-icons`'). `bench-compare`
-against `e00c7cc` calls no change for frames without paths, every
-scenario within its noise. Next: the banding of a fill's pieces, the
+1 M and the fills about 130 instructions a piece over about 20,000
+pieces, of which placing each piece's cut edges into its bands is about
+40\. Measured at `a7bb2df` in benchmarking mode, `bench-vector`'s median
+builds as paths at a scale of 1, each in one batch: the chart 122.8 µs
+(budget 150, met; 2,430 at the start), the sparklines 808.3 µs (150;
+4,810), the node graph 266.5 µs (250; 2,043), the trail 14.1 µs (10;
+483\) and the shapes between elements 59.2 µs (40; 273), and the icons
+448.0 µs (15, `17-draw:15-outline-icons`'). `bench-compare` against
+`e00c7cc` calls no change for frames without paths, every scenario
+within its noise. Next: step 13's wall-clock run, what remains of the
 sparklines' cost, and what remains of the node graph's, the trail's and
 the shapes' strokes.
