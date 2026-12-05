@@ -80,10 +80,10 @@ test "a swapchain for a window Vulkan does not present to is refused with a reas
     try startOrSkip(&backend, testing.allocator, capacities);
     defer backend.zuiStop();
     var stand_in: u8 = 0;
-    const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .win32 = .{ .hwnd = &stand_in } } } };
+    const window: zui.Surface = .{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .cocoa = .{ .view = &stand_in } } } };
     const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
     try testing.expectError(error.SurfaceUnsupported, backend.zuiCreateSwapchain(swapchain, window, .of(window)));
-    try testing.expectEqualStrings("a win32 surface is not one Vulkan presents to", backend.failureMessage());
+    try testing.expectEqualStrings("a cocoa surface is not one Vulkan presents to", backend.failureMessage());
     try backend.zuiCreateSwapchain(swapchain, offscreen, .of(offscreen));
     try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0.2, 0.4, 0.6, 1 } } }});
     var read: [16 * 16][4]u8 = undefined;

@@ -98,7 +98,11 @@ fn Conformance(comptime Backend: type) type {
                 error.SurfaceUnsupported => return sdr_and_scrgb[0..1],
                 else => return err,
             };
-            renderer.zuiDetachSurface(extended);
+            defer renderer.zuiDetachSurface(extended);
+            // Once Direct3D 12's debug layer is on in the process, NVIDIA's Vulkan driver ends it in vkDestroyDevice when an scRGB swapchain was destroyed unpresented and none was presented after it.
+            const probed = renderer.swapchainOf(extended.window).?;
+            try renderer.gpu.execute(&.{.{ .target = .{ .swapchain = probed }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
+            try renderer.gpu.present(probed);
             return sdr_and_scrgb;
         }
 
@@ -597,10 +601,11 @@ fn Conformance(comptime Backend: type) type {
             try drawn.drawing.expectNoValidationErrors();
         }
 
-        /// Direct3D 12's alone: a window resized behind OpenGL's back is drawn at
-        /// the size its EGL surface takes, which no present reports.
+        /// Direct3D 12's, and Vulkan's on Win32: a window resized behind
+        /// OpenGL's back is drawn at the size its EGL surface takes, which no
+        /// present reports, and the harness resizes no Wayland surface.
         fn expectOutOfDateAndLost() !void {
-            if (!is_direct3d12) return error.SkipZigTest;
+            if (!is_direct3d12 and !(Backend.zui_api == .vulkan and builtin.os.tag == .windows)) return error.SkipZigTest;
             var display: Display = try .open();
             defer display.close();
             var window = try display.openWindow(window_size);
@@ -615,7 +620,9 @@ fn Conformance(comptime Backend: type) type {
             try window.resize(.{ 200, 150 });
             try drawn.submit(window.surface(.main, window_size, .sdr));
             try testing.expectEqual(1, renderer.presents_out_of_date);
-            try testing.expectEqual(3, drawn.presentedCount(.main));
+            // Direct3D 12 finds the window resized only after presenting to it, and Vulkan presents nothing out of date.
+            const presented_through_resize: u32 = if (is_direct3d12) 3 else 2;
+            try testing.expectEqual(presented_through_resize, drawn.presentedCount(.main));
             try drawn.submit(window.surface(.main, window_size, .sdr));
             try testing.expectEqual(1, renderer.presents_out_of_date);
 

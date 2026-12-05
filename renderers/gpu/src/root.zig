@@ -24,11 +24,11 @@ pub const FrameCounts = renderer.FrameCounts;
 pub const DrawingThrough = renderer.DrawingThrough;
 pub const ReportText = renderer.ReportText;
 
-/// This target's backends, in the order they are tried: Direct3D 12 on
-/// Windows; Vulkan, then OpenGL, then OpenGL ES, on Linux; OpenGL, then
-/// OpenGL ES, elsewhere, where EGL opens.
+/// This target's backends, in the order they are tried: Direct3D 12, then
+/// Vulkan, on Windows; Vulkan, then OpenGL, then OpenGL ES, on Linux;
+/// OpenGL, then OpenGL ES, elsewhere, where EGL opens.
 pub const default_backends: []const type = switch (builtin.os.tag) {
-    .windows => &.{zui_gpu_direct3d.Direct3D12},
+    .windows => &.{ zui_gpu_direct3d.Direct3D12, zui_gpu_vulkan.Vulkan },
     .linux => &.{ zui_gpu_vulkan.Vulkan, zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs },
     else => &.{ zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs },
 };

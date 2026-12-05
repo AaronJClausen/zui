@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const Vulkan = @import("zui_gpu_vulkan").Vulkan;
@@ -6,37 +7,45 @@ const approved = @import("test_card_approved_images");
 const card_drawing = @import("card_drawing.zig");
 
 const testing = std.testing;
+const is_windows = builtin.os.tag == .windows;
 
 /// How long the compositor or X server has to answer before the harness
 /// gives up on it.
 const answer_timeout_milliseconds = 5000;
 
-const Backend = enum { wayland, x11 };
+const Backend = enum { win32, wayland, x11 };
 
-/// Wayland, or X11 where `ZUI_HOST_BACKEND=x11`, as the native host
-/// chooses.
+/// Win32 on Windows; elsewhere Wayland, or X11 where
+/// `ZUI_HOST_BACKEND=x11`, as the native host chooses.
 fn chosenBackend() Backend {
+    if (is_windows) return .win32;
     const named = std.c.getenv("ZUI_HOST_BACKEND") orelse return .wayland;
     return if (std.mem.eql(u8, std.mem.span(named), "x11")) .x11 else .wayland;
 }
 
-/// A window no one sees, of `card_drawing.card_size`: a Wayland surface
-/// with no role, or an X11 window never mapped, through the client
-/// libraries opened at run time, so the harness links nothing either.
+/// A window no one sees, of `card_drawing.card_size`: a Win32 window
+/// never shown, a Wayland surface with no role, or an X11 window never
+/// mapped, the last two through the client libraries opened at run time,
+/// so the harness links nothing for them.
 const Window = union(Backend) {
+    win32: Win32Window,
     wayland: WaylandWindow,
     x11: X11Window,
 
     /// Skips the test, saying why, where there is no display server.
     fn open() !Window {
+        if (is_windows) return .{ .win32 = try Win32Window.open() };
         return switch (chosenBackend()) {
+            .win32 => unreachable,
             .wayland => .{ .wayland = try WaylandWindow.open() orelse return error.SkipZigTest },
             .x11 => .{ .x11 = try X11Window.open() orelse return error.SkipZigTest },
         };
     }
 
+    /// A Win32 window's swapchain keeps no alpha, whatever `transparent` asks.
     fn surface(window: *const Window, format: zui.OutputFormat, transparent: bool) zui.Surface {
         return switch (window.*) {
+            .win32 => |*win32| windowSurface(.{ .win32 = .{ .hwnd = win32.handle.? } }, format),
             .wayland => |*wayland| windowSurface(.{ .wayland = .{ .display = wayland.display, .surface = wayland.surface, .transparent = transparent } }, format),
             .x11 => |*x11| windowSurface(.{ .x11 = .{ .display = x11.display, .window = x11.window, .transparent = transparent } }, format),
         };
@@ -52,6 +61,72 @@ const Window = union(Backend) {
         }
     }
 };
+
+/// A window of a class of its own, never shown.
+const Win32Window = struct {
+    handle: ?*anyopaque,
+    instance: ?*anyopaque,
+
+    const class_name = std.unicode.utf8ToUtf16LeStringLiteral("zui_gpu_vulkan_conformance");
+    const popup_style = 0x80000000;
+
+    fn open() !Win32Window {
+        if (!is_windows) unreachable;
+        const instance = user32.GetModuleHandleW(null);
+        const class: user32.WindowClass = .{ .lpfnWndProc = user32.DefWindowProcW, .hInstance = instance, .lpszClassName = class_name };
+        if (user32.RegisterClassExW(&class) == 0) return error.WindowClassNotRegistered;
+        errdefer _ = user32.UnregisterClassW(class_name, instance);
+        const size = card_drawing.card_size;
+        const handle = user32.CreateWindowExW(0, class_name, class_name, popup_style, 0, 0, @intCast(size[0]), @intCast(size[1]), null, null, instance, null) orelse return error.WindowNotMade;
+        return .{ .handle = handle, .instance = instance };
+    }
+
+    /// The window's size changed, as its user would drag it.
+    fn resize(window: *const Win32Window, size: [2]u32) !void {
+        if (!is_windows) unreachable;
+        const no_move_no_z_order_no_activate = 0x2 | 0x4 | 0x10;
+        if (user32.SetWindowPos(window.handle.?, null, 0, 0, @intCast(size[0]), @intCast(size[1]), no_move_no_z_order_no_activate) == 0) return error.WindowNotResized;
+    }
+
+    fn destroy(window: *Win32Window) void {
+        if (!is_windows) unreachable;
+        if (window.handle) |handle| _ = user32.DestroyWindow(handle);
+        window.handle = null;
+    }
+
+    fn close(window: *Win32Window) void {
+        if (!is_windows) unreachable;
+        window.destroy();
+        _ = user32.UnregisterClassW(class_name, window.instance);
+    }
+};
+
+const user32 = if (is_windows) struct {
+    const WindowProcedure = *const fn (window: *anyopaque, message: u32, w_param: usize, l_param: isize) callconv(.winapi) isize;
+
+    const WindowClass = extern struct {
+        cbSize: u32 = @sizeOf(WindowClass),
+        style: u32 = 0,
+        lpfnWndProc: WindowProcedure,
+        cbClsExtra: i32 = 0,
+        cbWndExtra: i32 = 0,
+        hInstance: ?*anyopaque,
+        hIcon: ?*anyopaque = null,
+        hCursor: ?*anyopaque = null,
+        hbrBackground: ?*anyopaque = null,
+        lpszMenuName: ?[*:0]const u16 = null,
+        lpszClassName: [*:0]const u16,
+        hIconSm: ?*anyopaque = null,
+    };
+
+    extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn RegisterClassExW(class: *const WindowClass) callconv(.winapi) u16;
+    extern "user32" fn UnregisterClassW(name: [*:0]const u16, instance: ?*anyopaque) callconv(.winapi) i32;
+    extern "user32" fn CreateWindowExW(extended_style: u32, class: [*:0]const u16, title: [*:0]const u16, style: u32, x: i32, y: i32, width: i32, height: i32, parent: ?*anyopaque, menu: ?*anyopaque, instance: ?*anyopaque, parameter: ?*anyopaque) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn DestroyWindow(window: *anyopaque) callconv(.winapi) i32;
+    extern "user32" fn DefWindowProcW(window: *anyopaque, message: u32, w_param: usize, l_param: isize) callconv(.winapi) isize;
+    extern "user32" fn SetWindowPos(window: *anyopaque, insert_after: ?*anyopaque, x: i32, y: i32, width: i32, height: i32, flags: u32) callconv(.winapi) i32;
+} else struct {};
 
 const WaylandProxy = opaque {};
 
@@ -124,6 +199,7 @@ const WaylandWindow = struct {
 
     /// Null where no compositor answers.
     fn open() !?WaylandWindow {
+        if (is_windows) unreachable;
         if (std.c.getenv("WAYLAND_DISPLAY") == null) {
             std.debug.print("skipped, as WAYLAND_DISPLAY names no compositor\n", .{});
             return null;
@@ -186,6 +262,7 @@ const WaylandWindow = struct {
     }
 
     fn close(window: *WaylandWindow) void {
+        if (is_windows) unreachable;
         const client = &window.client;
         _ = client.wl_proxy_marshal_flags(window.surface, surface_destroy, null, 1, marshal_flag_destroy);
         client.wl_proxy_destroy(window.compositor);
@@ -214,6 +291,7 @@ const X11Window = struct {
 
     /// Null where no X server takes a connection.
     fn open() !?X11Window {
+        if (is_windows) unreachable;
         if (std.c.getenv("DISPLAY") == null) {
             std.debug.print("skipped, as DISPLAY names no X server\n", .{});
             return null;
@@ -242,6 +320,7 @@ const X11Window = struct {
     }
 
     fn close(window: *X11Window) void {
+        if (is_windows) unreachable;
         _ = window.xlib.XDestroyWindow(window.display, window.window);
         _ = window.xlib.XCloseDisplay(window.display);
         window.library.close();
@@ -330,6 +409,41 @@ test "a window's swapchain resized draws and presents at its new size" {
     try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, read);
     try backend.zuiPresent(swapchain);
     try testing.expectEqual(4, backend.presentedCount(swapchain));
+}
+
+test "a window resized behind its swapchain's back is out of date until the swapchain is resized, and a window destroyed is lost" {
+    if (!is_windows) {
+        std.debug.print("skipped, as only a Win32 window is resized and destroyed behind its swapchain's back here\n", .{});
+        return error.SkipZigTest;
+    }
+    var window = try Window.open();
+    defer window.close();
+    const surface = window.surface(.sdr, false);
+    var backend: Vulkan = .{};
+    try startOrSkip(&backend, surface);
+    defer backend.zuiStop();
+    const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
+    try backend.zuiCreateSwapchain(swapchain, surface, .of(surface));
+    defer backend.zuiDestroySwapchain(swapchain);
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
+    try backend.zuiPresent(swapchain);
+
+    const resized: [2]u32 = .{ 320, 200 };
+    try window.win32.resize(resized);
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
+    try testing.expectError(error.OutOfDate, backend.zuiPresent(swapchain));
+    try testing.expectEqual(1, backend.presentedCount(swapchain));
+    try backend.zuiResizeSwapchain(swapchain, resized);
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 1, 1, 1, 1 } } }});
+    var read: [4]u8 = undefined;
+    try backend.readSwapchain(swapchain, .{ .x = resized[0] - 1, .y = resized[1] - 1, .width = 1, .height = 1 }, &read);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, read);
+    try backend.zuiPresent(swapchain);
+
+    window.win32.destroy();
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
+    try testing.expectError(error.SurfaceLost, backend.zuiPresent(swapchain));
+    try testing.expectError(error.SurfaceLost, backend.zuiResizeSwapchain(swapchain, .{ 16, 16 }));
 }
 
 fn startOrSkip(backend: *Vulkan, surface: zui.Surface) !void {

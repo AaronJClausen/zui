@@ -32,7 +32,7 @@ later items'.
 
 **Done when.**
 
-- [ ] the backend passes `17-draw:04-conformance-on-the-reference`'s
+- [x] the backend passes `17-draw:04-conformance-on-the-reference`'s
   suite on Linux and Windows
 - [x] with Vulkan made to fail, the same binary starts OpenGL, and with
   both, the CPU renderer
@@ -43,7 +43,8 @@ later items'.
 **Spec.** §16.4; the GPU contract, to be written by
 `18-gpu:01-contract`.
 
-**Status.** In progress. Slice 1 done: `gpu/vulkan/`, the module
+**Status.** In progress, waiting on `19-present:04-loss-and-resize` for
+its last *Done when*. Slice 1 done: `gpu/vulkan/`, the module
 `zui_gpu_vulkan` and its backend `Vulkan` (`zui_surfaces` `offscreen`),
 linking libc alone and opening `libvulkan.so.1` at run time, every other
 entry point through `vkGetInstanceProcAddr` and `vkGetDeviceProcAddr`,
@@ -105,7 +106,40 @@ Wayland and X11 windows, 0.39 to 1.33 in `.scrgb_fp16` offscreen and in
 a Wayland window, the X11 window refusing scRGB; on lavapipe (Wayland),
 2 in `.sdr` and 0.39 to 0.66 in `.scrgb_fp16`, its window refusing
 scRGB; every scene of the test card within tolerance on NVIDIA. The
-second *Done when* is met. What remains: the suite on Windows, which
-needs a Win32 surface (`VK_KHR_win32_surface`), and recovery from a lost
-device, which is `19-present:04-loss-and-resize`'s. Next, slice 4:
-Vulkan on Windows.
+second *Done when* is met. Slice 4 done: Vulkan on Windows. The backend
+opens `vulkan-1.dll` at run time from Windows' system directory alone
+(`LoadLibraryExA` with `LOAD_LIBRARY_SEARCH_SYSTEM32`), linking nothing
+but kernel32, and `zui_surfaces` there is `offscreen` and `win32`. The
+instance takes `VK_KHR_win32_surface` where offered, and a Win32
+window's surface is made from its `HWND` and `GetModuleHandleW(null)`.
+On the RTX 2060 SUPER (Windows 11) a window never shown takes
+`rgba8_unorm` in sRGB, copied as it is, and `rgba16_float` in extended
+linear sRGB for scRGB, mailbox, and opaque or premultiplied alpha.
+NVIDIA reports a destroyed window as out of date at the present, so an
+image out of date whose surface's capabilities say
+`error_surface_lost_khr` is taken as lost. `gpu/vulkan`'s `test` and
+`conformance` pass there in Debug and ReleaseSafe, the conformance on a
+Win32 window never shown with a window resized behind its swapchain's
+back (out of date until resized) and destroyed (lost): largest
+difference 2 levels in every scene of the test card, offscreen and in
+the window, none beyond tolerance and no background changed, and scRGB
+drawn exactly. On Windows `zui_gpu_renderer.default_backends` is
+Direct3D 12, then Vulkan, so `ZUI_GPU_BACKENDS=direct3d12` starts Vulkan
+(a test says so) and with both switched off the CPU renderer draws.
+`renderers/gpu`'s `test` and `conformance` pass in Debug and
+ReleaseSafe, and with `ZUI_GPU_BACKENDS=direct3d12`, the renderer suite
+on Vulkan within 2 levels of the CPU reference in `.sdr` and 0.39 to
+1.33 in `.scrgb_fp16`, offscreen and in a Win32 window, as Direct3D 12
+is; a window resized behind the renderer's back and destroyed now runs
+on Vulkan on Windows too, where a present out of date presents nothing,
+so the window counts 2 presents where Direct3D 12 counts 3. The native
+host's `tour -- --frames 300 --cycle 30` with
+`ZUI_GPU_BACKENDS=direct3d12` logs
+`vulkan started, after direct3d12 switched off by ZUI_GPU_BACKENDS` and
+draws its 300 frames. Once Direct3D 12's debug layer is on in a process,
+NVIDIA's Vulkan driver ends the process, with exit code 125, in
+`vkDestroyDevice` when an scRGB swapchain was destroyed unpresented and
+none was presented after it; only the renderer's conformance starts both
+backends in one process, and the window it probes for scRGB is presented
+to once. The first *Done when* is met. What remains: recovery from a
+lost device, which is `19-present:04-loss-and-resize`'s.

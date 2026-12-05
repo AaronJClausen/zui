@@ -138,8 +138,8 @@ level at a glyph and 0 at every other kind; with text, 91.4 draws a
 frame on average and 187 at most, the batches drawn in runs of the
 narrow programs, and 2,175,516 bytes written a frame on average, most of
 it the glyph atlas; without text, 40.2 draws and 177,298 bytes. Slice 4
-is done: images, the pattern material and the blur on the
-page. `zui_webgl.Renderer` forwards `makeImage`, `updateImage` and
+is done: images, the pattern material and the blur on the page.
+`zui_webgl.Renderer` forwards `makeImage`, `updateImage` and
 `destroyImage`, and `test-draw` draws a third canvas, a frame of a 4 × 4
 image at its size, eightfold and stretched, tinted and rounded
 (`hosts/web/src/image_frame.zig`), through a check's build of the client
@@ -155,14 +155,13 @@ through it on the page and natively; `renderers/gpu`'s `conformance`
 checks its solid and aurora pixels on Direct3D 12, Vulkan, OpenGL and
 OpenGL ES. Its DXBC, `material_pattern.frag.dxbc`, was compiled by
 `zig build shaders-dxbc` with `fxc` 10.1 of Windows SDK 10.0.26100 and
-its stage joined `Variant.all`, so `awaiting_dxbc` is gone and Direct3D 12
-draws the pattern material instead of its fallback; the other eleven DXBC
-files came out byte for byte as committed. On the RTX 2060 SUPER and
-with `ZUI_DIRECT3D12_ADAPTER=warp`, `renderers/gpu`'s pattern material
-check passes with no lowered material, and `gpu/direct3d`'s `test` makes
-every pipeline from DXBC. The
-scene builder records a blur batch's radius in pixels
-(`Batch.backdrop_blur_radius`), and
+its stage joined `Variant.all`, so `awaiting_dxbc` is gone and Direct3D
+12 draws the pattern material instead of its fallback; the other eleven
+DXBC files came out byte for byte as committed. On the RTX 2060 SUPER
+and with `ZUI_DIRECT3D12_ADAPTER=warp`, `renderers/gpu`'s pattern
+material check passes with no lowered material, and `gpu/direct3d`'s
+`test` makes every pipeline from DXBC. The scene builder records a blur
+batch's radius in pixels (`Batch.backdrop_blur_radius`), and
 `zui_draw.reference.drawSceneBlurringBackdrops` blurs what lies beneath
 a tint as the GPU renderer does, along rows into half floats and then
 along columns, so `test-draw` no longer leaves the blur's region out.
@@ -173,15 +172,15 @@ among them; with text, 91.8 draws a frame on average and 187 at most and
 and 177,318 bytes, the rise the Harbour map's *Map* control the kit now
 offers. The image frame differs by 1 level at most at an image and 0 at
 an interior, in 4 draws and 2,097,984 bytes. Next, the test card's
-scenes on the page. `test-gpu`,
-`test-demo`, `test-input`, `test-draw` and `test-site` pass, and
-`test-host` passed 5 of 5 runs, each forced, on an idle machine. The
-tour's Harbour map draws its satellite sea only with a material handle
-that has patterns, as the sokol renderer's has; `zui_gpu.Material` has
-none and no `zui_gpu` material draws the tour's patterns, so the page
-shows the chart, as the native GPU renderer does: a pattern material for
-`zui_gpu`, in each shader language, and the tour's kit offering it
-through `zui_gpu.Material` remain. Next: images on the page (the
-renderer makes them, no check draws them), the tour's pattern material,
-the backdrop blur's pixels through `zui_draw` (its region is left out of
-`test-draw`), and the test card's scenes on the page and in `test-demo`.
+scenes on the page. `test-gpu`, `test-demo`, `test-input`, `test-draw`
+and `test-site` pass, and `test-host` passed 5 of 5 runs, each forced,
+on an idle machine. The tour's Harbour map draws its satellite sea only
+with a material handle that has patterns, as the sokol renderer's has;
+`zui_gpu.Material` has none and no `zui_gpu` material draws the tour's
+patterns, so the page shows the chart, as the native GPU renderer does:
+a pattern material for `zui_gpu`, in each shader language, and the
+tour's kit offering it through `zui_gpu.Material` remain. Next: images
+on the page (the renderer makes them, no check draws them), the tour's
+pattern material, the backdrop blur's pixels through `zui_draw` (its
+region is left out of `test-draw`), and the test card's scenes on the
+page and in `test-demo`.

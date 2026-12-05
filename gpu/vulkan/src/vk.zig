@@ -123,6 +123,7 @@ pub const StructureType = enum(i32) {
     present_info_khr = 1000001001,
     xlib_surface_create_info_khr = 1000004000,
     wayland_surface_create_info_khr = 1000006000,
+    win32_surface_create_info_khr = 1000009000,
     physical_device_vulkan_1_2_features = 51,
     physical_device_vulkan_1_3_features = 53,
     rendering_info = 1000044000,
@@ -1118,6 +1119,15 @@ pub const XlibSurfaceCreateInfoKHR = extern struct {
     window: c_ulong,
 };
 
+/// The module that made a Win32 window, and the window.
+pub const Win32SurfaceCreateInfoKHR = extern struct {
+    sType: StructureType = .win32_surface_create_info_khr,
+    pNext: ?*const anyopaque = null,
+    flags: Flags = 0,
+    hinstance: *anyopaque,
+    hwnd: *anyopaque,
+};
+
 pub const ClearColorValue = extern union {
     float32: [4]f32,
     int32: [4]i32,
@@ -1223,6 +1233,11 @@ pub const SurfaceFunctions = struct {
 /// `VK_KHR_wayland_surface`'s, where the instance was made with it.
 pub const WaylandSurfaceFunctions = struct {
     vkCreateWaylandSurfaceKHR: *const fn (instance: Instance, info: *const WaylandSurfaceCreateInfoKHR, allocator: Callbacks, surface: *SurfaceKHR) callconv(call_convention) Result,
+};
+
+/// `VK_KHR_win32_surface`'s, where the instance was made with it.
+pub const Win32SurfaceFunctions = struct {
+    vkCreateWin32SurfaceKHR: *const fn (instance: Instance, info: *const Win32SurfaceCreateInfoKHR, allocator: Callbacks, surface: *SurfaceKHR) callconv(call_convention) Result,
 };
 
 /// `VK_KHR_xlib_surface`'s, where the instance was made with it.

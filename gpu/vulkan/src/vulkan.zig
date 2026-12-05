@@ -32,6 +32,7 @@ const debug_utils_extension = "VK_EXT_debug_utils";
 const surface_extension = "VK_KHR_surface";
 const wayland_surface_extension = "VK_KHR_wayland_surface";
 const xlib_surface_extension = "VK_KHR_xlib_surface";
+const win32_surface_extension = "VK_KHR_win32_surface";
 const swapchain_colorspace_extension = "VK_EXT_swapchain_colorspace";
 const swapchain_extension = "VK_KHR_swapchain";
 const max_swapchain_images = 8;
@@ -43,29 +44,60 @@ const spirv_magic = 0x07230203;
 const texture_set = pipelines.vulkan_bindings.texture_set;
 const uniform_set = pipelines.vulkan_bindings.uniform_set;
 
+const is_windows = builtin.os.tag == .windows;
+
 /// Where the system's Vulkan loader is, or null where it is not opened
 /// yet.
 const library_name: ?[:0]const u8 = switch (builtin.os.tag) {
     .linux, .freebsd, .netbsd, .openbsd, .dragonfly => "libvulkan.so.1",
+    .windows => "vulkan-1.dll",
     else => null,
 };
 
-/// `std.DynLib` where there is a library to open; it does not compile
-/// elsewhere.
-const Library = if (library_name != null) std.DynLib else void;
+/// `std.DynLib` where it opens libraries, `System32Library` on Windows,
+/// where it does not, and void where there is no library to open.
+const Library = if (is_windows) System32Library else if (library_name != null) std.DynLib else void;
+
+/// A library of Windows' own directory, never one planted beside the
+/// program or in its working directory, opened as `std.DynLib` opens one.
+const System32Library = struct {
+    module: *anyopaque,
+
+    const search_system32 = 0x800;
+
+    fn openZ(name: [*:0]const u8) error{FileNotFound}!System32Library {
+        return .{ .module = kernel32.LoadLibraryExA(name, null, search_system32) orelse return error.FileNotFound };
+    }
+
+    fn lookup(library: *System32Library, comptime T: type, name: [:0]const u8) ?T {
+        return @ptrCast(kernel32.GetProcAddress(library.module, name) orelse return null);
+    }
+
+    fn close(library: *System32Library) void {
+        _ = kernel32.FreeLibrary(library.module);
+    }
+};
+
+const kernel32 = if (is_windows) struct {
+    extern "kernel32" fn LoadLibraryExA(name: [*:0]const u8, reserved: ?*anyopaque, flags: u32) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GetProcAddress(module: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
+    extern "kernel32" fn FreeLibrary(module: *anyopaque) callconv(.winapi) i32;
+    extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?*anyopaque;
+} else struct {};
 
 const color_attributes = vertexAttributes(.color);
 const extended_color_attributes = vertexAttributes(.extended_color);
 
 /// zui's GPU backend on Vulkan 1.3, which opens the system's loader,
-/// `libvulkan.so.1`, at run time and links nothing of it: every other
-/// entry point comes through the `vkGetInstanceProcAddr` it finds there,
-/// then `vkGetDeviceProcAddr`. It draws into textures of its own: an
-/// `offscreen` surface's swapchain is one, and a Wayland or X11 window's
-/// swapchain presents copies of one, through `VK_KHR_wayland_surface` or
-/// `VK_KHR_xlib_surface` where the loader offers them; each pipeline is made from its
-/// `spirv` code with dynamic rendering, through one pipeline layout of
-/// the two descriptor sets `zui_gpu.pipelines.vulkan_bindings` names.
+/// `libvulkan.so.1` or Windows' `vulkan-1.dll`, at run time and links
+/// nothing of it: every other entry point comes through the
+/// `vkGetInstanceProcAddr` it finds there, then `vkGetDeviceProcAddr`. It
+/// draws into textures of its own: an `offscreen` surface's swapchain is
+/// one, and a Wayland, X11 or Win32 window's swapchain presents copies of
+/// one, through `VK_KHR_wayland_surface`, `VK_KHR_xlib_surface` or
+/// `VK_KHR_win32_surface` where the loader offers them; each pipeline is
+/// made from its `spirv` code with dynamic rendering, through one pipeline
+/// layout of the two descriptor sets `zui_gpu.pipelines.vulkan_bindings` names.
 /// Every object it makes is held in a table reserved at start and freed
 /// by `zuiStop`, and it waits only on its own timeline semaphore.
 ///
@@ -77,7 +109,7 @@ pub const Vulkan = struct {
     const Self = @This();
 
     pub const zui_api: zui_gpu.Api = .vulkan;
-    pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .wayland, .x11 });
+    pub const zui_surfaces: zui.SurfaceKinds = if (is_windows) .initMany(&.{ .offscreen, .win32 }) else .initMany(&.{ .offscreen, .wayland, .x11 });
 
     gpa: ?Allocator = null,
     device_state: enum { stopped, running, lost } = .stopped,
@@ -88,6 +120,7 @@ pub const Vulkan = struct {
     surface_functions: ?vk.SurfaceFunctions = null,
     wayland_surface_functions: ?vk.WaylandSurfaceFunctions = null,
     xlib_surface_functions: ?vk.XlibSurfaceFunctions = null,
+    win32_surface_functions: ?vk.Win32SurfaceFunctions = null,
     /// Whether the instance has `VK_EXT_swapchain_colorspace`, which an
     /// scRGB window needs.
     extended_color_space: bool = false,
@@ -321,12 +354,12 @@ pub const Vulkan = struct {
         } else {
             self.gpa = gpa;
             errdefer self.release();
-            try self.startOnLinux(gpa, options);
+            try self.startThroughLoader(gpa, options);
             self.device_state = .running;
         }
     }
 
-    fn startOnLinux(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
+    fn startThroughLoader(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
         try self.openLoader();
         try self.makeInstance(gpa, options.validation);
         try self.pickPhysicalDevice(options.power);
@@ -348,7 +381,7 @@ pub const Vulkan = struct {
 
     fn openLoader(self: *Self) zui_gpu.StartError!void {
         const name = library_name.?;
-        var library = std.DynLib.openZ(name) catch {
+        var library = Library.openZ(name) catch {
             self.message.set("{s} is not there or does not load", .{name});
             return error.DriverMissing;
         };
@@ -380,6 +413,7 @@ pub const Vulkan = struct {
             .{ offered.surface, surface_extension },
             .{ offered.surface and offered.wayland, wayland_surface_extension },
             .{ offered.surface and offered.xlib, xlib_surface_extension },
+            .{ offered.surface and offered.win32, win32_surface_extension },
             .{ offered.surface and offered.swapchain_colorspace, swapchain_colorspace_extension },
         };
         var extensions: [wanted.len][*:0]const u8 = undefined;
@@ -420,6 +454,7 @@ pub const Vulkan = struct {
         surface: bool = false,
         wayland: bool = false,
         xlib: bool = false,
+        win32: bool = false,
         swapchain_colorspace: bool = false,
     };
 
@@ -432,6 +467,7 @@ pub const Vulkan = struct {
             .surface = hasExtension(listed, surface_extension),
             .wayland = hasExtension(listed, wayland_surface_extension),
             .xlib = hasExtension(listed, xlib_surface_extension),
+            .win32 = hasExtension(listed, win32_surface_extension),
             .swapchain_colorspace = hasExtension(listed, swapchain_colorspace_extension),
         };
     }
@@ -444,6 +480,7 @@ pub const Vulkan = struct {
         self.surface_functions = loadFunctions(vk.SurfaceFunctions, ?vk.Instance, get, self.instance, &missing) orelse return;
         if (offered.wayland) self.wayland_surface_functions = loadFunctions(vk.WaylandSurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
         if (offered.xlib) self.xlib_surface_functions = loadFunctions(vk.XlibSurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
+        if (offered.win32) self.win32_surface_functions = loadFunctions(vk.Win32SurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
         self.extended_color_space = offered.swapchain_colorspace;
     }
 
@@ -1028,7 +1065,7 @@ pub const Vulkan = struct {
 
     /// An `offscreen` surface's swapchain is a texture of its own, read
     /// with `readSwapchain`: `rgba8_unorm` for `sdr`, `rgba16_float` for
-    /// `scrgb_fp16`. A Wayland or X11 window's swapchain draws into such
+    /// `scrgb_fp16`. A Wayland, X11 or Win32 window's swapchain draws into such
     /// a texture too, copied into the window's image when it is presented:
     /// `rgba8` or `bgra8` in sRGB for `sdr`, and `rgba16_float` in
     /// extended linear sRGB for `scrgb_fp16`, where the window offers it.
@@ -1040,14 +1077,11 @@ pub const Vulkan = struct {
         if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
         const slot = &self.swapchains[index];
         if (slot.* != null) violation("swapchain {d} is made twice", .{index});
-        const native_window: ?zui.Surface.NativeWindow = switch (surface.kind()) {
-            .offscreen => null,
-            .wayland, .x11 => surface.nativeWindow().?,
-            else => |kind| {
-                self.message.set("a {t} surface is not one Vulkan presents to", .{kind});
-                return error.SurfaceUnsupported;
-            },
-        };
+        if (!zui_surfaces.contains(surface.kind())) {
+            self.message.set("a {t} surface is not one Vulkan presents to", .{surface.kind()});
+            return error.SurfaceUnsupported;
+        }
+        const native_window = surface.nativeWindow();
         slot.* = .{ .description = description, .image = try self.makeSwapchainImage(description) };
         const window = native_window orelse return;
         self.makeWindowSwapchain(&slot.*.?, window) catch |err| {
@@ -1120,7 +1154,16 @@ pub const Vulkan = struct {
                 };
                 break :made functions.vkCreateXlibSurfaceKHR(self.instance.?, &.{ .dpy = x11.display, .window = @intCast(x11.window) }, null, &surface);
             },
-            .win32, .cocoa, .web => unreachable,
+            .win32 => |win32| made: {
+                if (!is_windows) unreachable;
+                const functions = self.win32_surface_functions orelse {
+                    self.message.set("the Vulkan loader offers no " ++ win32_surface_extension, .{});
+                    return error.SurfaceUnsupported;
+                };
+                const program = kernel32.GetModuleHandleW(null).?;
+                break :made functions.vkCreateWin32SurfaceKHR(self.instance.?, &.{ .hinstance = program, .hwnd = win32.hwnd }, null, &surface);
+            },
+            .cocoa, .web => unreachable,
         };
         try self.surfaceCheck(result, "making a window's surface");
         return surface;
@@ -1244,6 +1287,18 @@ pub const Vulkan = struct {
         return if (result == .error_surface_lost_khr) error.SurfaceLost else error.SurfaceUnsupported;
     }
 
+    /// NVIDIA's driver reports a Win32 window destroyed as out of date at
+    /// the present, and only the surface's capabilities as lost.
+    fn isSurfaceGone(self: *Self, window: *const WindowSwapchain) bool {
+        var capabilities: vk.SurfaceCapabilitiesKHR = undefined;
+        return self.surface_functions.?.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(self.physical_device.?, window.surface, &capabilities) == .error_surface_lost_khr;
+    }
+
+    fn markLost(self: *Self, window: *WindowSwapchain) void {
+        self.message.set("the swapchain's window is gone", .{});
+        window.condition = .lost;
+    }
+
     /// The window's next image, where none is acquired yet; one the
     /// window does not give within 5 s, or gives out of date, leaves the
     /// swapchain out of date until it is resized.
@@ -1256,15 +1311,12 @@ pub const Vulkan = struct {
         switch (result) {
             .success, .suboptimal_khr => {},
             .error_out_of_date_khr, .timeout, .not_ready => {
+                if (self.isSurfaceGone(window)) return self.markLost(window);
                 self.message.set("acquiring a window's image failed ({f})", .{result});
                 window.condition = .out_of_date;
                 return;
             },
-            .error_surface_lost_khr => {
-                self.message.set("the swapchain's window is gone", .{});
-                window.condition = .lost;
-                return;
-            },
+            .error_surface_lost_khr => return self.markLost(window),
             else => return self.lose("acquiring a window's image", result),
         }
         window.next_acquire_semaphore = (window.next_acquire_semaphore + 1) % window.acquire_semaphores.len;
@@ -1391,13 +1443,16 @@ pub const Vulkan = struct {
         switch (result) {
             .success, .suboptimal_khr => {},
             .error_out_of_date_khr => {
+                if (self.isSurfaceGone(window)) {
+                    self.markLost(window);
+                    return error.SurfaceLost;
+                }
                 self.message.set("the window no longer fits its swapchain", .{});
                 window.condition = .out_of_date;
                 return error.OutOfDate;
             },
             .error_surface_lost_khr => {
-                self.message.set("the swapchain's window is gone", .{});
-                window.condition = .lost;
+                self.markLost(window);
                 return error.SurfaceLost;
             },
             else => return self.lose("presenting a window's image", result),

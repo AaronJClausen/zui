@@ -59,6 +59,10 @@ test "a build naming a recording backend made to fail before Direct3D 12 starts 
     try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
     defer renderer.deinit();
     const outcome = renderer.startReport().attempts[1].outcome;
+    if (outcome == .switched_off) {
+        std.debug.print("skipped, as Direct3D 12 is switched off\n", .{});
+        return error.SkipZigTest;
+    }
     if (outcome == .failed and (outcome.failed == error.DriverMissing or outcome.failed == error.NoSuitableAdapter)) {
         std.debug.print("skipped, as Direct3D 12 did not start ({t})\n", .{outcome.failed});
         return error.SkipZigTest;

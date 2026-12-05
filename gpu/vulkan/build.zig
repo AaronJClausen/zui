@@ -31,9 +31,9 @@ pub fn build(b: *std.Build) void {
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-conformance", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig") });
     linkThroughLlvmOnLinux(conformance_tests);
-    const conformance_step = b.step("conformance", "On Vulkan 1.3, run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server or a Vulkan device)");
+    const conformance_step = b.step("conformance", "On Vulkan 1.3, run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Win32 on Windows, where a window resized and one destroyed are checked too; elsewhere Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server or a Vulkan device)");
     conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
-    if (target.result.os.tag == .linux) check_step.dependOn(&conformance_tests.step);
+    if (target.result.os.tag == .linux or target.result.os.tag == .windows) check_step.dependOn(&conformance_tests.step);
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the

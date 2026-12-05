@@ -185,7 +185,7 @@ last package has landed.
 | `19-present:07-pushed-host-pacing` | `core/zui_testing/`, `hosts/web/` | | |
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
-| `18-gpu:06-vulkan` | `gpu/vulkan/` | `18-gpu:03-direct3d`, `19-present:02-the-app-loop` | in progress: slices 1 to 3, Vulkan 1.3 through `libvulkan.so.1` loaded at run time, offscreen and in Wayland and X11 windows, passing the contract's suite and the test card's scenes on NVIDIA, anv and lavapipe (`conformance` by hand), and first in `renderers/gpu`'s `default_backends` on Linux, `ZUI_GPU_BACKENDS=vulkan` starting OpenGL; next Vulkan on Windows |
+| `18-gpu:06-vulkan` | `gpu/vulkan/` | `18-gpu:03-direct3d`, `19-present:02-the-app-loop` | in progress: slices 1 to 4, Vulkan 1.3 through `libvulkan.so.1` or `vulkan-1.dll` loaded at run time, offscreen and in Wayland, X11 and Win32 windows, passing the contract's suite and the test card's scenes on NVIDIA, anv and lavapipe on Linux and on NVIDIA on Windows (`conformance` by hand), first in `renderers/gpu`'s `default_backends` on Linux and after Direct3D 12 on Windows, `ZUI_GPU_BACKENDS=vulkan` starting OpenGL and `ZUI_GPU_BACKENDS=direct3d12` Vulkan; waiting on `19-present:04-loss-and-resize` for a lost device recovered |
 | `31-compute:02-adopt-a-device` | `gpu/`, `hosts/native/` | `31-compute:01-in-spec`, `18-gpu:03-direct3d`, `18-gpu:06-vulkan` | |
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
