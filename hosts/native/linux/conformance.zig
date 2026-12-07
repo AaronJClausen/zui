@@ -1243,7 +1243,7 @@ test "a directory that cannot be opened is unavailable, and one past the host's 
     const directory = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{&temporary.sub_path});
     var changes: FileChanges = .{};
     try testing.expectError(error.DirectoryUnavailable, Host.zuiFileWatch.watch(window_host, "/nonexistent/zui-host-watch", .of(&changes)));
-    for (0..zui_host.linux.file_watch.Watches.capacity) |_| try Host.zuiFileWatch.watch(window_host, directory, .of(&changes));
+    for (0..zui_host.linux.file_watch.Watches.root_capacity) |_| try Host.zuiFileWatch.watch(window_host, directory, .of(&changes));
     try testing.expectError(error.TooManyWatches, Host.zuiFileWatch.watch(window_host, directory, .of(&changes)));
 }
 
@@ -1330,7 +1330,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, text written to the clipboard comes b
 
     const copied = "zui \u{2713} through the compositor";
     try Host.zuiClipboard.write(&window_host, copied);
-    while (window_host.data_device.source_is_newest_selection) {
+    while (window_host.data_device.no_selection_event_since_write) {
         _ = polled.poll(&window_host);
         if (polled.find(.environment)) |change| if (change == .window_focused and !change.window_focused) {
             std.debug.print("skipped: the window lost focus before the compositor named its selection\n", .{});

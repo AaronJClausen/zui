@@ -50,10 +50,9 @@ pub fn Pool(comptime slot_count: usize, comptime slot_bytes: usize) type {
             return @as([*]u32, @ptrCast(@alignCast(self.memory[start..].ptr)))[0..count];
         }
 
-        /// A `wl_buffer` of what `pixels` drew into `slot`, replacing the
-        /// one the slot gave before, which the compositor no longer reads
-        /// once a newer one is attached in its place.
-        pub fn buffer(self: *Self, slot: usize, size: [2]u32) ?*Proxy {
+        /// A `wl_buffer` of what `pixels` drew into `slot`. The one it replaces is
+        /// no longer read once the new one is attached.
+        pub fn replaceBuffer(self: *Self, slot: usize, size: [2]u32) ?*Proxy {
             if (self.buffers[slot]) |previous| wayland.destroy(previous, wayland.buffer_destroy);
             const width: i32 = @intCast(size[0]);
             const height: i32 = @intCast(size[1]);

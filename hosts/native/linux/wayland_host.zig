@@ -1645,16 +1645,16 @@ pub const WaylandHost = struct {
     fn onGlobal(self: *Host, registry: *Proxy, name: u32, interface_name: []const u8, version: u32) void {
         const Wanted = struct { interface: *const wayland.Interface, slot: *?*Proxy, highest_version: u32 };
         const wanted = [_]Wanted{
-            .{ .interface = &wayland.wl_compositor_interface, .slot = &self.globals.compositor, .highest_version = 6 },
+            .{ .interface = &wayland.wl_compositor_interface, .slot = &self.globals.compositor, .highest_version = wayland.SurfaceListener.highest_version },
             .{ .interface = &wayland.xdg_wm_base_interface, .slot = &self.globals.wm_base, .highest_version = 1 },
-            .{ .interface = &wayland.wl_seat_interface, .slot = &self.globals.seat, .highest_version = 5 },
+            .{ .interface = &wayland.wl_seat_interface, .slot = &self.globals.seat, .highest_version = wayland.SeatListener.highest_version },
             .{ .interface = &wayland.wl_shm_interface, .slot = &self.globals.shm, .highest_version = 1 },
             .{ .interface = &wayland.wl_subcompositor_interface, .slot = &self.globals.subcompositor, .highest_version = 1 },
             .{ .interface = &wayland.cursor_shape_manager_interface, .slot = &self.globals.cursor_shape_manager, .highest_version = 1 },
-            .{ .interface = &wayland.wl_data_device_manager_interface, .slot = &self.globals.data_device_manager, .highest_version = 3 },
+            .{ .interface = &wayland.wl_data_device_manager_interface, .slot = &self.globals.data_device_manager, .highest_version = wayland.DataOfferListener.highest_version },
             .{ .interface = &wayland.viewporter_interface, .slot = &self.globals.viewporter, .highest_version = 1 },
             .{ .interface = &wayland.fractional_scale_manager_interface, .slot = &self.globals.fractional_scale_manager, .highest_version = 1 },
-            .{ .interface = &wayland.text_input_manager_interface, .slot = &self.globals.text_input_manager, .highest_version = 1 },
+            .{ .interface = &wayland.text_input_manager_interface, .slot = &self.globals.text_input_manager, .highest_version = wayland.TextInputListener.highest_version },
             .{ .interface = &wayland.decoration_manager_interface, .slot = &self.globals.decoration_manager, .highest_version = 1 },
             .{ .interface = &wayland.presentation_interface, .slot = &self.globals.presentation, .highest_version = 1 },
         };

@@ -25,9 +25,7 @@ pub const DataDevice = struct {
     dropped_offer: ?Offer = null,
 
     source: ?*Proxy = null,
-    /// No selection has been named since `source` was set, so the
-    /// clipboard holds the source's text.
-    source_is_newest_selection: bool = false,
+    no_selection_event_since_write: bool = false,
     source_text: [clipboard_text_capacity]u8 = undefined,
     source_len: usize = 0,
     sends: [send_capacity]Send = @splat(.{}),
@@ -167,7 +165,7 @@ pub const DataDevice = struct {
         @memcpy(self.source_text[0..text.len], text);
         self.source_len = text.len;
         self.source = source;
-        self.source_is_newest_selection = true;
+        self.no_selection_event_since_write = true;
         wayland.addListener(source, &source_listener, self);
         for (TextMime.names) |mime| wayland.send(source, wayland.data_source_offer, .{mime.ptr});
         wayland.send(device, wayland.data_device_set_selection, .{ source, serial });
@@ -178,7 +176,7 @@ pub const DataDevice = struct {
     /// `.failed` when its owner takes longer than `transfer_timeout_ns`.
     pub fn readSelection(self: *DataDevice, request: zui.ServiceRequest, sink: zui.ServiceSink, waker: zui.Waker) zui.ServiceError!void {
         if (self.clipboard_read != null) return error.Busy;
-        if (self.source != null and self.source_is_newest_selection) {
+        if (self.source != null and self.no_selection_event_since_write) {
             return publishClipboardText(request, sink, waker, self.source_text[0..self.source_len], 0);
         }
         const offer = self.selection_offer orelse return publishClipboardText(request, sink, waker, "", 0);
@@ -334,7 +332,7 @@ pub const DataDevice = struct {
     pub fn onSelection(self: *DataDevice, offer: ?*Proxy) void {
         if (self.selection_offer) |old| destroyOffer(old.proxy);
         self.selection_offer = self.takeIntroduced(offer);
-        self.source_is_newest_selection = false;
+        self.no_selection_event_since_write = false;
     }
 
     /// Accepts the drag when it offers a URI list, for copying.
@@ -384,7 +382,7 @@ pub const DataDevice = struct {
         wayland.destroy(source, wayland.data_source_destroy);
         if (self.source == source) {
             self.source = null;
-            self.source_is_newest_selection = false;
+            self.no_selection_event_since_write = false;
         }
     }
 

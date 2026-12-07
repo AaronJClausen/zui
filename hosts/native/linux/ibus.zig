@@ -4,7 +4,7 @@ const linux = std.os.linux;
 const dbus = @import("dbus.zig");
 const keyboard = @import("keyboard.zig");
 const text_input = @import("text_input.zig");
-const Text = @import("services.zig").Text;
+const BoundedText = @import("services.zig").BoundedText;
 
 const bus_service: dbus.Header = .{ .type = .method_call, .destination = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus" };
 
@@ -74,8 +74,8 @@ pub const InputContext = struct {
     create_serial: u32 = 0,
     /// The input method's connection, which alone answers for the context
     /// and signals it.
-    input_method_name: Text(name_capacity) = .{},
-    path: Text(path_capacity) = .{},
+    input_method_name: BoundedText(name_capacity) = .{},
+    path: BoundedText(path_capacity) = .{},
     /// In root coordinates; null when the host wants no text input.
     wanted_caret: ?CursorRectangle = null,
     /// What was last sent: `FocusIn` without a `FocusOut` after it, and
@@ -84,7 +84,7 @@ pub const InputContext = struct {
     sent_caret: ?CursorRectangle = null,
     /// False after a key went unanswered past the bound, until the input
     /// method answers again.
-    answering: bool = true,
+    input_method_responsive: bool = true,
     held: [held_capacity]Held = undefined,
     held_count: usize = 0,
     held_commits: [held_commit_capacity]u8 = undefined,
@@ -187,7 +187,7 @@ pub const InputContext = struct {
 
     /// Focuses the context with its caret at `caret`, in root coordinates,
     /// or for null takes the focus away, sending only what changed.
-    pub fn want(self: *InputContext, io: std.Io, caret: ?CursorRectangle) void {
+    pub fn sendFocusAndCaretChanges(self: *InputContext, io: std.Io, caret: ?CursorRectangle) void {
         self.wanted_caret = caret;
         self.apply(io);
     }
@@ -226,7 +226,7 @@ pub const InputContext = struct {
     /// is not focused or the input method is passed over, hands it on, held
     /// only behind keys still held.
     pub fn takeKey(self: *InputContext, io: std.Io, key: HeldKey, now: zui.Instant, listener: anytype) void {
-        const sends = self.phase == .ready and self.focused and self.answering;
+        const sends = self.phase == .ready and self.focused and self.input_method_responsive;
         if (!sends and self.held_count == 0) return listener.onKeyAnswered(&key, true);
         if (self.held_count == held_capacity) {
             self.left_out_events +|= 1;
@@ -271,7 +271,7 @@ pub const InputContext = struct {
         const due_at = self.heldKeysDueAt() orelse return;
         if (now.isBefore(due_at)) return;
         if (self.oldestHeldIsAwaited()) {
-            self.answering = false;
+            self.input_method_responsive = false;
             self.answerAwaitedAsNotConsumed();
         }
         self.deliverAnswered(listener);
@@ -355,7 +355,7 @@ pub const InputContext = struct {
             .method_return, .@"error" => {
                 const reply_serial = header.reply_serial orelse return;
                 if (self.phase == .creating and reply_serial == self.create_serial) return self.readCreated(io, header, &body);
-                if (header.type == .method_return and std.mem.eql(u8, header.sender orelse "", self.input_method_name.slice())) self.answering = true;
+                if (header.type == .method_return and std.mem.eql(u8, header.sender orelse "", self.input_method_name.slice())) self.input_method_responsive = true;
                 self.readKeyAnswer(reply_serial, header, &body, listener);
             },
             .signal => {
@@ -407,7 +407,7 @@ pub const InputContext = struct {
             self.answerAwaitedAsNotConsumed();
             self.deliverAnswered(listener);
         } else if (self.phase == .closed and self.bus.isOpen()) {
-            self.answering = true;
+            self.input_method_responsive = true;
             self.createContext(io, self.sendDeadline(io)) catch self.lose(listener);
         }
     }
@@ -691,16 +691,16 @@ test "the portal's answer makes the context ready: it watches its signals and se
     try testing.expectEqualStrings("SetCapabilities", sent.memberAt(1));
 
     const caret: InputContext.CursorRectangle = .{ .x = 10, .y = 20, .width = 1, .height = 16 };
-    paired.context.want(testing.io, caret);
-    paired.context.want(testing.io, caret);
+    paired.context.sendFocusAndCaretChanges(testing.io, caret);
+    paired.context.sendFocusAndCaretChanges(testing.io, caret);
     try paired.sentMembers(&sent);
     try testing.expectEqual(@as(usize, 2), sent.count);
     try testing.expectEqualStrings("FocusIn", sent.memberAt(0));
     try testing.expectEqualStrings("SetCursorLocation", sent.memberAt(1));
 
-    paired.context.want(testing.io, .{ .x = 30, .y = 20, .width = 1, .height = 16 });
-    paired.context.want(testing.io, null);
-    paired.context.want(testing.io, null);
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 30, .y = 20, .width = 1, .height = 16 });
+    paired.context.sendFocusAndCaretChanges(testing.io, null);
+    paired.context.sendFocusAndCaretChanges(testing.io, null);
     try paired.sentMembers(&sent);
     try testing.expectEqual(@as(usize, 2), sent.count);
     try testing.expectEqualStrings("SetCursorLocation", sent.memberAt(0));
@@ -717,7 +717,7 @@ test "keys are held in order until answered: a consumed one types nothing, and t
 
     paired.context.takeKey(testing.io, keyOf(1), instantAt(0), &answered);
     try testing.expectEqual(@as(usize, 1), answered.count);
-    paired.context.want(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
     try paired.sentMembers(&sent);
     paired.context.takeKey(testing.io, keyOf(2), instantAt(1), &answered);
     paired.context.takeKey(testing.io, keyOf(3), instantAt(2), &answered);
@@ -747,7 +747,7 @@ test "a key unanswered past the bound is typed with every key behind it, the inp
     try paired.open();
     defer paired.close();
     var answered: Answered = .{};
-    paired.context.want(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
     var sent: SentMembers = .{};
     try paired.sentMembers(&sent);
 
@@ -767,7 +767,7 @@ test "a key unanswered past the bound is typed with every key behind it, the inp
         .{ .forwarded = 0x62 },
         .{ .key = .{ .evdev_code = 2, .types = true } },
     }, answered.all());
-    try testing.expect(!paired.context.answering);
+    try testing.expect(!paired.context.input_method_responsive);
 
     paired.context.takeKey(testing.io, keyOf(3), instantAt(200), &answered);
     try testing.expectEqual(@as(usize, 4), answered.count);
@@ -776,7 +776,7 @@ test "a key unanswered past the bound is typed with every key behind it, the inp
     try testing.expectEqual(@as(usize, 0), unsent.count);
 
     try paired.answer(sent.serials[0], true, &answered);
-    try testing.expect(paired.context.answering);
+    try testing.expect(paired.context.input_method_responsive);
     try testing.expectEqual(@as(usize, 4), answered.count);
 }
 
@@ -785,7 +785,7 @@ test "the input method leaving the bus types the keys it held, and a new one is 
     try paired.open();
     defer paired.close();
     var answered: Answered = .{};
-    paired.context.want(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
     paired.context.takeKey(testing.io, keyOf(1), instantAt(0), &answered);
     var sent: SentMembers = .{};
     try paired.sentMembers(&sent);
@@ -817,14 +817,14 @@ test "keys held when a focus or caret request fails to send are typed in order b
         try paired.open();
         defer paired.close();
         var answered: Answered = .{};
-        paired.context.want(testing.io, caret);
+        paired.context.sendFocusAndCaretChanges(testing.io, caret);
         paired.context.takeKey(testing.io, keyOf(1), instantAt(10), &answered);
         paired.context.takeKey(testing.io, keyOf(2), instantAt(20), &answered);
-        if (failed_request == .focus_in) paired.context.want(testing.io, null);
+        if (failed_request == .focus_in) paired.context.sendFocusAndCaretChanges(testing.io, null);
         try testing.expectEqual(@as(usize, 0), answered.count);
 
         paired.hangUp();
-        paired.context.want(testing.io, switch (failed_request) {
+        paired.context.sendFocusAndCaretChanges(testing.io, switch (failed_request) {
             .focus_in => caret,
             .focus_out => null,
             .set_cursor_location => moved_caret,

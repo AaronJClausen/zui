@@ -1606,9 +1606,9 @@ const PlayedInputMethod = struct {
     replies_seen: usize = 0,
 
     const Call = struct {
-        member: services.Text(32) = .{},
+        member: services.BoundedText(32) = .{},
         serial: u32 = 0,
-        sender: services.Text(64) = .{},
+        sender: services.BoundedText(64) = .{},
         arguments: [4]u32 = @splat(0),
     };
 
@@ -1922,7 +1922,7 @@ test "on X11 keys the input method does not answer within the bound are typed in
     try testing.expect(waited_ns < 4 * ibus.InputContext.answer_bound_ns);
     try testing.expectEqualStrings("cd", tested.reported.typed());
     try testing.expectEqualSlices(u32, &.{ tested.evdevCodeOf(.c), tested.evdevCodeOf(.d) }, tested.reported.pressed());
-    try testing.expect(!tested.host().input_context.answering);
+    try testing.expect(!tested.host().input_context.input_method_responsive);
 
     const sent = requestsSent(&tested);
     tested.press(.e, true);
@@ -1934,7 +1934,7 @@ test "on X11 keys the input method does not answer within the bound are typed in
     try tested.played.answerKey(&second, true);
     try tested.pumpUntil(struct {
         fn answering(input_method_window: *InputMethodWindow) bool {
-            return input_method_window.host().input_context.answering;
+            return input_method_window.host().input_context.input_method_responsive;
         }
     }.answering);
     try testing.expectEqualStrings("cde", tested.reported.typed());
@@ -2116,7 +2116,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, keys typed into a shown X11 window go
     }
     _ = polled.poll(&window_host);
     typed_len += typedText(&polled, typed[typed_len..]).len;
-    try testing.expect(window_host.input_context.answering);
+    try testing.expect(window_host.input_context.input_method_responsive);
     try testing.expectEqualStrings("zui", typed[0..typed_len]);
 }
 

@@ -10,14 +10,14 @@ const linux = std.os.linux;
 pub const Watches = struct {
     /// Negative until the first watch starts.
     inotify_fd: i32 = -1,
-    roots: [capacity]Root = undefined,
+    roots: [root_capacity]Root = undefined,
     root_count: usize = 0,
     directories: [directory_capacity]Directory = undefined,
     directory_count: usize = 0,
     events: [16 * 1024]u8 align(@alignOf(linux.inotify_event)) = undefined,
 
     /// Directories watched at once, each with its subdirectories.
-    pub const capacity = 4;
+    pub const root_capacity = 4;
     /// Directories watched over all roots, subdirectories included; one
     /// past them is not watched, and its root is told to rescan.
     pub const directory_capacity = 256;
@@ -48,7 +48,7 @@ pub const Watches = struct {
     /// inotify is collecting changes, so a change made after it is
     /// reported.
     pub fn start(self: *Watches, directory: []const u8, sink: zui.FileChangeSink, waker: zui.Waker) zui.FileWatchError!void {
-        if (self.root_count == capacity) return error.TooManyWatches;
+        if (self.root_count == root_capacity) return error.TooManyWatches;
         if (directory.len == 0 or directory.len >= longest_directory) return error.DirectoryUnavailable;
         if (self.inotify_fd < 0) {
             const opened = linux.inotify_init1(linux.IN.CLOEXEC | linux.IN.NONBLOCK);

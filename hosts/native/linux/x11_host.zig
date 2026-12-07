@@ -1189,15 +1189,15 @@ pub const X11Host = struct {
     /// away.
     fn applyInputMethod(self: *Host) void {
         if (!self.input_context.bus.isOpen()) return;
-        const window = self.keyboard_window orelse return self.input_context.want(self.io, null);
-        if (!window.focused) return self.input_context.want(self.io, null);
-        const area = window.requests.text_input orelse return self.input_context.want(self.io, null);
+        const window = self.keyboard_window orelse return self.input_context.sendFocusAndCaretChanges(self.io, null);
+        if (!window.focused) return self.input_context.sendFocusAndCaretChanges(self.io, null);
+        const area = window.requests.text_input orelse return self.input_context.sendFocusAndCaretChanges(self.io, null);
         const origin = window.originOnRoot();
         var caret: TextInput.CursorRectangle = .covering(area.caret, window.surface_coordinates_per_unit);
         caret.x +|= origin[0];
         caret.y +|= origin[1];
         self.input_method_window = window;
-        self.input_context.want(self.io, caret);
+        self.input_context.sendFocusAndCaretChanges(self.io, caret);
     }
 
     /// Hands what the input context answers to the window it answers for.

@@ -499,22 +499,25 @@ pub const CallbackListener = extern struct {
     done: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
 };
 
-/// Through version 6.
 pub const SurfaceListener = extern struct {
+    pub const highest_version = 6;
+
     enter: *const fn (?*anyopaque, ?*Proxy, ?*Proxy) callconv(.c) void,
     leave: *const fn (?*anyopaque, ?*Proxy, ?*Proxy) callconv(.c) void,
     preferred_buffer_scale: *const fn (?*anyopaque, ?*Proxy, i32) callconv(.c) void,
     preferred_buffer_transform: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
 };
 
-/// Through version 5.
 pub const SeatListener = extern struct {
+    pub const highest_version = 5;
+
     capabilities: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
     name: *const fn (?*anyopaque, ?*Proxy, [*:0]const u8) callconv(.c) void,
 };
 
-/// Through version 5.
 pub const PointerListener = extern struct {
+    pub const highest_version = 5;
+
     enter: *const fn (?*anyopaque, ?*Proxy, u32, ?*Proxy, Fixed, Fixed) callconv(.c) void,
     leave: *const fn (?*anyopaque, ?*Proxy, u32, ?*Proxy) callconv(.c) void,
     motion: *const fn (?*anyopaque, ?*Proxy, u32, Fixed, Fixed) callconv(.c) void,
@@ -526,8 +529,9 @@ pub const PointerListener = extern struct {
     axis_discrete: *const fn (?*anyopaque, ?*Proxy, u32, i32) callconv(.c) void,
 };
 
-/// Through version 5.
 pub const KeyboardListener = extern struct {
+    pub const highest_version = 5;
+
     keymap: *const fn (?*anyopaque, ?*Proxy, u32, i32, u32) callconv(.c) void,
     enter: *const fn (?*anyopaque, ?*Proxy, u32, ?*Proxy, ?*Array) callconv(.c) void,
     leave: *const fn (?*anyopaque, ?*Proxy, u32, ?*Proxy) callconv(.c) void,
@@ -570,15 +574,17 @@ pub const DataDeviceListener = extern struct {
     selection: *const fn (?*anyopaque, ?*Proxy, ?*Proxy) callconv(.c) void,
 };
 
-/// Through version 3.
 pub const DataOfferListener = extern struct {
+    pub const highest_version = 3;
+
     offer: *const fn (?*anyopaque, ?*Proxy, [*:0]const u8) callconv(.c) void,
     source_actions: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
     action: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
 };
 
-/// Through version 3.
 pub const DataSourceListener = extern struct {
+    pub const highest_version = 3;
+
     target: *const fn (?*anyopaque, ?*Proxy, ?[*:0]const u8) callconv(.c) void,
     send: *const fn (?*anyopaque, ?*Proxy, [*:0]const u8, i32) callconv(.c) void,
     cancelled: *const fn (?*anyopaque, ?*Proxy) callconv(.c) void,
@@ -587,8 +593,9 @@ pub const DataSourceListener = extern struct {
     action: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
 };
 
-/// Version 1.
 pub const TextInputListener = extern struct {
+    pub const highest_version = 1;
+
     enter: *const fn (?*anyopaque, ?*Proxy, ?*Proxy) callconv(.c) void,
     leave: *const fn (?*anyopaque, ?*Proxy, ?*Proxy) callconv(.c) void,
     preedit_string: *const fn (?*anyopaque, ?*Proxy, ?[*:0]const u8, i32, i32) callconv(.c) void,

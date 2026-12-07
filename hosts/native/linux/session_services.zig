@@ -1,6 +1,6 @@
 const zui = @import("zui");
 
-/// Watches up to `file_watch.Watches.capacity` directories, each with
+/// Watches up to `file_watch.Watches.root_capacity` directories, each with
 /// its subdirectories, until `deinit`, publishing from the host's wait.
 pub fn FileWatch(comptime Host: type) type {
     return struct {

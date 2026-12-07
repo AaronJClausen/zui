@@ -172,7 +172,7 @@ pub const ImageCursor = struct {
             const slot = self.next_slot;
             const pixels = self.memory.pixels(slot, .{ size, size }) orelse return;
             shape.draw(pixels, size);
-            const buffer = self.memory.buffer(slot, .{ size, size }) orelse return;
+            const buffer = self.memory.replaceBuffer(slot, .{ size, size }) orelse return;
             self.next_slot = 1 - slot;
             shm.show(self.surface, buffer, scale);
             self.shown = wanted;

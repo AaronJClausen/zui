@@ -68,7 +68,7 @@ pub const HostTitleBar = struct {
         const slot = self.first_slot + self.next_slot;
         const pixels = memory.pixels(slot, size) orelse return;
         paint(pixels, size, @floatFromInt(scale), look);
-        const buffer = memory.buffer(slot, size) orelse return;
+        const buffer = memory.replaceBuffer(slot, size) orelse return;
         self.next_slot = 1 - self.next_slot;
         shm.show(self.surface, buffer, scale);
         self.drawn = look;

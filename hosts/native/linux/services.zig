@@ -44,7 +44,7 @@ pub const Services = struct {
     bus: Connection = .{},
     /// The name the bus gave `bus`, which names the portal's request
     /// objects; empty until the bus has said it.
-    unique_name: Text(name_capacity) = .{},
+    unique_name: BoundedText(name_capacity) = .{},
     /// The notification showing, or waiting for the daemon's number for it.
     notification: ?ShownNotification = null,
     /// The notification the last one replaced, answered by the next poll.
@@ -93,7 +93,7 @@ pub const Services = struct {
         /// The daemon's number for it once it has answered, which its
         /// signals name.
         id: u32 = 0,
-        daemon_name: Text(name_capacity) = .{},
+        daemon_name: BoundedText(name_capacity) = .{},
     };
 
     const OpenDialog = struct {
@@ -102,8 +102,8 @@ pub const Services = struct {
         /// connection and the request it made.
         awaiting_portal: bool,
         call_serial: u32 = 0,
-        request_path: Text(request_path_capacity) = .{},
-        portal_name: Text(name_capacity) = .{},
+        request_path: BoundedText(request_path_capacity) = .{},
+        portal_name: BoundedText(name_capacity) = .{},
     };
 
     /// Connects to the session bus at `address` and learns the name it
@@ -486,8 +486,8 @@ pub const Services = struct {
 
 /// `/org/freedesktop/portal/desktop/request/SENDER/TOKEN`, where SENDER is
 /// the connection's unique name without its `:` and with each `.` an `_`.
-fn requestPath(unique_name: []const u8, token: []const u8) Text(Services.request_path_capacity) {
-    var path: Text(Services.request_path_capacity) = .{};
+fn requestPath(unique_name: []const u8, token: []const u8) BoundedText(Services.request_path_capacity) {
+    var path: BoundedText(Services.request_path_capacity) = .{};
     path.append(portal.request_path_prefix);
     const sender = if (std.mem.startsWith(u8, unique_name, ":")) unique_name[1..] else unique_name;
     for (sender) |byte| path.append(&.{if (byte == '.') '_' else byte});
@@ -703,7 +703,7 @@ fn publishWithLeftOut(pending: PendingAnswer, outcome: zui.ServiceAnswer.Outcome
 }
 
 /// Text of up to `capacity` bytes, kept whole or not at all.
-pub fn Text(comptime capacity: usize) type {
+pub fn BoundedText(comptime capacity: usize) type {
     return struct {
         const Self = @This();
 
@@ -1134,8 +1134,8 @@ const PlayedCall = struct {
     found: bool = false,
     serial: u32 = 0,
     flags: dbus.Flags = .{},
-    sender: Text(Services.name_capacity) = .{},
-    signature: Text(32) = .{},
+    sender: BoundedText(Services.name_capacity) = .{},
+    signature: BoundedText(32) = .{},
     body: [Services.message_body_capacity]u8 = undefined,
     body_len: usize = 0,
 
@@ -1295,7 +1295,7 @@ fn responseSignal(request_path: []const u8, destination: ?[]const u8) dbus.Heade
 
 /// The portal's answer to a dialog's call: the request's path, which is
 /// the one the host predicted.
-fn replyWithRequestPath(call: *const PlayedCall, played_portal: *dbus.Connection, io: std.Io, services: *const Services, token: []const u8, deadline: zui.Instant) !Text(Services.request_path_capacity) {
+fn replyWithRequestPath(call: *const PlayedCall, played_portal: *dbus.Connection, io: std.Io, services: *const Services, token: []const u8, deadline: zui.Instant) !BoundedText(Services.request_path_capacity) {
     const predicted = requestPath(services.unique_name.slice(), token);
     try testing.expectEqualStrings(predicted.slice(), services.file_dialog.?.request_path.slice());
     var body_buffer: [512]u8 = undefined;
@@ -1307,14 +1307,14 @@ fn replyWithRequestPath(call: *const PlayedCall, played_portal: *dbus.Connection
 
 /// Reads `OpenFile`'s or `SaveFile`'s options into what the test checks.
 const SeenOptions = struct {
-    handle_token: Text(32) = .{},
+    handle_token: BoundedText(32) = .{},
     multiple: bool = false,
-    current_name: Text(64) = .{},
-    current_folder: Text(linux.PATH_MAX) = .{},
+    current_name: BoundedText(64) = .{},
+    current_folder: BoundedText(linux.PATH_MAX) = .{},
     filter_count: usize = 0,
-    first_filter_name: Text(32) = .{},
-    first_filter_patterns: [2]Text(16) = .{ .{}, .{} },
-    last_filter_pattern: Text(16) = .{},
+    first_filter_name: BoundedText(32) = .{},
+    first_filter_patterns: [2]BoundedText(16) = .{ .{}, .{} },
+    last_filter_pattern: BoundedText(16) = .{},
 
     fn read(arguments: *dbus.Reader) !SeenOptions {
         var seen: SeenOptions = .{};
