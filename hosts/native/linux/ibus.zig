@@ -8,8 +8,7 @@ const BoundedText = @import("services.zig").BoundedText;
 
 const bus_service: dbus.Header = .{ .type = .method_call, .destination = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus" };
 
-/// The portal ibus-daemon and fcitx5 both serve, which makes an input
-/// context for a client that may not reach the input method's own bus.
+/// Serves clients that cannot reach the input method's own bus.
 pub const portal = struct {
     pub const service = "org.freedesktop.portal.IBus";
     pub const path = "/org/freedesktop/IBus";
@@ -21,30 +20,20 @@ pub const context_interface = "org.freedesktop.IBus.InputContext";
 const context_signals_rule_start = "type='signal',interface='" ++ context_interface ++ "',path='";
 const client_name = "zui";
 
-/// The client draws the preedit, and says when it gains and loses focus.
 pub const capabilities: u32 = capability_preedit_text | capability_focus;
 const capability_preedit_text: u32 = 1 << 0;
 const capability_focus: u32 = 1 << 3;
-/// The bit of `ProcessKeyEvent`'s and `ForwardKeyEvent`'s state that
-/// marks a release; the others are X's modifier mask.
+/// Marks a release. The other bits of a key's state are X's modifier mask.
 pub const release_mask: u32 = 1 << 30;
 
-/// A key event the input context holds until the input method has answered
-/// for it.
 pub const HeldKey = struct {
-    /// A `key_down` or a `key_up`.
     event: zui.Event,
-    /// What a press would type; null for a release, and where the keyboard
-    /// has no keymap.
     pressed_key: ?keyboard.PressedKey,
-    /// What the input method is told the key is: its keysym, its evdev
-    /// code, and X's modifier mask, with `release_mask` for a release.
     keysym: u32,
     evdev_code: u32,
     state: u32,
 };
 
-/// A key the input method hands back for the client to type.
 pub const ForwardedKey = struct {
     keysym: u32,
     evdev_code: u32,
@@ -55,35 +44,16 @@ pub const ForwardedKey = struct {
     }
 };
 
-/// An input context of IBus's D-Bus protocol, on a connection of its own to
-/// the session bus, made through the portal at `open` and focused while a
-/// frame asks for text input. Requests are sent only when what the host
-/// wants differs from what was last sent, so an idle frame sends nothing.
-///
-/// While it is focused, each key goes to the input method and is held, in
-/// order behind the keys before it, until the input method answers: a key
-/// it consumed reaches `listener.onKeyAnswered(key, false)`, and one it
-/// did not, `listener.onKeyAnswered(key, true)`, to type. A key held past
-/// `answer_bound_ns` is answered as not consumed, with every key held, and
-/// the input method is passed over until it answers again. Committed text
-/// and forwarded keys keep their place behind the keys held before them.
-/// The preedit is kept, not reported.
 pub const InputContext = struct {
     bus: dbus.Connection = .{},
     phase: Phase = .closed,
     create_serial: u32 = 0,
-    /// The input method's connection, which alone answers for the context
-    /// and signals it.
+    /// Signals for the context from any other connection are ignored.
     input_method_name: BoundedText(name_capacity) = .{},
     path: BoundedText(path_capacity) = .{},
-    /// In root coordinates; null when the host wants no text input.
     wanted_caret: ?CursorRectangle = null,
-    /// What was last sent: `FocusIn` without a `FocusOut` after it, and
-    /// the last `SetCursorLocation`.
     focused: bool = false,
     sent_caret: ?CursorRectangle = null,
-    /// False after a key went unanswered past the bound, until the input
-    /// method answers again.
     input_method_responsive: bool = true,
     held: [held_capacity]Held = undefined,
     held_count: usize = 0,
@@ -94,26 +64,19 @@ pub const InputContext = struct {
     left_out_events: u32 = 0,
     left_out_bytes: u32 = 0,
     message_body: [message_body_capacity]u8 = undefined,
-    /// Counted for tests, which check that an idle frame sends nothing.
     requests_sent: u32 = 0,
 
     pub const Phase = enum {
-        /// No bus, or no input method answered for a context.
         closed,
-        /// `CreateInputContext` is still to be answered.
         creating,
         ready,
     };
 
     pub const CursorRectangle = text_input.TextInput.CursorRectangle;
 
-    /// Keys held at once; a key past them is left out and counted.
     pub const held_capacity = 64;
-    /// UTF-8 bytes of committed text held behind keys; text past it is
-    /// left out and counted.
     pub const held_commit_capacity = 4 * 1024;
-    /// How long a key waits for the input method's answer before it is
-    /// typed without it. An input method answers in well under 2 ms.
+    /// fcitx5 took at most 1.7 ms over 100 keys.
     pub const answer_bound_ns = 100 * std.time.ns_per_ms;
     const name_capacity = 255;
     const path_capacity = 255;
@@ -133,9 +96,6 @@ pub const InputContext = struct {
 
     const Answer = enum { awaited, consumed, not_consumed };
 
-    /// Connects to the session bus at `address` and asks the portal for an
-    /// input context, giving up at `deadline`; its answer arrives through
-    /// `receive`. Without a bus or a portal, keys go straight through.
     pub fn open(self: *InputContext, io: std.Io, address: []const u8, deadline: zui.Instant) void {
         self.* = .{};
         self.connect(io, address, deadline) catch self.close();
@@ -155,7 +115,7 @@ pub const InputContext = struct {
         body.string(client_name);
         self.create_serial = try self.bus.send(io, .{
             .type = .method_call,
-            // An input method the session does not run is not started for one window.
+            // Do not start an input method for one window.
             .flags = .{ .no_auto_start = true },
             .destination = portal.service,
             .path = portal.path,
@@ -173,20 +133,16 @@ pub const InputContext = struct {
         self.sent_caret = null;
     }
 
-    /// The socket to wait on beside the display; -1 without a bus, which
-    /// `poll` passes over.
     pub fn descriptor(self: *const InputContext) i32 {
         return self.bus.fd;
     }
 
-    /// The composing text, valid until the next `receive`; empty while the
-    /// input method hides it.
+    /// Valid until the next `receive` or loss of focus.
     pub fn preeditText(self: *const InputContext) []const u8 {
         return if (self.preedit_visible) self.preedit.text.slice() else "";
     }
 
-    /// Focuses the context with its caret at `caret`, in root coordinates,
-    /// or for null takes the focus away, sending only what changed.
+    /// `caret` is in root coordinates.
     pub fn sendFocusAndCaretChanges(self: *InputContext, io: std.Io, caret: ?CursorRectangle) void {
         self.wanted_caret = caret;
         self.apply(io);
@@ -222,9 +178,6 @@ pub const InputContext = struct {
         self.preedit_visible = false;
     }
 
-    /// Sends `key` to the input method and holds it, or, while the context
-    /// is not focused or the input method is passed over, hands it on, held
-    /// only behind keys still held.
     pub fn takeKey(self: *InputContext, io: std.Io, key: HeldKey, now: zui.Instant, listener: anytype) void {
         const sends = self.phase == .ready and self.focused and self.input_method_responsive;
         if (!sends and self.held_count == 0) return listener.onKeyAnswered(&key, true);
@@ -265,8 +218,6 @@ pub const InputContext = struct {
         return oldest == .key and oldest.key.answer == .awaited;
     }
 
-    /// Past the bound, every key still awaited is answered as not
-    /// consumed, and the input method is passed over until it answers.
     pub fn expire(self: *InputContext, now: zui.Instant, listener: anytype) void {
         const due_at = self.heldKeysDueAt() orelse return;
         if (now.isBefore(due_at)) return;
@@ -286,8 +237,6 @@ pub const InputContext = struct {
         };
     }
 
-    /// Hands on, in order, what is no longer waiting for an answer, up to
-    /// the first key that is.
     fn deliverAnswered(self: *InputContext, listener: anytype) void {
         var delivered: usize = 0;
         while (delivered < self.held_count) : (delivered += 1) {
@@ -314,8 +263,6 @@ pub const InputContext = struct {
         self.left_out_bytes = 0;
     }
 
-    /// Reads what the bus sent, without waiting. A bus that hung up is
-    /// closed, and the keys it held are typed.
     pub fn receive(self: *InputContext, io: std.Io, listener: anytype) void {
         if (!self.bus.isOpen()) return;
         var receiver: Receiver(@TypeOf(listener)) = .{ .context = self, .io = io, .listener = listener };
@@ -451,7 +398,6 @@ pub const InputContext = struct {
         }
     }
 
-    /// Typed at once, or behind the keys still held.
     fn commit(self: *InputContext, committed: []const u8, listener: anytype) void {
         if (committed.len == 0) return;
         if (self.held_count == 0) return listener.onCommittedText(committed);
@@ -506,9 +452,6 @@ pub const InputContext = struct {
     }
 };
 
-/// An `IBusText` in its variant, `(sa{sv}sv)`: its type's name, its
-/// attachments, the text and its attributes. Null for a variant of another
-/// type.
 pub fn readText(body: *dbus.Reader) dbus.Reader.Error!?[]const u8 {
     if (!try body.beginVariantStruct("(sa{sv}sv)")) return null;
     _ = try body.string();
@@ -518,7 +461,7 @@ pub fn readText(body: *dbus.Reader) dbus.Reader.Error!?[]const u8 {
     return text;
 }
 
-/// IBus counts a cursor in characters; the preedit keeps it in bytes.
+/// IBus counts characters, the preedit counts bytes.
 fn byteOffsetOfCharacter(utf8: []const u8, character: u32) i32 {
     var characters: u32 = 0;
     var offset: usize = 0;
@@ -532,8 +475,6 @@ fn isSignal(header: dbus.Header, interface: []const u8, member: []const u8, sign
     return std.mem.eql(u8, header.interface orelse "", interface) and std.mem.eql(u8, header.member orelse "", member) and std.mem.eql(u8, header.signature, signature);
 }
 
-/// Writes an `IBusText` holding `text` into `body` as a variant, as an
-/// input method sends it, for tests and harnesses that play one.
 pub fn writeText(body: *dbus.Writer, text: []const u8) void {
     body.signature("(sa{sv}sv)");
     body.beginStruct();
@@ -591,8 +532,6 @@ const Answered = struct {
     }
 };
 
-/// A context whose bus is one end of a socket pair, the other end kept
-/// to read what it sends, made ready as though the portal had answered.
 const PairedContext = struct {
     context: InputContext = .{},
     other_end: i32 = -1,
@@ -622,8 +561,7 @@ const PairedContext = struct {
         self.other_end = -1;
     }
 
-    /// The members of the messages sent since the last call.
-    fn sentMembers(self: *PairedContext, members: *SentMembers) !void {
+    fn takeSentMembers(self: *PairedContext, members: *SentMembers) !void {
         members.* = .{};
         var reader: dbus.Connection = .{};
         reader.adopt(self.other_end);
@@ -685,7 +623,7 @@ test "the portal's answer makes the context ready: it watches its signals and se
     defer paired.close();
     try testing.expectEqual(InputContext.Phase.ready, paired.context.phase);
     var sent: SentMembers = .{};
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     try testing.expectEqual(@as(usize, 2), sent.count);
     try testing.expectEqualStrings("AddMatch", sent.memberAt(0));
     try testing.expectEqualStrings("SetCapabilities", sent.memberAt(1));
@@ -693,7 +631,7 @@ test "the portal's answer makes the context ready: it watches its signals and se
     const caret: InputContext.CursorRectangle = .{ .x = 10, .y = 20, .width = 1, .height = 16 };
     paired.context.sendFocusAndCaretChanges(testing.io, caret);
     paired.context.sendFocusAndCaretChanges(testing.io, caret);
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     try testing.expectEqual(@as(usize, 2), sent.count);
     try testing.expectEqualStrings("FocusIn", sent.memberAt(0));
     try testing.expectEqualStrings("SetCursorLocation", sent.memberAt(1));
@@ -701,7 +639,7 @@ test "the portal's answer makes the context ready: it watches its signals and se
     paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 30, .y = 20, .width = 1, .height = 16 });
     paired.context.sendFocusAndCaretChanges(testing.io, null);
     paired.context.sendFocusAndCaretChanges(testing.io, null);
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     try testing.expectEqual(@as(usize, 2), sent.count);
     try testing.expectEqualStrings("SetCursorLocation", sent.memberAt(0));
     try testing.expectEqualStrings("FocusOut", sent.memberAt(1));
@@ -712,16 +650,16 @@ test "keys are held in order until answered: a consumed one types nothing, and t
     try paired.open();
     defer paired.close();
     var sent: SentMembers = .{};
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     var answered: Answered = .{};
 
     paired.context.takeKey(testing.io, keyOf(1), instantAt(0), &answered);
     try testing.expectEqual(@as(usize, 1), answered.count);
     paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     paired.context.takeKey(testing.io, keyOf(2), instantAt(1), &answered);
     paired.context.takeKey(testing.io, keyOf(3), instantAt(2), &answered);
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     try testing.expectEqual(@as(usize, 2), sent.count);
     try testing.expectEqualStrings("ProcessKeyEvent", sent.memberAt(0));
 
@@ -749,7 +687,7 @@ test "a key unanswered past the bound is typed with every key behind it, the inp
     var answered: Answered = .{};
     paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
     var sent: SentMembers = .{};
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
 
     paired.context.takeKey(testing.io, keyOf(1), instantAt(0), &answered);
     var body_buffer: [16]u8 = undefined;
@@ -757,7 +695,7 @@ test "a key unanswered past the bound is typed with every key behind it, the inp
     for ([_]u32{ 0x62, 48, 0 }) |value| body.uint32(value);
     try paired.signal("ForwardKeyEvent", "uuu", body_buffer[0..body.len], &answered);
     paired.context.takeKey(testing.io, keyOf(2), instantAt(30), &answered);
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     try testing.expectEqual(instantAt(100), paired.context.heldKeysDueAt().?);
     paired.context.expire(instantAt(99), &answered);
     try testing.expectEqual(@as(usize, 0), answered.count);
@@ -772,7 +710,7 @@ test "a key unanswered past the bound is typed with every key behind it, the inp
     paired.context.takeKey(testing.io, keyOf(3), instantAt(200), &answered);
     try testing.expectEqual(@as(usize, 4), answered.count);
     var unsent: SentMembers = .{};
-    try paired.sentMembers(&unsent);
+    try paired.takeSentMembers(&unsent);
     try testing.expectEqual(@as(usize, 0), unsent.count);
 
     try paired.answer(sent.serials[0], true, &answered);
@@ -788,7 +726,7 @@ test "the input method leaving the bus types the keys it held, and a new one is 
     paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
     paired.context.takeKey(testing.io, keyOf(1), instantAt(0), &answered);
     var sent: SentMembers = .{};
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
 
     var buffer: [512]u8 = undefined;
     for ([_][]const u8{ "", ":1.9" }) |new_owner| {
@@ -804,7 +742,7 @@ test "the input method leaving the bus types the keys it held, and a new one is 
         }
     }
     try testing.expectEqual(InputContext.Phase.creating, paired.context.phase);
-    try paired.sentMembers(&sent);
+    try paired.takeSentMembers(&sent);
     try testing.expectEqualStrings("CreateInputContext", sent.memberAt(0));
 }
 

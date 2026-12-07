@@ -3,16 +3,10 @@ const zui = @import("zui");
 const x11 = @import("x11.zig");
 const chrome = @import("chrome.zig");
 
-/// What the window manager offers a custom title bar, as the root
-/// window's `_NET_SUPPORTED` lists it.
 pub const WindowManagerSupport = struct {
-    /// `_NET_WM_MOVERESIZE`, without which the window could not be moved
-    /// or resized from its own title bar.
     move_resize: bool = false,
-    /// `_GTK_SHOW_WINDOW_MENU`.
     window_menu: bool = false,
 
-    /// From the atoms `_NET_SUPPORTED` holds.
     pub fn of(supported: []const x11.Atom, atoms: *const x11.Atoms) WindowManagerSupport {
         return .{
             .move_resize = atoms.net_wm_moveresize != 0 and std.mem.indexOfScalar(x11.Atom, supported, atoms.net_wm_moveresize) != null,
@@ -20,12 +14,9 @@ pub const WindowManagerSupport = struct {
         };
     }
 
-    /// The most atoms of `_NET_SUPPORTED` read.
     pub const supported_capacity = 1024;
 };
 
-/// `_NET_WM_MOVERESIZE`'s directions: the edges and corners clockwise from
-/// the top-left, then a move.
 pub const MoveResizeDirection = enum(u32) {
     size_top_left = 0,
     size_top = 1,
@@ -52,18 +43,14 @@ pub const MoveResizeDirection = enum(u32) {
     }
 };
 
-/// What the host last asked of the window manager for the window's chrome.
 pub const WindowManagerRequest = union(enum) {
-    /// At the press's root position, with the X button pressed.
     move_resize: struct { direction: MoveResizeDirection, root_position: [2]i32, x_button: u8 },
-    /// At the press's root position.
     show_window_menu: [2]i32,
     set_maximized,
     unset_maximized,
     iconify,
 };
 
-/// Where the requests go: the window manager, through the root window.
 pub const Endpoint = struct {
     connection: *x11.Connection,
     root: x11.Window,
@@ -71,20 +58,13 @@ pub const Endpoint = struct {
     atoms: *const x11.Atoms,
 };
 
-/// An X11 window's custom title bar: whether the window manager lets the
-/// application draw it, the regions of its last frame, the presses on them
-/// it handed the window manager, and whether the window is maximized.
 pub const WindowChrome = struct {
-    /// The window was opened with `title_bar = .custom`.
     asked_for_custom: bool = false,
     resizable: bool = true,
     support: WindowManagerSupport = .{},
-    /// `_NET_FRAME_EXTENTS` gives the window a border: the window manager
-    /// ignored the Motif hint and draws its own frame.
     window_manager_draws_frame: bool = false,
     snapshot: chrome.ChromeSnapshot = .{},
     presses: chrome.ChromePresses = .{},
-    /// Both of `_NET_WM_STATE`'s maximized states are set.
     maximized: bool = false,
     last_request: ?WindowManagerRequest = null,
     requests_sent: u32 = 0,
@@ -92,8 +72,7 @@ pub const WindowChrome = struct {
     pub const Press = enum { reaches_zui, handed_to_window_manager };
     pub const Release = chrome.ChromePresses.Release;
 
-    /// `_MOTIF_WM_HINTS`' words: flags, functions, decorations, input mode
-    /// and status, of which only the decorations are given, as none.
+    /// Flags, functions, decorations, input mode and status.
     pub const no_decorations_hint: [5]u32 = .{ decorations_flag, 0, 0, 0, 0 };
     const decorations_flag = 1 << 1;
 
@@ -102,38 +81,30 @@ pub const WindowChrome = struct {
 
     const StateAction = enum(u32) { remove = 0, add = 1 };
 
-    /// The application draws the title bar: it asked to, the window
-    /// manager moves and resizes windows for it, and it drew no frame of
-    /// its own around the window.
     pub fn isCustom(self: *const WindowChrome) bool {
         return self.asked_for_custom and self.support.move_resize and !self.window_manager_draws_frame;
     }
 
-    /// Asks the window manager to draw no decorations, for a window that
-    /// asked for a custom title bar. Call before the window is mapped.
+    /// Call before the window is mapped.
     pub fn askForNoDecorations(self: *const WindowChrome, endpoint: Endpoint) void {
         if (!self.asked_for_custom) return;
         const hint = endpoint.atoms.motif_wm_hints;
         _ = x11.xcb_change_property(endpoint.connection, x11.property_mode_replace, endpoint.window, hint, hint, 32, no_decorations_hint.len, &no_decorations_hint);
     }
 
-    /// Returns whether `isCustom` changed.
     pub fn onSupport(self: *WindowChrome, support: WindowManagerSupport) bool {
         const was_custom = self.isCustom();
         self.support = support;
         return self.settle(was_custom);
     }
 
-    /// `extents` are `_NET_FRAME_EXTENTS`' left, right, top and bottom, or
-    /// none once it is removed. Returns whether `isCustom` changed.
     pub fn onFrameExtents(self: *WindowChrome, extents: []const u32) bool {
         const was_custom = self.isCustom();
+        // A frame extent means the window manager ignored the Motif hint.
         self.window_manager_draws_frame = std.mem.indexOfNone(u32, extents, &.{0}) != null;
         return self.settle(was_custom);
     }
 
-    /// `states` are the atoms `_NET_WM_STATE` holds. Returns whether the
-    /// window's maximized state changed.
     pub fn onWindowState(self: *WindowChrome, states: []const x11.Atom, atoms: *const x11.Atoms) bool {
         const vertically = std.mem.indexOfScalar(x11.Atom, states, atoms.net_wm_state_maximized_vert) != null;
         const horizontally = std.mem.indexOfScalar(x11.Atom, states, atoms.net_wm_state_maximized_horz) != null;
@@ -157,15 +128,11 @@ pub const WindowChrome = struct {
         self.snapshot.publish(regions, pixels_per_unit);
     }
 
-    /// What the window manager makes of a point, in the window's physical
-    /// pixels: null where it is the application's, as outside any region.
     pub fn kindAt(self: *const WindowChrome, point: [2]f32) ?zui.ChromeKind {
         if (!self.isCustom()) return null;
         return self.snapshot.windowManagerKindAt(self.resizable, point);
     }
 
-    /// See `ChromePresses.press`. A secondary press on the title bar
-    /// reaches zui where the window manager has no window menu to show.
     pub fn press(self: *WindowChrome, button: zui.Button, point: [2]f32, root_position: [2]i32, x_button: u8, at: zui.Instant, endpoint: Endpoint) Press {
         const kind = if (button == .secondary and !self.support.window_menu) null else self.kindAt(point);
         const gesture = switch (self.presses.press(button, kind, point, at)) {
@@ -185,7 +152,6 @@ pub const WindowChrome = struct {
         return self.presses.release(button, self.kindAt(point));
     }
 
-    /// Returns whether a caption button's press was cancelled.
     pub fn onPointerLeave(self: *WindowChrome) bool {
         return self.presses.onPointerLeave();
     }
@@ -208,8 +174,7 @@ pub const WindowChrome = struct {
         const atoms = endpoint.atoms;
         switch (sent) {
             .move_resize => |move_resize| {
-                // The press's implicit grab would keep the pointer from the
-                // window manager, which then could not take the drag.
+                // The press's implicit grab blocks the window manager's drag.
                 _ = x11.xcb_ungrab_pointer(endpoint.connection, x11.current_time);
                 const root_x: u32 = @bitCast(move_resize.root_position[0]);
                 const root_y: u32 = @bitCast(move_resize.root_position[1]);

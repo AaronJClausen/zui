@@ -6,10 +6,7 @@ const xkb = zui_host.linux.xkb;
 
 const testing = std.testing;
 
-/// Gives `window_host` a US international keymap, whose apostrophe is a
-/// dead acute, with right Alt as `Multi_key`, and a compose table of two
-/// sequences, so the tests depend on neither the machine's keymap nor its
-/// locale.
+/// Makes the tests independent of the machine's keymap and locale.
 pub fn useComposingKeyboard(window_host: anytype) !void {
     const names: xkb.RuleNames = .{ .layout = "us", .variant = "intl", .options = "compose:ralt" };
     const keyboard = &window_host.keyboard;
@@ -44,10 +41,6 @@ fn keysDown(polled: *const zui_testing.PolledRecord) usize {
     return count;
 }
 
-/// A dead acute and `e` type "é" once, `Multi_key` `o` `c` types "©", a
-/// cancelled sequence types nothing, and every press still reaches the
-/// record as a key. `press(host, evdev_code, pressed)` delivers a key as
-/// the display server would.
 pub fn expectComposes(window_host: anytype, comptime press: anytype) !void {
     try useComposingKeyboard(window_host);
     var polled: zui_testing.PolledRecord = .{};

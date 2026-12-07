@@ -1,8 +1,3 @@
-//! The parts of libX11, libxcb, its XKB extension, xcb-cursor and
-//! xkbcommon-x11 the X11 host uses. The display is opened through Xlib,
-//! since EGL's X11 platform takes an Xlib `Display`, and spoken to through
-//! the xcb connection beneath it, which owns its event queue.
-
 const std = @import("std");
 const xkb = @import("xkb.zig");
 
@@ -97,13 +92,12 @@ pub const GenericEvent = extern struct {
     pad: [7]u32,
     full_sequence: u32,
 
-    /// The event's code, without the bit that marks one another client sent.
+    /// Masks off the bit that marks an event another client sent.
     pub fn code(self: *const GenericEvent) u8 {
         return self.response_type & 0x7f;
     }
 };
 
-/// KeyPress, KeyRelease, ButtonPress, ButtonRelease and MotionNotify.
 pub const InputEvent = extern struct {
     response_type: u8,
     detail: u8,
@@ -121,7 +115,6 @@ pub const InputEvent = extern struct {
     pad0: u8,
 };
 
-/// EnterNotify and LeaveNotify.
 pub const CrossingEvent = extern struct {
     response_type: u8,
     detail: u8,
@@ -139,7 +132,6 @@ pub const CrossingEvent = extern struct {
     same_screen_focus: u8,
 };
 
-/// FocusIn and FocusOut.
 pub const FocusEvent = extern struct {
     response_type: u8,
     detail: u8,
@@ -230,7 +222,6 @@ pub const SelectionNotifyEvent = extern struct {
     property: Atom,
 };
 
-/// Every XKB event shares these first bytes; `xkb_type` tells them apart.
 pub const XkbEventHeader = extern struct {
     response_type: u8,
     xkb_type: u8,
@@ -385,7 +376,6 @@ pub const XkbSelectEventsDetails = extern struct {
     extension_device_details: u16 = 0,
 };
 
-/// One of `WM_NORMAL_HINTS`' 18 words, in order.
 pub const SizeHints = extern struct {
     flags: u32 = 0,
     unused_position_and_size: [4]i32 = @splat(0),
@@ -421,8 +411,6 @@ pub const selection_clear = 29;
 pub const selection_request = 30;
 pub const selection_notify = 31;
 pub const client_message = 33;
-/// An extension's event of more than 32 bytes, its first byte after the
-/// code naming the extension by its major opcode.
 pub const ge_generic = 35;
 
 pub const property_new_value = 0;
@@ -492,6 +480,7 @@ pub extern "X11" fn XOpenDisplay(name: ?[*:0]const u8) callconv(.c) ?*Display;
 pub extern "X11" fn XCloseDisplay(display: *Display) callconv(.c) c_int;
 pub extern "X11" fn XDefaultScreen(display: *Display) callconv(.c) c_int;
 pub extern "X11-xcb" fn XGetXCBConnection(display: *Display) callconv(.c) ?*Connection;
+/// EGL needs an Xlib `Display`, while xcb owns the event queue.
 pub extern "X11-xcb" fn XSetEventQueueOwner(display: *Display, owner: c_int) callconv(.c) void;
 
 pub extern "xcb" fn xcb_get_setup(connection: *Connection) callconv(.c) *const Setup;
@@ -560,7 +549,7 @@ pub extern "xkbcommon-x11" fn xkb_x11_state_new_from_device(keymap: *xkb.Keymap,
 
 pub extern "c" fn free(pointer: ?*anyopaque) callconv(.c) void;
 
-/// The atoms the X11 host names, each 0 when the server did not answer.
+/// An atom is 0 when the server did not answer.
 pub const Atoms = struct {
     wm_protocols: Atom = 0,
     wm_delete_window: Atom = 0,
@@ -571,9 +560,7 @@ pub const Atoms = struct {
     text: Atom = 0,
     text_plain_utf8: Atom = 0,
     incr: Atom = 0,
-    /// The host's window's property a clipboard's owner writes into.
     clipboard_property: Atom = 0,
-    /// The host's window's property a drop's source writes into.
     drop_property: Atom = 0,
     uri_list: Atom = 0,
     xdnd_aware: Atom = 0,
@@ -604,10 +591,9 @@ pub const Atoms = struct {
         "_NET_SUPPORTED", "_NET_WM_MOVERESIZE", "_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_FRAME_EXTENTS", "_GTK_SHOW_WINDOW_MENU", "_KDE_NET_WM_BLUR_BEHIND_REGION",
     };
 
-    /// Asks for every atom at once, then waits for the answers, so the
-    /// round trips overlap.
     pub fn intern(connection: *Connection) Atoms {
         var cookies: [names.len]InternAtomCookie = undefined;
+        // Every request goes out before the first wait, so the round trips overlap.
         for (names, &cookies) |name, *cookie| cookie.* = xcb_intern_atom(connection, 0, @intCast(name.len), name.ptr);
         var atoms: Atoms = .{};
         inline for (std.meta.fields(Atoms), cookies) |field, cookie| {
@@ -620,30 +606,23 @@ pub const Atoms = struct {
     }
 };
 
-/// The atom named `name`, made if the server has none yet; 0 when the
-/// server does not answer.
 pub fn internAtom(connection: *Connection, name: []const u8) Atom {
     const reply = xcb_intern_atom_reply(connection, xcb_intern_atom(connection, 0, @intCast(name.len), name.ptr), null) orelse return 0;
     defer free(reply);
     return reply.atom;
 }
 
-/// Sends a 32-bit client message of `message_type` to `destination`.
 pub fn sendClientMessage(connection: *Connection, destination: Window, message_type: Atom, data: [5]u32) void {
     const message: ClientMessageEvent = .{ .response_type = client_message, .format = 32, .sequence = 0, .window = destination, .type = message_type, .data32 = data };
     _ = xcb_send_event(connection, 0, destination, 0, @ptrCast(&message));
 }
 
-/// Sends a 32-bit client message about `window` to the window manager,
-/// which takes it from the root as a client that redirects its children's
-/// requests.
+/// The window manager receives this through the root's redirect mask.
 pub fn sendToWindowManager(connection: *Connection, root: Window, window: Window, message_type: Atom, data: [5]u32) void {
     const message: ClientMessageEvent = .{ .response_type = client_message, .format = 32, .sequence = 0, .window = window, .type = message_type, .data32 = data };
     _ = xcb_send_event(connection, 0, root, event_mask_substructure_notify | event_mask_substructure_redirect, @ptrCast(&message));
 }
 
-/// The 32-bit values of `window`'s `property`, up to `values.len` of
-/// them: none when it is unset or of another format.
 pub fn readCardinals(connection: *Connection, window: Window, property: Atom, values: []u32) []const u32 {
     const cookie = xcb_get_property(connection, 0, window, property, any_property_type, 0, @intCast(values.len));
     const reply = xcb_get_property_reply(connection, cookie, null) orelse return values[0..0];
@@ -655,8 +634,6 @@ pub fn readCardinals(connection: *Connection, window: Window, property: Atom, va
     return values[0..count];
 }
 
-/// Whether `window` holds `property`, as a client announcing support
-/// for it sets it on the root window.
 pub fn holdsProperty(connection: *Connection, window: Window, property: Atom) bool {
     if (property == atom_none) return false;
     const reply = xcb_list_properties_reply(connection, xcb_list_properties(connection, window), null) orelse return false;
@@ -665,14 +642,12 @@ pub fn holdsProperty(connection: *Connection, window: Window, property: Atom) bo
     return std.mem.indexOfScalar(Atom, xcb_list_properties_atoms(reply)[0..count], property) != null;
 }
 
-/// Whether the server offers the extension named `name`.
 pub fn offersExtension(connection: *Connection, name: []const u8) bool {
     const reply = xcb_query_extension_reply(connection, xcb_query_extension(connection, @intCast(name.len), name.ptr), null) orelse return false;
     defer free(reply);
     return reply.present != 0;
 }
 
-/// Whether a client owns `selection`.
 pub fn selectionOwned(connection: *Connection, selection: Atom) bool {
     if (selection == atom_none) return false;
     const reply = xcb_get_selection_owner_reply(connection, xcb_get_selection_owner(connection, selection), null) orelse return false;
@@ -680,8 +655,6 @@ pub fn selectionOwned(connection: *Connection, selection: Atom) bool {
     return reply.owner != 0;
 }
 
-/// The screen's first TrueColor visual of 32 bits, which holds alpha, or
-/// null where it has none.
 pub fn alphaVisualOf(screen: *const Screen) ?u32 {
     var depths = xcb_screen_allowed_depths_iterator(screen);
     while (depths.rem > 0) : (xcb_depth_next(&depths)) {
@@ -693,7 +666,6 @@ pub fn alphaVisualOf(screen: *const Screen) ?u32 {
     return null;
 }
 
-/// The screen numbered `number`, or the first.
 pub fn screenOf(connection: *Connection, number: c_int) ?*Screen {
     var iterator = xcb_setup_roots_iterator(xcb_get_setup(connection));
     const first = iterator.data;
