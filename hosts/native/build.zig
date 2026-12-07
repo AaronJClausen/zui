@@ -56,7 +56,7 @@ pub fn build(b: *std.Build) void {
     if (has_host) check_step.dependOn(&conformance_tests.step);
 
     const examples: Examples = .{ .b = b, .target = target, .optimize = optimize, .host_module = host_module, .core = core, .check_step = check_step, .core_options = core_options };
-    const tour = if (has_host) examples.add("zui-host-tour", "examples/tour.zig", &.{.{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.dependencyArguments(target, optimize)).module("zui_tour") }}, .{}, "tour", "Run zui's tour on this host (`-- --frames 300 --cycle 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)") else null;
+    const tour = if (has_host) examples.add("zui-host-tour", "examples/tour.zig", &.{.{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.dependencyArguments(target, optimize)).module("zui_tour") }}, .{}, "tour", "Run zui's tour on this host (`-- --visit-every-screen 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)") else null;
     const test_card = if (has_host) examples.add("zui-host-test-card", "examples/test_card.zig", &.{.{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.dependencyArguments(target, optimize)).module("zui_test_card") }}, .{}, "test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits)") else null;
     const review = if (has_host) examples.add("zui-host-review", "examples/review.zig", &.{
         .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.dependencyArguments(target, optimize)).module("zui_draw") },

@@ -27,6 +27,7 @@ const UnmappedWindow = struct {
     system_material_unavailable: bool = false,
 
     fn open(self: *UnmappedWindow, forced_scale: ?f32) !void {
+        self.window_host.setFieldsToDefaults();
         self.window_host.forced_scale = forced_scale;
         self.window_host.forced_bus_addresses = no_buses;
         self.window_host.forced_input_method_bus_address = self.forced_input_method_bus_address;
@@ -2016,11 +2017,8 @@ test "on X11 without an input method on the session bus, keys type through the k
 test "with ZUI_HOST_TEST_SHOWN_WINDOW set, keys typed into a shown X11 window go through the session's input method, which answers each within the bound" {
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: X11Host = undefined;
+    window_host.setFieldsToDefaults();
     window_host.forced_scale = 1;
-    window_host.forced_bus_addresses = null;
-    window_host.service_fake = null;
-    window_host.forced_window_manager_support = null;
-    window_host.forced_input_method_bus_address = null;
     window_host.init(testing.io, .{ .title = "zui host suite: input method", .size = .{ 320, 240 } }) catch |err| switch (err) {
         error.NoX11Display => return skipWithoutServer(),
         else => return err,
@@ -2563,12 +2561,9 @@ const PacedWindow = struct {
 test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the X11 host passes the pacing checks" {
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: X11Host = undefined;
+    window_host.setFieldsToDefaults();
     window_host.forced_scale = 1;
     window_host.forced_bus_addresses = no_buses;
-    window_host.service_fake = null;
-    window_host.forced_window_manager_support = null;
-    window_host.forced_input_method_bus_address = null;
-    window_host.system_material_unavailable = false;
     window_host.forced_blur_offers = .{};
     window_host.init(testing.io, .{ .title = "zui host suite on X11: pacing", .size = .{ 320, 240 } }) catch |err| switch (err) {
         error.NoX11Display => return skipWithoutServer(),

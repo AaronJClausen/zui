@@ -16,7 +16,11 @@ const testing = std.testing;
 const HiddenWindow = struct {
     window_host: Host = undefined,
     service_fake: zui_host.windows.services.ServiceFake = .{},
+    forced_scale: ?f32 = null,
     forced_accent: ?zui.Color = null,
+    forced_display_color: ?zui_host.windows.display.DisplayColor = null,
+    system_material_unavailable: bool = false,
+    forced_window_shows_frames: ?bool = null,
     forced_locale: ?zui.Locale = null,
     text_scale_registry_key: [:0]const u16 = Host.default_text_scale_registry_key,
     session_end_wait_ms: u32 = Host.default_session_end_wait_ms,
@@ -30,15 +34,19 @@ const HiddenWindow = struct {
     }
 
     fn openWith(self: *HiddenWindow, forced_scale: ?f32, options: zui.WindowOptions) !void {
-        self.window_host.forced_scale = forced_scale;
-        self.window_host.forced_accent = self.forced_accent;
-        self.window_host.service_fake = &self.service_fake;
+        self.forced_scale = forced_scale;
         try self.start(options);
     }
 
-    /// Inits the host with this window's settings, and with whatever the
-    /// test set on `window_host` itself.
+    /// Inits the host with this window's settings.
     fn start(self: *HiddenWindow, options: zui.WindowOptions) !void {
+        self.window_host.setFieldsToDefaults();
+        self.window_host.forced_scale = self.forced_scale;
+        self.window_host.forced_accent = self.forced_accent;
+        self.window_host.service_fake = &self.service_fake;
+        self.window_host.forced_display_color = self.forced_display_color;
+        self.window_host.system_material_unavailable = self.system_material_unavailable;
+        self.window_host.forced_window_shows_frames = self.forced_window_shows_frames;
         self.window_host.forced_locale = self.forced_locale;
         self.window_host.text_scale_registry_key = self.text_scale_registry_key;
         self.window_host.session_end_wait_ms = self.session_end_wait_ms;
@@ -919,8 +927,8 @@ test "the system material is reported only where the window asked for it and the
         .{ .material = .window, .unavailable = true },
     }) |case| {
         var window: HiddenWindow = .{};
-        window.window_host.system_material_unavailable = case.unavailable;
-        window.window_host.forced_scale = 1;
+        window.system_material_unavailable = case.unavailable;
+        window.forced_scale = 1;
         try window.start(.{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .material = case.material });
         defer window.close();
         var polled: zui_testing.PolledRecord = .{};
@@ -935,8 +943,8 @@ test "the system material is reported only where the window asked for it and the
 const hdr_display: zui_host.windows.display.DisplayColor = .{ .hdr = true, .peak_nits = 1000, .sdr_white_nits = 200 };
 
 fn openOnDisplay(window: *HiddenWindow, color: zui_host.windows.display.DisplayColor, output_formats: zui.OutputFormats) !void {
-    window.window_host.forced_display_color = color;
-    window.window_host.forced_scale = 1;
+    window.forced_display_color = color;
+    window.forced_scale = 1;
     try window.start(.{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .output_formats = output_formats });
 }
 
@@ -1872,7 +1880,7 @@ test "a hidden window's frames are never shown and hold nothing" {
 
 test "a shown window is not ready until the refresh that shows its last frame, and once it shows none for longer than an answer takes, ready only for input" {
     var window: HiddenWindow = .{};
-    window.window_host.forced_window_shows_frames = true;
+    window.forced_window_shows_frames = true;
     try window.open(1);
     defer window.close();
     const host = &window.window_host;
@@ -1906,7 +1914,7 @@ test "a shown window is not ready until the refresh that shows its last frame, a
 
 test "a wait for the next display frame ends by the next refresh, and a hidden window's held past its answer only for input" {
     var window: HiddenWindow = .{};
-    window.window_host.forced_window_shows_frames = true;
+    window.forced_window_shows_frames = true;
     try window.open(1);
     defer window.close();
     const host = &window.window_host;

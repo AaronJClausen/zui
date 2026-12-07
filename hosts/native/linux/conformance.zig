@@ -29,6 +29,7 @@ const UnshownWindow = struct {
     }
 
     fn openReading(self: *UnshownWindow, forced_scale: ?f32, forced_bus_addresses: ?desktop_bus.Addresses) !void {
+        self.window_host.setFieldsToDefaults();
         self.window_host.forced_scale = forced_scale;
         self.window_host.forced_bus_addresses = forced_bus_addresses;
         self.window_host.service_fake = if (self.fakes_services) &self.service_fake else null;
@@ -1281,6 +1282,7 @@ const PlainBuffer = struct {
 test "with ZUI_HOST_TEST_SHOWN_WINDOW set, text written to the clipboard comes back through the compositor's own selection" {
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: Host = undefined;
+    window_host.setFieldsToDefaults();
     window_host.forced_scale = 1;
     window_host.forced_bus_addresses = .{ .session = null, .system = null };
     try window_host.init(testing.io, .{ .title = "zui host suite: clipboard", .size = .{ 320, 240 } });
@@ -1338,6 +1340,7 @@ const PacedWindow = struct {
 test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the host passes the pacing checks" {
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: Host = undefined;
+    window_host.setFieldsToDefaults();
     window_host.forced_scale = 1;
     window_host.forced_bus_addresses = .{ .session = null, .system = null };
     try window_host.init(testing.io, .{ .title = "zui host suite: pacing", .size = .{ 320, 240 } });

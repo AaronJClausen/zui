@@ -80,17 +80,7 @@ pub fn main(init: std.process.Init) !void {
 
     const host = try gpa.create(Host);
     defer gpa.destroy(host);
-    switch (builtin.os.tag) {
-        .windows => host.setFieldsToDefaults(),
-        .linux => {
-            host.forced_scale = null;
-            host.forced_backend = null;
-            host.forced_bus_addresses = null;
-            host.service_fake = null;
-            host.forced_blur_offers = null;
-        },
-        else => {},
-    }
+    host.setFieldsToDefaults();
     host.system_material_unavailable = no_system_material;
     const window_options: zui.WindowOptions = .{ .title = "zui: the desktop through the window", .size = .{ 720, 360 }, .material = material, .visible = !checking };
     try host.init(io, window_options);

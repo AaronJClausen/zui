@@ -13,6 +13,7 @@ const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const field_defaults = @import("../shared/field_defaults.zig");
 const earlier = @import("../shared/refresh_timing.zig").earlier;
 const frame_pacing = @import("frame_pacing.zig");
 const data_device = @import("data_device.zig");
@@ -24,17 +25,13 @@ const TextInput = @import("text_input.zig").TextInput;
 const Present = @import("x11_present.zig").Present;
 
 /// zui's host on X11. Must not move after `init`: its windows and the signal
-/// handler point into it. `init` reads every field this example sets:
+/// handler point into it. `init` reads every field with a default, so a host
+/// made from undefined memory starts them first:
 ///
 /// ```zig
 /// var host: X11Host = undefined;
-/// host.forced_scale = null;
-/// host.forced_bus_addresses = null;
-/// host.service_fake = null;
-/// host.forced_window_manager_support = null;
-/// host.forced_input_method_bus_address = null;
-/// host.system_material_unavailable = false;
-/// host.forced_blur_offers = null;
+/// host.setFieldsToDefaults();
+/// host.forced_scale = 1;
 /// try host.init(io, .{ .title = "zui" });
 /// defer host.deinit();
 /// ```
@@ -360,6 +357,11 @@ pub const X11Host = struct {
             if (self.window_chrome.onFrameExtents(extents)) self.reportEnvironmentChanges();
         }
     };
+
+    /// Call before `init` on a host made from undefined memory.
+    pub fn setFieldsToDefaults(self: *Host) void {
+        field_defaults.setToDefaults(Host, self);
+    }
 
     pub fn init(self: *Host, io: std.Io, options: zui.WindowOptions) !void {
         const display = x11.XOpenDisplay(null) orelse return error.NoX11Display;

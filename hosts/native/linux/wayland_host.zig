@@ -21,6 +21,7 @@ const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const field_defaults = @import("../shared/field_defaults.zig");
 const earlier = @import("../shared/refresh_timing.zig").earlier;
 const frame_pacing = @import("frame_pacing.zig");
 const key_translation = @import("keyboard.zig");
@@ -423,6 +424,11 @@ pub const WaylandHost = struct {
             self.changed_since_poll = true;
         }
     };
+
+    /// Call before `init` on a host made from undefined memory.
+    pub fn setFieldsToDefaults(self: *Host) void {
+        field_defaults.setToDefaults(Host, self);
+    }
 
     pub fn init(self: *Host, io: std.Io, options: zui.WindowOptions) !void {
         const display = wayland.wl_display_connect(null) orelse return error.NoWaylandDisplay;

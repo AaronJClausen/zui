@@ -18,6 +18,7 @@ pub const x11_material = @import("x11_material.zig");
 pub const material = @import("material.zig");
 const session_services = @import("session_services.zig");
 const Session = @import("session.zig").Session;
+const field_defaults = @import("../shared/field_defaults.zig");
 pub const WaylandHost = @import("wayland_host.zig").WaylandHost;
 pub const X11Host = @import("x11_host.zig").X11Host;
 pub const HostTitleBar = @import("host_title_bar.zig").HostTitleBar;
@@ -86,6 +87,11 @@ pub const Host = struct {
 
     backend: union(Backend) { wayland: WaylandHost, x11: X11Host },
 
+    /// Call before `init` on a host made from undefined memory.
+    pub fn setFieldsToDefaults(self: *Host) void {
+        field_defaults.setToDefaults(Host, self);
+    }
+
     pub const Choice = enum { wayland_then_x11, wayland, x11 };
 
     pub fn choiceOf(variable: ?[]const u8) Choice {
@@ -114,6 +120,7 @@ pub const Host = struct {
     fn initWayland(self: *Host, io: std.Io, options: zui.WindowOptions) !void {
         self.backend = .{ .wayland = undefined };
         const chosen = &self.backend.wayland;
+        chosen.setFieldsToDefaults();
         chosen.forced_scale = self.forced_scale;
         chosen.forced_bus_addresses = self.forced_bus_addresses;
         chosen.service_fake = self.service_fake;
@@ -126,13 +133,11 @@ pub const Host = struct {
     fn initX11(self: *Host, io: std.Io, options: zui.WindowOptions) !void {
         self.backend = .{ .x11 = undefined };
         const chosen = &self.backend.x11;
+        chosen.setFieldsToDefaults();
         chosen.forced_scale = self.forced_scale;
         chosen.forced_bus_addresses = self.forced_bus_addresses;
         chosen.service_fake = self.service_fake;
-        chosen.forced_window_manager_support = null;
-        chosen.forced_input_method_bus_address = null;
         chosen.system_material_unavailable = self.system_material_unavailable;
-        chosen.forced_blur_offers = null;
         try chosen.init(io, options);
     }
 

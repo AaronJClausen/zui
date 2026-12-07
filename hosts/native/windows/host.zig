@@ -13,6 +13,7 @@ pub const chrome = @import("chrome.zig");
 pub const regional = @import("regional.zig");
 pub const frame_clock = @import("frame_clock.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const field_defaults = @import("../shared/field_defaults.zig");
 const refresh_timing = @import("../shared/refresh_timing.zig");
 const environment_changes = @import("../shared/environment_changes.zig");
 const RefreshTiming = refresh_timing.RefreshTiming;
@@ -738,12 +739,7 @@ pub const Host = struct {
     /// try host.init(io, .{ .title = "zui", .size = .{ 640, 320 } });
     /// ```
     pub fn setFieldsToDefaults(self: *Host) void {
-        inline for (@typeInfo(Host).@"struct".fields) |field| {
-            if (field.default_value_ptr) |pointer| {
-                const default: *const field.type = @ptrCast(@alignCast(pointer));
-                @field(self, field.name) = default.*;
-            }
-        }
+        field_defaults.setToDefaults(Host, self);
     }
 
     pub fn init(self: *Host, io: std.Io, options: zui.WindowOptions) !void {
