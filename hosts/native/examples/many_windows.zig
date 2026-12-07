@@ -1,17 +1,3 @@
-//! One application with many windows: each declares its own UI in a
-//! context of its own, counts its own clicks, and shows a count shared by
-//! every window, which the application publishes into each window's
-//! sources. Any window can open another or close itself; the run ends when
-//! the last one closes.
-//!
-//! ```sh
-//! zig build many-windows                         # interactive windows
-//! zig build many-windows -- --check              # open, click and close windows, then quit
-//! zig build many-windows -- --measure-idle       # CPU time of two idle windows over 10 s
-//! zig build many-windows -- --measure-animation  # frame rates of one, then two, windows animating
-//! zig build many-windows -- --measure-pointer    # frame rate of one window animating, then under 1,000 moves a second (Windows, X11)
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
@@ -25,9 +11,7 @@ const window_renderer = @import("window_renderer.zig");
 const win32 = zui_host.windows.win32;
 const x11 = zui_host.linux.x11;
 
-/// On Wayland a window the compositor never shows gets no frame callbacks,
-/// so a frame drawn into it would wait in its swap for ever; Windows draws
-/// into a hidden window.
+/// On Wayland, a frame drawn into a hidden window can block in its swap.
 const check_windows_shown = builtin.os.tag != .windows;
 
 const WindowSources = struct { shared_count: zui_async.Latest(u32) = .{} };
@@ -64,7 +48,6 @@ pub fn main(init: std.process.Init) !void {
 
 const Mode = enum { interactive, @"--check", @"--measure-idle", @"--measure-animation", @"--measure-pointer" };
 
-/// What each open window has: its id, its sources and its own count.
 const Slot = struct {
     id: ?zui.WindowId = null,
     sources: WindowSources = .{},
@@ -81,7 +64,7 @@ const ManyWindowsApp = struct {
     host: *Host = undefined,
     windows: zui_app.Windows(ManyWindowsApp) = undefined,
     waker: zui.Waker = undefined,
-    widgets: Widgets = .{ .skin = .{ .tokens = &widget_tokens } },
+    widgets: Widgets = .{ .skin = .{ .tokens = &dark_widget_tokens } },
     slots: [Host.max_windows]Slot = @splat(.{}),
     shared_count: u32 = 0,
     publish_shared: bool = false,
@@ -99,8 +82,6 @@ const ManyWindowsApp = struct {
         app.slots[0].id = .main;
     }
 
-    /// After `start`, which opens the first window, so the mode is known
-    /// before the second opens.
     fn begin(app: *ManyWindowsApp, mode: Mode) !void {
         app.mode = mode;
         switch (mode) {
@@ -185,9 +166,6 @@ const ManyWindowsApp = struct {
         if (app.mode == .@"--check") app.check.closed = window;
     }
 
-    /// Opens a second window, hidden on Windows, clicks its buttons through the host,
-    /// expects only it to count its own click and both to show the shared
-    /// count, then closes it and expects the first to draw on.
     fn stepCheck(app: *ManyWindowsApp, ui: *const Ui, window: zui.WindowId) void {
         const check = &app.check;
         check.turns += 1;
@@ -222,8 +200,6 @@ const ManyWindowsApp = struct {
         }
     }
 
-    /// A press and release at the centre of `rect`, reported to the window
-    /// as Windows, the compositor or the X server would.
     fn clickAt(app: *ManyWindowsApp, window: zui.WindowId, rect: zui.Rect) !void {
         const center: [2]f32 = .{ rect.x + rect.width / 2, rect.y + rect.height / 2 };
         if (comptime builtin.os.tag == .windows) {
@@ -261,8 +237,6 @@ const ManyWindowsApp = struct {
         for (app.slots) |slot| if (slot.id) |id| app.windows.close(id);
     }
 
-    /// Settles for a second, then measures from one requested frame to
-    /// another 10 s later, with both windows open.
     fn measureIdle(app: *ManyWindowsApp, ui: *Ui) void {
         const now = ui.now();
         const started = app.idle orelse {
@@ -302,8 +276,6 @@ const IdleMeasurement = struct {
     frames: u32,
 };
 
-/// Counts frames while the first window animates alone for three seconds,
-/// then while both do, and reports each window's rate.
 const Animation = struct {
     phase: enum { settling, one_window, two_windows, done } = .settling,
     phase_started: zui.Instant = .zero,
@@ -333,8 +305,7 @@ const Animation = struct {
             .one_window => if (elapsed >= phase_seconds) {
                 self.one_window_rate = @as(f32, @floatFromInt(self.frames[0])) / elapsed;
                 self.startPhase(.two_windows, now);
-                // A publish makes the idle second window due, and its frame
-                // then asks for the next.
+                // The publish wakes the idle second window, whose frame then asks for the next.
                 app.publish_shared = true;
             },
             .two_windows => if (elapsed >= phase_seconds) {
@@ -357,10 +328,7 @@ const Animation = struct {
     }
 };
 
-/// Counts frames while one window animates for three seconds, then while
-/// another thread posts it about 1,000 pointer moves a second for three
-/// seconds and nothing asks for a frame, and reports both rates: moves
-/// should draw no faster than the animation, which the display paces.
+/// Moves should draw no faster than the animation, which the display paces.
 const PointerMeasurement = struct {
     phase: enum { settling, animating, moving, done } = .settling,
     phase_started: zui.Instant = .zero,
@@ -444,8 +412,6 @@ const PointerMeasurement = struct {
         }
     }
 
-    /// Sends the window MotionNotify events over a connection of its own,
-    /// which the server delivers as it would the pointer's.
     fn postX11PointerMoves(window: x11.Window, stop: *const std.atomic.Value(bool), posted: *std.atomic.Value(u32)) void {
         const display = x11.XOpenDisplay(null) orelse return;
         defer _ = x11.XCloseDisplay(display);
@@ -463,7 +429,6 @@ const PointerMeasurement = struct {
     }
 };
 
-/// User and kernel time of every thread of this process.
 fn processCpuNanoseconds() u64 {
     if (comptime builtin.os.tag == .windows) {
         var creation: u64 = 0;
@@ -481,8 +446,7 @@ fn nanosecondsOf(time: anytype) u64 {
     return @as(u64, @intCast(time.sec)) * std.time.ns_per_s + @as(u64, @intCast(time.usec)) * std.time.ns_per_us;
 }
 
-/// zui's default design in dark, resolved during the build.
-const widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
+const dark_widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
     @setEvalBranchQuota(10_000_000);
     var dark: zui.design.Tokens(Ui, void) = .{};
     _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &dark);

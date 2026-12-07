@@ -1,18 +1,3 @@
-//! A window whose title bar the application draws: a search field, and
-//! minimize, maximize and close buttons, over Mica on Windows. Its parts
-//! are chrome regions, so the OS still drags the window by its title bar,
-//! maximizes it on a double click and opens its window menu on a secondary
-//! click. Windows also snaps it with Win+arrows, shows snap layouts over the
-//! maximize button, and resizes it from every edge; a Wayland compositor
-//! or an X11 window manager resizes it from the grips the application
-//! declares.
-//!
-//! ```sh
-//! zig build title-bar                          # interactive window
-//! zig build title-bar -- --no-system-material  # the solid background Windows 10 shows
-//! zig build title-bar -- --check               # hit-test each part in a hidden window, then quit
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
@@ -91,7 +76,7 @@ const TitleBarApp = struct {
     pub const Text = zui_truetype.Text;
 
     host: *Host = undefined,
-    widgets: Widgets = .{ .skin = .{ .tokens = &widget_tokens } },
+    widgets: Widgets = .{ .skin = .{ .tokens = &dark_widget_tokens } },
     search_bytes: [64]u8 = undefined,
     search: zui_widgets.EditableText = undefined,
     check: ?Check = null,
@@ -141,9 +126,8 @@ const TitleBarApp = struct {
         if (captionButton(ui, ids.close, .close_button, "Close", palette.close_hovered, palette)) app.host.close();
     }
 
-    /// True for the keyboard's click or an assistive technology's invoke.
-    /// A pointer's press on a caption button is the host's, which works the
-    /// button and ends the press without a click.
+    /// True only for a click by keyboard or assistive technology: the host handles
+    /// pointer presses on caption buttons, and they never click.
     fn captionButton(ui: *Ui, id: zui.Id, kind: zui.ChromeKind, label: []const u8, hovered: zui.Color, palette: Palette) bool {
         const state = ui.widgetState(id);
         ui.open(.{
@@ -177,11 +161,7 @@ const TitleBarApp = struct {
     }
 };
 
-/// `--check`: once the title bar has been drawn and handed to the host,
-/// asks the window what each part is, as Windows does when the pointer is
-/// over it, and quits.
 const Check = struct {
-    /// Null for a part that is the application's.
     const Expectation = struct { id: zui.Id, kind: ?zui.ChromeKind, name: []const u8 };
     const expectations = [_]Expectation{
         .{ .id = ids.title, .kind = .title_bar, .name = "the title" },
@@ -193,8 +173,6 @@ const Check = struct {
         .{ .id = ids.grip, .kind = .resize_bottom_right, .name = "the grip" },
     };
 
-    /// `WM_NCHITTEST`'s code on Windows; on Linux the chrome the host
-    /// hands a press at the point to the compositor for.
     const Answer = if (builtin.os.tag == .windows) win32.LRESULT else ?zui.ChromeKind;
 
     frames: u32 = 0,
@@ -243,7 +221,6 @@ const Check = struct {
         } else return kind;
     }
 
-    /// What the OS makes of a point, in layout units.
     fn answerAt(host: *zui_host.Host, at: [2]f32) Answer {
         if (builtin.os.tag == .windows) {
             const pixels_per_unit = host.pixelsPerUnit(.main);
@@ -266,8 +243,7 @@ const Check = struct {
     }
 };
 
-/// zui's default design in dark, resolved during the build.
-const widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
+const dark_widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
     @setEvalBranchQuota(10_000_000);
     var dark: zui.design.Tokens(Ui, void) = .{};
     _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &dark);

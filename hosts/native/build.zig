@@ -1,7 +1,7 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    // A test's run is cached under its seed, so a seed new to every build would rerun every test.
+    // Zig caches a test run under its seed, so a random seed would rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -11,7 +11,7 @@ pub fn build(b: *std.Build) void {
     const linux = target.result.os.tag == .linux;
     const has_host = windows or linux;
 
-    const core = b.dependency("zui_core", core_options.on(target, optimize));
+    const core = b.dependency("zui_core", core_options.dependencyArguments(target, optimize));
     const zui_module = core.module("zui");
 
     const host_module = b.addModule("zui_host", .{
@@ -56,11 +56,11 @@ pub fn build(b: *std.Build) void {
     if (has_host) check_step.dependOn(&conformance_tests.step);
 
     const examples: Examples = .{ .b = b, .target = target, .optimize = optimize, .host_module = host_module, .core = core, .check_step = check_step, .core_options = core_options };
-    const tour = if (has_host) examples.add("zui-host-tour", "examples/tour.zig", &.{.{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") }}, .{}, "tour", "Run zui's tour on this host (`-- --frames 300 --cycle 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)") else null;
-    const test_card = if (has_host) examples.add("zui-host-test-card", "examples/test_card.zig", &.{.{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.on(target, optimize)).module("zui_test_card") }}, .{}, "test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits)") else null;
+    const tour = if (has_host) examples.add("zui-host-tour", "examples/tour.zig", &.{.{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.dependencyArguments(target, optimize)).module("zui_tour") }}, .{}, "tour", "Run zui's tour on this host (`-- --frames 300 --cycle 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)") else null;
+    const test_card = if (has_host) examples.add("zui-host-test-card", "examples/test_card.zig", &.{.{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.dependencyArguments(target, optimize)).module("zui_test_card") }}, .{}, "test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits)") else null;
     const review = if (has_host) examples.add("zui-host-review", "examples/review.zig", &.{
-        .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
-        .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.on(target, optimize)).module("zui_review") },
+        .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.dependencyArguments(target, optimize)).module("zui_draw") },
+        .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.dependencyArguments(target, optimize)).module("zui_review") },
     }, .{}, "review", "Run zui's appearance review of every zui_widgets permutation on this host (`-- --frames 60` draws and quits; `-- --verdicts <path>` keeps the verdicts; `-- --images <dir> --report <dir>` writes the report; `-- --workbench <component> --design <path>` opens the workbench)") else null;
     const theme = if (has_host) examples.add("zui-host-theme", "examples/theme.zig", &.{.{ .name = "zui_async", .module = core.module("zui_async") }}, .{}, "theme", "Show a window styled by examples/theme.zon, restyled when the file changes (`-- --check` scripts it)") else null;
     const profile_viewer = if (has_host) addProfileViewer(b, examples) else null;
@@ -83,7 +83,7 @@ pub fn build(b: *std.Build) void {
     if (windows) {
         _ = examples.add("zui-host-remote", "examples/remote.zig", &.{
             .{ .name = "zui_wire", .module = core.module("zui_wire") },
-            .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") },
+            .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.dependencyArguments(target, optimize)).module("zui_tour") },
         }, .{}, "remote", "Run the tour in one process and draw it in this one, over zui_wire (`-- --check tour.bmp` scripts it)");
         _ = examples.add("zui-host-hdr", "examples/hdr.zig", &.{}, .{}, "hdr", "Show HDR white beside SDR white (`-- --measure` reads them back off the desktop in scRGB)");
         _ = examples.add("zui-host-accessible", "examples/accessible.zig", &.{
@@ -98,9 +98,8 @@ pub fn build(b: *std.Build) void {
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }
 
-/// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the
-/// `.sframe` section that GCC 16's crt1.o carries, and LLD crashes the
-/// compiler unless the LLVM backend produced the objects.
+/// Zig 0.16's ELF linker rejects the R_X86_64_PC64 relocations in the `.sframe`
+/// section of GCC 16's crt1.o. LLD crashes the compiler on objects LLVM did not make.
 fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     if (compile.rootModuleTarget().os.tag == .linux) {
         compile.use_llvm = true;
@@ -108,7 +107,6 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     }
 }
 
-/// What every example is built from, and where its step goes.
 const Examples = struct {
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -119,21 +117,17 @@ const Examples = struct {
     core_options: CoreOptions,
 
     const Options = struct {
-        /// Installs the executable ahead of its run, which then runs the installed one.
         run_after_install: bool = false,
     };
 
-    /// Builds `name` from `source` on the host, the window renderer and the
-    /// default font system, with `extra_imports` besides, and adds the step
-    /// `step_name` that runs it with the build's arguments.
     fn add(examples: Examples, name: []const u8, source: []const u8, extra_imports: []const std.Build.Module.Import, options: Options, step_name: []const u8, description: []const u8) *std.Build.Step.Compile {
         const b = examples.b;
         const common_imports = [_]std.Build.Module.Import{
             .{ .name = "zui_host", .module = examples.host_module },
             .{ .name = "zui", .module = examples.core.module("zui") },
             .{ .name = "zui_app", .module = examples.core.module("zui_app") },
-            windowRenderer(b, examples.target, examples.optimize, examples.core_options),
-            .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", examples.core_options.on(examples.target, examples.optimize)).module("zui_truetype") },
+            gpuRendererImport(b, examples.target, examples.optimize, examples.core_options),
+            .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", examples.core_options.dependencyArguments(examples.target, examples.optimize)).module("zui_truetype") },
         };
         const imports = std.mem.concat(b.allocator, std.Build.Module.Import, &.{ &common_imports, extra_imports }) catch @panic("out of memory");
         const executable = b.addExecutable(.{
@@ -161,25 +155,20 @@ const Examples = struct {
     }
 };
 
-/// zui's profile viewer on this host, drawn by the renderer the tour is,
-/// on a trace and its `report.json`.
-fn addProfileViewer(b: *std.Build, examples: Examples) ProfileViewer {
-    const viewer_dependency = b.dependency("zui_profile_viewer", examples.core_options.on(examples.target, examples.optimize));
+fn addProfileViewer(b: *std.Build, examples: Examples) ProfileViewerWithFixture {
+    const viewer_dependency = b.dependency("zui_profile_viewer", examples.core_options.dependencyArguments(examples.target, examples.optimize));
     const viewer = examples.add("zui-profile-viewer", "examples/profile_viewer.zig", &.{.{ .name = "zui_profile_viewer", .module = viewer_dependency.module("zui_profile_viewer") }}, .{ .run_after_install = true }, "profile-viewer", "Run zui's profile viewer on a trace and its report (`-- <trace> [<report.json>]`; `-- <trace> --visit-every-screen 30` shows every screen and quits)");
     return .{ .executable = viewer, .fixture_trace = viewer_dependency.path("tests/fixture.trace"), .fixture_report = viewer_dependency.path("tests/fixture.report.json") };
 }
 
-/// The profile viewer and the trace its tests read, which the smoke run
-/// opens.
-const ProfileViewer = struct {
+const ProfileViewerWithFixture = struct {
     executable: *std.Build.Step.Compile,
     fixture_trace: std.Build.LazyPath,
     fixture_report: std.Build.LazyPath,
 };
 
-/// Runs the windowed checks one after another, each rerun every time
-/// because what it checks depends on the display.
-fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile, review: ?*std.Build.Step.Compile, profile_viewer: ?ProfileViewer) void {
+/// Every run has side effects, because its result depends on the display.
+fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile, review: ?*std.Build.Step.Compile, profile_viewer: ?ProfileViewerWithFixture) void {
     const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen, the test card's scenes and script, the review and the profile viewer through every screen, each in a window (needs a display)");
     const Run = struct { executable: ?*std.Build.Step.Compile, arguments: []const []const u8, linux_only: bool };
     const runs = [_]Run{
@@ -211,8 +200,6 @@ fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?
     if (previous_run) |last| smoke_step.dependOn(&last.step);
 }
 
-/// An application whose window is never shown, sent SIGTERM and SIGINT in
-/// a process of its own, must end within a second of each; `test` runs it.
 fn addTerminateCheck(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, host_module: *std.Build.Module, core: *std.Build.Dependency, test_step: *std.Build.Step, check_step: *std.Build.Step) void {
     const terminate_check = b.addExecutable(.{
         .name = "zui-host-terminate-check",
@@ -235,14 +222,11 @@ fn addTerminateCheck(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     check_step.dependOn(&terminate_check.step);
 }
 
-/// The renderer's module `examples/window_renderer.zig` draws every
-/// example's windows with: the GPU renderer.
-fn windowRenderer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.Import {
-    return .{ .name = "zui_gpu_renderer", .module = b.dependency("zui_gpu_renderer", core_options.on(target, optimize)).module("zui_gpu_renderer") };
+fn gpuRendererImport(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.Import {
+    return .{ .name = "zui_gpu_renderer", .module = b.dependency("zui_gpu_renderer", core_options.dependencyArguments(target, optimize)).module("zui_gpu_renderer") };
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
+/// Each option is passed on only when given: core built with other options is a
 /// second `zui` module, whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
@@ -261,8 +245,7 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
-    fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
+    fn dependencyArguments(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }
 

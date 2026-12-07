@@ -1,12 +1,7 @@
-//! Reads what the desktop shows in half-float scRGB, where 1.0 is 80 nits,
-//! through DXGI's desktop duplication, which sees past SDR white where GDI
-//! clips at it.
-
 const std = @import("std");
 const zui_host = @import("zui_host");
 const win32 = zui_host.windows.win32;
 
-/// A COM interface, called through its vtable by each method's index.
 const ComObject = extern struct {
     vtable: [*]const *const anyopaque,
 
@@ -95,9 +90,8 @@ extern "user32" fn ClientToScreen(hwnd: win32.HWND, point: *win32.POINT) callcon
 
 pub const Error = error{ NoOutput, NoDevice, NoDuplication, NoFrame, NoReadBack };
 
-/// The scRGB color at each of `points`, in physical pixels from the top-left
-/// of `hwnd`'s client area, as the desktop shows it now.
-pub fn readScrgb(hwnd: win32.HWND, points: []const [2]i32, colors: [][4]f32) Error!void {
+/// In scRGB, 1.0 is 80 nits. Desktop duplication reads past SDR white, where GDI clips.
+pub fn readScrgb(hwnd: win32.HWND, client_pixels: []const [2]i32, colors: [][4]f32) Error!void {
     var created: ?*ComObject = null;
     if (CreateDXGIFactory1(&iid_dxgi_factory1, &created) < 0) return error.NoOutput;
     const factory = created orelse return error.NoOutput;
@@ -117,12 +111,12 @@ pub fn readScrgb(hwnd: win32.HWND, points: []const [2]i32, colors: [][4]f32) Err
             var description: OutputDescription = undefined;
             if (output.?.method(output_get_desc, *const fn (*ComObject, *OutputDescription) callconv(.winapi) win32.HRESULT)(output.?, &description) < 0) continue;
             if (description.monitor != monitor) continue;
-            return readFromOutput(adapter.?, output.?, description.desktop_coordinates, hwnd, points, colors);
+            return readFromOutput(adapter.?, output.?, description.desktop_coordinates, hwnd, client_pixels, colors);
         }
     }
 }
 
-fn readFromOutput(adapter: *ComObject, output: *ComObject, desktop: win32.RECT, hwnd: win32.HWND, points: []const [2]i32, colors: [][4]f32) Error!void {
+fn readFromOutput(adapter: *ComObject, output: *ComObject, desktop: win32.RECT, hwnd: win32.HWND, client_pixels: []const [2]i32, colors: [][4]f32) Error!void {
     var device_or_null: ?*ComObject = null;
     var context_or_null: ?*ComObject = null;
     if (D3D11CreateDevice(adapter, d3d_driver_type_unknown, null, 0, null, 0, d3d11_sdk_version, &device_or_null, null, &context_or_null) < 0) return error.NoDevice;
@@ -176,9 +170,9 @@ fn readFromOutput(adapter: *ComObject, output: *ComObject, desktop: win32.RECT, 
 
     var origin: win32.POINT = .{};
     _ = ClientToScreen(hwnd, &origin);
-    for (points, colors) |point, *color| {
-        const x: u32 = @intCast(std.math.clamp(origin.x - desktop.left + point[0], 0, @as(i32, @intCast(description.width)) - 1));
-        const y: u32 = @intCast(std.math.clamp(origin.y - desktop.top + point[1], 0, @as(i32, @intCast(description.height)) - 1));
+    for (client_pixels, colors) |client_pixel, *color| {
+        const x: u32 = @intCast(std.math.clamp(origin.x - desktop.left + client_pixel[0], 0, @as(i32, @intCast(description.width)) - 1));
+        const y: u32 = @intCast(std.math.clamp(origin.y - desktop.top + client_pixel[1], 0, @as(i32, @intCast(description.height)) - 1));
         const pixel = mapped.data[y * mapped.row_pitch + x * 8 ..][0..8];
         for (color, 0..) |*channel, index| channel.* = @floatCast(@as(f16, @bitCast(std.mem.readInt(u16, pixel[index * 2 ..][0..2], .little))));
     }

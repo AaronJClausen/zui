@@ -1,16 +1,3 @@
-//! zui's appearance review on this host, drawn by the GPU renderer in
-//! TrueType fonts, over every `zui_widgets` and `zui_widgets_data`
-//! component at `glance`.
-//!
-//! ```sh
-//! zig build review -- --verdicts $PWD/review.zon                         # judge each permutation; the verdicts are written as they change
-//! zig build review -- --frames 60                                        # draw 60 frames, then quit
-//! zig build review -- --screenshot $PWD/review.bmp                       # save the window once the review settles, then quit (Windows)
-//! zig build review -- --verdicts $PWD/review.zon --images $PWD/report/images --report $PWD/report  # an image of each permutation, and the report beside them
-//! zig build review -- --workbench Button --design $PWD/button.zon        # the workbench, restyled each time button.zon is saved
-//! zig build review -- --workbench Button --design $PWD/scratch.zon --measure-restyle 40  # save scratch.zon 40 times and print how soon each was drawn
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
@@ -24,21 +11,16 @@ const capture = @import("capture.zig");
 
 const Review = zui_review.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text, .renderer_name = window_renderer.name });
 
-/// The window is always shown, `--hidden` or not: a frame drawn into a window
-/// the compositor never shows can wait in its swap for ever.
+/// Ignores `--hidden`: on Wayland, a frame drawn into a hidden window can block
+/// in its swap.
 pub fn main(init: std.process.Init) !void {
     try zui_review.run(ReviewOnHost, init, .{ .title = "zui review (zui_host, " ++ window_renderer.name ++ ")", .size = zui_review.window_size, .resizable = false });
 }
 
-/// The most a verdict file written by the review holds: each verdict's
-/// key, remark and the rest of its line.
 const verdict_file_capacity = 2048 * (zui_review.max_key_bytes + zui_review.max_remark_bytes + 128);
 
-/// The largest drawing the CPU reference makes of a window.
 const reference_size_limit: [2]u32 = .{ 3840, 2160 };
 
-/// The review, reading and writing its verdict file, its report and the
-/// image of each permutation, which the CPU reference draws.
 const ReviewOnHost = struct {
     pub const Host = Review.Host;
     pub const Renderer = Review.Renderer;
@@ -70,7 +52,7 @@ const ReviewOnHost = struct {
         app.restyles = .{ .wanted = @min(app.review.options.restyle_measurements orelse 0, RestyleMeasurement.most) };
         if (app.review.workbench) |bench| {
             app.uploadWorkbenchImages(bench);
-            app.lookAtDesignFile();
+            app.loadDesignFileAndImagesIfChanged();
         }
         const options = app.review.options;
         if (options.images_directory) |directory| try app.saveImagesOfEachPermutation(directory);
@@ -142,9 +124,6 @@ const ReviewOnHost = struct {
         std.debug.print("wrote {s}/review.md and review.html\n", .{path});
     }
 
-    /// Each workbench image made again from the workbench's texels, the
-    /// ones before it destroyed once the new one is shown. An image that
-    /// could not be made leaves the slot as it was.
     fn uploadWorkbenchImages(app: *ReviewOnHost, bench: *const Review.Bench) void {
         for (app.workbench_images[0..bench.imageCount()], 0..) |*workbench_image, slot| {
             const image = app.renderer.makeImage(.{ .size = bench.grid.image_size, .rgba = std.mem.sliceAsBytes(bench.imageTexels(slot)) }) catch |err| {
@@ -158,9 +137,7 @@ const ReviewOnHost = struct {
         app.uploaded_generation = bench.generation;
     }
 
-    /// Reads the design file into the workbench when it changed since it
-    /// was last read, and shows the images of a restyle.
-    fn lookAtDesignFile(app: *ReviewOnHost) void {
+    fn loadDesignFileAndImagesIfChanged(app: *ReviewOnHost) void {
         const bench = app.review.workbench orelse return;
         if (app.review.options.design_path) |path| read: {
             const stat = std.Io.Dir.cwd().statFile(app.io, path, .{}) catch break :read;
@@ -179,7 +156,7 @@ const ReviewOnHost = struct {
             if (app.review.loadDesign(app.design_file[0..bytes.len :0])) |problem| {
                 std.log.err("{s}:{d}:{d}: expected {s}; the last good design is kept", .{ path, problem.line, problem.column, problem.expected });
             }
-            app.restyles.restyle_ns = app.now().nanoseconds - began.nanoseconds;
+            app.restyles.last_restyle_ns = app.now().nanoseconds - began.nanoseconds;
         }
         if (app.uploaded_generation != bench.generation) app.uploadWorkbenchImages(bench);
     }
@@ -188,8 +165,6 @@ const ReviewOnHost = struct {
         return .fromTimestamp(std.Io.Timestamp.now(app.io, .awake));
     }
 
-    /// With `--measure-restyle`: notes when the save before was drawn, and
-    /// saves the design file again once the workbench rests.
     fn measureRestyle(app: *ReviewOnHost) void {
         const measurement = &app.restyles;
         const bench = app.review.workbench orelse return;
@@ -207,7 +182,7 @@ const ReviewOnHost = struct {
             app.review.closeHost();
             return;
         }
-        const contents = RestyleMeasurement.designs[measurement.count % RestyleMeasurement.designs.len];
+        const contents = RestyleMeasurement.designs_restyling_every_permutation[measurement.count % RestyleMeasurement.designs_restyling_every_permutation.len];
         var saving_path: [std.fs.max_path_bytes]u8 = undefined;
         const saving = std.fmt.bufPrint(&saving_path, "{s}.saving", .{path}) catch return;
         std.Io.Dir.cwd().writeFile(app.io, .{ .sub_path = saving, .data = contents }) catch |err| {
@@ -249,12 +224,9 @@ const ReviewOnHost = struct {
         app.review.zuiObserve(ui, frame);
     }
 
-    /// Writes the verdicts when they change, reads the workbench's design
-    /// file when it changed, and saves the screenshot once the review
-    /// settles. With `--images` the images are saved already, so it quits.
     pub fn zuiLoader(app: *ReviewOnHost, ui: *const Review.Ui, io: std.Io) void {
         app.review.zuiLoader(ui, io);
-        if (app.review.designCheckDue()) app.lookAtDesignFile();
+        if (app.review.designCheckDue()) app.loadDesignFileAndImagesIfChanged();
         if (app.restyles.wanted > 0) app.measureRestyle();
         if (app.review.session().changed) app.writeVerdicts();
         if (app.review.options.images_directory != null) app.review.closeHost();
@@ -269,16 +241,14 @@ const ReviewOnHost = struct {
     }
 };
 
-/// Frames drawn by the CPU reference and saved as PNG files.
 const ReferenceImages = struct {
     renderer: zui_draw.CpuRenderer,
     gpa: std.mem.Allocator,
     io: std.Io,
 
-    /// `text` is what the frames saved were measured with.
-    fn init(gpa: std.mem.Allocator, io: std.Io, text: anytype) !ReferenceImages {
+    fn init(gpa: std.mem.Allocator, io: std.Io, text_that_measured_frames: anytype) !ReferenceImages {
         return .{
-            .renderer = try .init(gpa, text, .{ .target_size_limit = reference_size_limit, .capacities = .{ .primitives = 1 << 14 } }),
+            .renderer = try .init(gpa, text_that_measured_frames, .{ .target_size_limit = reference_size_limit, .capacities = .{ .primitives = 1 << 14 } }),
             .gpa = gpa,
             .io = io,
         };
@@ -288,7 +258,6 @@ const ReferenceImages = struct {
         images.renderer.deinit(images.gpa);
     }
 
-    /// Draws `frame` into `size` pixels and writes it to `sub_path` of `directory`.
     fn save(images: *ReferenceImages, frame: anytype, size: [2]u32, directory: std.Io.Dir, sub_path: []const u8) !void {
         try images.renderer.zuiSubmit(.offscreen(.{ .pixel_size = size }), frame);
         const drawn = images.renderer.sdrTarget();
@@ -299,15 +268,10 @@ const ReferenceImages = struct {
     }
 };
 
-/// How soon each save of the design file was drawn: from the moment the
-/// saved file was in place to the end of the first frame that showed it,
-/// a look at the file, the restyle and a frame drawn.
 const RestyleMeasurement = struct {
     const most = 256;
 
-    /// Each save alternates between these, each restyling every
-    /// permutation: the page and every surface take the neutral's hue.
-    const designs = [_][]const u8{
+    const designs_restyling_every_permutation = [_][]const u8{
         ".{ .seeds = .{ .neutral = .{ .lightness = 0.5, .chroma = 0.05, .hue = 30 } } }\n",
         ".{ .seeds = .{ .neutral = .{ .lightness = 0.5, .chroma = 0.02, .hue = 258 } } }\n",
     };
@@ -318,15 +282,13 @@ const RestyleMeasurement = struct {
     saved_at: zui.Instant = .zero,
     awaited_generation: ?u64 = null,
     frames_at_rest: u32 = 0,
-    /// The last restyle's own time: parsing the file, then examining and
-    /// drawing every permutation.
-    restyle_ns: u64 = 0,
+    last_restyle_ns: u64 = 0,
     slowest_restyle_ns: u64 = 0,
 
     fn record(measurement: *RestyleMeasurement, latency_ns: u64) void {
         measurement.latencies_ns[measurement.count] = latency_ns;
         measurement.count += 1;
-        measurement.slowest_restyle_ns = @max(measurement.slowest_restyle_ns, measurement.restyle_ns);
+        measurement.slowest_restyle_ns = @max(measurement.slowest_restyle_ns, measurement.last_restyle_ns);
     }
 
     fn report(measurement: *RestyleMeasurement) void {

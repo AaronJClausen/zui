@@ -1,13 +1,3 @@
-//! zui's test card on this host in TrueType fonts, drawn by the renderer
-//! the tour is drawn by.
-//!
-//! ```sh
-//! zig build test-card                          # interactive window, at rest
-//! zig build test-card -- --scene focused       # hold one scene
-//! zig build test-card -- --frames 6            # draw every scene once, then quit
-//! zig build test-card -- --script              # run the script through the host's event handlers, checking each step (Linux)
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
@@ -26,7 +16,7 @@ const App = zui_test_card.App(.{
     .ScriptDriver = if (builtin.os.tag == .linux) ScriptThroughDisplayServerEvents else void,
 });
 
-/// The window is always shown, `--hidden` or not.
+/// Ignores `--hidden`.
 pub fn main(init: std.process.Init) !void {
     const options = try zui_test_card.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
     if (options.screenshot_path != null) {
@@ -36,9 +26,6 @@ pub fn main(init: std.process.Init) !void {
     try zui_test_card.run(App, init, .{ .title = "zui test card (zui_host, " ++ window_renderer.name ++ ")", .size = zui_test_card.window_size, .resizable = false });
 }
 
-/// The script as the compositor's or the X server's events would arrive:
-/// each handed to the handler the host's listener calls for it, so the
-/// host decodes it, its keys through its keymap, as it decodes theirs.
 const ScriptThroughDisplayServerEvents = struct {
     pub fn deliver(_: *ScriptThroughDisplayServerEvents, host: *zui_host.Host, delivery: zui_test_card.script.Delivery) void {
         const input = delivery.input orelse return;
@@ -108,7 +95,6 @@ const ScriptThroughDisplayServerEvents = struct {
         host.onKey(x_keycode, false);
     }
 
-    /// The evdev code the host's keymap puts `key` at.
     fn evdevCodeOf(host: anytype, key: zui.Key) ?u32 {
         for (1..248) |evdev_code| {
             if (host.keyOf(@intCast(evdev_code)) == key) return @intCast(evdev_code);

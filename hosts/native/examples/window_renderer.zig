@@ -1,16 +1,10 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// The renderer the tour and the test card draw this host's windows with.
 pub const WindowRenderer = GpuRenderer;
 
-/// The name the tour and the test card show `WindowRenderer` by.
 pub const name = "gpu";
 
-/// `zui_gpu_renderer.Default` as `zui_app` opens one on this host, with
-/// the frames that left a command out counted for the tour's strip, and
-/// the draws and bytes each frame sent the GPU logged when it stops, or
-/// the frames the CPU renderer drew where no backend started.
 const GpuRenderer = struct {
     const zui_gpu_renderer = @import("zui_gpu_renderer");
     const Gpu = zui_gpu_renderer.Default;
@@ -26,14 +20,11 @@ const GpuRenderer = struct {
     pub const MaterialHandle = Gpu.MaterialHandle;
 
     gpu: Gpu = .{},
-    /// What each frame's target is cleared to.
     clear_color: zui.Color = .black,
-    /// Frames whose scene left a command out because a capacity was full,
-    /// by the name the tour and the review count it under.
+    /// The tour, test card and review read this field by name.
     layer_overflows: u32 = 0,
     sent: Sent = .{},
 
-    /// What every frame drawn sent the GPU, in all and at most in one.
     const Sent = struct {
         frames: u64 = 0,
         draws: u64 = 0,

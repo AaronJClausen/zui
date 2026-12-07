@@ -1,11 +1,3 @@
-//! Boxes of SDR white and of two and four times it, which an HDR monitor
-//! shows brighter than SDR white and an SDR one shows alike.
-//!
-//! ```sh
-//! zig build hdr                 # the window, until it is closed
-//! zig build hdr -- --measure    # read the boxes back off the desktop in scRGB, then quit
-//! ```
-
 const std = @import("std");
 const zui_host = @import("zui_host");
 const zui_app = @import("zui_app");
@@ -109,8 +101,6 @@ pub fn main(init: std.process.Init) !void {
     }
 }
 
-/// Prints each box's color as the desktop shows it; fails when the window
-/// is in scRGB and twice SDR white does not show brighter than SDR white.
 fn report(host: *Host, frame: anytype, format: zui.OutputFormat, headroom: f32) !void {
     const pixels_per_unit = frame.params.scale[0] * frame.params.zoom;
     var centers: [swatches.len][2]i32 = undefined;

@@ -63,19 +63,19 @@ starts:
 | `zig build conformance` | only the host suite and the host's own tests |
 | `zig build terminate-check` | run an application whose window is never shown in a process of its own and end it by SIGTERM, then by SIGINT, failing unless each ends within a second (Linux; skipped without a display server) |
 | `zig build check` | compile the host, its tests and the examples; add `-Dtarget=x86_64-windows` or `aarch64-windows` to cross-compile |
-| `zig build tour` | run the tour, drawn by the GPU renderer, on Direct3D 12 on Windows and on OpenGL, or OpenGL ES, through EGL on Wayland or X11 on Linux; `-- --visit-every-screen 30` shows every screen the host offers for 30 frames each and quits, failing unless every frame was clean, `-- --list-screens` prints them, `-- --measure-idle` reports the CPU used over 10 idle seconds |
+| `zig build tour` | run the tour, drawn by the GPU renderer, on Direct3D 12, then Vulkan, on Windows, and on Vulkan, then OpenGL, then OpenGL ES, on Linux, or by the CPU renderer where none starts; `-- --screen <name>` starts on a screen, `-- --watch` opens the watch, `-- --visit-every-screen 30` shows every screen the host offers for 30 frames each and quits, failing unless every frame was clean, `-- --list-screens` prints them, `-- --measure-idle` reports the CPU used over 10 idle seconds, `-- --screenshot <path>` saves the window and quits (Windows) |
 | `zig build smoke` | run the theme's check, the tour through every screen, the test card's scenes and, on Linux, its script, the review, and the profile viewer through every screen on its test's trace, one after another, each in a window and each rerun every time; needs a display |
 | `zig build test-card` | run the [test card](../../apps/test_card/README.md), drawn by the renderer the tour is; `-- --scene <name>` holds one scene, `-- --frames 6` draws every scene once and quits, failing unless every frame was clean, and `-- --script` runs its [script](../../apps/test_card/README.md#the-script) and quits, exiting with an error at the first step that fails (Linux; on Windows it says the host cannot run it and quits without failing) |
-| `zig build review` | run the [appearance review](../../apps/review/README.md), drawn by the renderer the tour is, the workbench's images made through its `makeImage`; `-- --frames 60` draws and quits, `-- --verdicts <path>` keeps the verdicts, `-- --images <dir> --report <dir>` saves an image of each permutation, drawn by the CPU reference, and the report beside them, `-- --workbench <component> --design <path>` opens the workbench, restyled when the file is saved, and `-- --screenshot <path>` saves the window (Windows) |
+| `zig build review` | run the [appearance review](../../apps/review/README.md), drawn by the renderer the tour is, the workbench's images made through its `makeImage`; `-- --frames 60` draws and quits, `-- --verdicts <path>` keeps the verdicts, `-- --images <dir> --report <dir>` saves an image of each permutation, drawn by the CPU reference, and the report beside them, `-- --workbench <component> --design <path>` opens the workbench, restyled when the file is saved, `--measure-restyle 40` with them saves that file 40 times, overwriting it, and prints how soon each was drawn, and `-- --screenshot <path>` saves the window (Windows) |
 | `zig build profile-viewer` | run the [profile viewer](../../apps/profile/README.md) on a trace, drawn by the renderer the tour is: `-- <trace> [<report.json>]`, the report beside the trace by default; `-- --screen <name>` starts on a screen, `-- --frames <n>` quits after `n` frames, and `-- --visit-every-screen 30` shows every screen for 30 frames and quits, failing unless every frame was clean. It installs `zui-profile-viewer`, which `zui-profile view` starts |
-| `zig build material` | show the system material, or its fallback; `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames |
-| `zig build hdr` | show HDR white beside SDR white (Windows) |
-| `zig build remote` | run the tour in another process and draw it here, over `zui_wire` (Windows) |
-| `zig build theme` | a window styled by a theme file, restyled when it changes; `-- --check` scripts it and prints the frame it restyled in |
-| `zig build accessible` | `zui_widgets` controls for Narrator and Accessibility Insights (Windows) |
+| `zig build material` | show the system material, or its fallback; `-- --transient` asks for Acrylic, `-- --no-system-material` shows the fallback, `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames, `-- --screenshot <path>` saves what the screen shows and quits (Windows) |
+| `zig build hdr` | show HDR white beside SDR white; `-- --measure` reads them back off the desktop and quits (Windows) |
+| `zig build remote` | run the tour in another process and draw it here, over `zui_wire`; `-- --check <path.bmp>` switches screens, saves the window and quits, `-- --serve <port>` runs only the tour, `-- --connect <port>` only the viewer (Windows) |
+| `zig build theme` | a window styled by a theme file, restyled when it changes; `-- --theme <path>` watches another file, `-- --check` scripts it and prints the frame it restyled in |
+| `zig build accessible` | `zui_widgets` controls for Narrator and Accessibility Insights; `-- --frames 30` quits after 30 frames (Windows) |
 | `zig build services` | every host service from buttons, each answer shown; `-- --check` runs it against the fake and prints that every service answered; it needs a desktop session, which CI has not |
-| `zig build title-bar` | a title bar the application draws, which the OS still drags, maximizes and resizes (Windows also snaps it); `-- --check` hit-tests it hidden |
-| `zig build many-windows` | one application in two windows, each with its own UI; `-- --check` clicks and closes them, hidden on Windows and shown on Linux |
+| `zig build title-bar` | a title bar the application draws, which the OS still drags, maximizes and resizes (Windows also snaps it); `-- --no-system-material` draws a solid background, `-- --check` hit-tests it hidden |
+| `zig build many-windows` | one application in two windows, each with its own UI; `-- --check` clicks and closes them, hidden on Windows and shown on Linux, `-- --measure-idle`, `-- --measure-animation` and `-- --measure-pointer` (Windows, X11) report CPU time and frame rates |
 
 The tests and examples need a Wayland compositor or an X server on Linux
 (CI runs a headless Weston and Xvfb), and an example without `--check`,
@@ -676,17 +676,17 @@ window whose surface holds alpha, or a solid background where the
 compositor offers no blur. `-- --no-system-material` makes the host
 behave as on Windows 10, `-- --transient` asks for Acrylic, and
 `-- --screenshot file.bmp` (Windows) saves what the screen shows.
-`-- --check` opens the window hidden, polls it once, prints
-`system material: <bool>`, and on Linux checks that the renderer
-presents alpha exactly where the surface is `transparent`, also on a
-second hidden window asked to be (on X11, one the host makes with its
-32-bit visual as if the desktop blurred), then prints the backend and
-quits without drawing; `-- --frames 120` draws 120 frames and quits. The
-renderer clears to transparent and must keep its alpha: the GPU renderer
-does, on Windows through a Direct3D 12 swapchain DirectComposition
-composes into the window, and on Wayland and X11 through an EGL surface
-whose configuration has alpha. Its `presentsAlpha` says whether the
-window's swapchain was made to keep it, as the surface asked.
+`-- --check` opens the window hidden, draws three frames, prints
+`system material: <bool>`, and on Linux prints the backend and checks
+that the renderer presents alpha exactly where the surface is
+`transparent`, also on a second hidden window asked to be (on X11, one
+the host makes with its 32-bit visual as if the desktop blurred), then
+quits; `-- --frames 120` draws 120 frames and quits. The renderer clears
+to transparent and must keep its alpha: the GPU renderer does, on
+Windows through a Direct3D 12 swapchain DirectComposition composes into
+the window, and on Wayland and X11 through an EGL surface whose
+configuration has alpha. Its `presentsAlpha` says whether the window's
+swapchain was made to keep it, as the surface asked.
 
 ## HDR white
 
@@ -764,8 +764,8 @@ zig build services -- --check      # every service against the host's fake, in a
 ```
 
 `--check` hides the window and answers every service through the host's
-fake (`Host.fakeServices`), so nothing opens or shows. It presses each
-button in turn, opens the popup menu by a right click on the window's
+fake (`Host.fakeServices`), so nothing opens or shows. It asks for each
+service in turn, opens the popup menu by a right click on the window's
 empty background, reported through the host's own handlers as the OS
 would, chooses an item from the menu bar as Windows would report it, and
 fails unless each answer shows in a frame within 10 s. It uses the real
@@ -822,11 +822,11 @@ zig build title-bar -- --no-system-material  # the solid background Windows 10 s
 zig build title-bar -- --check               # hit-test each part in a hidden window, then quit
 ```
 
-`--check` hides the window, draws it twice, sends `WM_NCHITTEST` at each
-part as laid out, and exits 0 only when the title is `HTCAPTION`, the
-search field and the content `HTCLIENT`, the buttons `HTMINBUTTON`,
-`HTMAXBUTTON` and `HTCLOSE`, and the grip in the bottom-right corner
-`HTBOTTOMRIGHT`.
+`--check` hides the window, draws it three times, sends `WM_NCHITTEST`
+at each part as laid out, and exits 0 only when the title is
+`HTCAPTION`, the search field and the content `HTCLIENT`, the buttons
+`HTMINBUTTON`, `HTMAXBUTTON` and `HTCLOSE`, and the grip in the
+bottom-right corner `HTBOTTOMRIGHT`.
 
 On Linux the window asks the compositor, through
 `zxdg_decoration_manager_v1` where it is offered, to leave the
@@ -922,9 +922,10 @@ host, and `zig build test-card` runs the test card the same way
 it does every example here, and none has `zui_sokol` in its build: on
 Windows it presents to a `win32` window through a Direct3D 12 swapchain
 that DirectComposition composes; on Linux to a `wayland` surface or an
-`x11` window through OpenGL, or OpenGL ES where OpenGL does not start,
-on the window's EGL display. `examples/window_renderer.zig` names the
-renderer, and `windowRenderer` in `build.zig` adds its package.
+`x11` window through Vulkan, or through OpenGL, then OpenGL ES, on the
+window's EGL display where Vulkan does not start.
+`examples/window_renderer.zig` names the renderer, and
+`gpuRendererImport` in `build.zig` adds its package.
 `hosts/native/examples/tour.zig` is the target: it names the tour, this
 host, that renderer and the font system, and adds the screenshot this
 host's window gives:

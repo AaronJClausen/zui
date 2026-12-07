@@ -1,7 +1,3 @@
-//! Saves what a window shows as a BMP: drawn again by the compositor, which
-//! sees what OpenGL presented, or read off the screen, which also sees the
-//! backdrop the compositor draws behind it.
-
 const std = @import("std");
 
 const HWND = *opaque {};
@@ -51,7 +47,7 @@ pub fn saveClientArea(gpa: std.mem.Allocator, io: std.Io, window: *anyopaque, pa
     }.draw);
 }
 
-/// The window must be on top: whatever covers it is saved instead.
+/// Includes the backdrop behind the window, and whatever covers it.
 pub fn saveScreenArea(gpa: std.mem.Allocator, io: std.Io, window: *anyopaque, path: []const u8) !void {
     const hwnd: HWND = @ptrCast(window);
     _ = SetForegroundWindow(hwnd);

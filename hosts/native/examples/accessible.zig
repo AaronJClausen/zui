@@ -1,11 +1,3 @@
-//! A few `zui_widgets` controls with `features.semantics` on, for checking
-//! the UI Automation bridge with Narrator or Accessibility Insights.
-//!
-//! ```sh
-//! zig build accessible                     # interactive window
-//! zig build accessible -- --frames 30      # draw 30 frames, then quit
-//! ```
-
 const std = @import("std");
 const zui_host = @import("zui_host");
 const zui_truetype = @import("zui_truetype");
@@ -30,7 +22,7 @@ const AccessibleApp = struct {
     pub const Text = zui_truetype.Text;
 
     host: *Host = undefined,
-    widgets: Widgets = .{ .skin = .{ .tokens = &widget_tokens } },
+    widgets: Widgets = .{ .skin = .{ .tokens = &dark_widget_tokens } },
     saves: u32 = 0,
     autosave: bool = true,
     volume: f32 = 0.5,
@@ -92,8 +84,7 @@ const AccessibleApp = struct {
     }
 };
 
-/// zui's default design in dark, resolved during the build.
-const widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
+const dark_widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
     @setEvalBranchQuota(10_000_000);
     var dark: zui.design.Tokens(Ui, void) = .{};
     _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &dark);

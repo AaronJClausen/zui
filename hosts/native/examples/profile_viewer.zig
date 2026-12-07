@@ -1,14 +1,3 @@
-//! zui's profile viewer on this host, drawn by the GPU renderer in
-//! TrueType fonts, on a trace `zui_profile` wrote and the `report.json`
-//! `zui-profile report` wrote beside it. `zui-profile view <trace>` writes
-//! the report and starts this program.
-//!
-//! ```sh
-//! zig build profile-viewer -- zui-profile.trace                          # the trace and report.json beside it
-//! zig build profile-viewer -- run.trace out/report.json --screen timeline
-//! zig build profile-viewer -- run.trace --visit-every-screen 30         # show every screen for 30 frames, then quit, failing if a frame was not clean
-//! ```
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
@@ -19,9 +8,7 @@ const window_renderer = @import("window_renderer.zig");
 
 const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text, .renderer_name = window_renderer.name });
 
-/// The largest trace read: a run of hours at the default capacities.
 const most_trace_bytes = 8 << 30;
-/// The largest `report.json` read.
 const most_report_bytes = 64 << 20;
 
 pub fn main(init: std.process.Init) !void {
@@ -36,8 +23,6 @@ pub fn main(init: std.process.Init) !void {
     if (!session.app.runWasClean()) return error.ViewerRunNotClean;
 }
 
-/// The viewer, on the trace and report the arguments name, read here and
-/// freed once the viewer has read them.
 const ViewerOnHost = struct {
     pub const Host = Viewer.Host;
     pub const Renderer = Viewer.Renderer;
@@ -108,8 +93,6 @@ const ViewerOnHost = struct {
     }
 };
 
-/// The allocator the viewer is given, counting its allocations, so a run
-/// can say whether it allocated after opening the trace.
 const CountingAllocator = struct {
     inner: std.mem.Allocator,
     allocations: usize = 0,

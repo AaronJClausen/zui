@@ -1,14 +1,3 @@
-//! Every host service from one window: a button for each, its answer shown
-//! beside it. Declaration only notes what was asked for; the loader makes
-//! each call between frames through `zui_app.ServicesOf`, and every answer
-//! comes back through one source, so a replay shows the same answers
-//! without opening anything.
-//!
-//! ```sh
-//! zig build services                 # interactive window; right-click for the context menu
-//! zig build services -- --check      # every service against the host's fake, in a hidden window, then quit
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
@@ -70,9 +59,7 @@ const Action = enum {
         return @enumFromInt(index - 1);
     }
 
-    /// Whether the host offers the service, so the check presses its
-    /// button. The check works a menu bar through Win32.
-    fn isOffered(action: Action) bool {
+    fn canBeChecked(action: Action) bool {
         return switch (action) {
             .pick_file, .save_file => services.has_file_dialogs,
             .notify => services.has_notifications,
@@ -122,7 +109,6 @@ const text_filters = [_]zui.FileFilter{
     .{ .name = "Text", .extensions = &.{"txt"} },
 };
 
-/// One line of text an answer is shown as.
 const AnswerLine = struct {
     bytes: [256]u8 = undefined,
     len: usize = 0,
@@ -174,15 +160,12 @@ const ServicesApp = struct {
 
     sources: ServiceSources = .{},
     host: *Host = undefined,
-    widgets: Widgets = .{ .skin = .{ .tokens = &widget_tokens } },
-    /// Asked for by declaration; the loader makes the calls.
-    wanted: std.EnumSet(Action) = .initEmpty(),
+    widgets: Widgets = .{ .skin = .{ .tokens = &dark_widget_tokens } },
+    requested_actions: std.EnumSet(Action) = .initEmpty(),
     answers: std.EnumArray(Action, AnswerLine) = .initFill(.{}),
-    /// In layout units from the window's top-left.
     popup_position: [2]f32 = .{ 0, 0 },
     menu_bar_shown: bool = false,
     copies: u32 = 0,
-    /// Set by `--check`, which answers every service through it.
     service_fake: host_services.ServiceFake = .{},
     check: ?Check = null,
 
@@ -196,13 +179,13 @@ const ServicesApp = struct {
     pub fn zuiDeclare(app: *ServicesApp, ui: *Ui) void {
         var replies = ui.source(.replies).items();
         while (replies.next()) |reply| app.receive(reply);
-        if (ui.chordPressed(copy_shortcut)) app.wanted.insert(.copy);
-        if (ui.chordPressed(paste_shortcut)) app.wanted.insert(.paste);
-        if (ui.chordPressed(open_shortcut)) app.wanted.insert(.pick_file);
-        if (ui.chordPressed(save_shortcut)) app.wanted.insert(.save_file);
+        if (ui.chordPressed(copy_shortcut)) app.requested_actions.insert(.copy);
+        if (ui.chordPressed(paste_shortcut)) app.requested_actions.insert(.paste);
+        if (ui.chordPressed(open_shortcut)) app.requested_actions.insert(.pick_file);
+        if (ui.chordPressed(save_shortcut)) app.requested_actions.insert(.save_file);
         if (ui.contextRequested(root_id)) if (ui.primaryPointer()) |pointer| {
             app.popup_position = pointer.position;
-            app.wanted.insert(.popup_menu);
+            app.requested_actions.insert(.popup_menu);
         };
 
         ui.open(.{
@@ -222,7 +205,7 @@ const ServicesApp = struct {
                 if (action == .popup_menu) if (ui.rectOf(id)) |button| {
                     app.popup_position = .{ button.x, button.y + button.height };
                 };
-                app.wanted.insert(action);
+                app.requested_actions.insert(action);
             }
             app.widgets.label(ui, app.answers.getPtr(action).slice());
         }
@@ -259,7 +242,7 @@ const ServicesApp = struct {
             .menu_item_chosen => {
                 const chosen = Action.ofMenuItem(reply.menu_item) orelse return line.set("chose an item it does not know", .{});
                 line.set("chose {s}", .{chosen.title()});
-                app.wanted.insert(chosen);
+                app.requested_actions.insert(chosen);
             },
             .canceled => line.set("closed without a choice", .{}),
             .failed => line.set("failed: {t}", .{reply.failure}),
@@ -273,9 +256,9 @@ const ServicesApp = struct {
 
     pub fn zuiLoader(app: *ServicesApp, _: *const Ui, _: std.Io) void {
         if (app.check) |*check| check.step(app);
-        var wanted = app.wanted.iterator();
-        while (wanted.next()) |action| app.call(action);
-        app.wanted = .initEmpty();
+        var requested = app.requested_actions.iterator();
+        while (requested.next()) |action| app.call(action);
+        app.requested_actions = .initEmpty();
     }
 
     fn call(app: *ServicesApp, action: Action) void {
@@ -335,18 +318,14 @@ const ServicesApp = struct {
     }
 };
 
-/// `--check`: presses each button in turn, as a click would, opens the
-/// popup menu by a right click, with the host's fake answering as a user
-/// might, and passes once each answer shows in a frame.
 const Check = struct {
     deadline: zui.Instant,
     step_index: usize = 0,
     started: bool = false,
     failure: ?Failure = null,
     done: bool = false,
-    /// Pastes answered `.failed = .unavailable` because another
-    /// application, such as clipboard history, still held the clipboard
-    /// after the copy; each is pressed again, as a user would.
+    /// Another application, such as clipboard history, can still hold the clipboard
+    /// after the copy.
     pastes_retried: u32 = 0,
 
     const deadline_ns = 10 * std.time.ns_per_s;
@@ -357,19 +336,13 @@ const Check = struct {
 
     const Step = struct {
         action: Action,
-        /// Shown on screen once the answer has arrived.
         shows: []const u8,
         menu_bar: enum { untouched, shown, removed } = .untouched,
-        /// Chooses the bar's first item, as a click in it would, in place
-        /// of pressing the button.
         chooses_from_menu_bar: bool = false,
-        /// Right-clicks the root at `empty_point`, through the host's own
-        /// handlers, in place of pressing the button.
         opens_by_right_click: bool = false,
     };
 
-    /// Inside the root's padding, away from every child.
-    const empty_point: [2]f32 = .{ 12, 12 };
+    const point_in_root_padding: [2]f32 = .{ 12, 12 };
 
     const steps = offeredSteps(&.{
         .{ .action = .copy, .shows = "copied \"zui copied this (1)\"" },
@@ -387,7 +360,7 @@ const Check = struct {
     fn offeredSteps(comptime all: []const Step) [offeredCount(all)]Step {
         var offered: [offeredCount(all)]Step = undefined;
         var count: usize = 0;
-        for (all) |each| if (each.action.isOffered()) {
+        for (all) |each| if (each.action.canBeChecked()) {
             offered[count] = each;
             count += 1;
         };
@@ -396,7 +369,7 @@ const Check = struct {
 
     fn offeredCount(comptime all: []const Step) usize {
         var count: usize = 0;
-        for (all) |each| count += @intFromBool(each.action.isOffered());
+        for (all) |each| count += @intFromBool(each.action.canBeChecked());
         return count;
     }
 
@@ -435,14 +408,11 @@ const Check = struct {
                 .popup_menu => if (comptime services.has_menus) fake.scriptPopupMenu(Action.menuItem(.paste)),
                 else => {},
             }
-            if (current.opens_by_right_click) rightClickAt(app, empty_point) else app.wanted.insert(current.action);
+            if (current.opens_by_right_click) rightClickAt(app, point_in_root_padding) else app.requested_actions.insert(current.action);
         }
         app.host.zuiWaker().wake();
     }
 
-    /// A secondary press and release at `position`, in layout units,
-    /// reported to the main window as Windows would. Only a host with
-    /// menus offers the popup step, and only the Windows host has them.
     fn rightClickAt(app: *ServicesApp, position: [2]f32) void {
         if (comptime builtin.os.tag == .windows) {
             const pixels_per_unit = app.host.pixelsPerUnit(.main);
@@ -450,7 +420,7 @@ const Check = struct {
             for ([_]win32.UINT{ win32.WM_MOUSEMOVE, win32.WM_RBUTTONDOWN, win32.WM_RBUTTONUP }) |message| {
                 _ = win32.SendMessageW(app.host.hwnd, message, if (message == win32.WM_RBUTTONDOWN) win32.MK_RBUTTON else 0, point);
             }
-        } else unreachable;
+        } else unreachable; // Only the Windows host has menus.
     }
 
     fn observe(self: *Check, app: *ServicesApp, frame: *const Ui.Frame) void {
@@ -488,8 +458,7 @@ const Check = struct {
     }
 };
 
-/// zui's default design in dark, resolved during the build.
-const widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
+const dark_widget_tokens: zui.design.Tokens(Ui, void) = resolved: {
     @setEvalBranchQuota(10_000_000);
     var dark: zui.design.Tokens(Ui, void) = .{};
     _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &dark);

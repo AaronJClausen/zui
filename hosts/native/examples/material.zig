@@ -1,17 +1,3 @@
-//! A window that lets the desktop show through it where the system has a
-//! material (Mica on Windows 11, a compositor's blur on Wayland or X11), and
-//! draws a solid background where it does not, with the same application
-//! code: `declare` reads only `Environment.system_material`.
-//!
-//! ```sh
-//! zig build material                                  # Mica on Windows 11, a blur where the compositor offers one
-//! zig build material -- --transient                   # Acrylic, which blurs what is behind the window
-//! zig build material -- --no-system-material          # the fallback Windows 10 shows
-//! zig build material -- --screenshot material.bmp     # save what the screen shows, then quit (Windows)
-//! zig build material -- --check                       # report the material of a hidden window, then quit
-//! zig build material -- --frames 120                  # draw 120 frames, then quit
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
@@ -157,12 +143,6 @@ pub fn main(init: std.process.Init) !void {
     }
 }
 
-/// `--check`: draws the hidden window's frames for a few polls and prints
-/// its material. On Linux it also checks that the renderer
-/// presents alpha exactly where the surface asks for it, on a second
-/// hidden window asked to be transparent whatever the desktop offers: on
-/// X11, one the host makes with its 32-bit visual as if the desktop
-/// blurred.
 fn check(host: *Host, renderer: *Renderer, ui: *Ui, window_options: zui.WindowOptions) !void {
     var events: [Ui.limits.max_events_per_frame]zui.Event = undefined;
     var text_buffer: [Ui.limits.max_text_input_bytes + Ui.limits.max_dropped_path_bytes]u8 = undefined;
@@ -190,6 +170,7 @@ fn checkAlpha(host: *Host, renderer: *Renderer, blurred: bool, window_options: z
     std.debug.print("the window presents alpha: {}\n", .{presents_alpha});
     if (transparent != blurred or (!transparent and presents_alpha)) return error.AlphaDisagreesWithMaterial;
 
+    // The second window is transparent even where the desktop offers no blur.
     var second_options = window_options;
     second_options.material = .none;
     if (host.backend == .x11) {

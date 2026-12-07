@@ -1,14 +1,3 @@
-//! A window styled by a ZON theme file, restyled as soon as the file
-//! changes: the host's file watch publishes each change into a source,
-//! declaration sees the theme's file among them, and the loader reads and
-//! parses it into a second source the next frame draws with.
-//!
-//! ```sh
-//! zig build theme                          # edit examples/theme.zon while it runs
-//! zig build theme -- --theme my/theme.zon  # watch another file
-//! zig build theme -- --check               # rewrite a theme file, wait for the restyled frame, quit
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_host = @import("zui_host");
@@ -40,15 +29,13 @@ const root_id: zui.Id = .of("root");
 const App = struct {
     sources: ThemeSources = .{},
     theme_path: []const u8,
-    /// The theme file's name within the watched directory, as changes name it.
-    theme_name: []const u8,
-    /// Declaration saw the theme file change; the loader reads it.
+    theme_file_name: []const u8,
     reload_requested: bool = false,
 
     fn declare(app: *App, ui: *Ui) void {
         var changes = ui.source(.theme_files).items();
         while (changes.next()) |change| {
-            const names_theme = std.mem.eql(u8, change.pathBytes(), app.theme_name);
+            const names_theme = std.mem.eql(u8, change.pathBytes(), app.theme_file_name);
             if (change.kind == .rescan or (names_theme and change.kind != .removed and change.kind != .renamed_from)) app.reload_requested = true;
         }
         const theme = ui.source(.theme).get() orelse Theme.fallback;
@@ -69,13 +56,11 @@ const App = struct {
         ui.text(app.theme_path, .{ .size = 16, .color = .rgb(theme.accent) });
     }
 
-    /// Runs between frames: reads the theme file when declaration asked,
-    /// and publishes it for the next frame. A file that does not parse,
-    /// as one caught half written, keeps the theme on screen.
     fn load(app: *App, io: std.Io, waker: zui.Waker) void {
         if (!app.reload_requested) return;
         app.reload_requested = false;
         const theme = readTheme(io, app.theme_path) catch |err| {
+            // The file may be half written.
             std.debug.print("theme: kept the last theme, {s} did not load: {s}\n", .{ app.theme_path, @errorName(err) });
             return;
         };
@@ -105,7 +90,6 @@ fn rootBackground(frame: *const Ui.Frame) ?zui.Color {
     return null;
 }
 
-/// What `--check` writes before the window opens, and then over it.
 const check_themes = [2]Theme{
     .{ .background = 0x1e1e2e, .panel = 0x313244, .text = 0xcdd6f4, .accent = 0x89b4fa },
     .{ .background = 0xeff1f5, .panel = 0xdce0e8, .text = 0x4c4f69, .accent = 0x1e66f5 },
@@ -140,7 +124,7 @@ pub fn main(init: std.process.Init) !void {
 
     const app = try gpa.create(App);
     defer gpa.destroy(app);
-    app.* = .{ .theme_path = theme_path, .theme_name = std.fs.path.basename(theme_path) };
+    app.* = .{ .theme_path = theme_path, .theme_file_name = std.fs.path.basename(theme_path) };
 
     const host = try gpa.create(Host);
     defer gpa.destroy(host);

@@ -1,10 +1,3 @@
-//! ```sh
-//! zig build remote                         # the tour runs in a second process; this one draws it
-//! zig build remote -- --check tour.bmp     # switch screens by key, check what came back, save it, quit
-//! zig build remote -- --serve 7420         # only the tour, waiting for a viewer on port 7420
-//! zig build remote -- --connect 7420       # only the viewer, joining a tour served on port 7420
-//! ```
-
 const std = @import("std");
 const zui_host = @import("zui_host");
 const zui_app = @import("zui_app");
@@ -15,14 +8,11 @@ const capture = @import("capture.zig");
 const zui = @import("zui");
 const window_renderer = @import("window_renderer.zig");
 
-/// The tour as the viewer's renderer draws it, which the process that runs
-/// it declares for.
 const kit = zui_tour.Kit(.{ .Renderer = window_renderer.WindowRenderer, .FontSystem = zui_truetype.Text, .inspector = false, .renderer_name = window_renderer.name ++ ", over zui_wire" });
 const Ui = kit.Ui;
 
 const Mode = union(enum) {
-    /// Serves the tour in a child process of its own, and draws it.
-    both: ?[]const u8,
+    serve_and_view: ?[]const u8,
     serve: u16,
     connect: u16,
 };
@@ -35,7 +25,7 @@ pub fn main(init: std.process.Init) !void {
             try zui_app.run(TourOverWire, init, .{ .title = "zui tour over the wire" });
         },
         .connect => |port| try view(init.gpa, init.io, port, null),
-        .both => |check_path| {
+        .serve_and_view => |check_path| {
             var child = try std.process.spawn(init.io, .{ .argv = &.{ arguments[0], "--serve", "0" }, .stdout = .pipe });
             defer child.kill(init.io);
             var line_buffer: [64]u8 = undefined;
@@ -50,11 +40,8 @@ pub fn main(init: std.process.Init) !void {
     }
 }
 
-/// The port `--serve` listens on, 0 for any; the one it got is printed.
 var serve_port: u16 = 0;
 
-/// The tour on zui_wire's host and renderer: its input comes from the
-/// viewer and its frames go back to it.
 const TourOverWire = struct {
     pub const Host = zui_wire.Host(Ui);
     pub const Renderer = zui_wire.Renderer(Ui);
@@ -100,10 +87,6 @@ const TourOverWire = struct {
     }
 };
 
-/// Draws the tour served on `port` in a window of this host, with the GPU
-/// renderer, in the fonts the tour added, in the same order, until the
-/// window or the connection closes. With `check_path`, the input is
-/// scripted and the run ends by itself.
 fn view(gpa: std.mem.Allocator, io: std.Io, port: u16, check_path: ?[]const u8) !void {
     const host = try gpa.create(zui_host.Host);
     defer gpa.destroy(host);
@@ -147,8 +130,6 @@ fn view(gpa: std.mem.Allocator, io: std.Io, port: u16, check_path: ?[]const u8) 
     }
 }
 
-/// Presses Ctrl and a digit for each screen in turn, and moves on once a
-/// frame that came back shows that screen's tagline.
 const Script = struct {
     started_at: zui.Instant,
     step: usize = 0,
@@ -168,7 +149,6 @@ const Script = struct {
         shortcut(.digit_9),
     };
 
-    /// Ctrl and `key`, and the screen the tour shows for it.
     fn shortcut(comptime key: zui.Key) Step {
         const digit = @intFromEnum(key) - @intFromEnum(zui.Key.digit_0);
         for (kit.offered_screens) |screen| {
@@ -194,15 +174,12 @@ const Script = struct {
         self.done = self.step == steps.len;
     }
 
-    /// The English tagline of `screen`, as the tour shows it in the base
-    /// language.
     fn taglineOf(self: *Script, screen: zui_tour.Screen) []const u8 {
         if (self.messages == null) self.messages = zui_tour.messages.initIn(&self.messages_memory);
         return zui_tour.messages.taglineOf(&self.messages.?, screen);
     }
 
-    /// The tagline's first line is one text command; the rail names every
-    /// screen, so the title alone would not tell them apart.
+    /// Looks for the tagline's first line, because the rail shows every screen's title.
     fn showsTagline(frame: anytype, tagline: []const u8) bool {
         for (frame.commands()) |command| switch (command.payload) {
             .text => |text| if (text.content.len >= 8 and std.mem.startsWith(u8, tagline, text.content)) return true,
@@ -213,10 +190,10 @@ const Script = struct {
 };
 
 fn parseMode(arguments: []const [:0]const u8) !Mode {
-    if (arguments.len == 1) return .{ .both = null };
+    if (arguments.len == 1) return .{ .serve_and_view = null };
     if (arguments.len == 3) {
         const value = arguments[2];
-        if (std.mem.eql(u8, arguments[1], "--check")) return .{ .both = value };
+        if (std.mem.eql(u8, arguments[1], "--check")) return .{ .serve_and_view = value };
         if (std.mem.eql(u8, arguments[1], "--serve")) return .{ .serve = try std.fmt.parseInt(u16, value, 10) };
         if (std.mem.eql(u8, arguments[1], "--connect")) return .{ .connect = try std.fmt.parseInt(u16, value, 10) };
     }
