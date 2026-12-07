@@ -1,14 +1,3 @@
-// Opens a page in headless Chromium, served from memory and the disk, and
-// drives it over the DevTools protocol, for the checks that need a browser.
-//
-//   const page = await openHeadlessPage(chromiumPath, { "/": { path, type: "text/html" } });
-//   try { await page.evaluate("1 + 1"); } finally { await page.close(); }
-//
-// With `attachWorkers`, the page's dedicated workers can be evaluated in too:
-//
-//   const page = await openHeadlessPage(chromiumPath, served, { headers: isolationHeaders, attachWorkers: true });
-//   await page.evaluateInWorker("host_worker.mjs", "zuiHost.turns");
-
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -18,9 +7,11 @@ import { join } from "node:path";
 const loadMilliseconds = 30_000;
 const evaluateMilliseconds = 20_000;
 
-// `served` maps each path to `{ path, type }`, a file, or `{ body, type }`,
-// each served with `headers`. The page sets `window.ready = true` once it
-// has loaded what it needs.
+//   const page = await openHeadlessPage(chromiumPath, { "/": { path, type: "text/html" } }, { attachWorkers: true });
+//   await page.evaluateInWorker("host_worker.mjs", "zuiHost.turns");
+//   await page.close();
+//
+// The page sets `window.ready = true` once it has loaded.
 export async function openHeadlessPage(chromiumPath, served, { headers = {}, attachWorkers = false } = {}) {
   let chromium = null;
   let profileDirectory = null;
@@ -37,9 +28,7 @@ export async function openHeadlessPage(chromiumPath, served, { headers = {}, att
   });
 
   // A launcher, such as Arch's /usr/bin/chromium, runs the browser as its
-  // child, which outlives the launcher killed alone; the browser and its
-  // processes share the launcher's process group, which is killed whole,
-  // also when the check exits without closing the page.
+  // child, which outlives it. Both are in the launcher's process group.
   function killChromium() {
     try {
       process.kill(-chromium.pid, "SIGKILL");
@@ -55,8 +44,8 @@ export async function openHeadlessPage(chromiumPath, served, { headers = {}, att
       await exited;
     }
     server.close();
-    // Chromium's child processes outlive the one killed, and may still be
-    // writing to the profile as it is removed.
+    // Only the launcher's exit is awaited, so the browser's processes may
+    // still write to the profile.
     if (profileDirectory) await rm(profileDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
@@ -69,7 +58,7 @@ export async function openHeadlessPage(chromiumPath, served, { headers = {}, att
       "--headless",
       `--user-data-dir=${profileDirectory}`,
       "--remote-debugging-port=0",
-      // The same software rasterizer on every machine, whatever its GPU.
+      // The same software rasterizer on every machine
       "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader",
       "--no-first-run",
@@ -150,7 +139,6 @@ export async function openHeadlessPage(chromiumPath, served, { headers = {}, att
     }
     const evaluate = (expression) => evaluateIn(sessionId, expression);
 
-    // In the newest worker whose script's URL ends with `scriptName`.
     function evaluateInWorker(scriptName, expression) {
       const worker = workers.findLast(({ url }) => url.endsWith(scriptName));
       if (!worker) return Promise.reject(new Error(`no worker runs ${scriptName}`));

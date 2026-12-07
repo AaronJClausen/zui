@@ -1,10 +1,3 @@
-//! ```sh
-//! demo-stream <stream path> <expected path>
-//! ```
-//! Writes the tour's frames, as the browser draws them, as the wire
-//! renderer sends them, and for each what the browser must decode it to, little-endian: its number (u64),
-//! its command count (u32) and the Wyhash of it written whole (u64).
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_wire = @import("zui_wire");

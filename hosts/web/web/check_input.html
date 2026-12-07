@@ -11,7 +11,6 @@
   import { HiddenTextField } from "./page_text_field.mjs";
   import { importsDrawingNothing } from "./imports_drawing_nothing.mjs";
 
-  // The check draws nothing, so the client is given no canvas.
   const module = await WebAssembly.compileStreaming(fetch("zui-web.wasm"));
   const wasm = (await WebAssembly.instantiate(module, importsDrawingNothing(module))).exports;
   if (!wasm.zuiWebInit()) throw new Error("the client could not reserve its memory");
@@ -20,11 +19,8 @@
   window.textField = new HiddenTextField(canvas, recorder.sink);
   canvas.focus();
 
-  // The record the page would send now, in base64, or null.
   window.takeRecord = () => recorder.takeRecord()?.toBase64() ?? null;
 
-  // Decodes a stream of frames, applying each one's host requests, and
-  // returns the canvas's cursor after each.
   window.receiveFrames = (base64) => {
     const stream = Uint8Array.fromBase64(base64);
     const room = wasm.zuiWebRoomFor(stream.length) >>> 0;

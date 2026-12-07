@@ -1,11 +1,3 @@
-// node check_stream.mjs <client wasm> <stream> <expected> <TrueType font>...
-//
-// Feeds a wire stream to the browser's client, handed the fonts the stream
-// was measured with, in pieces of varying size, as a socket would deliver
-// it, and checks that every frame decodes to what the application drew,
-// and that a client handed other fonts refuses the stream. Exits with 1 on
-// the first difference.
-
 import { readFile } from "node:fs/promises";
 import { importsDrawingNothing } from "./imports_drawing_nothing.mjs";
 
@@ -13,7 +5,6 @@ const expectedRecordBytes = 8 + 4 + 8;
 
 const [wasmPath, streamPath, expectedPath, ...fontPaths] = process.argv.slice(2);
 const wasmModule = await WebAssembly.compile(await readFile(wasmPath));
-// Node has no canvas, and the check draws nothing.
 const nothingDrawn = importsDrawingNothing(wasmModule);
 const fonts = await Promise.all(fontPaths.map((path) => readFile(path)));
 const wasm = (await WebAssembly.instantiate(wasmModule, nothingDrawn)).exports;

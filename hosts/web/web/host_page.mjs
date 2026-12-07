@@ -1,17 +1,3 @@
-// The page's side of an application on `zui_web.Host`: it starts the
-// application's worker (`host_worker.mjs`), transfers the canvas to it,
-// sends it the canvas's events, one message for each event the page
-// hears, the page's settings and visibility (`page_environment.mjs`), its
-// size and `devicePixelRatio` when they change, and shows the cursor the
-// application asks for. It places a hidden text field at the caret the
-// application asks for (`page_text_field.mjs`), copies to and reads from
-// the clipboard, answering each read as a sink call, and opens URLs in a
-// new tab. The page must be cross-origin
-// isolated, so the worker can share the module's memory with its threads.
-//
-//   const host = await runOnHost(canvas, new URL("zui-tour.wasm", location.href), (error) => show(error));
-//   host.stop(); // ends the worker
-
 import { InputRecorder, messageSink, serviceFailures } from "./input_recorder.mjs";
 import { followPageEnvironment } from "./page_environment.mjs";
 import { HiddenTextField } from "./page_text_field.mjs";
@@ -24,8 +10,10 @@ function measure(canvas) {
   return { cssSize: [bounds.width, bounds.height], devicePixelRatio: globalThis.devicePixelRatio ?? 1 };
 }
 
-// Resolves once the worker has attached the canvas; `stopped` is called
-// with the error if the application fails after that.
+// `stopped` gets a failure after the start; an earlier one rejects.
+//
+//   const host = await runOnHost(canvas, new URL("zui-tour.wasm", location.href), (error) => show(error));
+//   host.stop();
 export async function runOnHost(canvas, moduleUrl, stopped) {
   if (!globalThis.crossOriginIsolated) throw new Error("the page is not cross-origin isolated, so its worker cannot share the module's memory");
   const worker = await startWorker(new URL("./host_worker.mjs", import.meta.url));

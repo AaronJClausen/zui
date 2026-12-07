@@ -1,18 +1,3 @@
-// [ZUI_WEB_DRAW_FAILURES=<directory>] node check_draw.mjs <chromium> <client wasm> <WebGL 2 backend>
-//     <its layout> <stream> <reference with text> <reference without text> <reference of the image frame>
-//     <TrueType font>...
-// Each frame that fails is written there as PPM, drawn and reference;
-// without it, to a new temporary directory.
-//
-// Each frame is drawn twice, by the client's renderer through WebGL 2:
-// with text, and without; and a frame of images the client declares
-// itself, once. Each is compared with the CPU reference's
-// drawing of it, pixel by pixel: where the reference drew, each channel
-// may differ by the renderer suite's tolerance for the kinds of primitive
-// that drew the pixel, which the reference names. Each kind's largest
-// difference is reported, and a pixel beyond its tolerance fails the
-// frame.
-
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -98,7 +83,7 @@ function compare(drawn, expected, kinds) {
       if (difference <= tolerance) continue;
       measured.beyondTolerance += 1;
       beyondTolerance += 1;
-      // Rows are bottom first, as WebGL reads them.
+      // Rows are bottom first.
       first ??= { x, y: height - 1 - y, kind: kinds[kind].name, tolerance, drawn: Array.from(drawn.subarray(index * 4, index * 4 + 3)), reference: Array.from(pixels.subarray(index * 4, index * 4 + 3)) };
     }
   }
@@ -143,8 +128,6 @@ const drawings = [
   { name: "withoutText", description: "without text", referencePath: referenceWithoutTextPath },
   { name: "imageFrame", description: "of images", referencePath: referenceOfImageFramePath },
 ];
-// A step that succeeds has its output dropped by `zig build`, and one that
-// fails shows only its stderr.
 const failedFrameLines = [];
 let failedImages = null;
 let framesCompared = 0;
@@ -191,6 +174,7 @@ for (const drawing of drawings) {
 clearTimeout(watchdog);
 await cleanUp();
 if (failedFrameLines.length > 0) {
+  // `zig build` shows only a failed step's stderr.
   for (const line of failedFrameLines) console.error(line);
   console.error(`check_draw: ${failedFrameLines.length} of ${framesCompared} frames overflow or differ from the CPU reference's beyond a kind's tolerance; each frame that differs, drawn and its reference, is in ${failedImages ?? 'no directory'}`);
   process.exit(1);

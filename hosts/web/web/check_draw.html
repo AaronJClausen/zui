@@ -10,9 +10,6 @@
   const stream = new Uint8Array(await (await fetch("tour.zuiw")).arrayBuffer());
   const pieceBytes = 64 * 1024;
 
-  // A client drawing the stream on its own canvas. `drawFrame` decodes the
-  // stream up to frame `number`, draws it, and returns its pixels as WebGL
-  // reads them, bottom row first, in base64.
   async function startDrawing(canvasId, element, clientOptions) {
     const canvas = document.getElementById(element);
     const { wasm, errorName } = await startClient({ ...clientOptions, canvas, canvasId });
@@ -28,7 +25,6 @@
       streamed += piece.length;
     }
 
-    // The canvas's drawing buffer is read in the task that drew it.
     function readBack() {
       const gl = canvas.getContext("webgl2");
       const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
@@ -59,7 +55,6 @@
       }
     }
 
-    // A frame of images the check's module declares and makes the image of.
     function drawImageFrame() {
       if (!wasm.zuiWebDrawImageFrame()) throw new Error(`the image frame was not drawn: ${errorName()}`);
       return readBack();

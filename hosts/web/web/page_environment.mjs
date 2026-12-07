@@ -1,16 +1,3 @@
-// Reads the page's settings that `zui_web.Host` reports as its environment,
-// and whether the page is shown, into calls on a sink: each once at once,
-// then again whenever it changes, calling `onChanged` after each change.
-//
-//   const environment = followPageEnvironment(sink, () => sink.flush());
-//   environment.stop();
-//
-// A setting is `sink.setting(name, value)`, `name` a field of
-// `zui_web.PageEnvironment` and `value` the text it parses: a boolean as
-// "true" or "false", an enum by its tag name, a locale as its BCP 47 tag,
-// a color as `#rrggbb` or "none", a text scale as a decimal. The battery
-// answers later, so power is "plugged" until it does.
-
 function fromMedia(name, queries, valueOf) {
   const lists = queries.map((query) => matchMedia(query));
   return {
@@ -38,8 +25,6 @@ function fromEvents(name, read, target, types) {
   };
 }
 
-// The page may set `dir` or `lang` on its root, which changes the direction
-// its text is laid out in.
 function readingDirection() {
   return {
     name: "direction",
@@ -52,8 +37,6 @@ function readingDirection() {
   };
 }
 
-// The system's accent as `#rrggbb`, or "none" where the browser has no
-// `AccentColor`.
 function readAccent() {
   if (!CSS.supports("color", "AccentColor")) return "none";
   const probe = document.createElement("span");
@@ -76,8 +59,6 @@ function hiddenProbe(width) {
   return probe;
 }
 
-// The root's font size over the browser's default. The probes' widths
-// follow each, so either changing resizes one.
 function textScale() {
   return {
     name: "text_scale",
@@ -88,6 +69,7 @@ function textScale() {
       return String(scale);
     },
     watch(changed) {
+      // Each probe's width follows one of the two sizes, so either changing resizes one.
       const probes = [hiddenProbe("1rem"), hiddenProbe("1em")];
       const resizes = new ResizeObserver(changed);
       for (const probe of probes) resizes.observe(probe);
@@ -102,8 +84,8 @@ function textScale() {
   };
 }
 
-// "battery" while the battery discharges; browsers tell of no power saver.
 function batteryPower() {
+  // Plugged until the battery answers
   let charging = true;
   return {
     name: "power",
@@ -143,8 +125,7 @@ const pageSettings = [
   readingDirection(),
   batteryPower(),
   fromEvents("window_focused", () => String(document.hasFocus()), globalThis, ["focus", "blur"]),
-  // No event tells of the accent alone, so it is read again when the color
-  // scheme or forced colors change.
+  // No event tells of a new accent alone.
   fromMedia("accent", ["(prefers-color-scheme: dark)", "(forced-colors: active)"], readAccent),
 ];
 

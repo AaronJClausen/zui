@@ -1,14 +1,3 @@
-//! ```sh
-//! tour-frames <ticks path> <stream path>
-//! ```
-//! Runs the tour natively as the browser's worker runs it, on each
-//! tick the page gave the worker: its instant on the page's clock and how
-//! long it took to draw the frame before (f64 milliseconds each), and the
-//! records it sent since the one before (a u32 count, then the bytes),
-//! little-endian. Times the tour's frames on a steady stopwatch, as the
-//! worker does when its check asks. Writes the wire bytes of every frame,
-//! and prints how many tasks the tour started, finished and was refused.
-
 const std = @import("std");
 const tour_session = @import("tour_session");
 const TourSession = tour_session.TourSession;

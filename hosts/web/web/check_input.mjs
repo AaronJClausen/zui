@@ -1,13 +1,3 @@
-// node check_input.mjs <chromium> <client wasm> <replay-input>
-//
-// Gives the page input through Chromium, as a user would, also through the
-// hidden text field the page places at a caret, where a key's text and an
-// IME's composition must each be written once, takes the records the
-// client writes of it, and runs zui-sokol's tour on them with
-// `replay-input`, which checks each record and what the tour did with it.
-// The frames the tour drew then come back to the page, which must show
-// the cursor each asks for.
-
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -67,7 +57,7 @@ const keys = {
   PageDown: { code: "PageDown", windowsVirtualKeyCode: 34 },
   a: { code: "KeyA", windowsVirtualKeyCode: 65, text: "a" },
   b: { code: "KeyB", windowsVirtualKeyCode: 66, text: "b" },
-  // On a French layout, the key that types 2 with Shift.
+  // A French layout's 2 key
   é: { code: "Digit2", windowsVirtualKeyCode: 50, text: "é" },
 };
 

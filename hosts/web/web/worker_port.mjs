@@ -1,13 +1,3 @@
-// Messages between a worker and the one that started it, in a browser or
-// under Node's worker_threads, which name them differently.
-//
-//   const parent = await parentPort();
-//   parent.listen((message) => parent.post({ echoed: message }));
-//   const child = await startWorker(new URL("child.mjs", import.meta.url));
-//   const inbox = new Inbox(child);
-//   child.post({ type: "hello" });
-//   const answer = await inbox.expect("echoed");
-
 const inBrowser = typeof WorkerGlobalScope !== "undefined" || typeof window !== "undefined";
 
 export async function parentPort() {
@@ -44,8 +34,6 @@ export async function startWorker(url) {
   };
 }
 
-// The messages a worker sends, taken in order. A `{ type: "failed" }`
-// message, or the worker failing, rejects the next take.
 export class Inbox {
   constructor(worker) {
     this.arrived = [];
@@ -71,7 +59,6 @@ export class Inbox {
     return new Promise((resolve, reject) => (this.waiting = { resolve, reject }));
   }
 
-  // The next message, which must be of `type`.
   async expect(type) {
     const message = await this.take();
     if (message.type !== type) throw new Error(`expected a "${type}" message, not "${message.type}"`);

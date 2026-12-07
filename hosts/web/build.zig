@@ -6,7 +6,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 };
 
 pub fn build(b: *std.Build) void {
-    // A test's run is cached under its seed, so a seed new to every build would rerun every test.
+    // Zig caches a test run under its seed, so a random seed would rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -224,8 +224,6 @@ fn webglDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     return b.dependency("zui_webgl", core_options.on(target, optimize));
 }
 
-/// The CPU reference drawing `compared_frames` of `stream`, and its text
-/// only `"with-text"`; or, `"image-frame"`, the image frame alone.
 fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream: std.Build.LazyPath, drawn: []const u8) std.Build.LazyPath {
     const write_reference = b.addRunArtifact(draw_reference);
     write_reference.addFileArg(stream);
@@ -237,16 +235,15 @@ fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream:
     return reference;
 }
 
-/// The frame of each of the tour's thirteen pages that `test-draw`
-/// compares: the middle one of the 24 that `tools/demo_stream.zig` streams.
+const frames_per_screen = 24;
+const compared_screens = 13; // All but the last, Sea state 9
 const compared_frames = compared: {
-    var numbers: [13]u64 = undefined;
-    for (&numbers, 0..) |*number, screen| number.* = 24 * screen + 12;
+    var numbers: [compared_screens]u64 = undefined;
+    for (&numbers, 0..) |*number, screen| number.* = frames_per_screen * screen + frames_per_screen / 2;
     break :compared numbers;
 };
 
-/// The fonts of `zui_fonts` that the tour adds, in the order it adds them,
-/// so each takes the `FontId` the tour's text names.
+/// In the order the tour adds them, which sets each one's `FontId`.
 const tour_fonts = [_][]const u8{
     "AtkinsonHyperlegible-Regular.ttf",
     "AtkinsonHyperlegible-Bold.ttf",
@@ -257,8 +254,6 @@ const tour_fonts = [_][]const u8{
     "ComicNeue-Bold.ttf",
 };
 
-/// The licences of `tour_fonts`, which the tour target embeds, published
-/// with it.
 const tour_font_licences = [_][]const u8{ "OFL.txt", "LiberationMono-LICENSE.txt", "ComicNeue-OFL.txt" };
 
 fn tourSessionImports(b: *std.Build, truetype_dependency: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) []const std.Build.Module.Import {
@@ -273,13 +268,10 @@ fn tourSessionImports(b: *std.Build, truetype_dependency: *std.Build.Dependency,
     }) catch @panic("out of memory");
 }
 
-/// The tour for a Web Worker, stepped by the page.
 fn tourWorker(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Step.Compile {
     return workerModule(b, "zui-web-tour", "src/tour_worker.zig", tourSessionImports(b, truetype_dependency, worker_target, optimize, core_options), worker_target, optimize);
 }
 
-/// The tour target: `zui_tour.App` on `zui_web.Host`, `zui_webgl.Renderer`
-/// and `zui_truetype.Text`, in the worker the page starts.
 fn tourOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Step.Compile {
     const core_dependency = b.dependency("zui_core", core_options.on(worker_target, optimize));
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
@@ -293,9 +285,6 @@ fn tourOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_
     return workerModule(b, "zui-tour", "examples/tour.zig", imports, worker_target, optimize);
 }
 
-/// The appearance review target: `zui_review.App` on `zui_web.Host`,
-/// `zui_webgl.Renderer` and `zui_truetype.Text`, in the worker the page
-/// starts.
 fn reviewOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Step.Compile {
     const core_dependency = b.dependency("zui_core", core_options.on(worker_target, optimize));
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
@@ -308,8 +297,6 @@ fn reviewOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worke
     return workerModule(b, "zui-review", "examples/review.zig", imports, worker_target, optimize);
 }
 
-/// What `zig build review` writes: the published page's scripts with the
-/// review's page as `index.html`, its module and its fonts' licences.
 fn reviewPageFiles(b: *std.Build, review_on_host: *std.Build.Step.Compile, webgl2: *std.Build.Dependency) *std.Build.Step.WriteFile {
     const page = b.addWriteFiles();
     for (site_scripts) |script| {
@@ -323,8 +310,6 @@ fn reviewPageFiles(b: *std.Build, review_on_host: *std.Build.Step.Compile, webgl
     return page;
 }
 
-/// What the published page, the tour target's, loads from `web/`, besides
-/// the WebGL 2 backend's executor and the module.
 const site_scripts = [_][]const u8{
     "index.html",
     "cross_origin_isolation.mjs",
@@ -339,9 +324,6 @@ const site_scripts = [_][]const u8{
     "task_thread.mjs",
 };
 
-/// What `zig build site` publishes and `zig build tour` writes: the tour
-/// target's page, the scripts its page and worker load, its module, whose
-/// fonts are embedded, and their licences.
 fn sitePageFiles(b: *std.Build, tour_on_host: *std.Build.Step.Compile, webgl2: *std.Build.Dependency) *std.Build.Step.WriteFile {
     const page = b.addWriteFiles();
     for (site_scripts) |script| _ = page.addCopyFile(b.path(b.fmt("web/{s}", .{script})), script);
@@ -351,16 +333,11 @@ fn sitePageFiles(b: *std.Build, tour_on_host: *std.Build.Step.Compile, webgl2: *
     return page;
 }
 
-/// `zui_gpu_webgl`'s executor, which the worker instantiates the module
-/// with, and the layout module it imports.
 fn addWebGl2Executor(page: *std.Build.Step.WriteFile, webgl2: *std.Build.Dependency) void {
     _ = page.addCopyFile(webgl2.path("web/webgl2_backend.mjs"), "webgl2_backend.mjs");
     _ = page.addCopyFile(webgl2.namedLazyPath("webgl2_layout"), "webgl2_layout.mjs");
 }
 
-/// A module for a Web Worker: WebAssembly on memory the worker shares
-/// with the workers its tasks run on, each of which sets its own stack
-/// pointer and thread-local storage.
 fn workerModule(b: *std.Build, name: []const u8, root_source_file: []const u8, imports: []const std.Build.Module.Import, worker_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
     const module = b.createModule(.{
         .root_source_file = b.path(root_source_file),
@@ -369,6 +346,7 @@ fn workerModule(b: *std.Build, name: []const u8, root_source_file: []const u8, i
         .single_threaded = false,
         .imports = imports,
     });
+    // Each thread's worker sets its own stack pointer and thread-local storage.
     module.export_symbol_names = &.{ "__stack_pointer", "__wasm_init_tls" };
     const worker = b.addExecutable(.{ .name = name, .root_module = module });
     worker.entry = .disabled;
@@ -380,7 +358,6 @@ fn workerModule(b: *std.Build, name: []const u8, root_source_file: []const u8, i
     return worker;
 }
 
-/// A native program that runs the tour, or draws it.
 fn tourTool(b: *std.Build, name: []const u8, root_source_file: []const u8, imports: []const std.Build.Module.Import, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
     const tool = b.addExecutable(.{
         .name = name,
@@ -390,7 +367,6 @@ fn tourTool(b: *std.Build, name: []const u8, root_source_file: []const u8, impor
     return tool;
 }
 
-/// A WebAssembly module with no entry point, whose exports the page calls.
 fn browserModule(b: *std.Build, name: []const u8, root_source_file: []const u8, browser_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Step.Compile {
     const module = b.addExecutable(.{ .name = name, .root_module = webModule(b, root_source_file, browser_target, optimize, core_options) });
     module.entry = .disabled;
@@ -398,9 +374,8 @@ fn browserModule(b: *std.Build, name: []const u8, root_source_file: []const u8, 
     return module;
 }
 
-/// Zig 0.16's ELF linker rejects the
-/// R_X86_64_PC64 relocations that GCC 16's crt1.o carries, and LLD crashes
-/// the compiler unless the LLVM backend produced the objects.
+/// Zig 0.16's ELF linker rejects the R_X86_64_PC64 relocations in the `.sframe`
+/// section of GCC 16's crt1.o. LLD crashes the compiler on objects LLVM did not make.
 fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     if (compile.rootModuleTarget().os.tag == .linux) {
         compile.use_llvm = true;
@@ -408,8 +383,7 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     }
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
+/// Each option is passed on only when given: core built with other options is a
 /// second `zui` module, whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
@@ -428,7 +402,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

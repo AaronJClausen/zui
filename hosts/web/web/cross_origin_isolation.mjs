@@ -1,18 +1,10 @@
-// Makes the page cross-origin isolated where its host does not serve it so:
-// the service worker at `serviceWorkerUrl` re-serves the page with the
-// headers that isolate it, which takes effect from the next load, so the
-// page reloads once.
-//
-//   if (!(await becomeCrossOriginIsolated("isolation_service_worker.js"))) return; // reloading
-
 const reloadedForIsolationKey = "zui-web reloaded for cross-origin isolation";
 
 function alreadyReloadedForIsolation() {
   try {
     return sessionStorage.getItem(reloadedForIsolationKey) !== null;
   } catch {
-    // Without session storage, a page that cannot be isolated would reload
-    // forever.
+    // Without session storage, a page that cannot be isolated would reload forever.
     return true;
   }
 }
@@ -24,8 +16,7 @@ function rememberReloadingForIsolation(reloading) {
   } catch {}
 }
 
-// True once the page is isolated, false while it reloads to become so.
-// Throws when it cannot be.
+// False while the page reloads to become isolated.
 export async function becomeCrossOriginIsolated(serviceWorkerUrl) {
   if (globalThis.crossOriginIsolated) {
     rememberReloadingForIsolation(false);
@@ -39,6 +30,7 @@ export async function becomeCrossOriginIsolated(serviceWorkerUrl) {
   await navigator.serviceWorker.register(serviceWorkerUrl);
   await navigator.serviceWorker.ready;
   rememberReloadingForIsolation(true);
+  // The service worker's headers isolate the page from its next load.
   location.reload();
   return false;
 }

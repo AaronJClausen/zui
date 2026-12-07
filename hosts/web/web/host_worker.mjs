@@ -1,44 +1,5 @@
-// The dedicated worker an application on `zui_web.Host` runs in: its
-// module, the threads its tasks take turns on, and the canvas the page
-// transferred, registered with `zui_gpu_webgl`'s executor
-// (`webgl2_backend.mjs`) by its id, so the renderer's WebGL 2 backend
-// draws it. The page sends
-//
-//   { type: "start", moduleUrl, canvas,      the module, the canvas as an
-//     canvasId, cssSize, devicePixelRatio,   OffscreenCanvas with the id it
-//     environmentEvents, pageTimeOrigin }    is drawn by, its size in CSS
-//                                            pixels and ratio, the sink
-//                                            calls of the page's settings
-//                                            and visibility, and the
-//                                            page's `performance.timeOrigin`
-//   { type: "events", events }               `InputRecorder`'s sink calls,
-//                                            `[name, ...arguments]`, in order
-//   { type: "resize", cssSize, devicePixelRatio }
-//
-// and the worker answers `{ type: "started" }` once the canvas is
-// attached, `{ type: "cursor", cursor }` with each CSS cursor the
-// application asks for, `{ type: "textInput", caret }` with each caret the
-// page's text field goes to, `[x, y, width, height]` in CSS pixels or null,
-// `{ type: "clipboardWrite", text }`, `{ type: "clipboardRead", id }`,
-// which the page answers as a sink call, `{ type: "openUrl", url }`, and
-// `{ type: "failed", error }`, after which it takes no more turns.
-//
-// The module's `zuiWebRun` runs the application through `zui_app`, whose
-// host yields to this event loop by throwing from an import; from then
-// on, each turn is `zuiWebHostTurn`, from an animation frame or a timer as
-// the host schedules it. Each animation frame's timestamp is given to the
-// host first, `zuiWebHostAnimationFrame`, which keeps its frame clock from
-// them; a turn that asks for no animation frame still asks to watch for
-// one, which reports its timestamp and takes no turn.
-// `globalThis.zuiHost` counts the turns, the animation frames seen and the
-// frames presented, keeps when the latest were, holds the canvases by their ids, the module's exports
-// and memory, keeps the page's settings and visibility as last delivered,
-// and calls its `onSchedule`, if set, with each turn the host schedules, for a check:
-//
-//   zuiHost.onSchedule = ({ now, kind, atMilliseconds }) => log.push(atMilliseconds - now);
-
 import { canvasIsBehind, registerCanvas, webgl2Imports } from "./webgl2_backend.mjs";
-import { exportsSink, sinkCalls, timedSinkCalls } from "./input_recorder.mjs";
+import { exportsSink, sinkCalls, sinkCallsEndingInATimeStamp } from "./input_recorder.mjs";
 import { importedMemoryLimits, startThreads } from "./shared_module.mjs";
 import { parentPort } from "./worker_port.mjs";
 
@@ -97,9 +58,7 @@ function waitUntil(atMilliseconds) {
 
 const behindGpuPollMilliseconds = 2;
 
-// A timer may fire a little before `performance.now()` reaches its
-// deadline, so it is set again for what remains. A turn waits for the GPU
-// to finish the last frame: a software GPU slower than the timer would
+// Timers can fire early. A turn waits for the GPU: a slow software GPU would
 // otherwise queue frames until the browser's animation frames stop.
 function timerFired(atMilliseconds) {
   if (performance.now() < atMilliseconds) waitUntil(atMilliseconds);
@@ -107,8 +66,6 @@ function timerFired(atMilliseconds) {
   else takeTurn();
 }
 
-// The host's frame clock is the animation frames' own timestamps, which
-// start each of the display's frames.
 function reportAnimationFrame(timestamp) {
   if (timestamp !== progress.lastAnimationFrameAt) progress.animationFrames += 1;
   progress.lastAnimationFrameAt = timestamp;
@@ -127,9 +84,8 @@ function takeTurnAtAnimationFrame(timestamp) {
 
 let watchingAnimationFrame = false;
 
-// A frame drawn by a turn that schedules no animation frame is shown by
-// the next one all the same: it is watched for, without a turn, and again
-// while a frame still waits.
+// The next animation frame shows a frame even when its turn asked for none,
+// so it is watched for, without a turn.
 function watchAnimationFrame() {
   if (watchingAnimationFrame || failed) return;
   watchingAnimationFrame = true;
@@ -162,11 +118,11 @@ function hostImports() {
   return {
     zuiWebHostNow: () => performance.now(),
     zuiWebHostSchedule: schedule,
-    // Called inside a turn, which reads the wake as it ends, or between
-    // turns; either way it is answered once what runs now returns.
+    // Answered once the running code, which may be a turn, returns.
     zuiWebHostWake: () => queueMicrotask(answerWake),
     zuiWebHostShowCursor: (name, length) => parent.post({ type: "cursor", cursor: stringAt(name, length) }),
     zuiWebHostYield: () => {
+      // Unwinds `zuiWebRun` to the event loop.
       throw yieldedToEventLoop;
     },
     zuiWebHostShowTextInput: (shown, x, y, width, height) => parent.post({ type: "textInput", caret: shown ? [x, y, width, height] : null }),
@@ -189,10 +145,9 @@ function drawingImports() {
   return imports;
 }
 
-// A lost context's default is prevented, so the browser restores it; the
-// renderer starts its backend again on the canvas once the host resumes it.
 function followContext(canvas) {
   canvas.addEventListener("webglcontextlost", (event) => {
+    // Lets the browser restore the context.
     event.preventDefault();
     progress.contextsLost += 1;
     wasm.zuiWebHostLoseContext();
@@ -235,7 +190,7 @@ async function start({ moduleUrl, canvas, canvasId, cssSize, devicePixelRatio, e
     onFailure: fail,
   });
 
-  // Before the canvas, so the first record carries what the page measured.
+  // Before the canvas, so the first record carries them.
   deliver(environmentEvents);
   followContext(canvas);
   wasm.zuiWebHostAttachCanvas(canvasId, cssSize[0], cssSize[1], devicePixelRatio);
@@ -247,12 +202,11 @@ function resize({ cssSize, devicePixelRatio }) {
   wasm.zuiWebHostResize(cssSize[0], cssSize[1], devicePixelRatio);
 }
 
-// The page's event times are on its own clock, which started before this
-// worker's.
 function deliver(events) {
   for (const [name, ...call] of events) {
     if (!sinkCalls.includes(name)) throw new Error(`the page sent an event "${name}", which no sink takes`);
-    if (timedSinkCalls.includes(name)) call[call.length - 1] += pageToWorkerClock;
+    // The page's clock and the worker's have different origins.
+    if (sinkCallsEndingInATimeStamp.includes(name)) call[call.length - 1] += pageToWorkerClock;
     if (name === "setting") progress.settings[call[0]] = call[1];
     if (name === "pageShown") progress.pageShown = call[0];
     sink[name](...call);

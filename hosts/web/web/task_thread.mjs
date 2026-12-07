@@ -1,10 +1,3 @@
-// A thread an application's tasks take turns on: its module instantiated
-// again on its shared memory, with a stack and thread-local storage of its
-// own, running `entry` until the application stops. An import named in
-// `forwarded` posts `{ type: "call", name }` to the worker that started
-// the thread; any other import but the clock fails the thread, since
-// only the worker that runs the application calls it.
-
 import { parentPort } from "./worker_port.mjs";
 
 const parent = await parentPort();
@@ -17,6 +10,7 @@ function importsOnThread(module, memory, forwarded) {
     else if (name === "performanceNow") imports[from][name] = () => performance.now();
     else if (forwarded.includes(name)) imports[from][name] = () => parent.post({ type: "call", name });
     else
+      // Only the worker that runs the application calls the rest.
       imports[from][name] = () => {
         throw new Error(`${from}.${name} was called on a task's thread`);
       };

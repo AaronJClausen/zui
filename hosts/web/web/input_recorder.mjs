@@ -1,19 +1,3 @@
-// Turns a canvas's pointer, wheel, key and text events into calls on a
-// sink: by default the client's exports, which write records of them with
-// the canvas's size and `devicePixelRatio`, and whose newest frame's host
-// requests are applied to the canvas.
-//
-//   const recorder = new InputRecorder(canvas, wasm, () => wake());
-//   const record = recorder.takeRecord(); // once a frame
-//   if (record) socket.send(record);
-//   recorder.applyHostRequests(); // after a frame is decoded
-//
-// With another sink, such as `messageSink`, the events go where it sends
-// them, and the client's calls are not made:
-//
-//   const sink = messageSink((events) => worker.postMessage({ type: "events", events }));
-//   new InputRecorder(canvas, null, () => sink.flush(), { sink });
-
 const pointerKinds = { mouse: 0, touch: 1, pen: 2 };
 const modifierBits = { shiftKey: 1, ctrlKey: 2, altKey: 4, metaKey: 8 };
 const textEncoder = new TextEncoder();
@@ -21,34 +5,12 @@ const textDecoder = new TextDecoder();
 
 export const serviceFailures = { unavailable: 0, denied: 1 };
 
-// What a sink takes, each with the arguments the client's export of the
-// same name takes but for text, which is a string; the time is last.
-//
-//   pointerDown(pointerId, kind, button, x, y, pressure, tiltX, tiltY, timeStamp)
-//   pointerUp(pointerId, kind, button, x, y, pressure, tiltX, tiltY, timeStamp)
-//   pointerMove(pointerId, kind, x, y, pressure, tiltX, tiltY, timeStamp)
-//   pointerCancel(pointerId, kind)
-//   pointerLeave(pointerId, kind)
-//   wheel(x, y, deltaX, deltaY, deltaMode, timeStamp)
-//   key(down, key, code, modifierBits, repeat, timeStamp)
-//   typed(text)
-//
-// and, from `followPageEnvironment` and the page's answers to the clipboard
-// reads it was asked for, which only the web host's exports take:
-//
-//   setting(name, value)
-//   pageShown(shown)
-//   clipboardText(id, text)
-//   clipboardFailed(id, failure)
 export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "setting", "pageShown", "clipboardText", "clipboardFailed"];
-// The calls whose last argument is an `Event.timeStamp`.
-export const timedSinkCalls = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key"];
+export const sinkCallsEndingInATimeStamp = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key"];
 
-// A sink calling a module's `zuiWeb*` input exports, encoding text into
-// `memoryOf()`'s buffer, where the module reads it. Text is encoded apart
-// and copied in, since `encodeInto` refuses shared memory.
 export function exportsSink(wasm, memoryOf = () => wasm.memory) {
   const encodeInto = (text, at, most) => {
+    // `TextEncoder.encodeInto` refuses shared memory.
     const encoded = new Uint8Array(most);
     const { written } = textEncoder.encodeInto(text, encoded);
     new Uint8Array(memoryOf().buffer, at, most).set(encoded.subarray(0, written));
@@ -84,8 +46,6 @@ export function exportsSink(wasm, memoryOf = () => wasm.memory) {
   };
 }
 
-// A sink that keeps its calls, as `[name, ...arguments]`, until `flush`
-// hands any it kept to `send` as one list, in order, or `take` returns them.
 export function messageSink(send) {
   let kept = [];
   const sink = Object.fromEntries(sinkCalls.map((name) => [name, (...call) => kept.push([name, ...call])]));
@@ -106,10 +66,9 @@ export function modifiersOf(event) {
   return bits;
 }
 
-// A key that types a character, rather than naming a key or a dead key,
-// and that no shortcut modifier turns into a command.
 function typedCharacter(event) {
   if (event.ctrlKey || event.metaKey || event.isComposing) return null;
+  // Named keys, such as "Enter" and "Dead", are longer.
   return [...event.key].length === 1 ? event.key : null;
 }
 
@@ -161,15 +120,13 @@ export class InputRecorder {
     this.listeners = [];
   }
 
-  // The bytes to send since the last record, or null when nothing changed
-  // the application has to hear of: the stream's header comes first. They
-  // are copied, since the client writes the next record in their place.
   takeRecord(now = performance.now()) {
     const bounds = this.canvas.getBoundingClientRect();
     this.wasm.zuiWebMeasure(bounds.width, bounds.height, globalThis.devicePixelRatio ?? 1);
     const count = this.wasm.zuiWebTakeRecord(now);
     if (count < 0) throw new Error(`a record was too large to send: ${this.errorName()}`);
     if (count === 0) return null;
+    // Copied, since the client writes the next record in its place.
     return new Uint8Array(this.wasm.memory.buffer, this.wasm.zuiWebRecordBytes() >>> 0, count).slice();
   }
 
@@ -188,8 +145,7 @@ export class InputRecorder {
     report(event.pointerId, this.kindOf(event), event.button, x, y, event.pressure, event.tiltX, event.tiltY, event.timeStamp);
   }
 
-  // A press of a second mouse button while one is held arrives as a move
-  // whose `button` names it.
+  // A second mouse button, while one is held, arrives as a move.
   pointerMoved(event) {
     if (event.button >= 0) {
       const pressed = (event.buttons & buttonsBit(event.button)) !== 0;

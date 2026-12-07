@@ -1,23 +1,3 @@
-// The tour in a Web Worker, behind the page. The page sends
-//
-//   { type: "start", wasm, steadyTimings }    the tour's module, as bytes, and
-//                                             whether to time its frames on a
-//                                             steady stopwatch, as natively
-//   { type: "frame", now, previousDraw,       its clock and how long it took to
-//     records }                               draw the frame before, in
-//                                             milliseconds, and the records
-//                                             written since the last; the
-//                                             tour declares a frame only if
-//                                             one is due
-//
-// and the worker answers `{ type: "ready" }` once its threads have started,
-// then `{ type: "frame", bytes, tasks, frameMicroseconds, wakeAt }` for
-// each: the frame's wire bytes, empty before the first record or when none
-// was due, how many tasks the tour has started, finished and been refused,
-// the microseconds its strip shows the newest frame took to declare, and
-// the instant on the page's clock by which to send the next, 0 for at once
-// and Infinity for not before input. A failure is `{ type: "failed", error }`.
-
 import { importedMemoryLimits, startThreads } from "./shared_module.mjs";
 import { parentPort } from "./worker_port.mjs";
 

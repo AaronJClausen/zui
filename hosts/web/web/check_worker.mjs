@@ -1,16 +1,3 @@
-// node check_worker.mjs <client wasm> <tour worker wasm> <tour-frames>
-//
-// Runs the tour in a worker, as the page will: on each tick, the
-// page's clock, a made-up time for drawing the frame before, and the
-// records the client wrote of the mouse crossing each of thirteen of the
-// tour's screens, each shown by its title through the command palette. Then `tour-frames`
-// runs the tour natively on the same ticks, and the worker's frames must be
-// its bytes, the tour's tasks must have run alike, and the client must
-// decode every frame. Both time the tour's frames on a steady stopwatch,
-// since frames that show real timings differ from run to run; the page's
-// check, `check_site.mjs`, sees the real ones. Exits with 1 on the first
-// difference.
-
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,7 +27,6 @@ async function fail(message) {
 const watchdog = setTimeout(() => fail(`not done after ${watchdogMilliseconds / 1000} s`), watchdogMilliseconds);
 
 const clientModule = await WebAssembly.compile(await readFile(clientPath));
-// Node has no canvas, and the check draws nothing.
 const client = (await WebAssembly.instantiate(clientModule, importsDrawingNothing(clientModule))).exports;
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
@@ -68,8 +54,6 @@ function type(text) {
   client.zuiWebTyped(written);
 }
 
-// Over a screen's first three ticks: Ctrl+K opens the command palette, its
-// title is typed into the palette's query, and Enter shows it.
 function showScreen(index, step, now) {
   if (step === 0) {
     key(true, "Control", now);
@@ -91,8 +75,6 @@ function takeRecord(now) {
   return new Uint8Array(client.memory.buffer, client.zuiWebRecordBytes() >>> 0, count).slice();
 }
 
-// Decodes `bytes`, the next of the worker's stream, and returns how many
-// frames they completed.
 function decodeInClient(bytes) {
   const room = client.zuiWebRoomFor(bytes.length) >>> 0;
   if (room === 0) throw new Error(`the client had no room for ${bytes.length} bytes: ${clientError()}`);
@@ -115,6 +97,7 @@ let tasks = null;
 let frameMicroseconds = 0;
 const startedAt = performance.now();
 try {
+  // Real timings differ from run to run.
   worker.post({ type: "start", wasm: await readFile(tourPath), steadyTimings: true });
   await inbox.expect("ready");
   for (let tick = 1; tick <= screens * framesPerScreen; tick += 1) {

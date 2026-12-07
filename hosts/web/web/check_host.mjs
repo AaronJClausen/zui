@@ -1,27 +1,3 @@
-// node check_host.mjs <chromium> <tour directory>
-//
-// Serves the tour on `zui_web.Host`, as `zig build tour` writes it,
-// cross-origin isolated, and opens it in headless Chromium, reading the
-// worker the tour runs in through the DevTools protocol. The worker must
-// draw the tour on the canvas the page transferred to it, at the canvas's
-// size; idle, take no turns but the tour's once-a-second heartbeat while
-// the display runs on; take the input the page sends it, so the mouse over
-// a row of the rail shows the pointer the tour asks for on the page's
-// canvas, Ctrl+PageDown draws the next screen and the command palette,
-// which Ctrl+K opens, shows a page by its title; when its WebGL context is lost
-// through `WEBGL_lose_context` and restored, draw that screen again; keep a
-// frame clock whose refresh is the animation frames' the page sees, and
-// draw no more frames than the display gave animation frames; take one
-// `.redraw` for a resize, a restored context and a page shown again; hear
-// the page's settings first, its system accent color among them, then
-// each change: an emulated dark scheme darkens the canvas and a light one
-// lightens it, more contrast changes it, a right-to-left document leaves
-// the English tour left to right, and reduced motion stills Sea state 9's wall; while another tab hides the page, draw nothing; place the
-// page's hidden text field at the caret of a field of Settings, which
-// a click in the field focuses again and through which a typed key and an
-// IME's composition reach the tour once each; and
-// copy to and read from the page's clipboard, with the permission granted.
-
 import { readdir } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { openHeadlessPage } from "./headless_page.mjs";
@@ -118,14 +94,12 @@ await inWorker(`(() => {
     kept[name] = canvasPixels();
     return kept[name].length;
   };
-  // From 0, black, to 255, white, over the canvas.
   globalThis.meanLuminance = () => {
     const pixels = canvasPixels();
     let sum = 0;
     for (const pixel of pixels) sum += 0.2126 * (pixel & 0xff) + 0.7152 * ((pixel >>> 8) & 0xff) + 0.0722 * ((pixel >>> 16) & 0xff);
     return sum / pixels.length;
   };
-  // The share of the canvas's pixels that differ from those kept as \`name\`.
   globalThis.differingFrom = (name) => {
     const now = canvasPixels();
     const then = kept[name];
@@ -165,18 +139,15 @@ await evaluate(`(() => {
 
 const animationSettleMilliseconds = 1_000;
 const idleMilliseconds = 2_000;
-// The tour's heartbeat refreshes its strip each whole second, and a wait of
-// two seconds can span three, and of one second two.
+// A wait can span one more of the tour's once-a-second heartbeats.
 const heartbeatTurnsMost = (milliseconds) => Math.floor(milliseconds / 1000) + 1;
 const idleTurnsMost = heartbeatTurnsMost(idleMilliseconds);
 const quietMilliseconds = 1_000;
-const quietTurnsMost = 2;
+const quietTurnsMost = heartbeatTurnsMost(quietMilliseconds);
 const animationFramesFewest = 30;
 
-// A frame drawn after a key proves nothing on a screen that runs live, so on
-// a busy machine the worker can take the last screen change, and animate it,
-// after the check has moved on. A worker that never sleeps never goes quiet,
-// and fails the measurement that follows.
+// On a busy machine, the worker can take and animate the last screen change
+// this late. One that never sleeps fails the measurement that follows.
 async function untilWorkerQuiet() {
   for (let waited = 0; waited < settleMilliseconds; waited += quietMilliseconds) {
     const before = await inWorker("zuiHost.turns");
@@ -216,24 +187,12 @@ async function chord(key, code, windowsVirtualKeyCode) {
 
 const screenChangeFewest = 0.05;
 
-// A frame drawn after a chord can be the heartbeat's, before the worker
-// took the chord, and the tour takes one screen change from a record:
-// the next chord waits until the canvas shows another screen.
-async function expectScreenChangedBy(what, act) {
-  await inWorker("keepPixels('before the chord')");
-  await expectDrawnAfter(what, act);
-  await waitUntil(async () => (await inWorker("differingFrom('before the chord')")) > screenChangeFewest, `the canvas showed the same screen after ${what}`);
-}
-
 const textFieldFocused = () => evaluate(`document.activeElement?.tagName === "TEXTAREA"`);
 async function pressKey(key, code, windowsVirtualKeyCode) {
   await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode });
 }
 
-// Shows the page titled `title` wherever the rail lists it: Ctrl+K opens
-// the command palette with its query focused, the title typed leaves that
-// page first, and Enter chooses it, closing the palette and its text field.
 async function showPage(title) {
   await chord("k", "KeyK", 75);
   await waitUntil(textFieldFocused, `Ctrl+K did not focus the command palette's query, to show ${title}`);
@@ -247,11 +206,9 @@ async function showPage(title) {
   await waitUntil(async () => (await inWorker("differingFrom('the palette')")) > screenChangeFewest, `the canvas did not change after the command palette chose ${title}`);
 }
 
-// The tour opens on the Dashboard; the Handbook waits for its user.
 await showPage("Handbook");
 const handbookIdle = await idleTurns("the Handbook");
 
-// Down the rail's column, wherever its rows lie, until one shows the pointer.
 const railColumn = 50;
 const railStep = 16;
 const cursorPatienceMilliseconds = 500;
@@ -274,11 +231,9 @@ await expectDrawnAfter("Ctrl+PageDown", () => chord("PageDown", "PageDown", 34))
 await waitUntil(async () => (await inWorker("differingFrom('handbook')")) > screenChangeFewest, "the canvas still showed the Handbook after Ctrl+PageDown");
 const nextScreenChange = await inWorker("differingFrom('handbook')");
 
-// Settings waits for its user too.
 await showPage("Settings");
 const settingsIdle = await idleTurns("Settings");
 
-// The host's clock is the animation frames', so it measures what the page sees.
 await waitUntil(async () => (await inWorker("zuiHost.module.zuiTourRefreshNanosecondsForCheck()")) > 0, "the host measured no refresh");
 const refreshMilliseconds = (await inWorker("zuiHost.module.zuiTourRefreshNanosecondsForCheck()")) / 1e6;
 const displayHertz = handbookIdle.animation / (idleMilliseconds / 1000);
@@ -332,7 +287,6 @@ const lightLuminance = await inWorker("meanLuminance()");
 await expectSetting("theme", "dark", () => emulateMedia({ "prefers-color-scheme": "dark" }));
 await waitUntil(async () => (await inWorker("meanLuminance()")) < lightLuminance - luminanceChangeFewest, "the canvas did not darken again when the page preferred a dark scheme");
 
-// High contrast draws the muted text and the borders in the text's color.
 const contrastChangeFewest = 0.005;
 await pause(300);
 await inWorker("keepPixels('normal contrast')");
@@ -348,18 +302,15 @@ const rightToLeftDocumentChange = await inWorker("differingFrom('left to right')
 if (rightToLeftDocumentChange > keptScreenChangeMost) await fail(`${(rightToLeftDocumentChange * 100).toFixed(1)}% of the canvas changed when the page's direction became right to left, though the tour shows English, which reads left to right`);
 await expectSetting("direction", "left_to_right", () => evaluate(`(document.documentElement.removeAttribute("dir"), true)`));
 
-// The tour shows neither, so they are checked as far as the worker.
 await expectSetting("reduced_transparency", "true", () => emulateMedia({ "prefers-reduced-transparency": "reduce" }));
 await expectSetting("reduced_transparency", "false", () => emulateMedia({ "prefers-reduced-transparency": "no-preference" }));
-// Nothing in the protocol changes `navigator.language` for a page already
-// loaded, so the page's is replaced, as a change of the user's would be.
+// The protocol cannot change `navigator.language` for a loaded page.
 const otherLanguage = "ar-EG";
 await expectSetting("locale", otherLanguage, () => evaluate(`(Object.defineProperty(navigator, "language", { value: ${JSON.stringify(otherLanguage)}, configurable: true }), dispatchEvent(new Event("languagechange")), true)`));
 await expectSetting("locale", pageMeasured.locale, () => evaluate(`(delete navigator.language, dispatchEvent(new Event("languagechange")), true)`));
 await expectSetting("text_scale", "1.25", () => evaluate(`(document.documentElement.style.fontSize = "20px", true)`));
 await expectSetting("text_scale", "1", () => evaluate(`(document.documentElement.style.removeProperty("font-size"), true)`));
 
-// Another tab in front hides the page and takes the window's focus.
 await pause(300);
 await inWorker("keepPixels('before hidden')");
 const { targetId: otherTab } = await send("Target.createTarget", { url: "about:blank" });
@@ -382,13 +333,10 @@ const shownChange = await inWorker("differingFrom('before hidden')");
 if (shownChange > keptScreenChangeMost) await fail(`once the page was shown again, ${(shownChange * 100).toFixed(1)}% of the canvas differs from before it was hidden`);
 await send("Target.closeTarget", { targetId: otherTab });
 
-// Sea state 9, which "make waves" in the command palette shows, turns its
-// wall in a wave unless motion is reduced.
+// Shows Sea state 9, whose wall moves unless motion is reduced.
 await showPage("make waves");
-// How often the worker draws the wall is the machine's: CI's software
-// rendering draws it a few times a second, a twentieth of the display's
-// rate. That it moves is not: the worker takes more turns than the
-// heartbeat could, and the wall is drawn somewhere else by the end.
+// CI's software rendering draws the wall only a few times a second, so its
+// turns are compared with the heartbeat's, not with the display's rate.
 const movingMilliseconds = 4_000;
 const movingTurnsFewest = heartbeatTurnsMost(movingMilliseconds) + 1;
 const wallMovedFewest = screenChangeFewest;
@@ -433,10 +381,6 @@ if (stillWallChange > keptScreenChangeMost) await fail(`${(stillWallChange * 100
 await expectSetting("reduced_motion", "false", () => emulateMedia({ "prefers-reduced-motion": "no-preference" }));
 const movingAgain = await expectWallMoving(" once motion was no longer reduced");
 
-// Back on Settings, Tab reaches its first field, whose caret the page
-// places its hidden text field at; once a press on the title bar has taken
-// the focus away, a click in that field gives it the focus again, and the
-// page its hidden field there.
 async function click({ x, y }) {
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });

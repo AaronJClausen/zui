@@ -1,19 +1,3 @@
-// node check_site.mjs <chromium> <site directory>
-//
-// Serves the published site as GitHub Pages does, without the headers that
-// make a page cross-origin isolated, and opens it in headless Chromium,
-// reading the worker the tour runs in on `zui_web.Host` through the DevTools
-// protocol. Its service worker must make it isolated, after one reload; the
-// worker must then draw the tour, which times its frames above 0 µs as the
-// tour's strip shows them. Idle, the worker must sleep as a native host
-// does, drawing only the tour's once-a-second heartbeat while the display
-// runs on, until input wakes it: the mouse over a row of the rail turns the
-// cursor to the pointer the tour asks for, Ctrl+PageDown draws the next
-// screen, and Telemetry, shown through the command palette Ctrl+K opens,
-// starts its producers' tasks, whose frames keep coming without input. On
-// Inspections, its gate photos must all load without input, and the worker
-// then sleep again.
-
 import { readdir } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { openHeadlessPage } from "./headless_page.mjs";
@@ -124,14 +108,10 @@ await evaluate(`(() => {
 
 const animationSettleMilliseconds = 1_000;
 const idleMilliseconds = 2_000;
-// The tour's heartbeat refreshes its strip each whole second, and a wait of
-// two seconds can span three.
+// Two seconds can span three of the tour's once-a-second heartbeats.
 const idleFramesMost = 3;
 const animationFramesFewest = 30;
 
-// The frames the tour drew, and the turns the worker took, while nothing
-// happened, which must be its heartbeat's alone while the page's display
-// kept running.
 async function idleFrames(screen) {
   await pause(animationSettleMilliseconds);
   const counts = async () => ({ ...(await inWorker("({ drawn: zuiHost.framesDrawn, turns: zuiHost.turns })")), animation: await evaluate("animationFramesSeen") });
@@ -169,9 +149,6 @@ async function pressKey(key, code, windowsVirtualKeyCode) {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode });
 }
 
-// Shows the page titled `title` wherever the rail lists it: Ctrl+K opens
-// the command palette with its query focused, the title typed leaves that
-// page first, and Enter chooses it, closing the palette and its text field.
 async function showPage(title) {
   await chord("k", "KeyK", 75);
   await waitUntil(textFieldFocused, `Ctrl+K did not focus the command palette's query, to show ${title}`);
@@ -185,11 +162,9 @@ async function showPage(title) {
   await waitUntil(async () => (await inWorker("canvasDigest()")) !== paletteDigest, `the canvas did not change after the command palette chose ${title}`);
 }
 
-// The tour opens on the Dashboard; the Handbook waits for its user.
 await showPage("Handbook");
 const handbookIdle = await idleFrames("the Handbook");
 
-// Down the rail's column, wherever its rows lie, until one shows the pointer.
 const railColumn = 50;
 const railStep = 16;
 const cursorPatienceMilliseconds = 500;
@@ -216,10 +191,8 @@ await showPage("Telemetry");
 await waitUntil(async () => (await inWorker("tasks().started")) > tasksBefore, "the tour started no tasks once it showed Telemetry");
 const telemetryTasks = await inWorker("tasks()");
 
-// How fast the worker draws is the machine's: a runner's software GPU draws
-// a few frames a second. What the host decides is not: it must schedule
-// the next turn as soon as a task's sleep ends, never wait for input while
-// a task is left, and keep drawing what the tasks deliver.
+// A runner's software GPU draws only a few frames a second, so the host's
+// schedules are checked, not how fast it draws.
 await inWorker(`(globalThis.schedulesSeen = [], zuiHost.onSchedule = (schedule) => schedulesSeen.push({ ...schedule, tasks: tasks() }), true)`);
 const schedulesSince = (from) =>
   inWorker(`schedulesSeen.slice(${from}).map(({ now, kind, atMilliseconds, tasks }) => ({
@@ -227,9 +200,8 @@ const schedulesSince = (from) =>
     tasksLeft: tasks.started - tasks.finished,
   }))`);
 
-// Telemetry's rates publish 30 times a second, so each of the host's waits
-// ends by the next publication.
 const producerMilliseconds = 2_000;
+// Telemetry's rates publish 30 times a second.
 const producerPeriodMilliseconds = 1000 / 30;
 const producedFramesFewest = 2;
 const telemetryFramesBefore = await inWorker("zuiHost.framesDrawn");
@@ -240,8 +212,7 @@ if (telemetryFrames < producedFramesFewest) await fail(`Telemetry drew ${telemet
 const telemetryLongestWait = Math.max(...telemetrySchedules.map((schedule) => schedule.waitMilliseconds));
 if (telemetryLongestWait > producerPeriodMilliseconds + 1) await fail(`the host waited ${telemetryLongestWait.toFixed(1)} ms between Telemetry's publications, ${producerPeriodMilliseconds.toFixed(1)} ms apart`);
 
-// The port model's producer steps the model for as long as the tour runs,
-// so it is the one task that never finishes.
+// The port model's producer runs as long as the tour.
 const tasksForTheTourLifetime = 1;
 const photoSchedulesFrom = (await inWorker("schedulesSeen.length")) - 1;
 await showPage("Inspections");

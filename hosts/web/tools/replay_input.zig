@@ -1,11 +1,3 @@
-//! ```sh
-//! replay-input <records path> <stream path>
-//! ```
-//! Runs the tour on the records the browser's client wrote, as a
-//! `zui_wire.Host` reads them, checks each against the input the browser
-//! was given, and writes the frames the tour drew as the wire renderer
-//! sends them.
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_wire = @import("zui_wire");
@@ -14,14 +6,10 @@ const kit = tour_session.kit;
 const Ui = tour_session.Ui;
 const Screen = kit.Screen;
 
-/// On Vessels' row of the rail, on a canvas 1280 by 800 CSS pixels; the
-/// first frame checks it lies there.
 const rail_entry: [2]f32 = .{ 50, 284 };
 const rail_entry_screen: Screen = .vessels;
 const rail_entry_id: zui.Id = kit.rail_screens_id.indexedChild("item", kit.rail.rowOf(rail_entry_screen));
 
-/// What one record must hold, its events' instants and scancodes left out,
-/// and what the tour must have done with it.
 const ExpectedRecord = struct {
     viewport: [2]f32 = .{ 1280, 800 },
     scale: [2]f32 = @splat(1.25),
@@ -166,7 +154,7 @@ fn expectRecord(index: usize, expected: *const ExpectedRecord, sent: *const Ui.F
     };
     if (matches) return;
     std.debug.print("record {d} holds:\n", .{index});
-    for (sent.events) |event| std.debug.print("  {any}\n", .{withoutInstant(event)});
+    for (sent.events) |event| std.debug.print("  {any}\n", .{withoutBrowserChosenValues(event)});
     std.debug.print("but the browser was given:\n", .{});
     for (expected.events) |event| std.debug.print("  {any}\n", .{event});
     return error.RecordDiffers;
@@ -176,19 +164,15 @@ fn sameEvent(sent: zui.Event, wanted: zui.Event) bool {
     if (std.meta.activeTag(sent) != std.meta.activeTag(wanted)) return false;
     return switch (sent) {
         .text => |typed| std.mem.eql(u8, typed, wanted.text),
-        .key_down, .key_up => |sent_key| sent_key.scancode != 0 and std.meta.eql(withoutInstant(sent), wanted),
-        .pointer_down, .pointer_up => |pressed| (pressed.pointer.kind == .mouse or pressed.pointer.id != .mouse) and std.meta.eql(withoutInstant(sent), wanted),
-        else => std.meta.eql(withoutInstant(sent), wanted),
+        .key_down, .key_up => |sent_key| sent_key.scancode != 0 and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
+        .pointer_down, .pointer_up => |pressed| (pressed.pointer.kind == .mouse or pressed.pointer.id != .mouse) and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
+        else => std.meta.eql(withoutBrowserChosenValues(sent), wanted),
     };
 }
 
-/// The id the expected records give every touch, whatever the browser
-/// numbered it.
 const touch_id: zui.PointerId = @enumFromInt(1);
 
-/// `event` as the expected records hold it: at `Instant.zero`, with no
-/// scancode and with `touch_id` for a touch, which are the browser's own.
-fn withoutInstant(event: zui.Event) zui.Event {
+fn withoutBrowserChosenValues(event: zui.Event) zui.Event {
     var copy = event;
     switch (copy) {
         .pointer_down, .pointer_up => |*pressed| {

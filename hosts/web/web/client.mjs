@@ -1,12 +1,3 @@
-// The client, `zui-web.wasm`, started and handed the tour's fonts: each
-// TrueType font that `truetype-fonts.json` lists, in the order the tour
-// added them. Without them, it draws no text. Given a canvas, it draws
-// on it through `zui_gpu_webgl`'s executor, the canvas registered by
-// `canvasId`, which no other client on the page may share.
-//
-//   const { wasm, errorName } = await startClient({ canvas, canvasId: 1 });
-//   const withoutText = await startClient({ fonts: false, canvas: other, canvasId: 2 });
-
 import { registerCanvas, webgl2Imports } from "./webgl2_backend.mjs";
 
 export async function startClient({ fonts = true, canvas = null, canvasId = 0 } = {}) {

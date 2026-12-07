@@ -1,24 +1,14 @@
-// A text field the page places, unseen, over the caret of the element that
-// takes text, so the browser's IME composes there, as it would in a field of
-// the page's own. While the field has the focus, the canvas hears no keys:
-// the field sends each key to the sink as the canvas would, but a key's text
-// comes only from what the field took (`input`, or `compositionend` for an
-// IME's), so a printable key's text reaches the sink once.
-//
-//   const field = new HiddenTextField(canvas, sink, () => sink.flush());
-//   field.place([x, y, width, height]); // the caret, in CSS pixels from the canvas's top-left
-//   field.place(null); // the canvas takes the focus back
-
 import { modifiersOf } from "./input_recorder.mjs";
 
-// The keys the field must not act on itself: what would move the focus away,
-// break a line, or reach the browser's own shortcuts.
-function keepsFromField(event) {
+function browserMustNotActOn(event) {
   if (event.key === "Tab" || event.key === "Enter" || event.key === "Escape") return true;
+  // Ctrl+V pastes through the field.
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() !== "v") return true;
   return false;
 }
 
+// Text comes only from the field's `input` and `compositionend`, never from
+// its keys, so it arrives once.
 export class HiddenTextField {
   constructor(canvas, sink, onEventHeard = () => {}) {
     this.canvas = canvas;
@@ -50,8 +40,7 @@ export class HiddenTextField {
     this.listen(this.field, "keyup", (event) => this.key(event, false));
     this.listen(this.field, "input", (event) => this.input(event));
     this.listen(this.field, "compositionend", (event) => this.compositionEnded(event));
-    // A press on the canvas takes the focus, which the field takes back while
-    // a caret is still placed.
+    // A press on the canvas takes the focus from the field.
     this.listen(canvas, "pointerup", () => this.focusWhilePlaced());
   }
 
@@ -70,8 +59,6 @@ export class HiddenTextField {
     this.field.remove();
   }
 
-  // `caret` is `[x, y, width, height]` in CSS pixels from the canvas's
-  // top-left, or null.
   place(caret) {
     this.caret = caret;
     if (caret === null) {
@@ -97,12 +84,12 @@ export class HiddenTextField {
 
   key(event, down) {
     if (event.isComposing || event.keyCode === 229) return;
-    if (keepsFromField(event)) event.preventDefault();
+    if (browserMustNotActOn(event)) event.preventDefault();
     this.sink.key(down, event.key, event.code, modifiersOf(event), event.repeat, event.timeStamp);
   }
 
-  // A composition's text arrives whole at its end, so its steps are left out.
   input(event) {
+    // `compositionend` brings a composition's text whole.
     if (event.isComposing || event.inputType === "insertCompositionText") return;
     if (["insertText", "insertFromPaste", "insertFromDrop", "insertReplacementText"].includes(event.inputType)) {
       const text = event.data ?? this.field.value;

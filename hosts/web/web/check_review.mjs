@@ -1,11 +1,3 @@
-// node check_review.mjs <chromium> <review directory>
-//
-// Serves the appearance review on `zui_web.Host`, as `zig build review`
-// writes it, cross-origin isolated, and opens it in headless Chromium,
-// reading the worker the review runs in through the DevTools protocol.
-// The worker must draw the review on the canvas the page transferred to
-// it, in more colors than a blank or failed page shows.
-
 import { readdir } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { openHeadlessPage } from "./headless_page.mjs";

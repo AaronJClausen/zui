@@ -1,22 +1,6 @@
-// A WebAssembly module on memory shared with the workers its tasks take
-// turns on, each running the module again on a stack of its own
-// (`task_thread.mjs`).
-//
-//   const memory = new WebAssembly.Memory(importedMemoryLimits(bytes));
-//   await startThreads(module, memory, {
-//     count: exports.zuiWebThreadCount(),
-//     stackTop: (index) => exports.zuiWebThreadStackTop(index) >>> 0,
-//     threadLocalStorage: (index) => exports.zuiWebThreadLocalStorage(index) >>> 0,
-//     entry: "zuiWebRunThread",
-//     forwarded: ["zuiWebHostWake"],
-//     onCall: (name) => exports.zuiWebHostAnswerWake(),
-//     onFailure: (error) => stop(error),
-//   });
-
 import { startWorker } from "./worker_port.mjs";
 
-// The limits of the memory the module imports, which a shared memory must
-// be given exactly.
+// A shared memory needs a maximum no larger than the module declares.
 export function importedMemoryLimits(wasm) {
   let at = 8;
   const byte = () => wasm[at++];
@@ -58,10 +42,6 @@ export function importedMemoryLimits(wasm) {
   throw new Error("the module imports no memory");
 }
 
-// Starts `count` threads, each calling `entry` with its index, and
-// resolves once all have started. A thread's call of an import named in
-// `forwarded` is `onCall(name)` here; a thread that fails is
-// `onFailure(error)`.
 export async function startThreads(module, memory, { count, stackTop, threadLocalStorage, entry, forwarded = [], onCall = () => {}, onFailure = () => {} }) {
   const started = [];
   for (let index = 0; index < count; index += 1) {

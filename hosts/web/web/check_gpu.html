@@ -43,8 +43,6 @@
   };
   ({ instance } = await WebAssembly.instantiate(await (await fetch("browser_tests.wasm")).arrayBuffer(), { ...webgl2Imports(memory), zui_test: testImports }));
 
-  // Runs test `index`, and answers its name, how it ended and what it
-  // printed; a test that panics leaves the instance unusable.
   window.runTest = (index) => {
     running = null;
     try {
@@ -52,6 +50,7 @@
     } catch (error) {
       running ??= { name: `test ${index}`, outcome: null, printed: "" };
       running.outcome ??= `trapped: ${error.message}`;
+      // A panic leaves the instance unusable.
       running.trapped = true;
     }
     return running;

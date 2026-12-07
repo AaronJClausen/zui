@@ -1,12 +1,3 @@
-//! zui's appearance review in the browser: on `zui_web.Host`, in a
-//! dedicated worker that draws through `zui_webgl.Renderer` on the canvas
-//! its page transferred, in TrueType fonts. The worker calls `zuiWebRun`
-//! once. A page keeps no files, so its verdicts last while it is open.
-//!
-//! ```sh
-//! zig build review   # writes the page to zig-out/review; serve it cross-origin isolated
-//! ```
-
 const zui_app = @import("zui_app");
 const zui_web = @import("zui_web");
 const zui_webgl = @import("zui_webgl");

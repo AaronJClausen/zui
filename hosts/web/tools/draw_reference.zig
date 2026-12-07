@@ -1,20 +1,3 @@
-//! ```sh
-//! draw-reference <stream path> <reference path> <with-text | without-text> <frame number>...
-//! draw-reference <stream path> <reference path> image-frame
-//! ```
-//! Draws each frame named with the CPU reference, keeping only the
-//! commands the browser's client draws, and its text only `with-text`, in
-//! the fonts the tour added; or, for `image-frame`, `image_frame`'s frame
-//! alone, as frame 0, its image's texels `image_frame.texels`. A backdrop
-//! blur blurs what lies beneath it, as the browser's renderer does. It
-//! writes, little-endian, the kinds of primitive the renderer suite's
-//! tolerances name: their count (u8), and for each its tolerance in 8-bit
-//! levels (u8) and its name's length (u8) and bytes; then for each frame
-//! its number (u64), its width and height in pixels (u32 each), its RGBA
-//! pixels, and for each pixel the tolerance of the kinds that drew it
-//! (u8), 255 where nothing did, and the index of the kind drawn last (u8).
-//! Rows are bottom first, as WebGL reads them back.
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_wire = @import("zui_wire");
@@ -29,12 +12,11 @@ const Command = Ui.RenderCommand;
 
 const not_drawn = 255;
 
-/// What the browser's client draws of the tour's stream: every command
-/// but the images, which name textures the tour made and the client did not.
 fn isDrawnInBrowser(command: Command, draws_text: bool) bool {
     return switch (command.payload) {
         .rectangle, .border, .gradient, .shadow, .backdrop_blur, .material, .clip_begin, .clip_end, .transform_begin, .transform_end => true,
         .text => draws_text,
+        // The tour made the textures its images name, and the client has none of them.
         .image => false,
     };
 }
@@ -47,14 +29,12 @@ const NoImages = struct {
     }
 };
 
-/// `image_frame`'s one image, whatever its handle.
 const ImageFrameImages = struct {
     pub fn imageOf(_: ImageFrameImages, _: anytype) zui_draw.reference.Image {
         return .{ .width = image_frame.image_size[0], .height = image_frame.image_size[1], .texels = &image_frame.texels };
     }
 };
 
-/// Where each frame is drawn, and what each of its pixels was drawn by.
 const Drawing = struct {
     gpa: std.mem.Allocator,
     out: *std.Io.Writer,
@@ -100,6 +80,7 @@ const Drawing = struct {
         try out.writeInt(u64, number, .little);
         try out.writeInt(u32, size[0], .little);
         try out.writeInt(u32, size[1], .little);
+        // WebGL reads the bottom row first.
         for (0..size[1]) |from_bottom| {
             const row = size[1] - 1 - from_bottom;
             try out.writeAll(std.mem.sliceAsBytes(drawing.texels.items[row * size[0] ..][0..size[0]]));

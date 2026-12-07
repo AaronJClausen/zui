@@ -1,7 +1,3 @@
-// node check_gpu.mjs <chromium> <browser tests wasm> <webgl2 backend> <webgl2 layout>
-// Runs zui_gpu_webgl's browser suite in headless Chromium, a test at a
-// time, and fails unless every test passes or is skipped.
-
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openHeadlessPage } from "./headless_page.mjs";
@@ -35,8 +31,6 @@ try {
 }
 
 const testCount = await page.evaluate("testCount");
-// A step that succeeds has its output dropped by `zig build`, and one that
-// fails shows only its stderr.
 const failures = [];
 let passed = 0;
 let skipped = 0;
@@ -57,6 +51,7 @@ clearTimeout(watchdog);
 await page.close();
 for (const error of pageErrors) failures.push(`check_gpu: the page: ${error}`);
 if (failures.length > 0) {
+  // `zig build` shows only a failed step's stderr.
   for (const line of failures) console.error(line);
   console.error(`check_gpu: ${failures.length} failures; ${passed} of ${testCount} tests passed, ${skipped} skipped`);
   process.exit(1);

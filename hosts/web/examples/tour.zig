@@ -1,12 +1,3 @@
-//! zui's tour in the browser: on `zui_web.Host`, in a dedicated worker
-//! that draws through `zui_webgl.Renderer` on the canvas its page
-//! transferred, in TrueType fonts. The worker calls `zuiWebRun` once.
-//!
-//! ```sh
-//! zig build tour     # writes the page to zig-out/tour; serve it cross-origin isolated
-//! zig build site     # writes the same page to zig-out/site, as GitHub Pages publishes it
-//! ```
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
@@ -20,8 +11,6 @@ const Tour = zui_tour.App(.{ .Host = zui_web.Host, .Renderer = zui_webgl.Rendere
 pub const std_options = zui_web.worker.std_options;
 pub const os = zui_web.worker.os;
 
-/// The tour's tasks take turns on as many threads wherever it runs, since
-/// how many run at once changes what it draws.
 const task_threads = 16;
 
 export fn zuiWebRun() void {
@@ -31,15 +20,11 @@ export fn zuiWebRun() void {
 
 var running_tour: ?*Tour = null;
 
-/// What the tour's strip shows for its newest frame: the microseconds of
-/// its beginFrame, declaration and layout together.
 export fn zuiTourNewestFrameMicroseconds() f64 {
     const tour = running_tour orelse return 0;
     return tour.tour.perf.latest().totalMicroseconds();
 }
 
-/// The text the tour's records carried, in order, for a check to read:
-/// what fits of it.
 var text_received: [256]u8 = undefined;
 var text_received_len: usize = 0;
 
@@ -53,21 +38,15 @@ export fn zuiTourTextReceivedBytesForCheck() usize {
 
 var redraws_received: u32 = 0;
 
-/// How many `.redraw` events the tour's records carried, for a check to
-/// read.
 export fn zuiTourRedrawsReceivedForCheck() u32 {
     return redraws_received;
 }
 
-/// The host's frame clock, for a check to read: the display's refresh in
-/// nanoseconds, 0 before it is measured.
 export fn zuiTourRefreshNanosecondsForCheck() f64 {
     const tour = running_tour orelse return 0;
     return @floatFromInt(Tour.Host.zuiFrameClock(tour.host, .main).refresh_ns);
 }
 
-/// The number of the last frame the host's clock reports shown, 0 before
-/// any.
 export fn zuiTourLastShownFrameNumberForCheck() f64 {
     const tour = running_tour orelse return 0;
     const shown = Tour.Host.zuiFrameClock(tour.host, .main).shown orelse return 0;
@@ -88,7 +67,6 @@ fn keepTextReceived(record: *const zui.RecordBuilder) void {
 
 const PastedForCheck = zui.ServiceReply(256);
 
-/// The answers to `zuiTourPasteForCheck`, for a check to read.
 const PastesForCheck = struct {
     newest: ?PastedForCheck = null,
 
@@ -101,16 +79,12 @@ const PastesForCheck = struct {
 var pastes_for_check: PastesForCheck = .{};
 const text_copied_for_check = "zui \u{2713} copied from the worker";
 
-/// Copies `text_copied_for_check` through the host, as a check asks: false
-/// if the host refused.
 export fn zuiTourCopyForCheck() bool {
     const tour = running_tour orelse return false;
     Tour.Host.zuiClipboard.write(tour.host, text_copied_for_check) catch return false;
     return true;
 }
 
-/// Reads the clipboard through the host, as a check asks; its answer
-/// arrives later, as `zuiTourPastedForCheck` says.
 export fn zuiTourPasteForCheck() bool {
     const tour = running_tour orelse return false;
     pastes_for_check.newest = null;
@@ -118,8 +92,6 @@ export fn zuiTourPasteForCheck() bool {
     return true;
 }
 
-/// The newest paste's text, as a C string, its kind's name if it is not
-/// text, or an empty string before it arrives.
 export fn zuiTourPastedForCheck() [*:0]const u8 {
     const State = struct {
         var text: [PastedForCheck.capacity + 1]u8 = undefined;
@@ -131,8 +103,6 @@ export fn zuiTourPastedForCheck() [*:0]const u8 {
     return State.text[0..pasted.len :0];
 }
 
-/// The tour, its frames timed on the worker's clock: the `SteppedIo`'s
-/// stands still for all of a turn, so the strip would show 0 µs.
 const TourInWorker = struct {
     pub const Host = Tour.Host;
     pub const Renderer = Tour.Renderer;
@@ -144,6 +114,7 @@ const TourInWorker = struct {
     pub fn init(app: *TourInWorker, start: zui_app.Start(TourInWorker)) !void {
         app.sources = &app.tour.tour.sources;
         try app.tour.init(Tour.startOf(start));
+        // `SteppedIo`'s clock stands still during a turn, so the strip would show 0 µs.
         app.tour.stopwatch = .{ .clock = zui_web.worker.millisecondsNow };
         running_tour = &app.tour;
     }
