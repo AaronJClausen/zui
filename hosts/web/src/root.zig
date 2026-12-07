@@ -342,9 +342,9 @@ test "a browser's pointers, buttons and wheel are zui's" {
     try testing.expectEqual(zui.PointerKind.touch, browser_input.pointerKind(1));
     try testing.expectEqual(zui.Button.secondary, browser_input.button(2));
     try testing.expectEqual(null, browser_input.button(3));
-    try testing.expectEqualDeep([2]f32{ 0, 40 }, browser_input.wheelDelta(.{ 0, 3 }, 1, .{ 800, 600 }));
-    try testing.expectEqualDeep([2]f32{ -800, 600 }, browser_input.wheelDelta(.{ -1, 1 }, 2, .{ 800, 600 }));
-    try testing.expectEqualDeep([2]f32{ 2.5, 120 }, browser_input.wheelDelta(.{ 2.5, 120 }, 0, .{ 800, 600 }));
+    try testing.expectEqualDeep([2]f32{ 0, 40 }, browser_input.wheelDeltaInCssPixels(.{ 0, 3 }, 1, .{ 800, 600 }));
+    try testing.expectEqualDeep([2]f32{ -800, 600 }, browser_input.wheelDeltaInCssPixels(.{ -1, 1 }, 2, .{ 800, 600 }));
+    try testing.expectEqualDeep([2]f32{ 2.5, 120 }, browser_input.wheelDeltaInCssPixels(.{ 2.5, 120 }, 0, .{ 800, 600 }));
 }
 
 test "every cursor has a CSS name of its own" {

@@ -39,14 +39,14 @@ pub const WheelDeltaMode = enum(u32) { pixel = 0, line = 1, page = 2 };
 
 /// Browsers that count the wheel in lines count three a notch, and a
 /// notch scrolls 40 layout units.
-pub const wheel_line_units: f32 = 40.0 / 3.0;
+pub const wheel_line_css_pixels: f32 = 40.0 / 3.0;
 
 /// A wheel's delta in layout units, from one in the mode it was reported in.
-pub fn wheelDelta(delta: [2]f32, browser_delta_mode: u32, viewport: [2]f32) [2]f32 {
+pub fn wheelDeltaInCssPixels(delta: [2]f32, browser_delta_mode: u32, css_size: [2]f32) [2]f32 {
     const units_per_step: [2]f32 = switch (std.enums.fromInt(WheelDeltaMode, browser_delta_mode) orelse .pixel) {
         .pixel => .{ 1, 1 },
-        .line => .{ wheel_line_units, wheel_line_units },
-        .page => viewport,
+        .line => .{ wheel_line_css_pixels, wheel_line_css_pixels },
+        .page => css_size,
     };
     return .{ delta[0] * units_per_step[0], delta[1] * units_per_step[1] };
 }

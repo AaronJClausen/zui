@@ -33,10 +33,10 @@ var task_threads: u32 = 0;
 /// `zui_app.runWith` takes. Called once, before the worker starts the
 /// threads.
 pub fn setup(options: Options) !zui_app.Setup {
-    thread_memory = try .init(shared_memory.growing_allocator, options.task_threads);
-    stepped = try .init(shared_memory.growing_allocator, shared_memory.futex_io, .{ .thread_count = options.task_threads });
+    thread_memory = try .init(shared_memory.never_freeing_allocator, options.task_threads);
+    stepped = try .init(shared_memory.never_freeing_allocator, shared_memory.futex_io, .{ .thread_count = options.task_threads });
     task_threads = options.task_threads;
-    return .{ .gpa = shared_memory.growing_allocator, .io = stepped.io() };
+    return .{ .gpa = shared_memory.never_freeing_allocator, .io = stepped.io() };
 }
 
 /// Keeps `err` for the worker, which reports it once `zuiWebRun` returns
@@ -58,7 +58,7 @@ fn dropLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []
 /// the application, so one allocator alone grows the memory.
 pub const os = struct {
     pub const heap = struct {
-        pub const page_allocator = shared_memory.growing_allocator;
+        pub const page_allocator = shared_memory.never_freeing_allocator;
     };
 };
 

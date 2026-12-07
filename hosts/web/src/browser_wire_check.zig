@@ -21,7 +21,7 @@ export fn zuiWebCheckInit() bool {
 /// frame the application drew written whole only when every value decoded
 /// is the value drawn.
 export fn zuiWebNewestFrameDigest() u64 {
-    const frame = browser.newest orelse return 0;
+    const frame = browser.newest_frame orelse return 0;
     var buffer: [4096]u8 = undefined;
     var hashing: std.Io.Writer.Hashing(std.hash.Wyhash) = .initHasher(.init(0), &buffer);
     encoder.writeKeyFrame(&hashing.writer, frame) catch unreachable;

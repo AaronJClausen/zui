@@ -542,7 +542,7 @@ pub fn HostOn(comptime Platform: type) type {
         pub fn wheel(self: *Self, css_position: [2]f32, delta: [2]f32, browser_delta_mode: u32, at_milliseconds: f64) void {
             self.deliver(.{ .wheel = .{
                 .position = css_position,
-                .delta = browser_input.wheelDelta(delta, browser_delta_mode, self.canvas_css_size),
+                .delta = browser_input.wheelDeltaInCssPixels(delta, browser_delta_mode, self.canvas_css_size),
                 .at = browser_input.instant(at_milliseconds),
             } });
         }
@@ -1054,7 +1054,7 @@ test "an input batch becomes the next record's events in layout units at the pag
     try testing.expectEqual(zui.PointerKind.touch, events[1].pointer_down.pointer.kind);
     try testing.expectEqualDeep([2]f32{ 10, 10 }, events[1].pointer_down.pointer.position);
     try testing.expectEqual(0.5, events[1].pointer_down.pointer.pressure);
-    try testing.expectEqualDeep([2]f32{ 0, 3 * browser_input.wheel_line_units / 1.5 }, events[2].wheel.delta);
+    try testing.expectEqualDeep([2]f32{ 0, 3 * browser_input.wheel_line_css_pixels / 1.5 }, events[2].wheel.delta);
     try testing.expectEqual(zui.Key.a, events[3].key_down.key);
     try testing.expect(events[3].key_down.modifiers.shift);
     try testing.expectEqualStrings("hé", events[4].text);

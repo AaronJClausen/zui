@@ -23,7 +23,7 @@ comptime {
 }
 
 const thread_count = TourSession.thread_count;
-const growing_allocator = shared_memory.growing_allocator;
+const never_freeing_allocator = shared_memory.never_freeing_allocator;
 
 var stepped: SteppedIo = undefined;
 var session: TourSession = undefined;
@@ -45,9 +45,9 @@ export fn zuiTourInit(steady_timings: bool) bool {
 }
 
 fn initialize(stopwatch: tour_session.Stopwatch) !void {
-    thread_memory = try .init(growing_allocator, thread_count);
-    stepped = try .init(growing_allocator, shared_memory.futex_io, .{ .thread_count = thread_count });
-    try session.init(growing_allocator, &stepped, .{ .stopwatch = stopwatch });
+    thread_memory = try .init(never_freeing_allocator, thread_count);
+    stepped = try .init(never_freeing_allocator, shared_memory.futex_io, .{ .thread_count = thread_count });
+    try session.init(never_freeing_allocator, &stepped, .{ .stopwatch = stopwatch });
 }
 
 export fn zuiTourThreadCount() u32 {

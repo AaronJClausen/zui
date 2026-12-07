@@ -87,23 +87,23 @@ fn futexWake(_: ?*anyopaque, futex: *const u32, max_waiters: u32) void {
 /// starts it. A module that also allocates through
 /// `std.heap.page_allocator` names this one as its root's
 /// `os.heap.page_allocator`, so nothing else grows the memory under it.
-pub const growing_allocator: std.mem.Allocator = .{ .ptr = undefined, .vtable = &.{
-    .alloc = growingAlloc,
+pub const never_freeing_allocator: std.mem.Allocator = .{ .ptr = undefined, .vtable = &.{
+    .alloc = neverFreeingAlloc,
     .resize = std.mem.Allocator.noResize,
     .remap = std.mem.Allocator.noRemap,
     .free = std.mem.Allocator.noFree,
 } };
 
-var growing_end: usize = 0;
+var never_freeing_end: usize = 0;
 
-fn growingAlloc(_: *anyopaque, len: usize, alignment: std.mem.Alignment, _: usize) ?[*]u8 {
+fn neverFreeingAlloc(_: *anyopaque, len: usize, alignment: std.mem.Alignment, _: usize) ?[*]u8 {
     const page_bytes = std.wasm.page_size;
-    if (growing_end == 0) growing_end = @wasmMemorySize(0) * page_bytes;
-    const start = alignment.forward(growing_end);
+    if (never_freeing_end == 0) never_freeing_end = @wasmMemorySize(0) * page_bytes;
+    const start = alignment.forward(never_freeing_end);
     const end = start + len;
     const pages_held = @wasmMemorySize(0);
     const pages_needed = std.math.divCeil(usize, end, page_bytes) catch unreachable;
     if (pages_needed > pages_held and @wasmMemoryGrow(0, pages_needed - pages_held) < 0) return null;
-    growing_end = end;
+    never_freeing_end = end;
     return @ptrFromInt(start);
 }

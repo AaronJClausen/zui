@@ -16,7 +16,7 @@ pub const DemoRecords = @import("record_stream.zig").RecordStream(DemoUi);
 
 pub var stream: DemoStream = undefined;
 /// The frame decoded last, which is the one to draw.
-pub var newest: ?*const DemoStream.Frame = null;
+pub var newest_frame: ?*const DemoStream.Frame = null;
 pub var records: DemoRecords = undefined;
 /// Started by `zuiWebAttachCanvas`; the client draws nothing before.
 pub var renderer: ?Renderer = null;
@@ -139,7 +139,7 @@ export fn zuiWebReceived(count: usize) void {
 /// 1 when another frame was decoded, 0 until more of the stream arrives,
 /// -1 when the stream cannot be read, as `zuiWebErrorName` says.
 export fn zuiWebNextFrame() i32 {
-    newest = (stream.nextFrame() catch |err| {
+    newest_frame = (stream.nextFrame() catch |err| {
         last_error = err;
         return -1;
     }) orelse return 0;
@@ -147,11 +147,11 @@ export fn zuiWebNextFrame() i32 {
 }
 
 export fn zuiWebFrameNumber() u64 {
-    return if (newest) |frame| frame.number else 0;
+    return if (newest_frame) |frame| frame.number else 0;
 }
 
 export fn zuiWebCommandCount() usize {
-    return if (newest) |frame| frame.commands().len else 0;
+    return if (newest_frame) |frame| frame.commands().len else 0;
 }
 
 /// The last failure, as a C string, or an empty one.
@@ -164,7 +164,7 @@ export fn zuiWebErrorName() [*:0]const u8 {
 /// canvas, or when the device refused the frame, as `zuiWebErrorName`
 /// says.
 export fn zuiWebDrawNewestFrame() bool {
-    const frame = newest orelse return false;
+    const frame = newest_frame orelse return false;
     const drawing = &(renderer orelse return false);
     const params = frame.params;
     const pixel_size: [2]u32 = .{ pixelsOf(params.viewport[0] * params.scale[0] * params.zoom), pixelsOf(params.viewport[1] * params.scale[1] * params.zoom) };
@@ -252,7 +252,7 @@ fn pointer(browser_pointer_id: u32, browser_kind: u32, x: f32, y: f32, pressure:
 export fn zuiWebWheel(x: f32, y: f32, delta_x: f32, delta_y: f32, browser_delta_mode: u32, at_milliseconds: f64) void {
     records.builder.append(.{ .wheel = .{
         .position = .{ x, y },
-        .delta = browser_input.wheelDelta(.{ delta_x, delta_y }, browser_delta_mode, records.builder.params.viewport),
+        .delta = browser_input.wheelDeltaInCssPixels(.{ delta_x, delta_y }, browser_delta_mode, records.builder.params.viewport),
         .at = browser_input.instant(at_milliseconds),
     } });
 }
@@ -321,6 +321,6 @@ export fn zuiWebDroppedEvents() u32 {
 
 /// The CSS `cursor` the newest frame asks for, as a C string.
 export fn zuiWebCursorName() [*:0]const u8 {
-    const requests = if (newest) |frame| frame.requests() else zui.HostRequests{};
+    const requests = if (newest_frame) |frame| frame.requests() else zui.HostRequests{};
     return browser_input.cursorName(requests.cursor);
 }
