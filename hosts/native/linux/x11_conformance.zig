@@ -1003,6 +1003,22 @@ test "on X11 the clipboard reads another owner's text, its refusal as empty, and
     try testing.expectEqual(asked, other.requests_answered);
 }
 
+test "on X11 a clipboard's text that is not UTF-8 is read with each invalid sequence as a replacement character" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var other: OtherClient = try .open();
+    defer other.close();
+    other.own(other.atoms.clipboard, window_host.selection_window);
+    var replies: ClipboardReplies = .{};
+    other.answer = .{ .whole = "caf\xe9 \xff\xfe ok" };
+    try X11Host.zuiClipboard.read(window_host, .of("paste"), .of(&replies));
+    try other.pumpUntil(window_host, Answered{ .replies = &replies, .count = 1 });
+    try testing.expectEqualStrings("caf\u{FFFD} \u{FFFD}\u{FFFD} ok", replies.last().text());
+    try testing.expectEqual(@as(u32, 0), replies.last().left_out_bytes);
+}
+
 test "on X11 an owner's INCR transfer is read in chunks, and one past the bound is cut at a character, the rest counted as left out" {
     var window: UnmappedWindow = .{};
     try window.open(1);

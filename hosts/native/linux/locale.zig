@@ -26,8 +26,8 @@ pub const Language = struct {
     locale: zui.Locale = .default,
     direction: zui.ReadingDirection = .left_to_right,
 
-    /// `@latin` and `@cyrillic` become the tag's script; any other modifier
-    /// is dropped.
+    /// `@latin`, `@cyrillic` and `@devanagari` become the tag's script; any
+    /// other modifier is dropped.
     ///
     /// ```zig
     /// const language: Language = .of(.{ .lang = "sr_RS.UTF-8@latin" });
@@ -66,7 +66,7 @@ pub const Language = struct {
                 tag_len += 1;
             }
         }
-        const right_to_left = script == null and writtenRightToLeft(tag_buffer[0..language.len]);
+        const right_to_left = script == null and writtenRightToLeft(tag_buffer[0..language.len], territory);
         return .{
             .locale = zui.Locale.parse(tag_buffer[0..tag_len]) catch unreachable,
             .direction = if (right_to_left) .right_to_left else .left_to_right,
@@ -76,6 +76,7 @@ pub const Language = struct {
     fn scriptOfModifier(modifier: []const u8) ?[]const u8 {
         if (std.mem.eql(u8, modifier, "latin")) return "Latn";
         if (std.mem.eql(u8, modifier, "cyrillic")) return "Cyrl";
+        if (std.mem.eql(u8, modifier, "devanagari")) return "Deva";
         return null;
     }
 
@@ -95,10 +96,23 @@ pub const Language = struct {
         return true;
     }
 
-    const right_to_left_languages = [_][]const u8{ "ar", "arc", "ckb", "dv", "fa", "he", "iw", "ks", "ku", "ps", "sd", "syr", "ug", "ur", "yi" };
+    const right_to_left_languages = [_][]const u8{ "ar", "arc", "ckb", "dv", "fa", "he", "iw", "ks", "ps", "sd", "syr", "ug", "ur", "yi" };
 
-    fn writtenRightToLeft(language: []const u8) bool {
+    /// Written in Latin or another left-to-right script except in these
+    /// territories.
+    const right_to_left_in_territories = [_]struct { language: []const u8, territories: []const []const u8 }{
+        .{ .language = "az", .territories = &.{"IR"} },
+        .{ .language = "ku", .territories = &.{ "IQ", "IR" } },
+        .{ .language = "pa", .territories = &.{"PK"} },
+    };
+
+    fn writtenRightToLeft(language: []const u8, territory: ?[]const u8) bool {
         for (right_to_left_languages) |right_to_left| if (std.mem.eql(u8, language, right_to_left)) return true;
+        const region = territory orelse return false;
+        for (right_to_left_in_territories) |exception| {
+            if (!std.mem.eql(u8, language, exception.language)) continue;
+            for (exception.territories) |right_to_left_region| if (std.ascii.eqlIgnoreCase(region, right_to_left_region)) return true;
+        }
         return false;
     }
 };
@@ -144,6 +158,24 @@ test "C, POSIX, nothing set and a name that is no language leave the default" {
     }) |variables| {
         try testing.expectEqual(Language{}, Language.of(variables));
     }
+}
+
+test "a devanagari modifier is the tag's script, and reads left to right whatever the language" {
+    try expectLanguage("sd-Deva-IN", .left_to_right, .{ .lang = "sd_IN.UTF-8@devanagari" });
+    try expectLanguage("ks-Deva-IN", .left_to_right, .{ .lang = "ks_IN@devanagari" });
+    try expectLanguage("sd-IN", .right_to_left, .{ .lang = "sd_IN" });
+    try expectLanguage("ks-IN", .right_to_left, .{ .lang = "ks_IN.UTF-8" });
+}
+
+test "a language written in Latin where one territory writes it in Arabic script reads left to right outside it" {
+    try expectLanguage("ku-TR", .left_to_right, .{ .lang = "ku_TR.UTF-8" });
+    try expectLanguage("ku", .left_to_right, .{ .lang = "ku" });
+    try expectLanguage("ku-IQ", .right_to_left, .{ .lang = "ku_IQ" });
+    try expectLanguage("az-AZ", .left_to_right, .{ .lang = "az_AZ" });
+    try expectLanguage("az-IR", .right_to_left, .{ .lang = "az_IR" });
+    try expectLanguage("pa-IN", .left_to_right, .{ .lang = "pa_IN" });
+    try expectLanguage("pa-PK", .right_to_left, .{ .lang = "pa_PK" });
+    try expectLanguage("ckb-IQ", .right_to_left, .{ .lang = "ckb_IQ" });
 }
 
 test "a language written right to left reads right to left, unless its script is Latin or Cyrillic" {

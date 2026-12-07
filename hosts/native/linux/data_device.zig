@@ -3,6 +3,7 @@ const zui = @import("zui");
 const wayland = @import("wayland.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
 const earlier = @import("../shared/refresh_timing.zig").earlier;
+const received_text = @import("../shared/received_text.zig");
 const linux = std.os.linux;
 const Proxy = wayland.Proxy;
 
@@ -24,6 +25,7 @@ pub const DataDevice = struct {
 
     clipboard_read: ?ClipboardRead = null,
     clipboard_text: [clipboard_text_capacity]u8 = undefined,
+    repaired_clipboard_text: [clipboard_text_capacity]u8 = undefined,
     drop_read: ?Transfer = null,
     uri_list: [uri_list_capacity]u8 = undefined,
 
@@ -259,10 +261,8 @@ pub const DataDevice = struct {
         // Cleared before publishing, so a read made as the answer arrives is
         // not `Busy`. The text stays put until the next read finishes.
         self.clipboard_read = null;
-        const received = self.clipboard_text[0..pending.transfer.len];
-        const len = if (pending.transfer.left_out_bytes > 0) wholeCharactersLen(received) else received.len;
-        const left_out_bytes = pending.transfer.left_out_bytes + (received.len - len);
-        publishClipboardText(pending.request, pending.sink, pending.waker, self.clipboard_text[0..len], left_out_bytes);
+        const repaired = received_text.utf8Repaired(self.clipboard_text[0..pending.transfer.len], pending.transfer.left_out_bytes > 0, &self.repaired_clipboard_text);
+        publishClipboardText(pending.request, pending.sink, pending.waker, self.repaired_clipboard_text[0..repaired.len], pending.transfer.left_out_bytes + repaired.left_out_bytes);
     }
 
     fn publishClipboardText(request: zui.ServiceRequest, sink: zui.ServiceSink, waker: zui.Waker, text: []const u8, left_out_bytes: usize) void {
@@ -445,7 +445,7 @@ pub fn pathsFromUriList(uri_list: []const u8, buffer: []u8) DecodedPaths {
         const room = buffer[decoded.len..];
         const path_len = percentDecode(encoded_path, room) catch |err| switch (err) {
             error.HoldsZeroByte => continue,
-            error.NoRoom => {
+            error.NoRoom, error.NotUtf8 => {
                 decoded.left_out_bytes +|= std.math.lossyCast(u32, encoded_path.len + 1);
                 continue;
             },
@@ -468,7 +468,7 @@ fn localFilePath(uri: []const u8, this_host: []const u8) ?[]const u8 {
     return if (local) authority_and_path[path_start..] else null;
 }
 
-fn percentDecode(encoded: []const u8, buffer: []u8) error{ NoRoom, HoldsZeroByte }!usize {
+fn percentDecode(encoded: []const u8, buffer: []u8) error{ NoRoom, HoldsZeroByte, NotUtf8 }!usize {
     var len: usize = 0;
     var index: usize = 0;
     while (index < encoded.len) : (len += 1) {
@@ -477,14 +477,15 @@ fn percentDecode(encoded: []const u8, buffer: []u8) error{ NoRoom, HoldsZeroByte
         var byte = encoded[index];
         index += 1;
         if (byte == '%' and index + 2 <= encoded.len) {
-            if (std.fmt.parseInt(u8, encoded[index..][0..2], 16)) |escaped| {
+            if (received_text.byteOfHexDigits(encoded[index..][0..2])) |escaped| {
                 byte = escaped;
                 index += 2;
-            } else |_| {}
+            }
         }
         if (byte == 0) return error.HoldsZeroByte;
         buffer[len] = byte;
     }
+    if (!std.unicode.utf8ValidateSlice(buffer[0..len])) return error.NotUtf8;
     return len;
 }
 
@@ -493,16 +494,6 @@ pub fn wholeUriLines(received: []const u8, left_out_bytes: usize) DataDevice.Rec
     const cut_line_start = if (std.mem.lastIndexOfScalar(u8, received, '\n')) |newline| newline + 1 else 0;
     const left_out = left_out_bytes + received.len - cut_line_start;
     return .{ .uri_list = received[0..cut_line_start], .left_out_bytes = std.math.lossyCast(u32, left_out) };
-}
-
-pub fn wholeCharactersLen(text: []const u8) usize {
-    var start = text.len;
-    while (start > 0) {
-        start -= 1;
-        if (text[start] & 0xC0 != 0x80) break;
-    }
-    const expected = std.unicode.utf8ByteSequenceLength(if (text.len > 0) text[start] else return 0) catch return text.len;
-    return if (start + expected > text.len) start else text.len;
 }
 
 fn pathsOf(buffer: []const u8) std.mem.TokenIterator(u8, .scalar) {
@@ -528,6 +519,13 @@ test "a URI list's local file URIs become their paths, decoded, and the rest is 
     try std.testing.expectEqual(@as(u32, 0), decoded.left_out_bytes);
 }
 
+test "a path that is not UTF-8, or has a signed escape, is left out when decoded, and the signed escape is kept as it is" {
+    var buffer: [64]u8 = undefined;
+    const decoded = pathsFromUriList("file:///not%ffutf8\r\nfile:///a/%C3%A9\r\nfile:///signed%+5\r\n", &buffer);
+    try std.testing.expectEqualStrings("/a/\u{E9}\x00/signed%+5\x00", buffer[0..decoded.len]);
+    try std.testing.expectEqual(@as(u32, "/not%ffutf8".len + 1), decoded.left_out_bytes);
+}
+
 test "a path that does not fit whole is left out and counted, and those after it still fit" {
     var buffer: [16]u8 = undefined;
     const decoded = pathsFromUriList("file:///a/long/path/name\r\nfile:///short\r\n", &buffer);
@@ -544,11 +542,4 @@ test "a received drop becomes one event of its local paths, what was left out is
     try std.testing.expectEqual([2]f32{ 3, 4 }, inbox.events[0].files_dropped.position);
     try std.testing.expectEqualStrings("/one\x00/two\x00", inbox.events[0].files_dropped.path_list);
     try std.testing.expectEqual(@as(u32, 7), inbox.dropped_bytes);
-}
-
-test "text cut short keeps only its whole characters" {
-    const check_mark = "\u{2713}";
-    try std.testing.expectEqual(@as(usize, 2), wholeCharactersLen("ab" ++ check_mark[0..2]));
-    try std.testing.expectEqual(@as(usize, 5), wholeCharactersLen("ab" ++ check_mark));
-    try std.testing.expectEqual(@as(usize, 0), wholeCharactersLen(""));
 }

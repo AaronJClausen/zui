@@ -289,13 +289,14 @@ loop to escape. So far it:
 - reports the locale, as a BCP 47 tag, from the first of `LC_ALL`,
   `LC_MESSAGES` and `LANG` that is set and not empty, read once when the
   host opens and not followed: `fr_CA.UTF-8@euro` is `fr-CA`, a `@latin`
-  or `@cyrillic` modifier becomes the script (`sr_RS@latin` is
-  `sr-Latn-RS`) and any other modifier is dropped, and `C`, `POSIX` or a
-  name that is no language leaves the default. Its reading direction is
-  right to left for Arabic, Aramaic, Sorani, Divehi, Persian, Hebrew,
-  Kashmiri, Kurdish, Pashto, Sindhi, Syriac, Uyghur, Urdu and Yiddish,
-  unless the modifier names a Latin or Cyrillic script. No Linux setting
-  gives HDR headroom, which stays 1;
+  `@cyrillic` or `@devanagari` modifier becomes the script
+  (`sr_RS@latin` is `sr-Latn-RS`) and any other modifier is dropped, and
+  `C`, `POSIX` or a name that is no language leaves the default. Its
+  reading direction is right to left for Arabic, Aramaic, Sorani,
+  Divehi, Persian, Hebrew, Kashmiri, Pashto, Sindhi, Syriac, Uyghur,
+  Urdu and Yiddish, and for Azerbaijani in Iran, Kurdish in Iraq and
+  Iran and Punjabi in Pakistan, unless the modifier names a script;
+  `ku_TR` is Latin. No Linux setting gives HDR headroom, which stays 1;
 - reports lifecycle events: SIGINT, SIGTERM and SIGHUP are
   `.terminate_requested`, after which the next wait ends at once and the
   next poll reports the window closed, even while the compositor shows
@@ -313,7 +314,8 @@ loop to escape. So far it:
   is kept once, and a full inbox drops its oldest move or leave;
 - reports files dropped onto the window (`wl_data_device`, an offer of
   `text/uri-list` accepted for copying), each `file://` URI on this
-  machine percent-decoded to its path, at the drop's position;
+  machine percent-decoded to its path, at the drop's position, and one
+  whose path is not UTF-8 left out and counted;
 - closes when its close button or the compositor asks;
 - shows what is behind a window opened with a `WindowOptions.material`
   other than `.none`, blurred, where the compositor blurs through
@@ -374,14 +376,15 @@ loop to escape. So far it:
   `.notification_dismissed` when it expires, is closed or is replaced;
   `Host.zuiFileDialogs.show(host, window, request, dialog, sink)`, the
   XDG desktop portal's open, save and folder dialogs (`FileChooser`),
-  one at a time, answering `.files_chosen` with the paths chosen or
-  `.canceled`; and `Host.zuiOpenUrl.open(host, url)`, which hands a URL
-  to the portal's `OpenURI` and refuses paths and `file:` URLs. Each
-  call only sends; the poll and the wait read the bus and publish every
-  answer, a `zui.ServiceReply`, into a source of the application's.
-  Without a session bus each call is `error.Unavailable`, and without a
-  daemon or a portal the answer is `.failed = .unavailable`. There are
-  no menus, which Wayland does not have;
+  one at a time, answering `.files_chosen` with the paths chosen, those
+  not UTF-8 left out and counted, or `.canceled`; and
+  `Host.zuiOpenUrl.open(host, url)`, which hands a URL to the portal's
+  `OpenURI` and refuses paths and `file:` URLs. Each call only sends;
+  the poll and the wait read the bus and publish every answer, a
+  `zui.ServiceReply`, into a source of the application's. Without a
+  session bus each call is `error.Unavailable`, and without a daemon or
+  a portal the answer is `.failed = .unavailable`. There are no menus,
+  which Wayland does not have;
 - waits as `nextFrame` says: at once, until an instant, or until input,
   a key's repeat, a signal or a wake, which is sticky and works from any
   thread (an `eventfd`); the compositor's and the buses' other messages,
@@ -391,18 +394,24 @@ loop to escape. So far it:
   offers up to 64 KiB of UTF-8 as `text/plain;charset=utf-8`,
   `UTF8_STRING` and `text/plain`, and `read` publishes a
   `zui.ServiceReply` once the selection's owner has written it, up to 64
-  KiB with the rest counted as left out, `""` when the clipboard holds
-  no text, or `.failed` after 2 s. Both directions go through pipes the
-  host's wait reads and writes, so the host can paste its own text, and
-  a reader that closes early does not raise SIGPIPE. The compositor
-  names the selection only to the window with keyboard focus; until it
-  names another, a read answers the last text written;
+  KiB with the rest counted as left out, each byte sequence that is not
+  UTF-8 as U+FFFD, `""` when the clipboard holds no text, or `.failed`
+  after 2 s. Both directions go through pipes the host's wait reads and
+  writes, so the host can paste its own text, and a reader that closes
+  early does not raise SIGPIPE. The compositor names the selection only
+  to the window with keyboard focus; until it names another, a read
+  answers the last text written;
 - watches up to four directories, each with its subdirectories, through
   `Host.zuiFileWatch.watch(host, directory, sink)`: one inotify
   descriptor, read in the host's wait, with a watch for each directory,
   added as subdirectories are created or moved in (up to 256 in all;
   past them, or past a path of 255 bytes, a `.rescan`), publishing each
-  change, a `zui.FileChange`, into a source of the application's.
+  change, a `zui.FileChange`, into a source of the application's. A
+  directory inotify refuses to watch, for want of watches or memory or
+  because it may not be read, and a name that is not UTF-8, are a
+  `.rescan`; one that is no directory or is already gone is not. A file
+  made in a new subdirectory while its watch is added can be reported
+  `.added` twice, by the listing and by its event.
 
 It links libwayland-client and libxkbcommon, and speaks D-Bus itself: a
 client of its own, in `hosts/native/linux/dbus.zig`, reads the buses'
@@ -520,18 +529,20 @@ events on the thread that polls it. So far it:
   otherwise converts the selection to `UTF8_STRING` into a property of
   the host's window, publishing a `zui.ServiceReply` from the host's
   wait once the owner has written it, whole or in `INCR`'s chunks: up to
-  64 KiB, cut at a character with the rest counted as left out, `""`
-  when no client owns it or its owner refuses, and `.failed` when the
-  owner takes longer than 2 s for it or a chunk of it. The `PRIMARY`
-  selection is not read or written;
+  64 KiB, cut at a character with the rest counted as left out, each
+  byte sequence that is not UTF-8 as U+FFFD, `""` when no client owns it
+  or its owner refuses, and `.failed` when the owner takes longer than 2
+  s for it or a chunk of it. The `PRIMARY` selection is not read or
+  written;
 - reports files dropped onto the window through XDND, version 5
   (`XdndAware`): a drag that offers `text/uri-list`, among its first
   three types or on its `XdndTypeList`, is accepted for copying in each
   `XdndStatus`, and its drop's list is read from `XdndSelection` as the
   clipboard's is, up to 32 KiB of whole lines, then finished with
   `XdndFinished`; each `file://` URI on this machine is percent-decoded
-  to its path and reported at the drop's position. Any other drag is
-  refused, and its drop finished unaccepted;
+  to its path and reported at the drop's position, unless the path is
+  not UTF-8. Any other drag is refused, and its drop finished
+  unaccepted;
 - leaves the title bar to the application for a window opened with
   `.title_bar = .custom`, asking the window manager for no decorations
   through `_MOTIF_WM_HINTS`, where the window manager moves windows

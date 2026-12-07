@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const dbus = @import("dbus.zig");
+const received_text = @import("../shared/received_text.zig");
 const linux = std.os.linux;
 
 const bus_service: dbus.Header = .{ .type = .method_call, .destination = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus" };
@@ -561,9 +562,11 @@ const ChosenPaths = struct {
         const encoded = encodedPathOfFileUri(uri) orelse return self.leaveOut(uri.len + 1);
         const decoded_len = percentDecodedLength(encoded) orelse return self.leaveOut(uri.len + 1);
         if (decoded_len + 1 > self.buffer.len - self.len) return self.leaveOut(decoded_len + 1);
-        self.len += percentDecode(encoded, self.buffer[self.len..]);
-        self.buffer[self.len] = 0;
-        self.len += 1;
+        const path = self.buffer[self.len..][0..decoded_len];
+        percentDecode(encoded, path);
+        if (!std.unicode.utf8ValidateSlice(path)) return self.leaveOut(decoded_len + 1);
+        self.buffer[self.len + decoded_len] = 0;
+        self.len += decoded_len + 1;
     }
 
     fn leaveOut(self: *ChosenPaths, len: usize) void {
@@ -594,27 +597,27 @@ fn percentDecodedLength(encoded: []const u8) ?usize {
             continue;
         }
         if (index + 3 > encoded.len) return null;
-        const value = std.fmt.parseInt(u8, encoded[index + 1 ..][0..2], 16) catch return null;
+        const value = received_text.byteOfHexDigits(encoded[index + 1 ..][0..2]) orelse return null;
         if (value == 0) return null;
         index += 3;
     }
     return len;
 }
 
-/// `percentDecodedLength(encoded)` must not be null or exceed `out.len`.
-fn percentDecode(encoded: []const u8, out: []u8) usize {
+/// Fills `out`, which is `percentDecodedLength(encoded)` long, a length that
+/// is not null.
+fn percentDecode(encoded: []const u8, out: []u8) void {
     var len: usize = 0;
     var index: usize = 0;
     while (index < encoded.len) : (len += 1) {
         if (encoded[index] == '%') {
-            out[len] = std.fmt.parseInt(u8, encoded[index + 1 ..][0..2], 16) catch unreachable;
+            out[len] = received_text.byteOfHexDigits(encoded[index + 1 ..][0..2]).?;
             index += 3;
         } else {
             out[len] = encoded[index];
             index += 1;
         }
     }
-    return len;
 }
 
 /// The bus disconnects a client that sends text that is not UTF-8 or
@@ -906,10 +909,12 @@ test "file URIs become paths with their escapes decoded, and what names no local
     paths.addFileUri("file://host/x");
     paths.addFileUri("file:///bad%2");
     paths.addFileUri("file:///nul%00");
+    paths.addFileUri("file:///signed%+5");
+    paths.addFileUri("file:///not%FFutf8");
     paths.addFileUri("file:///too/long/to/fit");
     try testing.expectEqualStrings("/home/a b.zon\x00/c\u{E9}\x00", paths.list());
-    const left_out_uris = "sftp://host/x".len + "file://host/x".len + "file:///bad%2".len + "file:///nul%00".len + 4;
-    try testing.expectEqual(@as(u32, left_out_uris + "/too/long/to/fit".len + 1), paths.left_out_bytes);
+    const left_out_uris = "sftp://host/x".len + "file://host/x".len + "file:///bad%2".len + "file:///nul%00".len + "file:///signed%+5".len + 5;
+    try testing.expectEqual(@as(u32, left_out_uris + "/not\xffutf8".len + 1 + "/too/long/to/fit".len + 1), paths.left_out_bytes);
 }
 
 test "the portal's request path is built from the connection's unique name and the token" {

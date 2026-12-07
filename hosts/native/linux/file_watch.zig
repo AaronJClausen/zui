@@ -54,7 +54,7 @@ pub const Watches = struct {
         root.* = .{ .path = undefined, .path_len = directory.len, .sink = sink, .waker = waker };
         @memcpy(root.path[0..directory.len], directory);
         const first_directory = self.directory_count;
-        if (!self.addDirectory(root_index, "")) return error.DirectoryUnavailable;
+        if (self.addDirectory(root_index, "") != .watching) return error.DirectoryUnavailable;
         self.root_count += 1;
         self.watchSubdirectories(first_directory, .silently);
     }
@@ -112,7 +112,7 @@ pub const Watches = struct {
             return;
         }
         var path_buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-        const path = joinedIfItFits(&path_buffer, directory.relative.slice(), name) orelse return root.publish(.{ .kind = .rescan });
+        const path = joinedIfItCanBeNamed(&path_buffer, directory.relative.slice(), name) orelse return root.publish(.{ .kind = .rescan });
         const kind: zui.FileChange.Kind = if (mask & linux.IN.CREATE != 0)
             .added
         else if (mask & linux.IN.DELETE != 0)
@@ -130,7 +130,7 @@ pub const Watches = struct {
         switch (kind) {
             .added, .renamed_to => {
                 const first_directory = self.directory_count;
-                if (self.addDirectory(directory.root, path)) self.watchSubdirectories(first_directory, .reporting_each);
+                if (self.watchSubdirectory(directory.root, path)) self.watchSubdirectories(first_directory, .reporting_each);
             },
             .renamed_from => self.forgetSubtree(directory.root, path),
             else => {},
@@ -144,23 +144,46 @@ pub const Watches = struct {
         return null;
     }
 
-    /// Adds a watch for the directory at `relative` from root `root_index`,
-    /// or tells the root to rescan when there is no room for it.
-    fn addDirectory(self: *Watches, root_index: usize, relative: []const u8) bool {
-        const root = &self.roots[root_index];
-        if (self.directory_count == directory_capacity or relative.len > zui.FileChange.Path.capacity) {
-            root.publish(.{ .kind = .rescan });
-            return false;
-        }
+    const Added = enum {
+        watching,
+        /// Not a directory, already gone or already watched: nothing is lost.
+        nothing_to_watch,
+        /// No room, or the system said no: changes in it will go unseen.
+        refused,
+    };
+
+    /// Adds a watch for the directory at `relative` from root `root_index`.
+    fn addDirectory(self: *Watches, root_index: usize, relative: []const u8) Added {
+        if (self.directory_count == directory_capacity or relative.len > zui.FileChange.Path.capacity) return .refused;
         var path: [longest_directory + 1 + zui.FileChange.Path.capacity:0]u8 = undefined;
-        const full = fullPath(&path, root, relative);
+        const full = fullPath(&path, &self.roots[root_index], relative);
         const added = linux.inotify_add_watch(self.inotify_fd, full, directory_events);
-        if (linux.errno(added) != .SUCCESS) return false;
+        const failure = linux.errno(added);
+        if (failure != .SUCCESS) return addedAfterFailure(failure);
         const watch_descriptor: i32 = @intCast(added);
-        if (self.directoryUnderRoot(root_index, watch_descriptor) != null) return false;
+        if (self.directoryUnderRoot(root_index, watch_descriptor) != null) return .nothing_to_watch;
         self.directories[self.directory_count] = .{ .watch_descriptor = watch_descriptor, .root = root_index, .relative = zui.FileChange.of(.added, relative).path };
         self.directory_count += 1;
-        return true;
+        return .watching;
+    }
+
+    /// A directory that is not one, or is gone, was reported by the watch
+    /// of its parent as the entry it was, so only a refusal that hides
+    /// changes is reported: the system's limit of watches, a lack of
+    /// memory, a directory that may not be read.
+    fn addedAfterFailure(failure: linux.E) Added {
+        return switch (failure) {
+            .NOTDIR, .NOENT => .nothing_to_watch,
+            else => .refused,
+        };
+    }
+
+    /// Adds a watch as `addDirectory` does, and tells the root to rescan when
+    /// the directory could not be watched.
+    fn watchSubdirectory(self: *Watches, root_index: usize, relative: []const u8) bool {
+        const added = self.addDirectory(root_index, relative);
+        if (added == .refused) self.roots[root_index].publish(.{ .kind = .rescan });
+        return added == .watching;
     }
 
     const Reporting = enum { silently, reporting_each };
@@ -188,14 +211,14 @@ pub const Watches = struct {
                     const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
                     if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
                     var relative_buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-                    const relative = joinedIfItFits(&relative_buffer, directory.relative.slice(), name) orelse {
+                    const relative = joinedIfItCanBeNamed(&relative_buffer, directory.relative.slice(), name) orelse {
                         root.publish(.{ .kind = .rescan });
                         continue;
                     };
                     if (reporting == .reporting_each) root.publish(.of(.added, relative));
                     // Some file systems leave every entry's type unknown; inotify
                     // refuses those that are not directories.
-                    if (entry.type == linux.DT.DIR or entry.type == linux.DT.UNKNOWN) _ = self.addDirectory(directory.root, relative);
+                    if (entry.type == linux.DT.DIR or entry.type == linux.DT.UNKNOWN) _ = self.watchSubdirectory(directory.root, relative);
                 }
             }
         }
@@ -243,7 +266,9 @@ pub const Watches = struct {
     }
 };
 
-fn joinedIfItFits(buffer: *[zui.FileChange.Path.capacity + 1]u8, directory: []const u8, name: []const u8) ?[]const u8 {
+/// Null when the path is longer than `FileChange.Path.capacity` or is not UTF-8.
+fn joinedIfItCanBeNamed(buffer: *[zui.FileChange.Path.capacity + 1]u8, directory: []const u8, name: []const u8) ?[]const u8 {
+    if (!std.unicode.utf8ValidateSlice(name)) return null;
     const separator: usize = if (directory.len > 0) 1 else 0;
     const len = directory.len + separator + name.len;
     if (len > zui.FileChange.Path.capacity) return null;
@@ -253,11 +278,22 @@ fn joinedIfItFits(buffer: *[zui.FileChange.Path.capacity + 1]u8, directory: []co
     return buffer[0..len];
 }
 
-test "a change inside a subdirectory names it with a forward slash, and one too long to name is null" {
+test "a change inside a subdirectory names it with a forward slash, and one too long to name or not UTF-8 is null" {
     var buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-    try std.testing.expectEqualStrings("themes/dark.zon", joinedIfItFits(&buffer, "themes", "dark.zon").?);
-    try std.testing.expectEqualStrings("theme.zon", joinedIfItFits(&buffer, "", "theme.zon").?);
-    try std.testing.expectEqual(@as(?[]const u8, null), joinedIfItFits(&buffer, "d" ** 200, "n" ** 60));
+    try std.testing.expectEqualStrings("themes/dark.zon", joinedIfItCanBeNamed(&buffer, "themes", "dark.zon").?);
+    try std.testing.expectEqualStrings("theme.zon", joinedIfItCanBeNamed(&buffer, "", "theme.zon").?);
+    try std.testing.expectEqualStrings("caf\u{E9}.zon", joinedIfItCanBeNamed(&buffer, "", "caf\u{E9}.zon").?);
+    try std.testing.expectEqual(@as(?[]const u8, null), joinedIfItCanBeNamed(&buffer, "d" ** 200, "n" ** 60));
+    try std.testing.expectEqual(@as(?[]const u8, null), joinedIfItCanBeNamed(&buffer, "themes", "caf\xe9.zon"));
+}
+
+test "a refused watch hides changes unless the entry is no directory or is gone" {
+    for ([_]linux.E{ .NOSPC, .NOMEM, .ACCES, .BADF, .INVAL, .NAMETOOLONG }) |failure| {
+        try std.testing.expectEqual(Watches.Added.refused, Watches.addedAfterFailure(failure));
+    }
+    for ([_]linux.E{ .NOTDIR, .NOENT }) |failure| {
+        try std.testing.expectEqual(Watches.Added.nothing_to_watch, Watches.addedAfterFailure(failure));
+    }
 }
 
 const RecordedChanges = struct {
@@ -373,4 +409,44 @@ test "a subdirectory a watch listed before its creation was read is reported fro
     watched.watches.receive();
     for (&recorded) |*changes| try changes.expectOnce(.added, "made/dark.zon");
     try std.testing.expectEqual(@as(usize, 4), watched.watches.directory_count);
+}
+
+test "a subdirectory the system refuses to watch makes its root rescan, but an entry that is no directory or is gone does not" {
+    const io = std.testing.io;
+    var watched: TemporaryWatches = .init();
+    defer watched.deinit();
+    const directory = watched.temporary.dir;
+    try directory.writeFile(io, .{ .sub_path = "plain.zon", .data = "" });
+    try directory.createDir(io, "late", .default_dir);
+    var changes: RecordedChanges = .{};
+    try watched.start("", &changes);
+    const watches = &watched.watches;
+
+    try std.testing.expect(!watches.watchSubdirectory(0, "plain.zon"));
+    try std.testing.expect(!watches.watchSubdirectory(0, "gone"));
+    try std.testing.expectEqual(@as(usize, 0), changes.count);
+
+    const working_descriptor = watches.inotify_fd;
+    watches.inotify_fd = -1;
+    const watched_while_refused = watches.watchSubdirectory(0, "late");
+    watches.inotify_fd = working_descriptor;
+    try std.testing.expect(!watched_while_refused);
+    try std.testing.expectEqual(@as(usize, 1), changes.count);
+    try changes.expectOnce(.rescan, "");
+}
+
+test "a name that is not UTF-8 is reported as a rescan, and never as the name" {
+    const io = std.testing.io;
+    var watched: TemporaryWatches = .init();
+    defer watched.deinit();
+    const directory = watched.temporary.dir;
+    var changes: RecordedChanges = .{};
+    try watched.start("", &changes);
+
+    try directory.writeFile(io, .{ .sub_path = "caf\xe9.zon", .data = "" });
+    try directory.createDir(io, "d\xffir", .default_dir);
+    watched.watches.receive();
+    try std.testing.expect(changes.count > 0);
+    for (changes.changes[0..changes.count]) |change| try std.testing.expectEqual(zui.FileChange.Kind.rescan, change.kind);
+    try std.testing.expectEqual(@as(usize, 1), watched.watches.directory_count);
 }

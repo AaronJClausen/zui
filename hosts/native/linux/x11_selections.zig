@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const x11 = @import("x11.zig");
 const data_device = @import("data_device.zig");
+const received_text = @import("../shared/received_text.zig");
 
 pub const Endpoint = struct {
     connection: *x11.Connection,
@@ -53,6 +54,7 @@ pub const Clipboard = struct {
     latin1_text: [text_capacity]u8 = undefined,
     read: ?PendingRead = null,
     read_text: [text_capacity]u8 = undefined,
+    repaired_read_text: [text_capacity]u8 = undefined,
 
     pub const text_capacity = data_device.DataDevice.clipboard_text_capacity;
     pub const transfer_timeout_ns = data_device.DataDevice.transfer_timeout_ns;
@@ -108,9 +110,8 @@ pub const Clipboard = struct {
         switch (read.transfer.take(endpoint, now.addNanoseconds(transfer_timeout_ns))) {
             .more_to_come, .nothing_written => {},
             .finished => {
-                const received = read.transfer.received();
-                const len = if (read.transfer.left_out_bytes > 0) data_device.wholeCharactersLen(received) else received.len;
-                self.answer(received[0..len], read.transfer.left_out_bytes + received.len - len);
+                const repaired = received_text.utf8Repaired(read.transfer.received(), read.transfer.left_out_bytes > 0, &self.repaired_read_text);
+                self.answer(self.repaired_read_text[0..repaired.len], read.transfer.left_out_bytes + repaired.left_out_bytes);
             },
         }
     }

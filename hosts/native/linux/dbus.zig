@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const received_text = @import("../shared/received_text.zig");
 const linux = std.os.linux;
 
 pub const MessageType = enum(u8) { method_call = 1, method_return = 2, @"error" = 3, signal = 4, _ };
@@ -450,7 +451,7 @@ fn unescape(value: []const u8, out: []u8) ?usize {
         if (len == out.len) return null;
         if (value[index] == '%') {
             if (index + 3 > value.len) return null;
-            out[len] = std.fmt.parseInt(u8, value[index + 1 ..][0..2], 16) catch return null;
+            out[len] = received_text.byteOfHexDigits(value[index + 1 ..][0..2]) orelse return null;
             index += 3;
         } else {
             out[len] = value[index];
@@ -707,6 +708,7 @@ test "a bus address names a Unix socket by path or abstract name, escapes decode
 
     try testing.expectEqual(@as(?linux.socklen_t, null), unixSocketAddress("unix:tmpdir=/tmp", &socket_address));
     try testing.expectEqual(@as(?linux.socklen_t, null), unixSocketAddress("unix:path=/bad%2", &socket_address));
+    try testing.expectEqual(@as(?linux.socklen_t, null), unixSocketAddress("unix:path=/signed%+5", &socket_address));
 }
 
 const Collected = struct {

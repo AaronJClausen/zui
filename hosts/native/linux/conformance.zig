@@ -1134,6 +1134,21 @@ test "a clipboard's text past what a read holds is cut at a character, and the r
     try testing.expectEqual(@as(u32, text.len - (capacity - 1)), reply.left_out_bytes);
 }
 
+test "a clipboard's text that is not UTF-8 is read with each invalid sequence as a replacement character" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const ends = try pipe();
+    var replies: ClipboardReplies = .{};
+    window_host.data_device.receiveClipboardFrom(.of("paste"), .of(&replies), window_host.zuiWaker(), ends[0]);
+    const writer = try std.Thread.spawn(.{}, writeAndClose, .{ ends[1], @as([]const u8, "caf\xe9 \xff\xfe ok") });
+    defer writer.join();
+    try waitUntil(window_host, answered, &replies);
+    try testing.expectEqualStrings("caf\u{FFFD} \u{FFFD}\u{FFFD} ok", replies.replies[0].text());
+    try testing.expectEqual(@as(u32, 0), replies.replies[0].left_out_bytes);
+}
+
 test "a clipboard holding no text is read as empty, and a second read while one is in flight is busy" {
     var window: UnshownWindow = .{};
     try window.open(1);
