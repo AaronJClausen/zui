@@ -105,10 +105,18 @@ pub const Watches = struct {
             for (self.roots[0..self.root_count]) |*root| root.publish(.{ .kind = .rescan });
             return;
         }
-        const directory_index = self.directoryOf(watch_descriptor) orelse return;
-        const directory = self.directories[directory_index];
+        for (0..self.root_count) |root_index| {
+            const directory_index = self.directoryUnderRoot(root_index, watch_descriptor) orelse continue;
+            if (mask & linux.IN.IGNORED != 0) {
+                self.forgetDirectory(directory_index);
+            } else {
+                self.handleInDirectory(self.directories[directory_index], mask, name);
+            }
+        }
+    }
+
+    fn handleInDirectory(self: *Watches, directory: Directory, mask: u32, name: []const u8) void {
         const root = &self.roots[directory.root];
-        if (mask & linux.IN.IGNORED != 0) return self.forgetDirectory(directory_index);
         if (mask & (linux.IN.DELETE_SELF | linux.IN.MOVE_SELF) != 0) {
             if (directory.relative.len == 0) root.publish(.{ .kind = .rescan });
             return;
@@ -139,9 +147,9 @@ pub const Watches = struct {
         }
     }
 
-    fn directoryOf(self: *const Watches, watch_descriptor: i32) ?usize {
+    fn directoryUnderRoot(self: *const Watches, root_index: usize, watch_descriptor: i32) ?usize {
         for (self.directories[0..self.directory_count], 0..) |directory, index| {
-            if (directory.watch_descriptor == watch_descriptor) return index;
+            if (directory.root == root_index and directory.watch_descriptor == watch_descriptor) return index;
         }
         return null;
     }
@@ -158,7 +166,9 @@ pub const Watches = struct {
         const full = fullPath(&path, root, relative);
         const added = linux.inotify_add_watch(self.inotify_fd, full, directory_events);
         if (linux.errno(added) != .SUCCESS) return false;
-        self.directories[self.directory_count] = .{ .watch_descriptor = @intCast(added), .root = root_index, .relative = zui.FileChange.of(.added, relative).path };
+        const watch_descriptor: i32 = @intCast(added);
+        if (self.directoryUnderRoot(root_index, watch_descriptor) != null) return false;
+        self.directories[self.directory_count] = .{ .watch_descriptor = watch_descriptor, .root = root_index, .relative = zui.FileChange.of(.added, relative).path };
         self.directory_count += 1;
         return true;
     }
@@ -264,4 +274,119 @@ test "a change inside a subdirectory names it with a forward slash, and one too 
     try std.testing.expectEqualStrings("themes/dark.zon", joined(&buffer, "themes", "dark.zon").?);
     try std.testing.expectEqualStrings("theme.zon", joined(&buffer, "", "theme.zon").?);
     try std.testing.expectEqual(@as(?[]const u8, null), joined(&buffer, "d" ** 200, "n" ** 60));
+}
+
+const RecordedChanges = struct {
+    changes: [32]zui.FileChange = undefined,
+    count: usize = 0,
+
+    pub fn publish(self: *RecordedChanges, change: zui.FileChange) error{Full}!zui.Wake {
+        if (self.count == self.changes.len) return error.Full;
+        self.changes[self.count] = change;
+        self.count += 1;
+        return .already_pending;
+    }
+
+    fn expectOnce(self: *const RecordedChanges, kind: zui.FileChange.Kind, path: []const u8) !void {
+        var times: usize = 0;
+        for (self.changes[0..self.count]) |*change| {
+            if (change.kind == kind and std.mem.eql(u8, change.pathBytes(), path)) times += 1;
+        }
+        errdefer std.debug.print("expected one .{t} of \"{s}\", found {d}\n", .{ kind, path, times });
+        try std.testing.expectEqual(@as(usize, 1), times);
+    }
+};
+
+const TemporaryWatches = struct {
+    watches: Watches = .{},
+    temporary: std.testing.TmpDir,
+
+    fn init() TemporaryWatches {
+        return .{ .temporary = std.testing.tmpDir(.{}) };
+    }
+
+    fn deinit(self: *TemporaryWatches) void {
+        self.watches.stopAll();
+        self.temporary.cleanup();
+    }
+
+    fn start(self: *TemporaryWatches, subdirectory: []const u8, changes: *RecordedChanges) !void {
+        var path_buffer: [256]u8 = undefined;
+        const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/{s}", .{ &self.temporary.sub_path, subdirectory });
+        try self.watches.start(path, .of(changes), .{ .context = self, .wakeFn = ignoreWake });
+    }
+
+    fn ignoreWake(_: *anyopaque) void {}
+};
+
+test "two watches on one directory are each told of a change once, in it and in a subdirectory made, renamed and removed" {
+    const io = std.testing.io;
+    var watched: TemporaryWatches = .init();
+    defer watched.deinit();
+    const directory = watched.temporary.dir;
+    var recorded: [2]RecordedChanges = @splat(.{});
+    for (&recorded) |*changes| try watched.start("", changes);
+
+    try directory.writeFile(io, .{ .sub_path = "theme.zon", .data = "" });
+    try directory.createDir(io, "made", .default_dir);
+    watched.watches.receive();
+    try directory.writeFile(io, .{ .sub_path = "made/dark.zon", .data = "" });
+    watched.watches.receive();
+    try directory.rename("made", directory, "renamed", io);
+    watched.watches.receive();
+    try directory.writeFile(io, .{ .sub_path = "renamed/light.zon", .data = "" });
+    watched.watches.receive();
+    try std.testing.expectEqual(@as(usize, 4), watched.watches.directory_count);
+    try directory.deleteTree(io, "renamed");
+    watched.watches.receive();
+
+    for (&recorded) |*changes| {
+        try changes.expectOnce(.added, "theme.zon");
+        try changes.expectOnce(.added, "made");
+        try changes.expectOnce(.added, "made/dark.zon");
+        try changes.expectOnce(.renamed_from, "made");
+        try changes.expectOnce(.renamed_to, "renamed");
+        try changes.expectOnce(.added, "renamed/light.zon");
+        try changes.expectOnce(.removed, "renamed/light.zon");
+        try changes.expectOnce(.removed, "renamed");
+    }
+    try std.testing.expectEqual(@as(usize, 2), watched.watches.directory_count);
+}
+
+test "a watch inside another watched directory is told of a change once, from its own directory, and to rescan when it is moved" {
+    const io = std.testing.io;
+    var watched: TemporaryWatches = .init();
+    defer watched.deinit();
+    const directory = watched.temporary.dir;
+    try directory.createDir(io, "themes", .default_dir);
+    var outer: RecordedChanges = .{};
+    var inner: RecordedChanges = .{};
+    try watched.start("", &outer);
+    try watched.start("themes", &inner);
+
+    try directory.writeFile(io, .{ .sub_path = "themes/dark.zon", .data = "" });
+    watched.watches.receive();
+    try outer.expectOnce(.added, "themes/dark.zon");
+    try inner.expectOnce(.added, "dark.zon");
+
+    try directory.rename("themes", directory, "moved", io);
+    watched.watches.receive();
+    try outer.expectOnce(.renamed_to, "moved");
+    try inner.expectOnce(.rescan, "");
+}
+
+test "a subdirectory a watch listed before its creation was read is reported from once" {
+    const io = std.testing.io;
+    var watched: TemporaryWatches = .init();
+    defer watched.deinit();
+    const directory = watched.temporary.dir;
+    var recorded: [2]RecordedChanges = @splat(.{});
+    try watched.start("", &recorded[0]);
+    try directory.createDir(io, "made", .default_dir);
+    try watched.start("", &recorded[1]);
+    watched.watches.receive();
+    try directory.writeFile(io, .{ .sub_path = "made/dark.zon", .data = "" });
+    watched.watches.receive();
+    for (&recorded) |*changes| try changes.expectOnce(.added, "made/dark.zon");
+    try std.testing.expectEqual(@as(usize, 4), watched.watches.directory_count);
 }
