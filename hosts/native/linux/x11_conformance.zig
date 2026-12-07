@@ -2233,6 +2233,46 @@ test "on X11 a terminate request reaches every window, and each then reports its
     }
 }
 
+fn loseServer(window_host: *X11Host) !void {
+    const linux = std.os.linux;
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.shutdown(x11.xcb_get_file_descriptor(window_host.connection), linux.SHUT.RDWR)));
+}
+
+test "on X11 losing the server ends every open window with one terminate request, after which no wait waits and each reports closed, as one already closed does at once" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const second = try window_host.zuiOpenWindow(second_window_options);
+    const already_closed = try window_host.zuiOpenWindow(second_window_options);
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    for ([_]zui.WindowId{ .main, second, already_closed }) |id| try testing.expect(polled.pollWindow(window_host, id));
+    window_host.windowById(already_closed).?.onClose();
+
+    try loseServer(window_host);
+    const waited_from = window_host.now();
+    window_host.zuiWait(.on_event);
+    try testing.expect(!polled.pollWindow(window_host, already_closed));
+    for ([_]zui.WindowId{ .main, second }) |id| {
+        try testing.expect(polled.pollWindow(window_host, id));
+        try testing.expectEqual(@as(usize, 1), countOf(&polled, .lifecycle));
+        try testing.expectEqual(zui.Lifecycle.terminate_requested, polled.find(.lifecycle).?);
+        window_host.zuiWait(.on_event);
+        window_host.zuiWait(.immediately);
+        try testing.expect(!polled.pollWindow(window_host, id));
+    }
+    try testing.expect(window_host.now().secondsSince(waited_from) < 1);
+}
+
+test "on X11 a host that has not noticed the server is lost closes without ending the process" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    try loseServer(window.host());
+    try testing.expect(!window.host().connection_lost);
+}
+
 test "on X11 each window keeps its own chrome regions, and a press on one window's title bar moves that window alone" {
     var titled: TitleBarWindow = .{};
     try titled.open(1);

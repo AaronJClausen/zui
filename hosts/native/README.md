@@ -568,7 +568,11 @@ events on the thread that polls it. So far it:
   not fit is counted in the record's dropped events and text bytes;
 - reports the desktop's environment, the lifecycle events and the
   services as the Wayland host does, through the same D-Bus clients, and
-  watches directories through the same inotify watches;
+  watches directories through the same inotify watches. Losing the X
+  server is `.terminate_requested` for every window, after which no wait
+  waits and the next poll reports it closed; `deinit` then leaves the
+  Xlib display open, since Xlib ends the process when it closes one
+  whose connection is lost;
 - keeps a frame clock for each window through the Present extension,
   where the server offers it and `libxcb-present.so.0` loads, which is
   opened at run time, so nothing more is linked: `zuiPresenting`, called

@@ -39,6 +39,10 @@ const Present = @import("x11_present.zig").Present;
 /// URLs over the session bus, and waits for `nextFrame` on the
 /// connection, the desktop's buses, its watches, a wake and a deadline.
 ///
+/// Losing the X server delivers a terminate request to every window, and
+/// the poll after it reports each closed; `deinit` then leaves the display
+/// open.
+///
 /// Each window keeps a frame clock through the Present extension, where
 /// the server offers it and `libxcb-present` loads. `zuiPresenting` asks
 /// the server to report the vertical blank after the frame, which the
@@ -210,6 +214,7 @@ pub const X11Host = struct {
     /// the windows keep no frame clock.
     present: ?Present,
     connection: *x11.Connection,
+    connection_lost: bool,
     screen: *x11.Screen,
     atoms: x11.Atoms,
     /// The server's time of the last key or button, which owning and
@@ -595,6 +600,7 @@ pub const X11Host = struct {
             .display = display,
             .present = null,
             .connection = connection,
+            .connection_lost = false,
             .screen = screen,
             .atoms = .{},
             .latest_server_time = x11.current_time,
@@ -828,7 +834,7 @@ pub const X11Host = struct {
     }
 
     /// Call after the renderer's `deinit`, whose EGL objects live on this
-    /// display.
+    /// display. The display is left open when the server is lost.
     pub fn deinit(self: *Host) void {
         self.input_context.close();
         self.session.close();
@@ -841,6 +847,9 @@ pub const X11Host = struct {
         _ = x11.xcb_flush(self.connection);
         self.compose.deinit();
         xkb.xkb_context_unref(self.xkb_context);
+        // Xlib ends the process when it closes a display whose connection is
+        // lost.
+        if (self.connection_lost or x11.xcb_connection_has_error(self.connection) != 0) return;
         _ = x11.XCloseDisplay(self.display);
         // Closed after the connection, whose extension cache is keyed by the
         // library's `xcb_present_id`.
@@ -869,6 +878,7 @@ pub const X11Host = struct {
             .predicted = window.nextRefreshAfter(polled_at),
         });
         if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = surface_coordinates_per_unit, .wheel_deltas_in = .surface_coordinates })) window.terminate_delivered = true;
+        if (self.connection_lost) window.terminate_delivered = true;
         window.input_arrived = false;
         return true;
     }
@@ -914,7 +924,7 @@ pub const X11Host = struct {
         const started_at = self.now();
         const frame_due: frame_pacing.FrameDue = .of(next, started_at, self.openWindowFacts(&facts_buffer), self.soonestRefreshAfter(started_at));
         if (frame_due == .at_once) return;
-        while (true) {
+        while (!self.connection_lost) {
             self.deliverTerminationSignal();
             const now_instant = self.now();
             const pacing_wake_at = switch (frame_pacing.decide(now_instant, self.openWindowFacts(&facts_buffer), frame_due)) {
@@ -953,7 +963,9 @@ pub const X11Host = struct {
     /// them.
     fn waitForEvents(self: *Host, timeout_ns: ?u64) Waited {
         self.session.publishPending();
+        if (self.connection_lost) return .events;
         self.dispatchQueuedEvents();
+        if (self.connection_lost) return .events;
         var wait_ns = timeout_ns;
         if (timeout_ns != 0) {
             const now_instant = self.now();
@@ -975,8 +987,8 @@ pub const X11Host = struct {
         if (wait_ns) |nanoseconds| timeout = Session.timespecOf(nanoseconds);
         const ready = linux.ppoll(&descriptors, descriptors.len, if (wait_ns != null) &timeout else null, null);
         const polled = linux.errno(ready) == .SUCCESS;
-        if (polled and descriptors[0].revents & (linux.POLL.HUP | linux.POLL.ERR) != 0) self.closeEveryWindow();
         self.dispatchQueuedEvents();
+        if (polled and descriptors[0].revents & (linux.POLL.HUP | linux.POLL.ERR) != 0) self.endAfterConnectionLoss();
         const now_instant = self.now();
         self.clipboard.expire(now_instant);
         for (&self.windows) |*window| if (window.in_use) window.drop.expire(window.dropEndpoint(), now_instant);
@@ -994,11 +1006,16 @@ pub const X11Host = struct {
             defer x11.free(event);
             self.dispatch(event);
         }
-        if (x11.xcb_connection_has_error(self.connection) != 0) self.closeEveryWindow();
+        if (x11.xcb_connection_has_error(self.connection) != 0) self.endAfterConnectionLoss();
     }
 
-    fn closeEveryWindow(self: *Host) void {
-        for (&self.windows) |*window| if (window.in_use) window.onClose();
+    /// Every window is told to terminate, and the poll after the one that
+    /// tells it reports it closed; the connection is never read again, so no
+    /// wait spins on it.
+    fn endAfterConnectionLoss(self: *Host) void {
+        if (self.connection_lost) return;
+        self.connection_lost = true;
+        self.deliverToEveryWindow(.{ .lifecycle = .terminate_requested });
     }
 
     /// Hands one of the server's events to the handler of the window it
