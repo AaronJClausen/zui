@@ -159,7 +159,6 @@ last package has landed.
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
 | `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
-| `16-defects:36-linux-host-leftovers` | `hosts/native/linux/` | | |
 | `16-defects:37-linux-service-answers` | `hosts/native/linux/` | | |
 | `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
 | `16-defects:40-sea-state-pacing` | `hosts/web/`, `renderers/webgl/` | | |

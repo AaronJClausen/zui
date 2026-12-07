@@ -290,6 +290,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:31-gate-on-windows`](16-defects/31-gate-on-windows.md) The gate runs on Windows | done: on Windows and Linux the gate runs to its end, and a second gate waits on the lock and passes (Linux: 112 s and 99 s) |
 | [`16-defects:33-render-thread-tests-under-load`](16-defects/33-render-thread-tests-under-load.md) zui_app's and zui_testing's timing tests fail on a loaded machine | done: 800 runs in 800 of each under load, from 78, 41 and 9 failures |
 | [`16-defects:34-input-outruns-display`](16-defects/34-input-outruns-display.md) Input draws frames faster than the display shows them | done: the inspector-open tour under 1,000 moves a second on Wayland, 980 frames a second before, 144 after on 144 Hz; X11 and Windows bounded by their present |
+| [`16-defects:36-linux-host-leftovers`](16-defects/36-linux-host-leftovers.md) The Linux host's drops, keys, buffers and handlers | done: six of seven findings fixed, each by a test that failed first |
 | [`16-defects:39-web-host-leftovers`](16-defects/39-web-host-leftovers.md) The web host's memory, zoom, refresh and limits | done: ten lost contexts leave the tour's memory as it was, from 7.9 MB more |
 
 ## 17-draw: Drawing

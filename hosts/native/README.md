@@ -460,6 +460,10 @@ dbus-daemon --session --nofork --address=unix:abstract=/zui-host-test --print-ad
 ZUI_HOST_TEST_SESSION_BUS=unix:abstract=/zui-host-test zig build test
 ```
 
+Run it only where no desktop session is in use: such a bus, like
+`dbus-run-session`, can start a second set of desktop portals, which can
+stop the session's own `xdg-document-portal`.
+
 ### On X11
 
 `zui_host.linux.X11Host` opens X11 windows through Xlib's display, which
