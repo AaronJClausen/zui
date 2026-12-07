@@ -34,13 +34,12 @@ pointer to it, as does the Linux host's signal handler. `forced_scale`,
 `system_material_unavailable`, on Windows `forced_display_color`,
 `forced_accent`, `forced_locale`, `text_scale_registry_key` and
 `session_end_wait_ms`, and on Linux `forced_backend`,
-`forced_bus_addresses`, `forced_input_method_bus_address` (X11),
-`forced_blur_offers` and `ignored_wayland_globals`, may be set before
-`init`, which keeps them; `zui_app` starts each field at its default,
-and on Windows a host made with `create` starts them with
-`host.setFieldsToDefaults()`. `service_fake` may be set before `init`
-too, or after it with `Host.fakeServices(fake)`, before the first
-service call.
+`forced_bus_addresses`, `forced_blur_offers` and
+`ignored_wayland_globals`, may be set before `init`, which keeps them;
+`zui_app` starts each field at its default, and on Windows a host made
+with `create` starts them with `host.setFieldsToDefaults()`.
+`service_fake` may be set before `init` too, or after it with
+`Host.fakeServices(fake)`, before the first service call.
 
 Every example below is drawn by the GPU renderer (`renderers/gpu/`),
 through `examples/window_renderer.zig`, or by the CPU renderer it falls
