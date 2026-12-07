@@ -149,7 +149,7 @@ pub fn main(init: std.process.Init) !void {
         .linux => {
             host.forced_scale = null;
             host.forced_backend = null;
-            host.bus_addresses = null;
+            host.forced_bus_addresses = null;
             host.service_fake = null;
             host.forced_blur_offers = null;
             host.system_material_unavailable = false;

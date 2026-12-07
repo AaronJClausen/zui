@@ -24,7 +24,7 @@ const HiddenWindow = struct {
     /// record does not depend on the desktop.
     forced_accent: ?zui.Color = null,
     forced_locale: ?zui.Locale = null,
-    text_scale_key: [:0]const u16 = Host.accessibility_key,
+    text_scale_registry_key: [:0]const u16 = Host.default_text_scale_registry_key,
     session_end_wait_ms: u32 = Host.default_session_end_wait_ms,
 
     /// With `forced_scale` set, a pixel is that many layout units at a zoom of 1.
@@ -47,7 +47,7 @@ const HiddenWindow = struct {
     /// test set on `window_host` itself.
     fn start(self: *HiddenWindow, options: zui.WindowOptions) !void {
         self.window_host.forced_locale = self.forced_locale;
-        self.window_host.text_scale_key = self.text_scale_key;
+        self.window_host.text_scale_registry_key = self.text_scale_registry_key;
         self.window_host.session_end_wait_ms = self.session_end_wait_ms;
         try self.window_host.init(testing.io, options);
     }
@@ -253,7 +253,7 @@ test "the wheel scrolls toward the end when turned toward the user" {
     const toward_user: i16 = -120;
     window.send(win32.WM_MOUSEWHEEL, @as(usize, @as(u16, @bitCast(toward_user))) << 16, 0);
     _ = polled.poll(&window.window_host);
-    try testing.expectEqual([2]f32{ 0, Host.wheel_step }, polled.find(.wheel).?.delta);
+    try testing.expectEqual([2]f32{ 0, Host.layout_units_per_wheel_notch }, polled.find(.wheel).?.delta);
 }
 
 test "dropped files arrive with their paths and where they were dropped" {
@@ -418,7 +418,7 @@ test "the text size, locale and reading direction are reported at the first poll
     _ = RegDeleteTreeW(win32.HKEY_CURRENT_USER, scratch_key);
     defer _ = RegDeleteTreeW(win32.HKEY_CURRENT_USER, scratch_key);
     try setTextScalePercent(150);
-    var window: HiddenWindow = .{ .text_scale_key = scratch_accessibility_key, .forced_locale = try .parse("ar-EG") };
+    var window: HiddenWindow = .{ .text_scale_registry_key = scratch_accessibility_key, .forced_locale = try .parse("ar-EG") };
     try window.open(1);
     defer window.close();
     var polled: zui_testing.PolledRecord = .{};
@@ -447,7 +447,7 @@ test "the text size, locale and reading direction are reported at the first poll
 
 test "without a text size set, the text scale is 1, and the user's locale is reported" {
     _ = RegDeleteTreeW(win32.HKEY_CURRENT_USER, scratch_key);
-    var window: HiddenWindow = .{ .text_scale_key = scratch_accessibility_key };
+    var window: HiddenWindow = .{ .text_scale_registry_key = scratch_accessibility_key };
     try window.open(1);
     defer window.close();
     var polled: zui_testing.PolledRecord = .{};
@@ -1430,7 +1430,7 @@ test "a scroll container scrolls through UI Automation by a notch, and to a plac
     try testing.expect(try log.scrollBy(.no_amount, .small_increment));
     try controls.frameUntil(struct {
         fn reached(window: *const ControlsWindow) bool {
-            return window.log_offset == Host.wheel_step;
+            return window.log_offset == Host.layout_units_per_wheel_notch;
         }
     }.reached);
     scrolled = (try log.scrolled()).?;

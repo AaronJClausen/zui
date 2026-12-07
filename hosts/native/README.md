@@ -32,8 +32,9 @@ The host must not move between `init` and `deinit`, since its window
 thread (on Windows) and the compositor's listeners (on Linux) hold a
 pointer to it, as does the Linux host's signal handler. `forced_scale`,
 `system_material_unavailable`, on Windows `forced_display_color`,
-`forced_accent`, `forced_locale`, `text_scale_key` and
-`session_end_wait_ms`, and on Linux `forced_backend`, `bus_addresses`,
+`forced_accent`, `forced_locale`, `text_scale_registry_key` and
+`session_end_wait_ms`, and on Linux `forced_backend`,
+`forced_bus_addresses`, `forced_input_method_bus_address` (X11),
 `forced_blur_offers` and `ignored_wayland_globals`, may be set before
 `init`, which keeps them; `zui_app` starts each field at its default,
 and on Windows a host made with `create` starts them with

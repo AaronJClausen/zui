@@ -43,9 +43,9 @@ const UnshownWindow = struct {
     }
 
     /// Null reads the session's and the system's buses.
-    fn openReading(self: *UnshownWindow, forced_scale: ?f32, bus_addresses: ?desktop_bus.Addresses) !void {
+    fn openReading(self: *UnshownWindow, forced_scale: ?f32, forced_bus_addresses: ?desktop_bus.Addresses) !void {
         self.window_host.forced_scale = forced_scale;
-        self.window_host.bus_addresses = bus_addresses;
+        self.window_host.forced_bus_addresses = forced_bus_addresses;
         self.window_host.service_fake = if (self.fakes_services) &self.service_fake else null;
         self.window_host.forced_blur_offers = self.blur_offers;
         self.window_host.system_material_unavailable = self.system_material_unavailable;
@@ -239,7 +239,7 @@ test "a wheel's notch scrolls a step toward the end, and a touchpad its distance
     window.host().onPointerAxisNotches(0, 1);
     window.host().onPointerAxis(0, 15);
     _ = polled.poll(window.host());
-    try testing.expectEqual([2]f32{ 0, Host.wheel_step }, polled.find(.wheel).?.delta);
+    try testing.expectEqual([2]f32{ 0, Host.layout_units_per_wheel_notch }, polled.find(.wheel).?.delta);
 
     window.host().onPointerAxis(1, -7.5);
     _ = polled.poll(window.host());
@@ -390,7 +390,7 @@ test "a wheel's notch and a touchpad scroll the same distance on screen at any z
     window.host().onPointerAxisNotches(0, 1);
     window.host().onPointerAxis(0, 15);
     _ = polled.poll(window.host());
-    try testing.expectEqual([2]f32{ 0, Host.wheel_step / 2 }, polled.find(.wheel).?.delta);
+    try testing.expectEqual([2]f32{ 0, Host.layout_units_per_wheel_notch / 2 }, polled.find(.wheel).?.delta);
 
     window.host().onPointerAxis(1, 16);
     _ = polled.poll(window.host());
@@ -1311,7 +1311,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, text written to the clipboard comes b
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: Host = undefined;
     window_host.forced_scale = 1;
-    window_host.bus_addresses = .{ .session = null, .system = null };
+    window_host.forced_bus_addresses = .{ .session = null, .system = null };
     try window_host.init(testing.io, .{ .title = "zui host suite: clipboard", .size = .{ 320, 240 } });
     defer window_host.deinit();
     var plain: PlainBuffer = .{};
@@ -1369,7 +1369,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the host passes the pacing checks" {
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: Host = undefined;
     window_host.forced_scale = 1;
-    window_host.bus_addresses = .{ .session = null, .system = null };
+    window_host.forced_bus_addresses = .{ .session = null, .system = null };
     try window_host.init(testing.io, .{ .title = "zui host suite: pacing", .size = .{ 320, 240 } });
     defer window_host.deinit();
     try skipWithoutPresentation(&window_host);

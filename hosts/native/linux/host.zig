@@ -48,7 +48,7 @@ pub const Host = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .wayland, .x11 });
     pub const zui_capabilities: zui.HostCapabilities = WaylandHost.zui_capabilities;
     pub const max_windows = WaylandHost.max_windows;
-    pub const wheel_step = WaylandHost.wheel_step;
+    pub const layout_units_per_wheel_notch = WaylandHost.layout_units_per_wheel_notch;
 
     comptime {
         std.debug.assert(X11Host.max_windows == max_windows);
@@ -79,7 +79,7 @@ pub const Host = struct {
     /// Each of these is given to the backend `init` chooses; see
     /// `WaylandHost`'s.
     forced_scale: ?f32 = null,
-    bus_addresses: ?desktop_bus.Addresses = null,
+    forced_bus_addresses: ?desktop_bus.Addresses = null,
     service_fake: ?*services.ServiceFake = null,
     system_material_unavailable: bool = false,
     /// Wayland only: an X11 backend reads the desktop's offers.
@@ -122,7 +122,7 @@ pub const Host = struct {
         self.backend = .{ .wayland = undefined };
         const chosen = &self.backend.wayland;
         chosen.forced_scale = self.forced_scale;
-        chosen.bus_addresses = self.bus_addresses;
+        chosen.forced_bus_addresses = self.forced_bus_addresses;
         chosen.service_fake = self.service_fake;
         chosen.system_material_unavailable = self.system_material_unavailable;
         chosen.forced_blur_offers = self.forced_blur_offers;
@@ -134,10 +134,10 @@ pub const Host = struct {
         self.backend = .{ .x11 = undefined };
         const chosen = &self.backend.x11;
         chosen.forced_scale = self.forced_scale;
-        chosen.bus_addresses = self.bus_addresses;
+        chosen.forced_bus_addresses = self.forced_bus_addresses;
         chosen.service_fake = self.service_fake;
         chosen.forced_window_manager_support = null;
-        chosen.input_method_bus = null;
+        chosen.forced_input_method_bus_address = null;
         chosen.system_material_unavailable = self.system_material_unavailable;
         chosen.forced_blur_offers = null;
         try chosen.init(io, options);

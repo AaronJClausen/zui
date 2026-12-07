@@ -102,10 +102,10 @@ const Present = @import("x11_present.zig").Present;
 /// ```zig
 /// var host: X11Host = undefined;
 /// host.forced_scale = null;
-/// host.bus_addresses = null;
+/// host.forced_bus_addresses = null;
 /// host.service_fake = null;
 /// host.forced_window_manager_support = null;
-/// host.input_method_bus = null;
+/// host.forced_input_method_bus_address = null;
 /// host.system_material_unavailable = false;
 /// host.forced_blur_offers = null;
 /// try host.init(io, .{ .title = "zui", .material = .window });
@@ -148,9 +148,8 @@ pub const X11Host = struct {
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
 
-    /// Layout units scrolled per notch of the mouse wheel at a zoom of 1; at
-    /// any zoom a notch scrolls the same distance on screen.
-    pub const wheel_step = 40;
+    /// At any zoom a notch scrolls the same distance on screen.
+    pub const layout_units_per_wheel_notch = 40;
     /// UTF-8 bytes of text the clipboard is given, or a read answers with.
     pub const clipboard_text_capacity = x11_selections.Clipboard.text_capacity;
     /// The dots an inch of a scale of 1.
@@ -160,9 +159,7 @@ pub const X11Host = struct {
     /// Physical pixels per layout unit in place of `Xft.dpi`'s, for tests
     /// that must not depend on the desktop.
     forced_scale: ?f32 = null,
-    /// The buses the environment is read from in place of the session's
-    /// and the system's, for tests that must not depend on the desktop.
-    bus_addresses: ?desktop_bus.Addresses = null,
+    forced_bus_addresses: ?desktop_bus.Addresses = null,
     /// Answers services as a test says instead of handing them to the
     /// bus, so nothing shows or opens.
     service_fake: ?*services.ServiceFake = null,
@@ -170,9 +167,7 @@ pub const X11Host = struct {
     /// root window's `_NET_SUPPORTED`, for tests that must not depend on
     /// the window manager.
     forced_window_manager_support: ?x11_chrome.WindowManagerSupport = null,
-    /// The bus the input method is reached on in place of the session's,
-    /// for tests that play one there and read nothing else from it.
-    input_method_bus: ?[]const u8 = null,
+    forced_input_method_bus_address: ?[]const u8 = null,
     /// Behaves as on a desktop that blurs behind no window, so the
     /// fallback can be seen where one does.
     system_material_unavailable: bool = false,
@@ -549,19 +544,19 @@ pub const X11Host = struct {
         x11.XSetEventQueueOwner(display, x11.xcb_owns_event_queue);
         const screen = x11.screenOf(connection, x11.XDefaultScreen(display)) orelse return error.NoX11Screen;
         const forced_scale = self.forced_scale;
-        const bus_addresses = self.bus_addresses;
+        const forced_bus_addresses = self.forced_bus_addresses;
         const service_fake = self.service_fake;
         const forced_window_manager_support = self.forced_window_manager_support;
-        const input_method_bus = self.input_method_bus;
+        const forced_input_method_bus_address = self.forced_input_method_bus_address;
         const system_material_unavailable = self.system_material_unavailable;
         const forced_blur_offers = self.forced_blur_offers;
         self.* = .{
             .io = io,
             .forced_scale = forced_scale,
-            .bus_addresses = bus_addresses,
+            .forced_bus_addresses = forced_bus_addresses,
             .service_fake = service_fake,
             .forced_window_manager_support = forced_window_manager_support,
-            .input_method_bus = input_method_bus,
+            .forced_input_method_bus_address = forced_input_method_bus_address,
             .system_material_unavailable = system_material_unavailable,
             .forced_blur_offers = forced_blur_offers,
             .display = display,
@@ -618,9 +613,9 @@ pub const X11Host = struct {
         errdefer _ = x11.xcb_destroy_window(connection, main_window.x_window);
 
         var session_address: [256]u8 = undefined;
-        const addresses = self.bus_addresses orelse desktop_bus.DesktopBus.addressesFromEnvironment(&session_address);
+        const addresses = self.forced_bus_addresses orelse desktop_bus.DesktopBus.addressesFromEnvironment(&session_address);
         const deadline = self.now().addNanoseconds(Session.desktop_answer_ns);
-        if (input_method_bus orelse addresses.session) |address| self.input_context.open(io, address, deadline);
+        if (forced_input_method_bus_address orelse addresses.session) |address| self.input_context.open(io, address, deadline);
         self.session.readDesktopUntil(addresses, self, deadline);
         main_window.reportEnvironment(self.session.settings);
         self.session.handleTerminationSignals();
@@ -1512,10 +1507,10 @@ pub const X11Host = struct {
     /// Positive scrolls toward the end of the content, as zui's wheel does.
     fn wheelNotch(x_button: u8) ?[2]f32 {
         return switch (x_button) {
-            4 => .{ 0, -wheel_step },
-            5 => .{ 0, wheel_step },
-            6 => .{ -wheel_step, 0 },
-            7 => .{ wheel_step, 0 },
+            4 => .{ 0, -layout_units_per_wheel_notch },
+            5 => .{ 0, layout_units_per_wheel_notch },
+            6 => .{ -layout_units_per_wheel_notch, 0 },
+            7 => .{ layout_units_per_wheel_notch, 0 },
             else => null,
         };
     }

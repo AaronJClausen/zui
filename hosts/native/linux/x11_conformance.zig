@@ -23,8 +23,7 @@ const UnmappedWindow = struct {
     title_bar: zui.TitleBar = .native,
     /// Null reads the window manager's from the root window.
     window_manager_support: ?WindowManagerSupport = null,
-    /// The bus the input method is reached on; null reaches none.
-    input_method_bus: ?[]const u8 = null,
+    forced_input_method_bus_address: ?[]const u8 = null,
     material: zui.SystemMaterial = .none,
     /// What the desktop is played to offer to blur through; null reads the
     /// root window and the compositing manager's selection.
@@ -32,12 +31,11 @@ const UnmappedWindow = struct {
     system_material_unavailable: bool = false,
 
     /// With `forced_scale` set, a physical pixel is that many layout units
-    /// at a zoom of 1. The window reads no bus but `input_method_bus`, so
-    /// its environment starts at zui's defaults.
+    /// at a zoom of 1. The window reads no bus but `forced_input_method_bus_address`.
     fn open(self: *UnmappedWindow, forced_scale: ?f32) !void {
         self.window_host.forced_scale = forced_scale;
-        self.window_host.bus_addresses = no_buses;
-        self.window_host.input_method_bus = self.input_method_bus;
+        self.window_host.forced_bus_addresses = no_buses;
+        self.window_host.forced_input_method_bus_address = self.forced_input_method_bus_address;
         self.window_host.service_fake = &self.service_fake;
         self.window_host.forced_window_manager_support = self.window_manager_support;
         self.window_host.forced_blur_offers = self.blur_offers;
@@ -294,10 +292,10 @@ test "on X11 each press of buttons 4 to 7 is a wheel's notch, toward the end for
     _ = polled.poll(window_host);
 
     const notches = [_]struct { u8, [2]f32 }{
-        .{ 4, .{ 0, -X11Host.wheel_step } },
-        .{ 5, .{ 0, X11Host.wheel_step } },
-        .{ 6, .{ -X11Host.wheel_step, 0 } },
-        .{ 7, .{ X11Host.wheel_step, 0 } },
+        .{ 4, .{ 0, -X11Host.layout_units_per_wheel_notch } },
+        .{ 5, .{ 0, X11Host.layout_units_per_wheel_notch } },
+        .{ 6, .{ -X11Host.layout_units_per_wheel_notch, 0 } },
+        .{ 7, .{ X11Host.layout_units_per_wheel_notch, 0 } },
     };
     for (notches) |notch| {
         window_host.onButton(notch[0], true, .{ 40, 60 });
@@ -725,7 +723,7 @@ test "zui_host.Host connects to the backend forced, or follows ZUI_HOST_BACKEND,
     };
     for ([_]?zui_host.linux.Backend{ .x11, .wayland, null }) |forced| {
         const expected = forced orelse followed.?;
-        var host: zui_host.Host = .{ .backend = undefined, .forced_backend = forced, .bus_addresses = no_buses };
+        var host: zui_host.Host = .{ .backend = undefined, .forced_backend = forced, .forced_bus_addresses = no_buses };
         host.init(testing.io, .{ .title = "zui host choice", .size = .{ 64, 48 }, .visible = false }) catch |err| switch (err) {
             error.NoX11Display, error.NoWaylandDisplay => {
                 std.debug.print("skipped: zui_host.Host on {t}: no display server to connect to\n", .{expected});
@@ -1734,7 +1732,7 @@ const InputMethodWindow = struct {
         const address = std.mem.span(std.c.getenv("ZUI_HOST_TEST_SESSION_BUS") orelse return error.SkipZigTest);
         try self.played.open(address);
         errdefer self.played.close();
-        self.window.input_method_bus = address;
+        self.window.forced_input_method_bus_address = address;
         try self.window.open(2);
         errdefer self.window.close();
         if (self.host().keyboard.keymap == null) {
@@ -2046,7 +2044,7 @@ test "on X11 a queued window move whose caret fails to reach the input method en
 
 test "on X11 without an input method on the session bus, keys type through the keymap at once" {
     const address = std.mem.span(std.c.getenv("ZUI_HOST_TEST_SESSION_BUS") orelse return error.SkipZigTest);
-    var window: UnmappedWindow = .{ .input_method_bus = address };
+    var window: UnmappedWindow = .{ .forced_input_method_bus_address = address };
     try window.open(1);
     defer window.close();
     const window_host = window.host();
@@ -2072,10 +2070,10 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, keys typed into a shown X11 window go
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: X11Host = undefined;
     window_host.forced_scale = 1;
-    window_host.bus_addresses = null;
+    window_host.forced_bus_addresses = null;
     window_host.service_fake = null;
     window_host.forced_window_manager_support = null;
-    window_host.input_method_bus = null;
+    window_host.forced_input_method_bus_address = null;
     window_host.init(testing.io, .{ .title = "zui host suite: input method", .size = .{ 320, 240 } }) catch |err| switch (err) {
         error.NoX11Display => return skipWithoutServer(),
         else => return err,
@@ -2622,10 +2620,10 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the X11 host passes the pacing checks
     _ = std.c.getenv("ZUI_HOST_TEST_SHOWN_WINDOW") orelse return error.SkipZigTest;
     var window_host: X11Host = undefined;
     window_host.forced_scale = 1;
-    window_host.bus_addresses = no_buses;
+    window_host.forced_bus_addresses = no_buses;
     window_host.service_fake = null;
     window_host.forced_window_manager_support = null;
-    window_host.input_method_bus = null;
+    window_host.forced_input_method_bus_address = null;
     window_host.system_material_unavailable = false;
     window_host.forced_blur_offers = .{};
     window_host.init(testing.io, .{ .title = "zui host suite on X11: pacing", .size = .{ 320, 240 } }) catch |err| switch (err) {

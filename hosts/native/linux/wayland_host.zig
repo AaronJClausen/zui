@@ -140,17 +140,14 @@ pub const WaylandHost = struct {
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
 
-    /// Layout units scrolled per notch of the mouse wheel at a zoom of 1; at
-    /// any zoom a notch scrolls the same distance on screen.
-    pub const wheel_step = 40;
+    /// At any zoom a notch scrolls the same distance on screen.
+    pub const layout_units_per_wheel_notch = 40;
 
     io: std.Io,
     /// Physical pixels per layout unit in place of the buffer scale, for
     /// tests that must not depend on the monitor.
     forced_scale: ?f32 = null,
-    /// The buses the environment is read from in place of the session's
-    /// and the system's, for tests that must not depend on the desktop.
-    bus_addresses: ?desktop_bus.Addresses = null,
+    forced_bus_addresses: ?desktop_bus.Addresses = null,
     /// Answers services as a test says instead of handing them to the
     /// bus, so nothing shows or opens.
     service_fake: ?*services.ServiceFake = null,
@@ -624,7 +621,7 @@ pub const WaylandHost = struct {
         const display = wayland.wl_display_connect(null) orelse return error.NoWaylandDisplay;
         errdefer wayland.wl_display_disconnect(display);
         const forced_scale = self.forced_scale;
-        const bus_addresses = self.bus_addresses;
+        const forced_bus_addresses = self.forced_bus_addresses;
         const service_fake = self.service_fake;
         const system_material_unavailable = self.system_material_unavailable;
         const forced_blur_offers = self.forced_blur_offers;
@@ -632,7 +629,7 @@ pub const WaylandHost = struct {
         self.* = .{
             .io = io,
             .forced_scale = forced_scale,
-            .bus_addresses = bus_addresses,
+            .forced_bus_addresses = forced_bus_addresses,
             .service_fake = service_fake,
             .system_material_unavailable = system_material_unavailable,
             .forced_blur_offers = forced_blur_offers,
@@ -685,7 +682,7 @@ pub const WaylandHost = struct {
         // trip before them asked for.
         try self.openWindowIn(&self.windows[0], .main, options, 2);
 
-        self.session.readDesktop(self.bus_addresses, self);
+        self.session.readDesktop(self.forced_bus_addresses, self);
         for (&self.windows) |*window| if (window.in_use) window.reportEnvironment(self.session.settings);
         self.session.handleTerminationSignals();
     }
@@ -1394,7 +1391,7 @@ pub const WaylandHost = struct {
         self.wheel_notches[axis] = null;
         const window = self.pointer_window orelse return;
         if (self.pointer_on_title_bar) return;
-        const distance = if (notches) |count| @as(f32, @floatFromInt(count)) * wheel_step * self.surfaceCoordinatesPerUnzoomedUnit(window) else value;
+        const distance = if (notches) |count| @as(f32, @floatFromInt(count)) * layout_units_per_wheel_notch * self.surfaceCoordinatesPerUnzoomedUnit(window) else value;
         const delta: [2]f32 = if (axis == wayland.pointer_axis_vertical) .{ 0, distance } else .{ distance, 0 };
         window.deliver(.{ .wheel = .{ .position = self.pointer_position, .delta = delta, .at = self.now() } });
     }

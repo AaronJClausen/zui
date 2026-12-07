@@ -201,10 +201,9 @@ pub const Host = struct {
         }
     };
 
-    /// Layout units scrolled per notch of the mouse wheel.
-    pub const wheel_step = 40;
-    /// Where Windows keeps the text size, under `HKEY_CURRENT_USER`.
-    pub const accessibility_key = W("Software\\Microsoft\\Accessibility");
+    pub const layout_units_per_wheel_notch = 40;
+    /// Under `HKEY_CURRENT_USER`.
+    pub const default_text_scale_registry_key = W("Software\\Microsoft\\Accessibility");
     /// Windows' own wait for an application that holds up the session's
     /// end before it offers to end it anyway.
     pub const default_session_end_wait_ms = 5 * std.time.ms_per_s;
@@ -231,10 +230,8 @@ pub const Host = struct {
     /// Whether every window shows its frames, in place of asking Windows,
     /// for tests of the frame clock on windows never shown.
     forced_window_shows_frames: ?bool = null,
-    /// The key under `HKEY_CURRENT_USER` whose `TextScaleFactor` is the
-    /// text size, watched for changes; another for tests that must not
-    /// change the user's.
-    text_scale_key: [:0]const u16 = accessibility_key,
+    /// Its `TextScaleFactor` is watched for changes.
+    text_scale_registry_key: [:0]const u16 = default_text_scale_registry_key,
     /// How long the session's end waits for the record that reports it to
     /// be polled.
     session_end_wait_ms: u32 = default_session_end_wait_ms,
@@ -553,7 +550,7 @@ pub const Host = struct {
                     // Windows' vertical wheel is positive away from the user,
                     // toward the start of the content; its horizontal one is
                     // positive to the right, toward the end.
-                    const delta: [2]f32 = if (message == win32.WM_MOUSEWHEEL) .{ 0, -notches * wheel_step } else .{ notches * wheel_step, 0 };
+                    const delta: [2]f32 = if (message == win32.WM_MOUSEWHEEL) .{ 0, -notches * layout_units_per_wheel_notch } else .{ notches * layout_units_per_wheel_notch, 0 };
                     self.deliver(.{ .wheel = .{ .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) }, .delta = delta, .at = at } });
                     return 0;
                 },
@@ -796,7 +793,7 @@ pub const Host = struct {
                 .reduced_transparency = reduced_transparency,
                 .system_material = self.thread_state.backdrop_applied and !reduced_transparency,
                 .accent = self.host.forced_accent orelse readAccent(),
-                .text_scale = readTextScale(self.host.text_scale_key),
+                .text_scale = readTextScale(self.host.text_scale_registry_key),
                 .locale = locale.locale,
                 .direction = locale.direction,
                 .custom_title_bar = if (first) self.custom_title_bar else reported.custom_title_bar,
@@ -869,7 +866,7 @@ pub const Host = struct {
         const forced_accent = self.forced_accent;
         const service_fake = self.service_fake;
         const forced_locale = self.forced_locale;
-        const text_scale_key = self.text_scale_key;
+        const text_scale_registry_key = self.text_scale_registry_key;
         const session_end_wait_ms = self.session_end_wait_ms;
         const forced_window_shows_frames = self.forced_window_shows_frames;
         self.* = .{
@@ -880,7 +877,7 @@ pub const Host = struct {
             .forced_accent = forced_accent,
             .service_fake = service_fake,
             .forced_locale = forced_locale,
-            .text_scale_key = text_scale_key,
+            .text_scale_registry_key = text_scale_registry_key,
             .session_end_wait_ms = session_end_wait_ms,
             .forced_window_shows_frames = forced_window_shows_frames,
             .hwnd = undefined,
@@ -969,7 +966,7 @@ pub const Host = struct {
 
     fn prepareWindow(self: *Host, window: *Window, id: zui.WindowId, options: zui.WindowOptions) !void {
         window.* = .{ .host = self, .id = id, .custom_title_bar = options.title_bar == .custom, .thread_state = .{ .options = options } };
-        try window.accessibility.init(options.semantics, .{ .context = window, .deliverFn = Window.deliverAction }, wheel_step);
+        try window.accessibility.init(options.semantics, .{ .context = window, .deliverFn = Window.deliverAction }, layout_units_per_wheel_notch);
     }
 
     /// The open window `id` names, or null.
@@ -1328,7 +1325,7 @@ pub const Host = struct {
         if (self.windows[0].thread_state.init_error != null) {
             _ = win32.DestroyWindow(self.anchor);
         } else {
-            self.text_scale_watch.start(self.text_scale_key, self.anchor, wm_text_scale_changed);
+            self.text_scale_watch.start(self.text_scale_registry_key, self.anchor, wm_text_scale_changed);
         }
         _ = win32.SetEvent(self.window_created);
 
