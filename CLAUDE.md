@@ -182,7 +182,9 @@ In every item's commit:
   in both, with an example in a consumer's own code; move a feature out
   of *Declared but not working yet* once it works. The two files carry
   the same content and change together.
-- [ ] **Doc comments** on every new or changed `pub` declaration.
+- [ ] **Doc comments:** one plain sentence on each new or changed
+  declaration that an application or another package consumes. A `pub`
+  used only inside its package needs none.
 
 A new item takes the next number in its group, and numbers are never
 reused; *Labels* in `ROADMAP.md` explains how an item is named.
