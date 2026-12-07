@@ -1,24 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
-
-/// The desktop compositor's clock: one refresh it composed at, on the
-/// host's clock, and the interval between refreshes.
-pub const CompositorTiming = struct {
-    /// May lie ahead of now: Windows reports the refresh it composes for.
-    refresh_at: zui.Instant,
-    refresh_ns: u64,
-
-    /// The first refresh strictly after `instant`.
-    pub fn nextRefreshAfter(self: CompositorTiming, instant: zui.Instant) zui.Instant {
-        const anchor = self.refresh_at.nanoseconds;
-        if (instant.nanoseconds >= anchor) {
-            const refreshes_since = (instant.nanoseconds - anchor) / self.refresh_ns;
-            return .fromNanoseconds(anchor + (refreshes_since + 1) * self.refresh_ns);
-        }
-        const whole_refreshes_ahead = (anchor - instant.nanoseconds - 1) / self.refresh_ns;
-        return .fromNanoseconds(anchor - whole_refreshes_ahead * self.refresh_ns);
-    }
-};
+const refresh_timing = @import("../shared/refresh_timing.zig");
+const RefreshTiming = refresh_timing.RefreshTiming;
+const answer_expected_within_ns = refresh_timing.answer_expected_within_ns;
 
 /// A window's frame clock, kept from the compositor's refreshes. The
 /// renderer, not the host, owns the swapchain, so no report of a frame's
@@ -45,9 +29,6 @@ pub const WindowFrameClock = struct {
 
     /// How many frames may await their refresh at once.
     pub const capacity = 4;
-    /// How long a frame may go unanswered before the window is taken to
-    /// show nothing, and takes frames only for input.
-    pub const answer_expected_within_ns = 100 * std.time.ns_per_ms;
 
     const PresentedFrame = struct { number: u64, at: zui.Instant, refresh: zui.Instant };
 
@@ -61,7 +42,7 @@ pub const WindowFrameClock = struct {
 
     /// Frame `number` is presented at `at`; the first refresh after it
     /// answers it.
-    pub fn presenting(self: *WindowFrameClock, number: u64, at: zui.Instant, timing: CompositorTiming) void {
+    pub fn presenting(self: *WindowFrameClock, number: u64, at: zui.Instant, timing: RefreshTiming) void {
         const slot = for (&self.in_flight) |*slot| {
             if (slot.* == null) break slot;
         } else {
@@ -116,7 +97,7 @@ pub const WindowFrameClock = struct {
     /// The clock as `zui.FrameClock` reports it at `now`, once it has
     /// answered what it can: ready unless the next frame is held, or held
     /// until input and `input_waits`.
-    pub fn read(self: *WindowFrameClock, now: zui.Instant, timing: CompositorTiming, shows_frames: bool, input_waits: bool) zui.FrameClock {
+    pub fn read(self: *WindowFrameClock, now: zui.Instant, timing: RefreshTiming, shows_frames: bool, input_waits: bool) zui.FrameClock {
         self.settle(now, shows_frames);
         return .{
             .ready = switch (self.hold(now, shows_frames)) {
@@ -137,16 +118,7 @@ fn atMilliseconds(milliseconds: u64) zui.Instant {
     return .fromNanoseconds(milliseconds * std.time.ns_per_ms);
 }
 
-const every_10_ms: CompositorTiming = .{ .refresh_at = atMilliseconds(1000), .refresh_ns = 10 * std.time.ns_per_ms };
-
-test "the next refresh is the first strictly after an instant, before the refresh reported as after it" {
-    try testing.expectEqual(atMilliseconds(1010), every_10_ms.nextRefreshAfter(atMilliseconds(1000)));
-    try testing.expectEqual(atMilliseconds(1010), every_10_ms.nextRefreshAfter(atMilliseconds(1004)));
-    try testing.expectEqual(atMilliseconds(1050), every_10_ms.nextRefreshAfter(atMilliseconds(1040)));
-    try testing.expectEqual(atMilliseconds(1000), every_10_ms.nextRefreshAfter(atMilliseconds(995)));
-    try testing.expectEqual(atMilliseconds(990), every_10_ms.nextRefreshAfter(atMilliseconds(980)));
-    try testing.expectEqual(atMilliseconds(980), every_10_ms.nextRefreshAfter(atMilliseconds(979)));
-}
+const every_10_ms: RefreshTiming = .{ .refresh_at = atMilliseconds(1000), .refresh_ns = 10 * std.time.ns_per_ms };
 
 test "a frame is shown at the first refresh after it was presented, and holds the next until then" {
     var clock: WindowFrameClock = .{};
@@ -202,6 +174,6 @@ test "a window that stops showing its frames holds the next for a hundred millis
 test "a frame keeps the refresh it was presented before, however the phase Windows reports moves" {
     var clock: WindowFrameClock = .{};
     clock.presenting(1, atMilliseconds(1003), every_10_ms);
-    const shifted: CompositorTiming = .{ .refresh_at = atMilliseconds(1004), .refresh_ns = every_10_ms.refresh_ns };
+    const shifted: RefreshTiming = .{ .refresh_at = atMilliseconds(1004), .refresh_ns = every_10_ms.refresh_ns };
     try testing.expectEqual(zui.FrameShown{ .frame = 1, .at = atMilliseconds(1010) }, clock.read(atMilliseconds(1011), shifted, true, false).shown.?);
 }

@@ -188,6 +188,11 @@ CPU over 10 s, 0.312% of one core, 6 frames and 5 wakes, the same as at
 `d570b04` (two of Windows' 15.6 ms ticks), and two idle `many-windows`
 windows use none. Other workers ran GPU tests on the machine meanwhile.
 
+Since then the refresh arithmetic and the 100 ms an answer may take are
+`hosts/native/shared/refresh_timing.zig`, which the three native hosts
+use, and when a Linux wait ends is decided in
+`hosts/native/linux/frame_pacing.zig`, for Wayland and X11 alike.
+
 Remaining: acknowledging a configure in the commit of the frame drawn at
 its size, with `unacknowledged_size` (possibly with
 `19-present:04-loss-and-resize`); two displays at different rates (the

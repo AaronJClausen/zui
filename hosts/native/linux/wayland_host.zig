@@ -20,6 +20,8 @@ const Session = session_module.Session;
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const earlier = @import("../shared/refresh_timing.zig").earlier;
+const frame_pacing = @import("frame_pacing.zig");
 const key_translation = @import("keyboard.zig");
 
 const Proxy = wayland.Proxy;
@@ -372,13 +374,9 @@ pub const WaylandHost = struct {
         /// Asked for by `zuiPresenting` and carried by the frame's commit;
         /// null once the compositor has answered it.
         frame_callback: ?*Proxy = null,
-        /// The compositor has answered a frame callback, so it paces this
-        /// window's frames; it never answers one for a surface it never
-        /// shows.
-        paced_by_compositor: bool = false,
-        /// When the first frame the compositor has not answered yet was
-        /// drawn; null once it has.
-        unanswered_frame_drawn_at: ?zui.Instant = null,
+        /// The compositor answers with the frame callback, which never comes
+        /// for a surface it never shows.
+        frame_answers: frame_pacing.FrameAnswers = .{},
         feedbacks_in_flight: [feedback_capacity]FeedbackInFlight = @splat(.{}),
         /// Frames presented while every feedback was in flight, which were
         /// given none, so their showing is never reported.
@@ -505,7 +503,7 @@ pub const WaylandHost = struct {
                     self.frame_callback = callback;
                 }
             }
-            if (self.unanswered_frame_drawn_at == null) self.unanswered_frame_drawn_at = at;
+            self.frame_answers.presented(at);
             self.requestFeedback(frame);
         }
 
@@ -536,24 +534,21 @@ pub const WaylandHost = struct {
             return null;
         }
 
-        /// The instant this window stops holding the frames of others
-        /// while the compositor has not answered its last one, or null when
-        /// it is not waiting.
-        fn waitsForCompositorUntil(self: *Window) ?zui.Instant {
+        fn pacingFacts(self: *Window) frame_pacing.WindowFacts {
             self.frame_lock.lockUncancelable(self.host.io);
             defer self.frame_lock.unlock(self.host.io);
-            if (!self.paced_by_compositor) return null;
-            const drawn_at = self.unanswered_frame_drawn_at orelse return null;
-            return drawn_at.addNanoseconds(answer_expected_within_ns);
+            return .{
+                .awaits_poll_at_once = self.awaitsPollAtOnce(),
+                .input_arrived = self.input_arrived,
+                .held_until = self.frame_answers.heldUntil(),
+            };
         }
 
-        /// Whether the window takes a frame now: not while the compositor
-        /// has yet to answer its last one, and once that answer is later
-        /// than an answer takes, as a hidden window's is, only for input.
         fn takesFrame(self: *Window, now_instant: zui.Instant) bool {
             if (self.awaitsPollAtOnce()) return true;
-            const release_at = self.waitsForCompositorUntil() orelse return true;
-            return !now_instant.isBefore(release_at) and self.input_arrived;
+            self.frame_lock.lockUncancelable(self.host.io);
+            defer self.frame_lock.unlock(self.host.io);
+            return self.frame_answers.takesFrame(now_instant, self.input_arrived);
         }
 
         /// The first refresh of the window's display after `instant`, or
@@ -561,9 +556,7 @@ pub const WaylandHost = struct {
         /// refresh.
         fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
             const presented_at = self.last_presented_at orelse return null;
-            if (self.refresh_ns == 0) return null;
-            const refreshes_since = (instant.nanoseconds -| presented_at.nanoseconds) / self.refresh_ns;
-            return presented_at.addNanoseconds((refreshes_since + 1) * self.refresh_ns);
+            return frame_pacing.nextRefreshAfter(.{ .refresh_at = presented_at, .refresh_ns = self.refresh_ns }, instant);
         }
 
         fn destroyObjects(self: *Window) void {
@@ -634,8 +627,7 @@ pub const WaylandHost = struct {
             defer self.frame_lock.unlock(self.host.io);
             if (self.frame_callback) |callback| wayland.wl_proxy_destroy(callback);
             self.frame_callback = null;
-            self.paced_by_compositor = true;
-            self.unanswered_frame_drawn_at = null;
+            self.frame_answers.answered();
         }
 
         /// The compositor showed the frame `feedback` was asked for at
@@ -1038,53 +1030,13 @@ pub const WaylandHost = struct {
         return self.session.waker();
     }
 
-    /// When what reached the windows since their last polls ends a wait,
-    /// or null when nothing did: a close or a terminate request at once,
-    /// and input once no window's last frame is held for the compositor to
-    /// answer it, so a flood of moves merges in the inbox instead of
-    /// drawing frames the display never shows.
-    fn pollWantedAt(self: *Host, now_instant: zui.Instant) ?zui.Instant {
-        var input_arrived = false;
-        for (&self.windows) |*window| {
-            if (window.awaitsPollAtOnce()) return now_instant;
-            if (window.in_use and window.input_arrived) input_arrived = true;
-        }
-        if (!input_arrived) return null;
-        return switch (self.frameHold(now_instant)) {
-            .until => |release_at| release_at,
-            .released, .until_answered => now_instant,
-        };
-    }
-
-    /// Long enough for a compositor that shows a window to answer its
-    /// frame at the slowest display's rate; one that takes longer is taken
-    /// to hide it, and stops holding the frames of the others.
-    const answer_expected_within_ns = 100 * std.time.ns_per_ms;
-
-    const FrameHold = union(enum) {
-        released,
-        /// Until a window's frame is answered, or the instant comes.
-        until: zui.Instant,
-        until_answered,
-    };
-
-    /// A due frame waits while the compositor has not answered a window's
-    /// last frame within `answer_expected_within_ns`, or has answered no
-    /// window's.
-    fn frameHold(self: *Host, now_instant: zui.Instant) FrameHold {
-        var soonest_release: ?zui.Instant = null;
-        var every_window_waits = true;
-        var any_open = false;
+    fn openWindowFacts(self: *Host, buffer: *[max_windows]frame_pacing.WindowFacts) []const frame_pacing.WindowFacts {
+        var open_count: usize = 0;
         for (&self.windows) |*window| if (window.in_use) {
-            any_open = true;
-            const release_at = window.waitsForCompositorUntil() orelse {
-                every_window_waits = false;
-                continue;
-            };
-            if (now_instant.isBefore(release_at)) soonest_release = earlier(soonest_release, release_at);
+            buffer[open_count] = window.pacingFacts();
+            open_count += 1;
         };
-        if (soonest_release) |instant| return .{ .until = instant };
-        return if (any_open and every_window_waits) .until_answered else .released;
+        return buffer[0..open_count];
     }
 
     /// Returns on a wake, a signal or a window closing; on input in any
@@ -1101,47 +1053,31 @@ pub const WaylandHost = struct {
     /// buffer released after each frame, are dispatched without ending it.
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
-        const frame_at: ?zui.Instant = switch (next) {
-            .immediately => if (self.frameHold(self.now()) == .released) return else self.now(),
-            .next_display_frame => self.nextDisplayFrameAt(self.now()) orelse return,
-            .on_event => null,
-            .at => |instant| instant,
-        };
+        var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
+        const started_at = self.now();
+        const frame_due: frame_pacing.FrameDue = .of(next, started_at, self.openWindowFacts(&facts_buffer), self.soonestRefreshAfter(started_at));
+        if (frame_due == .at_once) return;
         while (self.display_error == null) {
             self.deliverDueRepeats();
             self.deliverTerminationSignal();
             const now_instant = self.now();
-            const poll_at = self.pollWantedAt(now_instant);
-            if (poll_at) |instant| if (!now_instant.isBefore(instant)) return;
-            const hold = self.frameHold(now_instant);
-            if (frame_at) |instant| if (hold == .released and !now_instant.isBefore(instant)) return;
-            const frame_wake_at: ?zui.Instant = if (frame_at == null) null else switch (hold) {
-                .released => frame_at,
-                .until => |release_at| release_at,
-                .until_answered => null,
+            const pacing_wake_at = switch (frame_pacing.decide(now_instant, self.openWindowFacts(&facts_buffer), frame_due)) {
+                .end_wait => return,
+                .wake_at => |instant| instant,
             };
-            const wake_at = earlier(earlier(earlier(frame_wake_at, poll_at), self.nextRepeatAt()), self.data_device.nextDeadline());
+            const wake_at = earlier(earlier(pacing_wake_at, self.nextRepeatAt()), self.data_device.nextDeadline());
             const timeout_ns: ?u64 = if (wake_at) |instant| instant.nanoseconds -| now_instant.nanoseconds else null;
             if (self.waitForEvents(timeout_ns) == .woken) return;
         }
     }
 
-    /// Now while a frame is held for the compositor to answer it; with
-    /// none held, the soonest refresh a window's clock predicts, or null
-    /// when none predicts one.
-    fn nextDisplayFrameAt(self: *Host, now_instant: zui.Instant) ?zui.Instant {
-        if (self.frameHold(now_instant) != .released) return now_instant;
+    /// Null when no window's clock predicts a refresh.
+    fn soonestRefreshAfter(self: *const Host, instant: zui.Instant) ?zui.Instant {
         var soonest: ?zui.Instant = null;
         for (&self.windows) |*window| if (window.in_use) {
-            soonest = earlier(soonest, window.nextRefreshAfter(now_instant));
+            soonest = earlier(soonest, window.nextRefreshAfter(instant));
         };
         return soonest;
-    }
-
-    fn earlier(first: ?zui.Instant, second: ?zui.Instant) ?zui.Instant {
-        const one = first orelse return second;
-        const other = second orelse return one;
-        return if (other.isBefore(one)) other else one;
     }
 
     const Waited = enum { events, woken, timed_out };
@@ -1162,7 +1098,8 @@ pub const WaylandHost = struct {
         var wait_ns = timeout_ns;
         if (timeout_ns != 0) {
             const now_instant = self.now();
-            if (self.pollWantedAt(now_instant)) |instant| {
+            var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
+            if (frame_pacing.pollWantedAt(now_instant, self.openWindowFacts(&facts_buffer))) |instant| {
                 if (!now_instant.isBefore(instant)) {
                     wayland.wl_display_cancel_read(display);
                     return .events;

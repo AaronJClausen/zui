@@ -308,6 +308,7 @@ test {
     _ = desktop_bus;
     _ = locale;
     _ = @import("session.zig");
+    _ = @import("frame_pacing.zig");
     _ = data_device;
     _ = text_input;
     _ = ibus;

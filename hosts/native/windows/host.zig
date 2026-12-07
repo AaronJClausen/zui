@@ -13,6 +13,9 @@ pub const chrome = @import("chrome.zig");
 pub const regional = @import("regional.zig");
 pub const frame_clock = @import("frame_clock.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const refresh_timing = @import("../shared/refresh_timing.zig");
+const RefreshTiming = refresh_timing.RefreshTiming;
+const earlier = refresh_timing.earlier;
 const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
 
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
@@ -1158,14 +1161,9 @@ pub const Host = struct {
         return if (any_open) wait else null;
     }
 
-    fn earlier(a: ?zui.Instant, b: zui.Instant) zui.Instant {
-        const so_far = a orelse return b;
-        return if (b.isBefore(so_far)) b else so_far;
-    }
-
-    /// The desktop compositor's refresh, on the host's clock; null when
-    /// Windows does not report it.
-    fn compositorTiming(self: *const Host) ?frame_clock.CompositorTiming {
+    /// The refresh the desktop compositor composes for, on the host's
+    /// clock; null when Windows does not report it.
+    fn compositorTiming(self: *const Host) ?RefreshTiming {
         var info: win32.DWM_TIMING_INFO = .{};
         if (win32.DwmGetCompositionTimingInfo(null, &info) < 0 or info.qpcRefreshPeriod == 0) return null;
         var frequency: i64 = 0;

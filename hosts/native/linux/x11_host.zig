@@ -12,6 +12,8 @@ const Session = session_module.Session;
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const earlier = @import("../shared/refresh_timing.zig").earlier;
+const frame_pacing = @import("frame_pacing.zig");
 const data_device = @import("data_device.zig");
 const x11_selections = @import("x11_selections.zig");
 const x11_chrome = @import("x11_chrome.zig");
@@ -306,12 +308,9 @@ pub const X11Host = struct {
         /// Frames presented while every notification was in flight, which
         /// were given none, so their showing is never reported.
         frames_without_notification: u32 = 0,
-        /// The server has reported a blank for this window, so its blanks
-        /// pace it.
-        paced_by_present: bool = false,
-        /// When the first frame whose blank the server has not reported yet
-        /// was presented; null once it has.
-        unanswered_frame_presented_at: ?zui.Instant = null,
+        /// The first blank reported starts the pacing; a blank answers the
+        /// window's frames once no other notification is in flight.
+        frame_answers: frame_pacing.FrameAnswers = .{},
         /// The last frame the server reported shown: the blank after its
         /// present.
         shown: ?zui.FrameShown = null,
@@ -359,7 +358,7 @@ pub const X11Host = struct {
             const present = host.present orelse return;
             self.frame_lock.lockUncancelable(host.io);
             defer self.frame_lock.unlock(host.io);
-            if (self.unanswered_frame_presented_at == null) self.unanswered_frame_presented_at = at;
+            self.frame_answers.presented(at);
             const slot = for (&self.notifications_in_flight) |*slot| {
                 if (!slot.in_flight) break slot;
             } else {
@@ -371,34 +370,28 @@ pub const X11Host = struct {
             _ = x11.xcb_flush(host.connection);
         }
 
-        /// The instant this window stops holding the frames of others while
-        /// the server has not reported the blank after its last one, or null
-        /// when it is not waiting.
-        fn waitsForBlankUntil(self: *Window) ?zui.Instant {
+        fn pacingFacts(self: *Window) frame_pacing.WindowFacts {
             self.frame_lock.lockUncancelable(self.host.io);
             defer self.frame_lock.unlock(self.host.io);
-            if (!self.paced_by_present) return null;
-            const presented_at = self.unanswered_frame_presented_at orelse return null;
-            return presented_at.addNanoseconds(answer_expected_within_ns);
+            return .{
+                .awaits_poll_at_once = self.awaitsPollAtOnce(),
+                .input_arrived = self.input_arrived,
+                .held_until = self.frame_answers.heldUntil(),
+            };
         }
 
-        /// Whether the window takes a frame now: not while the server has yet
-        /// to report the blank after its last one, and once that report is
-        /// later than one takes, as an unmapped window's may be, only for
-        /// input.
         fn takesFrame(self: *Window, now_instant: zui.Instant) bool {
             if (self.awaitsPollAtOnce()) return true;
-            const release_at = self.waitsForBlankUntil() orelse return true;
-            return !now_instant.isBefore(release_at) and self.input_arrived;
+            self.frame_lock.lockUncancelable(self.host.io);
+            defer self.frame_lock.unlock(self.host.io);
+            return self.frame_answers.takesFrame(now_instant, self.input_arrived);
         }
 
         /// The first refresh of the window's display after `instant`, or
         /// null before the refresh has been measured.
         fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
             const blank = self.last_blank orelse return null;
-            if (self.refresh_ns == 0) return null;
-            const refreshes_since = (instant.nanoseconds -| blank.at.nanoseconds) / self.refresh_ns;
-            return blank.at.addNanoseconds((refreshes_since + 1) * self.refresh_ns);
+            return frame_pacing.nextRefreshAfter(.{ .refresh_at = blank.at, .refresh_ns = self.refresh_ns }, instant);
         }
 
         /// Averages the interval between blanks a few apart, leaving out
@@ -524,11 +517,11 @@ pub const X11Host = struct {
             } else return;
             slot.in_flight = false;
             self.shown = .{ .frame = slot.frame, .at = at };
-            self.paced_by_present = true;
+            self.frame_answers.paced = true;
             const any_in_flight = for (self.notifications_in_flight) |other| {
                 if (other.in_flight) break true;
             } else false;
-            if (!any_in_flight) self.unanswered_frame_presented_at = null;
+            if (!any_in_flight) self.frame_answers.answered();
             self.measureRefresh(.{ .msc = msc, .at = at });
         }
 
@@ -896,53 +889,13 @@ pub const X11Host = struct {
         return self.session.waker();
     }
 
-    /// When what reached the windows since their last polls ends a wait,
-    /// or null when nothing did: a close or a terminate request at once,
-    /// and input once no window's last frame is held for the server to
-    /// report its blank, so a flood of moves merges in the inbox instead of
-    /// drawing frames the display never shows.
-    fn pollWantedAt(self: *Host, now_instant: zui.Instant) ?zui.Instant {
-        var input_arrived = false;
-        for (&self.windows) |*window| {
-            if (window.awaitsPollAtOnce()) return now_instant;
-            if (window.in_use and window.input_arrived) input_arrived = true;
-        }
-        if (!input_arrived) return null;
-        return switch (self.frameHold(now_instant)) {
-            .until => |release_at| release_at,
-            .released, .until_answered => now_instant,
-        };
-    }
-
-    /// Long enough for the server to report the blank after a frame at the
-    /// slowest display's rate; a window whose report takes longer stops
-    /// holding the frames of the others.
-    const answer_expected_within_ns = 100 * std.time.ns_per_ms;
-
-    const FrameHold = union(enum) {
-        released,
-        /// Until a window's blank is reported, or the instant comes.
-        until: zui.Instant,
-        until_answered,
-    };
-
-    /// A due frame waits while the server has not reported the blank after
-    /// a window's last frame within `answer_expected_within_ns`, or has
-    /// reported no window's.
-    fn frameHold(self: *Host, now_instant: zui.Instant) FrameHold {
-        var soonest_release: ?zui.Instant = null;
-        var every_window_waits = true;
-        var any_open = false;
+    fn openWindowFacts(self: *Host, buffer: *[max_windows]frame_pacing.WindowFacts) []const frame_pacing.WindowFacts {
+        var open_count: usize = 0;
         for (&self.windows) |*window| if (window.in_use) {
-            any_open = true;
-            const release_at = window.waitsForBlankUntil() orelse {
-                every_window_waits = false;
-                continue;
-            };
-            if (now_instant.isBefore(release_at)) soonest_release = earlier(soonest_release, release_at);
+            buffer[open_count] = window.pacingFacts();
+            open_count += 1;
         };
-        if (soonest_release) |instant| return .{ .until = instant };
-        return if (any_open and every_window_waits) .until_answered else .released;
+        return buffer[0..open_count];
     }
 
     /// Returns on a wake, a signal or a window closing; on input in any
@@ -957,38 +910,28 @@ pub const X11Host = struct {
     /// for. The server's other events are dispatched without ending it.
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
-        const frame_at: ?zui.Instant = switch (next) {
-            .immediately => if (self.frameHold(self.now()) == .released) return else self.now(),
-            .next_display_frame => self.nextDisplayFrameAt(self.now()) orelse return,
-            .on_event => null,
-            .at => |instant| instant,
-        };
+        var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
+        const started_at = self.now();
+        const frame_due: frame_pacing.FrameDue = .of(next, started_at, self.openWindowFacts(&facts_buffer), self.soonestRefreshAfter(started_at));
+        if (frame_due == .at_once) return;
         while (true) {
             self.deliverTerminationSignal();
             const now_instant = self.now();
-            const poll_at = self.pollWantedAt(now_instant);
-            if (poll_at) |instant| if (!now_instant.isBefore(instant)) return;
-            const hold = self.frameHold(now_instant);
-            if (frame_at) |instant| if (hold == .released and !now_instant.isBefore(instant)) return;
-            const frame_wake_at: ?zui.Instant = if (frame_at == null) null else switch (hold) {
-                .released => frame_at,
-                .until => |release_at| release_at,
-                .until_answered => null,
+            const pacing_wake_at = switch (frame_pacing.decide(now_instant, self.openWindowFacts(&facts_buffer), frame_due)) {
+                .end_wait => return,
+                .wake_at => |instant| instant,
             };
-            const wake_at = earlier(earlier(earlier(earlier(frame_wake_at, poll_at), self.clipboard.deadline()), self.earliestDropDeadline()), self.input_context.answerDeadline());
+            const wake_at = earlier(earlier(earlier(pacing_wake_at, self.clipboard.deadline()), self.earliestDropDeadline()), self.input_context.answerDeadline());
             const timeout_ns: ?u64 = if (wake_at) |instant| instant.nanoseconds -| now_instant.nanoseconds else null;
             if (self.waitForEvents(timeout_ns) == .woken) return;
         }
     }
 
-    /// Now while a frame is held for the server to report its blank; with
-    /// none held, the soonest refresh a window's clock predicts, or null
-    /// when none predicts one.
-    fn nextDisplayFrameAt(self: *Host, now_instant: zui.Instant) ?zui.Instant {
-        if (self.frameHold(now_instant) != .released) return now_instant;
+    /// Null when no window's clock predicts a refresh.
+    fn soonestRefreshAfter(self: *const Host, instant: zui.Instant) ?zui.Instant {
         var soonest: ?zui.Instant = null;
         for (&self.windows) |*window| if (window.in_use) {
-            soonest = earlier(soonest, window.nextRefreshAfter(now_instant));
+            soonest = earlier(soonest, window.nextRefreshAfter(instant));
         };
         return soonest;
     }
@@ -999,12 +942,6 @@ pub const X11Host = struct {
             earliest = earlier(earliest, window.drop.deadline());
         };
         return earliest;
-    }
-
-    fn earlier(first: ?zui.Instant, second: ?zui.Instant) ?zui.Instant {
-        const one = first orelse return second;
-        const other = second orelse return one;
-        return if (other.isBefore(one)) other else one;
     }
 
     const Waited = enum { events, woken, timed_out };
@@ -1020,7 +957,8 @@ pub const X11Host = struct {
         var wait_ns = timeout_ns;
         if (timeout_ns != 0) {
             const now_instant = self.now();
-            if (self.pollWantedAt(now_instant)) |instant| {
+            var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
+            if (frame_pacing.pollWantedAt(now_instant, self.openWindowFacts(&facts_buffer))) |instant| {
                 if (!now_instant.isBefore(instant)) return .events;
                 wait_ns = @min(timeout_ns orelse std.math.maxInt(u64), instant.nanoseconds - now_instant.nanoseconds);
             }

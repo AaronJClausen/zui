@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const wayland = @import("wayland.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const earlier = @import("../shared/refresh_timing.zig").earlier;
 const linux = std.os.linux;
 const Proxy = wayland.Proxy;
 
@@ -247,11 +248,6 @@ pub const DataDevice = struct {
             earliest = earlier(earliest, send.deadline);
         };
         return earliest;
-    }
-
-    fn earlier(first: ?zui.Instant, second: zui.Instant) zui.Instant {
-        const one = first orelse return second;
-        return if (second.isBefore(one)) second else one;
     }
 
     /// A drop whose URI list has been read whole.
