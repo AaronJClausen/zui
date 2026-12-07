@@ -682,7 +682,7 @@ pub const WaylandHost = struct {
         // trip before them asked for.
         try self.openWindowIn(&self.windows[0], .main, options, 2);
 
-        self.session.readDesktop(self.forced_bus_addresses, self);
+        self.session.connectDesktop(self.forced_bus_addresses, self);
         for (&self.windows) |*window| if (window.in_use) window.reportEnvironment(self.session.settings);
         self.session.handleTerminationSignals();
     }
@@ -1508,14 +1508,14 @@ pub const WaylandHost = struct {
     /// What the desktop reports, to every window; a harness calls this as
     /// the buses' replies and signals would.
     pub fn onDesktopReport(self: *Host, report: desktop_bus.Report) void {
-        if (self.session.settle(report)) |lifecycle| return self.deliverToEveryWindow(.{ .lifecycle = lifecycle });
+        if (self.session.applyDesktopReport(report)) |lifecycle| return self.deliverToEveryWindow(.{ .lifecycle = lifecycle });
         for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     /// Which of the desktop's services answered. The settings of one that
     /// did not, or of a bus that could not be reached, as in a container
     /// or under a compositor without a session bus, stay at zui's defaults.
-    pub fn environmentSources(self: *const Host) desktop_bus.Sources {
+    pub fn environmentSources(self: *const Host) desktop_bus.AnsweredServices {
         return self.session.desktop.sources;
     }
 

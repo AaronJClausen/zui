@@ -481,7 +481,7 @@ test "without a bus to read, the first poll reports the environment at zui's def
     try testing.expectEqual(@as(usize, 12), reported.changes);
     const language: locale.Language = .of(.ofProcess());
     try testing.expectEqual(zui.Environment{ .window_focused = true, .locale = language.locale, .direction = language.direction }, reported.environment);
-    try testing.expectEqual(desktop_bus.Sources{}, window.host().environmentSources());
+    try testing.expectEqual(desktop_bus.AnsweredServices{}, window.host().environmentSources());
 }
 
 test "the desktop's own buses, where they run, report the whole environment within init's bound" {

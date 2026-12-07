@@ -27,7 +27,7 @@ pub const Report = union(enum) {
 
 /// Which services answered. A service that is not running, or a bus that
 /// cannot be reached, leaves its settings at zui's defaults.
-pub const Sources = struct {
+pub const AnsweredServices = struct {
     settings_portal: bool = false,
     upower: bool = false,
     power_profiles: bool = false,
@@ -78,7 +78,7 @@ const login_manager = struct {
 pub const DesktopBus = struct {
     session: dbus.Connection = .{},
     system: dbus.Connection = .{},
-    sources: Sources = .{},
+    sources: AnsweredServices = .{},
     awaited: Awaited = .{},
 
     /// The serials of the replies still to come.

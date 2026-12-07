@@ -95,9 +95,9 @@ pub const Session = struct {
     handled_signals: [termination_signals.len]bool = @splat(false),
     replaced_signal_actions: [termination_signals.len]std.posix.Sigaction = undefined,
 
-    /// How long `readDesktop` waits for the desktop's settings, so the
+    /// How long `connectDesktop` waits for the desktop's settings, so the
     /// first frame has them; later answers arrive as changes.
-    pub const desktop_answer_ns = 250 * std.time.ns_per_ms;
+    pub const desktop_answer_timeout_ns = 250 * std.time.ns_per_ms;
     const termination_signals = [_]std.posix.SIG{ .INT, .TERM, .HUP };
 
     /// The descriptors `pollDescriptors` gives, which a host waits on
@@ -146,18 +146,18 @@ pub const Session = struct {
     }
 
     /// Connects to the desktop's buses, `addresses` or the environment's
-    /// for null, and waits up to `desktop_answer_ns` for their answers,
+    /// for null, and waits up to `desktop_answer_timeout_ns` for their answers,
     /// each reaching `listener.onDesktopReport(report)`.
-    pub fn readDesktop(self: *Session, addresses: ?desktop_bus.Addresses, listener: anytype) void {
+    pub fn connectDesktop(self: *Session, addresses: ?desktop_bus.Addresses, listener: anytype) void {
         var session_address: [256]u8 = undefined;
         const chosen = addresses orelse desktop_bus.DesktopBus.addressesFromEnvironment(&session_address);
-        self.readDesktopUntil(chosen, listener, self.now().addNanoseconds(desktop_answer_ns));
+        self.connectDesktopUntil(chosen, listener, self.now().addNanoseconds(desktop_answer_timeout_ns));
     }
 
-    /// `readDesktop` at `chosen`, waiting no later than `deadline`, for a
+    /// `connectDesktop` at `chosen`, waiting no later than `deadline`, for a
     /// host that connects to the session bus for more and waits for all of
     /// it at once.
-    pub fn readDesktopUntil(self: *Session, chosen: desktop_bus.Addresses, listener: anytype, deadline: zui.Instant) void {
+    pub fn connectDesktopUntil(self: *Session, chosen: desktop_bus.Addresses, listener: anytype, deadline: zui.Instant) void {
         self.desktop.open(self.io, chosen, deadline);
         if (chosen.session) |session| self.services.open(self.io, session, deadline);
         while (self.desktop.awaitingReplies()) {
@@ -176,7 +176,7 @@ pub const Session = struct {
 
     /// Takes a report into the settings, or returns the lifecycle change it
     /// is, which every window should receive.
-    pub fn settle(self: *Session, report: desktop_bus.Report) ?zui.Lifecycle {
+    pub fn applyDesktopReport(self: *Session, report: desktop_bus.Report) ?zui.Lifecycle {
         const settings = &self.settings;
         switch (report) {
             .theme => |theme| settings.theme = theme,
@@ -295,7 +295,7 @@ test "the first report carries the language the environment variables name, and 
     try testing.expectEqual(zui.ReadingDirection.right_to_left, reported.direction);
     try testing.expectEqual(@as(f32, 1), reported.text_scale);
 
-    try testing.expectEqual(null, session.settle(.{ .text_scale = 1.25 }));
+    try testing.expectEqual(null, session.applyDesktopReport(.{ .text_scale = 1.25 }));
     inbox = .{};
     try testing.expect(ReportedEnvironment.deliverChanges(first, .of(session.settings, .{}), &inbox));
     try testing.expectEqual(1, inbox.event_count);

@@ -613,9 +613,9 @@ pub const X11Host = struct {
 
         var session_address: [256]u8 = undefined;
         const addresses = self.forced_bus_addresses orelse desktop_bus.DesktopBus.addressesFromEnvironment(&session_address);
-        const deadline = self.now().addNanoseconds(Session.desktop_answer_ns);
+        const deadline = self.now().addNanoseconds(Session.desktop_answer_timeout_ns);
         if (forced_input_method_bus_address orelse addresses.session) |address| self.input_context.open(io, address, deadline);
-        self.session.readDesktopUntil(addresses, self, deadline);
+        self.session.connectDesktopUntil(addresses, self, deadline);
         main_window.reportEnvironment(self.session.settings);
         self.session.handleTerminationSignals();
     }
@@ -1356,12 +1356,12 @@ pub const X11Host = struct {
     /// What the desktop reports, to every window; a harness calls this as
     /// the buses' replies and signals would.
     pub fn onDesktopReport(self: *Host, report: desktop_bus.Report) void {
-        if (self.session.settle(report)) |lifecycle| return self.deliverToEveryWindow(.{ .lifecycle = lifecycle });
+        if (self.session.applyDesktopReport(report)) |lifecycle| return self.deliverToEveryWindow(.{ .lifecycle = lifecycle });
         for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     /// Which of the desktop's services answered.
-    pub fn environmentSources(self: *const Host) desktop_bus.Sources {
+    pub fn environmentSources(self: *const Host) desktop_bus.AnsweredServices {
         return self.session.desktop.sources;
     }
 
