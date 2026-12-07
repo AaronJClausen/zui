@@ -6039,7 +6039,6 @@ pub const design = struct {
     pub const Typeface = struct { fonts: Design.Fonts = .{}, faces: Design.Faces = .{} };
     pub const Typefaces = std.EnumArray(Face, ?Typeface);          // the application's fonts of each face, given once
 
-    // Material planned: 11-polish:73-translucent-surfaces
     pub const SurfaceKind = union(enum) { depth: Depth, tinted: Tinted };
     pub const Depth = enum { sunken, page, surface, raised, overlay };
     pub const Tinted = struct { tint: Tint, strength: Strength };
@@ -6202,13 +6201,16 @@ pub const design = struct {
   what an outline that shows a state is drawn at (§18.7). Every field
   but `motion` is empty until a resolver writes it. `kinds` holds each
   `SurfaceKind`'s idle color and the text of each `Emphasis` on it, read
-  as `tokens.kind(.{ .depth = .raised })` (§18.9). *(Planned:
-  `11-polish:73-translucent-surfaces`.)* A part's `Look` carries the
-  backdrop blur of its surface's material.
-  `tokens.look(Component, part, state)` answers a part's decoration,
-  padding, gap, text style and minimum size in one `WidgetState`, and
-  checks the component's appearance the first time it is read, so a
-  component no tokens read costs nothing.
+  as `tokens.kind(.{ .depth = .raised })` (§18.9). `chrome_blur_radius`
+  and `overlay_blur_radius` are how far `surface_chrome` and
+  `surface_overlay` blur what lies beneath, 0 while they do not, and
+  `tokens.blurRadiusOf(role)` answers for any role. A part's `Look`
+  carries the backdrop blur of its surface's material, `backdrop_blur`,
+  whose tint is then the surface's color, so its decoration has no
+  background. `tokens.look(Component, part, state)` answers a part's
+  decoration, padding, gap, text style and minimum size in one
+  `WidgetState`, and checks the component's appearance the first time it
+  is read, so a component no tokens read costs nothing.
 
 ### 18.2 The appearance contract
 
@@ -6319,13 +6321,9 @@ its cue:
 
 ### 18.3 Preferences and resolution
 
-*(Partly planned: `11-polish:73-translucent-surfaces` gives `Choices`
-and `Preferences` their transparency dial, and `17-draw:09-color-filter`
-the filter's three switches. Today they hold the factors, the page, the
-contrast dial, the pointer and the system's accent as below, but
-`reduced_transparency`, a switch, where `transparency` is a dial, and
-none of the filter's switches; ARCHITECTURE.md §7 lists the
-difference.)*
+*(Partly planned: `17-draw:09-color-filter` gives `Choices` and
+`Preferences` the filter's three switches; today they hold everything
+else below.)*
 
 ```zig
 pub const Choices = struct {
@@ -6455,10 +6453,9 @@ if (!std.meta.eql(preferences, app.preferences)) {
   the accent fill as it is, its lightness included; the design's accent
   seed gives only its hue and chroma.
 
-- **From bases** *(the transparency dial planned:
-  `11-polish:73-translucent-surfaces`)*. Every color is computed from
-  five bases, in place of a table of lightness per role and scheme. A
-  design gives its pages, each an `Oklch` read whole:
+- **From bases.** Every color is computed from five bases, in place of a
+  table of lightness per role and scheme. A design gives its pages, each
+  an `Oklch` read whole:
 
   ```zig
   pub const reading_room: zui.design.Design = .{
@@ -6547,12 +6544,13 @@ if (!std.meta.eql(preferences, app.preferences)) {
   fails to compile with the lightness that passes.
 
 - **The resolve order.** Surfaces from the page; the fills from their
-  ramps; the pins, in place of what they pin (below); translucency, by
-  the transparency dial and the materials (§18.9); every checked pair's
-  text solved against the worst backdrop it may lie over, which for an
-  opaque surface is the surface itself; the status roles held apart; the
-  state layers; then the categories and the elevations. Every later step
-  reads what the earlier ones wrote, and nothing is solved twice.
+  ramps; the pins, in place of what they pin (below); every checked
+  pair's text solved against its surface; the status roles held apart;
+  translucency, by the transparency dial and the materials, with the
+  text on a translucent surface moved on until it meets its target over
+  the worst backdrop (§18.9); the state layers; then the categories and
+  the elevations. Every later step reads what the earlier ones wrote,
+  and nothing is solved twice.
 
 - **The status roles' chroma** follows the accent seed's, held between
   0.10 and 0.16, so a quiet design's warnings are quiet and still read
@@ -6631,13 +6629,13 @@ if (!std.meta.eql(preferences, app.preferences)) {
   | disabled | none: disabled text is not required to be read | |
 
   Both are measured on the color as it is encoded in sRGB, its alpha
-  ignored. Contrast is a dial, `Preferences.contrast`, whose ends are
-  these two columns: between them each target lies in proportion, so at
-  0.5 body text needs Lc 82.5 and 5.75:1, and no value asks less than
-  the normal column. *(Planned: `11-polish:73-translucent-surfaces`.)*
-  Text on a translucent surface is measured composited over the worst
-  backdrop it may lie over (§18.9), not on the surface's color alone.
-  Each `on_*` role is text; `outline` and `focus` are the non-text tier;
+  ignored but for a translucent surface's. Contrast is a dial,
+  `Preferences.contrast`, whose ends are these two columns: between them
+  each target lies in proportion, so at 0.5 body text needs Lc 82.5 and
+  5.75:1, and no value asks less than the normal column. Text on a
+  translucent surface is measured composited over the worst backdrop it
+  may lie over (§18.9), not on the surface's color alone. Each `on_*`
+  role is text; `outline` and `focus` are the non-text tier;
   `outline_muted`, the surfaces, the fills, `scrim`, `shadow` and `rim`
   have no target. `on_surface` is checked on every surface it is drawn
   on, `background`, `surface`, `surface_raised`, `surface_sunken`,
@@ -6654,12 +6652,11 @@ if (!std.meta.eql(preferences, app.preferences)) {
   moves less of the way toward its `on_*` role, or, when too little of
   the way would show, moves as far toward white or black instead.
   Disabled, every role but the surfaces, `scrim`, `shadow` and `rim`
-  greys and fades to 38% of its alpha. Reduced transparency raises a
-  translucent role to an alpha of 0.85, all but `shadow` and `rim`,
-  which a raised alpha would turn into a border. *(Planned:
-  `11-polish:73-translucent-surfaces`.)* That is the transparency dial
-  at 0, where a system that asks for reduced transparency puts it; at 1
-  the scrim has its own alpha, and between, an alpha in proportion.
+  greys and fades to 38% of its alpha. The transparency dial moves the
+  scrim: at 0, where a system that asks for reduced transparency puts
+  it, its alpha is 0.85, at 1 its own, and between, in proportion.
+  `shadow` and `rim` keep theirs, since a raised alpha would turn them
+  into a border.
 
 - **A design that cannot meet a target at comptime is a compile error**
   naming the design by `Design.name`, the pair, the scheme and the
@@ -6991,10 +6988,9 @@ pub const SpacingTable = struct {
 
 **The axes** a component is seen under: theme, contrast, density, text
 scale (1, 1.5, 2), color adjustment, reading direction, corner
-preference, border width, reduced transparency, each `WidgetState`, and
-its content.
+preference, border width, transparency, each `WidgetState`, and its
+content.
 
-*(Planned: `11-polish:73-translucent-surfaces`, for `transparency`.)*
 With the factors and the dials, `Axes` is, in this order:
 
 | Axis | Values | Of |
@@ -7007,7 +7003,7 @@ With the factors and the dials, `Axes` is, in this order:
 | `direction` | left to right, right to left | the language |
 | `corners` | `sharper`, `as_designed`, `rounder` | `corner_radius` one step either side of the design's preset |
 | `border_width` | `none`, `thin`, `thick` | the factor |
-| `transparency` | `opaque`, `translucent` | the dial's ends, 0 and 1 |
+| `transparency` | `translucent`, `opaque` | the dial's ends, 1 and 0 |
 | `state` | each `WidgetState` | |
 
 `text_size` is no axis, since a text scale of 1.5 is larger than its
@@ -7090,7 +7086,7 @@ parser reads a former name.
   the pins, as it sets any other field of `Design`:
   `.pins = .{ .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a2f3a) } } }`.
 
-### 18.9 Surfaces by kind *(material planned: `11-polish:73-translucent-surfaces`)*
+### 18.9 Surfaces by kind
 
 A surface is described by what it is for, and its color follows: its
 depth, how far it stands from the page; its tint and strength; and its
@@ -7163,17 +7159,25 @@ pub const SurfaceKind = union(enum) {
   translucent kind's tint has the alpha 1 − (1 − alpha) × t × (1 − c),
   so a need wins: at 0, or at a contrast of 1, every surface is opaque.
   A blurred one's `Look` carries a `zui.BackdropBlur` of its radius and
-  that tint, which `DesignSkin` declares; a renderer that does not blur
-  draws the tint alone, listed as lowered (§13.3), so the tint alone
-  must pass.
+  that tint, which `DesignSkin` declares for a menu, a popover, a
+  dialog, a dropdown's list, the command palette, a toolbar and a status
+  bar; a renderer that does not blur draws the tint alone, listed as
+  lowered (§13.3), so the tint alone must pass.
 
 - **Solved against the worst backdrop.** Text on a translucent kind
-  meets its target composited over the lightest and the darkest color
-  that may lie beneath it: any color of the palette within the window,
-  and black and white where the window shows the system's material
-  (`Environment.system_material`). The tint's alpha is raised to the
-  floor that makes that possible, and the raise is reported. Where the
-  host shows the system's material, the chrome lets it through.
+  meets its target composited over black and over white, within the
+  window as over the system's material: an image may lie beneath, every
+  scheme's palette already holds white and near black, and any other
+  color lies between them. Each emphasis, and `on_danger_container`,
+  which a menu's destructive item draws on the overlay, moves in
+  lightness away from the surface until it does. The tint's alpha is
+  raised to the floor that makes that possible, or that a pinned text
+  needs, and the raise is returned in `Repairs` as `.material`, with the
+  alpha asked for and the one drawn; it never fails to compile, and text
+  moved for a translucent surface is no repair. A surface pinned
+  `.unchecked` stays as given. Where the host shows the system's
+  material (`Environment.system_material`), the chrome lets it through:
+  a bar draws its tint alone, since the system blurs its own.
 
 ### 18.10 Settings as data
 
@@ -7206,11 +7210,9 @@ pub fn ValueOf(comptime setting: Setting) type
 pub fn descriptionOf(comptime setting: Setting) SettingDescription(ValueOf(setting))  // @field(settings, @tagName(setting))
 ```
 
-Until `11-polish:73-translucent-surfaces`, `Setting` names
-`reduced_transparency` where it names `transparency`; until
-`17-draw:09-color-filter`, none of the filter's three. `follows_system`
-is a pointer to a function, so a description is a value a panel can hold
-at run time.
+Until `17-draw:09-color-filter`, `Setting` names none of the filter's
+three. `follows_system` is a pointer to a function, so a description is
+a value a panel can hold at run time.
 
 - **The kinds**, and the control `zui_appearance` draws for each: a
   choice among few, an enum of up to four tags, as a segmented control;

@@ -51,8 +51,10 @@ variables and `org.gnome.desktop.interface` for libadwaita; Breeze's
 colour schemes and `breezemetrics.h`, Kirigami's `Units` and `Heading`,
 and plasma-integration's default fonts for Breeze; and for the fifteen,
 the sRGB color each seed is converted from and the reason for each
-choice. The accent seeds are the sRGB colors converted to OKLCH, which
-the tests check against `zui_color`'s conversion.
+choice. Fluent alone gives its chrome and overlays a material, WinUI's
+light base acrylic, blurred by 30 under an alpha of 0.9; every other
+design is opaque. The accent seeds are the sRGB colors converted to
+OKLCH, which the tests check against `zui_color`'s conversion.
 
 ## Kinds and faces
 

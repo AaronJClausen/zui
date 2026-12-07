@@ -686,7 +686,7 @@ app's settings.
 | Port rules | under-keel clearance, the berthing wind limit (the model holds one for every berth), the tugs by length and in high wind, reefer priority, grid soft cap, as a `propertyGrid` with changed-from-default dots | the model, so the Schedule, the map's channel band, the portal's windows and the grid (§4.2) |
 | Simulation | scenario (Spring tides, Night gale, Peak season, Quiet Sunday), speed, weather severity, traffic volume, *Restart scenario* | the whole port; a restart is identical each time, which a `banner` notes |
 | Performance | the readout (hidden, status bar, status bar and strip), live mode, the 1 Hz refresh, *Open frame inspector* | the status bar (§7) |
-| Accessibility | `zui_appearance`'s panel of the other needs: high contrast, reduce transparency, text scale, color adjustments, reduce motion, target size (larger targets for a finger) | every animation, surface, text and control; a color adjustment also re-colors vessel status on the map and the chart's series |
+| Accessibility | `zui_appearance`'s panel of the other needs: high contrast, transparency, text scale, color adjustments, reduce motion, target size (larger targets for a finger) | every animation, surface, text and control; a color adjustment also re-colors vessel status on the map and the chart's series |
 | Developer | `zui_debug` panel (F12), *Stress scenarios* (§5.13), *Watch window* | — |
 | About | Berthline's version, and *About zui* (§5.15) | — |
 

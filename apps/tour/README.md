@@ -168,21 +168,21 @@ saying what it changes:
 | Port rules | a `propertyGrid` of the port's rules, a dot marking each changed from the port's default: the under-keel clearance, the berthing wind limit (one for every berth), the tugs for a small and a large vessel and for every vessel in high wind, what a full grid keeps working (the cranes or the reefers) and its soft cap; *Back to the scenario's rules*. Each change goes to the model, so it shows wherever the rule matters: a raised clearance withdraws tide windows from the Schedule's cards, narrows or closes the Harbour map's safe band, moves the captain portal's earliest window, and Telemetry logs "rules UKC 1.2 m and a 4500 kW soft cap applied, 2 tide windows withdrawn" |
 | Simulation | the scenario (Spring tides, Night gale, Peak season, Quiet Sunday), the speed (paused, real time, 10×, 30×, 120×), the weather's severity and the traffic's volume against the scenario's own, and a `banner` whose *Restart scenario* runs it again from its start, the same each time |
 | Performance | the readout (hidden, in the status bar, or there with the strip of the last frames docked above it), live mode, the 1 Hz refresh, and *Open performance panel* |
-| Accessibility | `zui_appearance`'s panel of every other need `zui_design` describes: contrast, a slider from the design's own to high contrast, reduce transparency, text scale, color adjustments, reduce motion and target size (larger targets make every control as large as a finger needs), each that the system reports offering *System* first, and a reset |
+| Accessibility | `zui_appearance`'s panel of every other need `zui_design` describes: contrast, a slider from the design's own to high contrast, transparency, a slider from opaque to all the design allows, text scale, color adjustments, reduce motion and target size (larger targets make every control as large as a finger needs), each that the system reports offering *System* first, and a reset |
 | About | Berthline's version, and *About zui* |
 | Developer | `zui_debug`'s panel, where the build has it; *Watch*, which opens the watch; *Stress scenarios*: sliders that load the Harbour map with up to 8,000 extra AIS targets, which it draws to its display limit of 4,096, saying "showing N of M vessels: display limit", and up to 24,000 range rings, declared after the rest of the frame so that its element limit drops them alone and the map says how many it kept; the status bar's *Diagnostics* turn amber and open the performance panel; *Back to normal* recovers |
 
 Each preference the system reports (theme, accent, contrast, text size,
-reduced motion and reduced transparency) offers *System* first, with
-what the system says beside it, such as "System (Dark)", and is the
-user's once another is picked. The tour keeps the environment the host
-reported, dark until a host reports a theme, and resolves the choices
-over it with `zui_design` into new tokens only when one changes, which
-every page follows; reduced motion is also sent to the environment, as
-core's motion reads it there, and layout direction is asked of the next
-frame as an environment change, as an OS would report it. Every target
-takes `--design <name>` (`default`, `fluent`, `libadwaita` or `breeze`)
-to start in one design.
+reduced motion and transparency) offers *System* first, with what the
+system says beside it, such as "System (Dark)", and is the user's once
+another is picked. The tour keeps the environment the host reported,
+dark until a host reports a theme, and resolves the choices over it with
+`zui_design` into new tokens only when one changes, which every page
+follows; reduced motion is also sent to the environment, as core's
+motion reads it there, and layout direction is asked of the next frame
+as an environment change, as an OS would report it. Every target takes
+`--design <name>` (`default`, `fluent`, `libadwaita` or `breeze`) to
+start in one design.
 
 The words of the shell and of every page are messages of one
 `zui_locale` catalog, `src/locales/en.zon`, declared with

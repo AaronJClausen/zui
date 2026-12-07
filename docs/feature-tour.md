@@ -3027,9 +3027,9 @@ components list in `zuiDistinguish` are checked against your design with
 color fails to compile unless a part names its `.cue`.
 
 Each preference the system reports, the theme, contrast, text size,
-reduced motion, reduced transparency and accent, follows the system
-while its field of `zui_design.Choices` is null and is the user's once
-set: `choices.theme = .dark` fixes the theme, and `choices.theme = null`
+reduced motion, transparency and accent, follows the system while its
+field of `zui_design.Choices` is null and is the user's once set:
+`choices.theme = .dark` fixes the theme, and `choices.theme = null`
 follows the system's again from the next `Preferences.from`, whatever
 the system says by then. Contrast is a dial, `Preferences.contrast` from
 0, normal contrast, to 1, high contrast: between them every target and
@@ -3040,8 +3040,22 @@ every rule lies in proportion, so at 0.5 body text needs Lc 82.5 and
 proved at both ends when it is resolved at comptime; a value between is
 repaired at run time, each repair giving the contrast it was solved at,
 and `zui_appearance` draws the setting as a slider with "System" beside
-it. Core's motion and the widgets read reduced motion from the
-environment, so an application that fixes it also sends it there, as a
+it.
+
+Transparency is a dial too, `Preferences.transparency` from 0, every
+surface opaque, to 1, all the design's `materials` allow; it is 0 where
+the system asks for reduced transparency, and contrast wins over it, so
+at a contrast of 1 every surface is opaque. A design gives its chrome
+and its overlays a material, opaque, translucent or blurred:
+`.materials = .{ .chrome = .{ .translucent = .{ .alpha = 0.9 } }, .overlay = .{ .blurred = .{ .alpha = 0.85, .radius = 24 } } }`.
+Text on them is solved to meet its target over black and over white,
+whatever lies beneath, and an alpha too clear for that is raised, as
+`Repairs` says. `DesignSkin` declares the blur for menus, popovers,
+dialogs and bars, and a renderer that does not blur draws the tint
+alone. Of the shipped designs, Fluent is translucent.
+
+Core's motion and the widgets read reduced motion from the environment,
+so an application that fixes it also sends it there, as a
 `zui.EnvironmentChange` in its next record.
 
 A user chooses the page as they choose the accent:
@@ -3562,9 +3576,9 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
 
 `zui_design.Permutations(Component, level)` lists the ways a component
 is seen: every theme, contrast, density, text scale, color adjustment,
-reading direction, corner preference, border width, reduced transparency
-and widget state, and the content it declares in `zuiPreviews`. `glance`
-is the defaults and the extremes together, about five; `sweep` moves one
+reading direction, corner preference, border width, transparency and
+widget state, and the content it declares in `zuiPreviews`. `glance` is
+the defaults and the extremes together, about five; `sweep` moves one
 axis at a time; `pairs` is a covering array made at comptime, so every
 pair of two axes' values is seen at least once in under thirty; and
 `full` is every combination, decoded by index. Each permutation's axes
