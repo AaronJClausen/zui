@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 const zui_host = @import("zui_host");
 const zui_async = @import("zui_async");
 const zui_app = @import("zui_app");

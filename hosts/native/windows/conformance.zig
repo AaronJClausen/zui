@@ -38,7 +38,6 @@ const HiddenWindow = struct {
         try self.start(options);
     }
 
-    /// Inits the host with this window's settings.
     fn start(self: *HiddenWindow, options: zui.WindowOptions) !void {
         self.window_host.setFieldsToDefaults();
         self.window_host.forced_scale = self.forced_scale;
