@@ -31,7 +31,8 @@ the testing and CI pipeline, is planned and not started;
 `16-defects:34-input-outruns-display`, added on 2026-12-02 from a
 profiled run of the tour, is done; and
 `16-defects:35-host-settings-unset` to `16-defects:40-sea-state-pacing`,
-added on 2026-12-07 from the comment audit of `hosts/`, are not started.
+added on 2026-12-07 from the comment audit of `hosts/`, are under way,
+`16-defects:39-web-host-leftovers` done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -43,9 +44,8 @@ slices it then.
 |---|---|
 | `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
-| `16-defects:35-host-settings-unset` Every native example and test sets the host settings `init` reads | not started |
+| `16-defects:35-host-settings-unset` Every native example and test sets the host settings `init` reads | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:36-linux-host-leftovers` The Linux host's drops, keys, buffers and handlers | not started |
 | `16-defects:37-linux-service-answers` The Linux services' text, paths, watches and locales | not started |
 | `16-defects:38-windows-host-leftovers` The Windows host's session end, handles, titles and watches | not started |
-| `16-defects:39-web-host-leftovers` The web host's memory, zoom, refresh and limits | not started |
 | `16-defects:40-sea-state-pacing` `test-host` holds while Sea state 9 moves | not started |
