@@ -12,7 +12,7 @@ pub const menu = @import("menu.zig");
 pub const chrome = @import("chrome.zig");
 pub const regional = @import("regional.zig");
 pub const frame_clock = @import("frame_clock.zig");
-const Inbox = @import("inbox.zig").Inbox;
+const Inbox = @import("../shared/inbox.zig").Inbox;
 const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
 
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
@@ -254,7 +254,8 @@ pub const Host = struct {
     notification_tip: [128]u16,
     notification_tip_len: usize,
 
-    /// Guards each window's inbox, requests, `in_use`, `awaiting_poll`,
+    /// Guards each window's inbox, requests, `in_use`, `closed`,
+    /// `client_size`, `dpi`, `output_format`, `awaiting_poll`,
     /// `terminate_delivered` and `frame_clock`.
     lock: win32.SRWLOCK,
     windows: [max_windows]Window,
@@ -324,6 +325,12 @@ pub const Host = struct {
         /// thread clears it once the window is destroyed.
         in_use: bool = false,
         hwnd: win32.HWND = undefined,
+        /// Every poll from now on answers false.
+        closed: bool = false,
+        /// In physical pixels, as the window thread last saw it.
+        client_size: [2]u32 = .{ 0, 0 },
+        dpi: u32 = win32.USER_DEFAULT_SCREEN_DPI,
+        output_format: zui.OutputFormat = .sdr,
         /// What the last poll converted pixels to layout units by.
         pixels_per_unit: f32 = 1,
         was_low_on_memory: bool = false,
@@ -360,7 +367,7 @@ pub const Host = struct {
         /// until this window is polled, whichever window is polled before it.
         /// A window whose polls answer false has nothing to wait for.
         fn awaitPoll(self: *Window) void {
-            if (self.terminate_delivered or self.inbox.closed) return;
+            if (self.terminate_delivered or self.closed) return;
             self.awaiting_poll = true;
             _ = win32.SetEvent(self.host.input_arrived);
         }
@@ -385,9 +392,9 @@ pub const Host = struct {
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
             const minimized = size[0] == 0 or size[1] == 0;
-            if (!minimized and (!std.meta.eql(size, self.inbox.client_size) or dpi != self.inbox.dpi)) self.inbox.push(.redraw);
-            self.inbox.client_size = size;
-            self.inbox.dpi = dpi;
+            if (!minimized and (!std.meta.eql(size, self.client_size) or dpi != self.dpi)) self.inbox.push(.redraw);
+            self.client_size = size;
+            self.dpi = dpi;
             self.awaitPoll();
         }
 
@@ -399,7 +406,7 @@ pub const Host = struct {
                 win32.WM_CLOSE => {
                     win32.AcquireSRWLockExclusive(&host.lock);
                     self.awaitPoll();
-                    self.inbox.closed = true;
+                    self.closed = true;
                     win32.ReleaseSRWLockExclusive(&host.lock);
                     return 0;
                 },
@@ -680,25 +687,22 @@ pub const Host = struct {
             win32.AcquireSRWLockExclusive(&host.lock);
             defer win32.ReleaseSRWLockExclusive(&host.lock);
             const inbox = &self.inbox;
-            const start = inbox.path_len;
+            const path_list = inbox.unusedPathBytes();
+            var path_list_len: usize = 0;
             for (0..count) |index| {
                 const path_utf16 = &host.dropped_path_utf16;
                 const len = win32.DragQueryFileW(drop, @intCast(index), path_utf16, path_utf16.len);
                 const needed = std.unicode.calcWtf8Len(path_utf16[0..len]) + 1;
-                if (len == 0 or needed > Inbox.path_capacity - inbox.path_len) {
+                if (len == 0 or needed > path_list.len - path_list_len) {
                     inbox.dropped_bytes +|= @intCast(needed);
                     continue;
                 }
-                inbox.path_len += std.unicode.wtf16LeToWtf8(inbox.paths[inbox.path_len..], path_utf16[0..len]);
-                inbox.paths[inbox.path_len] = 0;
-                inbox.path_len += 1;
+                path_list_len += std.unicode.wtf16LeToWtf8(path_list[path_list_len..], path_utf16[0..len]);
+                path_list[path_list_len] = 0;
+                path_list_len += 1;
             }
-            if (inbox.path_len == start) return;
-            inbox.push(.{ .files_dropped = .{
-                .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) },
-                .path_list = inbox.paths[start..inbox.path_len],
-                .at = at,
-            } });
+            if (path_list_len == 0) return;
+            inbox.pushFilesDropped(.{ @floatFromInt(point.x), @floatFromInt(point.y) }, path_list_len, at);
             self.awaitPoll();
         }
 
@@ -826,8 +830,8 @@ pub const Host = struct {
             const color: display.DisplayColor = self.host.forced_display_color orelse if (monitor) |shown_on| .read(shown_on) else .sdr;
             const format: zui.OutputFormat = if (color.hdr and state.options.output_formats.contains(.scrgb_fp16)) .scrgb_fp16 else .sdr;
             win32.AcquireSRWLockExclusive(&self.host.lock);
-            const format_changed = format != self.inbox.output_format;
-            self.inbox.output_format = format;
+            const format_changed = format != self.output_format;
+            self.output_format = format;
             win32.ReleaseSRWLockExclusive(&self.host.lock);
 
             const reported = &state.environment;
@@ -953,7 +957,7 @@ pub const Host = struct {
     pub fn zuiCloseWindow(self: *Host, id: zui.WindowId) void {
         const window = self.windowById(id) orelse return;
         win32.AcquireSRWLockExclusive(&self.lock);
-        window.inbox.closed = true;
+        window.closed = true;
         win32.ReleaseSRWLockExclusive(&self.lock);
         _ = win32.SendMessageW(window.hwnd, wm_close_window, 0, 0);
     }
@@ -1015,20 +1019,19 @@ pub const Host = struct {
         defer win32.ReleaseSRWLockExclusive(&self.lock);
         window.awaiting_poll = false;
         if (!self.anyWindowAwaitsPoll()) _ = win32.ResetEvent(self.input_arrived);
-        const inbox = &window.inbox;
-        if (inbox.closed) return false;
+        if (window.closed) return false;
 
-        const scale = self.forced_scale orelse @as(f32, @floatFromInt(inbox.dpi)) / win32.USER_DEFAULT_SCREEN_DPI;
+        const scale = self.forced_scale orelse @as(f32, @floatFromInt(window.dpi)) / win32.USER_DEFAULT_SCREEN_DPI;
         const pixels_per_unit = scale * record.params.zoom;
         window.pixels_per_unit = pixels_per_unit;
         const polled_at = self.now();
         record.begin(.{
             .now = polled_at,
-            .viewport = .{ @as(f32, @floatFromInt(inbox.client_size[0])) / pixels_per_unit, @as(f32, @floatFromInt(inbox.client_size[1])) / pixels_per_unit },
+            .viewport = .{ @as(f32, @floatFromInt(window.client_size[0])) / pixels_per_unit, @as(f32, @floatFromInt(window.client_size[1])) / pixels_per_unit },
             .scale = @splat(scale),
             .predicted = if (timing) |compositor| compositor.nextRefreshAfter(polled_at) else null,
         });
-        if (inbox.drainInto(record, pixels_per_unit)) {
+        if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = pixels_per_unit, .wheel_deltas_in = .layout_units })) {
             window.terminate_delivered = true;
             _ = win32.SetEvent(self.terminate_polled);
         }
@@ -1236,9 +1239,9 @@ pub const Host = struct {
         defer win32.ReleaseSRWLockExclusive(&self.lock);
         return .{
             .window = id,
-            .pixel_size = window.inbox.client_size,
-            .scale = self.forced_scale orelse @as(f32, @floatFromInt(window.inbox.dpi)) / win32.USER_DEFAULT_SCREEN_DPI,
-            .format = window.inbox.output_format,
+            .pixel_size = window.client_size,
+            .scale = self.forced_scale orelse @as(f32, @floatFromInt(window.dpi)) / win32.USER_DEFAULT_SCREEN_DPI,
+            .format = window.output_format,
             .path = .{ .native_window = .{ .win32 = .{ .hwnd = window.hwnd } } },
         };
     }
@@ -1294,7 +1297,7 @@ pub const Host = struct {
         const window = self.windowById(.main) orelse return .{ 0, 0 };
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
-        return window.inbox.client_size;
+        return window.client_size;
     }
 
     /// What the last poll of `window` converted pixels to layout units by.
@@ -1683,7 +1686,6 @@ pub fn onConsoleControl(control: win32.DWORD) callconv(.winapi) win32.BOOL {
 }
 
 test {
-    _ = @import("inbox.zig");
     _ = frame_clock;
     _ = regional;
     _ = @import("registry_watch.zig");

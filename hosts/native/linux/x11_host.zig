@@ -11,7 +11,8 @@ const session_module = @import("session.zig");
 const Session = session_module.Session;
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
-const Inbox = @import("inbox.zig").Inbox;
+const Inbox = @import("../shared/inbox.zig").Inbox;
+const data_device = @import("data_device.zig");
 const x11_selections = @import("x11_selections.zig");
 const x11_chrome = @import("x11_chrome.zig");
 const x11_material = @import("x11_material.zig");
@@ -456,8 +457,7 @@ pub const X11Host = struct {
         }
 
         fn deliverDrop(self: *Window, dropped: x11_selections.Drop.Dropped) void {
-            self.inbox.dropped_bytes +|= dropped.received.left_out_bytes;
-            self.inbox.pushFilesDropped(dropped.position, dropped.received.uri_list, self.host.now());
+            data_device.pushReceivedDrop(&self.inbox, dropped.position, dropped.received, self.host.now());
             self.input_arrived = true;
         }
 
@@ -875,7 +875,7 @@ pub const X11Host = struct {
             .scale = @splat(scale),
             .predicted = window.nextRefreshAfter(polled_at),
         });
-        if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
+        if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = surface_coordinates_per_unit, .wheel_deltas_in = .surface_coordinates })) window.terminate_delivered = true;
         window.input_arrived = false;
         return true;
     }

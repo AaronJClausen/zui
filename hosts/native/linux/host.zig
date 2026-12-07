@@ -317,7 +317,6 @@ test {
     _ = x11_chrome;
     _ = x11_material;
     _ = material;
-    _ = @import("inbox.zig");
     _ = @import("cursor.zig");
     _ = @import("title_bar.zig");
     _ = @import("x11_host.zig");

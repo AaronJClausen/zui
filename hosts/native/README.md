@@ -117,8 +117,8 @@ while the user drags its edges or moves it. It:
   otherwise;
 - keeps every press and release however much arrives between polls: a
   move replaces the moves and leaves of its pointer queued just before
-  it, a leave replaces a leave, and a full inbox of 512 events drops its
-  oldest move or leave to make room;
+  it, a leave replaces a leave, a queued redraw is kept once, and a full
+  inbox of 512 events drops its oldest move or leave to make room;
 - captures the mouse while a button is down, and ends the press as
   `pointer_cancel` when another window takes the capture, so the next
   press captures again;
@@ -307,9 +307,9 @@ loop to escape. So far it:
   every window, after which no wait waits and the next poll reports it
   closed, `host.displayError()` saying why (an errno, `EPROTO` for a
   protocol error);
-- keeps every press and release however much arrives between polls:
-  consecutive moves of one pointer become the last of them, and a full
-  inbox of 512 events drops its oldest move to make room;
+- keeps every press and release however much arrives between polls, by
+  the same rule as on Windows: moves and leaves merge, a queued redraw
+  is kept once, and a full inbox drops its oldest move or leave;
 - reports files dropped onto the window (`wl_data_device`, an offer of
   `text/uri-list` accepted for copying), each `file://` URI on this
   machine percent-decoded to its path, at the drop's position;

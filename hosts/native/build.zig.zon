@@ -13,5 +13,5 @@
         .zui_profile_viewer = .{ .path = "../../apps/profile" },
         .zui_draw = .{ .path = "../../draw" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "zui_host.zig", "windows", "linux", "examples" },
+    .paths = .{ "build.zig", "build.zig.zon", "zui_host.zig", "shared", "windows", "linux", "examples" },
 }

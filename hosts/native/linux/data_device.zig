@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const wayland = @import("wayland.zig");
+const Inbox = @import("../shared/inbox.zig").Inbox;
 const linux = std.os.linux;
 const Proxy = wayland.Proxy;
 
@@ -467,7 +468,15 @@ fn writeWithoutPipeSignal(fd: i32, bytes: []const u8) usize {
     return result;
 }
 
-/// Room for the paths a URI list names, each followed by a 0 byte.
+/// One event for the local files the drop's URI list names; none when it
+/// names none that fit.
+pub fn pushReceivedDrop(inbox: *Inbox, position: [2]f32, received: DataDevice.ReceivedDrop, at: zui.Instant) void {
+    const decoded = pathsFromUriList(received.uri_list, inbox.unusedPathBytes());
+    inbox.dropped_bytes +|= received.left_out_bytes +| decoded.left_out_bytes;
+    inbox.pushFilesDropped(position, decoded.len, at);
+}
+
+/// How much of the buffer a URI list's paths took, and what did not fit it.
 pub const DecodedPaths = struct {
     len: usize,
     left_out_bytes: u32,
@@ -583,6 +592,17 @@ test "a path that does not fit whole is left out and counted, and those after it
     const decoded = pathsFromUriList("file:///a/long/path/name\r\nfile:///short\r\n", &buffer);
     try std.testing.expectEqualStrings("/short\x00", buffer[0..decoded.len]);
     try std.testing.expectEqual(@as(u32, "/a/long/path/name".len + 1), decoded.left_out_bytes);
+}
+
+test "a received drop becomes one event of its local paths, what was left out is counted, and one that names none queues nothing" {
+    var inbox: Inbox = .{};
+    pushReceivedDrop(&inbox, .{ 3, 4 }, .{ .uri_list = "https://ziglang.org/\r\n", .left_out_bytes = 7 }, .zero);
+    try std.testing.expectEqual(@as(usize, 0), inbox.event_count);
+    pushReceivedDrop(&inbox, .{ 3, 4 }, .{ .uri_list = "file:///one\r\nfile:///two\r\n", .left_out_bytes = 0 }, .zero);
+    try std.testing.expectEqual(@as(usize, 1), inbox.event_count);
+    try std.testing.expectEqual([2]f32{ 3, 4 }, inbox.events[0].files_dropped.position);
+    try std.testing.expectEqualStrings("/one\x00/two\x00", inbox.events[0].files_dropped.path_list);
+    try std.testing.expectEqual(@as(u32, 7), inbox.dropped_bytes);
 }
 
 test "text cut short keeps only its whole characters" {

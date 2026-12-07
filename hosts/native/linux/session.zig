@@ -5,7 +5,7 @@ const desktop_bus = @import("desktop_bus.zig");
 const locale = @import("locale.zig");
 const services = @import("services.zig");
 const file_watch = @import("file_watch.zig");
-const Inbox = @import("inbox.zig").Inbox;
+const Inbox = @import("../shared/inbox.zig").Inbox;
 
 /// What the desktop's buses have said, and the language the process's
 /// environment names, which every window reports.

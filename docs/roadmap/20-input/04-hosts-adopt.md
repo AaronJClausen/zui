@@ -40,7 +40,9 @@ already gives it.
 composition and the text-input session, on Windows, Wayland, X11, the
 web and the terminal. What needs a new protocol or device, touch and
 gamepads, is `21-windowing`'s. It takes IME composition on Linux from
-`10-reach:01-linux-host`'s remainder.
+`10-reach:01-linux-host`'s remainder. Once the native hosts send the
+wheel as `steps`, `wheel_deltas_in` leaves their shared inbox
+(`hosts/native/shared/inbox.zig`).
 
 **Done when.**
 

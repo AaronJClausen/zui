@@ -19,7 +19,7 @@ const session_module = @import("session.zig");
 const Session = session_module.Session;
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
-const Inbox = @import("inbox.zig").Inbox;
+const Inbox = @import("../shared/inbox.zig").Inbox;
 const key_translation = @import("keyboard.zig");
 
 const Proxy = wayland.Proxy;
@@ -1007,7 +1007,7 @@ pub const WaylandHost = struct {
             .scale = @splat(scale),
             .predicted = window.nextRefreshAfter(polled_at),
         });
-        if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
+        if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = surface_coordinates_per_unit, .wheel_deltas_in = .surface_coordinates })) window.terminate_delivered = true;
         if (self.display_error != null) window.terminate_delivered = true;
         window.input_arrived = false;
         return true;
@@ -1194,8 +1194,7 @@ pub const WaylandHost = struct {
         };
         if (self.data_device.transfer(descriptors[first_transfer..])) |drop| {
             if (self.drag_window) |window| {
-                window.inbox.dropped_bytes +|= drop.left_out_bytes;
-                window.inbox.pushFilesDropped(self.drag_position, drop.uri_list, self.now());
+                data_device.pushReceivedDrop(&window.inbox, self.drag_position, drop, self.now());
                 window.input_arrived = true;
             }
         }

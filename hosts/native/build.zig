@@ -68,7 +68,7 @@ pub fn build(b: *std.Build) void {
     if (windows) addWindowsExamples(b, target, optimize, host_module, core, check_step, core_options);
     if (linux) addTerminateCheck(b, target, optimize, host_module, core, test_step, check_step);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "zui_host.zig", "windows", "linux", "examples" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "zui_host.zig", "shared", "windows", "linux", "examples" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }
