@@ -9,7 +9,7 @@ const SettingsWithoutBorderWidth = struct {
     accent: void,
     theme: void,
     contrast: void,
-    reduced_transparency: void,
+    transparency: void,
     text_scale: void,
     reduced_motion: void,
     pointer: void,

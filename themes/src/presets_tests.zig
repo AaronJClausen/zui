@@ -77,7 +77,7 @@ const shipped = design_checks.shipped;
 
 /// Fields of `Tokens` added after `recorded` was written, which its hashes
 /// leave out; the test checks each on its own.
-const fields_added_after_recording = .{ "state_outline_width", "kinds" };
+const fields_added_after_recording = .{ "state_outline_width", "kinds", "chrome_blur_radius", "overlay_blur_radius" };
 
 /// Roles added after `recorded` was written, which its hashes leave out of
 /// every color by role.
@@ -130,9 +130,10 @@ fn tokensHashAt(language: design.Design, density: design.Density) u64 {
     return hasher.final();
 }
 
-test "every shipped design's tokens at each named density are what they were before the factors" {
+test "every shipped design's tokens at each named density, its surfaces opaque, are what they were before the factors" {
     var mismatched: usize = 0;
-    for (shipped) |language| {
+    for (shipped) |shipped_design| {
+        const language = design_checks.withoutMaterials(shipped_design);
         for (std.enums.values(design.Density)) |density| {
             const hash = tokensHashAt(language, density);
             const expected: ?u64 = for (recorded) |entry| {
@@ -146,6 +147,7 @@ test "every shipped design's tokens at each named density are what they were bef
                 var tokens: Tokens = .{};
                 _ = zui_design.resolve(language, design_checks.preferencesOf(language, scheme, density), &tokens);
                 try std.testing.expectEqual(1, tokens.state_outline_width);
+                try std.testing.expectEqual(0, tokens.chrome_blur_radius + tokens.overlay_blur_radius);
                 const idle = tokens.colors.get(.idle);
                 try std.testing.expectEqual(idle.get(.background), idle.get(.surface_chrome));
                 try std.testing.expectEqual(idle.get(.surface_raised), tokens.kind(.{ .depth = .raised }).surface);

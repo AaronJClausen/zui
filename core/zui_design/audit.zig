@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const contrast = @import("contrast.zig");
 const color_adjustment = @import("color_adjustment.zig");
+const over = contrast.over;
 const contrastDialOf = @import("palette.zig").contrastDialOf;
 
 const Rect = zui.Rect;
@@ -255,13 +256,6 @@ fn measuredAgainstBeneath(commands: anytype, before: usize, point: [2]f32, foreg
     const background = paintedBeneath(commands, before, point, page) orelse return null;
     const drawn = over(foreground, background);
     return .{ .measured = .of(drawn, background), .target = target, .foreground = drawn, .background = background };
-}
-
-/// `top` drawn over the opaque `bottom`, by its alpha.
-fn over(top: zui.Color, bottom: zui.Color) zui.Color {
-    var blended = bottom.mix(top, @as(f32, @floatFromInt(top.a)) / 255);
-    blended.a = 255;
-    return blended;
 }
 
 const Paint = union(enum) {
@@ -568,10 +562,10 @@ fn drawnOf(tokens: anytype, comptime Component: type, comptime part: Component.P
     const declared = comptime Component.zuiAppearance.of(part);
     const colors = comptime declared.colorsIn(state);
     const look = tokens.look(Component, part, state);
-    const own_surface: ?zui.Color = if (look.decoration.background) |background| encodedColor(background) else null;
+    const own_surface = surfaceColorOf(look);
     const surface = own_surface orelse if (declared.on) |on| beneath: {
         const beneath_look = tokens.look(Component, @field(Component.Part, @tagName(on)), state);
-        break :beneath if (beneath_look.decoration.background) |background| encodedColor(background) else null;
+        break :beneath surfaceColorOf(beneath_look);
     } else null;
     const draws_foreground = comptime colors.text != null or colors.icon != null;
     return .{
@@ -579,6 +573,11 @@ fn drawnOf(tokens: anytype, comptime Component: type, comptime part: Component.P
         .foreground = if (draws_foreground) encodedColor(look.text.color) else null,
         .outline = if (look.decoration.border) |border| encodedColor(border.color) else surface,
     };
+}
+
+fn surfaceColorOf(look: anytype) ?zui.Color {
+    if (look.backdrop_blur) |blur| return encodedColor(blur.tint);
+    return if (look.decoration.background) |background| encodedColor(background) else null;
 }
 
 const Collapse = struct {

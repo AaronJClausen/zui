@@ -90,7 +90,7 @@ test "Preferences.from takes the environment's settings and the user's choices" 
         .contrast = 1,
         .text_scale = 1.5,
         .reduced_motion = true,
-        .reduced_transparency = true,
+        .transparency = 0,
         .system_accent = .rgb(0x0078d4),
         .color_adjustment = .red_green_deutan,
         .pointer = .coarse,
@@ -100,13 +100,13 @@ test "Preferences.from takes the environment's settings and the user's choices" 
 
 test "Preferences.from keeps every preference the user fixed over the system's" {
     const environment: zui.Environment = .{ .theme = .dark, .contrast = .high, .text_scale = 1.5, .reduced_motion = true, .reduced_transparency = true, .accent = .rgb(0x0078d4) };
-    const fixed: zui_design.Choices = .{ .theme = .light, .contrast = 0, .text_scale = 0.75, .reduced_motion = false, .reduced_transparency = false, .pointer = .coarse };
+    const fixed: zui_design.Choices = .{ .theme = .light, .contrast = 0, .text_scale = 0.75, .reduced_motion = false, .transparency = 0.5, .pointer = .coarse };
     const preferences: zui_design.Preferences = .from(&environment, fixed);
     try testing.expectEqual(zui.Environment.Theme.light, preferences.theme);
     try testing.expectEqual(@as(f32, 0), preferences.contrast);
     try testing.expectEqual(@as(f32, 0.75), preferences.text_scale);
     try testing.expect(!preferences.reduced_motion);
-    try testing.expect(!preferences.reduced_transparency);
+    try testing.expectEqual(@as(f32, 0.5), preferences.transparency);
     try testing.expectEqual(design.Pointer.coarse, preferences.pointer);
 }
 
@@ -644,9 +644,9 @@ test "a seed of each of twelve hues resolves in gamut and without NaN in every s
         seeded.seeds = .{ .accent = .{ .lightness = 0.6, .chroma = 0.25, .hue = hue }, .neutral = .{ .lightness = 0.5, .chroma = 0.03, .hue = hue }, .danger_hue = hue };
         for (every_theme) |theme| {
             for (every_contrast) |contrast| {
-                for ([_]bool{ false, true }) |reduced_transparency| {
+                for ([_]f32{ 0, 1 }) |transparency| {
                     var tokens: design.Tokens(ExtendedUi, void) = .{};
-                    _ = zui_design.resolve(seeded, .{ .theme = theme, .contrast = contrast, .reduced_transparency = reduced_transparency }, &tokens);
+                    _ = zui_design.resolve(seeded, .{ .theme = theme, .contrast = contrast, .transparency = transparency }, &tokens);
                     for (tokens.colors.values) |by_role| {
                         for (by_role.values) |color| {
                             inline for (.{ "r", "g", "b", "a" }) |channel| {
@@ -736,12 +736,14 @@ test "a fill's state layers differ from idle, its text stays, and disabled greys
     }
 }
 
-test "reduced transparency makes the scrim more opaque" {
+test "the scrim grows more opaque as transparency falls" {
     var tokens: Tokens = .{};
     _ = zui_design.resolve(harbor, .{}, &tokens);
     const translucent = tokens.colors.get(.idle).get(.scrim).a;
-    _ = zui_design.resolve(harbor, .{ .reduced_transparency = true }, &tokens);
-    try testing.expect(tokens.colors.get(.idle).get(.scrim).a > translucent);
+    _ = zui_design.resolve(harbor, .{ .transparency = 0.5 }, &tokens);
+    const between = tokens.colors.get(.idle).get(.scrim).a;
+    _ = zui_design.resolve(harbor, .{ .transparency = 0 }, &tokens);
+    try testing.expect(between > translucent and tokens.colors.get(.idle).get(.scrim).a > between);
 }
 
 test "extra roles take the colors of the built-in roles their pairs name" {

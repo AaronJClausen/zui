@@ -30,6 +30,13 @@ pub const Sources = struct {
     success: ?u24,
 };
 
+/// `language` with every surface opaque.
+pub fn withoutMaterials(language: design.Design) design.Design {
+    var opaque_language = language;
+    opaque_language.materials = .{};
+    return opaque_language;
+}
+
 /// `language`'s presets at the spacing and text size `density` names.
 pub fn factorsAt(language: design.Design, density: design.Density) design.Factors {
     var factors = language.factors;
@@ -65,12 +72,19 @@ pub fn preferencesFor(language: design.Design, scheme: zui_design.Scheme, densit
 /// counts what was kept, which a design checked this way never has.
 pub fn repairsAtComptime(comptime language: design.Design) u32 {
     return comptime count: {
+        @setEvalBranchQuota(20_000_000);
         var count: u32 = 0;
+        const draws_materials = language.materials.chrome != .@"opaque" or language.materials.overlay != .@"opaque";
         for (std.enums.values(zui_design.Scheme)) |scheme| {
             for (std.enums.values(design.Density)) |density| {
                 var tokens: Tokens = .{};
                 count += zui_design.resolve(language, preferencesOf(language, scheme, density), &tokens).kept_count;
             }
+            if (!draws_materials) continue;
+            var opaque_preferences = preferencesOf(language, scheme, .comfortable);
+            opaque_preferences.transparency = 0;
+            var opaque_tokens: Tokens = .{};
+            count += zui_design.resolve(language, opaque_preferences, &opaque_tokens).kept_count;
         }
         break :count count;
     };
@@ -151,10 +165,11 @@ pub fn springsOf(motion: design.Motion) [4]zui.motion.SpringOptions {
 pub fn expectTheDefaultsRules(language: design.Design) !void {
     var default_on_these_bases = zui_design.default;
     default_on_these_bases.bases = language.bases;
+    const opaque_language = withoutMaterials(language);
     for (std.enums.values(zui_design.Scheme)) |scheme| {
         var language_repairs: zui_design.Repairs = .{};
         var default_repairs: zui_design.Repairs = .{};
-        const own = zui_design.palettesFor(language, preferencesOf(language, scheme, .comfortable), &language_repairs).get(.idle);
+        const own = zui_design.palettesFor(opaque_language, preferencesOf(language, scheme, .comfortable), &language_repairs).get(.idle);
         const default = zui_design.palettesFor(default_on_these_bases, preferencesOf(default_on_these_bases, scheme, .comfortable), &default_repairs).get(.idle);
         try testing.expectEqual(0, language_repairs.kept_count);
         for (std.enums.values(design.ColorRole)) |role| {

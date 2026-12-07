@@ -27,6 +27,7 @@ const kinds_file = @import("kinds.zig");
 const settings_file = @import("settings.zig");
 const pins_file = @import("pins.zig");
 const page_file = @import("page.zig");
+const materials_file = @import("materials.zig");
 
 const design = zui.design;
 const Design = design.Design;
@@ -71,7 +72,10 @@ pub const Choices = struct {
     /// The contrast dial, from 0, normal contrast, to 1, high; null
     /// follows the system's, 0 at `.normal` and 1 at `.high`.
     contrast: ?f32 = null,
-    reduced_transparency: ?bool = null,
+    /// The transparency dial, from 0, every surface opaque, to 1, all the
+    /// design's materials allow; null follows the system's, 0 where it asks
+    /// for reduced transparency and 1 where it does not.
+    transparency: ?f32 = null,
     text_scale: ?f32 = null,
     /// Core's motion and the widgets read reduced motion from
     /// `ui.environment()`, not from the preferences, so an application
@@ -97,7 +101,11 @@ pub const Preferences = struct {
     /// value outside at the nearer end, and fails to compile on one at
     /// comptime.
     contrast: f32 = 0,
-    reduced_transparency: bool = false,
+    /// The transparency dial: how much of the design's materials is drawn,
+    /// less as contrast rises and none at a contrast of 1. A resolve takes a
+    /// value outside 0 to 1 at the nearer end, and fails to compile on one
+    /// at comptime.
+    transparency: f32 = 1,
     /// What text is multiplied by, 1 at the user's normal size, whatever
     /// the text size factor.
     text_scale: f32 = 1,
@@ -246,6 +254,13 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 /// passes; one a chosen accent, a chosen page, a chosen color vision or a
 /// contrast between the ends needs is repaired.
 ///
+/// `Design.materials` gives `surface_chrome` and `surface_overlay` an
+/// alpha of 1 − (1 − alpha) × transparency × (1 − contrast), and the text
+/// drawn on them is moved in lightness until it meets its target over black
+/// and over white, whatever lies beneath. An alpha too low for any text is
+/// raised, and the raise returned in `Repairs` as `.material`, which never
+/// fails to compile.
+///
 /// Each `Elevation` is one shadow, the `shadow` role at the level's alpha,
 /// and a rim in the `rim` role, from `elevation_levels`.
 ///
@@ -298,7 +313,9 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     @setEvalBranchQuota(4_000_000);
     if (@inComptime()) failOnPresetsTheShapesContradict(resolved_design);
     if (@inComptime()) failOnPagesAcrossTheTurn(resolved_design);
-    if (@inComptime()) failOnContrastOffTheDial(preferences.contrast);
+    if (@inComptime()) failOffTheDial("contrast", preferences.contrast);
+    if (@inComptime()) failOffTheDial("transparency", preferences.transparency);
+    if (@inComptime()) materials_file.failOnMaterialsOutOfRange(resolved_design);
     const ExtraRoles = ExtraRolesOf(@TypeOf(tokens));
     var repairs: Repairs = .{};
     if (@inComptime()) pins_file.failOnPinsThatDoNotHold(resolved_design, ExtraRoles) else pins_file.passOverPins(resolved_design, ExtraRoles, &repairs);
@@ -320,6 +337,7 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     writeCategories(&category_shades, tokens);
     writeKinds(&kind_shades, tokens);
     elevation.write(palettes.get(.idle), placed_page.scheme, tokens);
+    materials_file.writeBlurRadii(resolved_design.materials, palettes.getPtrConst(.idle), tokens);
     if (@inComptime()) failOnRepairsTheDesignNeeds(resolved_design, preferences, &repairs);
     const lengths = resolved_design.spacing.get(factors.spacing);
     tokens.spacing = lengths.space;
@@ -368,9 +386,9 @@ fn failOnHalfAnIconFont(resolved_design: Design) void {
         @compileError("zui_design: " ++ resolved_design.name ++ " gives icons but names no icon font in type.fonts.icons to draw them in");
 }
 
-fn failOnContrastOffTheDial(contrast_dial: f32) void {
-    if (!(contrast_dial >= 0 and contrast_dial <= 1))
-        @compileError(std.fmt.comptimePrint("zui_design: Preferences.contrast is {d}; a dial is from 0 to 1", .{contrast_dial}));
+fn failOffTheDial(comptime name: []const u8, dial: f32) void {
+    if (!(dial >= 0 and dial <= 1))
+        @compileError(std.fmt.comptimePrint("zui_design: Preferences.{s} is {d}; a dial is from 0 to 1", .{ name, dial }));
 }
 
 /// `contrast_dial` held at the nearer end when it is outside 0 to 1, and
@@ -378,6 +396,13 @@ fn failOnContrastOffTheDial(contrast_dial: f32) void {
 fn contrastDialIn(contrast_dial: f32) f32 {
     if (std.math.isNan(contrast_dial)) return 1;
     return std.math.clamp(contrast_dial, 0, 1);
+}
+
+/// `transparency_dial` held at the nearer end when it is outside 0 to 1,
+/// and at 0, the opaque end, when it is not a number.
+fn transparencyDialIn(transparency_dial: f32) f32 {
+    if (std.math.isNan(transparency_dial)) return 0;
+    return std.math.clamp(transparency_dial, 0, 1);
 }
 
 fn failOnPagesAcrossTheTurn(resolved_design: Design) void {
@@ -406,18 +431,23 @@ fn chosenAccentOf(resolved_design: Design, preferences: Preferences) ?zui.Color 
     return factors.accent orelse preferences.system_accent;
 }
 
+fn isBetweenItsEnds(dial: f32) bool {
+    return dial > 0 and dial < 1;
+}
+
 fn failOnRepairsTheDesignNeeds(resolved_design: Design, preferences: Preferences, repairs: *const Repairs) void {
-    const between_the_dials_ends = preferences.contrast > 0 and preferences.contrast < 1;
+    const between_the_dials_ends = isBetweenItsEnds(preferences.contrast) or isBetweenItsEnds(preferences.transparency);
     if (between_the_dials_ends or preferences.page != null) return;
     for (repairs.slice()) |repair| {
         const moves_chosen_accent = chosenAccentOf(resolved_design, preferences) != null and repair.category == null and
             (palette.rampOf(repair.foreground) == .accent or palette.rampOf(repair.background) == .accent);
         const adapts_to_chosen_color_adjustment = repair.nearest != null and preferences.color_adjustment != .off;
-        if (moves_chosen_accent or adapts_to_chosen_color_adjustment) continue;
+        if (moves_chosen_accent or adapts_to_chosen_color_adjustment or repair.kind == .material) continue;
         @compileError(switch (repair.kind) {
             .contrast, .page => repairMessage(resolved_design.name, repair),
             .color_adjustment, .needs_non_color_cue => separationMessage(resolved_design.name, repair),
             .pinned => pinnedMessage(resolved_design.name, repair),
+            .material => unreachable,
         });
     }
 }
@@ -609,12 +639,14 @@ fn palettesOn(resolved_design: Design, preferences: Preferences, placed_page: Pl
     const chosen_accent = chosenAccentOf(resolved_design, preferences);
     const scheme = placed_page.scheme;
     const ramps = rampsOf(resolved_design, preferences, placed_page);
-    var idle = palette.idlePalette(ramps, placed_page.lightness, scheme, preferences.reduced_transparency, chosen_accent);
+    const transparency = transparencyDialIn(preferences.transparency);
+    var idle = palette.idlePalette(ramps, placed_page.lightness, scheme, transparency, chosen_accent);
     const pinned = pins_file.pinnedRolesOf(resolved_design, pinsThemeOf(preferences, placed_page));
     pinned.applyTo(&idle);
     contrast.solve(&idle, scheme, &pinned, repairs);
     color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), &pinned, repairs);
-    var layers = palette.stateLayers(idle, contrast.layerShares(idle, scheme));
+    const translucent = materials_file.apply(&idle, resolved_design.materials, transparency, scheme, &pinned, repairs);
+    var layers = palette.stateLayers(idle, contrast.layerShares(idle, scheme, translucent));
     pinned.holdUnchecked(&layers);
     return layers;
 }
@@ -751,6 +783,8 @@ pub const Axis = permutations_file.Axis;
 pub const CornerStep = permutations_file.CornerStep;
 /// The border widths a component is seen at: none, thin and thick.
 pub const BorderWidthStep = permutations_file.BorderWidthStep;
+/// The transparency dial's ends a component is seen at.
+pub const TransparencyEnd = permutations_file.TransparencyEnd;
 /// The text scales a component is seen at.
 pub const TextScale = permutations_file.TextScale;
 /// One way a component is seen: its axes and its preview.
@@ -804,6 +838,9 @@ pub const contrastDialOf = palette.contrastDialOf;
 pub const Contrast = contrast.Contrast;
 /// The least `Contrast` a pair needs.
 pub const ContrastTarget = contrast.Target;
+/// A text's contrast on a translucent tint over black and over white, the
+/// weaker of each measure.
+pub const weakestOverAnyBackdrop = contrast.weakestOverAnyBackdrop;
 /// The tier of a foreground role, which sets its `ContrastTarget`.
 pub const tierOf = contrast.tierOf;
 /// Every foreground role and the background it is checked on.
@@ -1018,4 +1055,5 @@ test {
     _ = @import("pins_tests.zig");
     _ = @import("page_tests.zig");
     _ = @import("automatic_tests.zig");
+    _ = @import("materials_tests.zig");
 }

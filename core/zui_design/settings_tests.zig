@@ -187,7 +187,8 @@ test "a need that follows the system reads it through its description" {
     try testing.expectEqual(design.Pointer.fine, zui_design.descriptionOf(.pointer).follows_system.?(&environment).?);
     const preferences: zui_design.Preferences = .from(&environment, .{});
     try testing.expectEqual(zui.Color.rgb(0x3584e4), preferences.system_accent.?);
-    try testing.expect(preferences.reduced_motion and preferences.reduced_transparency);
+    try testing.expect(preferences.reduced_motion);
+    try testing.expectEqual(@as(f32, 0), preferences.transparency);
     try testing.expectEqual(@as(f32, 1), preferences.contrast);
 }
 

@@ -34,6 +34,8 @@ pub const Repair = struct {
     /// Null for a side left as it was.
     foreground_moved: ?LightnessMove = null,
     background_moved: ?LightnessMove = null,
+    /// A material repair's alpha, as the dials gave it and as drawn.
+    alpha_raised: ?AlphaRaise = null,
     /// An extra role's name, where that side is one; `foreground` or
     /// `background` is then the built-in role it is colored as.
     foreground_name: ?[]const u8 = null,
@@ -63,6 +65,10 @@ pub const Repair = struct {
         /// it fell short on, and `background_moved` the page's own move,
         /// away from the text on its side of the turn.
         page,
+        /// A translucent surface, `background`, through which `foreground`
+        /// met its target at no lightness over black or over white, drawn
+        /// less translucent than its material asks: `alpha_raised`.
+        material,
     };
 
     /// The name a message gives the foreground, an extra role's own.
@@ -78,6 +84,12 @@ pub const Repair = struct {
 
 /// The OKLCH lightness a color had and the one a repair gave it.
 pub const LightnessMove = struct {
+    from: f32,
+    to: f32,
+};
+
+/// The alpha a material asked for and the one a repair gave it.
+pub const AlphaRaise = struct {
     from: f32,
     to: f32,
 };

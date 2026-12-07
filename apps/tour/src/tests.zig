@@ -813,7 +813,7 @@ test "every preference the system reports offers the system's first, saying what
     try driven.init();
     defer driven.deinit();
     const app = driven.tour;
-    _ = try driven.systemReports(&.{ .{ .theme = .dark }, .{ .contrast = .high }, .{ .text_scale = 1.25 }, .{ .reduced_motion = true }, .{ .accent = .rgb(0x3584e4) } });
+    _ = try driven.systemReports(&.{ .{ .theme = .dark }, .{ .contrast = .high }, .{ .text_scale = 1.25 }, .{ .reduced_motion = true }, .{ .reduced_transparency = true }, .{ .accent = .rgb(0x3584e4) } });
     try driven.chord(.comma);
     app.screens.settings.section = .appearance;
     _ = try driven.frames(2);
@@ -823,7 +823,7 @@ test "every preference the system reports offers the system's first, saying what
     app.screens.settings.section = .accessibility;
     _ = try driven.frames(2);
     const accessibility = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
-    inline for (.{ "System (100%)", "System (On)", "System (Off)", "System (125%)", "System (Standard)" }) |expected| {
+    inline for (.{ "System (100%)", "System (0%)", "System (On)", "System (125%)", "System (Standard)" }) |expected| {
         if (!textOf(accessibility, expected)) {
             std.debug.print("no \"{s}\" in Accessibility\n", .{expected});
             return error.NoSystemOption;

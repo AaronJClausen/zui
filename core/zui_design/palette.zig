@@ -343,8 +343,8 @@ pub const focused_layer: f32 = 0.10;
 pub const pressed_layer: f32 = 0.16;
 /// A disabled role loses its chroma and keeps this share of its alpha.
 pub const disabled_alpha: f32 = 0.38;
-/// The least alpha of a translucent role under reduced transparency.
-pub const reduced_transparency_alpha: f32 = 0.85;
+/// The least alpha of the scrim at a transparency of 0.
+pub const scrim_alpha_at_no_transparency: f32 = 0.85;
 
 /// Each ramp's hue and chroma, its lightness unused: the page's for the
 /// neutral, and the design's seeds, the accent's replaced by `accent` when
@@ -376,14 +376,16 @@ pub fn rampOf(role: ColorRole) Ramp {
 /// Each role's idle color in `scheme`, placed from a page at
 /// `placed_page_lightness`, `pageLightnessIn` the scheme. A
 /// `chosen_accent` is the accent fill as it is, its lightness included,
-/// in every scheme.
-pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32, scheme: DialedScheme, reduced_transparency: bool, chosen_accent: ?zui.Color) Palette {
+/// in every scheme. The scrim's alpha lies between
+/// `scrim_alpha_at_no_transparency` and its rule's by `transparency`.
+pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32, scheme: DialedScheme, transparency: f32, chosen_accent: ?zui.Color) Palette {
     var palette: Palette = undefined;
     for (std.enums.values(ColorRole)) |role| {
         const rule = scheme.ruleOf(role);
-        const alpha = if (reduced_transparency and rule.alpha < 1 and !keepsAlphaUnderReducedTransparency(role)) @max(rule.alpha, reduced_transparency_alpha) else rule.alpha;
-        palette.set(role, .{ .color = scheme.placedOn(rule, ramps.get(rampOf(role)), placed_page_lightness), .alpha = alpha });
+        palette.set(role, .{ .color = scheme.placedOn(rule, ramps.get(rampOf(role)), placed_page_lightness), .alpha = rule.alpha });
     }
+    const scrim = palette.getPtr(.scrim);
+    scrim.alpha = proportionally(@max(scrim.alpha, scrim_alpha_at_no_transparency), scrim.alpha, transparency);
     if (chosen_accent) |accent| palette.getPtr(.accent).color = oklab.oklchOfColor(accent);
     return palette;
 }
@@ -394,12 +396,6 @@ pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32
 pub fn shadeOnSeed(role: ColorRole, seed: Oklch, placed_page_lightness: f32, scheme: DialedScheme) Shade {
     const rule = scheme.ruleOf(role);
     return .{ .color = scheme.placedOn(rule, seed, placed_page_lightness), .alpha = rule.alpha };
-}
-
-/// A shadow or a rim is drawn translucent so the surface beneath shows
-/// through its edge; raised to an opaque alpha it would read as a border.
-fn keepsAlphaUnderReducedTransparency(role: ColorRole) bool {
-    return role == .shadow or role == .rim;
 }
 
 /// How much of each state layer a role takes: 1 as `hovered_layer`,

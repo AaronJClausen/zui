@@ -50,6 +50,20 @@ pub const BorderWidthStep = enum {
     }
 };
 
+/// The transparency dial's ends.
+pub const TransparencyEnd = enum {
+    translucent,
+    @"opaque",
+
+    /// Where on the dial this end is.
+    pub fn dial(self: TransparencyEnd) f32 {
+        return switch (self) {
+            .translucent => 1,
+            .@"opaque" => 0,
+        };
+    }
+};
+
 /// One value of every axis a component is seen under but its content; the
 /// defaults are what a user who changed nothing sees.
 pub const Axes = struct {
@@ -63,7 +77,7 @@ pub const Axes = struct {
     direction: zui.ReadingDirection = .left_to_right,
     corners: CornerStep = .as_designed,
     border_width: BorderWidthStep = .thin,
-    reduced_transparency: bool = false,
+    transparency: TransparencyEnd = .translucent,
     state: WidgetState = .idle,
 
     /// `base`, the user's other preferences, under these axes, the
@@ -78,7 +92,7 @@ pub const Axes = struct {
         result.theme = self.theme;
         result.contrast = zui_design.contrastDialOf(self.contrast);
         result.text_scale = self.text_scale.factor();
-        result.reduced_transparency = self.reduced_transparency;
+        result.transparency = self.transparency.dial();
         result.color_adjustment = self.color_adjustment;
         var factors = base.factors orelse presets;
         factors.spacing = zui_design.density_factors.get(self.spacing).spacing;
@@ -99,7 +113,7 @@ pub const Axes = struct {
             .{ .theme = self.theme },
             .{ .contrast = self.contrast },
             .{ .text_scale = self.text_scale.factor() },
-            .{ .reduced_transparency = self.reduced_transparency },
+            .{ .reduced_transparency = self.transparency == .@"opaque" },
             .{ .direction = self.direction },
         };
     }
@@ -117,7 +131,7 @@ pub const Axis = enum {
     direction,
     corners,
     border_width,
-    reduced_transparency,
+    transparency,
     state,
     preview,
 };

@@ -127,7 +127,7 @@ test "a key formats and parses back, and a malformed one is refused" {
     const key = Glance.key(Glance.at(8));
     var buffer: [512]u8 = undefined;
     const text = try std.fmt.bufPrint(&buffer, "{f}", .{key});
-    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,spacing=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,border_width=thin,reduced_transparency=false,state=idle", text);
+    try testing.expectEqualStrings("permutations_tests.Label/empty/theme=dark,contrast=high,spacing=compact,text_scale=200%,color_adjustment=off,direction=right_to_left,corners=as_designed,border_width=thin,transparency=translucent,state=idle", text);
     const parsed: zui_design.PermutationKey = try .parse(text);
     try testing.expect(parsed.eql(key));
 
@@ -139,14 +139,14 @@ test "a key formats and parses back, and a malformed one is refused" {
 }
 
 test "axes become preferences and the environment changes that set them" {
-    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .spacing = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .border_width = .thick, .reduced_transparency = true, .direction = .right_to_left };
+    const axes: zui_design.Axes = .{ .theme = .dark, .text_scale = .@"150%", .spacing = .roomy, .color_adjustment = .red_green_deutan, .corners = .rounder, .border_width = .thick, .transparency = .@"opaque", .direction = .right_to_left };
     const presets: design.Factors = .{ .corner_radius = .smooth, .text_size = .larger };
     const preferences = axes.preferences(presets, .{ .pointer = .coarse, .system_accent = .rgb(0xff8800) });
     try testing.expectEqual(zui_design.Preferences{
         .factors = .{ .spacing = .roomy, .corner_radius = .soft, .border_width = .thick, .text_size = .larger },
         .theme = .dark,
         .text_scale = 1.5,
-        .reduced_transparency = true,
+        .transparency = 0,
         .system_accent = .rgb(0xff8800),
         .color_adjustment = .red_green_deutan,
         .pointer = .coarse,
@@ -157,6 +157,7 @@ test "axes become preferences and the environment changes that set them" {
     const changes = axes.environmentChanges();
     try testing.expectEqual(zui.EnvironmentChange{ .direction = .right_to_left }, changes[4]);
     try testing.expectEqual(zui.EnvironmentChange{ .text_scale = 1.5 }, changes[2]);
+    try testing.expectEqual(zui.EnvironmentChange{ .reduced_transparency = true }, changes[3]);
 }
 
 fn declareSwatch(ui: *Ui, tokens: *const design.Tokens(Ui, void), permutation: zui_design.Permutation) void {

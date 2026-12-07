@@ -412,6 +412,16 @@ pub const Strength = enum { faint, subtle, strong, solid };
 /// each meeting its target on the kind.
 pub const Emphasis = enum { regular, muted, accent };
 
+/// What a surface lets through: nothing, what lies beneath it under its
+/// color at an `alpha`, or that blurred, by a `radius` as
+/// `zui.BackdropBlur` takes it. The alpha is the least a resolver draws, at
+/// a transparency of 1 and a contrast of 0.
+pub const Material = union(enum) {
+    @"opaque",
+    translucent: struct { alpha: f32 },
+    blurred: struct { alpha: f32, radius: f32 },
+};
+
 /// A face's vertical metrics in font units, which a design sizes its text
 /// by. Sizes follow the font's `ascent - descent`, as a font system's do.
 pub const FaceMetrics = struct {
@@ -470,6 +480,9 @@ pub const Design = struct {
     spacing: SpacingTable = default_spacing,
     /// The pages every color is placed from.
     bases: Bases = .{},
+    /// What its chrome and its overlays may let through, as far as the
+    /// user's transparency and contrast allow.
+    materials: Materials = .{},
     /// Roles given colors of their own, each role at most once.
     pins: []const Pin = &.{},
     motion: Motion = .{},
@@ -508,6 +521,17 @@ pub const Design = struct {
     pub const Bases = struct {
         light_page: ?Oklch = null,
         dark_page: ?Oklch = null,
+    };
+
+    /// The materials of `surface_chrome` and `surface_overlay`; every other
+    /// surface is opaque.
+    ///
+    /// ```zig
+    /// .materials = .{ .chrome = .{ .translucent = .{ .alpha = 0.9 } }, .overlay = .{ .blurred = .{ .alpha = 0.85, .radius = 24 } } },
+    /// ```
+    pub const Materials = struct {
+        chrome: Material = .@"opaque",
+        overlay: Material = .@"opaque",
     };
 
     /// Each becomes a tonal ramp, and every role is taken from a ramp. An
@@ -995,6 +1019,10 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         /// The gap between a part's edge and its focus ring.
         focus_ring_offset: f32 = 0,
         elevations: std.EnumArray(Elevation, Lift) = .initFill(.{}),
+        /// How far `surface_chrome` and `surface_overlay` blur what lies
+        /// beneath them; 0 where they do not.
+        chrome_blur_radius: f32 = 0,
+        overlay_blur_radius: f32 = 0,
         /// The width of a column of body text, in layout units.
         measure: f32 = 0,
         motion: Motion = .{},
@@ -1043,6 +1071,10 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         /// A part in one state, in the context's own types.
         pub const Look = struct {
             decoration: Ui.Decoration = .{},
+            /// For the element's effects, where the part's surface is
+            /// blurred: its tint is the surface's color, so the decoration
+            /// has no background.
+            backdrop_blur: ?Ui.BackdropBlur = null,
             padding: style.Edges = .zero,
             gap: f32 = 0,
             /// The part's type role's style, colored by its text or icon role.
@@ -1052,6 +1084,16 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
 
         pub fn space(self: *const Self, tier: Space) f32 {
             return self.spacing.get(tier);
+        }
+
+        /// How far `role` blurs what lies beneath it; 0 for a role whose
+        /// material is not blurred.
+        pub fn blurRadiusOf(self: *const Self, role: ColorRole) f32 {
+            return switch (role) {
+                .surface_chrome => self.chrome_blur_radius,
+                .surface_overlay => self.overlay_blur_radius,
+                else => 0,
+            };
         }
 
         /// `name` in the design's icon font, or null when the design has
@@ -1088,7 +1130,13 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             if (declared.type) |type_role| result.text = self.text_styles.get(type_role);
             const foreground = comptime if (colors.text != null) colors.text else colors.icon;
             if (foreground) |drawn| result.text.color = self.colorOf(drawn, state);
-            if (colors.surface) |surface| result.decoration.background = self.colorOf(surface, state);
+            if (colors.surface) |surface| {
+                const color = self.colorOf(surface, state);
+                const blur_radius = if (comptime materialRoleOf(surface)) |role| self.blurRadiusOf(role) else 0;
+                if (blur_radius > 0) {
+                    result.backdrop_blur = .{ .radius = blur_radius, .tint = color };
+                } else result.decoration.background = color;
+            }
             if (declared.shape) |shape| {
                 result.decoration.corner_radius = self.corner_radii.get(shape);
                 result.decoration.corner_shape = self.corner_shapes.get(shape);
@@ -1102,6 +1150,17 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
                 if (width > 0) result.decoration.border = .{ .color = self.colorOf(outline, state), .widths = .all(width) };
             }
             return result;
+        }
+
+        /// The role whose material `choice` is drawn in, null for a
+        /// surface that is always opaque.
+        fn materialRoleOf(comptime choice: anytype) ?ColorRole {
+            if (choice.colorRole()) |role| return if (role == .surface_chrome or role == .surface_overlay) role else null;
+            if (choice != .extra_role or !@hasDecl(ExtraRoles, "zuiKinds")) return null;
+            const name = @tagName(choice.extra_role);
+            if (!@hasField(@TypeOf(ExtraRoles.zuiKinds), name)) return null;
+            const declared_kind: SurfaceKind = @field(ExtraRoles.zuiKinds, name);
+            return if (declared_kind.index() == (SurfaceKind{ .depth = .overlay }).index()) .surface_overlay else null;
         }
 
         /// Every outline but a muted edge or a rim: `outline` and `focus`,

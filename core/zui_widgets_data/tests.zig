@@ -19,6 +19,8 @@ const limits: zui.Limits = .{
 };
 const Ui = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true } });
 
+const BlurringUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initOne(.backdrop_blur) });
+
 fn TokensIn(comptime preferences: zui_design.Preferences) zui.design.Tokens(Ui, void) {
     @setEvalBranchQuota(10_000_000);
     var resolved: zui.design.Tokens(Ui, void) = .{};
@@ -31,20 +33,24 @@ const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 const widgets: Widgets = .{ .skin = .{ .tokens = &tokens } };
 const data = zui_widgets_data.of(widgets);
 
-const Fixture = struct {
-    text: Text = .{},
-    ui: Ui = undefined,
-    driver: zui_testing.Driver(Ui) = undefined,
+const Fixture = FixtureOf(Ui);
 
-    fn init(fixture: *Fixture) !void {
-        fixture.ui = try .init(testing.allocator, testing.io, &fixture.text);
-        fixture.driver = .{ .ui = &fixture.ui };
-    }
+fn FixtureOf(comptime ContextType: type) type {
+    return struct {
+        text: Text = .{},
+        ui: ContextType = undefined,
+        driver: zui_testing.Driver(ContextType) = undefined,
 
-    fn deinit(fixture: *Fixture) void {
-        fixture.ui.deinit(testing.allocator);
-    }
-};
+        fn init(fixture: *@This()) !void {
+            fixture.ui = try .init(testing.allocator, testing.io, &fixture.text);
+            fixture.driver = .{ .ui = &fixture.ui };
+        }
+
+        fn deinit(fixture: *@This()) void {
+            fixture.ui.deinit(testing.allocator);
+        }
+    };
+}
 
 fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
     for (frame.semantics()) |listed| {
@@ -2019,17 +2025,25 @@ test "every part the data components draw reaches the skin" {
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
-    var resolved: zui.design.Tokens(Ui, void) = .{};
-    _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(zui_design.default.factors, .{}), &resolved);
-    const skinned: Widgets = .{ .skin = .{ .tokens = &resolved } };
+    _ = try auditGlanceIn(Ui, &zui_design.default, Component, permutation, preview);
+}
+
+/// How one audited frame drew the blurs its parts declared.
+const DrawnBlurs = struct { commands: usize, lowered: bool };
+
+fn auditGlanceIn(comptime ContextType: type, audited_design: *const zui.design.Design, comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !DrawnBlurs {
+    const SkinnedWidgets = zui_widgets.Widgets(ContextType, zui_widgets.DesignSkin(ContextType));
+    var resolved: zui.design.Tokens(ContextType, void) = .{};
+    _ = zui_design.resolve(audited_design.*, permutation.axes.preferences(audited_design.factors, .{}), &resolved);
+    const skinned: SkinnedWidgets = .{ .skin = .{ .tokens = &resolved } };
     var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
     for (permutation.axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
 
     const Shown = struct {
-        widgets: Widgets,
+        widgets: SkinnedWidgets,
         preview: @TypeOf(preview),
 
-        fn declare(shown: *@This(), ui: *Ui) void {
+        fn declare(shown: *@This(), ui: *ContextType) void {
             ui.open(.{
                 .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16) },
                 .decoration = .{ .background = shown.widgets.skin.tokens.colors.get(.idle).get(.surface) },
@@ -2039,7 +2053,7 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
         }
     };
     var shown: Shown = .{ .widgets = skinned, .preview = preview };
-    var fixture: Fixture = .{};
+    var fixture: FixtureOf(ContextType) = .{};
     try fixture.init();
     defer fixture.deinit();
     _ = try fixture.driver.frame(&shown, Shown.declare, &events);
@@ -2050,6 +2064,34 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
     const findings = zui_design.audit(frame, options, &room);
     for (findings.slice()) |finding| std.debug.print("{s} {any}: {any}\n", .{ @typeName(Component), permutation.axes, finding.measured });
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
+    var blurs: usize = 0;
+    for (frame.commands()) |command| blurs += @intFromBool(std.mem.eql(u8, @tagName(command.payload), "backdrop_blur"));
+    return .{ .commands = blurs, .lowered = frame.diagnostics.lowered.contains(.backdrop_blur) };
+}
+
+const frosted: zui.design.Design = frosted: {
+    var frosted_design = zui_design.default;
+    frosted_design.materials = .{ .chrome = .{ .blurred = .{ .alpha = 0.9, .radius = 24 } }, .overlay = .{ .blurred = .{ .alpha = 0.9, .radius = 24 } } };
+    break :frosted frosted_design;
+};
+
+test "every data component's glance permutations audit clean in a blurred material, drawn and lowered" {
+    var drawn: usize = 0;
+    var lowered: usize = 0;
+    inline for (zui_widgets_data.previews.all) |Component| {
+        const Glance = zui_design.Permutations(Component, .glance);
+        for (0..Glance.count) |index| {
+            const permutation = Glance.at(index);
+            const on_blurring = try auditGlanceIn(BlurringUi, &frosted, Component, permutation, Glance.preview(permutation));
+            const on_plain = try auditGlanceIn(Ui, &frosted, Component, permutation, Glance.preview(permutation));
+            try testing.expect(!on_blurring.lowered);
+            try testing.expectEqual(0, on_plain.commands);
+            try testing.expectEqual(on_blurring.commands > 0, on_plain.lowered);
+            drawn += on_blurring.commands;
+            lowered += @intFromBool(on_plain.lowered);
+        }
+    }
+    try testing.expect(drawn > 0 and lowered > 0);
 }
 
 test "every data component's glance permutations audit clean" {

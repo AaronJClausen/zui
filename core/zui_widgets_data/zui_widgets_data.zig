@@ -907,6 +907,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         /// ```
         pub fn toolbar(self: Self, ui: *Ui, id: zui.Id, options: BarOptions) Toolbar {
             const look = self.widgets.style(ui, .toolbar, .idle);
+            const effects: Ui.Effects = .{ .backdrop_blur = look.backdropBlur() };
             // Scrolling sideways keeps the bar as wide as its parent gives it,
             // whatever its items ask for, so it knows its room; once items
             // spill into the menu there is nothing to scroll.
@@ -914,7 +915,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .id = id,
                 .scroll = .{ .horizontal = true, .vertical = false },
                 .semantics = .{ .role = .group, .label = options.label },
-                .decoration = .{ .background = look.background, .border = look.border },
+                .decoration = .{ .background = look.backgroundOverBackdrop(), .border = look.border },
+                .effects = if (effects.backdrop_blur != null) &effects else null,
                 .layout = .{
                     .sizing = .{ .width = options.width, .height = .fitBetween(look.size[1], std.math.inf(f32)) },
                     .padding = .{ .left = look.padding.left, .right = look.padding.right },
@@ -944,10 +946,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         /// ```
         pub fn statusBar(self: Self, ui: *Ui, id: zui.Id, options: BarOptions) void {
             const look = self.widgets.style(ui, .status_bar, .idle);
+            const effects: Ui.Effects = .{ .backdrop_blur = look.backdropBlur() };
             ui.open(.{
                 .id = id,
                 .semantics = .{ .role = .group, .label = options.label },
-                .decoration = .{ .background = look.background, .border = look.border },
+                .decoration = .{ .background = look.backgroundOverBackdrop(), .border = look.border },
+                .effects = if (effects.backdrop_blur != null) &effects else null,
                 .layout = .{
                     .sizing = .{ .width = options.width, .height = .fitBetween(look.size[1], std.math.inf(f32)) },
                     .padding = .{ .left = look.padding.left, .right = look.padding.right },
@@ -1041,13 +1045,14 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             });
             const entered = entrance(ui, panel_id.child("enter"), opening, look.motion);
             const margin = look.padding.left + look.padding.right;
+            const effects: Ui.Effects = .{ .shadow = look.shadow, .backdrop_blur = look.backdropBlur() };
             ui.open(.{
                 .id = panel_id,
                 .focus_scope = true,
                 .semantics = .{ .role = .dialog, .label = options.label, .actions = .initOne(.dismiss) },
                 .floating = .{ .attach_to = .root, .anchor = .top_center, .attach_point = .top_center, .offset = .{ 0, viewport[1] * palette_top_share - (1 - entered) * palette_enter_slide }, .z = panel_layer, .stack = .frame },
-                .decoration = .{ .background = look.background, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
-                .effects = if (look.shadow) |_| &.{ .shadow = look.shadow } else null,
+                .decoration = .{ .background = look.backgroundOverBackdrop(), .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .effects = if (effects.shadow != null or effects.backdrop_blur != null) &effects else null,
                 .exit = look.exit,
                 .layout = .{
                     .direction = .top_to_bottom,

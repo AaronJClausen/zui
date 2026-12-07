@@ -34,7 +34,7 @@ pub const Selector = enum {
     direction,
     corners,
     border_width,
-    reduced_transparency,
+    transparency,
     state,
     preview,
 

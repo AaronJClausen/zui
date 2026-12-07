@@ -519,8 +519,8 @@
 
     .settings_reduce_motion = "Reduce motion",
     .settings_reduce_motion_description = "Animations land at once, and nothing moves on its own.",
-    .settings_reduce_transparency = "Reduce transparency",
-    .settings_reduce_transparency_description = "Translucent surfaces become nearly opaque.",
+    .settings_transparency = "Transparency",
+    .settings_transparency_description = "How much shows through menus and bars, from none at 0% to all the design allows at 100%.",
     .settings_pointer = "Target size",
     .settings_pointer_description = "Larger targets make every control as large as a finger needs.",
     .settings_pointer_fine = "Standard",

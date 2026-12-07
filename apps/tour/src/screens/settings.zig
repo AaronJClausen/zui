@@ -99,7 +99,6 @@ pub fn Using(comptime kit: type) type {
         const word_stems = .{
             .color_adjustment = "settings_color_adjustments",
             .reduced_motion = "settings_reduce_motion",
-            .reduced_transparency = "settings_reduce_transparency",
             .corner_radius = "settings_corners",
         };
 

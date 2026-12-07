@@ -11,7 +11,7 @@ const SettingsWithoutPointer = struct {
     theme: void,
     page: void,
     contrast: void,
-    reduced_transparency: void,
+    transparency: void,
     text_scale: void,
     reduced_motion: void,
     color_adjustment: void,

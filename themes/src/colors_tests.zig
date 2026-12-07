@@ -8,7 +8,7 @@ const design = zui.design;
 
 const every_state = [_]zui.WidgetState{ .idle, .hovered, .focused, .pressed, .disabled };
 
-fn recordedOf(name: []const u8, scheme: zui_design.Scheme) ?colors_recorded.Recorded {
+pub fn recordedOf(name: []const u8, scheme: zui_design.Scheme) ?colors_recorded.Recorded {
     for (colors_recorded.recorded) |entry| {
         if (std.mem.eql(u8, entry.name, name) and entry.scheme == scheme) return entry;
     }
@@ -25,7 +25,7 @@ test "every shipped design's every role, in every state and scheme, at the contr
                 continue;
             };
             var tokens: design_checks.Tokens = .{};
-            _ = zui_design.resolve(language, design_checks.preferencesOf(language, scheme, .comfortable), &tokens);
+            _ = zui_design.resolve(design_checks.withoutMaterials(language), design_checks.preferencesOf(language, scheme, .comfortable), &tokens);
             for (std.enums.values(colors_recorded.RecordedRole)) |recorded_role| {
                 const role = colors_recorded.colorRoleOf(recorded_role);
                 for (every_state, recorded.colors.get(recorded_role)) |state, hex| {

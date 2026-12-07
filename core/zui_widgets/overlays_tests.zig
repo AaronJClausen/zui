@@ -24,6 +24,7 @@ const ghost_limits: zui.Limits = .{
     .exit_ghost_commands = 256,
 };
 const Ui = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initOne(.shadow) });
+const BlurringUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initMany(&.{ .shadow, .backdrop_blur }) });
 const DrawingUi = zui.Context(.{ .limits = limits, .Text = Text, .commands = .initMany(&.{ .transform, .shadow }) });
 const GhostUi = zui.Context(.{ .limits = ghost_limits, .Text = Text, .commands = .initOne(.shadow) });
 
@@ -1287,17 +1288,25 @@ test "a dialog's close button sits at its trailing top corner, the left one righ
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
-    var resolved: zui.design.Tokens(Ui, void) = .{};
-    _ = zui_design.resolve(zui_design.default, permutation.axes.preferences(zui_design.default.factors, .{}), &resolved);
-    const skinned: Widgets = .{ .skin = .{ .tokens = &resolved } };
+    _ = try auditGlanceIn(Ui, &zui_design.default, Component, permutation, preview);
+}
+
+/// How one audited frame drew the blurs its parts declared.
+const DrawnBlurs = struct { commands: usize, lowered: bool };
+
+fn auditGlanceIn(comptime ContextType: type, audited_design: *const zui.design.Design, comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !DrawnBlurs {
+    const SkinnedWidgets = zui_widgets.Widgets(ContextType, zui_widgets.DesignSkin(ContextType));
+    var resolved: zui.design.Tokens(ContextType, void) = .{};
+    _ = zui_design.resolve(audited_design.*, permutation.axes.preferences(audited_design.factors, .{}), &resolved);
+    const skinned: SkinnedWidgets = .{ .skin = .{ .tokens = &resolved } };
     var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
     for (permutation.axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
 
     const Shown = struct {
-        widgets: Widgets,
+        widgets: SkinnedWidgets,
         preview: @TypeOf(preview),
 
-        fn declare(shown: *@This(), ui: *Ui) void {
+        fn declare(shown: *@This(), ui: *ContextType) void {
             ui.open(.{
                 .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16) },
                 .decoration = .{ .background = shown.widgets.skin.tokens.colors.get(.idle).get(.surface) },
@@ -1307,7 +1316,7 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
         }
     };
     var shown: Shown = .{ .widgets = skinned, .preview = preview };
-    var fixture: Fixture(Ui) = .{};
+    var fixture: Fixture(ContextType) = .{};
     try fixture.init();
     defer fixture.deinit();
     _ = try fixture.driver.frame(&shown, Shown.declare, &events);
@@ -1318,6 +1327,54 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
     const findings = zui_design.audit(frame, options, &room);
     for (findings.slice()) |finding| std.debug.print("{s} {any}: {any}\n", .{ @typeName(Component), permutation.axes, finding.measured });
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
+    var blurs: usize = 0;
+    for (frame.commands()) |command| blurs += @intFromBool(std.mem.eql(u8, @tagName(command.payload), "backdrop_blur"));
+    return .{ .commands = blurs, .lowered = frame.diagnostics.lowered.contains(.backdrop_blur) };
+}
+
+test "overlays blur in their tint, and bars do unless the system's material lies beneath" {
+    var blurring: zui.design.Tokens(BlurringUi, void) = .{};
+    _ = zui_design.resolve(frosted, .{}, &blurring);
+    const skin: zui_widgets.DesignSkin(BlurringUi) = .{ .tokens = &blurring };
+    for ([_]zui_widgets.Part{ .menu, .popover, .dialog, .dropdown_popup, .toolbar, .status_bar, .command_palette }) |part| {
+        const look = skin.zuiStyle(part, .idle, &.{});
+        try testing.expectEqual(@as(f32, 24), look.backdropBlur().?.radius);
+        try testing.expectEqual(look.background.?, look.backdropBlur().?.tint);
+        try testing.expectEqual(null, look.backgroundOverBackdrop());
+    }
+    for ([_]zui_widgets.Part{ .toolbar, .status_bar }) |part| {
+        const look = skin.zuiStyle(part, .idle, &.{ .system_material = true });
+        try testing.expectEqual(null, look.backdropBlur());
+        try testing.expectEqual(blurring.colors.get(.idle).get(.surface_chrome), look.backgroundOverBackdrop().?);
+        try testing.expect(look.background.?.a < 255);
+    }
+    _ = zui_design.resolve(frosted, .{ .transparency = 0 }, &blurring);
+    try testing.expectEqual(null, skin.zuiStyle(.menu, .idle, &.{}).backdropBlur());
+}
+
+const frosted: zui.design.Design = frosted: {
+    var frosted_design = zui_design.default;
+    frosted_design.materials = .{ .chrome = .{ .blurred = .{ .alpha = 0.9, .radius = 24 } }, .overlay = .{ .blurred = .{ .alpha = 0.9, .radius = 24 } } };
+    break :frosted frosted_design;
+};
+
+test "every overlay's glance permutations audit clean in a blurred material, drawn and lowered" {
+    var drawn: usize = 0;
+    var lowered: usize = 0;
+    inline for (zui_widgets.previews.overlays) |Component| {
+        const Glance = zui_design.Permutations(Component, .glance);
+        for (0..Glance.count) |index| {
+            const permutation = Glance.at(index);
+            const on_blurring = try auditGlanceIn(BlurringUi, &frosted, Component, permutation, Glance.preview(permutation));
+            const on_plain = try auditGlanceIn(Ui, &frosted, Component, permutation, Glance.preview(permutation));
+            try testing.expect(!on_blurring.lowered);
+            try testing.expectEqual(0, on_plain.commands);
+            try testing.expectEqual(on_blurring.commands > 0, on_plain.lowered);
+            drawn += on_blurring.commands;
+            lowered += @intFromBool(on_plain.lowered);
+        }
+    }
+    try testing.expect(drawn > 0 and lowered > 0);
 }
 
 test "every overlay's glance permutations audit clean" {

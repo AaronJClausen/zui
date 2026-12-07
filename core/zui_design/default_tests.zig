@@ -250,9 +250,9 @@ test "each elevation is the shadow role at its level's alpha with a rim, denser 
     try testing.expect(dark.elevations.get(.modal).shadow.color.a > light.elevations.get(.modal).shadow.color.a);
 }
 
-test "reduced transparency leaves the shadow and the rim translucent" {
+test "a transparency of 0 leaves the shadow and the rim translucent" {
     var tokens: Tokens = .{};
-    _ = zui_design.resolve(zui_design.default, .{ .reduced_transparency = true }, &tokens);
+    _ = zui_design.resolve(zui_design.default, .{ .transparency = 0 }, &tokens);
     const colors = tokens.colors.get(.idle);
     try testing.expectEqual(expected.resolved.light.get(.rim)[0] & 0xff, colors.get(.rim).a);
     try testing.expect(colors.get(.scrim).a >= @as(u8, @intFromFloat(@floor(0.85 * 255))));

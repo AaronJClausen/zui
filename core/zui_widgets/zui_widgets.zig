@@ -223,8 +223,8 @@ pub const Part = enum {
     dropdown,
     /// The button's indicator: `glyph` and `text`.
     dropdown_indicator,
-    /// The open list: `background`, `border`, `corner_radius`, `padding`,
-    /// `gap` between it and the button, and `layer`.
+    /// The open list: `background`, `backdrop_blur_radius`, `border`,
+    /// `corner_radius`, `shadow`, `padding`, `gap` between it and the button, and `layer`.
     dropdown_popup,
     /// An option in the list: `background`, `border`, `focus_ring`,
     /// `corner_radius`, `size[1]`, `padding` and `text`.
@@ -397,14 +397,14 @@ pub const Part = enum {
     toggle_thumb,
     /// The thumb while on, read as `toggle_thumb`.
     toggle_thumb_on,
-    /// `tooltip`'s bubble: `background`, `corner_radius`, `shadow`,
+    /// `tooltip`'s bubble: `background`, `backdrop_blur_radius`, `corner_radius`, `shadow`,
     /// `padding`, `text`, `size[0]` for its greatest width, `gap` from its
     /// anchor, `layer`, `motion` as it enters and `exit` as it leaves.
     tooltip,
     /// The shortcut after a tooltip's text: `text`, and `gap` before it.
     tooltip_shortcut,
-    /// `menu`'s panel: `background`, `border`, `corner_radius`, `shadow`,
-    /// `padding`, `size` for its least and greatest width, `gap` from its
+    /// `menu`'s panel: `background`, `backdrop_blur_radius`, `border`,
+    /// `corner_radius`, `shadow`, `padding`, `size` for its least and greatest width, `gap` from its
     /// anchor, `layer`, `motion` and `exit`.
     menu,
     /// A menu's item: `background`, `border`, `focus_ring`,
@@ -424,14 +424,14 @@ pub const Part = enum {
     menu_separator,
     /// A group's label: `text` and `padding`.
     menu_section,
-    /// `popover`'s panel: `background`, `border`, `corner_radius`,
+    /// `popover`'s panel: `background`, `backdrop_blur_radius`, `border`, `corner_radius`,
     /// `shadow`, `padding`, `size[0]` for its greatest width, `gap` from its
     /// anchor, `layer`, `motion` and `exit`.
     popover,
     /// The scrim beneath a dialog: `background`, `layer`, `motion` and
     /// `exit`.
     dialog_scrim,
-    /// `dialog`'s panel: `background`, `border`, `corner_radius`, `shadow`,
+    /// `dialog`'s panel: `background`, `backdrop_blur_radius`, `border`, `corner_radius`, `shadow`,
     /// `padding`, `gap`, `size[0]` for its greatest width, `layer`, `motion`
     /// and `exit`.
     dialog,
@@ -448,7 +448,7 @@ pub const Part = enum {
     /// The stack of toasts: `padding.bottom` from the window's edge, `gap`
     /// by which each older toast shows above the next, and `layer`.
     toast_stack,
-    /// A toast: `background`, `border`, `corner_radius`, `shadow`,
+    /// A toast: `background`, `backdrop_blur_radius`, `border`, `corner_radius`, `shadow`,
     /// `padding`, `gap`, `text`, `size[0]` for its greatest width, `scale`
     /// each older one shrinks by, `motion` and `exit`.
     toast,
@@ -641,7 +641,7 @@ pub const Part = enum {
     /// The divider while dragged, focused or hovered a moment, read as
     /// `split_divider`.
     split_divider_active,
-    /// `zui_widgets_data`'s toolbar: `background`, `border` for the line
+    /// `zui_widgets_data`'s toolbar: `background`, `backdrop_blur_radius`, `border` for the line
     /// beneath it, `size[1]` for its least height, `padding` and `gap`
     /// between its items.
     toolbar,
@@ -649,14 +649,14 @@ pub const Part = enum {
     /// `size` for its thickness and length, and `padding` for the room
     /// either side of it.
     toolbar_separator,
-    /// `zui_widgets_data`'s status bar: `background`, `border` for the
+    /// `zui_widgets_data`'s status bar: `background`, `backdrop_blur_radius`, `border` for the
     /// line above it, `size[1]` for its least height, `padding`, `gap`
     /// between its items and `text`.
     status_bar,
     /// The scrim behind a command palette: `background`, `layer`,
     /// `motion` as it fades in and `exit`.
     command_palette_scrim,
-    /// The command palette's panel: `background`, `border`, `shadow`,
+    /// The command palette's panel: `background`, `backdrop_blur_radius`, `border`, `shadow`,
     /// `corner_radius`, `size[0]` for its greatest width, `padding`,
     /// `gap`, `layer`, `motion` as it enters and `exit`.
     command_palette,
@@ -987,6 +987,9 @@ pub fn Style(comptime Ui: type) type {
     return struct {
         /// None when null.
         background: ?Ui.Color = null,
+        /// How far a panel or a bar blurs what lies beneath it, its
+        /// background the tint over the blur; 0 does not blur.
+        backdrop_blur_radius: f32 = 0,
         /// Drawn while the element does not have keyboard focus.
         border: ?Ui.Border = null,
         /// Drawn in place of `border` while the element has keyboard focus,
@@ -1016,6 +1019,19 @@ pub fn Style(comptime Ui: type) type {
         /// How a part that leaves keeps drawing as it fades, where the
         /// context keeps exit ghosts; null leaves at once.
         exit: ?zui.Exit = null,
+
+        /// For the effects of a panel or a bar in this style; null where it
+        /// does not blur.
+        pub fn backdropBlur(style: @This()) ?Ui.BackdropBlur {
+            if (Ui.limits.max_effects == 0 or !(style.backdrop_blur_radius > 0)) return null;
+            return .{ .radius = style.backdrop_blur_radius, .tint = style.background orelse return null };
+        }
+
+        /// The background a panel or a bar draws itself: null where its
+        /// `backdropBlur` draws it.
+        pub fn backgroundOverBackdrop(style: @This()) ?Ui.Color {
+            return if (style.backdropBlur() != null) null else style.background;
+        }
     };
 }
 
@@ -1079,7 +1095,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return skin.tokens.icon(name);
         }
 
-        pub fn zuiStyle(skin: *const Skin, part: Part, state: zui.WidgetState, _: *const zui.Environment) Style(Ui) {
+        pub fn zuiStyle(skin: *const Skin, part: Part, state: zui.WidgetState, environment: *const zui.Environment) Style(Ui) {
             const tokens = skin.tokens;
             const medium_height = tokens.control_heights.get(.medium);
             const small_icon = tokens.icon_sizes.get(.small);
@@ -1421,12 +1437,14 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .toolbar => bar: {
                     var bar = sized(skin.styled(.toolbar, state), .{ 0, tokens.control_heights.get(.large) });
                     if (bar.border) |*border| border.widths = .{ .bottom = tokens.outline_width };
+                    bar.backdrop_blur_radius = skin.chromeBlurRadius(environment);
                     break :bar bar;
                 },
                 .toolbar_separator => sized(skin.styled(.toolbar_separator, state), .{ tokens.outline_width, toolbar_separator_length }),
                 .status_bar => bar: {
                     var bar = sized(skin.styled(.status_bar, state), .{ 0, status_bar_height });
                     if (bar.border) |*border| border.widths = .{ .top = tokens.outline_width };
+                    bar.backdrop_blur_radius = skin.chromeBlurRadius(environment);
                     break :bar bar;
                 },
                 .command_palette_scrim => scrim: {
@@ -1650,6 +1668,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return surface_ring_in_outlines * skin.tokens.outline_width;
         }
 
+        /// The system blurs its own material, so chrome that shows it draws
+        /// its tint alone.
+        fn chromeBlurRadius(skin: *const Skin, environment: *const zui.Environment) f32 {
+            return if (environment.system_material) 0 else skin.tokens.blurRadiusOf(.surface_chrome);
+        }
+
         /// A popup standing at `elevation`: that level's surface, rim and
         /// shadow.
         fn lifted(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation) Style(Ui) {
@@ -1657,6 +1681,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             const lift = tokens.elevations.get(elevation);
             var panel = skin.styled(designed, state);
             panel.background = tokens.colors.get(state).get(lift.surface);
+            panel.backdrop_blur_radius = tokens.blurRadiusOf(lift.surface);
             panel.border = if (lift.rim) |rim| .{ .color = rim, .widths = .all(tokens.outline_width) } else null;
             panel.shadow = lift.shadow;
             panel.layer = popup_layer;
@@ -1794,7 +1819,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             const look = tokens.look(Designed, designed, state);
             const resting = if (state == .focused) tokens.look(Designed, designed, .idle) else look;
             return .{
-                .background = look.decoration.background,
+                .background = if (look.backdrop_blur) |blur| blur.tint else look.decoration.background,
                 .border = resting.decoration.border,
                 .focus_ring = if (targetless_parts.contains(designed)) null else focusRingOf(tokens.look(Designed, designed, .focused).decoration.border, tokens.focus_ring_width),
                 .corner_radius = look.decoration.corner_radius,
@@ -4081,14 +4106,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
             });
             const button_width = if (ui.rectOf(id)) |rect| rect.width else 0;
-            const effects: Ui.Effects = .{ .shadow = list.shadow };
+            const effects = overlayEffects(list, 1, .{ 0.5, 0.5 });
             ui.open(.{
                 .id = id.child("popup"),
-                .effects = if (list.shadow != null) &effects else null,
+                .effects = effectsOrNull(&effects),
                 .focus_scope = true,
                 .semantics = .{ .role = .list_box, .actions = .initOne(.dismiss) },
                 .floating = .{ .attach_to = .{ .element = id }, .attach_point = .bottom_left, .offset = .{ 0, list.gap }, .z = backdrop_layer +| 1 },
-                .decoration = decorationOf(list, false),
+                .decoration = overlayDecorationOf(list),
                 .layout = .{
                     .direction = .top_to_bottom,
                     .padding = list.padding,
@@ -5541,7 +5566,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .id = bubble_id,
                 .floating = slid(placed, entered, look.layer, false, .frame),
                 .semantics = .{ .role = .tooltip, .label = content },
-                .decoration = decorationOf(look, false),
+                .decoration = overlayDecorationOf(look),
                 .effects = effectsOrNull(&effects),
                 .exit = look.exit,
                 .layout = .{
@@ -5765,7 +5790,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focus_scope = true,
                 .semantics = .{ .role = .menu, .label = options.label, .actions = .initOne(.dismiss) },
                 .floating = slid(placed, entered, panel_layer, true, .context),
-                .decoration = decorationOf(look, false),
+                .decoration = overlayDecorationOf(look),
                 .effects = effectsOrNull(&effects),
                 .exit = look.exit,
                 .layout = .{
@@ -5958,7 +5983,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focus_scope = !options.pinned,
                 .semantics = .{ .role = .dialog, .label = options.label, .actions = .initOne(.dismiss) },
                 .floating = slid(placed, entered, panel_layer, true, .context),
-                .decoration = decorationOf(look, false),
+                .decoration = overlayDecorationOf(look),
                 .effects = effectsOrNull(&effects),
                 .exit = look.exit,
                 .layout = .{
@@ -6058,7 +6083,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             });
             const sheet = viewport[0] < bottom_sheet_below_width;
             const margin = look.padding.left;
-            var decoration = decorationOf(look, false);
+            var decoration = overlayDecorationOf(look);
             if (sheet) decoration.corner_radius = .{ .top_left = look.corner_radius.top_left, .top_right = look.corner_radius.top_right };
             const point: zui.AnchorPoint = if (sheet) .bottom_center else .center;
             const entered = entrance(ui, panel_id.child("enter"), opening, look.motion);
@@ -6188,7 +6213,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .z = z,
                     .stack = .frame,
                 },
-                .decoration = decorationOf(look, false),
+                .decoration = overlayDecorationOf(look),
                 .effects = effectsOrNull(&effects),
                 .exit = look.exit,
                 .layout = .{
@@ -7075,11 +7100,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         fn overlayEffects(look: SkinStyle, scale: f32, origin: [2]f32) Ui.Effects {
-            return .{ .shadow = look.shadow, .transform = if (scale != 1) .{ .scale = @splat(scale), .origin = origin } else null };
+            return .{ .shadow = look.shadow, .backdrop_blur = look.backdropBlur(), .transform = if (scale != 1) .{ .scale = @splat(scale), .origin = origin } else null };
+        }
+
+        fn overlayDecorationOf(look: SkinStyle) Ui.Decoration {
+            var decoration = decorationOf(look, false);
+            decoration.background = look.backgroundOverBackdrop();
+            return decoration;
         }
 
         fn effectsOrNull(effects: *const Ui.Effects) ?*const Ui.Effects {
-            return if (effects.shadow != null or effects.transform != null) effects else null;
+            return if (effects.shadow != null or effects.backdrop_blur != null or effects.transform != null) effects else null;
         }
 
         fn animate(ui: *Ui, id: zui.Id, comptime T: type, target: T, motion: Motion) T {

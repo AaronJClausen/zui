@@ -22,7 +22,7 @@ pub const Setting = enum {
     theme,
     page,
     contrast,
-    reduced_transparency,
+    transparency,
     text_scale,
     color_adjustment,
     reduced_motion,
@@ -67,8 +67,8 @@ fn environmentContrast(environment: *const Environment) ?f32 {
     return zui_design.contrastDialOf(environment.contrast);
 }
 
-fn environmentReducedTransparency(environment: *const Environment) ?bool {
-    return environment.reduced_transparency;
+fn environmentTransparency(environment: *const Environment) ?f32 {
+    return if (environment.reduced_transparency) 0 else 1;
 }
 
 fn environmentTextScale(environment: *const Environment) ?f32 {
@@ -108,7 +108,7 @@ pub const settings = .{
     .theme = SettingDescription(Environment.Theme){ .kind = .few, .group = .needs, .follows_system = &environmentTheme },
     .page = SettingDescription(zui.Color){ .kind = .color, .group = .needs },
     .contrast = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentContrast },
-    .reduced_transparency = SettingDescription(bool){ .kind = .on_off, .group = .needs, .follows_system = &environmentReducedTransparency },
+    .transparency = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTransparency },
     .text_scale = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTextScale, .range = .{ 0.5, 2 } },
     .color_adjustment = SettingDescription(zui_design.ColorAdjustment){ .kind = .many, .group = .needs },
     .reduced_motion = SettingDescription(bool){ .kind = .on_off, .group = .needs, .follows_system = &environmentReducedMotion },
