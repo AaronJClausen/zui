@@ -202,7 +202,7 @@ test "on X11 a key reports its key, its evdev code and the modifiers XKB reports
     try window.open(1);
     defer window.close();
     const window_host = window.host();
-    if (window_host.keymap == null) {
+    if (window_host.keyboard.keymap == null) {
         std.debug.print("skipped: the X server offers no XKB keymap\n", .{});
         return error.SkipZigTest;
     }
@@ -270,7 +270,7 @@ test "on X11 a key the server repeats arrives as presses, each after the first a
     };
     try testing.expectEqual(@as(usize, 2), repeats);
     var buffer: [32]u8 = undefined;
-    if (window_host.keymap != null) try testing.expectEqualStrings("aaa", typedText(&polled, &buffer));
+    if (window_host.keyboard.keymap != null) try testing.expectEqualStrings("aaa", typedText(&polled, &buffer));
 
     window_host.onKey(a, false);
     window_host.onKey(a, true);
@@ -1737,7 +1737,7 @@ const InputMethodWindow = struct {
         self.window.input_method_bus = address;
         try self.window.open(2);
         errdefer self.window.close();
-        if (self.host().keymap == null) {
+        if (self.host().keyboard.keymap == null) {
             std.debug.print("skipped: the X server offers no XKB keymap\n", .{});
             return error.SkipZigTest;
         }
@@ -1977,7 +1977,7 @@ test "on X11 without an input method on the session bus, keys type through the k
     try window.open(1);
     defer window.close();
     const window_host = window.host();
-    if (window_host.keymap == null) return error.SkipZigTest;
+    if (window_host.keyboard.keymap == null) return error.SkipZigTest;
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     const give_up_at = deadlineIn(5);
@@ -2008,7 +2008,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, keys typed into a shown X11 window go
         else => return err,
     };
     defer window_host.deinit();
-    if (window_host.keymap == null) return error.SkipZigTest;
+    if (window_host.keyboard.keymap == null) return error.SkipZigTest;
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     const give_up_at = deadlineIn(3);
@@ -2087,7 +2087,7 @@ test "on X11 the pointer's events reach the window they name, and keys the windo
     try window.open(1);
     defer window.close();
     const window_host = window.host();
-    if (window_host.keymap == null) {
+    if (window_host.keyboard.keymap == null) {
         std.debug.print("skipped: the X server offers no XKB keymap\n", .{});
         return error.SkipZigTest;
     }

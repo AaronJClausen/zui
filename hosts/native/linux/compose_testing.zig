@@ -12,18 +12,12 @@ const testing = std.testing;
 /// locale.
 pub fn useComposingKeyboard(window_host: anytype) !void {
     const names: xkb.RuleNames = .{ .layout = "us", .variant = "intl", .options = "compose:ralt" };
-    const keymap = xkb.xkb_keymap_new_from_names(window_host.xkb_context, &names, 0) orelse return error.SkipZigTest;
-    const state = xkb.xkb_state_new(keymap) orelse {
-        xkb.xkb_keymap_unref(keymap);
-        return error.SkipZigTest;
-    };
-    if (window_host.key_state) |old| xkb.xkb_state_unref(old);
-    if (window_host.keymap) |old| xkb.xkb_keymap_unref(old);
-    window_host.keymap = keymap;
-    window_host.key_state = state;
-    window_host.compose.deinit();
-    window_host.compose = .fromText(window_host.xkb_context, "<dead_acute> <e> : \"\u{e9}\"\n<Multi_key> <o> <c> : \"\u{a9}\"\n");
-    try testing.expect(window_host.compose.state != null);
+    const keyboard = &window_host.keyboard;
+    const keymap = xkb.xkb_keymap_new_from_names(keyboard.context, &names, 0) orelse return error.SkipZigTest;
+    keyboard.replaceKeymap(keymap, xkb.xkb_state_new(keymap)) catch return error.SkipZigTest;
+    keyboard.compose.deinit();
+    keyboard.compose = .fromText(keyboard.context, "<dead_acute> <e> : \"\u{e9}\"\n<Multi_key> <o> <c> : \"\u{a9}\"\n");
+    try testing.expect(keyboard.compose.state != null);
 }
 
 const evdev_apostrophe = 40;

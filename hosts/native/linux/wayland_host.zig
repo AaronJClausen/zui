@@ -219,17 +219,13 @@ pub const WaylandHost = struct {
     presentation_clock_is_monotonic: bool = false,
     blur_offers: material.BlurOffers,
     pointer: ?*Proxy,
-    keyboard: ?*Proxy,
+    keyboard_device: ?*Proxy,
     cursor_shape_device: ?*Proxy,
     /// Null where the compositor offers cursor shapes, or no shared memory.
     image_cursor: ?cursor_images.ImageCursor,
     /// Null where the compositor offers no shared memory or subsurfaces.
     title_bar_memory: ?TitleBarMemory,
-    xkb_context: *xkb.Context,
-    keymap: ?*xkb.Keymap,
-    key_state: ?*xkb.State,
-    /// The locale's compose sequences, which typed text goes through.
-    compose: key_translation.Compose,
+    keyboard: key_translation.Keyboard,
 
     windows: [max_windows]Window,
     /// The id the next window opens with; ids are never given twice.
@@ -255,7 +251,6 @@ pub const WaylandHost = struct {
     /// In the surface coordinates of `drag_window`.
     drag_position: [2]f32,
     wheel_notches: [2]?i32,
-    modifiers: zui.Modifiers,
     key_repeat: KeyRepeat,
 
     data_device: data_device.DataDevice,
@@ -689,14 +684,11 @@ pub const WaylandHost = struct {
             .globals = .{},
             .blur_offers = forced_blur_offers orelse .{},
             .pointer = null,
-            .keyboard = null,
+            .keyboard_device = null,
             .cursor_shape_device = null,
             .image_cursor = null,
             .title_bar_memory = null,
-            .xkb_context = xkb.xkb_context_new(0) orelse return error.NoKeyboardContext,
-            .keymap = null,
-            .key_state = null,
-            .compose = .{},
+            .keyboard = try .open(),
             .windows = @splat(.{ .host = self }),
             .next_window_id = @intFromEnum(zui.WindowId.main) + 1,
             .pointer_window = null,
@@ -709,15 +701,12 @@ pub const WaylandHost = struct {
             .latest_input_serial = 0,
             .drag_position = .{ 0, 0 },
             .wheel_notches = .{ null, null },
-            .modifiers = .{},
             .key_repeat = .{},
             .data_device = .{ .io = io },
             .text_input = .{},
             .session = undefined,
         };
-        errdefer xkb.xkb_context_unref(self.xkb_context);
-        self.compose = .fromLocale(self.xkb_context);
-        errdefer self.compose.deinit();
+        errdefer self.keyboard.close();
         try self.session.open(io, service_fake, .ofProcess());
         errdefer self.session.close();
 
@@ -968,10 +957,7 @@ pub const WaylandHost = struct {
         if (self.globals.compositor) |compositor| wayland.wl_proxy_destroy(compositor);
         wayland.wl_proxy_destroy(self.registry);
         _ = wayland.wl_display_flush(self.display);
-        if (self.key_state) |state| xkb.xkb_state_unref(state);
-        if (self.keymap) |keymap| xkb.xkb_keymap_unref(keymap);
-        self.compose.deinit();
-        xkb.xkb_context_unref(self.xkb_context);
+        self.keyboard.close();
         wayland.wl_display_disconnect(self.display);
     }
 
@@ -1456,18 +1442,11 @@ pub const WaylandHost = struct {
     /// default for null, which a harness without a seat uses.
     pub fn useKeymap(self: *Host, text: ?[*:0]const u8) error{InvalidKeymap}!void {
         const keymap = if (text) |keymap_text|
-            xkb.xkb_keymap_new_from_string(self.xkb_context, keymap_text, xkb.keymap_format_text_v1, 0)
+            xkb.xkb_keymap_new_from_string(self.keyboard.context, keymap_text, xkb.keymap_format_text_v1, 0)
         else
-            xkb.xkb_keymap_new_from_names(self.xkb_context, null, 0);
+            xkb.xkb_keymap_new_from_names(self.keyboard.context, null, 0);
         const new_keymap = keymap orelse return error.InvalidKeymap;
-        const state = xkb.xkb_state_new(new_keymap) orelse {
-            xkb.xkb_keymap_unref(new_keymap);
-            return error.InvalidKeymap;
-        };
-        if (self.key_state) |old| xkb.xkb_state_unref(old);
-        if (self.keymap) |old| xkb.xkb_keymap_unref(old);
-        self.keymap = new_keymap;
-        self.key_state = state;
+        try self.keyboard.replaceKeymap(new_keymap, xkb.xkb_state_new(new_keymap));
     }
 
     /// The serial of the input event a clipboard write that follows
@@ -1485,8 +1464,8 @@ pub const WaylandHost = struct {
     }
 
     pub fn onKeyboardLeave(self: *Host) void {
-        self.compose.reset();
-        self.modifiers = .{};
+        self.keyboard.compose.reset();
+        self.keyboard.modifiers = .{};
         self.key_repeat.held = null;
         const window = self.keyboard_window orelse return;
         self.keyboard_window = null;
@@ -1494,9 +1473,7 @@ pub const WaylandHost = struct {
     }
 
     pub fn onModifiers(self: *Host, depressed: u32, latched: u32, locked: u32, group: u32) void {
-        const state = self.key_state orelse return;
-        _ = xkb.xkb_state_update_mask(state, depressed, latched, locked, 0, 0, group);
-        self.modifiers = key_translation.modifiersOf(state);
+        self.keyboard.updateModifiers(depressed, latched, locked, 0, 0, group);
     }
 
     /// A key held past the repeat delay repeats until it is released or
@@ -1506,7 +1483,7 @@ pub const WaylandHost = struct {
         const at = self.now();
         self.deliverKey(evdev_code, pressed, false, at);
         const repeat = &self.key_repeat;
-        if (pressed and repeat.rate > 0 and self.keyboard_window != null and self.keyRepeats(evdev_code)) {
+        if (pressed and repeat.rate > 0 and self.keyboard_window != null and self.keyboard.keyRepeats(evdev_code)) {
             repeat.held = .{ .evdev_code = evdev_code, .next_at = at.addNanoseconds(repeat.delay_ns) };
         } else if (!pressed) if (repeat.held) |held| if (held.evdev_code == evdev_code) {
             repeat.held = null;
@@ -1529,14 +1506,9 @@ pub const WaylandHost = struct {
 
     fn deliverKey(self: *Host, evdev_code: u32, pressed: bool, repeat: bool, at: zui.Instant) void {
         const window = self.keyboard_window orelse return;
-        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .modifiers = self.modifiers, .repeat = repeat, .scancode = evdev_code, .at = at };
+        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .modifiers = self.keyboard.modifiers, .repeat = repeat, .scancode = evdev_code, .at = at };
         window.deliver(if (pressed) .{ .key_down = key_event } else .{ .key_up = key_event });
         if (pressed) self.typeKey(window, evdev_code, repeat);
-    }
-
-    fn keyRepeats(self: *const Host, evdev_code: u32) bool {
-        const keymap = self.keymap orelse return false;
-        return xkb.xkb_keymap_key_repeats(keymap, evdev_code + xkb.evdev_offset) != 0;
     }
 
     /// Each repeat is delivered at the instant it was due.
@@ -1557,13 +1529,13 @@ pub const WaylandHost = struct {
 
     /// The logical key at an evdev code in the current keymap.
     pub fn keyOf(self: *const Host, evdev_code: u32) zui.Key {
-        return key_translation.keyOf(self.keymap, self.key_state, evdev_code);
+        return self.keyboard.keyOf(evdev_code);
     }
 
     fn typeKey(self: *Host, window: *Window, evdev_code: u32, repeat: bool) void {
-        const state = self.key_state orelse return;
+        const state = self.keyboard.state orelse return;
         var utf8: [64]u8 = undefined;
-        if (key_translation.composedText(state, &self.compose, self.modifiers, evdev_code, repeat, &utf8)) |typed| window.deliverText(typed);
+        if (key_translation.composedText(state, &self.keyboard.compose, self.keyboard.modifiers, evdev_code, repeat, &utf8)) |typed| window.deliverText(typed);
     }
 
     /// What the desktop reports, to every window; a harness calls this as
@@ -1646,9 +1618,9 @@ pub const WaylandHost = struct {
             self.pointer = null;
             self.pointer_enter_serial = null;
         };
-        if (!devices.keep_keyboard) if (self.keyboard) |keyboard| {
-            if (wayland.wl_proxy_get_version(keyboard) >= 3) wayland.destroy(keyboard, wayland.keyboard_release) else wayland.wl_proxy_destroy(keyboard);
-            self.keyboard = null;
+        if (!devices.keep_keyboard) if (self.keyboard_device) |device| {
+            if (wayland.wl_proxy_get_version(device) >= 3) wayland.destroy(device, wayland.keyboard_release) else wayland.wl_proxy_destroy(device);
+            self.keyboard_device = null;
         };
     }
 
@@ -1666,10 +1638,10 @@ pub const WaylandHost = struct {
                 }
             }
         }
-        if (has_keyboard and self.keyboard == null) {
-            if (wayland.create(seat, wayland.seat_get_keyboard, &wayland.wl_keyboard_interface, version, .{wayland.no_id})) |keyboard| {
-                self.keyboard = keyboard;
-                wayland.addListener(keyboard, &keyboard_listener, self);
+        if (has_keyboard and self.keyboard_device == null) {
+            if (wayland.create(seat, wayland.seat_get_keyboard, &wayland.wl_keyboard_interface, version, .{wayland.no_id})) |device| {
+                self.keyboard_device = device;
+                wayland.addListener(device, &keyboard_listener, self);
             }
         }
     }

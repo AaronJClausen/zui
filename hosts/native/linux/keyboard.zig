@@ -3,24 +3,91 @@ const zui = @import("zui");
 const xkb = @import("xkb.zig");
 const keys = @import("keys.zig");
 
-/// The logical key at an evdev code: the keysym at its first level in
-/// `keymap`, or its US place where that names no key or there is no
-/// keymap.
-pub fn keyOf(keymap: ?*xkb.Keymap, state: ?*xkb.State, evdev_code: u32) zui.Key {
-    const loaded = keymap orelse return keys.keyFromEvdev(evdev_code);
-    const keycode = evdev_code + xkb.evdev_offset;
-    var symbols: ?[*]const xkb.Keysym = null;
-    const layout = if (state) |key_state| xkb.xkb_state_key_get_layout(key_state, keycode) else 0;
-    const count = xkb.xkb_keymap_key_get_syms_by_level(loaded, keycode, layout, 0, &symbols);
-    if (count > 0) {
-        const key = keys.keyFromKeysym(symbols.?[0]);
-        if (key != .unidentified) return key;
+/// What a host's keyboard needs from xkbcommon: its context, the keymap
+/// and state the display server sent, the compose sequences and the
+/// modifiers in effect. A host holds one from `open` to `close` and does
+/// not move it.
+pub const Keyboard = struct {
+    context: *xkb.Context,
+    keymap: ?*xkb.Keymap = null,
+    state: ?*xkb.State = null,
+    /// The locale's compose sequences, which typed text goes through.
+    compose: Compose,
+    modifiers: zui.Modifiers = .{},
+
+    pub fn open() error{NoKeyboardContext}!Keyboard {
+        const context = xkb.xkb_context_new(0) orelse return error.NoKeyboardContext;
+        return .{ .context = context, .compose = .fromLocale(context) };
     }
-    return keys.keyFromEvdev(evdev_code);
-}
+
+    pub fn close(self: *Keyboard) void {
+        self.forgetKeymap();
+        self.compose.deinit();
+        xkb.xkb_context_unref(self.context);
+    }
+
+    /// Takes `keymap` and `state` and releases the pair they replace. A
+    /// null `state`, as `xkb_state_new` answers for a keymap it cannot use,
+    /// releases `keymap` too and fails.
+    pub fn replaceKeymap(self: *Keyboard, keymap: *xkb.Keymap, state: ?*xkb.State) error{InvalidKeymap}!void {
+        const new_state = state orelse {
+            xkb.xkb_keymap_unref(keymap);
+            return error.InvalidKeymap;
+        };
+        self.forgetKeymap();
+        self.keymap = keymap;
+        self.state = new_state;
+    }
+
+    /// Leaves the keyboard as before any keymap arrived.
+    pub fn forgetKeymap(self: *Keyboard) void {
+        if (self.state) |state| xkb.xkb_state_unref(state);
+        if (self.keymap) |keymap| xkb.xkb_keymap_unref(keymap);
+        self.state = null;
+        self.keymap = null;
+    }
+
+    /// Moves the state to the modifiers and layouts the display server
+    /// reports, and reads the modifiers from it.
+    pub fn updateModifiers(self: *Keyboard, depressed: u32, latched: u32, locked: u32, depressed_layout: u32, latched_layout: u32, locked_layout: u32) void {
+        const state = self.state orelse return;
+        _ = xkb.xkb_state_update_mask(state, depressed, latched, locked, depressed_layout, latched_layout, locked_layout);
+        self.readModifiers();
+    }
+
+    /// Takes the modifiers from the state as it stands, as after a new
+    /// keymap whose state the server already holds.
+    pub fn readModifiers(self: *Keyboard) void {
+        const state = self.state orelse return;
+        self.modifiers = modifiersOf(state);
+    }
+
+    /// Whether holding the key at `evdev_code` repeats it, which is never
+    /// so without a keymap.
+    pub fn keyRepeats(self: *const Keyboard, evdev_code: u32) bool {
+        const keymap = self.keymap orelse return false;
+        return xkb.xkb_keymap_key_repeats(keymap, evdev_code + xkb.evdev_offset) != 0;
+    }
+
+    /// The logical key at an evdev code: the keysym at its first level in
+    /// the keymap, or its US place where that names no key or there is no
+    /// keymap.
+    pub fn keyOf(self: *const Keyboard, evdev_code: u32) zui.Key {
+        const loaded = self.keymap orelse return keys.keyFromEvdev(evdev_code);
+        const keycode = evdev_code + xkb.evdev_offset;
+        var symbols: ?[*]const xkb.Keysym = null;
+        const layout = if (self.state) |key_state| xkb.xkb_state_key_get_layout(key_state, keycode) else 0;
+        const count = xkb.xkb_keymap_key_get_syms_by_level(loaded, keycode, layout, 0, &symbols);
+        if (count > 0) {
+            const key = keys.keyFromKeysym(symbols.?[0]);
+            if (key != .unidentified) return key;
+        }
+        return keys.keyFromEvdev(evdev_code);
+    }
+};
 
 /// Shift, Control, Alt and Super as `state` has them in effect.
-pub fn modifiersOf(state: *xkb.State) zui.Modifiers {
+fn modifiersOf(state: *xkb.State) zui.Modifiers {
     return .{ .shift = isActive(state, "Shift"), .control = isActive(state, "Control"), .alt = isActive(state, "Mod1"), .super = isActive(state, "Mod4") };
 }
 
@@ -133,8 +200,8 @@ pub const Compose = struct {
     /// depend on the machine's locale.
     ///
     /// ```zig
-    /// host.compose.deinit();
-    /// host.compose = .fromText(host.xkb_context, "<dead_acute> <e> : \"\u{e9}\"\n");
+    /// host.keyboard.compose.deinit();
+    /// host.keyboard.compose = .fromText(host.keyboard.context, "<dead_acute> <e> : \"\u{e9}\"\n");
     /// ```
     pub fn fromText(context: *xkb.Context, text: []const u8) Compose {
         return .of(xkb.xkb_compose_table_new_from_buffer(context, text.ptr, text.len, "C", xkb.compose_format_text_v1, 0));

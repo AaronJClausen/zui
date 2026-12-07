@@ -233,11 +233,7 @@ pub const X11Host = struct {
     /// Each cursor a window has shown, loaded from the theme once.
     loaded_cursors: [cursor_count]?u32,
 
-    xkb_context: *xkb.Context,
-    keymap: ?*xkb.Keymap,
-    key_state: ?*xkb.State,
-    /// The locale's compose sequences, which typed text goes through.
-    compose: key_translation.Compose,
+    keyboard: key_translation.Keyboard,
     /// Null where the server lacks XKB, whose keymap and events the host
     /// then goes without.
     xkb_keyboard: ?XkbKeyboard,
@@ -245,7 +241,6 @@ pub const X11Host = struct {
     /// of a key already down is a repeat.
     detectable_repeat: bool,
     keys_down: std.StaticBitSet(256),
-    modifiers: zui.Modifiers,
     /// In the physical pixels of `pointer_window`.
     pointer_position: [2]f32,
     /// On the root window, as the last press or motion gave it.
@@ -611,14 +606,10 @@ pub const X11Host = struct {
             .blur_offers = forced_blur_offers orelse .{},
             .cursor_context = null,
             .loaded_cursors = @splat(null),
-            .xkb_context = xkb.xkb_context_new(0) orelse return error.NoKeyboardContext,
-            .keymap = null,
-            .key_state = null,
-            .compose = .{},
+            .keyboard = try .open(),
             .xkb_keyboard = null,
             .detectable_repeat = false,
             .keys_down = .initEmpty(),
-            .modifiers = .{},
             .pointer_position = .{ 0, 0 },
             .pointer_root_position = .{ 0, 0 },
             .windows = @splat(.{ .host = self }),
@@ -629,9 +620,7 @@ pub const X11Host = struct {
             .session = undefined,
             .input_context = .{},
         };
-        errdefer xkb.xkb_context_unref(self.xkb_context);
-        self.compose = .fromLocale(self.xkb_context);
-        errdefer self.compose.deinit();
+        errdefer self.keyboard.close();
         try self.session.open(io, service_fake, .ofProcess());
         errdefer self.session.close();
 
@@ -645,7 +634,7 @@ pub const X11Host = struct {
         self.readResourceManager();
         self.useServerKeyboard();
         if (x11.xcb_cursor_context_new(connection, screen, &self.cursor_context) < 0) self.cursor_context = null;
-        errdefer self.releaseKeyboardAndCursors();
+        errdefer self.releaseCursors();
 
         self.selection_window = x11.xcb_generate_id(connection);
         const selection_mask: u32 = x11.event_mask_property_change;
@@ -689,7 +678,7 @@ pub const X11Host = struct {
         if (self.keyboard_window == window) {
             self.keyboard_window = null;
             self.keys_down = .initEmpty();
-            self.compose.reset();
+            self.keyboard.compose.reset();
             self.applyInputMethod();
         }
         _ = x11.xcb_destroy_window(self.connection, window.x_window);
@@ -812,25 +801,16 @@ pub const X11Host = struct {
 
     fn reloadKeymap(self: *Host) void {
         const keyboard_device = self.xkb_keyboard orelse return;
-        const keymap = x11.xkb_x11_keymap_new_from_device(self.xkb_context, self.connection, keyboard_device.device_id, 0) orelse return;
-        const state = x11.xkb_x11_state_new_from_device(keymap, self.connection, keyboard_device.device_id) orelse {
-            xkb.xkb_keymap_unref(keymap);
-            return;
-        };
-        if (self.key_state) |old| xkb.xkb_state_unref(old);
-        if (self.keymap) |old| xkb.xkb_keymap_unref(old);
-        self.keymap = keymap;
-        self.key_state = state;
-        self.modifiers = key_translation.modifiersOf(state);
+        const keymap = x11.xkb_x11_keymap_new_from_device(self.keyboard.context, self.connection, keyboard_device.device_id, 0) orelse return;
+        self.keyboard.replaceKeymap(keymap, x11.xkb_x11_state_new_from_device(keymap, self.connection, keyboard_device.device_id)) catch return;
+        self.keyboard.readModifiers();
     }
 
-    fn releaseKeyboardAndCursors(self: *Host) void {
+    fn releaseCursors(self: *Host) void {
         for (self.loaded_cursors) |loaded| if (loaded) |cursor| if (cursor != 0) {
             _ = x11.xcb_free_cursor(self.connection, cursor);
         };
         if (self.cursor_context) |context| x11.xcb_cursor_context_free(context);
-        if (self.key_state) |state| xkb.xkb_state_unref(state);
-        if (self.keymap) |keymap| xkb.xkb_keymap_unref(keymap);
     }
 
     /// Call after the renderer's `deinit`, whose EGL objects live on this
@@ -838,15 +818,14 @@ pub const X11Host = struct {
     pub fn deinit(self: *Host) void {
         self.input_context.close();
         self.session.close();
-        self.releaseKeyboardAndCursors();
+        self.releaseCursors();
         for (&self.windows) |*window| if (window.in_use) {
             _ = x11.xcb_destroy_window(self.connection, window.x_window);
             window.window_material.deinit(self.connection);
         };
         _ = x11.xcb_destroy_window(self.connection, self.selection_window);
         _ = x11.xcb_flush(self.connection);
-        self.compose.deinit();
-        xkb.xkb_context_unref(self.xkb_context);
+        self.keyboard.close();
         // Xlib ends the process when it closes a display whose connection is
         // lost.
         if (self.connection_lost or x11.xcb_connection_has_error(self.connection) != 0) return;
@@ -1252,7 +1231,7 @@ pub const X11Host = struct {
             if (!types) return;
             const pressed_key = key.pressed_key orelse return;
             var utf8: [64]u8 = undefined;
-            if (pressed_key.composedText(&host.compose, &utf8)) |typed| window.deliverText(typed);
+            if (pressed_key.composedText(&host.keyboard.compose, &utf8)) |typed| window.deliverText(typed);
         }
 
         pub fn onCommittedText(self: *InputMethodListener, utf8: []const u8) void {
@@ -1268,7 +1247,7 @@ pub const X11Host = struct {
             const named = keys.keyFromKeysym(forwarded.keysym);
             const key_event: zui.KeyEvent = .{
                 .key = if (named != .unidentified) named else host.keyOf(forwarded.evdev_code),
-                .modifiers = host.modifiers,
+                .modifiers = host.keyboard.modifiers,
                 .scancode = forwarded.evdev_code,
                 .at = host.now(),
             };
@@ -1456,7 +1435,7 @@ pub const X11Host = struct {
             self.keyboard_window = window;
         } else {
             self.keys_down = .initEmpty();
-            self.compose.reset();
+            self.keyboard.compose.reset();
         }
         if (window.focused == focused) return;
         window.focused = focused;
@@ -1562,9 +1541,7 @@ pub const X11Host = struct {
     /// XKB's modifier state, base, latched and locked, as its state
     /// events report it.
     pub fn onXkbState(self: *Host, base_mods: u8, latched_mods: u8, locked_mods: u8, base_group: i16, latched_group: i16, locked_group: u8) void {
-        const state = self.key_state orelse return;
-        _ = xkb.xkb_state_update_mask(state, base_mods, latched_mods, locked_mods, @bitCast(@as(i32, base_group)), @bitCast(@as(i32, latched_group)), locked_group);
-        self.modifiers = key_translation.modifiersOf(state);
+        self.keyboard.updateModifiers(base_mods, latched_mods, locked_mods, @bitCast(@as(i32, base_group)), @bitCast(@as(i32, latched_group)), locked_group);
     }
 
     /// An X key code, which is the evdev code plus 8, for the keyboard's
@@ -1577,12 +1554,12 @@ pub const X11Host = struct {
         const repeat = pressed and self.keys_down.isSet(x_keycode);
         self.keys_down.setValue(x_keycode, pressed);
         self.input_method_window = self.keyboard_window orelse return;
-        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .modifiers = self.modifiers, .repeat = repeat, .scancode = evdev_code, .at = self.now() };
-        const state = self.key_state;
+        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .modifiers = self.keyboard.modifiers, .repeat = repeat, .scancode = evdev_code, .at = self.now() };
+        const state = self.keyboard.state;
         const release_bit: u32 = if (pressed) 0 else ibus.release_mask;
         const key: ibus.HeldKey = .{
             .event = if (pressed) .{ .key_down = key_event } else .{ .key_up = key_event },
-            .pressed_key = if (pressed and state != null) key_translation.PressedKey.read(state.?, self.modifiers, evdev_code, repeat) else null,
+            .pressed_key = if (pressed and state != null) key_translation.PressedKey.read(state.?, self.keyboard.modifiers, evdev_code, repeat) else null,
             .keysym = if (state) |key_state| xkb.xkb_state_key_get_one_sym(key_state, x_keycode) else 0,
             .evdev_code = evdev_code,
             .state = release_bit | if (state) |key_state| xkb.xkb_state_serialize_mods(key_state, xkb.state_mods_effective) else 0,
@@ -1593,7 +1570,7 @@ pub const X11Host = struct {
 
     /// The logical key at an evdev code in the server's keymap.
     pub fn keyOf(self: *const Host, evdev_code: u32) zui.Key {
-        return key_translation.keyOf(self.keymap, self.key_state, evdev_code);
+        return self.keyboard.keyOf(evdev_code);
     }
 };
 

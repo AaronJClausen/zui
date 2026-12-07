@@ -57,7 +57,7 @@ const UnshownWindow = struct {
             },
             else => return err,
         };
-        if (self.window_host.keymap == null) try self.window_host.useKeymap(null);
+        if (self.window_host.keyboard.keymap == null) try self.window_host.useKeymap(null);
         // As if the seat's pointer and keyboard were already in the window,
         // without the events entering it reports.
         self.window_host.pointer_window = self.main();
@@ -417,7 +417,7 @@ test "keys type their text, but not with Control held, and Enter types nothing" 
     try testing.expectEqual(zui.Key.h, pressed.key);
     try testing.expectEqual(evdevCodeOf(window_host, .h).?, pressed.scancode);
 
-    window_host.modifiers.control = true;
+    window_host.keyboard.modifiers.control = true;
     window_host.onKey(evdevCodeOf(window_host, .s).?, true);
     _ = polled.poll(window_host);
     try testing.expectEqualStrings("", typedText(&polled, &buffer));
@@ -429,7 +429,7 @@ test "without a keymap a key types nothing, and once the system's default keymap
     try window.open(1);
     defer window.close();
     const window_host = window.host();
-    forgetKeymap(window_host);
+    window_host.keyboard.forgetKeymap();
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window_host);
@@ -447,14 +447,6 @@ test "without a keymap a key types nothing, and once the system's default keymap
     window_host.onKey(evdev_code_of_o, false);
     _ = polled.poll(window_host);
     try testing.expectEqualStrings("o", typedText(&polled, &buffer));
-}
-
-/// As a compositor with no seat leaves the host: no keymap was ever sent.
-fn forgetKeymap(window_host: *Host) void {
-    if (window_host.key_state) |state| xkb.xkb_state_unref(state);
-    if (window_host.keymap) |keymap| xkb.xkb_keymap_unref(keymap);
-    window_host.key_state = null;
-    window_host.keymap = null;
 }
 
 test "the close button closes the window at the next poll" {
