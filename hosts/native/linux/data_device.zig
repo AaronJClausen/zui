@@ -6,22 +6,14 @@ const earlier = @import("../shared/refresh_timing.zig").earlier;
 const linux = std.os.linux;
 const Proxy = wayland.Proxy;
 
-/// The seat's `wl_data_device`: the clipboard's selection, written and
-/// read as text, and files dropped onto the window, read as a URI list.
-/// Every transfer goes through a pipe the host's wait reads or writes as it
-/// becomes ready, so neither end of a transfer waits on the other, and the
-/// host may be both ends of one. Its buffers are fixed: what does not fit
-/// one is left out and counted.
+/// No transfer blocks, because the host may be both ends of one.
 pub const DataDevice = struct {
     io: std.Io,
     device: ?*Proxy = null,
 
-    /// The offer the compositor introduced last, until a selection or a
-    /// drag names it.
     introduced_offer: ?Offer = null,
     selection_offer: ?Offer = null,
     dragged_offer: ?Offer = null,
-    /// Dropped, and kept until its URI list has been read.
     dropped_offer: ?Offer = null,
 
     source: ?*Proxy = null,
@@ -38,20 +30,15 @@ pub const DataDevice = struct {
     /// UTF-8 bytes of text the clipboard is given, or a read answers
     /// with; a read counts the rest as left out.
     pub const clipboard_text_capacity = 64 * 1024;
-    /// Bytes of a drop's URI list; whole lines past it are left out.
     pub const uri_list_capacity = 32 * 1024;
-    /// Readers the clipboard's text is written to at once; one past them
-    /// is closed unanswered.
     pub const send_capacity = 4;
-    /// How long a transfer may take before it is given up.
     pub const transfer_timeout_ns = 2 * std.time.ns_per_s;
 
-    /// The pipes `descriptors` waits on, in its order.
     pub const descriptor_count = 2 + send_capacity;
 
     const uri_list_mime = "text/uri-list";
 
-    /// The text types a selection may offer, the one preferred first.
+    /// Preferred first.
     const TextMime = enum {
         utf8,
         utf8_string,
@@ -73,7 +60,6 @@ pub const DataDevice = struct {
         proxy: *Proxy,
         text_mime: ?TextMime = null,
         has_uri_list: bool = false,
-        /// The drag-and-drop action the compositor chose; 0 for none.
         action: u32 = 0,
 
         fn learn(self: *Offer, mime: []const u8) void {
@@ -91,14 +77,13 @@ pub const DataDevice = struct {
         transfer: Transfer,
     };
 
-    /// A pipe read until its writer closes it.
     const Transfer = struct {
         fd: i32,
         len: usize = 0,
         left_out_bytes: usize = 0,
         deadline: zui.Instant,
 
-        /// True once the writer has closed the pipe or it failed.
+        /// Returns true once the writer has closed the pipe or it failed.
         fn readAvailable(self: *Transfer, buffer: []u8) bool {
             var overflow: [4096]u8 = undefined;
             while (true) {
@@ -121,7 +106,6 @@ pub const DataDevice = struct {
         }
     };
 
-    /// The source's text written to one reader.
     const Send = struct {
         fd: i32 = -1,
         written: usize = 0,
@@ -137,7 +121,6 @@ pub const DataDevice = struct {
         return .fromTimestamp(std.Io.Timestamp.now(self.io, .awake));
     }
 
-    /// Closes every transfer in flight and destroys the device's objects.
     pub fn deinit(self: *DataDevice) void {
         if (self.clipboard_read) |*read| read.transfer.close();
         if (self.drop_read) |*read| read.close();
@@ -151,9 +134,6 @@ pub const DataDevice = struct {
         self.* = .{ .io = self.io };
     }
 
-    /// Makes `text` the clipboard's selection, offered as UTF-8 text, with
-    /// the serial of the input event that asked for it. Readers already
-    /// being written the last text are closed with what they have.
     pub fn writeSelection(self: *DataDevice, manager: ?*Proxy, text: []const u8, serial: u32) zui.ServiceError!void {
         if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidUtf8;
         if (text.len > clipboard_text_capacity) return error.TooLarge;
@@ -171,9 +151,6 @@ pub const DataDevice = struct {
         wayland.send(device, wayland.data_device_set_selection, .{ source, serial });
     }
 
-    /// Reads the clipboard's text and publishes it into `sink` once its
-    /// owner has written it all: `""` when the clipboard holds no text, and
-    /// `.failed` when its owner takes longer than `transfer_timeout_ns`.
     pub fn readSelection(self: *DataDevice, request: zui.ServiceRequest, sink: zui.ServiceSink, waker: zui.Waker) zui.ServiceError!void {
         if (self.clipboard_read != null) return error.Busy;
         if (self.source != null and self.no_selection_event_since_write) {
@@ -185,14 +162,12 @@ pub const DataDevice = struct {
         self.receiveClipboardFrom(request, sink, waker, read_fd);
     }
 
-    /// Reads the clipboard's text from `read_fd`, which is then the
-    /// device's to close.
+    /// Takes ownership of `read_fd`.
     pub fn receiveClipboardFrom(self: *DataDevice, request: zui.ServiceRequest, sink: zui.ServiceSink, waker: zui.Waker, read_fd: i32) void {
         self.clipboard_read = .{ .request = request, .sink = sink, .waker = waker, .transfer = .{ .fd = read_fd, .deadline = self.now().addNanoseconds(transfer_timeout_ns) } };
     }
 
-    /// Writes the source's text to a reader the compositor hands over,
-    /// closing `fd` once it is written.
+    /// Takes ownership of `fd`.
     pub fn sendSelectionTo(self: *DataDevice, fd: i32) void {
         const slot = for (&self.sends) |*send| {
             if (send.fd < 0) break send;
@@ -220,15 +195,13 @@ pub const DataDevice = struct {
         send.close();
     }
 
-    /// Starts reading a drop's URI list from `read_fd`, which is then the
-    /// device's to close.
+    /// Takes ownership of `read_fd`.
     pub fn receiveDropFrom(self: *DataDevice, read_fd: i32) void {
         if (self.drop_read) |*read| read.close();
         self.drop_read = .{ .fd = read_fd, .deadline = self.now().addNanoseconds(transfer_timeout_ns) };
     }
 
-    /// The pipes in flight, each negative while unused, which `poll`
-    /// ignores.
+    /// An unused slot's descriptor is negative, which `poll` ignores.
     pub fn descriptors(self: *const DataDevice) [descriptor_count]linux.pollfd {
         var polled: [descriptor_count]linux.pollfd = undefined;
         polled[0] = .{ .fd = if (self.clipboard_read) |read| read.transfer.fd else -1, .events = linux.POLL.IN, .revents = 0 };
@@ -237,7 +210,6 @@ pub const DataDevice = struct {
         return polled;
     }
 
-    /// When the transfer in flight that started first is given up.
     pub fn nextDeadline(self: *const DataDevice) ?zui.Instant {
         var earliest: ?zui.Instant = null;
         if (self.clipboard_read) |read| earliest = earlier(earliest, read.transfer.deadline);
@@ -248,15 +220,12 @@ pub const DataDevice = struct {
         return earliest;
     }
 
-    /// A drop whose URI list has been read whole.
     pub const ReceivedDrop = struct {
         uri_list: []const u8,
         left_out_bytes: u32,
     };
 
-    /// Moves each transfer `polled` (as `descriptors` gave it, after a
-    /// poll) found ready, gives up those past their deadline, and returns
-    /// a drop whose URI list is complete.
+    /// `polled` is what `descriptors` returned, after a `poll`.
     pub fn transfer(self: *DataDevice, polled: []const linux.pollfd) ?ReceivedDrop {
         const now_instant = self.now();
         if (self.clipboard_read) |*read| {
@@ -287,8 +256,8 @@ pub const DataDevice = struct {
     fn answerClipboardRead(self: *DataDevice) void {
         const pending = self.clipboard_read.?;
         _ = linux.close(pending.transfer.fd);
-        // Before the answer, so a read made as soon as it arrives is not
-        // busy; the text stays put until the next read finishes.
+        // Cleared before publishing, so a read made as the answer arrives is
+        // not `Busy`. The text stays put until the next read finishes.
         self.clipboard_read = null;
         const received = self.clipboard_text[0..pending.transfer.len];
         const len = if (pending.transfer.left_out_bytes > 0) wholeCharacters(received) else received.len;
@@ -312,8 +281,6 @@ pub const DataDevice = struct {
         self.dropped_offer = null;
     }
 
-    /// An offer whose types follow, which a selection or a drag then
-    /// names; one neither names is destroyed at the next.
     pub fn onDataOffer(self: *DataDevice, offer: *Proxy) void {
         if (self.introduced_offer) |unnamed| destroyOffer(unnamed.proxy);
         self.introduced_offer = .{ .proxy = offer };
@@ -328,14 +295,12 @@ pub const DataDevice = struct {
         return introduced;
     }
 
-    /// The clipboard's selection changed, to nothing for null.
     pub fn onSelection(self: *DataDevice, offer: ?*Proxy) void {
         if (self.selection_offer) |old| destroyOffer(old.proxy);
         self.selection_offer = self.takeIntroduced(offer);
         self.no_selection_event_since_write = false;
     }
 
-    /// Accepts the drag when it offers a URI list, for copying.
     pub fn onDragEnter(self: *DataDevice, serial: u32, offer: ?*Proxy) void {
         if (self.dragged_offer) |old| destroyOffer(old.proxy);
         self.dragged_offer = self.takeIntroduced(offer);
@@ -348,14 +313,11 @@ pub const DataDevice = struct {
         }
     }
 
-    /// The drag left without dropping.
     pub fn onDragLeave(self: *DataDevice) void {
         if (self.dragged_offer) |dragged| destroyOffer(dragged.proxy);
         self.dragged_offer = null;
     }
 
-    /// Asks for the dropped offer's URI list, which `transfer` returns
-    /// once it has all arrived.
     pub fn onDrop(self: *DataDevice) void {
         const dragged = self.dragged_offer orelse return;
         self.dragged_offer = null;
@@ -390,8 +352,6 @@ pub const DataDevice = struct {
         wayland.destroy(offer, wayland.data_offer_destroy);
     }
 
-    /// Asks the offer's owner to write `mime` into a pipe, and returns the
-    /// pipe's end to read, which does not block.
     fn receiveThroughPipe(offer: *Proxy, mime: [:0]const u8) ?i32 {
         var ends: [2]i32 = undefined;
         if (linux.errno(linux.pipe2(&ends, .{ .CLOEXEC = true })) != .SUCCESS) return null;
@@ -445,9 +405,8 @@ pub const DataDevice = struct {
 
 const nonblocking: usize = 1 << @bitOffsetOf(linux.O, "NONBLOCK");
 
-/// Writes to a pipe whose reader may have closed it without raising
-/// SIGPIPE, which would end the process: it is blocked around the write,
-/// and the one the write raised is taken.
+/// Blocks SIGPIPE, which would end the process when the reader has closed
+/// the pipe, and takes the one the write raised.
 fn writeWithoutPipeSignal(fd: i32, bytes: []const u8) usize {
     var pipe_signal = std.posix.sigemptyset();
     std.posix.sigaddset(&pipe_signal, .PIPE);
@@ -462,24 +421,18 @@ fn writeWithoutPipeSignal(fd: i32, bytes: []const u8) usize {
     return result;
 }
 
-/// One event for the local files the drop's URI list names; none when it
-/// names none that fit.
 pub fn pushReceivedDrop(inbox: *Inbox, position: [2]f32, received: DataDevice.ReceivedDrop, at: zui.Instant) void {
     const decoded = pathsFromUriList(received.uri_list, inbox.unusedPathBytes());
     inbox.dropped_bytes +|= received.left_out_bytes +| decoded.left_out_bytes;
     inbox.pushFilesDropped(position, decoded.len, at);
 }
 
-/// How much of the buffer a URI list's paths took, and what did not fit it.
 pub const DecodedPaths = struct {
     len: usize,
     left_out_bytes: u32,
 };
 
-/// The local paths a `text/uri-list` names, each followed by a 0 byte,
-/// into `buffer`: `file:` URIs on no host, `localhost` or this machine's,
-/// percent-decoded. Comments, other schemes and other hosts are skipped;
-/// a path that does not fit whole is left out and counted.
+/// `file:///home/user/My%20Theme.zon` -> `/home/user/My Theme.zon\x00`
 pub fn pathsFromUriList(uri_list: []const u8, buffer: []u8) DecodedPaths {
     var hostname_buffer: linux.utsname = undefined;
     const this_host: []const u8 = if (linux.errno(linux.uname(&hostname_buffer)) == .SUCCESS) std.mem.sliceTo(&hostname_buffer.nodename, 0) else "";
@@ -503,7 +456,6 @@ pub fn pathsFromUriList(uri_list: []const u8, buffer: []u8) DecodedPaths {
     return decoded;
 }
 
-/// The still-encoded path of a `file:` URI on this machine.
 fn localFilePath(uri: []const u8, this_host: []const u8) ?[]const u8 {
     const scheme = "file:";
     if (uri.len < scheme.len or !std.ascii.eqlIgnoreCase(uri[0..scheme.len], scheme)) return null;
@@ -516,12 +468,11 @@ fn localFilePath(uri: []const u8, this_host: []const u8) ?[]const u8 {
     return if (local) authority_and_path[path_start..] else null;
 }
 
-/// Decodes `%XX` escapes into `buffer`, leaving a `%` that starts none as
-/// it is, with room left after it for a 0 byte. No path holds a 0 byte.
 fn percentDecode(encoded: []const u8, buffer: []u8) error{ NoRoom, HoldsZeroByte }!usize {
     var len: usize = 0;
     var index: usize = 0;
     while (index < encoded.len) : (len += 1) {
+        // Leaves room for the 0 byte the caller appends.
         if (len + 1 >= buffer.len) return error.NoRoom;
         var byte = encoded[index];
         index += 1;
@@ -537,8 +488,6 @@ fn percentDecode(encoded: []const u8, buffer: []u8) error{ NoRoom, HoldsZeroByte
     return len;
 }
 
-/// The whole lines of a URI list that ran past its buffer, `left_out_bytes`
-/// beyond `received`: the line it cut is left out too.
 pub fn wholeUriLines(received: []const u8, left_out_bytes: usize) DataDevice.ReceivedDrop {
     if (left_out_bytes == 0) return .{ .uri_list = received, .left_out_bytes = 0 };
     const cut_line_start = if (std.mem.lastIndexOfScalar(u8, received, '\n')) |newline| newline + 1 else 0;
@@ -546,8 +495,6 @@ pub fn wholeUriLines(received: []const u8, left_out_bytes: usize) DataDevice.Rec
     return .{ .uri_list = received[0..cut_line_start], .left_out_bytes = std.math.lossyCast(u32, left_out) };
 }
 
-/// How many bytes of `text` hold whole UTF-8 characters, when its end may
-/// cut one short.
 pub fn wholeCharacters(text: []const u8) usize {
     var start = text.len;
     while (start > 0) {

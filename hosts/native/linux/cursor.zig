@@ -4,26 +4,22 @@ const wayland = @import("wayland.zig");
 const shm = @import("shm.zig");
 const Proxy = wayland.Proxy;
 
-/// A cursor drawn from polygons on a grid of `grid` units a side: black
-/// inside any of them, outlined in white.
 pub const Shape = struct {
     polygons: []const []const [2]f32,
-    /// In grid units, where the pointer is.
+    /// In grid units.
     hotspot: [2]f32,
-    /// Radians the polygons are turned by about the grid's center.
-    turn: f32 = 0,
+    turn_radians: f32 = 0,
 
     pub const grid = 24;
     const outline_units = 1.25;
     const black: u32 = 0xff00_0000;
     const white: u32 = 0xffff_ffff;
 
-    /// Draws the shape into `pixels`, `size` a side.
     pub fn draw(self: Shape, pixels: []u32, size: u32) void {
         const units_per_pixel = @as(f32, grid) / @as(f32, @floatFromInt(size));
         const center = @as(f32, grid) / 2;
-        const cos = @cos(-self.turn);
-        const sin = @sin(-self.turn);
+        const cos = @cos(-self.turn_radians);
+        const sin = @sin(-self.turn_radians);
         for (0..size) |row| for (0..size) |column| {
             const x = (@as(f32, @floatFromInt(column)) + 0.5) * units_per_pixel - center;
             const y = (@as(f32, @floatFromInt(row)) + 0.5) * units_per_pixel - center;
@@ -41,13 +37,12 @@ pub const Shape = struct {
         return if (nearest <= outline_units) white else 0;
     }
 
-    /// The hotspot once the shape is turned, in grid units.
     pub fn turnedHotspot(self: Shape) [2]f32 {
         const center = @as(f32, grid) / 2;
         const x = self.hotspot[0] - center;
         const y = self.hotspot[1] - center;
-        const cos = @cos(self.turn);
-        const sin = @sin(self.turn);
+        const cos = @cos(self.turn_radians);
+        const sin = @sin(self.turn_radians);
         return .{ x * cos - y * sin + center, x * sin + y * cos + center };
     }
 
@@ -107,16 +102,15 @@ const left_head = [_][2]f32{ .{ 2, 12 }, .{ 7, 7 }, .{ 7, 17 } };
 const right_head = [_][2]f32{ .{ 22, 12 }, .{ 17, 7 }, .{ 17, 17 } };
 const sideways = [_][]const [2]f32{ &sideways_bar, &left_head, &right_head };
 const resize_horizontal: Shape = .{ .polygons = &sideways, .hotspot = .{ 12, 12 } };
-const resize_vertical: Shape = .{ .polygons = &sideways, .hotspot = .{ 12, 12 }, .turn = std.math.pi / 2.0 };
-const resize_nwse: Shape = .{ .polygons = &sideways, .hotspot = .{ 12, 12 }, .turn = std.math.pi / 4.0 };
-const resize_nesw: Shape = .{ .polygons = &sideways, .hotspot = .{ 12, 12 }, .turn = -std.math.pi / 4.0 };
+const resize_vertical: Shape = .{ .polygons = &sideways, .hotspot = .{ 12, 12 }, .turn_radians = std.math.pi / 2.0 };
+const resize_nwse: Shape = .{ .polygons = &sideways, .hotspot = .{ 12, 12 }, .turn_radians = std.math.pi / 4.0 };
+const resize_nesw: Shape = .{ .polygons = &sideways, .hotspot = .{ 12, 12 }, .turn_radians = -std.math.pi / 4.0 };
 
 const up_head = [_][2]f32{ .{ 12, 2 }, .{ 7, 7 }, .{ 17, 7 } };
 const down_head = [_][2]f32{ .{ 12, 22 }, .{ 7, 17 }, .{ 17, 17 } };
 const move_bar_vertical = rectangle(11, 6, 13, 18);
 const move: Shape = .{ .polygons = &.{ &sideways_bar, &left_head, &right_head, &move_bar_vertical, &up_head, &down_head }, .hotspot = .{ 12, 12 } };
 
-/// The built-in image a cursor is shown with: an arrow where none is drawn.
 pub fn shapeOf(cursor: zui.Cursor) Shape {
     return switch (cursor) {
         .default, .help, .progress, .wait, .not_allowed => arrow,
@@ -131,8 +125,6 @@ pub fn shapeOf(cursor: zui.Cursor) Shape {
     };
 }
 
-/// The cursor a compositor without cursor shapes shows: a surface of the
-/// host's, given built-in images drawn into memory mapped at `init`.
 pub const ImageCursor = struct {
     pub const largest_scale = 4;
     const largest_size = Shape.grid * largest_scale;
@@ -141,7 +133,6 @@ pub const ImageCursor = struct {
     surface: *Proxy,
     memory: Memory,
     next_slot: usize = 0,
-    /// What the surface last showed, null before.
     shown: ?Shown = null,
 
     pub const Shown = struct { cursor: zui.Cursor, scale: i32 };
@@ -160,9 +151,6 @@ pub const ImageCursor = struct {
         wayland.destroy(self.surface, wayland.surface_destroy);
     }
 
-    /// Sets `pointer`'s cursor to `cursor`'s image, drawn for a surface
-    /// shown at `pixels_per_surface_coordinate`, for the enter `serial`
-    /// names. An image already drawn at that scale is not drawn again.
     pub fn show(self: *ImageCursor, pointer: *Proxy, serial: u32, cursor: zui.Cursor, pixels_per_surface_coordinate: f32) void {
         const scale = shm.bufferScaleFor(self.surface, pixels_per_surface_coordinate, largest_scale);
         const wanted: Shown = .{ .cursor = cursor, .scale = scale };
@@ -174,7 +162,7 @@ pub const ImageCursor = struct {
             shape.draw(pixels, size);
             const buffer = self.memory.replaceBuffer(slot, .{ size, size }) orelse return;
             self.next_slot = 1 - slot;
-            shm.show(self.surface, buffer, scale);
+            shm.attachWholeAndCommit(self.surface, buffer, scale);
             self.shown = wanted;
         }
         const hotspot = shape.turnedHotspot();
@@ -182,7 +170,7 @@ pub const ImageCursor = struct {
     }
 };
 
-test "every cursor's image is black at its middle and clear at a corner, with its hotspot on the grid" {
+test "every cursor's image is black outlined in white and clear at a corner, with its hotspot on the grid" {
     var pixels: [Shape.grid * Shape.grid]u32 = undefined;
     inline for (std.meta.fields(zui.Cursor)) |field| {
         const shape = shapeOf(@field(zui.Cursor, field.name));

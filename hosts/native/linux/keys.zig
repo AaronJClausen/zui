@@ -1,8 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// The logical key an XKB keysym names, from the key's first level, so
-/// Shift does not change it and AZERTY's Ctrl+A is `.a`.
+/// `keysym` is from the key's first level, so Shift does not change it and
+/// AZERTY's Ctrl+A is `.a`.
 pub fn keyFromKeysym(keysym: u32) zui.Key {
     return switch (keysym) {
         0xFF08 => .backspace,
@@ -45,8 +45,8 @@ pub fn keyFromKeysym(keysym: u32) zui.Key {
     };
 }
 
-/// The key at an evdev code's place on a US keyboard, for a layout whose
-/// symbol there names no key, as Cyrillic letters and AZERTY's digit row do.
+/// The key at `code` on a US keyboard, for a layout whose symbol there names
+/// no key, such as Cyrillic letters and AZERTY's digit row.
 pub fn keyFromEvdev(code: u32) zui.Key {
     return switch (code) {
         1 => .escape,
@@ -116,7 +116,6 @@ pub fn keyFromEvdev(code: u32) zui.Key {
     };
 }
 
-/// The evdev mouse buttons, `BTN_LEFT` on.
 pub fn buttonFromEvdev(code: u32) ?zui.Button {
     return switch (code) {
         0x110 => .primary,

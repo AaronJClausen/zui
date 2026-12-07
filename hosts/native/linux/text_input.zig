@@ -3,24 +3,12 @@ const zui = @import("zui");
 const wayland = @import("wayland.zig");
 const Proxy = wayland.Proxy;
 
-/// The seat's `zwp_text_input_v3`: an input method's text, enabled while a
-/// frame asks for text input and the compositor's text-input focus is on
-/// the window. It sends requests only when what a frame asks for differs
-/// from what it last committed, so an idle frame sends nothing. Committed
-/// text is handed over on `done`; composing text (the preedit) is kept but
-/// not reported, since the record has no place for it yet. No surrounding
-/// text or content type is sent.
 pub const TextInput = struct {
-    /// Null where the compositor offers no text-input manager; the state
-    /// still follows the events a harness delivers.
     proxy: ?*Proxy = null,
-    /// Requests sent while the focus is elsewhere are ignored by the
-    /// compositor, so none are.
+    /// The compositor ignores requests sent without text-input focus.
     entered: bool = false,
-    /// What the last commit enabled; null for disabled. Entering and
-    /// leaving invalidate it, as they do the compositor's.
+    /// Null when disabled. Enter and leave reset the compositor's state, so also this.
     committed_caret: ?CursorRectangle = null,
-    /// Counted as the compositor counts them, for `done`'s serial.
     commits: u32 = 0,
     requests_sent: u32 = 0,
 
@@ -29,19 +17,15 @@ pub const TextInput = struct {
     preedit: Preedit = .{},
     pending_left_out_bytes: u32 = 0,
 
-    /// The most a Wayland message carries, so no string an event brings is
-    /// longer.
+    /// The most a Wayland message carries.
     pub const text_capacity = 4096;
 
-    /// In surface coordinates.
     pub const CursorRectangle = struct {
         x: i32,
         y: i32,
         width: i32,
         height: i32,
 
-        /// The surface coordinates covering `caret`, in layout units, at
-        /// least one wide and one high.
         pub fn covering(caret: zui.Rect, surface_coordinates_per_unit: f32) CursorRectangle {
             const left = surfaceCoordinate(@floor(caret.x * surface_coordinates_per_unit));
             const top = surfaceCoordinate(@floor(caret.y * surface_coordinates_per_unit));
@@ -64,7 +48,6 @@ pub const TextInput = struct {
             return self.bytes[0..self.len];
         }
 
-        /// Keeps none of a text that does not fit, and returns its length.
         pub fn set(self: *Text, utf8: []const u8) u32 {
             if (utf8.len > text_capacity) {
                 self.len = 0;
@@ -76,8 +59,7 @@ pub const TextInput = struct {
         }
     };
 
-    /// The input method's composing text, with its cursor in bytes into
-    /// it; both ends -1 hide the cursor.
+    /// The cursor is in bytes into `text`. Both ends are -1 to hide it.
     pub const Preedit = struct {
         text: Text = .{},
         cursor_begin: i32 = 0,
@@ -85,6 +67,7 @@ pub const TextInput = struct {
     };
 
     pub const Applied = struct {
+        /// Valid until the next event.
         committed_text: []const u8,
         left_out_bytes: u32,
     };
@@ -99,8 +82,6 @@ pub const TextInput = struct {
         self.proxy = null;
     }
 
-    /// Enables at `caret`, moves the rectangle to it, or, for null,
-    /// disables, committing only what changed.
     pub fn apply(self: *TextInput, caret: ?CursorRectangle) void {
         if (!self.entered or std.meta.eql(self.committed_caret, caret)) return;
         if (caret) |rectangle| {
@@ -139,8 +120,6 @@ pub const TextInput = struct {
         self.pending_left_out_bytes +|= self.pending_commit.set(utf8 orelse "");
     }
 
-    /// Applies what the events since the last `done` set, and returns the
-    /// text committed, valid until the next event, and what was left out.
     pub fn onDone(self: *TextInput) Applied {
         self.preedit = self.pending_preedit;
         self.pending_preedit = .{};

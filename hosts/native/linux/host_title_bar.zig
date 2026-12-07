@@ -5,13 +5,7 @@ const shm = @import("shm.zig");
 const chrome = @import("chrome.zig");
 const Proxy = wayland.Proxy;
 
-/// A title bar the host draws above a window the compositor decorates
-/// nothing of: a subsurface of the window's, with minimize, maximize and
-/// close buttons, which moves the window, maximizes it on a double click,
-/// opens the window menu on a secondary click and resizes it from its top
-/// and side edges.
 pub const HostTitleBar = struct {
-    /// In surface coordinates.
     pub const height = 32;
     pub const button_width = 40;
     pub const largest_scale = 3;
@@ -25,15 +19,12 @@ pub const HostTitleBar = struct {
 
     surface: *Proxy,
     subsurface: *Proxy,
-    /// The first of this window's two slots in the host's `Memory`.
     first_slot: usize,
     next_slot: usize = 0,
     drawn: ?Look = null,
     presses: chrome.ChromePresses = .{},
 
-    /// What the bar is drawn for.
     pub const Look = struct {
-        /// In surface coordinates.
         width: u32,
         scale: i32,
         theme: zui.Environment.Theme,
@@ -58,7 +49,6 @@ pub const HostTitleBar = struct {
         wayland.destroy(self.surface, wayland.surface_destroy);
     }
 
-    /// Draws the bar again when `look` differs from what it was drawn for.
     pub fn draw(self: *HostTitleBar, memory: anytype, look: Look) void {
         if (std.meta.eql(self.drawn, @as(?Look, look))) return;
         var scale = look.scale;
@@ -70,12 +60,10 @@ pub const HostTitleBar = struct {
         paint(pixels, size, @floatFromInt(scale), look);
         const buffer = memory.replaceBuffer(slot, size) orelse return;
         self.next_slot = 1 - self.next_slot;
-        shm.show(self.surface, buffer, scale);
+        shm.attachWholeAndCommit(self.surface, buffer, scale);
         self.drawn = look;
     }
 
-    /// What a press at `point`, in the bar's surface coordinates, does in a
-    /// bar `width` wide.
     pub fn kindAt(width: u32, resizable: bool, point: [2]f32) zui.ChromeKind {
         const right: f32 = @floatFromInt(width);
         const x = point[0];
@@ -95,7 +83,6 @@ pub const HostTitleBar = struct {
         return .title_bar;
     }
 
-    /// The cursor the pointer shows over `kind`.
     pub fn cursorOver(kind: zui.ChromeKind) zui.Cursor {
         return switch (kind) {
             .resize_top, .resize_bottom => .resize_vertical,

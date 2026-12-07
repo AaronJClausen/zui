@@ -1,6 +1,3 @@
-//! The parts of libxkbcommon the Linux host uses: a compositor sends its
-//! keymap as XKB text, and xkbcommon turns key codes into symbols and text.
-
 pub const Context = opaque {};
 pub const Keymap = opaque {};
 pub const State = opaque {};

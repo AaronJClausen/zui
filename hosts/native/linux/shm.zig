@@ -5,9 +5,6 @@ const Proxy = wayland.Proxy;
 
 const argb8888 = 0;
 
-/// Memory shared with the compositor, mapped once and cut into `slot_count`
-/// buffers of up to `slot_bytes` each, so drawing into one allocates
-/// nothing.
 pub fn Pool(comptime slot_count: usize, comptime slot_bytes: usize) type {
     return struct {
         const Self = @This();
@@ -15,7 +12,6 @@ pub fn Pool(comptime slot_count: usize, comptime slot_bytes: usize) type {
 
         pool: *Proxy,
         memory: []align(std.heap.page_size_min) u8,
-        /// Each slot's `wl_buffer` as last drawn, null before.
         buffers: [slot_count]?*Proxy = @splat(null),
 
         pub fn init(shm: *Proxy) error{SharedMemoryUnavailable}!Self {
@@ -41,8 +37,8 @@ pub fn Pool(comptime slot_count: usize, comptime slot_bytes: usize) type {
             std.posix.munmap(self.memory);
         }
 
-        /// The premultiplied ARGB pixels of `slot`, `size[0]` to a row, to
-        /// draw before `buffer`. Null when they do not fit.
+        /// Premultiplied ARGB, `size[0]` to a row. Draw before `replaceBuffer`.
+        /// Null when `size` is empty or does not fit.
         pub fn pixels(self: *Self, slot: usize, size: [2]u32) ?[]u32 {
             const count = @as(usize, size[0]) * size[1];
             if (count == 0 or count * 4 > slot_bytes) return null;
@@ -63,9 +59,7 @@ pub fn Pool(comptime slot_count: usize, comptime slot_bytes: usize) type {
     };
 }
 
-/// Attaches `buffer` to `surface` at `scale` buffer pixels per surface
-/// coordinate, damages all of it and commits it.
-pub fn show(surface: *Proxy, buffer: *Proxy, scale: i32) void {
+pub fn attachWholeAndCommit(surface: *Proxy, buffer: *Proxy, scale: i32) void {
     if (wayland.wl_proxy_get_version(surface) >= 3) wayland.send(surface, wayland.surface_set_buffer_scale, .{scale});
     const origin: i32 = 0;
     wayland.send(surface, wayland.surface_attach, .{ buffer, origin, origin });
@@ -74,7 +68,6 @@ pub fn show(surface: *Proxy, buffer: *Proxy, scale: i32) void {
     wayland.send(surface, wayland.surface_commit, .{});
 }
 
-/// The buffer scale to draw at for a surface shown at `pixels_per_surface_coordinate`.
 pub fn bufferScaleFor(surface: *Proxy, pixels_per_surface_coordinate: f32, largest: i32) i32 {
     if (wayland.wl_proxy_get_version(surface) < 3) return 1;
     return std.math.clamp(@as(i32, @intFromFloat(@ceil(pixels_per_surface_coordinate))), 1, largest);

@@ -3,24 +3,15 @@ const zui = @import("zui");
 const wayland = @import("wayland.zig");
 const Proxy = wayland.Proxy;
 
-/// A protocol a compositor blurs what is behind a surface through.
 pub const BlurProtocol = enum {
-    /// `ext_background_effect_v1`.
     background_effect,
-    /// KWin's `org_kde_kwin_blur`.
     kde_blur,
 };
 
-/// What the compositor offers to blur behind a window.
 pub const BlurOffers = struct {
-    /// `ext_background_effect_manager_v1` is bound, and its capabilities
-    /// hold blur.
     background_effect_blurs: bool = false,
-    /// `org_kde_kwin_blur_manager` is bound.
     kde_blur: bool = false,
 
-    /// `ext_background_effect_v1` where both are offered, since any
-    /// compositor may implement it and KWin's is KWin's own.
     pub fn preferred(self: BlurOffers) ?BlurProtocol {
         if (self.background_effect_blurs) return .background_effect;
         if (self.kde_blur) return .kde_blur;
@@ -35,27 +26,18 @@ pub const BlurOffers = struct {
     }
 };
 
-/// The managers a window's blur is made through, each null where the
-/// compositor does not offer it, or where a test plays the offers.
 pub const BlurManagers = struct {
     background_effect: ?*Proxy,
     kde_blur: ?*Proxy,
 };
 
-/// A window's material: whether its surface holds alpha with a blur behind
-/// it, chosen when it opens, and the blur's region, kept the window's size.
 pub const WindowMaterial = struct {
-    /// Null for an opaque window, which draws its own background.
     protocol: ?BlurProtocol = null,
-    /// The protocol's object for the surface; null under offers a test
-    /// plays, which still record the regions they would send.
     effect: ?*Proxy = null,
-    /// In surface coordinates, the size the last region covered.
     blur_region_size: ?[2]u32 = null,
     blur_regions_sent: u32 = 0,
 
-    /// `.window` and `.transient` blur alike, since neither protocol has a
-    /// strength.
+    /// Neither protocol has a blur strength, so `.window` and `.transient` blur alike.
     pub fn begin(self: *WindowMaterial, asked: zui.SystemMaterial, offers: BlurOffers, managers: BlurManagers, surface: *Proxy) void {
         if (asked == .none) return;
         const protocol = offers.preferred() orelse return;
@@ -72,19 +54,17 @@ pub const WindowMaterial = struct {
         };
     }
 
-    /// The window's pixels are blended over the blur by their alpha, so
-    /// the renderer keeps it; otherwise every pixel is opaque.
     pub fn holdsAlpha(self: *const WindowMaterial) bool {
         return self.protocol != null;
     }
 
-    /// Blurs behind the whole window, from the surface's next commit; an
-    /// unchanged size sends nothing.
+    /// Takes effect at the surface's next commit.
     pub fn cover(self: *WindowMaterial, compositor: *Proxy, size: [2]u32) void {
         const protocol = self.protocol orelse return;
         if (std.meta.eql(self.blur_region_size, @as(?[2]u32, size))) return;
         self.blur_region_size = size;
         self.blur_regions_sent += 1;
+        // A test that fakes `BlurOffers` counts regions without an effect.
         const effect = self.effect orelse return;
         const region = wayland.create(compositor, wayland.compositor_create_region, &wayland.wl_region_interface, wayland.wl_proxy_get_version(compositor), .{wayland.no_id}) orelse return;
         defer wayland.destroy(region, wayland.region_destroy);
@@ -100,7 +80,7 @@ pub const WindowMaterial = struct {
         }
     }
 
-    /// Before the surface is destroyed.
+    /// Call before the surface is destroyed.
     pub fn deinit(self: *WindowMaterial) void {
         if (self.effect) |effect| switch (self.protocol.?) {
             .background_effect => wayland.destroy(effect, wayland.background_effect_destroy),

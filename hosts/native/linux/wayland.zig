@@ -13,8 +13,7 @@ pub const Array = extern struct {
     alloc: usize,
     data: ?*anyopaque,
 
-    /// The array's contents as `T`s, valid until the event's listener
-    /// returns.
+    /// Valid until the event's listener returns.
     pub fn slice(array: ?*const Array, comptime T: type) []const T {
         const self = array orelse return &.{};
         const data = self.data orelse return &.{};
@@ -78,18 +77,16 @@ pub fn displayProxy(display: *Display) *Proxy {
     return @ptrCast(display);
 }
 
-/// A request that creates no object.
 pub fn send(proxy: *Proxy, opcode: u32, arguments: anytype) void {
     _ = @call(.auto, wl_proxy_marshal_flags, .{ proxy, opcode, null, wl_proxy_get_version(proxy), 0 } ++ arguments);
 }
 
-/// A request that creates an object of `interface`, whose new id is the
-/// argument left null in `arguments`.
+/// Pass `no_id` where the request takes the new id.
 pub fn create(proxy: *Proxy, opcode: u32, interface: *const Interface, version: u32, arguments: anytype) ?*Proxy {
     return @call(.auto, wl_proxy_marshal_flags, .{ proxy, opcode, interface, version, 0 } ++ arguments);
 }
 
-/// A destructor request, which also frees the proxy.
+/// Also frees the proxy.
 pub fn destroy(proxy: *Proxy, opcode: u32) void {
     _ = wl_proxy_marshal_flags(proxy, opcode, null, wl_proxy_get_version(proxy), marshal_flag_destroy);
 }
@@ -341,7 +338,6 @@ pub const fractional_scale_interface: Interface = .{
     .events = &[_]Message{message("preferred_scale", "u", &untyped)},
 };
 
-/// `wp_fractional_scale_v1.preferred_scale` is in 120ths.
 pub const fractional_scale_denominator = 120;
 
 pub const presentation_destroy = 0;
@@ -390,8 +386,6 @@ pub const text_input_enable = 1;
 pub const text_input_disable = 2;
 pub const text_input_set_cursor_rectangle = 6;
 pub const text_input_commit = 7;
-/// Version 1, without version 2's actions, languages, panel requests and
-/// preedit hints.
 pub const text_input_interface: Interface = .{
     .name = "zwp_text_input_v3",
     .version = 1,
@@ -419,7 +413,6 @@ pub const text_input_interface: Interface = .{
 
 pub const background_effect_manager_destroy = 0;
 pub const background_effect_manager_get_background_effect = 1;
-/// `ext_background_effect_manager_v1.capability`'s bit for blur.
 pub const background_effect_capability_blur = 1;
 pub const background_effect_manager_interface: Interface = .{
     .name = "ext_background_effect_manager_v1",
@@ -554,10 +547,7 @@ pub const PresentationListener = extern struct {
 
 pub const PresentationFeedbackListener = extern struct {
     sync_output: *const fn (?*anyopaque, ?*Proxy, ?*Proxy) callconv(.c) void,
-    /// The seconds' high and low words, the nanoseconds, the refresh in
-    /// nanoseconds (0 when unknown), the sequence's high and low words, and
-    /// the kind flags.
-    presented: *const fn (?*anyopaque, ?*Proxy, u32, u32, u32, u32, u32, u32, u32) callconv(.c) void,
+    presented: *const fn (?*anyopaque, ?*Proxy, seconds_high: u32, seconds_low: u32, nanoseconds: u32, refresh_nanoseconds_or_zero: u32, sequence_high: u32, sequence_low: u32, flags: u32) callconv(.c) void,
     discarded: *const fn (?*anyopaque, ?*Proxy) callconv(.c) void,
 };
 
