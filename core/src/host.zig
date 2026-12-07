@@ -96,6 +96,7 @@ pub const FileChange = struct {
     path: Path = .{},
 
     pub const Kind = enum(u8) {
+        /// The path is there; a host may report one new path more than once.
         added,
         removed,
         modified,
