@@ -1,8 +1,6 @@
 const zui = @import("zui");
 const zui_webgl = @import("zui_webgl");
 
-/// A context of images alone, with the corner shapes and image handles
-/// `zui_webgl.Renderer` draws.
 pub const ImageUi = zui.Context(.{
     .ImageHandle = zui_webgl.Renderer.ImageHandle,
     .corner_shapes = zui_webgl.Renderer.zui_corner_shapes,
@@ -12,8 +10,7 @@ pub const ImageUi = zui.Context(.{
 pub const viewport: [2]f32 = .{ 112, 48 };
 pub const image_size: [2]u32 = .{ 4, 4 };
 
-/// The image's texels, the top row first, sRGB-encoded with straight
-/// alpha: opaque primaries and greys, and a translucent row.
+/// The top row first, sRGB-encoded with straight alpha.
 pub const texels: [image_size[0] * image_size[1]][4]u8 = .{
     .{ 255, 0, 0, 255 },    .{ 0, 255, 0, 255 },     .{ 0, 0, 255, 255 },    .{ 255, 255, 255, 255 },
     .{ 0, 0, 0, 255 },      .{ 128, 128, 128, 255 }, .{ 255, 255, 0, 255 },  .{ 0, 255, 255, 255 },
@@ -21,14 +18,6 @@ pub const texels: [image_size[0] * image_size[1]][4]u8 = .{
     .{ 200, 120, 40, 255 }, .{ 40, 200, 120, 255 },  .{ 120, 40, 200, 255 }, .{ 250, 250, 250, 255 },
 };
 
-/// The image drawn at its own size, scaled up eightfold, and stretched,
-/// tinted and rounded, over a slate that shows through its translucent row.
-///
-/// ```zig
-/// var ui: image_frame.ImageUi = try .init(gpa, io);
-/// const image = try renderer.makeImage(.{ .size = image_frame.image_size, .rgba = std.mem.sliceAsBytes(&image_frame.texels) });
-/// try renderer.zuiSubmit(surface, image_frame.declare(&ui, image));
-/// ```
 pub fn declare(ui: *ImageUi, image: zui_webgl.Renderer.ImageHandle) *const ImageUi.Frame {
     ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = viewport } });
     ui.open(.{

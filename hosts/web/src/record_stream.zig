@@ -2,10 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_wire = @import("zui_wire");
 
-/// The browser's end of the records going back to a `zui_wire.Host`: the
-/// page appends its events to `builder` and measures the canvas, and
-/// `take` writes what to send, as `zui_wire.Client` sends it. Memory is
-/// reserved by `init`.
+/// The browser's end of the records that go back to a `zui_wire.Host`.
 ///
 /// ```zig
 /// var records: RecordStream(Ui) = try .init(gpa, .{});
@@ -18,21 +15,16 @@ pub fn RecordStream(comptime Ui: type) type {
         const Self = @This();
 
         pub const Options = struct {
-            /// The fonts this end draws with, `zui_wire.fingerprintOf(&text)`,
-            /// written in the stream's header.
+            /// `zui_wire.fingerprintOf(&text)` of the fonts this end draws with.
             fingerprint: ?u64 = null,
         };
 
         pub const TakeError = error{
-            /// The record did not fit the bytes reserved for one, which
-            /// `messageBytes` makes room for; its events were dropped and
-            /// counted in `dropped_events`.
+            /// The record's events were dropped and counted in `dropped_events`.
             RecordTooLarge,
         };
 
         builder: zui.RecordBuilder,
-        /// Since `init`, events past the builder's room, and events in
-        /// records too large to send.
         dropped_events: u32 = 0,
         encoder: zui_wire.Encoder(Ui),
         message: []u8,
@@ -43,8 +35,7 @@ pub fn RecordStream(comptime Ui: type) type {
         const header_bytes_most = 16;
         const kind_params_and_count_bytes_most = 48;
 
-        /// Room for a header and a record of every event the builder holds,
-        /// each written at most twice its size in memory, and its text.
+        /// An event is written in at most twice its size in memory.
         pub fn messageBytes() usize {
             return header_bytes_most + kind_params_and_count_bytes_most + 2 * @sizeOf(zui.Event) * @as(usize, Ui.limits.max_events_per_frame) + recordTextBytes();
         }
@@ -75,18 +66,14 @@ pub fn RecordStream(comptime Ui: type) type {
             gpa.free(self.builder.event_buffer);
         }
 
-        /// The canvas's size in layout units, and physical pixels per unit,
-        /// the same on both axes.
+        /// `viewport` is in layout units, and `scale` is physical pixels per unit.
         pub fn measure(self: *Self, viewport: [2]f32, scale: f32) void {
             self.builder.params.viewport = viewport;
             self.builder.params.scale = @splat(scale);
         }
 
-        /// The bytes to send, valid until the next `take`: the stream's
-        /// header before the first record, then a record at `now` of the
-        /// events appended since the last, or null when there are none and
-        /// the viewport and scale are as last sent, since the host counts
-        /// the time on itself.
+        /// The bytes to send, valid until the next `take`. Null when there are no
+        /// events and the viewport and scale are as last sent.
         pub fn take(self: *Self, now: zui.Instant) TakeError!?[]const u8 {
             self.builder.params.now = now;
             const params = self.builder.params;

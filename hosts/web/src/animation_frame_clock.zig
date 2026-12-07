@@ -1,13 +1,10 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// A page's frame clock, kept from the timestamps of its animation
-/// frames, which the browser gives at the start of each of the display's
-/// frames. A frame is shown by the first animation frame whose timestamp
-/// is not before the instant it was presented: what the page draws after
-/// one frame began reaches the screen with the next.
-///
-/// Every call may come from any thread.
+/// A page's frame clock, kept from the timestamps of its animation frames.
+/// The first animation frame that begins once a frame was presented shows it:
+/// what the page draws during one frame reaches the screen with the next.
+/// Any thread may call any method.
 pub const AnimationFrameClock = struct {
     lock: std.atomic.Mutex = .unlocked,
     latest_animation_frame_at: ?zui.Instant = null,
@@ -15,21 +12,17 @@ pub const AnimationFrameClock = struct {
     unanswered_frame: ?PresentedFrame = null,
     shown: ?zui.FrameShown = null,
 
-    /// How long a frame may go unanswered before the page is taken to show
-    /// nothing, as a covered page does, and takes frames only for input.
+    /// A frame unanswered for longer means the page shows nothing, as a covered
+    /// page does. The clock is then ready only for input.
     pub const answer_expected_within_ns = 100 * std.time.ns_per_ms;
-    /// The shortest interval between animation frames taken for a display's
-    /// refresh, 500 Hz; a shorter one is two callbacks of the same frame.
+    /// 500 Hz. A shorter interval is two callbacks of the same frame.
     pub const shortest_refresh_ns = 2 * std.time.ns_per_ms;
-    /// The longest, 20 Hz; a longer one spans a page that was hidden or
-    /// throttled, not a refresh.
+    /// 20 Hz. A longer interval spans a hidden or throttled page.
     pub const longest_refresh_ns = 50 * std.time.ns_per_ms;
 
     const PresentedFrame = struct { number: u64, at: zui.Instant };
 
-    /// An animation frame began at `at`. It measures the refresh from the
-    /// frames before, and reports shown the frame presented before it
-    /// began. True while a frame is still waiting for one.
+    /// True while a presented frame still waits for an animation frame.
     pub fn animationFrame(self: *AnimationFrameClock, at: zui.Instant) bool {
         self.acquire();
         defer self.lock.unlock();
@@ -43,41 +36,34 @@ pub const AnimationFrameClock = struct {
         return self.unanswered_frame != null;
     }
 
-    /// Frame `number` is presented at `at`; the next animation frame to
-    /// begin after `at` shows it.
     pub fn presenting(self: *AnimationFrameClock, number: u64, at: zui.Instant) void {
         self.acquire();
         defer self.lock.unlock();
         self.unanswered_frame = .{ .number = number, .at = at };
     }
 
-    /// Forgets the frame waiting for an animation frame, as a hidden page,
-    /// which shows none, never answers it.
+    /// For a hidden page, which never answers it.
     pub fn forgetUnansweredFrame(self: *AnimationFrameClock) void {
         self.acquire();
         defer self.lock.unlock();
         self.unanswered_frame = null;
     }
 
-    /// Whether a frame has been presented that no animation frame has
-    /// answered.
     pub fn hasUnansweredFrame(self: *AnimationFrameClock) bool {
         self.acquire();
         defer self.lock.unlock();
         return self.unanswered_frame != null;
     }
 
-    /// The first animation frame after `instant`, or null before the
-    /// refresh has been measured.
+    /// Null before the refresh has been measured.
     pub fn nextAnimationFrameAfter(self: *AnimationFrameClock, instant: zui.Instant) ?zui.Instant {
         self.acquire();
         defer self.lock.unlock();
         return self.nextAnimationFrameAfterLocked(instant);
     }
 
-    /// The clock as `zui.FrameClock` reports it at `now`: ready unless the
-    /// last frame is unanswered, or, once an answer is overdue, unless
-    /// `input_waits`.
+    /// Ready unless the last frame is unanswered. After
+    /// `answer_expected_within_ns`, `input_waits` makes it ready too.
     pub fn read(self: *AnimationFrameClock, now: zui.Instant, input_waits: bool) zui.FrameClock {
         self.acquire();
         defer self.lock.unlock();

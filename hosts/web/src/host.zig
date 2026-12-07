@@ -4,35 +4,28 @@ const browser_input = @import("browser_input.zig");
 const SteppedIo = @import("stepped_io.zig").SteppedIo;
 const AnimationFrameClock = @import("animation_frame_clock.zig").AnimationFrameClock;
 
-/// When the platform takes the host's next turn, as the host last asked.
-/// Each schedule replaces the one before.
+/// When the platform takes the next turn. Each schedule replaces the one before.
 pub const Schedule = union(enum) {
-    /// On the page's next animation frame.
     animation_frame,
-    /// At an instant on the platform's clock.
+    /// On the platform's clock.
     timer: zui.Instant,
-    /// Not until the page's input, or a wake, arrives.
+    /// Not until input or a wake arrives.
     input,
-    /// Never again: the run is over.
     ended,
 };
 
-/// The host's turns, as the platform's event loop takes them: each is a
-/// poll and a step of the application, and ends by scheduling the next.
+/// Each turn polls and steps the application, then schedules the next.
 pub const Turns = struct {
     host: *anyopaque,
     takeFn: *const fn (*anyopaque) anyerror!void,
 
-    /// Takes one turn, which schedules the next before it returns.
     pub fn take(self: Turns) anyerror!void {
         return self.takeFn(self.host);
     }
 };
 
-/// A `PointerEvent` as the page reads it: its `pointerId`, its
-/// `pointerType` as `browser_input.BrowserPointerKind` numbers it, its
-/// place in CSS pixels from the canvas's top-left, its pressure from 0 to
-/// 1, its tilt in degrees and its `timeStamp`.
+/// A `PointerEvent`. `kind` is 0 for a mouse, 1 for touch and 2 for a pen.
+/// `position` is in CSS pixels from the canvas's top-left.
 pub const BrowserPointer = struct {
     id: u32,
     kind: u32,
@@ -42,15 +35,9 @@ pub const BrowserPointer = struct {
     at_milliseconds: f64,
 };
 
-/// The settings the page reads from its media queries, `navigator.language`,
-/// the document's direction and root font size, the window's focus, the
-/// `AccentColor` system color and the battery, each field named as the
-/// `zui.EnvironmentChange` it becomes. Until the page says otherwise, each
-/// is `zui.Environment`'s default; the first record reports every field.
-///
-/// The page sends each as text: a `bool` as `"true"` or `"false"`, an enum
-/// by its tag name, a locale as its BCP 47 tag, a color as `#rrggbb` or
-/// `"none"`, a text scale as a finite decimal above 0.
+/// The page's settings, which it sends as text: a `bool` as `"true"` or
+/// `"false"`, an enum by its tag name, a locale as its BCP 47 tag, a color as
+/// `#rrggbb` or `"none"`, a text scale as a finite decimal above 0.
 ///
 /// ```zig
 /// host.changeSetting("theme", "dark");
@@ -73,8 +60,7 @@ pub const PageEnvironment = struct {
 
     const Setting = std.meta.FieldEnum(PageEnvironment);
 
-    /// Sets the setting `name` to the value `text` names; false, and
-    /// nothing changed, when it names no setting or no value of it.
+    /// False, with nothing changed, for an unknown name or value.
     pub fn set(self: *PageEnvironment, name: []const u8, text: []const u8) bool {
         const setting = std.meta.stringToEnum(Setting, name) orelse return false;
         switch (setting) {
@@ -103,7 +89,7 @@ pub const PageEnvironment = struct {
         return if (std.math.isFinite(scale) and scale > 0) scale else null;
     }
 
-    /// The accent `#rrggbb` or `"none"` names; null when `text` is neither.
+    /// The outer null refuses `text`; the inner null is `"none"`.
     fn colorOrNone(text: []const u8) ??zui.Color {
         if (std.mem.eql(u8, text, "none")) return @as(?zui.Color, null);
         if (text.len != 7 or text[0] != '#') return null;
@@ -112,8 +98,7 @@ pub const PageEnvironment = struct {
         return zui.Color.rgb(hex);
     }
 
-    /// A tag longer than `zui.Locale` holds keeps the subtags that fit,
-    /// so `"en-US-x-twain"` cut short is still `"en-US"`, never `"en-US-x-tw"`.
+    /// `"en-US-x-twain-and-tom-sawyer" -> "en-US-x-twain-and-tom"`
     fn localeKeepingWholeSubtags(language_tag: []const u8) ?zui.Locale {
         if (language_tag.len == 0) return null;
         var kept = language_tag;
@@ -124,38 +109,23 @@ pub const PageEnvironment = struct {
     }
 };
 
-/// The browser's host: a pushed host, whose loop is the page's event loop,
-/// with its window half over a platform that `Platform` is. The platform
-/// hands the host the canvas, its size and its events, and takes the
-/// host's turns when the host schedules them; the host turns them into
-/// records, `.web` surfaces and the cursor. Every field has a default, so
-/// `zui_app` makes it.
+/// A host whose loop is the page's event loop, which `Platform` runs.
 ///
 /// `Platform` declares:
-/// - `now(*Platform) zui.Instant`, the page's clock;
-/// - `schedule(*Platform, zui_web.Schedule) void`, when to take the next turn;
-/// - `wake(*Platform) void`, from any thread: take a turn at once;
-/// - `showCursor(*Platform, zui.Cursor) void`, the canvas's cursor;
-/// - `run(*Platform, zui_web.Turns) !void`, or `noreturn`: the event
-///   loop, taking each turn as scheduled until the run is over;
-/// - `showTextInput(*Platform, ?[4]f32) void`: the caret's x, y, width
-///   and height in CSS pixels from the canvas's top-left, where the page
-///   places the field its IME composes in, or null to take it away;
-/// - `writeClipboard(*Platform, []const u8) void`, UTF-8 to copy;
-/// - `readClipboard(*Platform, u32) void`: read the clipboard, answering
-///   `answerClipboardRead` or `failClipboardRead` with that id later;
-/// - `openUrl(*Platform, []const u8) void`, a URL `zui.isOpenableUrl` took;
-/// - `watchAnimationFrame(*Platform) void`: tell the host of the next
-///   animation frame, `animationFrame` below, without taking a turn, so a
-///   frame drawn in a turn that no animation frame takes is still
-///   answered.
-///
-/// The host keeps a frame clock from the animation frames it is told of
-/// (`zui_web.AnimationFrameClock`): a frame is shown by the first
-/// animation frame that begins after it was presented, and the page takes
-/// no frame until the last one is shown, or its answer is 100 ms overdue
-/// and input has arrived. `zuiPresenting` reads the platform's clock, so
-/// it is called on the thread that takes the turns.
+/// - `now`: the page's clock.
+/// - `schedule`: when to take the next turn.
+/// - `wake`, from any thread: take a turn, or call `answerWake`, on the thread
+///   that takes the turns.
+/// - `showCursor`: the canvas's cursor.
+/// - `run`: the event loop, which takes each turn as scheduled until `.ended`.
+/// - `showTextInput`: the caret's x, y, width and height in CSS pixels from
+///   the canvas's top-left, or null to hide the text field.
+/// - `writeClipboard`: valid UTF-8 to copy.
+/// - `readClipboard`: call `answerClipboardRead` or `failClipboardRead` with
+///   the same id later.
+/// - `openUrl`: a URL that `zui.isOpenableUrl` accepts.
+/// - `watchAnimationFrame`: call `animationFrame` on the next animation frame,
+///   without taking a turn.
 ///
 /// ```zig
 /// const Host = zui_web.HostOn(WorkerPlatform);
@@ -174,14 +144,11 @@ pub fn HostOn(comptime Platform: type) type {
 
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.web);
 
-        /// Events the page can deliver between two polls; what does not
-        /// fit is dropped and counted in the next record.
+        /// The most events held between two polls.
         pub const inbox_event_capacity = 256;
-        /// Bytes of typed text the page can deliver between two polls.
+        /// The most bytes of typed text held between two polls.
         pub const inbox_text_capacity = 1024;
-        /// The most UTF-8 copied to the clipboard, or read from it whole.
         pub const clipboard_text_capacity = 64 * 1024;
-        /// The longest URL handed to the page.
         pub const url_capacity = 8 * 1024;
 
         platform: Platform = .{},
@@ -191,18 +158,15 @@ pub fn HostOn(comptime Platform: type) type {
         inbox: Inbox = .{},
         shown_cursor: ?zui.Cursor = null,
         shown_text_input: ?[4]f32 = null,
-        /// The zoom of the last poll, which places the caret in CSS pixels.
         css_pixels_per_unit: f32 = 1,
         pending_clipboard_read: ?PendingClipboardRead = null,
         clipboard_reads: u32 = 0,
         context_lost: bool = false,
         page_shown: bool = true,
         frame_clock: AnimationFrameClock = .{},
-        /// The platform asked for a redraw since the last poll.
         redraw_requested: bool = false,
         surfaces_suspended: bool = false,
         page_environment: PageEnvironment = .{},
-        /// Null until the first poll reports every setting.
         reported_environment: ?PageEnvironment = null,
         woken: std.atomic.Value(bool) = .init(false),
         scheduled: Schedule = .input,
@@ -214,9 +178,7 @@ pub fn HostOn(comptime Platform: type) type {
 
         const PendingClipboardRead = struct { id: u32, request: zui.ServiceRequest, sink: zui.ServiceSink };
 
-        /// Copies through the page's `navigator.clipboard`, and reads from
-        /// it, the answer published into the sink on a later turn. One read
-        /// at a time: another while one waits is `Busy`.
+        /// One read at a time: another while one waits is `Busy`.
         pub const zuiClipboard = struct {
             pub fn write(host: *Self, text: []const u8) zui.ServiceError!void {
                 if (text.len > clipboard_text_capacity) return error.TooLarge;
@@ -232,7 +194,6 @@ pub fn HostOn(comptime Platform: type) type {
             }
         };
 
-        /// Opens a URL in a new tab, through the page.
         pub const zuiOpenUrl = struct {
             pub fn open(host: *Self, url: []const u8) zui.ServiceError!void {
                 if (url.len > url_capacity) return error.TooLarge;
@@ -242,14 +203,12 @@ pub fn HostOn(comptime Platform: type) type {
             }
         };
 
-        /// The page read the clipboard for read `id`: `text` is what fit
-        /// the module's buffer, of `whole_bytes` the clipboard held.
+        /// `text` is what was kept of the clipboard's `whole_bytes`.
         pub fn answerClipboardRead(self: *Self, id: u32, text: []const u8, whole_bytes: usize) void {
             const pending = self.takeClipboardRead(id) orelse return;
             self.publish(pending, .{ .clipboard_text = text }, std.math.lossyCast(u32, whole_bytes -| text.len));
         }
 
-        /// The page could not read the clipboard for read `id`.
         pub fn failClipboardRead(self: *Self, id: u32, failure: zui.ServiceFailure) void {
             const pending = self.takeClipboardRead(id) orelse return;
             self.publish(pending, .{ .failed = failure }, 0);
@@ -271,20 +230,18 @@ pub fn HostOn(comptime Platform: type) type {
         const runs_forever = Run == noreturn;
 
         const Inbox = struct {
-            /// Positions are in CSS pixels until a poll converts them.
-            events: [inbox_event_capacity]zui.Event = undefined,
+            events_in_css_pixels: [inbox_event_capacity]zui.Event = undefined,
             event_count: usize = 0,
             text: [inbox_text_capacity]u8 = undefined,
             text_len: usize = 0,
             dropped_events: u32 = 0,
             dropped_text_bytes: u32 = 0,
 
-            /// A move following a move of the same pointer replaces it, and a
-            /// full inbox drops its oldest move to make room, so no press or
-            /// release is lost to a flood of moves.
+            /// A full inbox drops its oldest move, so a flood of moves loses no press or
+            /// release.
             fn push(self: *Inbox, event: zui.Event) void {
                 if (event == .pointer_move and self.event_count > 0) {
-                    const last = &self.events[self.event_count - 1];
+                    const last = &self.events_in_css_pixels[self.event_count - 1];
                     if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {
                         last.* = event;
                         return;
@@ -294,13 +251,13 @@ pub fn HostOn(comptime Platform: type) type {
                     self.dropped_events +|= 1;
                     return;
                 }
-                self.events[self.event_count] = event;
+                self.events_in_css_pixels[self.event_count] = event;
                 self.event_count += 1;
             }
 
             fn makeRoom(self: *Inbox) bool {
                 if (self.event_count < inbox_event_capacity) return true;
-                const queued = self.events[0..self.event_count];
+                const queued = self.events_in_css_pixels[0..self.event_count];
                 const oldest_move = for (queued, 0..) |kept, index| {
                     if (kept == .pointer_move) break index;
                 } else return false;
@@ -326,9 +283,6 @@ pub fn HostOn(comptime Platform: type) type {
             }
         };
 
-        /// Starts the driver on the first turn after the canvas was given,
-        /// and takes turns in the platform's event loop until a step ends
-        /// the run, stopping the driver then.
         pub fn zuiRun(self: *Self, io: std.Io, _: zui.WindowOptions, driver: zui.Driver) if (runs_forever) noreturn else anyerror!void {
             self.begin(io, driver);
             if (comptime runs_forever) {
@@ -350,7 +304,6 @@ pub fn HostOn(comptime Platform: type) type {
             return self.canvas != null and !self.context_lost;
         }
 
-        /// What the platform's `run` takes each turn through.
         pub fn turns(self: *Self) Turns {
             return .{ .host = self, .takeFn = takeTurn };
         }
@@ -383,8 +336,8 @@ pub fn HostOn(comptime Platform: type) type {
             self.scheduleTurn(self.scheduleAfter(next, stepped));
         }
 
-        /// A wake from a task, which runs only inside a step, or page
-        /// input that arrived while it ran, makes the next turn due at once.
+        /// Tasks run only inside a step, so the next turn comes by the first task's
+        /// wake.
         fn scheduleAfter(self: *const Self, next: zui.NextFrame, stepped: ?*SteppedIo) Schedule {
             var sooner = next;
             if (stepped) |stepped_io| {
@@ -432,8 +385,6 @@ pub fn HostOn(comptime Platform: type) type {
             }
         }
 
-        /// Something the page delivered needs a turn: on the next animation
-        /// frame, unless one is due by then.
         fn needTurn(self: *Self) void {
             switch (self.phase) {
                 .not_running, .ended => return,
@@ -442,9 +393,7 @@ pub fn HostOn(comptime Platform: type) type {
             if (self.scheduled != .animation_frame) self.scheduleTurn(.animation_frame);
         }
 
-        /// The canvas the page transferred, by the id it gave it, with its
-        /// size in CSS pixels and `devicePixelRatio`. The driver starts on
-        /// the turn after it arrives.
+        /// The driver starts on the first turn after the canvas arrives.
         pub fn attachCanvas(self: *Self, id: u32, css_size: [2]f32, device_pixel_ratio: f32) void {
             self.canvas = id;
             self.canvas_css_size = css_size;
@@ -452,8 +401,6 @@ pub fn HostOn(comptime Platform: type) type {
             self.needTurn();
         }
 
-        /// The canvas's new size in CSS pixels, or `devicePixelRatio`; a
-        /// change of either is a redraw in the next record.
         pub fn resize(self: *Self, css_size: [2]f32, device_pixel_ratio: f32) void {
             const changed = !std.meta.eql(self.canvas_css_size, css_size) or self.device_pixel_ratio != device_pixel_ratio;
             self.canvas_css_size = css_size;
@@ -462,46 +409,34 @@ pub fn HostOn(comptime Platform: type) type {
             self.needTurn();
         }
 
-        /// An animation frame of the page began at `at_milliseconds` on its
-        /// clock, the timestamp its callback is given: the frame clock
-        /// measures the refresh from it and shows the frame presented
-        /// before it. From the animation frame that takes a turn, before
-        /// the turn. True while a frame still waits for another animation
-        /// frame, which the platform's `watchAnimationFrame` is then asked
-        /// for again.
+        /// Takes the timestamp the animation frame's callback was given, before the
+        /// turn that frame takes. True asks for another animation frame.
         pub fn animationFrame(self: *Self, at_milliseconds: f64) bool {
             const awaits_another = self.frame_clock.animationFrame(browser_input.instant(at_milliseconds));
             return awaits_another and self.page_shown;
         }
 
-        /// `webglcontextlost`: the surfaces are suspended on the next turn.
+        /// Call on `webglcontextlost`.
         pub fn loseContext(self: *Self) void {
             self.context_lost = true;
             self.needTurn();
         }
 
-        /// `webglcontextrestored`: the surfaces resume on the next turn, and
-        /// its record asks for a redraw.
+        /// Call on `webglcontextrestored`.
         pub fn restoreContext(self: *Self) void {
             self.context_lost = false;
             self.redraw_requested = true;
             self.needTurn();
         }
 
-        /// One of the page's settings, `PageEnvironment.set`'s `name` and
-        /// `text`, reported in the next record when it changed. One the
-        /// host does not know is left out.
+        /// Ignores what `PageEnvironment.set` refuses.
         pub fn changeSetting(self: *Self, name: []const u8, text: []const u8) void {
             const before = self.page_environment;
             if (!self.page_environment.set(name, text)) return;
             if (!std.meta.eql(before, self.page_environment)) self.needTurn();
         }
 
-        /// `document.visibilityState`: a page hidden is `suspend` in the
-        /// next record, after which the surfaces are suspended and nothing
-        /// is drawn, and one shown again is `resume`, its surfaces resumed,
-        /// and a redraw. A hidden page shows no frame, so the one awaiting
-        /// an animation frame is forgotten.
+        /// Call when `document.visibilityState` changes.
         pub fn showPage(self: *Self, shown: bool) void {
             if (shown == self.page_shown) return;
             self.page_shown = shown;
@@ -509,36 +444,28 @@ pub fn HostOn(comptime Platform: type) type {
             self.deliver(.{ .lifecycle = if (shown) .@"resume" else .@"suspend" });
         }
 
-        /// A button pressed, `MouseEvent.button`; one zui has no
-        /// `zui.Button` for is left out.
         pub fn pointerDown(self: *Self, pointer: BrowserPointer, browser_button: u32) void {
             const pressed = browser_input.button(browser_button) orelse return;
             self.deliver(.{ .pointer_down = .{ .pointer = pointerOf(pointer), .button = pressed } });
         }
 
-        /// A button released, `MouseEvent.button`.
         pub fn pointerUp(self: *Self, pointer: BrowserPointer, browser_button: u32) void {
             const released = browser_input.button(browser_button) orelse return;
             self.deliver(.{ .pointer_up = .{ .pointer = pointerOf(pointer), .button = released } });
         }
 
-        /// `pointermove`, hovering or pressed.
         pub fn pointerMove(self: *Self, pointer: BrowserPointer) void {
             self.deliver(.{ .pointer_move = .{ .pointer = pointerOf(pointer) } });
         }
 
-        /// The browser took the pointer, as `pointercancel` says.
         pub fn pointerCancel(self: *Self, browser_pointer_id: u32, browser_kind: u32) void {
             self.deliver(.{ .pointer_cancel = browser_input.pointerId(browser_input.pointerKind(browser_kind), browser_pointer_id) });
         }
 
-        /// A hovering pointer left the canvas.
         pub fn pointerLeave(self: *Self, browser_pointer_id: u32, browser_kind: u32) void {
             self.deliver(.{ .pointer_leave = browser_input.pointerId(browser_input.pointerKind(browser_kind), browser_pointer_id) });
         }
 
-        /// A `WheelEvent`'s place in CSS pixels, its deltas and their
-        /// `deltaMode`.
         pub fn wheel(self: *Self, css_position: [2]f32, delta: [2]f32, browser_delta_mode: u32, at_milliseconds: f64) void {
             self.deliver(.{ .wheel = .{
                 .position = css_position,
@@ -547,8 +474,8 @@ pub fn HostOn(comptime Platform: type) type {
             } });
         }
 
-        /// A `KeyboardEvent`'s `key` and `code`, with the modifiers held as
-        /// `browser_input.modifiers` reads them.
+        /// `browser_modifier_bits` are `shiftKey`, `ctrlKey`, `altKey` and `metaKey`,
+        /// from the lowest bit.
         pub fn key(self: *Self, down: bool, browser_key: []const u8, code: []const u8, browser_modifier_bits: u32, repeat: bool, at_milliseconds: f64) void {
             const event: zui.KeyEvent = .{
                 .key = browser_input.logicalKey(browser_key, code),
@@ -560,7 +487,6 @@ pub fn HostOn(comptime Platform: type) type {
             self.deliver(if (down) .{ .key_down = event } else .{ .key_up = event });
         }
 
-        /// Committed UTF-8.
         pub fn typed(self: *Self, utf8: []const u8) void {
             self.inbox.pushText(utf8);
             self.needTurn();
@@ -583,10 +509,6 @@ pub fn HostOn(comptime Platform: type) type {
             };
         }
 
-        /// The settings that changed since the last poll, every one the
-        /// first time, then the page's events since the last poll, in
-        /// layout units: CSS pixels over the application's zoom. The scale
-        /// is `devicePixelRatio`.
         pub fn zuiPoll(self: *Self, window: zui.WindowId, record: *zui.RecordBuilder) bool {
             std.debug.assert(window == .main);
             const css_pixels_per_unit = record.params.zoom;
@@ -599,7 +521,7 @@ pub fn HostOn(comptime Platform: type) type {
                 .scale = @splat(self.device_pixel_ratio),
             });
             self.reportEnvironment(record);
-            for (self.inbox.events[0..self.inbox.event_count]) |queued| {
+            for (self.inbox.events_in_css_pixels[0..self.inbox.event_count]) |queued| {
                 const converted = inLayoutUnits(queued, css_pixels_per_unit);
                 switch (converted) {
                     .text => |text| record.appendText(text),
@@ -616,18 +538,13 @@ pub fn HostOn(comptime Platform: type) type {
             return true;
         }
 
-        /// What the page's animation frames say: the next one as the
-        /// record's `predicted` too, the refresh measured between them, and
-        /// the last frame shown by one. Not `ready` while the last frame
-        /// awaits the animation frame that shows it, until an answer is
-        /// 100 ms overdue and input has arrived.
         pub fn zuiFrameClock(self: *Self, window: zui.WindowId) zui.FrameClock {
             std.debug.assert(window == .main);
             return self.frame_clock.read(self.platform.now(), self.inbox.event_count > 0);
         }
 
-        /// The frame is shown by the first animation frame that begins from
-        /// now on.
+        /// Call on the thread that takes the turns: `performance.now()` has a
+        /// different origin in each worker.
         pub fn zuiPresenting(self: *Self, window: zui.WindowId, frame: zui.PresentedFrame) void {
             std.debug.assert(window == .main);
             self.frame_clock.presenting(frame.frame, self.platform.now());
@@ -647,22 +564,21 @@ pub fn HostOn(comptime Platform: type) type {
         fn inLayoutUnits(queued: zui.Event, css_pixels_per_unit: f32) zui.Event {
             var converted = queued;
             switch (converted) {
-                .pointer_down, .pointer_up => |*press| scalePosition(&press.pointer.position, css_pixels_per_unit),
-                .pointer_move => |*move| scalePosition(&move.pointer.position, css_pixels_per_unit),
+                .pointer_down, .pointer_up => |*press| divideByZoom(&press.pointer.position, css_pixels_per_unit),
+                .pointer_move => |*move| divideByZoom(&move.pointer.position, css_pixels_per_unit),
                 .wheel => |*scroll| {
-                    scalePosition(&scroll.position, css_pixels_per_unit);
-                    scalePosition(&scroll.delta, css_pixels_per_unit);
+                    divideByZoom(&scroll.position, css_pixels_per_unit);
+                    divideByZoom(&scroll.delta, css_pixels_per_unit);
                 },
                 else => {},
             }
             return converted;
         }
 
-        fn scalePosition(position: *[2]f32, css_pixels_per_unit: f32) void {
+        fn divideByZoom(position: *[2]f32, css_pixels_per_unit: f32) void {
             position.* = .{ position[0] / css_pixels_per_unit, position[1] / css_pixels_per_unit };
         }
 
-        /// Wakes from any thread through the platform's `wake`.
         pub fn zuiWaker(self: *Self) zui.Waker {
             return .{ .context = self, .wakeFn = wake };
         }
@@ -673,15 +589,11 @@ pub fn HostOn(comptime Platform: type) type {
             self.platform.wake();
         }
 
-        /// On the thread that takes the turns, after the platform's `wake`
-        /// reached it: a turn on the next animation frame, unless the wake
-        /// came inside a turn, which already made the next one due.
+        /// Call on the thread that takes the turns, after the platform's `wake`.
         pub fn answerWake(self: *Self) void {
             if (self.woken.load(.acquire)) self.needTurn();
         }
 
-        /// The canvas the page attached, by its id, at its size in CSS
-        /// pixels times `devicePixelRatio`.
         pub fn zuiSurface(self: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
             var pixel_size: [2]u32 = undefined;
@@ -694,8 +606,6 @@ pub fn HostOn(comptime Platform: type) type {
             };
         }
 
-        /// Shows the cursor the frame asks for, and the text field at its
-        /// caret, telling the platform only of what changed.
         pub fn zuiApply(self: *Self, window: zui.WindowId, requests: zui.HostRequests) void {
             std.debug.assert(window == .main);
             if (self.shown_cursor != requests.cursor) {
@@ -753,12 +663,8 @@ fn checkPlatform(comptime Platform: type) void {
 const testing = std.testing;
 const zui_testing = @import("zui_testing");
 
-/// A page in miniature: its event loop takes each turn as the host
-/// scheduled it, waiting on the real clock, unless a test sets the clock
-/// itself and takes the turns.
 const ScriptedPlatform = struct {
     io: std.Io = undefined,
-    /// Set, the clock stands still at it, as a test moves it.
     still_clock: ?zui.Instant = null,
     scheduled: Schedule = .input,
     schedules: u32 = 0,
@@ -774,10 +680,7 @@ const ScriptedPlatform = struct {
     opened_url_len: usize = 0,
     woken: std.Io.Event = .unset,
     quitting: std.atomic.Value(bool) = .init(false),
-    /// Delivered before the next turn.
     surface_change: ?SurfaceChange = null,
-    /// Set, a display of this refresh gives the page an animation frame at
-    /// each multiple of it from `display_origin`, on the real clock.
     display_refresh_ns: ?u64 = null,
     display_origin: zui.Instant = .zero,
     animation_frames_watched: u32 = 0,
@@ -809,8 +712,6 @@ const ScriptedPlatform = struct {
         self.text_input_count += 1;
     }
 
-    /// The page's clipboard, which the scripted page reads back as it was
-    /// written.
     pub fn writeClipboard(self: *ScriptedPlatform, text: []const u8) void {
         @memcpy(self.clipboard[0..text.len], text);
         self.clipboard_len = text.len;
@@ -829,8 +730,6 @@ const ScriptedPlatform = struct {
         self.animation_frames_watched += 1;
     }
 
-    /// What the page answers the read it was asked for, as the browser's
-    /// does on a later message.
     fn answerClipboardRead(self: *ScriptedPlatform, host: *ScriptedHost) void {
         const id = self.clipboard_read orelse return;
         self.clipboard_read = null;
@@ -838,7 +737,6 @@ const ScriptedPlatform = struct {
         host.answerClipboardRead(id, self.clipboard[0..self.clipboard_len], self.clipboard_len);
     }
 
-    /// From any thread: the loop ends before its next turn.
     fn quit(self: *ScriptedPlatform) void {
         self.quitting.store(true, .release);
         self.woken.set(self.io);
@@ -874,8 +772,6 @@ const ScriptedPlatform = struct {
         }
     }
 
-    /// With a display, until its next frame begins, which the host is told
-    /// of as the page does, by the instant it began; without one, no wait.
     fn awaitAnimationFrame(self: *ScriptedPlatform, host: *ScriptedHost) void {
         const refresh_ns = self.display_refresh_ns orelse return;
         const since_origin = self.now().nanoseconds -| self.display_origin.nanoseconds;
@@ -933,8 +829,6 @@ test "the web host's logic keeps the pushed host's contract when hiding the page
     try zui_testing.expectPushedHostConforms(ScriptedHost, &harness, .{ .io = testing.io });
 }
 
-/// A driver whose steps poll the host and answer, in turn, what `answers`
-/// says, the last one again and again.
 const ScriptedDriver = struct {
     host: *ScriptedHost,
     answers: []const ?zui.NextFrame = &.{.on_event},
@@ -1629,8 +1523,6 @@ test "each request of the platform to redraw is one .redraw in the next record" 
     try testing.expectEqual(zui.Event.redraw, driver.events()[0]);
 }
 
-/// What `zui_app` does with a host that keeps a frame clock: it declares a
-/// frame, and tells the host it is presented, only while the clock is ready.
 const FramesDriver = struct {
     host: *ScriptedHost,
     frames_wanted: u32,
@@ -1699,9 +1591,6 @@ test "an animation draws one frame for each animation frame of the display, and 
     try testing.expectEqual(30, clock.shown.?.frame);
 }
 
-/// The scripted web host as a host zui waits on, which the pacing suite
-/// drives: its wait is the page's event loop waiting for the turn the host
-/// scheduled, an animation frame of the display, which the host is told of.
 const PulledScriptedHost = struct {
     web_host: ScriptedHost,
 

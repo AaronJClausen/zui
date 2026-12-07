@@ -1,15 +1,14 @@
 const std = @import("std");
 const Io = std.Io;
 
-/// An `Io` for a loop that owns the clock, as a browser's worker does:
-/// every clock reads the instant the last `step` set, and the tasks
-/// started with `Group.concurrent` take turns on a fixed set of threads,
-/// one at a time and only while the loop waits for them, so a loop given
-/// the same instants and input draws the same frames on any machine. A
-/// task runs as it starts until it first waits, unless every thread is
-/// taken, when it waits for one. The owner starts the threads, each
-/// calling `runThread`, before the first step; `turns` is an `Io` whose
-/// futex the threads block on. Memory is reserved by `init`.
+/// An `Io` for a loop that owns the clock: every clock reads the instant the
+/// last `step` set. Tasks started with `Group.concurrent` run one at a time,
+/// and only while the loop waits for them. So the same instants and input
+/// draw the same frames on any machine.
+///
+/// A task the loop starts runs at once until it first waits, if a thread is
+/// idle. The owner starts the threads before the first step. They block on
+/// the futex of `thread_futex_io`.
 ///
 /// ```zig
 /// var stepped: SteppedIo = try .init(gpa, threaded.io(), .{ .thread_count = 4 });
@@ -25,11 +24,11 @@ const Io = std.Io;
 /// for (threads) |thread| thread.join();
 /// ```
 pub const SteppedIo = struct {
-    turns: Io,
+    thread_futex_io: Io,
     tasks: []Task,
     threads: []Thread,
     clock_nanoseconds: i96 = 0,
-    /// The task whose turn it is, or null while the loop that steps runs.
+    /// Null while the loop that steps runs.
     running: ?*Task = null,
     stepper_turn: std.atomic.Value(u32) = .init(0),
     next_sequence: u64 = 0,
@@ -38,34 +37,28 @@ pub const SteppedIo = struct {
 
     pub const Options = struct {
         thread_count: u32,
-        /// Tasks started and not yet finished, queued for a thread or on one.
+        /// Tasks queued for a thread or on one.
         task_capacity: u32 = 512,
     };
 
     pub const Counts = struct {
         started: u64 = 0,
         finished: u64 = 0,
-        /// Tasks `Group.concurrent` failed with `ConcurrencyUnavailable`:
-        /// every task slot was taken, or their arguments did not fit one.
+        /// No task slot was free, or the arguments did not fit one.
         refused: u64 = 0,
     };
 
-    /// The most bytes of arguments a task is started with.
     pub const context_bytes_most = 256;
     const context_alignment_most: std.mem.Alignment = .@"16";
 
     const Task = struct {
         state: State = .free,
-        /// The order tasks were started in, which orders the turns of
-        /// tasks that woke at the same instant.
         sequence: u64 = 0,
         group: *Io.Group = undefined,
         start: *const fn (context: *const anyopaque) void = undefined,
         context: [context_bytes_most]u8 align(context_alignment_most.toByteUnits()) = undefined,
         thread: ?*Thread = null,
-        /// While sleeping or waiting: when the clock wakes it.
         wake_at: i96 = 0,
-        /// While waiting: the futex it waits on.
         futex: *const u32 = undefined,
         cancelable_wait: bool = false,
         woken: bool = false,
@@ -74,15 +67,15 @@ pub const SteppedIo = struct {
 
         const State = enum { free, queued, sleeping, waiting, running };
 
-        fn sees(task: *const Task) bool {
+        fn hasDeliverableCancel(task: *const Task) bool {
             return task.cancel_requested and task.cancel_protection == .unblocked;
         }
 
         fn runnable(task: *const Task, clock_nanoseconds: i96) bool {
             return switch (task.state) {
                 .free, .running, .queued => false,
-                .sleeping => task.wake_at <= clock_nanoseconds or task.sees(),
-                .waiting => task.woken or task.wake_at <= clock_nanoseconds or (task.cancelable_wait and task.sees()),
+                .sleeping => task.wake_at <= clock_nanoseconds or task.hasDeliverableCancel(),
+                .waiting => task.woken or task.wake_at <= clock_nanoseconds or (task.cancelable_wait and task.hasDeliverableCancel()),
             };
         }
     };
@@ -94,13 +87,13 @@ pub const SteppedIo = struct {
 
     const never: i96 = std.math.maxInt(i96);
 
-    pub fn init(gpa: std.mem.Allocator, turns: Io, options: Options) std.mem.Allocator.Error!SteppedIo {
+    pub fn init(gpa: std.mem.Allocator, thread_futex_io: Io, options: Options) std.mem.Allocator.Error!SteppedIo {
         const tasks = try gpa.alloc(Task, options.task_capacity);
         errdefer gpa.free(tasks);
         @memset(tasks, .{});
         const threads = try gpa.alloc(Thread, options.thread_count);
         @memset(threads, .{});
-        return .{ .turns = turns, .tasks = tasks, .threads = threads };
+        return .{ .thread_futex_io = thread_futex_io, .tasks = tasks, .threads = threads };
     }
 
     pub fn deinit(self: *SteppedIo, gpa: std.mem.Allocator) void {
@@ -112,30 +105,21 @@ pub const SteppedIo = struct {
         return .{ .userdata = self, .vtable = &vtable };
     }
 
-    /// The `SteppedIo` that `stepped_or_not` is the `io()` of, or null
-    /// when it is another `Io`.
-    ///
-    /// ```zig
-    /// if (SteppedIo.behind(io)) |stepped| stepped.step(now_nanoseconds);
-    /// ```
+    /// Null when `stepped_or_not` is another `Io`.
     pub fn behind(stepped_or_not: Io) ?*SteppedIo {
         return if (stepped_or_not.vtable == &vtable) of(stepped_or_not.userdata) else null;
     }
 
-    /// Sets every clock to `now_nanoseconds`, which never goes back, and
-    /// gives each task whose sleep has ended, or that was woken or started,
-    /// its turn until every task waits for a later instant or another task.
+    /// Moves the clock to `now_nanoseconds`, never back, and runs the tasks until
+    /// each waits for a later instant or another task.
     pub fn step(self: *SteppedIo, now_nanoseconds: i96) void {
         std.debug.assert(self.running == null);
         self.clock_nanoseconds = @max(self.clock_nanoseconds, now_nanoseconds);
         self.takeTurns();
     }
 
-    /// The instant the next `step` must reach for a task to take its turn:
-    /// now if a task was woken since the last, else the earliest a sleep or
-    /// a wait with a timeout ends; null if every task waits on another, or
-    /// none is left. Tasks run only inside a step, so a loop that sleeps
-    /// between steps must wake by then.
+    /// Tasks run only while the loop waits for them, so call `step` by this
+    /// instant. Null when no task waits for one.
     pub fn nextWakeNanoseconds(self: *const SteppedIo) ?i96 {
         var earliest: i96 = never;
         for (self.tasks) |*task| {
@@ -145,24 +129,22 @@ pub const SteppedIo = struct {
         return if (earliest == never) null else earliest;
     }
 
-    /// The body of the thread the owner started for `index`: it runs each
-    /// task given to it, in turns, until `stopThreads`.
+    /// The body of thread `index`, which returns after `stopThreads`.
     pub fn runThread(self: *SteppedIo, index: usize) void {
         const thread = &self.threads[index];
         while (true) {
-            awaitTurn(self.turns, &thread.turn);
+            awaitTurn(self.thread_futex_io, &thread.turn);
             const task = thread.task orelse return;
             task.start(&task.context);
             self.retire(task);
-            handTurn(self.turns, &self.stepper_turn);
+            handTurn(self.thread_futex_io, &self.stepper_turn);
         }
     }
 
-    /// Ends every thread's `runThread`, once no task is left: after
-    /// every group has been awaited or canceled.
+    /// Call only after every group has been awaited or canceled.
     pub fn stopThreads(self: *SteppedIo) void {
         for (self.tasks) |*task| std.debug.assert(task.state == .free);
-        for (self.threads) |*thread| handTurn(self.turns, &thread.turn);
+        for (self.threads) |*thread| handTurn(self.thread_futex_io, &thread.turn);
     }
 
     fn takeTurns(self: *SteppedIo) void {
@@ -172,15 +154,12 @@ pub const SteppedIo = struct {
             task.woken = false;
             task.thread.?.task = task;
             self.running = task;
-            handTurn(self.turns, &task.thread.?.turn);
-            awaitTurn(self.turns, &self.stepper_turn);
+            handTurn(self.thread_futex_io, &task.thread.?.turn);
+            awaitTurn(self.thread_futex_io, &self.stepper_turn);
             self.running = null;
         }
     }
 
-    /// The runnable task that woke first, or of those that woke together
-    /// the one started first; a queued task runs only once a thread is
-    /// idle, and counts as woken now.
     fn nextTurn(self: *SteppedIo) ?*Task {
         const thread_idle = self.idleThread() != null;
         var next: ?*Task = null;
@@ -216,20 +195,18 @@ pub const SteppedIo = struct {
         }
     }
 
-    /// From a task: lets the loop that steps, and the tasks after it, run
-    /// until this task is given its turn again.
     fn yieldTurn(self: *SteppedIo, task: *Task) void {
-        handTurn(self.turns, &self.stepper_turn);
-        awaitTurn(self.turns, &task.thread.?.turn);
+        handTurn(self.thread_futex_io, &self.stepper_turn);
+        awaitTurn(self.thread_futex_io, &task.thread.?.turn);
     }
 
-    fn handTurn(turns: Io, turn: *std.atomic.Value(u32)) void {
+    fn handTurn(thread_futex_io: Io, turn: *std.atomic.Value(u32)) void {
         turn.store(1, .release);
-        turns.futexWake(u32, &turn.raw, 1);
+        thread_futex_io.futexWake(u32, &turn.raw, 1);
     }
 
-    fn awaitTurn(turns: Io, turn: *std.atomic.Value(u32)) void {
-        while (turn.load(.acquire) == 0) turns.futexWaitUncancelable(u32, &turn.raw, 0);
+    fn awaitTurn(thread_futex_io: Io, turn: *std.atomic.Value(u32)) void {
+        while (turn.load(.acquire) == 0) thread_futex_io.futexWaitUncancelable(u32, &turn.raw, 0);
         turn.store(0, .monotonic);
     }
 
@@ -245,9 +222,8 @@ pub const SteppedIo = struct {
         }
     }
 
-    /// From the loop that steps, which no task runs beside: waits for
-    /// `group` by letting its tasks run, moving the clock on to the next
-    /// instant one of them sleeps until whenever none can run now.
+    /// The loop waits here and cannot step, so when no task can run now, this
+    /// moves the clock on to the next wake.
     fn finishGroup(self: *SteppedIo, group: *Io.Group) void {
         while (group.state != 0) {
             self.takeTurns();
@@ -344,7 +320,7 @@ pub const SteppedIo = struct {
 
     fn checkCancel(userdata: ?*anyopaque) Io.Cancelable!void {
         const task = of(userdata).running orelse return;
-        if (task.sees()) {
+        if (task.hasDeliverableCancel()) {
             task.cancel_requested = false;
             return error.Canceled;
         }
@@ -355,8 +331,8 @@ pub const SteppedIo = struct {
         return self.waitOn(task, futex, wake_at, cancelable);
     }
 
-    /// Only one task runs at a time, so nothing can wake `futex` between a
-    /// task's check of what it waits for and this.
+    /// Only one task runs at a time, so no wake is lost between a task's check
+    /// of what it waits for and this.
     fn waitOn(self: *SteppedIo, task: *Task, futex: *const u32, wake_at: i96, cancelable: bool) Io.Cancelable!void {
         if (cancelable) try checkCancel(self);
         task.state = .waiting;
@@ -367,8 +343,8 @@ pub const SteppedIo = struct {
         if (cancelable) try checkCancel(self);
     }
 
-    /// The loop that steps waits by letting the tasks run, and then wakes
-    /// as a futex may without being woken.
+    /// The loop that steps lets the tasks run instead of blocking, then wakes
+    /// spuriously, as a futex may.
     fn futexWait(userdata: ?*anyopaque, futex: *const u32, expected: u32, timeout: Io.Timeout) Io.Cancelable!void {
         const self = of(userdata);
         if (self.running) |task| return self.waitAsTask(task, futex, expected, self.deadlineOf(timeout), true);
@@ -426,7 +402,6 @@ const TestThreads = struct {
 
 const milliseconds = std.time.ns_per_ms;
 
-/// Appends its mark each time it wakes, for `wakes` wakes `gap` apart.
 fn markEachWake(io: Io, marks: *std.ArrayList(u8), mark: u8, wakes: u32, gap: u64) Io.Cancelable!void {
     for (0..wakes) |_| {
         try io.sleep(.fromNanoseconds(gap), .awake);

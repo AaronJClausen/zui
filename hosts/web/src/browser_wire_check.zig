@@ -11,15 +11,11 @@ pub const std_options = browser.std_options;
 
 var encoder: zui_wire.Encoder(DemoUi) = undefined;
 
-/// Reserves what `zuiWebNewestFrameDigest` writes with, beside the client.
 export fn zuiWebCheckInit() bool {
     encoder = zui_wire.Encoder(DemoUi).init(std.heap.wasm_allocator) catch return false;
     return true;
 }
 
-/// A hash of the newest frame written whole, which equals the hash of the
-/// frame the application drew written whole only when every value decoded
-/// is the value drawn.
 export fn zuiWebNewestFrameDigest() u64 {
     const frame = browser.newest_frame orelse return 0;
     var buffer: [4096]u8 = undefined;

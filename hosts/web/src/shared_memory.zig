@@ -1,33 +1,25 @@
 const std = @import("std");
 
-/// Each task thread's stack, which its worker sets `__stack_pointer` to
-/// the top of before calling into the module.
 pub const thread_stack_bytes = 256 * 1024;
-/// The most thread-local storage a module on these threads may declare.
 pub const thread_local_bytes_most = 4096;
 
-/// The stacks and thread-local storage of the workers that share a
-/// module's memory, reserved once, one after another.
+/// Each worker sets `__stack_pointer` to `stackTop` and passes
+/// `threadLocalStorage` to `__wasm_init_tls`. They are the same address: the
+/// stack grows down from it, the storage up.
 pub const ThreadMemory = struct {
     memory: []align(16) u8 = &.{},
 
     const bytes_per_thread = thread_stack_bytes + thread_local_bytes_most;
 
-    /// Reserves room for `thread_count` threads; fails when the module
-    /// declares more thread-local storage than each is given.
     pub fn init(gpa: std.mem.Allocator, thread_count: u32) error{ OutOfMemory, ThreadLocalStorageTooLarge }!ThreadMemory {
         if (threadLocalBytes() > thread_local_bytes_most) return error.ThreadLocalStorageTooLarge;
         return .{ .memory = try gpa.alignedAlloc(u8, .@"16", thread_count * bytes_per_thread) };
     }
 
-    /// Where thread `index`'s stack starts, for its worker to set
-    /// `__stack_pointer` to.
     pub fn stackTop(self: ThreadMemory, index: u32) usize {
         return @intFromPtr(self.of(index).ptr) + thread_stack_bytes;
     }
 
-    /// The thread-local storage for thread `index`'s worker to pass to
-    /// `__wasm_init_tls`, just past its stack.
     pub fn threadLocalStorage(self: ThreadMemory, index: u32) usize {
         return @intFromPtr(self.of(index).ptr) + thread_stack_bytes;
     }
@@ -46,8 +38,7 @@ fn threadLocalBytes() usize {
     );
 }
 
-/// The futex threads on shared memory take turns by, which only a worker
-/// may wait on.
+/// Only a worker may wait on this futex.
 pub const futex_io: std.Io = .{ .userdata = null, .vtable = &futex_vtable };
 
 const futex_vtable: std.Io.VTable = vtable: {

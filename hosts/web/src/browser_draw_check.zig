@@ -10,10 +10,6 @@ pub const std_options = browser.std_options;
 
 var image_ui: ?image_frame.ImageUi = null;
 
-/// Draws `image_frame`'s frame on the canvas the client attached, its
-/// image made from `image_frame.texels`, and presents it: false, drawing
-/// nothing, before the canvas or when the image or the frame was refused,
-/// as `zuiWebErrorName` says.
 export fn zuiWebDrawImageFrame() bool {
     drawImageFrame() catch |err| {
         browser.last_error = err;

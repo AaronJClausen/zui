@@ -9,37 +9,16 @@ const zui_webgl = @import("zui_webgl");
 pub const SteppedIo = @import("stepped_io.zig").SteppedIo;
 pub const Stopwatch = zui_tour.Stopwatch;
 
-/// The tour as the browser draws it: declared for `zui_webgl.Renderer`, in
-/// `zui_truetype`'s layout of the fonts it adds, which the page hands
-/// the client in the same order.
 pub const kit = zui_tour.Kit(.{ .Renderer = zui_webgl.Renderer, .FontSystem = zui_truetype.Text, .inspector = false, .renderer_name = "the browser" });
 pub const Ui = kit.Ui;
 pub const Tour = zui_tour.Tour(kit);
 
-/// The tour's application, stepped by the page: `zui_tour.App` on a host
-/// over the records the page sends, drawn by a renderer that writes each
-/// frame as wire bytes for the page to draw.
 pub const App = zui_tour.App(.{ .Host = PageHost, .Renderer = PageRenderer, .Text = zui_truetype.Text, .inspector = false, .renderer_name = "the browser" });
 
-/// The tour, run by a loop that owns its clock: the page's, in a browser's
-/// worker. Each `frame` steps the tour's `Io` to the page's instant, takes
-/// the records the page sent since the last, and steps a
-/// `zui_app.Session` of the tour, which declares a frame when one is due
-/// and writes it as wire bytes, the stream's header before the first. Given
-/// the same instants, records and draw times, and a `.steady` stopwatch,
-/// it writes the same bytes in a worker as natively. Memory is reserved by
-/// `init`.
-///
-/// ```zig
-/// try session.init(gpa, &stepped, .{ .stopwatch = .{ .clock = performanceNow } });
-/// @memcpy(try session.roomForRecords(bytes.len), bytes);
-/// session.receivedRecords(bytes.len);
-/// if (try session.frame(page_milliseconds, last_draw_milliseconds)) |wire_bytes| post(wire_bytes);
-/// sleepUntil(session.nextWake());
-/// ```
+/// Given the same instants, records and draw times, and a `.steady` stopwatch,
+/// it writes the same bytes in a worker as natively.
 pub const TourSession = struct {
-    /// The threads the tour's tasks take turns on, the same wherever it
-    /// runs, since how many run at once changes what it draws: a photo
+    /// The same wherever the tour runs, since it changes what is drawn: a photo
     /// tile waits to start loading while sixteen tasks hold a thread.
     pub const thread_count = 16;
 
@@ -48,28 +27,22 @@ pub const TourSession = struct {
     session: *zui_app.Session(App),
     decoder: zui_wire.Decoder(App.Ui),
     encoder: zui_wire.Encoder(App.Ui),
-    /// What arrived from the page since the last step, which the host's
-    /// poll hands the session.
     received: zui.RecordBuilder,
     pending_records: []u8,
     pending_end: usize = 0,
     read_start: usize = 0,
     records_header_read: bool = false,
-    /// The canvas as the newest record measured it; no frame is declared
-    /// before the first record.
     measured: ?struct { viewport: [2]f32, scale: [2]f32 } = null,
     frame_bytes: []u8,
-    /// What the renderer wrote this step, if it declared a frame.
     written: ?[]const u8 = null,
     fingerprint: ?u64 = null,
     header_written: bool = false,
-    /// Set when a frame did not fit `frame_bytes`, so the next is written
-    /// whole rather than as changes from one the page never received.
+    /// After a frame that did not fit, the next cannot be changes from one the
+    /// page never received.
     key_frame_next: bool = false,
     next: zui.NextFrame = .on_event,
 
     pub const Options = struct {
-        /// The most bytes held of records that have not arrived whole.
         max_pending_record_bytes: usize = 256 * 1024,
         /// The most bytes one frame is written in: at least a key frame of
         /// every command.
@@ -78,13 +51,8 @@ pub const TourSession = struct {
     };
 
     pub const FrameError = zui_wire.HeaderError || error{
-        /// The page sent a frame, which only goes the other way.
         UnexpectedFrame,
-        /// More record bytes arrived than are held, or a record larger
-        /// than all of them.
         RecordsExceedCapacity,
-        /// The frame was larger than `max_frame_bytes`; it is dropped and
-        /// the next is written whole.
         FrameTooLarge,
     };
 
@@ -120,7 +88,6 @@ pub const TourSession = struct {
         self.session.app.stopwatch = options.stopwatch;
     }
 
-    /// Cancels the tour's tasks, which the `Io` runs to their end.
     pub fn deinit(self: *TourSession) void {
         const gpa = self.gpa;
         self.session.stop();
@@ -133,14 +100,10 @@ pub const TourSession = struct {
         self.decoder.deinit(gpa);
     }
 
-    /// What the tour measured of its frames, for what a page shows beside
-    /// them.
     pub fn perf(self: *const TourSession) *const zui_tour.Perf {
         return &self.session.app.tour.perf;
     }
 
-    /// Memory for the next `count` bytes of the page's records, which the
-    /// transport writes in place before `receivedRecords(count)`.
     pub fn roomForRecords(self: *TourSession, count: usize) error{RecordsExceedCapacity}![]u8 {
         if (self.read_start != 0) {
             const unread_count = self.pending_end - self.read_start;
@@ -157,13 +120,7 @@ pub const TourSession = struct {
         self.pending_end += count;
     }
 
-    /// Steps the tour's tasks to `now_milliseconds` on the page's clock,
-    /// takes every record that has arrived whole, and steps the session,
-    /// which declares a frame if one is due. Returns that frame as wire
-    /// bytes, valid until the next call; null until the first record has
-    /// measured the canvas, or while no frame is due. The tour's strip shows
-    /// how long the page took to draw the frames before as its renderer's
-    /// submit time, `previous_draw_milliseconds` being the newest.
+    /// The bytes returned are valid until the next call.
     pub fn frame(self: *TourSession, now_milliseconds: f64, previous_draw_milliseconds: f64) anyerror!?[]const u8 {
         const now: zui.Instant = .fromNanoseconds(@intFromFloat(@max(0, now_milliseconds) * std.time.ns_per_ms));
         self.stepped.step(now.nanoseconds);
@@ -177,10 +134,7 @@ pub const TourSession = struct {
         return self.written;
     }
 
-    /// When the page should next call `frame`, on its clock: the tour's
-    /// `nextFrame`, or sooner, when one of its tasks wakes. Tasks run only
-    /// inside a frame, so where a native host sleeps until a task's thread
-    /// wakes it, the page wakes the task instead.
+    /// Tasks run only inside a frame, so the page wakes them by calling `frame`.
     pub fn nextWake(self: *const TourSession) zui.NextFrame {
         const task_nanoseconds = self.stepped.nextWakeNanoseconds() orelse return self.next;
         return self.next.sooner(.{ .at = .fromNanoseconds(@intCast(@max(0, task_nanoseconds))) });
@@ -239,7 +193,7 @@ pub const TourSession = struct {
         }
     }
 
-    /// A record cut short is read again once the rest has arrived.
+    /// A partial record is read again once the rest has arrived.
     fn waitingFor(self: *const TourSession, err: zui_wire.HeaderError) FrameError!void {
         if (err != error.EndOfStream) return err;
         const record_fills_every_byte_held = self.pending_end - self.read_start == self.pending_records.len;
@@ -249,10 +203,6 @@ pub const TourSession = struct {
     fn ignoreNotice(_: zui_app.Notice) void {}
 };
 
-/// The page as the tour's host: its window is the canvas the page
-/// measures, its input the records the page sends, and its loop the
-/// page's, which steps the session, so it declares neither `zuiWait` nor
-/// `zuiRun`. Its surface is the page link the renderer writes frames to.
 pub const PageHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.wire);
 
@@ -267,13 +217,11 @@ pub const PageHost = struct {
         return true;
     }
 
-    /// The tour's tasks run only while the page steps it, and the page asks
-    /// `nextWake` after each step, so a wake has nothing to end.
+    /// The page asks `nextWake` after each step, so a wake has nothing to end.
     pub fn zuiWaker(self: *PageHost) zui.Waker {
         return .{ .context = self, .wakeFn = ignoreWake };
     }
 
-    /// The page, at the canvas's size in pixels as it last measured it.
     pub fn zuiSurface(self: *PageHost, window: zui.WindowId) zui.Surface {
         const measured = self.page.measured orelse return .{ .window = window, .pixel_size = .{ 0, 0 }, .scale = 1, .path = .{ .wire = .{ .connection = self.page } } };
         var pixel_size: [2]u32 = undefined;
@@ -287,11 +235,6 @@ pub const PageHost = struct {
     fn ignoreWake(_: *anyopaque) void {}
 };
 
-/// What the page draws, declared as `zui_webgl.Renderer` declares it, so the
-/// tour's frames carry exactly the commands and payloads the page's WebGL
-/// drawing draws. It draws nothing itself: each frame is written as wire
-/// bytes for the page, which draws it after the step returns and reports
-/// how long that took.
 pub const PageRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.wire);
     pub const zui_commands = zui_webgl.Renderer.zui_commands;
@@ -300,11 +243,8 @@ pub const PageRenderer = struct {
     pub const ImageHandle = zui_webgl.Renderer.ImageHandle;
     pub const MaterialHandle = zui_webgl.Renderer.MaterialHandle;
 
-    /// The page's draw times, smoothed; null before the first.
     smoothed_draw_microseconds: ?f32 = null,
 
-    /// Puts the fingerprint of the fonts frames are measured with in the
-    /// stream's header, so a client with other fonts refuses the stream.
     pub fn init(_: *PageRenderer, setup: zui.RendererSetup, text: anytype) error{ SurfaceRequired, UnsupportedSurface }!void {
         (try pageOf(setup.surface orelse return error.SurfaceRequired)).fingerprint = zui_wire.fingerprintOf(text);
     }
@@ -313,7 +253,6 @@ pub const PageRenderer = struct {
         try (try pageOf(surface)).writeFrame(frame);
     }
 
-    /// The page took `milliseconds` to draw the frame before.
     pub fn drew(self: *PageRenderer, milliseconds: f64) void {
         const microseconds: f32 = @floatCast(milliseconds * std.time.us_per_ms);
         self.smoothed_draw_microseconds = if (self.smoothed_draw_microseconds) |smoothed| smoothed * 0.95 + microseconds * 0.05 else microseconds;

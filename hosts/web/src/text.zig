@@ -6,20 +6,8 @@ const GlyphId = zui_glyphs.GlyphId;
 const FontMetrics = zui_glyphs.FontMetrics;
 const GlyphBox = zui_glyphs.GlyphBox;
 
-/// The fonts a stream's text is drawn in: the TrueType fonts the page hands
-/// over, `FontId` 0, 1, … in the order the stream's application added
-/// them, since they are the application's, not the client's. Text in a font
-/// not handed over is not drawn. Memory is reserved by `init`.
-///
-/// ```zig
-/// var text: Text = try .init(gpa);
-/// const room = text.roomForFont(regular_ttf.len).?;
-/// @memcpy(room, regular_ttf);
-/// const body_font = try text.addTrueTypeFont(regular_ttf.len);
-/// stream.fingerprint = zui_wire.fingerprintOf(&text);
-/// const canvas: zui.Surface = .{ .window = .main, .pixel_size = .{ 1280, 720 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 0 } } } };
-/// try renderer.init(.{ .gpa = gpa, .io = io, .surface = canvas }, &text);
-/// ```
+/// The TrueType fonts the page hands over, in the order the stream's
+/// application added them, which numbers each `FontId`.
 pub const Text = struct {
     pub const max_font_bytes = 1 << 20;
 
@@ -35,15 +23,11 @@ pub const Text = struct {
         gpa.free(self.font_bytes);
     }
 
-    /// Where to write the next font's `count` bytes, or null when they do
-    /// not fit.
     pub fn roomForFont(self: *Text, count: usize) ?[]u8 {
         if (count > self.font_bytes.len - self.font_bytes_used) return null;
         return self.font_bytes[self.font_bytes_used..][0..count];
     }
 
-    /// Adds the font whose `count` bytes were written to `roomForFont`,
-    /// returning its `FontId`.
     pub fn addTrueTypeFont(self: *Text, count: usize) error{ InvalidFont, TooManyFonts, FontTooLarge }!FontId {
         const data = self.roomForFont(count) orelse return error.FontTooLarge;
         const font = try self.truetype.addFont(data);
@@ -51,8 +35,6 @@ pub const Text = struct {
         return font;
     }
 
-    /// As `zui_truetype.Text` with the same fonts fingerprints itself, so a
-    /// stream measured with other fonts is told apart.
     pub fn zuiFingerprint(self: *const Text) u64 {
         return self.truetype.addedFontsFingerprint();
     }

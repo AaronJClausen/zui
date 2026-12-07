@@ -1,10 +1,8 @@
 const std = @import("std");
 const zui_wire = @import("zui_wire");
 
-/// The browser's end of a wire stream from a context of type `Ui`. The
-/// transport hands over bytes in whatever pieces it receives them, and each
-/// frame is decoded once all of it has arrived. Memory is reserved by
-/// `init`.
+/// The browser's end of a wire stream of `Ui`'s frames, received in pieces of
+/// any size.
 ///
 /// ```zig
 /// var stream: FrameStream(Ui) = try .init(gpa, .{});
@@ -28,21 +26,18 @@ pub fn FrameStream(comptime Ui: type) type {
             /// so at least the largest message the stream carries: a key
             /// frame of every command.
             max_pending_bytes: usize = 1 << 20,
-            /// The fonts this end draws with, `zui_wire.fingerprintOf(&text)`;
-            /// a stream measured with others is rejected.
+            /// `zui_wire.fingerprintOf(&text)` of the fonts this end draws with. A
+            /// stream measured with others is refused.
             fingerprint: ?u64 = null,
         };
 
         pub const ReceiveError = error{
-            /// More bytes have arrived than are held, which a transport that
-            /// waits for `nextFrame` between pieces sees only for a message
-            /// beyond `max_pending_bytes`.
+            /// More bytes arrived than `max_pending_bytes` holds. `nextFrame` makes
+            /// room, unless one message is larger than that.
             CapacityExceeded,
         };
 
         pub const FrameError = zui_wire.HeaderError || error{
-            /// A stream of frames carried a record, which only goes the
-            /// other way.
             UnexpectedRecord,
         };
 
@@ -64,30 +59,27 @@ pub fn FrameStream(comptime Ui: type) type {
             self.decoder.deinit(gpa);
         }
 
-        /// Copies `bytes` in after those that arrived before.
         pub fn receive(self: *Self, bytes: []const u8) ReceiveError!void {
             const room = try self.roomFor(bytes.len);
             @memcpy(room, bytes);
             self.received(bytes.len);
         }
 
-        /// Memory for the next `count` bytes, for a transport that writes
-        /// them in place and then calls `received(count)`.
+        /// For a transport that writes the bytes in place, then calls
+        /// `received(count)`.
         pub fn roomFor(self: *Self, count: usize) ReceiveError![]u8 {
             self.dropRead();
             if (count > self.pending.len - self.pending_end) return error.CapacityExceeded;
             return self.pending[self.pending_end..][0..count];
         }
 
-        /// Takes the `count` bytes written into `roomFor(count)`.
         pub fn received(self: *Self, count: usize) void {
             std.debug.assert(count <= self.pending.len - self.pending_end);
             self.pending_end += count;
         }
 
-        /// The next frame that has arrived whole, or null until more bytes
-        /// do. Frames come in the order they were written, each decoded,
-        /// since a frame is written as changes from the one before.
+        /// Null until a whole frame has arrived. Decode every frame, even to
+        /// draw only the newest: each is written as changes from the one before.
         pub fn nextFrame(self: *Self) FrameError!?*const Frame {
             if (!self.header_read) {
                 var header: std.Io.Reader = .fixed(self.unread());
@@ -108,8 +100,8 @@ pub fn FrameStream(comptime Ui: type) type {
             return self.pending[self.read_start..self.pending_end];
         }
 
-        /// Null while the rest of a message may still arrive; the decoder
-        /// is left as it was, to read the message again whole.
+        /// At `EndOfStream` the decoder is left as it was, to read the message
+        /// again whole.
         fn waitingFor(self: *const Self, err: zui_wire.HeaderError) FrameError!?*const Frame {
             if (err != error.EndOfStream) return err;
             const message_fills_every_byte_held = self.unread().len == self.pending.len;

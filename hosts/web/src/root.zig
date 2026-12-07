@@ -16,8 +16,6 @@ pub const PageEnvironment = host.PageEnvironment;
 const browser_host = @import("browser_host.zig");
 pub const Host = browser_host.Host;
 pub const ScheduleKind = browser_host.ScheduleKind;
-/// The memory, threads and `Io` an application's module runs on in the
-/// browser's worker.
 pub const worker = @import("worker.zig");
 const browser_input = @import("browser_input.zig");
 const zui_glyphs = @import("zui_glyphs");
@@ -68,7 +66,6 @@ const frames = [_]ListedFrame{
     .{ .number = 4, .params = .{ .now = at(64), .viewport = .{ 240, 100 } }, .list = panel[0..2] },
 };
 
-/// A header and `frames`, the first whole and the rest as changes.
 fn writeStream(out: *std.Io.Writer.Allocating, fingerprint: ?u64) !void {
     var encoder: zui_wire.Encoder(SmallUi) = try .init(testing.allocator);
     defer encoder.deinit(testing.allocator);
@@ -136,7 +133,6 @@ test "a stream measured with other fonts, or not a wire stream, is rejected" {
     try testing.expectError(error.NotAWireStream, not_wire.nextFrame());
 }
 
-/// The browser's text, handed `fonts` as the page hands them over.
 fn textWith(fonts: []const []const u8) !Text {
     var text: Text = try .init(testing.allocator);
     errdefer text.deinit(testing.allocator);
@@ -208,7 +204,6 @@ test "the demo's context decodes a stream" {
     try testing.expectEqual(null, try stream.nextFrame());
 }
 
-/// What a `zui_wire.Host` reads of the records a `RecordStream` sent.
 const RecordReader = struct {
     decoder: zui_wire.Decoder(SmallUi),
     header_read: bool = false,
@@ -262,7 +257,6 @@ test "a record goes back only with events, or when the canvas's size or scale ch
     try testing.expectEqual(0, records.dropped_events);
 }
 
-/// A source of the kind the tour declares, which delivers values.
 const Counter = struct {
     count: ?u32 = null,
 
@@ -359,7 +353,6 @@ test "every cursor has a CSS name of its own" {
 const DemoCommand = DemoUi.RenderCommand;
 const demo_params: zui.FrameParams = .{ .now = .zero, .viewport = .{ 200, 100 }, .scale = @splat(2) };
 
-/// The scene the drawing stage builds of `list`, measured with `text`.
 fn sceneOf(builder: *zui_draw.SceneBuilder(DemoCommand), text: *const Text, list: []const DemoCommand) zui_draw.SceneBuilder(DemoCommand).Scene {
     var fonts: zui_glyphs.Fonts = .of(text);
     builder.build(list, demo_params, &fonts, .{});

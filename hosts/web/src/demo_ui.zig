@@ -1,12 +1,8 @@
 const zui = @import("zui");
 const Renderer = @import("zui_webgl").Renderer;
 
-/// A context whose frames have the shape of the tour's as the browser draws
-/// them: the commands, colors, corner shapes and payload types
-/// `zui_webgl.Renderer` declares, so the browser decodes the tour's
-/// stream, and whose records the tour reads, since it has sources. `zig build test-demo` checks that
-/// every frame of the tour decodes to what it drew, and `zig build
-/// test-input` that the tour takes the records the browser writes.
+/// A context whose frames and records have the shape of the tour's, so the
+/// browser decodes the tour's stream and the tour reads the browser's records.
 pub const DemoUi = zui.Context(.{
     .Sources = DemoSources,
     .limits = .{ .max_render_commands = 32768, .max_text_bytes = 256 * 1024 },
@@ -17,9 +13,8 @@ pub const DemoUi = zui.Context(.{
     .corner_shapes = Renderer.zui_corner_shapes,
 });
 
-/// A record from the browser is live, and a live record writes no
-/// deliveries, whatever sources a context has: so a source that delivers
-/// nothing stands in for the tour's.
+/// The tour reads only the records of a context with sources. A live record
+/// writes no deliveries, so an empty source stands in for the tour's.
 pub const DemoSources = struct {
     tour: NothingDelivered = .{},
 
