@@ -1,23 +1,16 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// The text size Settings > Accessibility > Text size sets, as
-/// `TextScaleFactor` holds it: a percentage from 100 to 225, kept inside
-/// that range.
 pub fn textScaleFromPercent(percent: u32) f32 {
     return @as(f32, @floatFromInt(std.math.clamp(percent, 100, 225))) / 100;
 }
 
-/// `LOCALE_IREADINGLAYOUT`: 1 reads right to left; 0, and the vertical
-/// layouts 2 and 3, read left to right along a line.
+/// Reading layouts 2 and 3 are vertical.
 pub fn directionFromReadingLayout(reading_layout: u32) zui.ReadingDirection {
     return if (reading_layout == 1) .right_to_left else .left_to_right;
 }
 
-/// A Windows locale name as a BCP 47 tag: a sort order after `_`, as in
-/// `"de-DE_phoneb"`, is left out, and a name longer than `zui.Locale`
-/// holds keeps the whole subtags that fit. Null for an empty name or one
-/// that is not ASCII.
+/// `"de-DE_phoneb"` -> `"de-DE"`
 pub fn localeFromName(name: []const u16) ?zui.Locale {
     var ascii: [85]u8 = undefined;
     var len: usize = 0;
@@ -35,7 +28,6 @@ pub fn localeFromName(name: []const u16) ?zui.Locale {
     return zui.Locale.parse(kept) catch unreachable;
 }
 
-/// `locale`'s tag as the null-terminated UTF-16 name the locale functions take.
 pub fn nameFromLocale(locale: *const zui.Locale, name: *[zui.Locale.capacity + 1]u16) [:0]const u16 {
     const tag = locale.tag();
     for (tag, name[0..tag.len]) |byte, *unit| unit.* = byte;

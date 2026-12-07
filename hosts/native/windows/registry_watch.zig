@@ -1,8 +1,6 @@
 const win32 = @import("win32.zig");
 
-/// Posts `message` to a window each time a value of a key under
-/// `HKEY_CURRENT_USER` is set, from a wait on the thread pool. A key that
-/// does not exist, or a watch Windows refuses, is never reported.
+/// A missing key, or a watch Windows refuses, is never reported.
 ///
 /// ```zig
 /// watch.start(W("Software\\Microsoft\\Accessibility"), anchor, wm_text_scale_changed);
@@ -29,8 +27,7 @@ pub const RegistryWatch = struct {
         }
     }
 
-    /// Asks for the next change. A notification fires once, so this
-    /// follows each message, before the key is read again.
+    /// A notification fires once. Rearm before rereading the key, or a change can be missed.
     pub fn rearm(self: *RegistryWatch) void {
         if (self.wait == null) return;
         _ = self.arm();
@@ -40,7 +37,7 @@ pub const RegistryWatch = struct {
         return win32.RegNotifyChangeKeyValue(self.key.?, 0, win32.REG_NOTIFY_CHANGE_LAST_SET | win32.REG_NOTIFY_THREAD_AGNOSTIC, self.changed.?, 1) == 0;
     }
 
-    /// Returns once no message can be posted any more.
+    /// No message is posted after this returns.
     pub fn stop(self: *RegistryWatch) void {
         if (self.wait) |wait| _ = win32.UnregisterWaitEx(wait, win32.INVALID_HANDLE_VALUE);
         if (self.key) |key| _ = win32.RegCloseKey(key);

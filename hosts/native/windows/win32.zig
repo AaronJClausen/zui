@@ -1,5 +1,3 @@
-//! The Win32 declarations the Windows host uses, and nothing more.
-
 pub const BOOL = c_int;
 pub const UINT = c_uint;
 pub const DWORD = u32;
@@ -11,7 +9,6 @@ pub const LRESULT = isize;
 pub const ATOM = u16;
 pub const HANDLE = *anyopaque;
 pub const HWND = *opaque {};
-/// The parent of a message-only window, which is never shown and gets no broadcasts.
 pub const HWND_MESSAGE: HWND = @ptrFromInt(@as(usize, @bitCast(@as(isize, -3))));
 pub const HINSTANCE = *opaque {};
 pub const HCURSOR = *opaque {};
@@ -201,8 +198,6 @@ pub const HTCLOSE = 20;
 pub const TME_LEAVE = 0x00000002;
 pub const TME_NONCLIENT = 0x00000010;
 
-/// What `WM_NCCALCSIZE` points `lParam` at when `wParam` is true: the
-/// window's proposed rect first, which becomes its client rect.
 pub const NCCALCSIZE_PARAMS = extern struct {
     rgrc: [3]RECT,
     lppos: ?*anyopaque,
@@ -299,8 +294,7 @@ pub const DWMWA_SYSTEMBACKDROP_TYPE = 38;
 pub const DWMSBT_MAINWINDOW = 2;
 pub const DWMSBT_TRANSIENTWINDOW = 3;
 
-/// Packed to a byte in the SDK; only the fields up to `qpcVBlank` are
-/// read, the rest kept as bytes for `cbSize`.
+/// The SDK packs this to a byte. The fields after `qpcVBlank` are only bytes for `cbSize`.
 pub const DWM_TIMING_INFO = extern struct {
     cbSize: u32 = @sizeOf(DWM_TIMING_INFO),
     rateRefresh: [2]u32 = .{ 0, 0 },
@@ -364,7 +358,6 @@ pub const DISPLAYCONFIG_SOURCE_DEVICE_NAME = extern struct {
 
 pub const DISPLAYCONFIG_SDR_WHITE_LEVEL = extern struct {
     header: DISPLAYCONFIG_DEVICE_INFO_HEADER,
-    /// Thousandths of 80 nits.
     sdr_white_level: u32 = 0,
 };
 
@@ -511,7 +504,7 @@ pub extern "dwmapi" fn DwmExtendFrameIntoClientArea(hwnd: HWND, margins: *const 
 pub extern "dwmapi" fn DwmGetColorizationColor(colorization: *DWORD, opaque_blend: *BOOL) callconv(.winapi) HRESULT;
 pub extern "dwmapi" fn DwmSetWindowAttribute(hwnd: HWND, attribute: DWORD, value: *const anyopaque, size: DWORD) callconv(.winapi) i32;
 pub extern "dwmapi" fn DwmGetWindowAttribute(hwnd: HWND, attribute: DWORD, value: *anyopaque, size: DWORD) callconv(.winapi) HRESULT;
-/// Since Windows 8.1, only for the whole desktop: `hwnd` must be null.
+/// Since Windows 8.1, `hwnd` must be null.
 pub extern "dwmapi" fn DwmGetCompositionTimingInfo(hwnd: ?HWND, info: *DWM_TIMING_INFO) callconv(.winapi) HRESULT;
 
 pub extern "advapi32" fn RegOpenKeyExW(key: HKEY, sub_key: [*:0]const u16, options: DWORD, access: DWORD, opened: *?HKEY) callconv(.winapi) LONG;
@@ -527,7 +520,6 @@ pub fn hiword(value: anytype) u16 {
     return @truncate(@as(usize, @bitCast(value)) >> 16);
 }
 
-/// The signed x and y packed into a mouse message's `lParam`.
 pub fn pointFromLparam(lparam: LPARAM) [2]i16 {
     return .{ @bitCast(loword(lparam)), @bitCast(hiword(lparam)) };
 }
@@ -545,8 +537,6 @@ pub const OVERLAPPED = extern struct {
     hEvent: ?HANDLE = null,
 };
 
-/// One entry of what `ReadDirectoryChangesW` writes; `FileName` runs on
-/// for `FileNameLength` bytes.
 pub const FILE_NOTIFY_INFORMATION = extern struct {
     NextEntryOffset: DWORD,
     Action: DWORD,
@@ -593,7 +583,6 @@ pub const CLSCTX_INPROC_SERVER = 0x1;
 
 pub const IID_IUnknown: GUID = .{ .data1 = 0x00000000, .data2 = 0x0000, .data3 = 0x0000, .data4 = .{ 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 
-/// The three methods every COM interface's table starts with.
 pub fn IUnknownMethods(comptime Interface: type) type {
     return extern struct {
         QueryInterface: *const fn (self: *Interface, iid: *const GUID, object: *?*anyopaque) callconv(.winapi) HRESULT,
@@ -602,7 +591,7 @@ pub fn IUnknownMethods(comptime Interface: type) type {
     };
 }
 
-/// A UTF-16 string that OLE allocates and its receiver frees.
+/// OLE allocates it and the receiver frees it.
 pub const BSTR = ?[*:0]u16;
 
 pub const VARTYPE = u16;
@@ -624,7 +613,7 @@ pub const VARIANT = extern struct {
         double: f64,
         string: BSTR,
         unknown: ?*anyopaque,
-        /// The largest member, a record's two pointers, which sets the size.
+        /// The largest member, which sets the union's size.
         record: [2]?*anyopaque,
     } = .{ .record = .{ null, null } },
 };

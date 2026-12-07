@@ -21,37 +21,8 @@ const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
 
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
 
-/// zui's host contract on Win32 windows, with their message loop on a
-/// thread of its own, so a window keeps drawing while the user drags its
-/// edges or moves it: Windows runs those drags in a loop of its own.
-///
-/// It reports per-monitor scale, input, the environment (dark mode, high
-/// contrast, animations, power, HDR headroom, text size, locale and reading
-/// direction), lifecycle events from console control events, the session
-/// ending and the system sleeping, and dropped files;
-/// it sets the cursor and places the IME window; it reads and writes the
-/// clipboard, opens URLs, shows notifications, file dialogs and menus; it
-/// leaves the title bar to the application when asked, answering the
-/// window manager from the frame's chrome regions; it watches directories
-/// for changes; it bridges `Frame.semantics()` to UI Automation, reporting
-/// what an assistive technology asks for as `action` events; and it waits
-/// for `nextFrame` on its wake, its input and a high-resolution timer.
-///
-/// Each window keeps a frame clock from the desktop compositor's refresh,
-/// which `DwmGetCompositionTimingInfo` reports: the renderer owns the
-/// swapchain, so a frame `zuiPresenting` notes is taken as shown at the
-/// first refresh after it, while the window is visible, not minimized and
-/// not cloaked. Once one of its frames has been shown, a window is not
-/// `ready` until its last frame is, and one that shows none for longer
-/// than an answer takes is ready for input alone. `WM_PAINT`, a new size
-/// and a DPI change append `.redraw` to the window's next record.
-///
-/// `init` opens `.main`, and `zuiOpenWindow` up to `max_windows - 1` more,
-/// each with its own events, scale, requests, chrome, accessibility and
-/// menu bar. A message-only window anchors the window thread and owns the
-/// clipboard and the notification icon, so every service works whichever
-/// windows are open. `deinit` closes them all; the host must not move in
-/// between, since its window thread holds pointers into it.
+/// zui's host on Win32 windows. The host must not move between `init` and
+/// `deinit`: its window thread holds pointers into it.
 ///
 /// ```zig
 /// const App = struct {
@@ -63,16 +34,13 @@ const W = std.unicode.utf8ToUtf16LeStringLiteral;
 pub const Host = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.win32);
     pub const zui_capabilities: zui.HostCapabilities = .{ .windows = .many, .system_material = true, .custom_title_bar = true };
-    /// `.scrgb_fp16` while the window's monitor runs in HDR, when the
-    /// window was opened with it.
     pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
 
-    /// The windows open at once, `.main` among them.
+    /// `.main` included.
     pub const max_windows = 4;
 
-    /// The clipboard, as text. `read` answers from the window thread with
-    /// up to `services.Services.clipboard_text_capacity` bytes, or
-    /// `.failed` while another application holds the clipboard open.
+    /// `read` answers with up to `services.Services.clipboard_text_capacity` bytes,
+    /// or `.failed` while another application holds the clipboard open.
     pub const zuiClipboard = struct {
         pub fn write(host: *Host, text: []const u8) zui.ServiceError!void {
             const units = std.unicode.calcUtf16LeLen(text) catch return error.InvalidUtf8;
@@ -93,7 +61,7 @@ pub const Host = struct {
             }
             defer _ = win32.CloseClipboard();
             _ = win32.EmptyClipboard();
-            // On success the memory is the clipboard's, not ours to free.
+            // On success the clipboard owns the memory.
             if (win32.SetClipboardData(win32.CF_UNICODETEXT, memory) == null) {
                 _ = win32.GlobalFree(memory);
                 return error.Unavailable;
@@ -109,8 +77,7 @@ pub const Host = struct {
         }
     };
 
-    /// Hands a URL to the system's handler for its scheme, from the window
-    /// thread, refusing paths and `file:` URLs.
+    /// Refuses paths and `file:` URLs.
     pub const zuiOpenUrl = struct {
         pub fn open(host: *Host, url: []const u8) zui.ServiceError!void {
             try host.services.claimUrl(url);
@@ -121,12 +88,8 @@ pub const Host = struct {
         }
     };
 
-    /// A balloon of the application's notification-area icon, which
-    /// Windows 10 and 11 show as a toast: its title cut at a character to
-    /// 63 UTF-16 units and its body to 255. It answers
-    /// `.notification_activated` when clicked and `.notification_dismissed`
-    /// when it times out, is closed, or the next one replaces it; one still
-    /// showing at `deinit` is not answered.
+    /// Cuts the title to 63 UTF-16 units and the body to 255. A notification
+    /// still showing at `deinit` is not answered.
     pub const zuiNotifications = struct {
         pub fn show(host: *Host, request: zui.ServiceRequest, notification: zui.Notification, sink: zui.ServiceSink) zui.ServiceError!void {
             try host.services.claimNotification(request, notification, sink);
@@ -137,13 +100,9 @@ pub const Host = struct {
         }
     };
 
-    /// The shell's dialogs, `IFileOpenDialog` and `IFileSaveDialog`, shown
-    /// on the window thread and owned by the window named, one at a time
-    /// over all windows. They answer `.files_chosen` with file-system
-    /// paths, up to `services.Services.chosen_paths_capacity` bytes of
-    /// them, or `.canceled`, naming the window. One still open when its
-    /// window closes is closed and not answered; a window that is not open
-    /// is `error.Unavailable`.
+    /// One file dialog or popup menu is open at a time, over all windows. It is
+    /// not answered if its window closes. Answers with up to
+    /// `services.Services.chosen_paths_capacity` bytes of paths.
     pub const zuiFileDialogs = struct {
         pub fn show(host: *Host, window: zui.WindowId, request: zui.ServiceRequest, dialog: zui.FileDialog, sink: zui.ServiceSink) zui.ServiceError!void {
             const target = host.windowById(window) orelse return error.Unavailable;
@@ -155,19 +114,9 @@ pub const Host = struct {
         }
     };
 
-    /// Windows' own menus, built on the window thread from up to
-    /// `menu.CopiedMenu.entry_capacity` items with labels shown as written
-    /// and shortcuts after them. `popup` shows a context menu over the
-    /// window named at a position in its layout units with
-    /// `TrackPopupMenuEx`, one at a time with a file dialog over all
-    /// windows, and answers the item chosen or `.canceled`; one still open
-    /// when its window closes is closed and not answered. `setBar` replaces
-    /// the window's menu bar, or removes it given no items, and answers
-    /// each item chosen from it; the client area shrinks by the bar's
-    /// height. A window with a custom title bar has no room for a native
-    /// bar, which would sit hidden under the drawn one, so there `setBar`
-    /// is `error.Unavailable` and the application draws its menus in its
-    /// title bar. A window that is not open is `error.Unavailable`.
+    /// One popup menu or file dialog is open at a time, over all windows. It is
+    /// not answered if its window closes. `setBar` is `error.Unavailable` under a
+    /// custom title bar, which would hide the menu bar.
     pub const zuiMenus = struct {
         pub fn popup(host: *Host, window: zui.WindowId, request: zui.ServiceRequest, items: []const zui.MenuItem, position: [2]f32, sink: zui.ServiceSink) zui.ServiceError!void {
             const target = host.windowById(window) orelse return error.Unavailable;
@@ -193,8 +142,8 @@ pub const Host = struct {
         }
     };
 
-    /// Watches up to `file_watch.Watches.capacity` directories, each with
-    /// its subdirectories, until `deinit`.
+    /// Watches up to `file_watch.Watches.capacity` directories, with their
+    /// subdirectories, until `deinit`.
     pub const zuiFileWatch = struct {
         pub fn watch(host: *Host, directory: []const u8, sink: zui.FileChangeSink) zui.FileWatchError!void {
             return host.file_watches.start(directory, sink, host.zuiWaker());
@@ -202,66 +151,53 @@ pub const Host = struct {
     };
 
     pub const layout_units_per_wheel_notch = 40;
-    /// Under `HKEY_CURRENT_USER`.
     pub const default_text_scale_registry_key = W("Software\\Microsoft\\Accessibility");
-    /// Windows' own wait for an application that holds up the session's
-    /// end before it offers to end it anyway.
+    /// Windows' own wait for an application that holds up the session's end.
     pub const default_session_end_wait_ms = 5 * std.time.ms_per_s;
 
     io: std.Io,
-    /// Physical pixels per layout unit in place of the display's, for tests
-    /// and captures that must not depend on the monitor.
+    /// Physical pixels per layout unit, in place of the display's.
     forced_scale: ?f32 = null,
-    /// Behaves as on Windows 10, which has no Mica or Acrylic for a window,
-    /// so the fallback can be seen on Windows 11.
+    /// Simulates Windows 10, which has no Mica or Acrylic for a window.
     system_material_unavailable: bool = false,
-    /// Every monitor shows color this way, for tests that must not depend
-    /// on the display.
+    /// In place of every monitor's color.
     forced_display_color: ?display.DisplayColor = null,
-    /// The system's accent in place of the user's, for tests that must not
-    /// depend on the desktop.
+    /// In place of the user's accent.
     forced_accent: ?zui.Color = null,
-    /// Answers services as a test says instead of handing them to the
-    /// system, so nothing opens or shows.
+    /// Answers services as a test says, so nothing opens or shows.
     service_fake: ?*services.ServiceFake = null,
-    /// The locale in place of the user's, for tests that must not depend
-    /// on the desktop; its reading direction is still Windows'.
+    /// In place of the user's locale. Windows still gives its reading direction.
     forced_locale: ?zui.Locale = null,
-    /// Whether every window shows its frames, in place of asking Windows,
-    /// for tests of the frame clock on windows never shown.
+    /// In place of asking Windows whether each window shows its frames.
     forced_window_shows_frames: ?bool = null,
-    /// Its `TextScaleFactor` is watched for changes.
+    /// Under `HKEY_CURRENT_USER`.
     text_scale_registry_key: [:0]const u16 = default_text_scale_registry_key,
-    /// How long the session's end waits for the record that reports it to
-    /// be polled.
+    /// The longest the session's end waits for a poll to report it.
     session_end_wait_ms: u32 = default_session_end_wait_ms,
     /// The main window's handle, while it is open.
     hwnd: win32.HWND,
-    /// The message-only window that anchors the window thread: it opens and
-    /// closes the others, and owns the clipboard and the notification icon.
+    /// A message-only window that owns the clipboard and the notification icon,
+    /// so services work whichever windows are open.
     anchor: win32.HWND,
     window_thread: std.Thread,
     window_created: win32.HANDLE,
     woken: win32.HANDLE,
-    /// Set while any window's next poll has something to report.
     input_arrived: win32.HANDLE,
-    /// Set once a poll has reported a terminate request.
     terminate_polled: win32.HANDLE,
     timer: win32.HANDLE,
     low_memory: ?win32.HANDLE,
-    /// The id the next window opened takes; ids are never given twice.
     next_window_id: u32,
-    /// The main window's title, which the notification icon shows.
     notification_tip: [128]u16,
     notification_tip_len: usize,
 
-    /// Guards each window's inbox, requests, `in_use`, `closed`,
-    /// `client_size`, `dpi`, `output_format`, `awaiting_poll`,
-    /// `terminate_delivered` and `frame_clock`.
+    /// Guards each window's `inbox`, `requests`, `in_use`, `close_requested`,
+    /// `client_size`, `dpi`, `output_format`, `pixels_per_unit`,
+    /// `has_something_to_poll`, `terminate_delivered` and `frame_clock`.
     lock: win32.SRWLOCK,
     windows: [max_windows]Window,
 
-    /// Only the window thread reads and writes these.
+    // Only the window thread uses these, except that `init` reads
+    // `anchor_init_error` once `window_created` is set.
     dropped_path_utf16: [longest_path]u16,
     anchor_init_error: ?anyerror,
     closing: bool,
@@ -279,21 +215,15 @@ pub const Host = struct {
     const wm_read_clipboard = win32.WM_APP + 4;
     const wm_open_url = win32.WM_APP + 5;
     const wm_show_notification = win32.WM_APP + 6;
-    /// What the notification-area icon sends the anchor when its balloon is
-    /// shown, clicked, timed out or closed.
     pub const wm_notify_icon = win32.WM_APP + 7;
     const wm_show_file_dialog = win32.WM_APP + 8;
     const wm_show_popup_menu = win32.WM_APP + 9;
     const wm_set_menu_bar = win32.WM_APP + 10;
-    /// To the anchor, sent: `wparam` is the slot to create a window in.
+    /// Sent, not posted. `wparam` is the slot to open the window in.
     const wm_open_window = win32.WM_APP + 11;
-    /// To the anchor: close every window, then the anchor.
     const wm_close_host = win32.WM_APP + 12;
-    /// To the anchor, from `text_scale_watch`.
     const wm_text_scale_changed = win32.WM_APP + 13;
 
-    /// The fields of `zui.Environment` the window thread reads from the
-    /// system and the window.
     const ReportedSettings = struct {
         theme: zui.Environment.Theme,
         contrast: zui.Environment.Contrast,
@@ -325,45 +255,28 @@ pub const Host = struct {
         ime_enabled: bool = true,
         init_error: ?anyerror = null,
         options: zui.WindowOptions = .{},
-        /// Windows took the backdrop the window asked for.
         backdrop_applied: bool = false,
         monitor: ?win32.HMONITOR = null,
         title: [256:0]u16 = @splat(0),
         title_len: usize = 0,
         tracking_non_client: bool = false,
-        /// The caption button a press began on, as its hit-test code; its
-        /// release on the same button works it.
         pressed_caption_button: ?usize = null,
-        /// Windows asked whether the session may end, and was told yes.
         session_ending: bool = false,
     };
 
-    /// One of the host's windows: what it shares with the UI thread under
-    /// the host's `lock`, what only the window thread touches, and its
-    /// chrome, accessibility bridge and menu bar, each with a lock of its
-    /// own.
     pub const Window = struct {
         host: *Host,
         id: zui.WindowId = .main,
-        /// Holds an open window. Set under the host's `lock`; the window
-        /// thread clears it once the window is destroyed.
         in_use: bool = false,
         hwnd: win32.HWND = undefined,
-        /// Every poll from now on answers false.
-        closed: bool = false,
-        /// In physical pixels, as the window thread last saw it.
+        close_requested: bool = false,
         client_size: [2]u32 = .{ 0, 0 },
         dpi: u32 = win32.USER_DEFAULT_SCREEN_DPI,
         output_format: zui.OutputFormat = .sdr,
-        /// What the last poll converted pixels to layout units by.
         pixels_per_unit: f32 = 1,
         was_low_on_memory: bool = false,
-        /// The poll after the one that delivered a terminate request reports
-        /// the window closed.
         terminate_delivered: bool = false,
-        /// The window's next poll has something to report, so a wait ends.
-        awaiting_poll: bool = false,
-        /// The window was opened with `title_bar = .custom`.
+        has_something_to_poll: bool = false,
         custom_title_bar: bool = false,
         chrome_snapshot: chrome.ChromeSnapshot = .{},
         inbox: Inbox = .{},
@@ -377,22 +290,20 @@ pub const Host = struct {
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
             self.inbox.push(event_to_queue);
-            self.awaitPoll();
+            self.endWaitsUntilPolled();
         }
 
         fn deliverText(self: *Window, utf8: []const u8) void {
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
             self.inbox.pushText(utf8);
-            self.awaitPoll();
+            self.endWaitsUntilPolled();
         }
 
-        /// With the host's `lock` held. Ends the next wait, and every wait
-        /// until this window is polled, whichever window is polled before it.
-        /// A window whose polls answer false has nothing to wait for.
-        fn awaitPoll(self: *Window) void {
-            if (self.terminate_delivered or self.closed) return;
-            self.awaiting_poll = true;
+        /// Call with the host's `lock` held.
+        fn endWaitsUntilPolled(self: *Window) void {
+            if (self.terminate_delivered or self.close_requested) return;
+            self.has_something_to_poll = true;
             _ = win32.SetEvent(self.host.input_arrived);
         }
 
@@ -401,12 +312,10 @@ pub const Host = struct {
             self.deliver(.{ .action = action });
         }
 
-        /// Something changed that needs a frame but carries no event, such as
-        /// the window's size.
         fn signalInput(self: *Window) void {
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
-            self.awaitPoll();
+            self.endWaitsUntilPolled();
         }
 
         fn recordClientSize(self: *Window, hwnd: win32.HWND, dpi: u32) void {
@@ -419,7 +328,7 @@ pub const Host = struct {
             if (!minimized and (!std.meta.eql(size, self.client_size) or dpi != self.dpi)) self.inbox.push(.redraw);
             self.client_size = size;
             self.dpi = dpi;
-            self.awaitPoll();
+            self.endWaitsUntilPolled();
         }
 
         fn handleMessage(self: *Window, hwnd: win32.HWND, message: win32.UINT, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
@@ -429,8 +338,8 @@ pub const Host = struct {
             switch (message) {
                 win32.WM_CLOSE => {
                     win32.AcquireSRWLockExclusive(&host.lock);
-                    self.awaitPoll();
-                    self.closed = true;
+                    self.endWaitsUntilPolled();
+                    self.close_requested = true;
                     win32.ReleaseSRWLockExclusive(&host.lock);
                     return 0;
                 },
@@ -473,10 +382,8 @@ pub const Host = struct {
                     self.deliver(.{ .pointer_down = .{ .pointer = nonClientMouse(hwnd, lparam, at), .button = .primary } });
                     return 0;
                 },
-                // The press ends as a cancel, not a release: the host works the
-                // button, so zui shows the press but reports no click, and an
-                // application acting on `clicked` for the keyboard and assistive
-                // technologies never works it twice.
+                // The host works the button, so the press ends as a cancel. A release would
+                // also report `clicked`, and the application could work the button twice.
                 win32.WM_NCLBUTTONUP => if (self.custom_title_bar and chrome.isCaptionButtonCode(wparam)) {
                     self.deliver(.{ .pointer_cancel = .mouse });
                     const pressed = state.pressed_caption_button;
@@ -495,9 +402,8 @@ pub const Host = struct {
                 win32.WM_PAINT => {
                     var paint: win32.PAINTSTRUCT = undefined;
                     const hdc = win32.BeginPaint(hwnd, &paint);
-                    // Black is fully transparent where the frame is extended, so
-                    // a renderer's composed swapchain shows over the backdrop
-                    // rather than over the white of a window never painted.
+                    // Black is transparent where the frame is extended, so the
+                    // backdrop shows behind the renderer's swapchain, not white.
                     if (state.backdrop_applied) if (hdc) |painted| if (win32.GetStockObject(win32.BLACK_BRUSH)) |black| {
                         _ = win32.FillRect(painted, &paint.rcPaint, black);
                     };
@@ -531,9 +437,7 @@ pub const Host = struct {
                     self.deliver(.{ .pointer_up = .{ .pointer = mouse(lparam, at), .button = buttonOf(message) } });
                     return 0;
                 },
-                // Another window took the capture while a button was down, so
-                // its release will not come here: the press ends, and the next
-                // one captures again.
+                // Another window took the capture, so the button's release will not arrive.
                 win32.WM_CAPTURECHANGED => {
                     const gaining: ?win32.HWND = @ptrFromInt(@as(usize, @bitCast(lparam)));
                     if (state.buttons_down > 0 and gaining != hwnd) {
@@ -547,9 +451,8 @@ pub const Host = struct {
                     var point: win32.POINT = .{ .x = screen[0], .y = screen[1] };
                     _ = win32.ScreenToClient(hwnd, &point);
                     const notches = @as(f32, @floatFromInt(@as(i16, @bitCast(win32.hiword(wparam))))) / 120;
-                    // Windows' vertical wheel is positive away from the user,
-                    // toward the start of the content; its horizontal one is
-                    // positive to the right, toward the end.
+                    // Positive is away from the user on the vertical wheel, and to
+                    // the right on the horizontal one.
                     const delta: [2]f32 = if (message == win32.WM_MOUSEWHEEL) .{ 0, -notches * layout_units_per_wheel_notch } else .{ notches * layout_units_per_wheel_notch, 0 };
                     self.deliver(.{ .wheel = .{ .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) }, .delta = delta, .at = at } });
                     return 0;
@@ -564,7 +467,7 @@ pub const Host = struct {
                     };
                     const down = message == win32.WM_KEYDOWN or message == win32.WM_SYSKEYDOWN;
                     self.deliver(if (down) .{ .key_down = key_event } else .{ .key_up = key_event });
-                    // Alt+F4 and the system menu still work.
+                    // `DefWindowProcW` handles Alt+F4 and the system menu.
                     if (message == win32.WM_SYSKEYDOWN or message == win32.WM_SYSKEYUP) return win32.DefWindowProcW(hwnd, message, wparam, lparam);
                     return 0;
                 },
@@ -572,9 +475,8 @@ pub const Host = struct {
                     self.typeCharacter(@truncate(wparam));
                     return 0;
                 },
-                // Alt+Space opens the system menu and Alt+letter a native menu
-                // bar's menu, so those stay Windows'. Without a menu bar,
-                // Windows would only beep; the chord already arrived as a key.
+                // Windows handles Alt+Space and a menu bar's mnemonics. Without a menu
+                // bar, it beeps at any other Alt+character.
                 win32.WM_SYSCHAR => if (wparam != ' ' and win32.GetMenu(hwnd) == null) return 0,
                 win32.WM_SETFOCUS, win32.WM_KILLFOCUS => {
                     self.deliver(.{ .environment = .{ .window_focused = message == win32.WM_SETFOCUS } });
@@ -620,8 +522,7 @@ pub const Host = struct {
                     self.reportSessionEnding();
                     return 1;
                 },
-                // The process may end as soon as this returns, so it returns
-                // once the record reporting the end has been polled.
+                // The process may end as soon as this returns.
                 win32.WM_ENDSESSION => {
                     if (wparam == 0) {
                         state.session_ending = false;
@@ -643,8 +544,6 @@ pub const Host = struct {
             return win32.DefWindowProcW(hwnd, message, wparam, lparam);
         }
 
-        /// The system's own borders first, then the top resize band the caption
-        /// left behind, then the frame's chrome regions, the last on top.
         fn hitTestNonClient(self: *Window, hwnd: win32.HWND, lparam: win32.LPARAM) win32.LRESULT {
             const system_answer = win32.DefWindowProcW(hwnd, win32.WM_NCHITTEST, 0, lparam);
             if (chrome.isResizeCode(system_answer)) return system_answer;
@@ -681,7 +580,6 @@ pub const Host = struct {
             self.deliver(.{ .environment = .{ .window_maximized = maximized } });
         }
 
-        /// One UTF-16 unit of typed text; a surrogate pair arrives as two.
         fn typeCharacter(self: *Window, unit: u16) void {
             const state = &self.thread_state;
             if (std.unicode.utf16IsHighSurrogate(unit)) {
@@ -690,7 +588,7 @@ pub const Host = struct {
             }
             const high = state.high_surrogate;
             state.high_surrogate = null;
-            // Control characters are keys: Enter, Backspace, Escape, Ctrl+letters.
+            // Control characters already arrived as keys.
             if (unit < 0x20 or unit == 0x7F) return;
             const codepoint: u21 = if (std.unicode.utf16IsLowSurrogate(unit))
                 std.unicode.utf16DecodeSurrogatePair(&.{ high orelse return, unit }) catch return
@@ -727,7 +625,7 @@ pub const Host = struct {
             }
             if (path_list_len == 0) return;
             inbox.pushFilesDropped(.{ @floatFromInt(point.x), @floatFromInt(point.y) }, path_list_len, at);
-            self.awaitPoll();
+            self.endWaitsUntilPolled();
         }
 
         fn applyRequests(self: *Window, hwnd: win32.HWND) void {
@@ -756,17 +654,14 @@ pub const Host = struct {
             _ = win32.ImmSetCandidateWindow(context, &.{ .dwStyle = win32.CFS_EXCLUDE, .ptCurrentPos = .{ .x = caret.left, .y = caret.bottom }, .rcArea = caret });
         }
 
-        /// Without an editable focused, keys go to the application rather than
-        /// to an IME composing text nobody asked for.
+        /// Without a focused editable, an IME would take keys meant for the application.
         fn setImeEnabled(self: *Window, hwnd: win32.HWND, enabled: bool) void {
             if (self.thread_state.ime_enabled == enabled) return;
             self.thread_state.ime_enabled = enabled;
             _ = win32.ImmAssociateContextEx(hwnd, null, if (enabled) win32.IACE_DEFAULT else 0);
         }
 
-        /// Asks DWM for the backdrop, which it draws wherever the client area is
-        /// transparent. Windows 10 and Windows 11 before 22H2 refuse the
-        /// attribute, and the window keeps its own background.
+        /// Windows before 11 22H2 refuses `DWMWA_SYSTEMBACKDROP_TYPE`.
         fn applyMaterial(self: *const Window, hwnd: win32.HWND, material: zui.SystemMaterial) bool {
             if (material == .none or self.host.system_material_unavailable) return false;
             const backdrop: win32.DWORD = switch (material) {
@@ -779,8 +674,6 @@ pub const Host = struct {
             return win32.DwmExtendFrameIntoClientArea(hwnd, &whole_window) == 0;
         }
 
-        /// Reports each setting that differs from what was last reported, or
-        /// every one on the first call.
         fn reportEnvironment(self: *Window, hwnd: win32.HWND, first: bool) void {
             const reported = &self.thread_state.environment;
             const locale = readLocale(self.host.forced_locale);
@@ -814,10 +707,6 @@ pub const Host = struct {
             self.deliver(.{ .environment = change });
         }
 
-        /// Picks the surface's format for the monitor the window is on, and
-        /// reports the headroom the window can show: 1 in `.sdr`. Read again
-        /// when the window moves to another monitor, the displays change, or a
-        /// setting does.
         fn reportDisplayColor(self: *Window, hwnd: win32.HWND, first: bool) void {
             const state = &self.thread_state;
             const monitor = win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST);
@@ -840,9 +729,7 @@ pub const Host = struct {
         }
     };
 
-    /// Sets every field that has a default to it, so a host made with
-    /// `create` reads no undefined setting in `init`; set what differs
-    /// from a default between the two calls.
+    /// Call before `init` on a host made with `create`, whose fields are undefined.
     ///
     /// ```zig
     /// const host = try gpa.create(Host);
@@ -931,8 +818,6 @@ pub const Host = struct {
         }
     }
 
-    /// Opens a window as `init` opens `.main`, hidden or shown as `options`
-    /// say, and returns once it exists.
     pub fn zuiOpenWindow(self: *Host, options: zui.WindowOptions) zui.OpenWindowError!zui.WindowId {
         const slot = self.freeSlot() orelse return error.TooManyWindows;
         const window = &self.windows[slot];
@@ -947,12 +832,10 @@ pub const Host = struct {
         return id;
     }
 
-    /// Closes `window` and frees its slot, once a file dialog or popup menu
-    /// open over it has closed; its id polls false from now on.
     pub fn zuiCloseWindow(self: *Host, id: zui.WindowId) void {
         const window = self.windowById(id) orelse return;
         win32.AcquireSRWLockExclusive(&self.lock);
-        window.closed = true;
+        window.close_requested = true;
         win32.ReleaseSRWLockExclusive(&self.lock);
         _ = win32.SendMessageW(window.hwnd, wm_close_window, 0, 0);
     }
@@ -969,7 +852,6 @@ pub const Host = struct {
         try window.accessibility.init(options.semantics, .{ .context = window, .deliverFn = Window.deliverAction }, layout_units_per_wheel_notch);
     }
 
-    /// The open window `id` names, or null.
     pub fn windowById(self: *Host, id: zui.WindowId) ?*Window {
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
@@ -981,10 +863,8 @@ pub const Host = struct {
         return self.windowById(id) orelse std.debug.panic("zui_host: window {d} is not open", .{@intFromEnum(id)});
     }
 
-    /// `service_fake` set after `init`, for an application under
-    /// `zui_app`, which starts every field at its default before `init`.
-    /// Call it before the first service call, from the thread that makes
-    /// them.
+    /// Sets `service_fake` after `init`. Call it before the first service call,
+    /// from the thread that makes them.
     ///
     /// ```zig
     /// pub fn init(app: *App, start: zui_app.Start(App)) !void {
@@ -1012,9 +892,9 @@ pub const Host = struct {
         const timing = self.compositorTiming();
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
-        window.awaiting_poll = false;
-        if (!self.anyWindowAwaitsPoll()) _ = win32.ResetEvent(self.input_arrived);
-        if (window.closed) return false;
+        window.has_something_to_poll = false;
+        if (!self.anyWindowHasSomethingToPoll()) _ = win32.ResetEvent(self.input_arrived);
+        if (window.close_requested) return false;
 
         const scale = self.forced_scale orelse @as(f32, @floatFromInt(window.dpi)) / win32.USER_DEFAULT_SCREEN_DPI;
         const pixels_per_unit = scale * record.params.zoom;
@@ -1040,15 +920,14 @@ pub const Host = struct {
         return true;
     }
 
-    /// With `lock` held.
-    fn anyWindowAwaitsPoll(self: *const Host) bool {
-        for (self.windows) |window| if (window.in_use and window.awaiting_poll) return true;
+    /// Call with `lock` held.
+    fn anyWindowHasSomethingToPoll(self: *const Host) bool {
+        for (self.windows) |window| if (window.in_use and window.has_something_to_poll) return true;
         return false;
     }
 
-    /// Returns once a poll has reported a terminate request, or after
-    /// `session_end_wait_ms`, handling messages other threads send this one
-    /// meanwhile, so a window thread that waits cannot hold up the poll.
+    /// Handles messages other threads send while it waits, so a waiting window
+    /// thread cannot deadlock the poll.
     fn awaitTerminatePolled(self: *Host) void {
         const deadline = self.now().addNanoseconds(@as(u64, self.session_end_wait_ms) * std.time.ns_per_ms);
         const handles = [_]win32.HANDLE{self.terminate_polled};
@@ -1074,17 +953,8 @@ pub const Host = struct {
         _ = win32.SetEvent(self.woken);
     }
 
-    /// Returns on a wake or input in any window, and for `.at` also at the
-    /// instant. `.next_display_frame` waits until the soonest of each
-    /// window's clock: the next refresh for a window whose frame is not
-    /// held, the refresh that shows the last frame of one whose is, or the
-    /// end of the `answer_expected_within_ns` a hidden window's frame is
-    /// held for; input ends it unless a window's frame is held until an
-    /// instant, and a wait on windows that are all hidden past it ends
-    /// only for input or a wake. Without the compositor's timing it waits
-    /// as `.immediately`. The wake is cleared after the wait, so one that
-    /// came before it ends it.
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
+        // Cleared after the wait, so a wake that came before it ends it.
         defer _ = win32.ResetEvent(self.woken);
         const any_event = [_]win32.HANDLE{ self.woken, self.input_arrived };
         switch (next) {
@@ -1098,7 +968,6 @@ pub const Host = struct {
         }
     }
 
-    /// Waits for one of `events`, or with `deadline` until it comes.
     fn waitUntil(self: *Host, deadline: ?zui.Instant, events: []const win32.HANDLE) void {
         const instant = deadline orelse {
             _ = win32.WaitForMultipleObjects(@intCast(events.len), events.ptr, 0, win32.INFINITE);
@@ -1106,7 +975,7 @@ pub const Host = struct {
         };
         const remaining = instant.nanoseconds -| self.now().nanoseconds;
         if (remaining == 0) return;
-        // Negative: relative, in 100 ns units, rounded up so it never fires early.
+        // Negative is relative, in 100 ns units, rounded up.
         const due: i64 = -@as(i64, @intCast((remaining + 99) / 100));
         if (win32.SetWaitableTimer(self.timer, &due, 0, null, null, 0) == 0) return;
         var handles: [3]win32.HANDLE = undefined;
@@ -1114,21 +983,17 @@ pub const Host = struct {
         handles[events.len] = self.timer;
         _ = win32.WaitForMultipleObjects(@intCast(events.len + 1), &handles, 0, win32.INFINITE);
         _ = win32.CancelWaitableTimer(self.timer);
-        // A high-resolution timer can still fire a few microseconds
-        // before the awake clock reaches the instant.
+        // A high-resolution timer can fire a few microseconds early.
         while (self.now().isBefore(instant) and win32.WaitForMultipleObjects(@intCast(events.len), events.ptr, 0, 0) == win32.WAIT_TIMEOUT) {
             std.atomic.spinLoopHint();
         }
     }
 
     const DisplayFrameWait = struct {
-        /// Null when every window is hidden past its answer: only input or
-        /// a wake ends the wait.
         until: ?zui.Instant,
         input_ends_it: bool,
     };
 
-    /// Null without the compositor's timing, or with no window open.
     fn displayFrameWait(self: *Host) ?DisplayFrameWait {
         const timing = self.compositorTiming() orelse return null;
         var shows_frames: [max_windows]bool = undefined;
@@ -1153,8 +1018,6 @@ pub const Host = struct {
         return if (any_open) wait else null;
     }
 
-    /// The refresh the desktop compositor composes for, on the host's
-    /// clock; null when Windows does not report it.
     fn compositorTiming(self: *const Host) ?RefreshTiming {
         var info: win32.DWM_TIMING_INFO = .{};
         if (win32.DwmGetCompositionTimingInfo(null, &info) < 0 or info.qpcRefreshPeriod == 0) return null;
@@ -1176,8 +1039,6 @@ pub const Host = struct {
         return std.math.lossyCast(u64, @as(u128, ticks) * std.time.ns_per_s / ticks_per_second);
     }
 
-    /// Visible, not minimized and not cloaked, as on another virtual
-    /// desktop; false for a slot with no window.
     fn windowShowsFrames(self: *Host, window: *const Window) bool {
         if (self.forced_window_shows_frames) |forced| return forced;
         win32.AcquireSRWLockExclusive(&self.lock);
@@ -1186,17 +1047,12 @@ pub const Host = struct {
         win32.ReleaseSRWLockExclusive(&self.lock);
         if (!open) return false;
         if (win32.IsWindowVisible(hwnd) == 0 or win32.IsIconic(hwnd) != 0) return false;
+        // A window on another virtual desktop is cloaked.
         var cloaked: win32.DWORD = 0;
         if (win32.DwmGetWindowAttribute(hwnd, win32.DWMWA_CLOAKED, &cloaked, @sizeOf(win32.DWORD)) < 0) return true;
         return cloaked == 0;
     }
 
-    /// `id`'s frame clock: `ready` unless one of its frames has been
-    /// shown and its last is not yet, or, later than an answer takes,
-    /// without input since its last poll; the compositor's next refresh and
-    /// its interval; and the last frame shown. A window that is not open,
-    /// or a desktop whose compositor reports no timing, reports the
-    /// defaults.
     pub fn zuiFrameClock(self: *Host, id: zui.WindowId) zui.FrameClock {
         const window = self.windowById(id) orelse return .{};
         const timing = self.compositorTiming() orelse return .{};
@@ -1204,13 +1060,9 @@ pub const Host = struct {
         const now_instant = self.now();
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
-        return window.frame_clock.read(now_instant, timing, shows, window.awaiting_poll);
+        return window.frame_clock.settleAndRead(now_instant, timing, shows, window.has_something_to_poll);
     }
 
-    /// Notes `frame` as presented now, on the thread that submits it. Up
-    /// to `frame_clock.WindowFrameClock.capacity` frames await their
-    /// refresh at once; one presented past them is counted in the window's
-    /// `frame_clock.frames_untracked`, and never reported shown.
     pub fn zuiPresenting(self: *Host, id: zui.WindowId, frame: zui.PresentedFrame) void {
         const window = self.windowById(id) orelse return;
         const timing = self.compositorTiming() orelse return;
@@ -1220,9 +1072,7 @@ pub const Host = struct {
         window.frame_clock.presenting(frame.frame, now_instant, timing);
     }
 
-    /// In `.scrgb_fp16` while the window's monitor runs in HDR, if the
-    /// window was opened with it, and in `.sdr` otherwise. Asking for a
-    /// window that is not open panics.
+    /// Panics if the window is not open.
     pub fn zuiSurface(self: *Host, id: zui.WindowId) zui.Surface {
         const window = self.openWindowOrPanic(id);
         win32.AcquireSRWLockExclusive(&self.lock);
@@ -1245,8 +1095,6 @@ pub const Host = struct {
         if (changed) _ = win32.PostMessageW(window.hwnd, wm_apply_requests, 0, 0);
     }
 
-    /// Keeps what fits of the frame's semantics for UI Automation, and has
-    /// the window thread tell listening clients what changed.
     pub fn zuiSemantics(self: *Host, id: zui.WindowId, nodes: []const zui.SemanticNode) zui.SemanticsDropped {
         const window = self.windowById(id) orelse return .{};
         const dropped = window.accessibility.publish(nodes, window.pixels_per_unit);
@@ -1254,10 +1102,6 @@ pub const Host = struct {
         return dropped;
     }
 
-    /// Keeps up to `chrome.ChromeSnapshot.capacity` of `regions`, in
-    /// physical pixels, for the window thread to answer `WM_NCHITTEST` from;
-    /// the rest are cut from the end and counted in `chrome_snapshot.dropped`.
-    /// A window opened with a native title bar keeps none.
     pub fn zuiChromeRegions(self: *Host, id: zui.WindowId, regions: []const zui.ChromeRegion) void {
         const window = self.windowById(id) orelse return;
         if (!window.custom_title_bar) return;
@@ -1290,7 +1134,7 @@ pub const Host = struct {
         return window.client_size;
     }
 
-    /// What the last poll of `window` converted pixels to layout units by.
+    /// As of the last poll of the window.
     pub fn pixelsPerUnit(self: *Host, id: zui.WindowId) f32 {
         const window = self.windowById(id) orelse return 1;
         return window.pixels_per_unit;
@@ -1301,19 +1145,15 @@ pub const Host = struct {
         defer win32.ReleaseSRWLockExclusive(&self.lock);
         for (&self.windows) |*window| if (window.in_use) {
             window.inbox.push(event);
-            window.awaitPoll();
+            window.endWaitsUntilPolled();
         };
     }
-
-    // =================================================================
-    // The window thread
-    // =================================================================
 
     const class_name = W("zui_host_window");
     const anchor_class_name = W("zui_host_anchor");
 
     fn runWindowThread(self: *Host) void {
-        // A single-threaded apartment, as the shell's modal dialogs need.
+        // The shell's dialogs need a single-threaded apartment.
         const com_initialized = win32.succeeded(win32.CoInitializeEx(null, win32.COINIT_APARTMENTTHREADED));
         defer if (com_initialized) win32.CoUninitialize();
         self.anchor = self.createAnchor() catch |err| {
@@ -1398,12 +1238,11 @@ pub const Host = struct {
         return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     }
 
-    /// On the window thread, as a window's last message arrives.
     fn freeWindow(self: *Host, window: *Window) void {
         window.accessibility.deinit();
         win32.AcquireSRWLockExclusive(&self.lock);
         window.in_use = false;
-        window.awaiting_poll = false;
+        window.has_something_to_poll = false;
         win32.ReleaseSRWLockExclusive(&self.lock);
         if (self.closing) self.destroyAnchorOnceEveryWindowIs();
     }
@@ -1415,15 +1254,11 @@ pub const Host = struct {
         _ = win32.DestroyWindow(self.anchor);
     }
 
-    /// Whether the user is in any window's menu bar, while no other menu
-    /// can show.
     fn anyMenuBarOpen(self: *const Host) bool {
         for (self.windows) |window| if (window.in_use and window.menu_bar.menus_open) return true;
         return false;
     }
 
-    /// Creates `window`'s Win32 window, which takes the slot, or leaves
-    /// why it could not in `init_error`.
     fn createWindow(self: *Host, window: *Window) void {
         const hwnd = createWin32Window(window) catch |err| {
             window.thread_state.init_error = err;
@@ -1477,10 +1312,9 @@ pub const Host = struct {
         return hwnd;
     }
 
-    /// Has Windows ask `WM_NCCALCSIZE` again, which now leaves out the
-    /// caption, then sizes the window so its client area is `size` again.
     fn dropCaption(hwnd: win32.HWND, window_size: [2]i32, size: [2]u32, dpi: u32) void {
         const unchanged = win32.SWP_NOMOVE | win32.SWP_NOZORDER | win32.SWP_NOACTIVATE;
+        // `SWP_FRAMECHANGED` makes Windows ask `WM_NCCALCSIZE` again.
         _ = win32.SetWindowPos(hwnd, null, 0, 0, 0, 0, unchanged | win32.SWP_NOSIZE | win32.SWP_FRAMECHANGED);
         var client: win32.RECT = .{};
         _ = win32.GetClientRect(hwnd, &client);
@@ -1488,8 +1322,6 @@ pub const Host = struct {
         _ = win32.SetWindowPos(hwnd, null, 0, 0, window_size[0] + wanted[0] - client.right, window_size[1] + wanted[1] - client.bottom, unchanged);
     }
 
-    /// The height of the resize band a window keeps at its top without a
-    /// caption, as the system's frame is on its other sides.
     fn resizeBandThickness(dpi: u32) i32 {
         return win32.GetSystemMetricsForDpi(win32.SM_CYSIZEFRAME, dpi) + win32.GetSystemMetricsForDpi(win32.SM_CXPADDEDBORDER, dpi);
     }
@@ -1510,8 +1342,6 @@ pub const Host = struct {
         return .{ .id = .mouse, .kind = .mouse, .position = .{ @floatFromInt(point[0]), @floatFromInt(point[1]) }, .at = at };
     }
 
-    /// A non-client mouse message carries a screen point; zui takes client
-    /// pixels.
     fn nonClientMouse(hwnd: win32.HWND, lparam: win32.LPARAM, at: zui.Instant) zui.Pointer {
         const screen = win32.pointFromLparam(lparam);
         var point: win32.POINT = .{ .x = screen[0], .y = screen[1] };
@@ -1519,22 +1349,20 @@ pub const Host = struct {
         return .{ .id = .mouse, .kind = .mouse, .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) }, .at = at };
     }
 
-    /// The system's frame on the left, right and bottom stays, so DWM keeps
-    /// the border, the rounded corners and the shadow; only the caption
-    /// goes. A maximized window reaches past its monitor by the frame's
-    /// thickness, which the client top leaves out.
+    /// Only the caption goes. The other sides keep the system's frame, so DWM
+    /// keeps the border, the rounded corners and the shadow.
     fn calculateClientWithoutCaption(hwnd: win32.HWND, lparam: win32.LPARAM) win32.LRESULT {
         const params: *win32.NCCALCSIZE_PARAMS = @ptrFromInt(@as(usize, @bitCast(lparam)));
         const proposed_top = params.rgrc[0].top;
         const answered = win32.DefWindowProcW(hwnd, win32.WM_NCCALCSIZE, 1, lparam);
         if (answered != 0) return answered;
         params.rgrc[0].top = proposed_top;
+        // A maximized window overhangs its monitor by the frame's thickness.
         if (win32.IsZoomed(hwnd) != 0) params.rgrc[0].top += resizeBandThickness(win32.GetDpiForWindow(hwnd));
         return 0;
     }
 
-    /// Through `WM_SYSCOMMAND`, as the system's own buttons, so Windows
-    /// animates it and a close arrives as `WM_CLOSE`.
+    /// `WM_SYSCOMMAND` gives Windows' animation, and a close arrives as `WM_CLOSE`.
     fn workCaptionButton(hwnd: win32.HWND, code: usize) void {
         const command: usize = switch (code) {
             win32.HTMINBUTTON => win32.SC_MINIMIZE,
@@ -1562,14 +1390,11 @@ pub const Host = struct {
         return .{ .shift = held(0x10), .control = held(0x11), .alt = held(0x12), .super = held(0x5B) or held(0x5C) };
     }
 
-    /// Settings > Personalization > Colors > Transparency effects.
     fn readTransparencyEnabled() bool {
         return readPersonalization(W("EnableTransparency"), 1) != 0;
     }
 
-    /// The window frames' colorization, `0xAARRGGBB`, which follows the
-    /// accent the user chose or Windows picked from the wallpaper; its alpha
-    /// is the frames' blend, not the accent's.
+    /// The colorization's alpha is the frames' blend, not the accent's.
     fn readAccent() ?zui.Color {
         var colorization: win32.DWORD = 0;
         var opaque_blend: win32.BOOL = 0;
@@ -1577,7 +1402,6 @@ pub const Host = struct {
         return .rgb(@truncate(colorization));
     }
 
-    /// Settings > Accessibility > Text size; 1 until the user first sets it.
     fn readTextScale(key: [:0]const u16) f32 {
         var percent: win32.DWORD = 100;
         var size: win32.DWORD = @sizeOf(win32.DWORD);
@@ -1587,7 +1411,6 @@ pub const Host = struct {
 
     const LocaleSettings = struct { locale: zui.Locale, direction: zui.ReadingDirection };
 
-    /// The user's locale, or `forced`, and the direction its script reads in.
     fn readLocale(forced: ?zui.Locale) LocaleSettings {
         var user_name: [win32.LOCALE_NAME_MAX_LENGTH]u16 = undefined;
         var forced_name: [zui.Locale.capacity + 1]u16 = undefined;
@@ -1651,14 +1474,11 @@ pub const Host = struct {
     }
 };
 
-/// The console's control handler has no context, so it reaches the host
-/// that registered it through here.
+/// The console's control handler gets no context argument.
 var console_host: std.atomic.Value(?*Host) = .init(null);
 
-/// Runs on a thread Windows starts for it. Ctrl+C, Ctrl+Break, closing the
-/// console, logging off and shutting down all ask the application to end,
-/// in every window. Windows ends the process once the last three return, so
-/// they return once the request has been polled.
+/// Runs on a thread Windows starts. Windows ends the process once a close,
+/// logoff or shutdown event returns.
 pub fn onConsoleControl(control: win32.DWORD) callconv(.winapi) win32.BOOL {
     const host = console_host.load(.acquire) orelse return 0;
     switch (control) {

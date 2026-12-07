@@ -1,30 +1,21 @@
-//! How the monitor a window is on shows color: whether Windows runs it in
-//! HDR, how bright its peak is, and where the user's SDR white sits.
-
 const std = @import("std");
 const win32 = @import("win32.zig");
 
 pub const DisplayColor = struct {
-    /// Windows shows the monitor in HDR (Settings > Display > Use HDR).
     hdr: bool = false,
-    /// The display's reported peak luminance.
     peak_nits: f32 = 80,
-    /// Where Windows shows SDR content's white on this monitor, which the
-    /// SDR content brightness slider sets. 80 when HDR is off.
     sdr_white_nits: f32 = 80,
 
     pub const sdr: DisplayColor = .{};
 
-    /// The peak over SDR white, at least 1; 1 when HDR is off.
     pub fn headroom(self: DisplayColor) f32 {
         if (!self.hdr or self.sdr_white_nits <= 0) return 1;
         return @max(self.peak_nits / self.sdr_white_nits, 1);
     }
 
-    /// The monitor `monitor`'s color, or `sdr` when Windows cannot say.
     pub fn read(monitor: win32.HMONITOR) DisplayColor {
         const output = readOutput(monitor) orelse return .sdr;
-        if (output.color_space != color_space_hdr10) return .sdr;
+        if (output.color_space != dxgi_color_space_rgb_full_g2084_none_p2020) return .sdr;
         return .{
             .hdr = true,
             .peak_nits = output.max_luminance,
@@ -33,9 +24,7 @@ pub const DisplayColor = struct {
     }
 };
 
-/// DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020: the desktop's color space on
-/// a monitor Windows runs in HDR.
-const color_space_hdr10 = 12;
+const dxgi_color_space_rgb_full_g2084_none_p2020 = 12;
 
 const OutputDescription = extern struct {
     device_name: [32]u16,
@@ -54,7 +43,6 @@ const OutputDescription = extern struct {
     max_full_frame_luminance: f32,
 };
 
-/// A COM interface, called through its vtable by each method's index.
 const ComObject = extern struct {
     vtable: [*]const *const anyopaque,
 
@@ -91,8 +79,7 @@ const iid_dxgi_output6: win32.GUID = .{ .data1 = 0x068346e8, .data2 = 0xaaec, .d
 
 extern "dxgi" fn CreateDXGIFactory1(riid: *const win32.GUID, factory: *?*ComObject) callconv(.winapi) win32.HRESULT;
 
-/// A fresh factory each time, since one made before a display change
-/// keeps describing the displays as they were.
+/// An older factory keeps describing the displays as they were before a change.
 fn readOutput(monitor: win32.HMONITOR) ?OutputDescription {
     var created: ?*ComObject = null;
     if (CreateDXGIFactory1(&iid_dxgi_factory1, &created) < 0) return null;
@@ -114,8 +101,6 @@ fn readOutput(monitor: win32.HMONITOR) ?OutputDescription {
     return null;
 }
 
-/// The SDR white level of the display whose GDI name is `device_name`, from
-/// the active display paths.
 fn readSdrWhiteNits(device_name: *const [32]u16) ?f32 {
     var paths: [max_paths]win32.DISPLAYCONFIG_PATH_INFO = undefined;
     var modes: [2 * max_paths]win32.DISPLAYCONFIG_MODE_INFO = undefined;
@@ -138,7 +123,7 @@ fn readSdrWhiteNits(device_name: *const [32]u16) ?f32 {
             .id = path.target_id,
         } };
         if (win32.DisplayConfigGetDeviceInfo(&white.header) != 0) return null;
-        return sdrWhiteNits(white.sdr_white_level);
+        return nitsFromThousandthsOf80Nits(white.sdr_white_level);
     }
     return null;
 }
@@ -146,9 +131,8 @@ fn readSdrWhiteNits(device_name: *const [32]u16) ?f32 {
 /// More displays than this are read as SDR.
 const max_paths = 32;
 
-/// Windows gives the SDR white level in thousandths of 80 nits.
-fn sdrWhiteNits(level: u32) f32 {
-    return @as(f32, @floatFromInt(level)) / 1000 * 80;
+fn nitsFromThousandthsOf80Nits(thousandths: u32) f32 {
+    return @as(f32, @floatFromInt(thousandths)) / 1000 * 80;
 }
 
 test "the headroom is the peak over SDR white, and 1 without HDR" {
@@ -156,7 +140,7 @@ test "the headroom is the peak over SDR white, and 1 without HDR" {
     try std.testing.expectEqual(@as(f32, 1), (DisplayColor{ .hdr = false, .peak_nits = 1000, .sdr_white_nits = 200 }).headroom());
     try std.testing.expectEqual(@as(f32, 5), (DisplayColor{ .hdr = true, .peak_nits = 1000, .sdr_white_nits = 200 }).headroom());
     try std.testing.expectEqual(@as(f32, 1), (DisplayColor{ .hdr = true, .peak_nits = 150, .sdr_white_nits = 200 }).headroom());
-    try std.testing.expectEqual(@as(f32, 240), sdrWhiteNits(3000));
+    try std.testing.expectEqual(@as(f32, 240), nitsFromThousandthsOf80Nits(3000));
 }
 
 test "the layouts Windows reads and writes" {

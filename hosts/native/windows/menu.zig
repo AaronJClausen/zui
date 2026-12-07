@@ -2,9 +2,6 @@ const std = @import("std");
 const zui = @import("zui");
 const win32 = @import("win32.zig");
 
-/// A menu copied for the window thread to build: its items in the order
-/// they show, each submenu followed by its own items, and every label in
-/// UTF-16 with its shortcut after a tab. Copying allocates nothing.
 pub const CopiedMenu = struct {
     entries: [entry_capacity]Entry = undefined,
     entry_count: usize = 0,
@@ -13,7 +10,6 @@ pub const CopiedMenu = struct {
 
     pub const entry_capacity = 256;
     pub const unit_capacity = 8 * 1024;
-    /// Submenus inside submenus, counting the menu itself.
     pub const depth_capacity = 8;
 
     pub const Entry = struct {
@@ -22,15 +18,11 @@ pub const CopiedMenu = struct {
         label_start: usize,
         enabled: bool,
         checked: bool,
-        /// How many of the entries after it are its submenu's.
-        descendants: usize,
+        descendant_count: usize,
 
         pub const Kind = enum { item, separator, submenu };
     };
 
-    /// `error.TooLarge` when the items, their labels or their nesting do
-    /// not fit, and `error.InvalidUtf8` for a label that is not UTF-8.
-    /// Nothing is kept from a menu that fails.
     pub fn copy(self: *CopiedMenu, items: []const zui.MenuItem) zui.ServiceError!void {
         self.entry_count = 0;
         self.units_len = 0;
@@ -41,15 +33,12 @@ pub const CopiedMenu = struct {
         try self.appendItems(items, 1);
     }
 
-    /// The item Windows reports as `command` in a menu built from this one
-    /// with `first_command`; null for none, as when the menu was closed.
     pub fn itemOfCommand(self: *const CopiedMenu, command: usize, first_command: usize) ?zui.MenuItemId {
         if (command < first_command or command - first_command >= self.entry_count) return null;
         const entry = self.entries[command - first_command];
         return if (entry.kind == .item) entry.id else null;
     }
 
-    /// The command a menu built with `first_command` reports for `id`.
     pub fn commandOfItem(self: *const CopiedMenu, id: zui.MenuItemId, first_command: usize) ?usize {
         for (self.entries[0..self.entry_count], 0..) |entry, index| {
             if (entry.kind == .item and entry.id == id) return first_command + index;
@@ -74,16 +63,16 @@ pub const CopiedMenu = struct {
                 .label_start = if (kind == .separator) 0 else try self.appendLabel(item.label, if (kind == .item) item.shortcut else null),
                 .enabled = item.enabled,
                 .checked = item.checked orelse false,
-                .descendants = 0,
+                .descendant_count = 0,
             };
             if (kind == .submenu) {
                 try self.appendItems(item.submenu, depth + 1);
-                self.entries[index].descendants = self.entry_count - index - 1;
+                self.entries[index].descendant_count = self.entry_count - index - 1;
             }
         }
     }
 
-    /// `&` doubled, since Windows would underline the character after one.
+    /// Windows underlines the character after a single `&`.
     fn appendLabel(self: *CopiedMenu, utf8: []const u8, shortcut: ?zui.Chord) zui.ServiceError!usize {
         const start = self.units_len;
         var codepoints = (std.unicode.Utf8View.init(utf8) catch return error.InvalidUtf8).iterator();
@@ -127,9 +116,7 @@ pub const CopiedMenu = struct {
 
 pub const MenuKind = enum { popup, bar };
 
-/// A menu holding `copied`'s items, each numbered from `first_command` in
-/// the order they were copied; null when Windows cannot make one.
-/// `DestroyMenu` on it destroys its submenus too.
+/// `DestroyMenu` on the result destroys its submenus too.
 pub fn build(copied: *const CopiedMenu, kind: MenuKind, first_command: usize) ?win32.HMENU {
     const menu = (if (kind == .bar) win32.CreateMenu() else win32.CreatePopupMenu()) orelse return null;
     if (!appendEntries(copied, menu, 0, copied.entry_count, first_command)) {
@@ -141,7 +128,7 @@ pub fn build(copied: *const CopiedMenu, kind: MenuKind, first_command: usize) ?w
 
 fn appendEntries(copied: *const CopiedMenu, menu: win32.HMENU, start: usize, end: usize, first_command: usize) bool {
     var index = start;
-    while (index < end) : (index += 1 + copied.entries[index].descendants) {
+    while (index < end) : (index += 1 + copied.entries[index].descendant_count) {
         const entry = copied.entries[index];
         const grayed: win32.UINT = if (entry.enabled) 0 else win32.MF_GRAYED;
         const checked: win32.UINT = if (entry.checked) win32.MF_CHECKED else 0;
@@ -151,7 +138,7 @@ fn appendEntries(copied: *const CopiedMenu, menu: win32.HMENU, start: usize, end
             .item => if (win32.AppendMenuW(menu, win32.MF_STRING | state, first_command + index, copied.label(entry)) == 0) return false,
             .submenu => {
                 const submenu = win32.CreatePopupMenu() orelse return false;
-                const built = appendEntries(copied, submenu, index + 1, index + 1 + entry.descendants, first_command) and
+                const built = appendEntries(copied, submenu, index + 1, index + 1 + entry.descendant_count, first_command) and
                     win32.AppendMenuW(menu, win32.MF_POPUP | state, @intFromPtr(submenu), copied.label(entry)) != 0;
                 if (!built) {
                     _ = win32.DestroyMenu(submenu);
@@ -163,8 +150,6 @@ fn appendEntries(copied: *const CopiedMenu, menu: win32.HMENU, start: usize, end
     return true;
 }
 
-/// How Windows' own menus spell a shortcut's key; empty for one that has
-/// no name, which then shows no shortcut.
 fn keyName(key: zui.Key) []const u8 {
     return switch (key) {
         inline .a, .b, .c, .d, .e, .f, .g, .h, .i, .j, .k, .l, .m, .n, .o, .p, .q, .r, .s, .t, .u, .v, .w, .x, .y, .z => |letter| comptime blk: {
@@ -247,7 +232,7 @@ test "a menu is copied in the order it shows, each submenu followed by its items
     try std.testing.expectEqualSlices(u16, W("Save && close\tCtrl+Shift+S"), std.mem.span(copied.label(copied.entries[0])));
     try std.testing.expectEqual(CopiedMenu.Entry.Kind.separator, copied.entries[1].kind);
     try std.testing.expectEqual(CopiedMenu.Entry.Kind.submenu, copied.entries[2].kind);
-    try std.testing.expectEqual(@as(usize, 2), copied.entries[2].descendants);
+    try std.testing.expectEqual(@as(usize, 2), copied.entries[2].descendant_count);
     try std.testing.expect(!copied.entries[4].enabled and copied.entries[4].checked);
     try std.testing.expectEqualSlices(u16, W("😀"), std.mem.span(copied.label(copied.entries[4])));
     try std.testing.expectEqualSlices(u16, W("Help\tF1"), std.mem.span(copied.label(copied.entries[5])));

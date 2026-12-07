@@ -1,8 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// The logical key a Windows virtual-key code names. Letters and digits
-/// are already the layout's, so Ctrl+S is `.s` on AZERTY too.
+/// Virtual-key letters and digits already follow the layout: Ctrl+S is `.s` on AZERTY.
 pub fn keyFromVirtualKey(virtual_key: usize) zui.Key {
     return switch (virtual_key) {
         0x08 => .backspace,

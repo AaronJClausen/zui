@@ -2,16 +2,13 @@ const std = @import("std");
 const zui = @import("zui");
 const win32 = @import("win32.zig");
 
-/// The chrome regions of a window's last frame, in client pixels, which the
-/// window thread answers `WM_NCHITTEST` from while the UI thread publishes
-/// the next frame's.
+/// The UI thread publishes the regions while the window thread reads them.
 pub const ChromeSnapshot = struct {
     pub const capacity = 256;
 
     lock: win32.SRWLOCK = .{},
     regions: [capacity]PixelRegion = undefined,
     count: usize = 0,
-    /// Regions the last publish cut from the end, past `capacity`.
     dropped: usize = 0,
 
     pub const PixelRegion = struct {
@@ -26,7 +23,6 @@ pub const ChromeSnapshot = struct {
         }
     };
 
-    /// Copies what fits of `regions`, which are valid only during the call.
     pub fn publish(self: *ChromeSnapshot, regions: []const zui.ChromeRegion, pixels_per_unit: f32) void {
         const kept = @min(regions.len, capacity);
         win32.AcquireSRWLockExclusive(&self.lock);
@@ -45,8 +41,7 @@ pub const ChromeSnapshot = struct {
         self.dropped = regions.len - kept;
     }
 
-    /// The kind of the last region holding `point`, in client pixels: the
-    /// one on top.
+    /// The last region is on top.
     pub fn kindAt(self: *ChromeSnapshot, point: win32.POINT) ?zui.ChromeKind {
         win32.AcquireSRWLockShared(&self.lock);
         defer win32.ReleaseSRWLockShared(&self.lock);
@@ -63,7 +58,6 @@ pub const ChromeSnapshot = struct {
     }
 };
 
-/// What `WM_NCHITTEST` answers for a region of `kind`.
 pub fn hitTestCode(kind: zui.ChromeKind) win32.LRESULT {
     return switch (kind) {
         .title_bar => win32.HTCAPTION,
