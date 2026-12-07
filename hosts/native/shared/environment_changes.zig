@@ -1,10 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// Hands `push`, with `context`, a `zui.EnvironmentChange` for each field of
-/// `current` that differs from `reported`, or for every field when nothing
-/// was reported yet; true when it handed one. `Settings` names its fields as
-/// the cases of `zui.EnvironmentChange`.
+/// Pushes every field when `reported` is null.
 pub fn deliverChanges(
     comptime Settings: type,
     reported: ?Settings,

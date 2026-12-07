@@ -1,8 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// The environment variables that name the language of messages, in the
-/// order POSIX consults them.
 pub const LocaleVariables = struct {
     lc_all: ?[]const u8 = null,
     lc_messages: ?[]const u8 = null,
@@ -24,16 +22,12 @@ pub const LocaleVariables = struct {
     }
 };
 
-/// The locale and reading direction the user's environment names.
 pub const Language = struct {
     locale: zui.Locale = .default,
     direction: zui.ReadingDirection = .left_to_right,
 
-    /// From the POSIX locale name `language[_territory][.codeset][@modifier]`
-    /// that the first non-empty variable holds, as a BCP 47 tag. A
-    /// `@latin` or `@cyrillic` modifier is the tag's script, and any
-    /// other modifier is dropped. `C`, `POSIX` and a name that is no
-    /// language leave the default.
+    /// `@latin` and `@cyrillic` become the tag's script; any other modifier
+    /// is dropped.
     ///
     /// ```zig
     /// const language: Language = .of(.{ .lang = "sr_RS.UTF-8@latin" });

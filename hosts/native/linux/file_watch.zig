@@ -2,13 +2,9 @@ const std = @import("std");
 const zui = @import("zui");
 const linux = std.os.linux;
 
-/// The directories one host watches at once, through one inotify
-/// descriptor the host's wait reads on its own thread. inotify watches one
-/// directory at a time, so each subdirectory has a watch of its own, added
-/// when the watch starts and as each one is created or moved in. Memory for
-/// every watch is part of the host, so watching allocates nothing.
+/// inotify watches a directory without its subdirectories, so each one has
+/// a watch of its own.
 pub const Watches = struct {
-    /// Negative until the first watch starts.
     inotify_fd: i32 = -1,
     roots: [root_capacity]Root = undefined,
     root_count: usize = 0,
@@ -16,10 +12,9 @@ pub const Watches = struct {
     directory_count: usize = 0,
     events: [16 * 1024]u8 align(@alignOf(linux.inotify_event)) = undefined,
 
-    /// Directories watched at once, each with its subdirectories.
     pub const root_capacity = 4;
-    /// Directories watched over all roots, subdirectories included; one
-    /// past them is not watched, and its root is told to rescan.
+    /// Counts every root's subdirectories. One past it is not watched, and its
+    /// root is told to rescan.
     pub const directory_capacity = 256;
 
     const longest_directory = 4096;
@@ -40,7 +35,6 @@ pub const Watches = struct {
     const Directory = struct {
         watch_descriptor: i32,
         root: usize,
-        /// From the root, with `/` between directories; empty for the root.
         relative: zui.FileChange.Path,
     };
 
@@ -65,19 +59,16 @@ pub const Watches = struct {
         self.watchSubdirectories(first_directory, .silently);
     }
 
-    /// Ends every watch.
     pub fn stopAll(self: *Watches) void {
         if (self.inotify_fd >= 0) _ = linux.close(self.inotify_fd);
         self.* = .{};
     }
 
-    /// The inotify descriptor, negative while nothing is watched, which
-    /// `poll` ignores.
+    /// -1 while nothing is watched, which `poll` ignores.
     pub fn descriptor(self: *const Watches) i32 {
         return self.inotify_fd;
     }
 
-    /// Reads and publishes what inotify collected, without waiting.
     pub fn receive(self: *Watches) void {
         if (self.inotify_fd < 0) return;
         while (true) {
@@ -122,7 +113,7 @@ pub const Watches = struct {
             return;
         }
         var path_buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-        const path = joined(&path_buffer, directory.relative.slice(), name) orelse return root.publish(.{ .kind = .rescan });
+        const path = joinedIfItFits(&path_buffer, directory.relative.slice(), name) orelse return root.publish(.{ .kind = .rescan });
         const kind: zui.FileChange.Kind = if (mask & linux.IN.CREATE != 0)
             .added
         else if (mask & linux.IN.DELETE != 0)
@@ -175,10 +166,8 @@ pub const Watches = struct {
 
     const Reporting = enum { silently, reporting_each };
 
-    /// Adds a watch for every subdirectory of the directories from
-    /// `first_directory` on, the ones it adds included. A directory created
-    /// before its watch was added may already hold entries, which
-    /// `.reporting_each` reports as added.
+    /// A directory created before its watch was added may already hold
+    /// entries, which `.reporting_each` reports as added.
     fn watchSubdirectories(self: *Watches, first_directory: usize, reporting: Reporting) void {
         var next = first_directory;
         while (next < self.directory_count) : (next += 1) {
@@ -200,20 +189,19 @@ pub const Watches = struct {
                     const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
                     if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
                     var relative_buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-                    const relative = joined(&relative_buffer, directory.relative.slice(), name) orelse {
+                    const relative = joinedIfItFits(&relative_buffer, directory.relative.slice(), name) orelse {
                         root.publish(.{ .kind = .rescan });
                         continue;
                     };
                     if (reporting == .reporting_each) root.publish(.of(.added, relative));
-                    // Some file systems leave every entry's type unknown;
-                    // inotify refuses those that are not directories.
+                    // Some file systems leave every entry's type unknown; inotify
+                    // refuses those that are not directories.
                     if (entry.type == linux.DT.DIR or entry.type == linux.DT.UNKNOWN) _ = self.addDirectory(directory.root, relative);
                 }
             }
         }
     }
 
-    /// Stops watching a directory moved away, and those under it.
     fn forgetSubtree(self: *Watches, root_index: usize, relative: []const u8) void {
         var index: usize = 0;
         while (index < self.directory_count) {
@@ -224,14 +212,13 @@ pub const Watches = struct {
                 index += 1;
                 continue;
             }
-            if (!self.watchShared(index)) _ = linux.inotify_rm_watch(self.inotify_fd, directory.watch_descriptor);
+            if (!self.anotherEntrySharesWatch(index)) _ = linux.inotify_rm_watch(self.inotify_fd, directory.watch_descriptor);
             self.forgetDirectory(index);
         }
     }
 
-    /// inotify gives a directory watched twice, as under two roots, one
-    /// descriptor.
-    fn watchShared(self: *const Watches, index: usize) bool {
+    /// inotify gives a directory watched under two roots one descriptor.
+    fn anotherEntrySharesWatch(self: *const Watches, index: usize) bool {
         const watch_descriptor = self.directories[index].watch_descriptor;
         for (self.directories[0..self.directory_count], 0..) |directory, other| {
             if (other != index and directory.watch_descriptor == watch_descriptor) return true;
@@ -257,9 +244,7 @@ pub const Watches = struct {
     }
 };
 
-/// `directory/name`, or `name` from the root; null when it is longer than
-/// a change's path holds.
-fn joined(buffer: *[zui.FileChange.Path.capacity + 1]u8, directory: []const u8, name: []const u8) ?[]const u8 {
+fn joinedIfItFits(buffer: *[zui.FileChange.Path.capacity + 1]u8, directory: []const u8, name: []const u8) ?[]const u8 {
     const separator: usize = if (directory.len > 0) 1 else 0;
     const len = directory.len + separator + name.len;
     if (len > zui.FileChange.Path.capacity) return null;
@@ -271,9 +256,9 @@ fn joined(buffer: *[zui.FileChange.Path.capacity + 1]u8, directory: []const u8, 
 
 test "a change inside a subdirectory names it with a forward slash, and one too long to name is null" {
     var buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-    try std.testing.expectEqualStrings("themes/dark.zon", joined(&buffer, "themes", "dark.zon").?);
-    try std.testing.expectEqualStrings("theme.zon", joined(&buffer, "", "theme.zon").?);
-    try std.testing.expectEqual(@as(?[]const u8, null), joined(&buffer, "d" ** 200, "n" ** 60));
+    try std.testing.expectEqualStrings("themes/dark.zon", joinedIfItFits(&buffer, "themes", "dark.zon").?);
+    try std.testing.expectEqualStrings("theme.zon", joinedIfItFits(&buffer, "", "theme.zon").?);
+    try std.testing.expectEqual(@as(?[]const u8, null), joinedIfItFits(&buffer, "d" ** 200, "n" ** 60));
 }
 
 const RecordedChanges = struct {

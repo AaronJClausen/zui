@@ -4,10 +4,8 @@ const zui_app = @import("zui_app");
 const zui_host = @import("zui_host");
 const linux = std.os.linux;
 
-/// Runs an application whose window is never shown in a process of its
-/// own, sends it SIGTERM and then SIGINT, and fails unless each run ends
-/// within a second. A window the compositor does not show gets no frame
-/// callbacks, so its waits end only on input or a signal.
+/// A window the compositor does not show gets no frame callbacks, so its
+/// waits end only on input or a signal.
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     if (arguments.len == 2 and std.mem.eql(u8, arguments[1], app_argument)) {
@@ -81,8 +79,7 @@ fn endsBefore(io: std.Io, process_descriptor: linux.fd_t, since: std.Io.Timestam
     }
 }
 
-/// A signal ignored here would stay ignored in the child, whose host then
-/// leaves it alone, as it does every signal an application ignores.
+/// A child inherits an ignored signal, and its host leaves that signal alone.
 fn leaveSignalAtDefaultForChildren(signal: std.posix.SIG) void {
     const default_action: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
     std.posix.sigaction(signal, &default_action, null);
@@ -96,8 +93,6 @@ fn failAfterWatchdog(io: std.Io) void {
 
 const Ui = zui.Context(zui_app.contextConfig(NothingDrawn, .{ .limits = .{ .max_elements = 8 } }));
 
-/// Says on its first frame that its process is ready for the signal: the
-/// host has installed its handlers by then.
 const UnshownApp = struct {
     pub const Host = zui_host.Host;
     pub const Renderer = NothingDrawn;
@@ -111,12 +106,13 @@ const UnshownApp = struct {
     pub fn zuiLoader(app: *UnshownApp, _: *const Ui, io: std.Io) void {
         if (app.reported_ready) return;
         app.reported_ready = true;
+        // The host has installed its signal handlers by the first frame.
         std.Io.File.stdout().writeStreamingAll(io, "ready\n") catch {};
     }
 };
 
-/// Draws nothing, so the surface is never committed and the compositor
-/// answers none of its frames.
+/// The surface is never committed, so the compositor answers none of its
+/// frames.
 const NothingDrawn = struct {
     pub const zui_surfaces: zui.SurfaceKinds = zui_host.Host.zui_surfaces;
 

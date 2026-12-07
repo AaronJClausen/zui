@@ -24,8 +24,7 @@ const portal = struct {
     const request_interface = "org.freedesktop.portal.Request";
     const request_path_prefix = path ++ "/request/";
     const response_rule_start = "type='signal',sender='" ++ service ++ "',interface='" ++ request_interface ++ "',member='Response',path='";
-    /// The dialog is not attached to the window, which would take
-    /// exporting the window's surface to the portal.
+    /// A parent needs the window's surface exported to the portal.
     const no_parent_window = "";
     const glob_pattern: u32 = 0;
     const response_chosen: u32 = 0;
@@ -33,50 +32,32 @@ const portal = struct {
     const response_ended_otherwise: u32 = 2;
 };
 
-/// The host's own connection to the session bus for its services, which
-/// holds a file dialog's answer of up to 64 KiB.
+/// A file dialog's answer needs the room.
 pub const Connection = dbus.ConnectionOf(64 * 1024);
 
-/// The state of the host's services on the polling thread, which both
-/// makes every call and publishes every answer: a call only sends, and
-/// what the bus answers is read and published by the poll or the wait.
+/// Only the polling thread uses it. A call only sends; the poll or the
+/// wait reads and publishes the answer.
 pub const Services = struct {
     bus: Connection = .{},
-    /// The name the bus gave `bus`, which names the portal's request
-    /// objects; empty until the bus has said it.
-    unique_name: BoundedText(name_capacity) = .{},
-    /// The notification showing, or waiting for the daemon's number for it.
+    unique_name: BoundedText(longest_bus_name) = .{},
     notification: ?ShownNotification = null,
-    /// The notification the last one replaced, answered by the next poll.
     replaced_notification: ?PendingAnswer = null,
     notification_signals_watched: bool = false,
     file_dialog: ?OpenDialog = null,
     chosen_paths: [chosen_paths_capacity]u8 = undefined,
     next_handle_token: u32 = 1,
     message_body: [message_body_capacity]u8 = undefined,
-    /// Hands nothing to the bus when set.
     fake: ?*ServiceFake = null,
 
-    /// UTF-8 bytes of a URL `open` hands over.
     pub const url_capacity = 4 * 1024;
-    /// UTF-8 bytes of a notification's title and body; the rest is cut at
-    /// a character.
     pub const notification_title_capacity = 256;
     pub const notification_body_capacity = 2 * 1024;
-    /// UTF-8 bytes of the paths a file dialog answers with; paths past it
-    /// are counted as left out.
     pub const chosen_paths_capacity = 32 * 1024;
-    /// Filters a file dialog takes; more is `error.TooLarge`.
     pub const filter_capacity = 16;
-    /// The bytes of a call's arguments: a file dialog whose strings and
-    /// filters do not fit is `error.TooLarge`.
     pub const message_body_capacity = 12 * 1024;
-    /// D-Bus's longest name.
-    const name_capacity = 255;
-    const request_path_capacity = portal.request_path_prefix.len + name_capacity + 1 + handle_token_capacity;
+    const longest_bus_name = 255;
+    const request_path_capacity = portal.request_path_prefix.len + longest_bus_name + 1 + handle_token_capacity;
     const handle_token_capacity = "zui".len + 10;
-    /// How long a call waits for room in the bus's socket, which a bus
-    /// that reads its messages always has.
     const send_timeout_ns = 100 * std.time.ns_per_ms;
 
     comptime {
@@ -86,29 +67,20 @@ pub const Services = struct {
 
     const ShownNotification = struct {
         answer_to: PendingAnswer,
-        /// Until the daemon has numbered it, a second notification is busy.
         awaiting_daemon: bool,
-        /// The `Notify` call the daemon is to answer.
         call_serial: u32 = 0,
-        /// The daemon's number for it once it has answered, which its
-        /// signals name.
         id: u32 = 0,
-        daemon_name: BoundedText(name_capacity) = .{},
+        daemon_name: BoundedText(longest_bus_name) = .{},
     };
 
     const OpenDialog = struct {
         answer_to: PendingAnswer,
-        /// Until the portal has answered the call, whose reply names its
-        /// connection and the request it made.
         awaiting_portal: bool,
         call_serial: u32 = 0,
         request_path: BoundedText(request_path_capacity) = .{},
-        portal_name: BoundedText(name_capacity) = .{},
+        portal_name: BoundedText(longest_bus_name) = .{},
     };
 
-    /// Connects to the session bus at `address` and learns the name it
-    /// gives the connection, giving up at `deadline`. Without a bus, every
-    /// call is `error.Unavailable`.
     pub fn open(self: *Services, io: std.Io, address: []const u8, deadline: zui.Instant) void {
         self.connect(io, address, deadline) catch self.bus.close();
     }
@@ -138,8 +110,6 @@ pub const Services = struct {
         }
     };
 
-    /// Closes the dialog still open and the notification still showing,
-    /// neither answered, and the connection.
     pub fn close(self: *Services, io: std.Io) void {
         if (self.bus.isOpen()) {
             if (self.file_dialog) |*open_dialog| {
@@ -172,15 +142,11 @@ pub const Services = struct {
         self.file_dialog = null;
     }
 
-    /// The socket to wait on beside the display; -1 without a bus, which
-    /// `poll` passes over.
+    /// -1 without a bus, which `poll` ignores.
     pub fn descriptor(self: *const Services) i32 {
         return self.bus.fd;
     }
 
-    /// Sends the notification to the daemon, replacing the one showing,
-    /// each part cut at a character to its capacity. Busy until the daemon
-    /// has numbered the last one, which the poll reads.
     pub fn showNotification(self: *Services, io: std.Io, request: zui.ServiceRequest, notification: zui.Notification, sink: zui.ServiceSink) zui.ServiceError!void {
         if (!isBusText(notification.title) or !isBusText(notification.body)) return error.InvalidUtf8;
         if (self.notification) |shown| if (shown.awaiting_daemon) return error.Busy;
@@ -223,8 +189,6 @@ pub const Services = struct {
         self.notification = next;
     }
 
-    /// Asks the portal for the dialog, refusing one while a dialog is
-    /// still open.
     pub fn showFileDialog(self: *Services, io: std.Io, request: zui.ServiceRequest, window: zui.WindowId, dialog: zui.FileDialog, sink: zui.ServiceSink) zui.ServiceError!void {
         if (self.file_dialog != null) return error.Busy;
         if (dialog.filters.len > filter_capacity) return error.TooLarge;
@@ -260,8 +224,6 @@ pub const Services = struct {
         self.file_dialog = opening;
     }
 
-    /// Hands `url` to the portal, which opens it with the handler for its
-    /// scheme, refusing what is not a URL the system may open.
     pub fn openUrl(self: *Services, io: std.Io, url: []const u8) zui.ServiceError!void {
         if (!zui.isOpenableUrl(url)) return error.InvalidUrl;
         if (!isBusText(url)) return error.InvalidUtf8;
@@ -288,8 +250,8 @@ pub const Services = struct {
         return zui.Instant.fromTimestamp(std.Io.Timestamp.now(io, .awake)).addNanoseconds(send_timeout_ns);
     }
 
-    /// A bus that fails to take the message is closed, and what waits on
-    /// it is answered by the next poll.
+    /// A bus that fails to take the message is closed, and the next poll
+    /// answers what waits on it.
     fn send(self: *Services, io: std.Io, header: dbus.Header, body: *const dbus.Writer) zui.ServiceError!u32 {
         if (body.overflowed) return error.TooLarge;
         return self.bus.send(io, header, body.buffer[0..body.len], self.sendDeadline(io)) catch |err| switch (err) {
@@ -320,9 +282,6 @@ pub const Services = struct {
         if (self.bus.isOpen()) self.changeMatch(io, "RemoveMatch", &.{ portal.response_rule_start, request_path, "'" }) catch {};
     }
 
-    /// Publishes what is due without the bus: the notification the last
-    /// one replaced, the fake's answers, and, once the bus is lost, a
-    /// failure for each call still waiting on it.
     pub fn publishPending(self: *Services, io: std.Io, waker: zui.Waker) void {
         if (self.replaced_notification) |replaced| {
             self.replaced_notification = null;
@@ -353,8 +312,6 @@ pub const Services = struct {
         }
     }
 
-    /// Reads what the bus sent, without waiting, and publishes what it
-    /// answered. A bus that hung up is closed.
     pub fn receive(self: *Services, io: std.Io, waker: zui.Waker) void {
         if (!self.bus.isOpen()) return;
         var receiver: Receiver = .{ .services = self, .io = io, .waker = waker };
@@ -370,8 +327,8 @@ pub const Services = struct {
             self.services.readMessage(self.io, message, self.waker);
         }
 
-        pub fn onMessageTooLarge(self: *Receiver, header: dbus.Header, len: usize) void {
-            self.services.readMessageTooLarge(self.io, header, len, self.waker);
+        pub fn onMessageTooLarge(self: *Receiver, header: dbus.Header, message_len: usize) void {
+            self.services.readMessageTooLarge(self.io, header, message_len, self.waker);
         }
     };
 
@@ -408,12 +365,10 @@ pub const Services = struct {
         }
     }
 
-    /// A dialog's answer too large for the connection to hold answers with
-    /// no paths, all of them counted as left out.
-    fn readMessageTooLarge(self: *Services, io: std.Io, header: dbus.Header, len: usize, waker: zui.Waker) void {
+    fn readMessageTooLarge(self: *Services, io: std.Io, header: dbus.Header, message_len: usize, waker: zui.Waker) void {
         if (header.type != .signal or !isSignal(header, portal.request_interface, "Response", "ua{sv}") or !self.isFromOpenDialog(header)) return;
         var nothing: dbus.Reader = .{ .bytes = "" };
-        self.answerFileDialog(io, portal.response_chosen, &nothing, std.math.lossyCast(u32, len), waker);
+        self.answerFileDialog(io, portal.response_chosen, &nothing, std.math.lossyCast(u32, message_len), waker);
     }
 
     fn readNotifyReply(self: *Services, io: std.Io, shown: *ShownNotification, header: dbus.Header, body: *dbus.Reader, waker: zui.Waker) void {
@@ -433,7 +388,7 @@ pub const Services = struct {
             return publish(answer_to, .{ .failed = .unavailable }, waker);
         }
         open_dialog.awaiting_portal = false;
-        // A portal before version 0.9 makes its request at a path of its own choosing.
+        // Portals before version 0.9 choose the request's path themselves.
         if (!std.mem.eql(u8, handle.?, open_dialog.request_path.slice())) {
             self.unwatchResponse(io, open_dialog.request_path.slice());
             if (!open_dialog.request_path.set(handle.?)) return self.answerFileDialog(io, std.math.maxInt(u32), body, 0, waker);
@@ -453,8 +408,8 @@ pub const Services = struct {
         return std.mem.eql(u8, header.path orelse "", open_dialog.request_path.slice()) and std.mem.eql(u8, header.sender orelse "", open_dialog.portal_name.slice());
     }
 
-    /// With none showing, the daemon's signals, which it sends for every
-    /// application's notifications, are no longer read.
+    /// The daemon signals every application's notifications, so they are
+    /// read only while one of ours shows.
     fn answerNotification(self: *Services, io: std.Io, outcome: zui.ServiceAnswer.Outcome, waker: zui.Waker) void {
         const shown = self.notification orelse return;
         self.notification = null;
@@ -465,8 +420,6 @@ pub const Services = struct {
         publish(shown.answer_to, outcome, waker);
     }
 
-    /// `results` is the `a{sv}` after the response, whose `uris` are the
-    /// files chosen.
     fn answerFileDialog(self: *Services, io: std.Io, response: u32, results: *dbus.Reader, left_out_bytes: u32, waker: zui.Waker) void {
         const open_dialog = self.file_dialog orelse return;
         self.unwatchResponse(io, open_dialog.request_path.slice());
@@ -484,8 +437,8 @@ pub const Services = struct {
     }
 };
 
-/// `/org/freedesktop/portal/desktop/request/SENDER/TOKEN`, where SENDER is
-/// the connection's unique name without its `:` and with each `.` an `_`.
+/// The path the portal gives the request:
+/// `:1.42`, `zui7` -> `/org/freedesktop/portal/desktop/request/1_42/zui7`
 fn requestPath(unique_name: []const u8, token: []const u8) BoundedText(Services.request_path_capacity) {
     var path: BoundedText(Services.request_path_capacity) = .{};
     path.append(portal.request_path_prefix);
@@ -515,7 +468,6 @@ fn validateDialogText(dialog: zui.FileDialog) zui.ServiceError!void {
     }
 }
 
-/// The options of `OpenFile` and `SaveFile`, an `a{sv}`.
 fn writeDialogOptions(body: *dbus.Writer, dialog: zui.FileDialog, handle_token: []const u8) void {
     const options = body.beginArray(8);
     body.beginVariantEntry("handle_token", "s");
@@ -537,7 +489,7 @@ fn writeDialogOptions(body: *dbus.Writer, dialog: zui.FileDialog, handle_token: 
     }
     if (dialog.directory.len > 0) {
         body.beginVariantEntry("current_folder", "ay");
-        writeAbsolutePath(body, dialog.directory);
+        writeZeroTerminatedAbsolutePath(body, dialog.directory);
     }
     if (dialog.filters.len > 0) {
         body.beginVariantEntry("filters", "a(sa(us))");
@@ -563,9 +515,7 @@ fn writeDialogOptions(body: *dbus.Writer, dialog: zui.FileDialog, handle_token: 
     body.endArray(options);
 }
 
-/// An `ay` ending in a 0 byte, as the portal takes a folder: `directory`
-/// made absolute from the working directory.
-fn writeAbsolutePath(body: *dbus.Writer, directory: []const u8) void {
+fn writeZeroTerminatedAbsolutePath(body: *dbus.Writer, directory: []const u8) void {
     const array = body.beginArray(1);
     if (directory[0] != '/') {
         var working_directory: [linux.PATH_MAX]u8 = undefined;
@@ -599,8 +549,6 @@ fn readChosenUris(results: *dbus.Reader, paths: *ChosenPaths) dbus.Reader.Error!
 const ChosenPaths = struct {
     buffer: []u8,
     len: usize = 0,
-    /// Paths that did not fit whole, counted with their 0 bytes, and URIs
-    /// that name no local file.
     left_out_bytes: u32 = 0,
 
     fn addPath(self: *ChosenPaths, path: []const u8) void {
@@ -610,7 +558,6 @@ const ChosenPaths = struct {
         self.len += path.len + 1;
     }
 
-    /// A `file://` URI as the path it names, its `%XX` escapes decoded.
     fn addFileUri(self: *ChosenPaths, uri: []const u8) void {
         const encoded = encodedPathOfFileUri(uri) orelse return self.leaveOut(uri.len + 1);
         const decoded_len = percentDecodedLength(encoded) orelse return self.leaveOut(uri.len + 1);
@@ -629,8 +576,6 @@ const ChosenPaths = struct {
     }
 };
 
-/// The path of a URI naming a file on this machine, still escaped: after
-/// `file://` with no host, or `localhost`.
 fn encodedPathOfFileUri(uri: []const u8) ?[]const u8 {
     const scheme = "file://";
     if (uri.len < scheme.len or !std.ascii.eqlIgnoreCase(uri[0..scheme.len], scheme)) return null;
@@ -657,7 +602,7 @@ fn percentDecodedLength(encoded: []const u8) ?usize {
     return len;
 }
 
-/// Decodes what `percentDecodedLength` accepts into `out`, which holds it.
+/// `percentDecodedLength(encoded)` must not be null or exceed `out.len`.
 fn percentDecode(encoded: []const u8, out: []u8) usize {
     var len: usize = 0;
     var index: usize = 0;
@@ -673,13 +618,12 @@ fn percentDecode(encoded: []const u8, out: []u8) usize {
     return len;
 }
 
-/// The bus disconnects a client that sends a string that is not UTF-8 or
+/// The bus disconnects a client that sends text that is not UTF-8 or
 /// holds a 0 byte.
 fn isBusText(text: []const u8) bool {
     return std.unicode.utf8ValidateSlice(text) and std.mem.indexOfScalar(u8, text, 0) == null;
 }
 
-/// Valid UTF-8 cut before the first character that ends past `capacity`.
 fn cutAtCharacter(utf8: []const u8, capacity: usize) []const u8 {
     if (utf8.len <= capacity) return utf8;
     var end = capacity;
@@ -702,7 +646,6 @@ fn publishWithLeftOut(pending: PendingAnswer, outcome: zui.ServiceAnswer.Outcome
     waker.wakeIf(pending.sink.publish(&answer));
 }
 
-/// Text of up to `capacity` bytes, kept whole or not at all.
 pub fn BoundedText(comptime capacity: usize) type {
     return struct {
         const Self = @This();
@@ -711,7 +654,6 @@ pub fn BoundedText(comptime capacity: usize) type {
         len: usize = 0,
         overflowed: bool = false,
 
-        /// False, keeping none of it, for text longer than `capacity`.
         pub fn set(self: *Self, text: []const u8) bool {
             self.* = .{};
             self.append(text);
@@ -733,32 +675,24 @@ pub fn BoundedText(comptime capacity: usize) type {
     };
 }
 
-/// For tests: what the host would have handed to the bus, kept instead of
-/// handing it over, so nothing shows and no browser opens. Its answers are
-/// published by the poll after the call, as the bus's would be.
+/// For tests: records what the host would hand to the bus, so nothing
+/// shows or opens. The next poll publishes its answers.
 pub const ServiceFake = struct {
     opened_url: [Services.url_capacity]u8 = undefined,
     opened_url_len: usize = 0,
-    /// How the next notification shown is answered; null leaves it showing.
     scripted_notification: ?NotificationOutcome = null,
     notifications_shown: u32 = 0,
-    /// The last notification's text as it would have been sent, cut.
     notification_title: [Services.notification_title_capacity]u8 = undefined,
     notification_title_len: usize = 0,
     notification_body: [Services.notification_body_capacity]u8 = undefined,
     notification_body_len: usize = 0,
-    /// The paths the next file dialog answers, each followed by a 0 byte;
-    /// none cancels it.
     scripted_paths: [1024]u8 = undefined,
     scripted_paths_len: usize = 0,
     file_dialogs_shown: u32 = 0,
-    /// The last dialog asked for; valid once `file_dialogs_shown` counts it.
     seen_dialog: SeenDialog = .{},
 
     pub const NotificationOutcome = enum { activated, dismissed };
 
-    /// The settings of a dialog the host would have asked for, the
-    /// strings cut to 64 bytes.
     pub const SeenDialog = struct {
         kind: zui.FileDialog.Kind = .open_file,
         title: [64]u8 = undefined,
@@ -776,38 +710,32 @@ pub const ServiceFake = struct {
         }
     };
 
-    /// Answers the next notification shown as though the user had done this.
+    /// Answers only the next notification; without a script, one stays showing.
     pub fn scriptNotification(self: *ServiceFake, outcome: NotificationOutcome) void {
         self.scripted_notification = outcome;
     }
 
-    /// Answers the next file dialog with `paths`, each followed by a 0
-    /// byte, as though the user had chosen them; empty cancels it.
-    pub fn scriptFileDialog(self: *ServiceFake, paths: []const u8) void {
-        self.scripted_paths_len = copyInto(&self.scripted_paths, paths);
+    /// File dialogs answer these paths, or cancel when there are none.
+    pub fn scriptFileDialog(self: *ServiceFake, zero_terminated_paths: []const u8) void {
+        self.scripted_paths_len = copyInto(&self.scripted_paths, zero_terminated_paths);
     }
 
-    /// How many file dialogs the host would have asked the portal for.
     pub fn fileDialogsShown(self: *const ServiceFake) u32 {
         return self.file_dialogs_shown;
     }
 
-    /// How many notifications the host would have sent the daemon.
     pub fn notificationsShown(self: *const ServiceFake) u32 {
         return self.notifications_shown;
     }
 
-    /// The last notification's title, as it would have been sent.
     pub fn notificationTitle(self: *const ServiceFake) []const u8 {
         return self.notification_title[0..self.notification_title_len];
     }
 
-    /// The last notification's body, as it would have been sent.
     pub fn notificationBody(self: *const ServiceFake) []const u8 {
         return self.notification_body[0..self.notification_body_len];
     }
 
-    /// The last URL the host would have opened.
     pub fn openedUrl(self: *const ServiceFake) ?[]const u8 {
         return if (self.opened_url_len == 0) null else self.opened_url[0..self.opened_url_len];
     }
@@ -852,7 +780,6 @@ pub const ServiceFake = struct {
 
 const testing = std.testing;
 
-/// The answers published, kept as replies.
 const Answers = struct {
     replies: [8]Reply = undefined,
     count: usize = 0,
@@ -1100,8 +1027,8 @@ fn connectAndSayHello(connection: *dbus.Connection, io: std.Io, address: []const
     _ = try callBus(connection, io, "Hello", "", "", deadline);
 }
 
-/// Retries while the connection a test before this one played the name
-/// with has not yet been dropped by the bus.
+/// Retries until the bus drops the last test's connection, which held
+/// the name.
 fn takeName(connection: *dbus.Connection, io: std.Io, name: []const u8, deadline: zui.Instant) !void {
     var body_buffer: [128]u8 = undefined;
     var body: dbus.Writer = .{ .buffer = &body_buffer };
@@ -1117,8 +1044,6 @@ fn takeName(connection: *dbus.Connection, io: std.Io, name: []const u8, deadline
     }
 }
 
-/// A bus that starts a service for this name would start a real one for
-/// the test, which might show itself on the desktop.
 fn isActivatable(connection: *dbus.Connection, io: std.Io, name: []const u8, deadline: zui.Instant) !bool {
     const watch = try callBus(connection, io, "ListActivatableNames", "", "", deadline);
     if (watch.body_len == watch.body.len) return error.ReplyTooLarge;
@@ -1128,13 +1053,12 @@ fn isActivatable(connection: *dbus.Connection, io: std.Io, name: []const u8, dea
     return false;
 }
 
-/// The last method call named `member`, its body copied.
 const PlayedCall = struct {
     member: []const u8,
     found: bool = false,
     serial: u32 = 0,
     flags: dbus.Flags = .{},
-    sender: BoundedText(Services.name_capacity) = .{},
+    sender: BoundedText(Services.longest_bus_name) = .{},
     signature: BoundedText(32) = .{},
     body: [Services.message_body_capacity]u8 = undefined,
     body_len: usize = 0,
@@ -1194,8 +1118,7 @@ fn dialogAwaitsPortal(services: *const Services) bool {
     return services.file_dialog != null and services.file_dialog.?.awaiting_portal;
 }
 
-/// Sends a signal through `connection`, then waits for the bus to answer
-/// a call made after it, by which time it has routed the signal.
+/// The bus has routed the signal once it answers a call sent after it.
 fn sendSignalAndSync(connection: *dbus.Connection, io: std.Io, header: dbus.Header, body: []const u8, deadline: zui.Instant) !void {
     _ = try connection.send(io, header, body, deadline);
     _ = try callBus(connection, io, "GetId", "", "", deadline);
@@ -1218,6 +1141,7 @@ test "through a bus daemon, notifications reach the daemon and its signals answe
     var played_daemon: dbus.Connection = .{};
     defer played_daemon.close();
     try connectAndSayHello(&played_daemon, io, address, deadline);
+    // The bus would start a real daemon, which might show on the desktop.
     if (!try isActivatable(&played_daemon, io, notification_daemon.service, deadline)) {
         try services.showNotification(io, .of("unanswered"), .{ .title = "Nobody listens" }, answers.sink());
         try pumpUntil(&services, io, &answers, 1, deadline);
@@ -1293,8 +1217,6 @@ fn responseSignal(request_path: []const u8, destination: ?[]const u8) dbus.Heade
     return .{ .type = .signal, .path = request_path, .interface = portal.request_interface, .member = "Response", .signature = "ua{sv}", .destination = destination };
 }
 
-/// The portal's answer to a dialog's call: the request's path, which is
-/// the one the host predicted.
 fn replyWithRequestPath(call: *const PlayedCall, played_portal: *dbus.Connection, io: std.Io, services: *const Services, token: []const u8, deadline: zui.Instant) !BoundedText(Services.request_path_capacity) {
     const predicted = requestPath(services.unique_name.slice(), token);
     try testing.expectEqualStrings(predicted.slice(), services.file_dialog.?.request_path.slice());
@@ -1305,7 +1227,6 @@ fn replyWithRequestPath(call: *const PlayedCall, played_portal: *dbus.Connection
     return predicted;
 }
 
-/// Reads `OpenFile`'s or `SaveFile`'s options into what the test checks.
 const SeenOptions = struct {
     handle_token: BoundedText(32) = .{},
     multiple: bool = false,

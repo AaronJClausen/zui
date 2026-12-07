@@ -1,39 +1,27 @@
-//! What the desktop says over D-Bus: the theme, contrast, reduced motion,
-//! accent color and text scale from the XDG desktop portal's settings on
-//! the session bus, and from the system bus whether the machine runs on
-//! battery (UPower), saves power (power-profiles-daemon) and is about to
-//! sleep (logind).
-
 const std = @import("std");
 const zui = @import("zui");
 const dbus = @import("dbus.zig");
 
-/// One fact the desktop reported, current or changed.
 pub const Report = union(enum) {
     theme: zui.Environment.Theme,
     contrast: zui.Environment.Contrast,
     reduced_motion: bool,
-    /// Null when the user set none.
     accent: ?zui.Color,
-    /// GNOME's text scaling factor, finite and above 0.
     text_scale: f32,
-    /// No portal key carries it yet, so only a harness reports it.
+    /// No portal key carries it, so only a harness reports it.
     reduced_transparency: bool,
     on_battery: bool,
     power_saver: bool,
-    /// True before the system sleeps, false after it wakes.
+    /// False once the system wakes.
     preparing_for_sleep: bool,
 };
 
-/// Which services answered. A service that is not running, or a bus that
-/// cannot be reached, leaves its settings at zui's defaults.
 pub const AnsweredServices = struct {
     settings_portal: bool = false,
     upower: bool = false,
     power_profiles: bool = false,
 };
 
-/// The buses to connect to, as D-Bus address lists; null connects to none.
 pub const Addresses = struct {
     session: ?[]const u8,
     system: ?[]const u8,
@@ -79,17 +67,14 @@ pub const DesktopBus = struct {
     session: dbus.Connection = .{},
     system: dbus.Connection = .{},
     sources: AnsweredServices = .{},
-    awaited: Awaited = .{},
+    awaited: AwaitedReplySerials = .{},
 
-    /// The serials of the replies still to come.
-    const Awaited = struct {
+    const AwaitedReplySerials = struct {
         settings: ?u32 = null,
         on_battery: ?u32 = null,
         power_profile: ?u32 = null,
     };
 
-    /// The addresses in `DBUS_SESSION_BUS_ADDRESS` and
-    /// `DBUS_SYSTEM_BUS_ADDRESS`, or the buses' usual sockets without them.
     pub fn addressesFromEnvironment(session_buffer: []u8) Addresses {
         const session: ?[]const u8 = if (std.c.getenv("DBUS_SESSION_BUS_ADDRESS")) |address|
             std.mem.span(address)
@@ -101,9 +86,6 @@ pub const DesktopBus = struct {
         return .{ .session = session, .system = system };
     }
 
-    /// Connects to each bus, subscribes to the changes and asks for the
-    /// current values, which arrive through `receive`. A bus that does not
-    /// answer by `deadline` is left closed.
     pub fn open(self: *DesktopBus, io: std.Io, addresses: Addresses, deadline: zui.Instant) void {
         self.* = .{};
         if (addresses.session) |address| self.openSession(io, address, deadline) catch self.closeBus(.session);
@@ -174,7 +156,7 @@ pub const DesktopBus = struct {
 
     const Bus = enum { session, system };
 
-    /// Its settings keep the values last reported.
+    /// The settings keep their last reported values.
     fn closeBus(self: *DesktopBus, bus: Bus) void {
         switch (bus) {
             .session => {
@@ -194,15 +176,12 @@ pub const DesktopBus = struct {
         return awaited.settings != null or awaited.on_battery != null or awaited.power_profile != null;
     }
 
-    /// The sockets to wait on beside the display; a closed one is -1,
-    /// which `poll` passes over.
+    /// A closed bus is -1, which `poll` ignores.
     pub fn descriptors(self: *const DesktopBus) [2]i32 {
         return .{ self.session.fd, self.system.fd };
     }
 
-    /// Reads what either bus sent, without waiting, and calls
-    /// `listener.onDesktopReport(report)` for each fact in it. A bus that
-    /// hung up is closed.
+    /// Calls `listener.onDesktopReport(report)` for each fact; never waits.
     pub fn receive(self: *DesktopBus, listener: anytype) void {
         inline for (.{ Bus.session, Bus.system }) |bus| {
             const connection = &@field(self, @tagName(bus));
@@ -287,7 +266,6 @@ fn namespaceOf(name: []const u8) ?Namespace {
     return null;
 }
 
-/// `ReadAll`'s answer, `a{sa{sv}}`: settings by namespace.
 fn readAllSettings(body: *dbus.Reader, listener: anytype) dbus.Reader.Error!void {
     const namespaces_end = try body.beginArray(8);
     while (body.position < namespaces_end) {
@@ -306,7 +284,6 @@ fn readAllSettings(body: *dbus.Reader, listener: anytype) dbus.Reader.Error!void
     }
 }
 
-/// `SettingChanged`'s arguments, `ssv`.
 fn readSettingChanged(body: *dbus.Reader, listener: anytype) dbus.Reader.Error!void {
     const namespace = namespaceOf(try body.string()) orelse return;
     const key = try body.string();
@@ -320,8 +297,6 @@ fn readSetting(body: *dbus.Reader, namespace: Namespace, key: []const u8, listen
     }
 }
 
-/// Only `text-scaling-factor`, a `d`; a scale that is not finite and
-/// above 0 is passed over.
 fn readDesktopInterfaceSetting(body: *dbus.Reader, key: []const u8, listener: anytype) dbus.Reader.Error!void {
     const value_signature = try body.variantSignature();
     if (!std.mem.eql(u8, key, "text-scaling-factor") or !std.mem.eql(u8, value_signature, "d")) return body.skip(value_signature);
@@ -329,8 +304,6 @@ fn readDesktopInterfaceSetting(body: *dbus.Reader, key: []const u8, listener: an
     if (std.math.isFinite(text_scale) and text_scale > 0) listener.onDesktopReport(.{ .text_scale = text_scale });
 }
 
-/// A key's variant: the accent is a `(ddd)`, each other setting the host
-/// reads a `u`.
 fn readAppearanceSetting(body: *dbus.Reader, key: []const u8, listener: anytype) dbus.Reader.Error!void {
     const value_signature = try body.variantSignature();
     if (std.mem.eql(u8, key, "accent-color") and std.mem.eql(u8, value_signature, "(ddd)")) {
@@ -341,8 +314,8 @@ fn readAppearanceSetting(body: *dbus.Reader, key: []const u8, listener: anytype)
     if (!std.mem.eql(u8, value_signature, "u")) return body.skip(value_signature);
     const value = try body.uint32();
     if (std.mem.eql(u8, key, "color-scheme")) {
-        // 0 is no preference, 1 prefers dark and 2 prefers light.
-        listener.onDesktopReport(.{ .theme = if (value == 1) .dark else .light });
+        const prefers_dark = 1;
+        listener.onDesktopReport(.{ .theme = if (value == prefers_dark) .dark else .light });
     } else if (std.mem.eql(u8, key, "contrast")) {
         listener.onDesktopReport(.{ .contrast = if (value == 1) .high else .normal });
     } else if (std.mem.eql(u8, key, "reduced-motion")) {
@@ -350,8 +323,7 @@ fn readAppearanceSetting(body: *dbus.Reader, key: []const u8, listener: anytype)
     }
 }
 
-/// The portal's red, green and blue from 0 to 1; a channel outside that
-/// range means the user set no accent.
+/// A channel outside 0 to 1 means the user set no accent.
 fn accentOf(channels: [3]f64) ?zui.Color {
     var channel_bytes: [3]u8 = undefined;
     for (channels, &channel_bytes) |channel, *channel_byte| {
@@ -361,8 +333,6 @@ fn accentOf(channels: [3]f64) ?zui.Color {
     return .{ .r = channel_bytes[0], .g = channel_bytes[1], .b = channel_bytes[2] };
 }
 
-/// `PropertiesChanged`'s arguments, `sa{sv}as`, from UPower or
-/// power-profiles-daemon.
 fn readPropertiesChanged(body: *dbus.Reader, listener: anytype) dbus.Reader.Error!void {
     const interface = try body.string();
     const is_upower = std.mem.eql(u8, interface, upower.service);
@@ -581,7 +551,6 @@ fn awaitReply(connection: *dbus.Connection, io: std.Io, serial: u32, deadline: z
     }
 }
 
-/// The `ReadAll` call a played portal is to answer.
 const ReadAllWatch = struct {
     serial: ?u32 = null,
     sender: [64]u8 = undefined,
@@ -617,7 +586,6 @@ fn takePortalName(connection: *dbus.Connection, io: std.Io, deadline: zui.Instan
     try awaitReply(connection, io, try connection.send(io, request_name, body_buffer[0..body.len], deadline), deadline);
 }
 
-/// A setting the played portal sends.
 const PlayedSetting = union(enum) {
     color_scheme: u32,
     text_scale: f64,
@@ -647,7 +615,6 @@ const PlayedSetting = union(enum) {
     }
 };
 
-/// The answer to `ReadAll`, each setting in a namespace of its own.
 fn answerReadAll(connection: *dbus.Connection, io: std.Io, call: *const ReadAllWatch, settings: []const PlayedSetting, deadline: zui.Instant) !void {
     var body_buffer: [512]u8 = undefined;
     var body: dbus.Writer = .{ .buffer = &body_buffer };

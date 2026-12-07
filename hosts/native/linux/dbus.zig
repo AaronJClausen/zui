@@ -1,7 +1,3 @@
-//! A D-Bus client of the host's own, over a Unix socket: just enough of
-//! the wire format to call a method, subscribe to signals and read the
-//! replies, into fixed buffers, so it allocates nothing.
-
 const std = @import("std");
 const zui = @import("zui");
 const linux = std.os.linux;
@@ -25,7 +21,6 @@ pub const Header = struct {
     reply_serial: ?u32 = null,
     destination: ?[]const u8 = null,
     sender: ?[]const u8 = null,
-    /// The body's types; empty for a message without a body.
     signature: []const u8 = "",
 };
 
@@ -34,11 +29,12 @@ const FieldCode = enum(u8) { path = 1, interface = 2, member = 3, error_name = 4
 const fixed_header_len = 16;
 const protocol_version = 1;
 const max_message_len = 1 << 27;
-/// The protocol allows 32 nested arrays and 32 nested structs.
-const max_nesting = 64;
+const max_array_nesting = 32;
+const max_struct_nesting = 32;
+const max_nesting = max_array_nesting + max_struct_nesting;
 
-/// Writes values in little-endian order, each aligned from the start of
-/// `buffer`, which must itself start a message or a message's body.
+/// Little-endian. Alignment counts from the start of `buffer`, which must
+/// start a message or a body.
 pub const Writer = struct {
     buffer: []u8,
     len: usize = 0,
@@ -76,7 +72,6 @@ pub const Writer = struct {
         self.bytes(&encoded);
     }
 
-    /// `i`, which is aligned and written as a `u` is.
     pub fn int32(self: *Writer, value: i32) void {
         self.uint32(@bitCast(value));
     }
@@ -92,12 +87,10 @@ pub const Writer = struct {
         self.bytes(&encoded);
     }
 
-    /// Also an object path, which is written as a string is.
     pub fn string(self: *Writer, text: []const u8) void {
         self.stringOfParts(&.{text});
     }
 
-    /// One string made of `parts` one after another.
     pub fn stringOfParts(self: *Writer, parts: []const []const u8) void {
         var len: usize = 0;
         for (parts) |part| len += part.len;
@@ -106,22 +99,18 @@ pub const Writer = struct {
         self.byte(0);
     }
 
-    /// `as`.
     pub fn stringArray(self: *Writer, texts: []const []const u8) void {
         const array = self.beginArray(4);
         for (texts) |text| self.string(text);
         self.endArray(array);
     }
 
-    /// `ay`.
     pub fn byteArray(self: *Writer, data: []const u8) void {
         const array = self.beginArray(1);
         self.bytes(data);
         self.endArray(array);
     }
 
-    /// Begins one entry of an `a{sv}` dictionary: its key, and the
-    /// signature of the value written after it.
     pub fn beginVariantEntry(self: *Writer, key: []const u8, value_signature: []const u8) void {
         self.beginStruct();
         self.string(key);
@@ -146,14 +135,11 @@ pub const Writer = struct {
         std.mem.writeInt(u32, self.buffer[array.length_at..][0..4], @intCast(self.len - array.elements_at), .little);
     }
 
-    /// Also a dictionary entry, which is aligned as a struct is.
     pub fn beginStruct(self: *Writer) void {
         self.alignTo(8);
     }
 };
 
-/// Encodes a whole message into `buffer`, its body already encoded by a
-/// `Writer` of its own.
 pub fn encode(buffer: []u8, header: Header, body: []const u8) error{MessageTooLarge}![]const u8 {
     var writer: Writer = .{ .buffer = buffer };
     writer.byte('l');
@@ -196,7 +182,7 @@ pub fn encode(buffer: []u8, header: Header, body: []const u8) error{MessageTooLa
     return buffer[0..writer.len];
 }
 
-/// Reads values aligned from the start of `bytes`, in the sender's byte order.
+/// Alignment counts from the start of `bytes`.
 pub const Reader = struct {
     bytes: []const u8,
     position: usize = 0,
@@ -234,7 +220,6 @@ pub const Reader = struct {
         return @bitCast(std.mem.readInt(u64, (try self.take(8))[0..8], self.endian));
     }
 
-    /// Also an object path.
     pub fn string(self: *Reader) Error![]const u8 {
         const len = try self.uint32();
         const text = try self.take(len);
@@ -242,7 +227,6 @@ pub const Reader = struct {
         return text;
     }
 
-    /// `ay`.
     pub fn byteArray(self: *Reader) Error![]const u8 {
         const end = try self.beginArray(1);
         return self.take(end - self.position);
@@ -255,7 +239,6 @@ pub const Reader = struct {
         return text;
     }
 
-    /// Returns the position the array's elements end at.
     pub fn beginArray(self: *Reader, element_alignment: usize) Error!usize {
         const len = try self.uint32();
         try self.alignTo(element_alignment);
@@ -263,12 +246,10 @@ pub const Reader = struct {
         return self.position + len;
     }
 
-    /// Also a dictionary entry.
     pub fn beginStruct(self: *Reader) Error!void {
         try self.alignTo(8);
     }
 
-    /// A variant's signature, looking through variants inside it.
     pub fn variantSignature(self: *Reader) Error![]const u8 {
         var inner = try self.signature();
         var depth: usize = 0;
@@ -279,10 +260,6 @@ pub const Reader = struct {
         return inner;
     }
 
-    /// Reads a variant's signature and, when it holds the struct
-    /// `struct_signature`, such as IBus's text `(sa{sv}sv)`, begins the
-    /// struct, its fields read next. A variant of another type is skipped
-    /// whole, and false returned.
     pub fn beginVariantStruct(self: *Reader, struct_signature: []const u8) Error!bool {
         const held = try self.variantSignature();
         if (!std.mem.eql(u8, held, struct_signature)) {
@@ -293,7 +270,6 @@ pub const Reader = struct {
         return true;
     }
 
-    /// Skips one value of the single complete type `type_signature`.
     pub fn skip(self: *Reader, type_signature: []const u8) Error!void {
         var rest = type_signature;
         try self.skipOne(&rest, 0);
@@ -379,8 +355,6 @@ fn endianOf(marker: u8) error{Malformed}!std.builtin.Endian {
     };
 }
 
-/// The whole length of the message `prefix` starts, or null until its
-/// fixed header has arrived.
 pub fn messageLength(prefix: []const u8) error{Malformed}!?usize {
     if (prefix.len < fixed_header_len) return null;
     const endian = try endianOf(prefix[0]);
@@ -390,8 +364,6 @@ pub fn messageLength(prefix: []const u8) error{Malformed}!?usize {
     return @intCast(total);
 }
 
-/// The length of the header `prefix` starts, its fields and the padding
-/// before the body included, or null until its fixed header has arrived.
 pub fn headerLength(prefix: []const u8) error{Malformed}!?usize {
     if (prefix.len < fixed_header_len) return null;
     const endian = try endianOf(prefix[0]);
@@ -401,15 +373,13 @@ pub fn headerLength(prefix: []const u8) error{Malformed}!?usize {
     return @intCast(header_len);
 }
 
-/// A message's header, and what reading its body takes.
 pub const DecodedHeader = struct {
     header: Header,
     body_len: u32,
     endian: std.builtin.Endian,
 };
 
-/// The header of the message `prefix` starts, which must hold at least
-/// `headerLength(prefix)` bytes; its text points into `prefix`.
+/// The header's text points into `prefix`.
 pub fn decodeHeader(prefix: []const u8) error{Malformed}!DecodedHeader {
     const header_len = try headerLength(prefix) orelse return error.Malformed;
     if (prefix.len < header_len or prefix[3] != protocol_version) return error.Malformed;
@@ -438,8 +408,7 @@ pub fn decodeHeader(prefix: []const u8) error{Malformed}!DecodedHeader {
     return .{ .header = header, .body_len = body_len, .endian = reader.endian };
 }
 
-/// The message's header and a reader over its body; both point into
-/// `message`.
+/// The result points into `message`.
 pub fn decode(message: []const u8) error{Malformed}!Message {
     const total = try messageLength(message) orelse return error.Malformed;
     if (total != message.len) return error.Malformed;
@@ -448,9 +417,8 @@ pub fn decode(message: []const u8) error{Malformed}!Message {
     return .{ .header = decoded.header, .body = .{ .bytes = message[body_start..], .endian = decoded.endian } };
 }
 
-/// Where a bus listens, from a D-Bus address list such as
-/// `unix:path=/run/user/1000/bus;unix:abstract=/tmp/dbus-x`: the first
-/// entry naming a Unix socket. Returns the address's length.
+/// The first Unix socket in a D-Bus address list, such as
+/// `unix:path=/run/user/1000/bus;unix:abstract=/tmp/dbus-x`.
 pub fn unixSocketAddress(address_list: []const u8, socket_address: *linux.sockaddr.un) ?linux.socklen_t {
     var entries = std.mem.splitScalar(u8, address_list, ';');
     while (entries.next()) |entry| {
@@ -492,11 +460,8 @@ fn unescape(value: []const u8, out: []u8) ?usize {
     return len;
 }
 
-/// One connection to a bus that holds 16 KiB of what it receives.
 pub const Connection = ConnectionOf(16 * 1024);
 
-/// One connection to a bus, read without blocking once it is open, that
-/// holds up to `receive_capacity_bytes` of what it receives.
 pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
     return struct {
         const Self = @This();
@@ -505,12 +470,9 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
         next_serial: u32 = 1,
         received: [receive_capacity]u8 = undefined,
         received_len: usize = 0,
-        /// The rest of a message too large for `received`, still to be read
-        /// past.
         bytes_to_discard: usize = 0,
 
         pub const receive_capacity = receive_capacity_bytes;
-        /// The largest message `send` encodes, its header included.
         pub const send_capacity = 16 * 1024;
 
         pub const OpenError = error{ NoBusAddress, BusUnavailable, AuthenticationFailed };
@@ -520,8 +482,6 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
             return self.fd >= 0;
         }
 
-        /// Connects to the bus at `address_list` and authenticates as this
-        /// process's user, giving up at `deadline`.
         pub fn open(self: *Self, io: std.Io, address_list: []const u8, deadline: zui.Instant) OpenError!void {
             var socket_address: linux.sockaddr.un = undefined;
             const address_len = unixSocketAddress(address_list, &socket_address) orelse return error.NoBusAddress;
@@ -537,8 +497,7 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
             self.authenticate(io, deadline) catch return error.AuthenticationFailed;
         }
 
-        /// Takes a socket that is already connected and authenticated, as a
-        /// test's pair of sockets is.
+        /// `fd` must already be connected and authenticated.
         pub fn adopt(self: *Self, fd: i32) void {
             self.* = .{ .fd = fd };
         }
@@ -548,8 +507,8 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
             self.fd = -1;
         }
 
-        /// SASL's EXTERNAL mechanism: the bus checks the user id against the
-        /// socket's peer credentials.
+        /// EXTERNAL: the bus checks the user id against the socket's peer
+        /// credentials.
         fn authenticate(self: *Self, io: std.Io, deadline: zui.Instant) !void {
             var command_buffer: [64]u8 = undefined;
             var uid_buffer: [16]u8 = undefined;
@@ -574,8 +533,6 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
             try self.writeAll(io, "BEGIN\r\n", deadline);
         }
 
-        /// Sends a message with the next serial, which it returns. A reply
-        /// carries the serial as its `reply_serial`.
         pub fn send(self: *Self, io: std.Io, header: Header, body: []const u8, deadline: zui.Instant) SendError!u32 {
             var buffer: [send_capacity]u8 = undefined;
             var numbered = header;
@@ -599,7 +556,6 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
             }
         }
 
-        /// Waits until the socket is ready for `events` or the deadline passes.
         pub fn waitFor(self: *const Self, io: std.Io, events: i16, deadline: zui.Instant) bool {
             while (true) {
                 const remaining_ns = deadline.nanoseconds -| zui.Instant.fromTimestamp(std.Io.Timestamp.now(io, .awake)).nanoseconds;
@@ -615,11 +571,9 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
             }
         }
 
-        /// Reads what the bus has sent, without waiting, and calls
-        /// `receiver.onMessage(message)` for each whole message. A message
-        /// that does not decode is passed over, as is one too large to
-        /// hold, after `receiver.onMessageTooLarge(header, len)` where the
-        /// receiver declares it.
+        /// Never waits. Calls `receiver.onMessage(message)` for each whole
+        /// message. Skips one that does not decode, and one too large to
+        /// hold, after `receiver.onMessageTooLarge(header, len)` if declared.
         pub fn receive(self: *Self, receiver: anytype) error{ConnectionLost}!void {
             while (true) {
                 const read = linux.read(self.fd, self.received[self.received_len..].ptr, self.received.len - self.received_len);

@@ -1,10 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// What reached a window since its last poll. Positions are in the
-/// window's surface coordinates until `drainInto` converts them. Queued
-/// text and paths point into the inbox, so it must not move while it holds
-/// events.
+/// Queued text and paths point into the inbox, so it must not move while it
+/// holds events. Positions are in surface coordinates until `drainInto`.
 pub const Inbox = struct {
     events: [event_capacity]zui.Event = undefined,
     event_count: usize = 0,
@@ -21,15 +19,12 @@ pub const Inbox = struct {
 
     pub const Conversion = struct {
         surface_coordinates_per_unit: f32,
-        /// What the host queued its wheel deltas in.
         wheel_deltas_in: enum { surface_coordinates, layout_units },
     };
 
-    /// A move replaces the moves and leaves of its pointer queued just before
-    /// it, a leave replaces a leave, a redraw is dropped while one is
-    /// queued, and a full inbox drops its oldest move or leave to make room,
-    /// so no press or release is lost to a flood of them. A drag outside the
-    /// window can be such a flood, a leave after every move.
+    /// A drag outside the window can send a leave after every move.
+    /// Collapsing them, and dropping the oldest from a full inbox, keeps
+    /// such a flood from costing a press or a release.
     pub fn push(self: *Inbox, event: zui.Event) void {
         switch (event) {
             .redraw => for (self.events[0..self.event_count]) |queued| if (queued == .redraw) return,
@@ -66,7 +61,6 @@ pub const Inbox = struct {
         };
     }
 
-    /// Consecutive characters become one text event.
     pub fn pushText(self: *Inbox, utf8: []const u8) void {
         if (utf8.len > text_capacity - self.text_len) {
             self.dropped_bytes +|= @intCast(utf8.len);
@@ -85,8 +79,7 @@ pub const Inbox = struct {
         self.push(.{ .text = self.text[start..self.text_len] });
     }
 
-    /// Where a drop's paths are written, each followed by a 0 byte, before
-    /// `pushFilesDropped` queues them.
+    /// Takes a drop's paths, each followed by a 0 byte.
     ///
     /// ```zig
     /// const path_list_len = writePaths(inbox.unusedPathBytes());
@@ -96,8 +89,6 @@ pub const Inbox = struct {
         return self.paths[self.path_len..];
     }
 
-    /// One event for the paths in the first `path_list_len` bytes of
-    /// `unusedPathBytes`; none when there are none.
     pub fn pushFilesDropped(self: *Inbox, position: [2]f32, path_list_len: usize, at: zui.Instant) void {
         if (path_list_len == 0) return;
         const path_list = self.unusedPathBytes()[0..path_list_len];
@@ -105,8 +96,6 @@ pub const Inbox = struct {
         self.push(.{ .files_dropped = .{ .position = position, .path_list = path_list, .at = at } });
     }
 
-    /// Appends every event to `record` in layout units and empties the
-    /// inbox. True when one of them was a terminate request.
     pub fn drainInto(self: *Inbox, record: *zui.RecordBuilder, conversion: Conversion) bool {
         var terminate_requested = false;
         for (self.events[0..self.event_count]) |queued| {
