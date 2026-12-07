@@ -57,7 +57,7 @@ pub fn build(b: *std.Build) void {
     const test_host = b.step("test-host", "Open the tour on the web host in headless Chromium, and check it draws the tour, sleeps while idle, its input reaches the tour, it shows the cursor the tour asks for, a lost WebGL context comes back with the tour's screen kept, its frame clock measures the page's animation frames and it draws no more frames than they give, a resize, a restored context and a page shown again are each a redraw, the page's settings restyle it, a hidden page draws nothing, typed and composed text reaches the tour once, and the clipboard goes both ways; and open the appearance review on the web host, and check it draws");
     const test_site = b.step("test-site", "Serve the published page without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour on the web host draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input");
     const test_gpu = b.step("test-gpu", "Run zui_gpu_webgl's suite in headless Chromium: the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a registered canvas drawn and an unregistered one refused; needs no display");
-    const browser = b.option([]const u8, "browser", "The Chromium that `test-draw` runs headless (default: chromium)") orelse "chromium";
+    const browser = b.option([]const u8, "browser", "The Chromium that `test-draw`, `test-gpu`, `test-input`, `test-host` and `test-site` run headless (default: chromium)") orelse "chromium";
     const worker_target = b.resolveTargetQuery(.{
         .cpu_arch = .wasm32,
         .os_tag = .freestanding,
@@ -103,6 +103,10 @@ pub fn build(b: *std.Build) void {
 
     const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
     const tour_session = b.createModule(.{ .root_source_file = b.path("src/tour_session.zig"), .target = target, .optimize = optimize, .imports = tourSessionImports(b, b.dependency("zui_truetype", core_options.on(target, optimize)), target, optimize, core_options) });
+    const tour_session_tests = b.addTest(.{ .name = "zui-web-tour-session", .filters = test_filters, .root_module = tour_session });
+    linkThroughLlvmOnLinux(tour_session_tests);
+    test_step.dependOn(&b.addRunArtifact(tour_session_tests).step);
+    check_step.dependOn(&tour_session_tests.step);
     const tour_imports: []const std.Build.Module.Import = &.{
         .{ .name = "zui", .module = core_dependency.module("zui") },
         .{ .name = "zui_wire", .module = core_dependency.module("zui_wire") },

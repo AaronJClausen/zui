@@ -9,6 +9,8 @@ pub const AnimationFrameClock = struct {
     lock: std.atomic.Mutex = .unlocked,
     latest_animation_frame_at: ?zui.Instant = null,
     refresh_ns: u64 = 0,
+    next_requested_at: ?zui.Instant = null,
+    slower_display_evidence: ?SlowerDisplayEvidence = null,
     unanswered_frame: ?PresentedFrame = null,
     shown: ?zui.FrameShown = null,
 
@@ -20,6 +22,11 @@ pub const AnimationFrameClock = struct {
     /// 20 Hz. A longer interval spans a hidden or throttled page.
     pub const longest_refresh_ns = 50 * std.time.ns_per_ms;
 
+    /// So many promptly requested animation frames in a row, each as many
+    /// refreshes after the last, are a slower display's, not missed ones.
+    pub const late_frames_of_a_slower_display = 30;
+
+    const SlowerDisplayEvidence = struct { refreshes_spanned: u64, late_frames: u32 };
     const PresentedFrame = struct { number: u64, at: zui.Instant };
 
     /// True while a presented frame still waits for an animation frame.
@@ -34,6 +41,13 @@ pub const AnimationFrameClock = struct {
             }
         }
         return self.unanswered_frame != null;
+    }
+
+    /// Call when the page asks for its next animation frame.
+    pub fn requestingAnimationFrame(self: *AnimationFrameClock, at: zui.Instant) void {
+        self.acquire();
+        defer self.lock.unlock();
+        if (self.next_requested_at == null) self.next_requested_at = at;
     }
 
     pub fn presenting(self: *AnimationFrameClock, number: u64, at: zui.Instant) void {
@@ -91,8 +105,9 @@ pub const AnimationFrameClock = struct {
     }
 
     /// An interval that is a whole number of the refresh, as frames the
-    /// page missed make, averages in as one refresh; one that is not, as a
-    /// move to another display makes, replaces it.
+    /// page missed make, averages in as one refresh, until a slower display
+    /// explains it better; one that is not, as a move to another display
+    /// makes, replaces it.
     fn measureRefresh(self: *AnimationFrameClock, at: zui.Instant) void {
         const latest = self.latest_animation_frame_at orelse {
             self.latest_animation_frame_at = at;
@@ -100,6 +115,8 @@ pub const AnimationFrameClock = struct {
         };
         if (!latest.isBefore(at)) return;
         self.latest_animation_frame_at = at;
+        const requested_at = self.next_requested_at;
+        self.next_requested_at = null;
         const interval = at.nanoseconds - latest.nanoseconds;
         if (interval < shortest_refresh_ns or interval > longest_refresh_ns) return;
         if (self.refresh_ns == 0) {
@@ -109,7 +126,30 @@ pub const AnimationFrameClock = struct {
         const refreshes_spanned = @max(1, (interval + self.refresh_ns / 2) / self.refresh_ns);
         const per_refresh = interval / refreshes_spanned;
         const differs = if (per_refresh > self.refresh_ns) per_refresh - self.refresh_ns else self.refresh_ns - per_refresh;
-        self.refresh_ns = if (differs <= self.refresh_ns / 8) (3 * self.refresh_ns + per_refresh) / 4 else interval;
+        const requested_promptly = if (requested_at) |requested| requested.isBefore(latest.addNanoseconds(self.refresh_ns / 2)) else false;
+        const whole_refreshes = differs <= self.refresh_ns / 8;
+        if (!whole_refreshes or self.displayIsSlower(refreshes_spanned, requested_promptly)) {
+            self.refresh_ns = interval;
+            self.slower_display_evidence = null;
+        } else {
+            self.refresh_ns = (3 * self.refresh_ns + per_refresh) / 4;
+        }
+    }
+
+    /// A frame requested late may have missed a refresh by that alone, so it
+    /// tells nothing.
+    fn displayIsSlower(self: *AnimationFrameClock, refreshes_spanned: u64, requested_promptly: bool) bool {
+        if (refreshes_spanned == 1) {
+            self.slower_display_evidence = null;
+            return false;
+        }
+        if (!requested_promptly) return false;
+        const late_frames_before = if (self.slower_display_evidence) |evidence|
+            if (evidence.refreshes_spanned == refreshes_spanned) evidence.late_frames else 0
+        else
+            0;
+        self.slower_display_evidence = .{ .refreshes_spanned = refreshes_spanned, .late_frames = late_frames_before + 1 };
+        return late_frames_before + 1 >= late_frames_of_a_slower_display;
     }
 };
 

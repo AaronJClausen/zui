@@ -379,10 +379,12 @@ pub fn HostOn(comptime Platform: type) type {
         fn scheduleTurn(self: *Self, schedule: Schedule) void {
             self.scheduled = schedule;
             self.platform.schedule(schedule);
-            switch (schedule) {
-                .animation_frame, .ended => {},
-                .timer, .input => if (self.page_shown and self.frame_clock.hasUnansweredFrame()) self.platform.watchAnimationFrame(),
-            }
+            const watches_for_unanswered_frame = switch (schedule) {
+                .animation_frame, .ended => false,
+                .timer, .input => self.page_shown and self.frame_clock.hasUnansweredFrame(),
+            };
+            if (watches_for_unanswered_frame) self.platform.watchAnimationFrame();
+            if (watches_for_unanswered_frame or schedule == .animation_frame) self.frame_clock.requestingAnimationFrame(self.platform.now());
         }
 
         fn needTurn(self: *Self) void {
@@ -390,7 +392,18 @@ pub fn HostOn(comptime Platform: type) type {
                 .not_running, .ended => return,
                 .awaiting_start, .running => {},
             }
-            if (self.scheduled != .animation_frame) self.scheduleTurn(.animation_frame);
+            const turn_comes_soon_enough = switch (self.scheduled) {
+                .animation_frame => true,
+                .timer => |due| self.isDueByNextAnimationFrame(due),
+                .input, .ended => false,
+            };
+            if (!turn_comes_soon_enough) self.scheduleTurn(.animation_frame);
+        }
+
+        fn isDueByNextAnimationFrame(self: *Self, due: zui.Instant) bool {
+            const now = self.platform.now();
+            const next_animation_frame = self.frame_clock.nextAnimationFrameAfter(now) orelse now;
+            return !next_animation_frame.isBefore(due);
         }
 
         /// The driver starts on the first turn after the canvas arrives.
@@ -522,7 +535,7 @@ pub fn HostOn(comptime Platform: type) type {
             });
             self.reportEnvironment(record);
             for (self.inbox.events_in_css_pixels[0..self.inbox.event_count]) |queued| {
-                const converted = inLayoutUnits(queued, css_pixels_per_unit);
+                const converted = browser_input.inLayoutUnits(queued, css_pixels_per_unit);
                 switch (converted) {
                     .text => |text| record.appendText(text),
                     else => record.append(converted),
@@ -559,24 +572,6 @@ pub fn HostOn(comptime Platform: type) type {
                 }
             }
             self.reported_environment = self.page_environment;
-        }
-
-        fn inLayoutUnits(queued: zui.Event, css_pixels_per_unit: f32) zui.Event {
-            var converted = queued;
-            switch (converted) {
-                .pointer_down, .pointer_up => |*press| divideByZoom(&press.pointer.position, css_pixels_per_unit),
-                .pointer_move => |*move| divideByZoom(&move.pointer.position, css_pixels_per_unit),
-                .wheel => |*scroll| {
-                    divideByZoom(&scroll.position, css_pixels_per_unit);
-                    divideByZoom(&scroll.delta, css_pixels_per_unit);
-                },
-                else => {},
-            }
-            return converted;
-        }
-
-        fn divideByZoom(position: *[2]f32, css_pixels_per_unit: f32) void {
-            position.* = .{ position[0] / css_pixels_per_unit, position[1] / css_pixels_per_unit };
         }
 
         pub fn zuiWaker(self: *Self) zui.Waker {
@@ -1390,6 +1385,71 @@ test "a record predicts the page's next animation frame once the refresh is meas
     const clock = host.zuiFrameClock(.main);
     try testing.expectEqual(@as(u64, 16 * std.time.ns_per_ms), clock.refresh_ns);
     try testing.expectEqual(@as(?zui.Instant, at(1032)), clock.predicted);
+}
+
+/// Each turn ends `turn_ms` after its animation frame began.
+fn drawFrames(host: *ScriptedHost, after_ms: f64, interval_ms: f64, turn_ms: f64, count: u32) !f64 {
+    var began_ms = after_ms;
+    for (0..count) |_| {
+        began_ms += interval_ms;
+        host.platform.still_clock = browser_input.instant(began_ms + turn_ms);
+        _ = host.animationFrame(began_ms);
+        try host.turns().take();
+    }
+    return began_ms;
+}
+
+fn expectRefresh(host: *ScriptedHost, hertz: f64) !void {
+    const refresh_ns: f64 = @floatFromInt(host.zuiFrameClock(.main).refresh_ns);
+    try testing.expectApproxEqRel(std.time.ns_per_s / hertz, refresh_ns, 0.01);
+}
+
+test "a move to a slower display replaces the refresh, also when it is a whole number of the old one" {
+    for ([_][2]f64{ .{ 120, 60 }, .{ 144, 60 }, .{ 165, 60 }, .{ 180, 60 }, .{ 240, 120 }, .{ 60, 30 } }) |move| {
+        const before_hertz, const after_hertz = move;
+        var host = scriptedHost();
+        var driver: ScriptedDriver = .{ .host = &host, .answers = &.{.immediately} };
+        try startedHost(&driver);
+        const moved_ms = try drawFrames(&host, 1000, 1000 / before_hertz, 1, 60);
+        try expectRefresh(&host, before_hertz);
+        const moved_back_ms = try drawFrames(&host, moved_ms, 1000 / after_hertz, 1, 60);
+        try expectRefresh(&host, after_hertz);
+        _ = try drawFrames(&host, moved_back_ms, 1000 / before_hertz, 1, 60);
+        try expectRefresh(&host, before_hertz);
+    }
+}
+
+test "a page that misses frames, now and then or by turns longer than a refresh, keeps the refresh" {
+    const refresh_ms = 1000.0 / 120.0;
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host, .answers = &.{.immediately} };
+    try startedHost(&driver);
+    var drawn_ms = try drawFrames(&host, 1000, refresh_ms, 1, 60);
+    for (0..100) |_| {
+        drawn_ms = try drawFrames(&host, drawn_ms, 2 * refresh_ms, 1, 3);
+        drawn_ms = try drawFrames(&host, drawn_ms, refresh_ms, 1, 1);
+    }
+    try expectRefresh(&host, 120);
+    drawn_ms = try drawFrames(&host, drawn_ms, refresh_ms, 10, 1);
+    _ = try drawFrames(&host, drawn_ms, 2 * refresh_ms, 10, 300);
+    try expectRefresh(&host, 120);
+}
+
+test "input before the next animation frame keeps a timer due sooner, and replaces a later one" {
+    for ([_]struct { due: zui.Instant, expected: Schedule }{
+        .{ .due = at(1025), .expected = .{ .timer = at(1025) } },
+        .{ .due = at(1040), .expected = .animation_frame },
+    }) |case| {
+        var host = scriptedHost();
+        var driver: ScriptedDriver = .{ .host = &host, .answers = &.{ .on_event, .{ .at = case.due } } };
+        try startedHost(&driver);
+        _ = host.animationFrame(1000);
+        _ = host.animationFrame(1016);
+        host.platform.still_clock = at(1020);
+        try host.turns().take();
+        host.pointerMove(.{ .id = 1, .kind = 0, .position = .{ 1, 1 }, .at_milliseconds = 1020 });
+        try testing.expectEqual(case.expected, host.platform.scheduled);
+    }
 }
 
 test "the last frame is not ready until the animation frame after it begins, which shows it then" {

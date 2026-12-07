@@ -1,6 +1,10 @@
 const std = @import("std");
 const zui_wire = @import("zui_wire");
 
+/// The most bytes one frame is written in: at least a key frame of every
+/// command.
+pub const largest_frame_bytes = 4 << 20;
+
 /// The browser's end of a wire stream of `Ui`'s frames, received in pieces of
 /// any size.
 ///
@@ -23,9 +27,8 @@ pub fn FrameStream(comptime Ui: type) type {
         pub const Options = struct {
             capacity: zui_wire.Capacity = .of(Ui),
             /// The most bytes held of messages that have not arrived whole,
-            /// so at least the largest message the stream carries: a key
-            /// frame of every command.
-            max_pending_bytes: usize = 1 << 20,
+            /// so at least the largest message the stream carries.
+            max_pending_bytes: usize = largest_frame_bytes,
             /// `zui_wire.fingerprintOf(&text)` of the fonts this end draws with. A
             /// stream measured with others is refused.
             fingerprint: ?u64 = null,

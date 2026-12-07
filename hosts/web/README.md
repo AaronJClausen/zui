@@ -22,7 +22,7 @@ display:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | run the client's, the stepped `Io`'s and the web host's unit tests, the web host's conformance on a scripted page, and its compile errors |
+| `zig build test` | run the client's, the stepped `Io`'s, the tour session's and the web host's unit tests, the web host's conformance on a scripted page, and its compile errors |
 | `zig build` | write the client, `zig-out/web/zui-web.wasm`, and the tour for a worker, `zig-out/web/zui-web-tour.wasm` |
 | `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run or draw the tour |
 | `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one the tour draws natively |
@@ -84,10 +84,10 @@ order, is refused with `FontsDiffer` rather than drawn.
 `zig build test-demo` declares every screen of the tour, as the browser
 draws it, headlessly, streams its frames to that client, handed the
 tour's fonts, under Node in pieces of 1 to 16,384 bytes, checks that
-each of the 312 frames decodes to what the tour drew, and that a client
-handed the fonts in the other order refuses the stream.
-`zig build test-draw` draws a frame of each of the tour's screens with
-the CPU reference, `zui_draw.reference`, natively
+each of the 336 frames, 24 of each of the 14 screens, decodes to what
+the tour drew, and that a client handed the fonts in the other order
+refuses the stream. `zig build test-draw` draws a frame of each of the
+tour's screens with the CPU reference, `zui_draw.reference`, natively
 (`tools/draw_reference.zig`), and with the client in headless Chromium,
 twice, on two canvases: with text, and without; and a frame of images
 (`src/image_frame.zig`), which a check's build of the client
@@ -153,12 +153,13 @@ share its memory only on a page that is cross-origin isolated, served
 with `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`. `zig build test-demo` also
 runs the tour in that worker under Node, on the records the client wrote
-of the mouse crossing each screen and Ctrl+PageDown between them, and
-checks that each of the 312 frames is, byte for byte, the frame the tour
-draws natively on the same ticks (`tools/tour_frames.zig`), that its
-tasks ran alike, and that the client decodes every frame. Real timings
-differ from run to run, so there both time frames on a steady stopwatch,
-1 µs a reading.
+of the mouse crossing 13 of the 14 screens, all but the voyage plan,
+each chosen in the command palette, and checks that each of the 312
+frames, 24 a screen, is, byte for byte, the frame the tour draws
+natively on the same ticks (`tools/tour_frames.zig`), that its tasks ran
+alike, and that the client decodes every frame. Real timings differ from
+run to run, so there both time frames on a steady stopwatch, 1 µs a
+reading.
 
 **The web host** is `HostOn(Platform)` (`src/host.zig`), a pushed host
 whose loop is the page's event loop, with its logic apart from the
@@ -177,27 +178,28 @@ steps the `Io` to the page's clock when it is a `SteppedIo`, polls and
 steps the application, and schedules the next as the step's `NextFrame`
 asks, folded with the `SteppedIo`'s next wake: an animation frame at
 once, a timer at an instant, or nothing until input; a wake from a task
-during the step, or input, makes it due at once. The driver starts on
-the first turn after the canvas arrives, its surface is `.web` with that
-id, a lost context suspends the surfaces on the next turn and its return
-resumes them, and the cursor goes to the platform only when it changes.
-The page's settings arrive as text, `changeSetting(name, value)`, each
-named as the field of `PageEnvironment` (theme, contrast, reduced motion
-and transparency, text scale, a finite decimal above 0, locale,
-direction, power, window focus and accent, a color as `#rrggbb` or
-`"none"`) and the `zui.EnvironmentChange` it becomes; until the page
-says otherwise each is `zui.Environment`'s default, the first record
-reports them all, and a record after reports only those that changed. A
-locale longer than `zui.Locale` holds keeps the whole subtags that fit.
-`showPage(false)`, the page hidden, is `suspend` in the next record,
-after which the surfaces are suspended and nothing is drawn;
-`showPage(true)` is `resume`, and the surfaces resume unless the context
-is lost. Input waits in an inbox of 256 events and 1,024 bytes of text,
-in CSS pixels until a poll converts them to layout units over the
-application's zoom; what does not fit is dropped and counted in the
-record. `zig build test` runs `zui_testing.expectPushedHostConforms` on
-it over a scripted platform whose loop waits on the real clock, and
-`check` compiles it for the browser as the tour target's host.
+during the step, or input, makes it due at the next animation frame, or
+at a timer due before it. The driver starts on the first turn after the
+canvas arrives, its surface is `.web` with that id, a lost context
+suspends the surfaces on the next turn and its return resumes them, and
+the cursor goes to the platform only when it changes. The page's
+settings arrive as text, `changeSetting(name, value)`, each named as the
+field of `PageEnvironment` (theme, contrast, reduced motion and
+transparency, text scale, a finite decimal above 0, locale, direction,
+power, window focus and accent, a color as `#rrggbb` or `"none"`) and
+the `zui.EnvironmentChange` it becomes; until the page says otherwise
+each is `zui.Environment`'s default, the first record reports them all,
+and a record after reports only those that changed. A locale longer than
+`zui.Locale` holds keeps the whole subtags that fit. `showPage(false)`,
+the page hidden, is `suspend` in the next record, after which the
+surfaces are suspended and nothing is drawn; `showPage(true)` is
+`resume`, and the surfaces resume unless the context is lost. Input
+waits in an inbox of 256 events and 1,024 bytes of text, in CSS pixels
+until a poll converts them to layout units over the application's zoom;
+what does not fit is dropped and counted in the record. `zig build test`
+runs `zui_testing.expectPushedHostConforms` on it over a scripted
+platform whose loop waits on the real clock, and `check` compiles it for
+the browser as the tour target's host.
 
 The host keeps a frame clock from the page's animation frames
 (`src/animation_frame_clock.zig`, `AnimationFrameClock`), declaring
@@ -206,23 +208,26 @@ animation frame's timestamp, which the browser gives at the start of
 each of the display's frames (`animationFrame`; the worker does so
 before the turn an animation frame takes). The refresh is measured from
 them, in milliseconds and smoothed: an interval of a whole number of
-refreshes, as frames the page missed make, averages in as one, one
-shorter than 2 ms or longer than 50 ms (a hidden or throttled page)
-measures nothing, and any other, as a move to another display makes,
-replaces the estimate; until two frames have been seen, `refresh_ns` is
-0 and `predicted` is null. A record's `predicted`, and the clock's, is
-the first animation frame after now. `zuiPresenting` notes the frame,
-which the first animation frame to begin after it shows: that frame's
-timestamp is `shown.at`, the best the browser tells, since a page cannot
-ask when its pixels reached the screen. Until then the clock is not
-`ready`, so `zui_app` neither polls nor declares a frame, and what the
-turn after would take, `.next_display_frame` or `.immediately`, is an
-animation frame, one frame for each of the display's; an answer 100 ms
-overdue, as a covered page's is, readies the clock for input alone. A
-turn that schedules no animation frame (a timer, or input) asks the
-platform's `watchAnimationFrame` for one that takes no turn, so an idle
-page still hears its last frame shown and takes no turn for it. A hidden
-page forgets its unanswered frame and watches for none. One `.redraw` is
+refreshes, as frames the page missed make, averages in as one, until 30
+frames in a row, each asked for in the first half of a refresh, came the
+same two or more refreshes after the last, as a display of half the rate
+makes, whose interval then replaces the estimate; one shorter than 2 ms
+or longer than 50 ms (a hidden or throttled page) measures nothing, and
+any other, as a move to another display makes, replaces the estimate;
+until two frames have been seen, `refresh_ns` is 0 and `predicted` is
+null. A record's `predicted`, and the clock's, is the first animation
+frame after now. `zuiPresenting` notes the frame, which the first
+animation frame to begin after it shows: that frame's timestamp is
+`shown.at`, the best the browser tells, since a page cannot ask when its
+pixels reached the screen. Until then the clock is not `ready`, so
+`zui_app` neither polls nor declares a frame, and what the turn after
+would take, `.next_display_frame` or `.immediately`, is an animation
+frame, one frame for each of the display's; an answer 100 ms overdue, as
+a covered page's is, readies the clock for input alone. A turn that
+schedules no animation frame (a timer, or input) asks the platform's
+`watchAnimationFrame` for one that takes no turn, so an idle page still
+hears its last frame shown and takes no turn for it. A hidden page
+forgets its unanswered frame and watches for none. One `.redraw` is
 appended to the next record when the canvas changes size or
 `devicePixelRatio`, the page becomes visible again, or a lost context is
 restored. `zui_testing.findPacingViolation` passes on the host over the
@@ -304,31 +309,34 @@ frames it times on the worker's clock. `zig build tour` writes its page,
 `zig-out/tour`. `zig build test-host` serves it cross-origin isolated to
 headless Chromium, which needs no display, and reads the worker through
 the DevTools protocol: the tour must draw at least 64 colors at the
-canvas's size after a resize to 1280×800 CSS pixels at a ratio of 1.25;
-take at most 3 turns in 2 s idle on the Handbook and on Settings, the
-heartbeat alone, while the page sees at least 30 animation frames; show
-the pointer cursor on the page's canvas with the mouse over the rail,
-and change the canvas on Ctrl+PageDown; and, after `WEBGL_lose_context`
-loses and restores its context on Settings, draw Settings again, at most
-2% of its pixels changed. Then, through `Emulation.setEmulatedMedia`,
+canvas's size after a resize to 1280×800 CSS pixels at a ratio of 1.25,
+and, before it, draw a canvas of one CSS size at each scale as its
+window moves between screens of 1, 1.5 and 2 (`--screen-info`); take at
+most 3 turns in 2 s idle on the Handbook and on Settings, the heartbeat
+alone, while the page sees at least 30 animation frames; show the
+pointer cursor on the page's canvas with the mouse over the rail, and
+change the canvas on Ctrl+PageDown; and, after `WEBGL_lose_context`
+loses and restores its context ten times on Settings, draw Settings
+again, at most 2% of its pixels changed, the module's memory no larger
+than before the first loss. Then, through `Emulation.setEmulatedMedia`,
 the worker must hear the page's first settings; an emulated dark scheme
 must darken the canvas's mean luminance and a light one lighten it, each
 by at least 20 of 255; more contrast must change at least 0.5% of
 Settings, back within 2% when undone; a right-to-left document must
 reach the worker and change at most 2% of Settings, since the tour reads
-in the language it shows, English; reduced transparency and a changed
-`navigator.language`, which the tour does not show, must reach the
-worker; another tab in front must hide the page and take its focus, and
-the worker draw no frame in 1.5 s, and the page brought to the front
-again draw Settings as before; and on Sea state 9, which "make waves"
-typed into the command palette shows and whose wall moves, reduced
-motion must leave the worker at most 3 turns in 2 s. The tour target
-times the tour's frames on the worker's `performance.now()`
-(`zui_web.worker.millisecondsNow`), since the `SteppedIo`'s clock stands
-still for all of a turn, and exports what its strip shows
-(`zuiTourNewestFrameMicroseconds`); `zui_web.worker` exports the tasks
-started and finished (`zuiWebTasksStarted`, `zuiWebTasksFinished`), for
-the checks.
+in the language it shows, English; reduced transparency and a
+`navigator.language` changed to Arabic, which the tour follows but has
+no messages in, so it stays in English, must reach the worker; another
+tab in front must hide the page and take its focus, and the worker draw
+no frame in 1.5 s, and the page brought to the front again draw Settings
+as before; and on Sea state 9, which "make waves" typed into the command
+palette shows and whose wall moves, reduced motion must leave the worker
+at most 3 turns in 2 s. The tour target times the tour's frames on the
+worker's `performance.now()` (`zui_web.worker.millisecondsNow`), since
+the `SteppedIo`'s clock stands still for all of a turn, and exports what
+its strip shows (`zuiTourNewestFrameMicroseconds`); `zui_web.worker`
+exports the tasks started and finished (`zuiWebTasksStarted`,
+`zuiWebTasksFinished`), for the checks.
 
 The review target, `examples/review.zig`, runs
 [the appearance review](../../apps/review/README.md) the same way, on

@@ -43,6 +43,26 @@ pub fn wheelDeltaInCssPixels(delta: [2]f32, browser_delta_mode: u32, css_size: [
     return .{ delta[0] * css_pixels_per_step[0], delta[1] * css_pixels_per_step[1] };
 }
 
+/// Converts the positions and distances of the events a page sends, its
+/// pointers and wheel, from CSS pixels.
+pub fn inLayoutUnits(in_css_pixels: zui.Event, css_pixels_per_unit: f32) zui.Event {
+    var converted = in_css_pixels;
+    switch (converted) {
+        .pointer_down, .pointer_up => |*press| divideByZoom(&press.pointer.position, css_pixels_per_unit),
+        .pointer_move => |*move| divideByZoom(&move.pointer.position, css_pixels_per_unit),
+        .wheel => |*scroll| {
+            divideByZoom(&scroll.position, css_pixels_per_unit);
+            divideByZoom(&scroll.delta, css_pixels_per_unit);
+        },
+        else => {},
+    }
+    return converted;
+}
+
+fn divideByZoom(position: *[2]f32, css_pixels_per_unit: f32) void {
+    position.* = .{ position[0] / css_pixels_per_unit, position[1] / css_pixels_per_unit };
+}
+
 /// From the lowest bit: `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, as in `zui.Modifiers`.
 pub fn modifiers(browser_modifier_bits: u32) zui.Modifiers {
     return @bitCast(@as(u8, @as(u4, @truncate(browser_modifier_bits))));

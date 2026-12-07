@@ -6,6 +6,9 @@ const zui_tour = @import("zui_tour");
 const zui_truetype = @import("zui_truetype");
 const zui_webgl = @import("zui_webgl");
 
+const browser_input = @import("browser_input.zig");
+const frame_stream = @import("frame_stream.zig");
+
 pub const SteppedIo = @import("stepped_io.zig").SteppedIo;
 pub const Stopwatch = zui_tour.Stopwatch;
 
@@ -44,9 +47,7 @@ pub const TourSession = struct {
 
     pub const Options = struct {
         max_pending_record_bytes: usize = 256 * 1024,
-        /// The most bytes one frame is written in: at least a key frame of
-        /// every command.
-        max_frame_bytes: usize = 4 << 20,
+        max_frame_bytes: usize = frame_stream.largest_frame_bytes,
         stopwatch: Stopwatch = .{ .steady = .{} },
     };
 
@@ -147,7 +148,7 @@ pub const TourSession = struct {
         for (self.received.events()) |event| switch (event) {
             .text => |text| record.appendText(text),
             .files_dropped => |drop| record.appendFilesDropped(drop),
-            else => record.append(event),
+            else => record.append(browser_input.inLayoutUnits(event, zoom)),
         };
         record.dropped_events +|= self.received.dropped_events;
         record.dropped_text_bytes +|= self.received.dropped_text_bytes;
@@ -269,3 +270,45 @@ pub const PageRenderer = struct {
         };
     }
 };
+
+const testing = std.testing;
+
+test "the page's pointers and wheel reach the tour in layout units, as its viewport does" {
+    var stepped: SteppedIo = try .init(testing.allocator, testing.io, .{ .thread_count = 1 });
+    defer stepped.deinit(testing.allocator);
+    const thread: std.Thread = try .spawn(.{}, SteppedIo.runThread, .{ &stepped, 0 });
+    defer {
+        stepped.stopThreads();
+        thread.join();
+    }
+    const page = try testing.allocator.create(TourSession);
+    defer testing.allocator.destroy(page);
+    try page.init(testing.allocator, &stepped, .{});
+    defer page.deinit();
+
+    page.measured = .{ .viewport = .{ 600, 300 }, .scale = .{ 1, 1 } };
+    page.received.begin(.{ .now = .zero, .viewport = .{ 0, 0 } });
+    const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 30, 60 }, .at = .zero };
+    page.received.append(.{ .pointer_move = .{ .pointer = pointer } });
+    page.received.append(.{ .pointer_down = .{ .pointer = pointer, .button = .primary } });
+    page.received.append(.{ .wheel = .{ .position = .{ 30, 60 }, .delta = .{ 0, 120 }, .at = .zero } });
+
+    var event_buffer: [8]zui.Event = undefined;
+    var text_buffer: [8]u8 = undefined;
+    var record: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
+    record.params.zoom = 1.5;
+    try testing.expect(page.session.host.zuiPoll(.main, &record));
+    try testing.expectEqual([2]f32{ 400, 200 }, record.params.viewport);
+    try testing.expectEqual([2]f32{ 20, 40 }, record.events()[0].pointer_move.pointer.position);
+    try testing.expectEqual([2]f32{ 20, 40 }, record.events()[1].pointer_down.pointer.position);
+    try testing.expectEqual([2]f32{ 20, 40 }, record.events()[2].wheel.position);
+    try testing.expectEqual([2]f32{ 0, 80 }, record.events()[2].wheel.delta);
+}
+
+test "the client holds the largest frame the tour writes" {
+    const FrameStream = frame_stream.FrameStream(@import("demo_ui.zig").DemoUi);
+    var client: FrameStream = try .init(testing.allocator, .{});
+    defer client.deinit(testing.allocator);
+    const largest: TourSession.Options = .{};
+    _ = try client.roomFor(largest.max_frame_bytes);
+}

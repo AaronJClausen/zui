@@ -14,5 +14,5 @@
         .zui_draw = .{ .path = "../../draw" },
         .zui_gpu_webgl = .{ .path = "../../gpu/webgl" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "tools", "web", "examples" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "tools", "web", "examples" },
 }
