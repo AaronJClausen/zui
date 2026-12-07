@@ -16,6 +16,8 @@ pub const chrome = @import("chrome.zig");
 pub const x11_chrome = @import("x11_chrome.zig");
 pub const x11_material = @import("x11_material.zig");
 pub const material = @import("material.zig");
+const session_services = @import("session_services.zig");
+const Session = @import("session.zig").Session;
 pub const WaylandHost = @import("wayland_host.zig").WaylandHost;
 pub const X11Host = @import("x11_host.zig").X11Host;
 pub const TitleBar = @import("title_bar.zig").TitleBar;
@@ -66,37 +68,10 @@ pub const Host = struct {
         }
     };
 
-    pub const zuiFileWatch = struct {
-        pub fn watch(host: *Host, directory: []const u8, sink: zui.FileChangeSink) zui.FileWatchError!void {
-            return switch (host.backend) {
-                inline else => |*chosen| @TypeOf(chosen.*).zuiFileWatch.watch(chosen, directory, sink),
-            };
-        }
-    };
-
-    pub const zuiOpenUrl = struct {
-        pub fn open(host: *Host, url: []const u8) zui.ServiceError!void {
-            return switch (host.backend) {
-                inline else => |*chosen| @TypeOf(chosen.*).zuiOpenUrl.open(chosen, url),
-            };
-        }
-    };
-
-    pub const zuiNotifications = struct {
-        pub fn show(host: *Host, request: zui.ServiceRequest, notification: zui.Notification, sink: zui.ServiceSink) zui.ServiceError!void {
-            return switch (host.backend) {
-                inline else => |*chosen| @TypeOf(chosen.*).zuiNotifications.show(chosen, request, notification, sink),
-            };
-        }
-    };
-
-    pub const zuiFileDialogs = struct {
-        pub fn show(host: *Host, window: zui.WindowId, request: zui.ServiceRequest, dialog: zui.FileDialog, sink: zui.ServiceSink) zui.ServiceError!void {
-            return switch (host.backend) {
-                inline else => |*chosen| @TypeOf(chosen.*).zuiFileDialogs.show(chosen, window, request, dialog, sink),
-            };
-        }
-    };
+    pub const zuiFileWatch = session_services.FileWatch(Host);
+    pub const zuiOpenUrl = session_services.OpenUrl(Host);
+    pub const zuiNotifications = session_services.Notifications(Host);
+    pub const zuiFileDialogs = session_services.FileDialogs(Host);
 
     /// The backend `init` connects to, in place of `ZUI_HOST_BACKEND` and
     /// the choice.
@@ -196,6 +171,21 @@ pub const Host = struct {
         switch (self.backend) {
             inline else => |*chosen| chosen.zuiWait(next),
         }
+    }
+
+    /// The backend's session, which the desktop's services are reached
+    /// through.
+    pub fn desktopSession(self: *Host) *Session {
+        return switch (self.backend) {
+            inline else => |*chosen| chosen.desktopSession(),
+        };
+    }
+
+    /// Whether the window `id` names is open and not closed by the user.
+    pub fn hasOpenWindow(self: *Host, id: zui.WindowId) bool {
+        return switch (self.backend) {
+            inline else => |*chosen| chosen.hasOpenWindow(id),
+        };
     }
 
     pub fn zuiWaker(self: *Host) zui.Waker {

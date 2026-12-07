@@ -9,6 +9,7 @@ const desktop_bus = @import("desktop_bus.zig");
 const services = @import("services.zig");
 const session_module = @import("session.zig");
 const Session = session_module.Session;
+const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
@@ -142,39 +143,10 @@ pub const X11Host = struct {
         }
     };
 
-    /// Watches up to `file_watch.Watches.capacity` directories, each with
-    /// its subdirectories, until `deinit`, publishing from the host's wait.
-    pub const zuiFileWatch = struct {
-        pub fn watch(host: *Host, directory: []const u8, sink: zui.FileChangeSink) zui.FileWatchError!void {
-            return host.session.file_watches.start(directory, sink, host.zuiWaker());
-        }
-    };
-
-    /// Hands a URL to the XDG desktop portal's `OpenURI`, refusing paths
-    /// and `file:` URLs.
-    pub const zuiOpenUrl = struct {
-        pub fn open(host: *Host, url: []const u8) zui.ServiceError!void {
-            return host.session.services.openUrl(host.io, url);
-        }
-    };
-
-    /// A notification through `org.freedesktop.Notifications`, answered
-    /// when it is clicked, dismissed or replaced.
-    pub const zuiNotifications = struct {
-        pub fn show(host: *Host, request: zui.ServiceRequest, notification: zui.Notification, sink: zui.ServiceSink) zui.ServiceError!void {
-            return host.session.services.showNotification(host.io, request, notification, sink);
-        }
-    };
-
-    /// The XDG desktop portal's `FileChooser` dialogs, one at a time, over
-    /// the window named; a window that is not open is `error.Unavailable`.
-    pub const zuiFileDialogs = struct {
-        pub fn show(host: *Host, window: zui.WindowId, request: zui.ServiceRequest, dialog: zui.FileDialog, sink: zui.ServiceSink) zui.ServiceError!void {
-            const target = host.windowById(window) orelse return error.Unavailable;
-            if (target.closed) return error.Unavailable;
-            return host.session.services.showFileDialog(host.io, request, window, dialog, sink);
-        }
-    };
+    pub const zuiFileWatch = session_services.FileWatch(Host);
+    pub const zuiOpenUrl = session_services.OpenUrl(Host);
+    pub const zuiNotifications = session_services.Notifications(Host);
+    pub const zuiFileDialogs = session_services.FileDialogs(Host);
 
     /// Layout units scrolled per notch of the mouse wheel at a zoom of 1; at
     /// any zoom a notch scrolls the same distance on screen.
@@ -684,6 +656,17 @@ pub const X11Host = struct {
         _ = x11.xcb_destroy_window(self.connection, window.x_window);
         window.window_material.deinit(self.connection);
         _ = x11.xcb_flush(self.connection);
+    }
+
+    /// The session the desktop's services are reached through.
+    pub fn desktopSession(self: *Host) *Session {
+        return &self.session;
+    }
+
+    /// Whether the window `id` names is open and not closed by the user.
+    pub fn hasOpenWindow(self: *Host, id: zui.WindowId) bool {
+        const window = self.windowById(id) orelse return false;
+        return !window.closed;
     }
 
     /// The open window `id` names, or null.
