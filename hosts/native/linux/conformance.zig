@@ -11,7 +11,7 @@ const zui_testing = @import("zui_testing");
 const Host = zui_host.linux.WaylandHost;
 const keys = zui_host.linux.keys;
 const xkb = zui_host.linux.xkb;
-const TitleBar = zui_host.linux.TitleBar;
+const HostTitleBar = zui_host.linux.HostTitleBar;
 const desktop_bus = zui_host.linux.desktop_bus;
 const locale = zui_host.linux.locale;
 const services = zui_host.linux.services;
@@ -284,9 +284,9 @@ fn countOfKind(polled: *const zui_testing.PolledRecord, kind: std.meta.Tag(zui.E
 /// Presses and releases the primary button at `position` on the host's
 /// title bar, entering it first.
 fn clickTitleBar(window_host: *Host, window: *Host.Window, position: [2]f32, serial: u32) void {
-    if (!window_host.pointer_on_title_bar) {
+    if (!window_host.pointer_on_host_title_bar) {
         window_host.onPointerLeave();
-        window_host.onPointerEnter(window.title_bar.?.surface, serial, position);
+        window_host.onPointerEnter(window.host_title_bar.?.surface, serial, position);
     }
     window_host.onPointerMotion(position);
     window_host.onInputSerial(serial);
@@ -300,11 +300,11 @@ fn expectHostTitleBarWorks(window: *UnshownWindow) !void {
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     try testing.expect(polled.poll(window_host));
-    const bar = main.title_bar orelse return error.NoTitleBar;
+    const bar = main.host_title_bar orelse return error.NoTitleBar;
     const width = main.surface_size[0];
     const height: i32 = @intCast(main.surface_size[1]);
     try testing.expectEqual(width, bar.drawn.?.width);
-    try testing.expectEqual(@as(?[4]i32, .{ 0, -TitleBar.height, @intCast(width), height + TitleBar.height }), main.window_geometry);
+    try testing.expectEqual(@as(?[4]i32, .{ 0, -HostTitleBar.height, @intCast(width), height + HostTitleBar.height }), main.window_geometry);
     try testing.expect(!main.window_chrome.isCustom());
 
     const top_edge: [2]f32 = .{ @as(f32, @floatFromInt(width)) / 2, 1 };
@@ -313,7 +313,7 @@ fn expectHostTitleBarWorks(window: *UnshownWindow) !void {
     if (seat_has_pointer) try testing.expectEqual(zui.Cursor.resize_vertical, window_host.shownCursor().?);
     try testing.expectEqual(chrome.WindowManagerRequest{ .resize = .{ .serial = 5, .edge = .top } }, main.window_chrome.last_request.?);
 
-    const title: [2]f32 = .{ 20, TitleBar.height / 2 };
+    const title: [2]f32 = .{ 20, HostTitleBar.height / 2 };
     clickTitleBar(window_host, main, title, 6);
     if (seat_has_pointer) try testing.expectEqual(zui.Cursor.default, window_host.shownCursor().?);
     try testing.expectEqual(chrome.WindowManagerRequest{ .move = 6 }, main.window_chrome.last_request.?);
@@ -324,7 +324,7 @@ fn expectHostTitleBarWorks(window: *UnshownWindow) !void {
     try testing.expectEqual(@as(usize, 0), countOfKind(&polled, .pointer_down) + countOfKind(&polled, .pointer_up) + countOfKind(&polled, .pointer_move));
 
     // The compositor may have maximized the window by now, moving the close button to its new right edge.
-    const close_button: [2]f32 = .{ @as(f32, @floatFromInt(main.surface_size[0])) - TitleBar.button_width / 2, TitleBar.height / 2 };
+    const close_button: [2]f32 = .{ @as(f32, @floatFromInt(main.surface_size[0])) - HostTitleBar.button_width / 2, HostTitleBar.height / 2 };
     clickTitleBar(window_host, main, close_button, 8);
     try testing.expect(!polled.poll(window_host));
 }
@@ -348,13 +348,13 @@ test "a native window the compositor decorates has no title bar of the host's, n
     var custom: UnshownWindow = .{ .has_toplevel = true, .title_bar = .custom, .ignored_globals = .{ .decoration_manager = true } };
     try custom.open(1);
     defer custom.close();
-    try testing.expectEqual(null, custom.main().title_bar);
+    try testing.expectEqual(null, custom.main().host_title_bar);
 
     var native: UnshownWindow = .{ .has_toplevel = true };
     try native.open(1);
     defer native.close();
     if (native.main().window_chrome.decoration_mode != .server_side) return error.SkipZigTest;
-    try testing.expectEqual(null, native.main().title_bar);
+    try testing.expectEqual(null, native.main().host_title_bar);
     try testing.expectEqual(null, native.main().window_geometry);
 }
 

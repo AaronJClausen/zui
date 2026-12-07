@@ -57,7 +57,7 @@ const ScriptThroughDisplayServerEvents = struct {
         switch (input) {
             .pointer_move => |position| {
                 const at = inSurfaceCoordinates(position, per_unit);
-                if (host.pointer_window == window and !host.pointer_on_title_bar) return host.onPointerMotion(at);
+                if (host.pointer_window == window and !host.pointer_on_host_title_bar) return host.onPointerMotion(at);
                 host.onPointerLeave();
                 host.onPointerEnter(window.surface, 0, at);
             },

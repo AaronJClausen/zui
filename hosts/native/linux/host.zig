@@ -20,7 +20,7 @@ const session_services = @import("session_services.zig");
 const Session = @import("session.zig").Session;
 pub const WaylandHost = @import("wayland_host.zig").WaylandHost;
 pub const X11Host = @import("x11_host.zig").X11Host;
-pub const TitleBar = @import("title_bar.zig").TitleBar;
+pub const HostTitleBar = @import("host_title_bar.zig").HostTitleBar;
 
 /// The display server a Linux host shows its windows on.
 pub const Backend = enum { wayland, x11 };
@@ -309,7 +309,7 @@ test {
     _ = x11_material;
     _ = material;
     _ = @import("cursor.zig");
-    _ = @import("title_bar.zig");
+    _ = @import("host_title_bar.zig");
     _ = @import("x11_host.zig");
     _ = @import("x11_selections.zig");
 }

@@ -10,7 +10,7 @@ const Proxy = wayland.Proxy;
 /// close buttons, which moves the window, maximizes it on a double click,
 /// opens the window menu on a secondary click and resizes it from its top
 /// and side edges.
-pub const TitleBar = struct {
+pub const HostTitleBar = struct {
     /// In surface coordinates.
     pub const height = 32;
     pub const button_width = 40;
@@ -40,7 +40,7 @@ pub const TitleBar = struct {
         resizable: bool,
     };
 
-    pub fn open(compositor: *Proxy, subcompositor: *Proxy, parent: *Proxy, first_slot: usize) ?TitleBar {
+    pub fn open(compositor: *Proxy, subcompositor: *Proxy, parent: *Proxy, first_slot: usize) ?HostTitleBar {
         const surface = wayland.create(compositor, wayland.compositor_create_surface, &wayland.wl_surface_interface, wayland.wl_proxy_get_version(compositor), .{wayland.no_id}) orelse return null;
         const subsurface = wayland.create(subcompositor, wayland.subcompositor_get_subsurface, &wayland.wl_subsurface_interface, 1, .{ wayland.no_id, surface, parent }) orelse {
             wayland.destroy(surface, wayland.surface_destroy);
@@ -53,13 +53,13 @@ pub const TitleBar = struct {
         return .{ .surface = surface, .subsurface = subsurface, .first_slot = first_slot };
     }
 
-    pub fn close(self: *TitleBar) void {
+    pub fn close(self: *HostTitleBar) void {
         wayland.destroy(self.subsurface, wayland.subsurface_destroy);
         wayland.destroy(self.surface, wayland.surface_destroy);
     }
 
     /// Draws the bar again when `look` differs from what it was drawn for.
-    pub fn draw(self: *TitleBar, memory: anytype, look: Look) void {
+    pub fn draw(self: *HostTitleBar, memory: anytype, look: Look) void {
         if (std.meta.eql(self.drawn, @as(?Look, look))) return;
         var scale = look.scale;
         while (scale > 1 and look.width * @as(u32, @intCast(scale)) > widest_pixels) scale -= 1;
@@ -148,27 +148,27 @@ pub const TitleBar = struct {
 
 test "the bar's top edge and corners resize, its buttons sit at the right, and the rest moves the window" {
     const width = 400;
-    try std.testing.expectEqual(zui.ChromeKind.resize_top_left, TitleBar.kindAt(width, true, .{ 3, 2 }));
-    try std.testing.expectEqual(zui.ChromeKind.resize_top, TitleBar.kindAt(width, true, .{ 200, 2 }));
-    try std.testing.expectEqual(zui.ChromeKind.resize_top_right, TitleBar.kindAt(width, true, .{ 395, 2 }));
-    try std.testing.expectEqual(zui.ChromeKind.resize_left, TitleBar.kindAt(width, true, .{ 2, 20 }));
-    try std.testing.expectEqual(zui.ChromeKind.close_button, TitleBar.kindAt(width, true, .{ 380, 20 }));
-    try std.testing.expectEqual(zui.ChromeKind.maximize_button, TitleBar.kindAt(width, true, .{ 340, 20 }));
-    try std.testing.expectEqual(zui.ChromeKind.minimize_button, TitleBar.kindAt(width, true, .{ 300, 20 }));
-    try std.testing.expectEqual(zui.ChromeKind.title_bar, TitleBar.kindAt(width, true, .{ 200, 20 }));
+    try std.testing.expectEqual(zui.ChromeKind.resize_top_left, HostTitleBar.kindAt(width, true, .{ 3, 2 }));
+    try std.testing.expectEqual(zui.ChromeKind.resize_top, HostTitleBar.kindAt(width, true, .{ 200, 2 }));
+    try std.testing.expectEqual(zui.ChromeKind.resize_top_right, HostTitleBar.kindAt(width, true, .{ 395, 2 }));
+    try std.testing.expectEqual(zui.ChromeKind.resize_left, HostTitleBar.kindAt(width, true, .{ 2, 20 }));
+    try std.testing.expectEqual(zui.ChromeKind.close_button, HostTitleBar.kindAt(width, true, .{ 380, 20 }));
+    try std.testing.expectEqual(zui.ChromeKind.maximize_button, HostTitleBar.kindAt(width, true, .{ 340, 20 }));
+    try std.testing.expectEqual(zui.ChromeKind.minimize_button, HostTitleBar.kindAt(width, true, .{ 300, 20 }));
+    try std.testing.expectEqual(zui.ChromeKind.title_bar, HostTitleBar.kindAt(width, true, .{ 200, 20 }));
 }
 
 test "a bar that cannot resize has no edges and no maximize button" {
-    try std.testing.expectEqual(zui.ChromeKind.title_bar, TitleBar.kindAt(400, false, .{ 200, 2 }));
-    try std.testing.expectEqual(zui.ChromeKind.minimize_button, TitleBar.kindAt(400, false, .{ 340, 20 }));
-    try std.testing.expectEqual(zui.ChromeKind.close_button, TitleBar.kindAt(400, false, .{ 398, 20 }));
+    try std.testing.expectEqual(zui.ChromeKind.title_bar, HostTitleBar.kindAt(400, false, .{ 200, 2 }));
+    try std.testing.expectEqual(zui.ChromeKind.minimize_button, HostTitleBar.kindAt(400, false, .{ 340, 20 }));
+    try std.testing.expectEqual(zui.ChromeKind.close_button, HostTitleBar.kindAt(400, false, .{ 398, 20 }));
 }
 
 test "the close button's cross is drawn in the glyph's color on the bar's background" {
-    const look: TitleBar.Look = .{ .width = 200, .scale = 1, .theme = .light, .resizable = true };
-    var pixels: [200 * TitleBar.height]u32 = undefined;
-    TitleBar.paint(&pixels, .{ 200, TitleBar.height }, 1, look);
-    const center_x = 200 - TitleBar.button_width / 2;
-    try std.testing.expectEqual(@as(u32, 0xff33_3333), pixels[(TitleBar.height / 2) * 200 + center_x]);
-    try std.testing.expectEqual(@as(u32, 0xffeb_ebeb), pixels[(TitleBar.height / 2) * 200 + 40]);
+    const look: HostTitleBar.Look = .{ .width = 200, .scale = 1, .theme = .light, .resizable = true };
+    var pixels: [200 * HostTitleBar.height]u32 = undefined;
+    HostTitleBar.paint(&pixels, .{ 200, HostTitleBar.height }, 1, look);
+    const center_x = 200 - HostTitleBar.button_width / 2;
+    try std.testing.expectEqual(@as(u32, 0xff33_3333), pixels[(HostTitleBar.height / 2) * 200 + center_x]);
+    try std.testing.expectEqual(@as(u32, 0xffeb_ebeb), pixels[(HostTitleBar.height / 2) * 200 + 40]);
 }

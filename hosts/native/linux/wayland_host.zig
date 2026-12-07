@@ -13,7 +13,7 @@ const services = @import("services.zig");
 const chrome = @import("chrome.zig");
 const cursor_images = @import("cursor.zig");
 const shm = @import("shm.zig");
-const TitleBar = @import("title_bar.zig").TitleBar;
+const HostTitleBar = @import("host_title_bar.zig").HostTitleBar;
 const material = @import("material.zig");
 const session_module = @import("session.zig");
 const Session = session_module.Session;
@@ -81,7 +81,7 @@ const Proxy = wayland.Proxy;
 /// A window with the native title bar gets the compositor's decorations
 /// through xdg-decoration. Where the compositor offers none, or answers that
 /// the window decorates itself, the host draws a title bar of its own above
-/// the window, a `TitleBar`, which moves, maximizes, minimizes, resizes and
+/// the window, a `HostTitleBar`, which moves, maximizes, minimizes, resizes and
 /// closes it.
 ///
 /// A protocol error, or the compositor's connection ending, delivers a
@@ -180,7 +180,7 @@ pub const WaylandHost = struct {
     /// Null where the compositor offers cursor shapes, or no shared memory.
     image_cursor: ?cursor_images.ImageCursor,
     /// Null where the compositor offers no shared memory or subsurfaces.
-    title_bar_memory: ?TitleBarMemory,
+    host_title_bar_memory: ?HostTitleBarMemory,
     keyboard: key_translation.Keyboard,
 
     windows: [max_windows]Window,
@@ -197,7 +197,7 @@ pub const WaylandHost = struct {
 
     /// The pointer is over `pointer_window`'s host-drawn title bar, not its
     /// surface.
-    pointer_on_title_bar: bool,
+    pointer_on_host_title_bar: bool,
     /// In the surface coordinates of `pointer_window`, or of its title bar.
     pointer_position: [2]f32,
     pointer_enter_serial: ?u32,
@@ -214,7 +214,7 @@ pub const WaylandHost = struct {
     session: Session,
 
     const app_id = "zui";
-    const TitleBarMemory = TitleBar.Memory(max_windows);
+    const HostTitleBarMemory = HostTitleBar.Memory(max_windows);
 
     /// The value of this variable, a list such as
     /// `xdg-decoration,cursor-shape`, names globals to leave unbound.
@@ -312,7 +312,7 @@ pub const WaylandHost = struct {
         applied_cursor: ?zui.Cursor = null,
         window_chrome: chrome.WindowChrome = .{},
         /// The host's title bar, where the compositor decorates nothing.
-        title_bar: ?TitleBar = null,
+        host_title_bar: ?HostTitleBar = null,
         /// The geometry last given to `xdg_surface.set_window_geometry`.
         window_geometry: ?[4]i32 = null,
         window_material: material.WindowMaterial = .{},
@@ -520,8 +520,8 @@ pub const WaylandHost = struct {
             }
             self.frame_lock.unlock(self.host.io);
             self.window_material.deinit();
-            if (self.title_bar) |*bar| bar.close();
-            self.title_bar = null;
+            if (self.host_title_bar) |*bar| bar.close();
+            self.host_title_bar = null;
             if (self.fractional_scale) |fractional_scale| wayland.destroy(fractional_scale, wayland.fractional_scale_destroy);
             if (self.viewport) |viewport| wayland.destroy(viewport, wayland.viewport_destroy);
             self.window_chrome.deinit();
@@ -542,7 +542,7 @@ pub const WaylandHost = struct {
         pub fn onConfigure(self: *Window, serial: u32) void {
             if (self.xdg_surface) |xdg_surface| wayland.send(xdg_surface, wayland.xdg_surface_ack_configure, .{serial});
             if (self.configured_size) |size| {
-                const bar_height: u32 = if (self.title_bar != null) TitleBar.height else 0;
+                const bar_height: u32 = if (self.host_title_bar != null) HostTitleBar.height else 0;
                 self.surface_size = .{ size[0], @max(size[1] -| bar_height, 1) };
             }
             self.configured = true;
@@ -564,7 +564,7 @@ pub const WaylandHost = struct {
             const was_custom = self.window_chrome.isCustom();
             self.window_chrome.onDecorationMode(mode);
             if (was_custom != self.window_chrome.isCustom()) self.reportEnvironmentOnceReported();
-            self.host.updateTitleBar(self);
+            self.host.openOrCloseHostTitleBar(self);
         }
 
         pub fn onClose(self: *Window) void {
@@ -643,12 +643,12 @@ pub const WaylandHost = struct {
             .keyboard_device = null,
             .cursor_shape_device = null,
             .image_cursor = null,
-            .title_bar_memory = null,
+            .host_title_bar_memory = null,
             .keyboard = try .open(),
             .windows = @splat(.{ .host = self }),
             .next_window_id = @intFromEnum(zui.WindowId.main) + 1,
             .pointer_window = null,
-            .pointer_on_title_bar = false,
+            .pointer_on_host_title_bar = false,
             .keyboard_window = null,
             .text_input_window = null,
             .drag_window = null,
@@ -706,7 +706,7 @@ pub const WaylandHost = struct {
         const window = self.windowById(id) orelse return;
         if (self.pointer_window == window) {
             self.pointer_window = null;
-            self.pointer_on_title_bar = false;
+            self.pointer_on_host_title_bar = false;
         }
         if (self.keyboard_window == window) {
             self.keyboard_window = null;
@@ -747,27 +747,27 @@ pub const WaylandHost = struct {
 
     fn windowOfTitleBar(self: *Host, surface: ?*Proxy) ?*Window {
         const entered = surface orelse return null;
-        for (&self.windows) |*window| if (window.in_use) if (window.title_bar) |bar| if (bar.surface == entered) return window;
+        for (&self.windows) |*window| if (window.in_use) if (window.host_title_bar) |bar| if (bar.surface == entered) return window;
         return null;
     }
 
     /// Opens or closes the window's own title bar as `needsHostTitleBar`
     /// says.
-    fn updateTitleBar(self: *Host, window: *Window) void {
+    fn openOrCloseHostTitleBar(self: *Host, window: *Window) void {
         const wanted = window.needsHostTitleBar();
-        if (wanted == (window.title_bar != null)) return;
+        if (wanted == (window.host_title_bar != null)) return;
         if (wanted) {
             const compositor = self.globals.compositor orelse return;
             const subcompositor = self.globals.subcompositor orelse return;
-            if (self.title_bar_memory == null) return;
+            if (self.host_title_bar_memory == null) return;
             const index = for (&self.windows, 0..) |*slot, index| {
                 if (slot == window) break index;
             } else unreachable;
-            window.title_bar = TitleBar.open(compositor, subcompositor, window.surface, 2 * index) orelse return;
+            window.host_title_bar = HostTitleBar.open(compositor, subcompositor, window.surface, 2 * index) orelse return;
         } else {
-            window.title_bar.?.close();
-            window.title_bar = null;
-            if (self.pointer_window == window) self.pointer_on_title_bar = false;
+            window.host_title_bar.?.close();
+            window.host_title_bar = null;
+            if (self.pointer_window == window) self.pointer_on_host_title_bar = false;
         }
         self.refreshTitleBar(window);
     }
@@ -776,21 +776,21 @@ pub const WaylandHost = struct {
     /// gives the window a geometry that holds it.
     fn refreshTitleBar(self: *Host, window: *Window) void {
         const xdg_surface = window.xdg_surface orelse return;
-        const bar_height: i32 = if (window.title_bar != null) TitleBar.height else 0;
+        const bar_height: i32 = if (window.host_title_bar != null) HostTitleBar.height else 0;
         const width: i32 = @intCast(window.surface_size[0]);
         const height: i32 = @intCast(window.surface_size[1]);
         const geometry: [4]i32 = .{ 0, -bar_height, width, height + bar_height };
-        if (window.title_bar != null or window.window_geometry != null) {
+        if (window.host_title_bar != null or window.window_geometry != null) {
             if (!std.meta.eql(window.window_geometry, @as(?[4]i32, geometry))) {
                 window.window_geometry = geometry;
                 wayland.send(xdg_surface, wayland.xdg_surface_set_window_geometry, .{ geometry[0], geometry[1], geometry[2], geometry[3] });
             }
         }
-        const bar = if (window.title_bar) |*bar| bar else return;
-        const memory = if (self.title_bar_memory) |*memory| memory else return;
+        const bar = if (window.host_title_bar) |*bar| bar else return;
+        const memory = if (self.host_title_bar_memory) |*memory| memory else return;
         bar.draw(memory, .{
             .width = window.surface_size[0],
-            .scale = shm.bufferScaleFor(bar.surface, window.pixelsPerSurfaceCoordinate(), TitleBar.largest_scale),
+            .scale = shm.bufferScaleFor(bar.surface, window.pixelsPerSurfaceCoordinate(), HostTitleBar.largest_scale),
             .theme = self.session.settings.theme,
             .resizable = window.window_chrome.resizable,
         });
@@ -845,7 +845,7 @@ pub const WaylandHost = struct {
         if (self.globals.decoration_manager) |manager| {
             if (window.window_chrome.decorate(manager, toplevel)) |decoration| wayland.addListener(decoration, &toplevel_decoration_listener, window);
         }
-        self.updateTitleBar(window);
+        self.openOrCloseHostTitleBar(window);
         var title: [256:0]u8 = @splat(0);
         const title_len = @min(options.title.len, title.len);
         @memcpy(title[0..title_len], options.title[0..title_len]);
@@ -878,7 +878,7 @@ pub const WaylandHost = struct {
         const wl_shm = self.globals.shm orelse return;
         const compositor = self.globals.compositor.?;
         if (self.globals.cursor_shape_manager == null) self.image_cursor = .init(compositor, wl_shm);
-        if (self.globals.subcompositor != null) self.title_bar_memory = TitleBarMemory.init(wl_shm) catch null;
+        if (self.globals.subcompositor != null) self.host_title_bar_memory = HostTitleBarMemory.init(wl_shm) catch null;
     }
 
     fn openDataDevice(self: *Host) void {
@@ -907,7 +907,7 @@ pub const WaylandHost = struct {
         if (self.globals.text_input_manager) |manager| wayland.destroy(manager, wayland.text_input_manager_destroy);
         for (&self.windows) |*window| if (window.in_use) window.destroyObjects();
         if (self.globals.presentation) |presentation| wayland.destroy(presentation, wayland.presentation_destroy);
-        if (self.title_bar_memory) |*memory| memory.deinit();
+        if (self.host_title_bar_memory) |*memory| memory.deinit();
         if (self.globals.subcompositor) |subcompositor| wayland.destroy(subcompositor, wayland.subcompositor_destroy);
         if (self.globals.shm) |wl_shm| wayland.wl_proxy_destroy(wl_shm);
         if (self.globals.fractional_scale_manager) |manager| wayland.destroy(manager, wayland.fractional_scale_manager_destroy);
@@ -1283,15 +1283,15 @@ pub const WaylandHost = struct {
     pub fn onPointerEnter(self: *Host, surface: ?*Proxy, serial: u32, position: [2]f32) void {
         if (self.windowOfTitleBar(surface)) |owner| {
             self.pointer_window = owner;
-            self.pointer_on_title_bar = true;
+            self.pointer_on_host_title_bar = true;
             self.pointer_enter_serial = serial;
             self.pointer_position = position;
-            owner.title_bar.?.presses.onPointerEnter();
+            owner.host_title_bar.?.presses.onPointerEnter();
             owner.applied_cursor = null;
             self.applyCursor();
             return;
         }
-        self.pointer_on_title_bar = false;
+        self.pointer_on_host_title_bar = false;
         const window = self.windowOfSurface(surface);
         self.pointer_window = window;
         self.pointer_enter_serial = serial;
@@ -1307,9 +1307,9 @@ pub const WaylandHost = struct {
         self.pointer_enter_serial = null;
         const window = self.pointer_window orelse return;
         self.pointer_window = null;
-        if (self.pointer_on_title_bar) {
-            self.pointer_on_title_bar = false;
-            if (window.title_bar) |*bar| _ = bar.presses.onPointerLeave();
+        if (self.pointer_on_host_title_bar) {
+            self.pointer_on_host_title_bar = false;
+            if (window.host_title_bar) |*bar| _ = bar.presses.onPointerLeave();
             return;
         }
         if (window.window_chrome.onPointerLeave()) window.deliver(.{ .pointer_cancel = .mouse });
@@ -1319,7 +1319,7 @@ pub const WaylandHost = struct {
     pub fn onPointerMotion(self: *Host, position: [2]f32) void {
         self.pointer_position = position;
         const window = self.pointer_window orelse return;
-        if (self.pointer_on_title_bar) return self.applyCursor();
+        if (self.pointer_on_host_title_bar) return self.applyCursor();
         window.deliver(.{ .pointer_move = .{ .pointer = self.mouseAt(self.now()) } });
     }
 
@@ -1331,7 +1331,7 @@ pub const WaylandHost = struct {
     pub fn onPointerButton(self: *Host, evdev_button: u32, pressed: bool) void {
         const window = self.pointer_window orelse return;
         const button = keys.buttonFromEvdev(evdev_button) orelse return;
-        if (self.pointer_on_title_bar) return self.onTitleBarButton(window, button, pressed);
+        if (self.pointer_on_host_title_bar) return self.onTitleBarButton(window, button, pressed);
         const press: zui.PointerButton = .{ .pointer = self.mouseAt(self.now()), .button = button };
         if (pressed) {
             const handled = window.window_chrome.press(button, self.pointer_position, self.latest_input_serial, press.pointer.at, window.windowManager());
@@ -1358,14 +1358,14 @@ pub const WaylandHost = struct {
     /// custom title bar's chrome does, and a caption button works on its
     /// release; none of it reaches zui.
     fn onTitleBarButton(self: *Host, window: *Window, button: zui.Button, pressed: bool) void {
-        const bar = if (window.title_bar) |*bar| bar else return;
-        const kind = TitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position);
+        const bar = if (window.host_title_bar) |*bar| bar else return;
+        const kind = HostTitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position);
         if (pressed) {
             switch (bar.presses.press(button, kind, self.pointer_position, self.now())) {
                 .reaches_zui => {},
                 .handed_to_window_manager => |gesture| {
                     const in_window_coordinates: chrome.ChromeGesture = switch (gesture) {
-                        .show_window_menu => |point| .{ .show_window_menu = .{ point[0], point[1] - TitleBar.height } },
+                        .show_window_menu => |point| .{ .show_window_menu = .{ point[0], point[1] - HostTitleBar.height } },
                         else => gesture,
                     };
                     window.window_chrome.workGesture(in_window_coordinates, self.latest_input_serial, window.windowManager());
@@ -1390,7 +1390,7 @@ pub const WaylandHost = struct {
         const notches = self.wheel_notches[axis];
         self.wheel_notches[axis] = null;
         const window = self.pointer_window orelse return;
-        if (self.pointer_on_title_bar) return;
+        if (self.pointer_on_host_title_bar) return;
         const distance = if (notches) |count| @as(f32, @floatFromInt(count)) * layout_units_per_wheel_notch * self.surfaceCoordinatesPerUnzoomedUnit(window) else value;
         const delta: [2]f32 = if (axis == wayland.pointer_axis_vertical) .{ 0, distance } else .{ distance, 0 };
         window.deliver(.{ .wheel = .{ .position = self.pointer_position, .delta = delta, .at = self.now() } });
@@ -1537,7 +1537,7 @@ pub const WaylandHost = struct {
     fn applyCursor(self: *Host) void {
         const window = self.pointer_window orelse return;
         const serial = self.pointer_enter_serial orelse return;
-        const cursor = if (self.pointer_on_title_bar) TitleBar.cursorOver(TitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position)) else window.requests.cursor;
+        const cursor = if (self.pointer_on_host_title_bar) HostTitleBar.cursorOver(HostTitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position)) else window.requests.cursor;
         if (window.applied_cursor == cursor) return;
         if (self.cursor_shape_device) |device| {
             wayland.send(device, wayland.cursor_shape_device_set_shape, .{ serial, cursorShape(cursor) });
