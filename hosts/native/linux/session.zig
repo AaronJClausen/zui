@@ -211,7 +211,10 @@ pub const Session = struct {
     fn restoreTerminationSignals(self: *Session) void {
         if (signalled_session.load(.acquire) != self) return;
         for (termination_signals, self.handled_signals, &self.replaced_signal_actions) |signal, handled, *replaced| {
-            if (handled) std.posix.sigaction(signal, replaced, null);
+            if (!handled) continue;
+            var installed: std.posix.Sigaction = undefined;
+            std.posix.sigaction(signal, null, &installed);
+            if (installed.handler.handler == onTerminationSignal) std.posix.sigaction(signal, replaced, null);
         }
         signalled_session.store(null, .release);
     }
@@ -264,4 +267,28 @@ test "the first report carries the language the environment variables name, and 
     try testing.expect(ReportedEnvironment.deliverChanges(first, .of(session.settings, .{}), &inbox));
     try testing.expectEqual(1, inbox.event_count);
     try testing.expectEqual(zui.EnvironmentChange{ .text_scale = 1.25 }, inbox.events[0].environment);
+}
+
+test "closing a session keeps a handler the application installed after it, and puts the default back for a signal still its own" {
+    var session: Session = undefined;
+    try session.open(testing.io, null, .{});
+    session.handleTerminationSignals();
+    const handled = session.handlesSignal(.TERM) and session.handlesSignal(.INT);
+    const application_action: std.posix.Sigaction = .{
+        .handler = .{ .handler = struct {
+            fn onSignal(_: std.posix.SIG) callconv(.c) void {}
+        }.onSignal },
+        .mask = std.posix.sigemptyset(),
+        .flags = 0,
+    };
+    if (handled) std.posix.sigaction(.TERM, &application_action, null);
+    session.close();
+    if (!handled) return error.SkipZigTest;
+
+    const default_action: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    var after_close: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.TERM, &default_action, &after_close);
+    try testing.expectEqual(application_action.handler.handler, after_close.handler.handler);
+    std.posix.sigaction(.INT, null, &after_close);
+    try testing.expectEqual(std.posix.SIG.DFL, after_close.handler.handler);
 }
