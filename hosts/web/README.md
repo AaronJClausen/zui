@@ -37,19 +37,20 @@ display:
 
 Each check covers what it exercises: `test-demo`, also with
 `-Doptimize=ReleaseSafe`, the client, `src/demo_ui.zig`, the tour's
-worker (`src/tour_*.zig`, `src/stepped_io.zig`, `web/tour_*.mjs`), core,
-`text/` and `apps/tour/`; `test-draw` how the client's renderer draws
-frames (`renderers/webgl/`, `renderers/gpu/`, `gpu/`, `gpu/webgl/`),
-`text/` and `apps/tour/`; `test-gpu` the WebGL 2 backend and its
-executor (`gpu/webgl/`); `test-input` how the client writes records and
-the page reads input and applies host requests; `test-site`, and
+worker (`src/tour_*.zig`, `src/stepped_io.zig`, `web/tour_*.mjs`,
+`web/task_thread.mjs`), core, `text/` and `apps/tour/`; `test-draw` how
+the client's renderer draws frames (`renderers/webgl/`,
+`renderers/gpu/`, `gpu/`, `gpu/webgl/`), `text/` and `apps/tour/`;
+`test-gpu` the WebGL 2 backend and its executor (`gpu/webgl/`);
+`test-input` how the client writes records and the page reads input and
+applies host requests; `test-site`, and
 `zig build site -Doptimize=ReleaseSmall` with `test-site` in
 ReleaseSmall, the published page, its service worker, `web/page_*.mjs`,
 anything else it loads and `site_scripts`, which the Pages workflow runs
 before publishing; and `test-host` the web host (`src/host.zig`,
 `src/browser_host.zig`, `src/worker.zig`, `src/shared_memory.zig`), its
 worker and page (`web/host_*.mjs`, `web/page_*.mjs`, `web/index.html`,
-`web/input_recorder.mjs`, `web/tour_thread.mjs`,
+`web/input_recorder.mjs`, `web/task_thread.mjs`,
 `web/shared_module.mjs`), `examples/`, `renderers/webgl/`, core and
 `apps/tour/`. Run each under `timeout`; a run must leave no Chromium
 behind (`pgrep -af -- --headless` finds none). The tools that run the
@@ -145,7 +146,7 @@ each frame's beginFrame, declaration and layout on the worker's
 as its submit time. The tour's loaders, Inspections' loads and Log
 Tail's producers, run on an `Io` of the worker's own, `SteppedIo`: its
 clocks read the page's instant, and its tasks take turns on 16 threads,
-each a worker of its own on the same memory (`web/tour_thread.mjs`), one
+each a worker of its own on the same memory (`web/task_thread.mjs`), one
 at a time and only while the frame waits for them, so the tour draws the
 same frames for the same clock and input wherever it runs. A worker can
 share its memory only on a page that is cross-origin isolated, served
@@ -265,7 +266,7 @@ host's `zuiRun` keeps its turns and calls `zuiWebHostYield`, which
 throws, unwinding to the worker's event loop without running the
 epilogues of the frames below, as Emscripten's main loop does. The
 worker then starts the task threads, each a worker on the same memory
-(`web/tour_thread.mjs`), attaches the canvas, which it registered with
+(`web/task_thread.mjs`), attaches the canvas, which it registered with
 `zui_gpu_webgl`'s executor before the module started, and from then on
 takes each turn, `zuiWebHostTurn`, from `requestAnimationFrame` or a
 timer as the host schedules it (`zuiWebHostSchedule`), a timer's turn

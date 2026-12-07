@@ -19,6 +19,8 @@ const modifierBits = { shiftKey: 1, ctrlKey: 2, altKey: 4, metaKey: 8 };
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
+export const serviceFailures = { unavailable: 0, denied: 1 };
+
 // What a sink takes, each with the arguments the client's export of the
 // same name takes but for text, which is a string; the time is last.
 //
@@ -37,7 +39,7 @@ const textDecoder = new TextDecoder();
 //   setting(name, value)
 //   pageShown(shown)
 //   clipboardText(id, text)
-//   clipboardFailed(id, failure) // `zui.ServiceFailure`'s number: 0 unavailable, 1 denied
+//   clipboardFailed(id, failure)
 export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "setting", "pageShown", "clipboardText", "clipboardFailed"];
 // The calls whose last argument is an `Event.timeStamp`.
 export const timedSinkCalls = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key"];

@@ -137,7 +137,7 @@ await inWorker(`(() => {
   return true;
 })()`);
 
-const redrawsReceived = () => inWorker("zuiHost.module.zuiTourRedrawsReceived()");
+const redrawsReceived = () => inWorker("zuiHost.module.zuiTourRedrawsReceivedForCheck()");
 async function expectRedrawAfter(what, act) {
   const before = await redrawsReceived();
   await act();
@@ -279,15 +279,15 @@ await showPage("Settings");
 const settingsIdle = await idleTurns("Settings");
 
 // The host's clock is the animation frames', so it measures what the page sees.
-await waitUntil(async () => (await inWorker("zuiHost.module.zuiTourRefreshNanoseconds()")) > 0, "the host measured no refresh");
-const refreshMilliseconds = (await inWorker("zuiHost.module.zuiTourRefreshNanoseconds()")) / 1e6;
+await waitUntil(async () => (await inWorker("zuiHost.module.zuiTourRefreshNanosecondsForCheck()")) > 0, "the host measured no refresh");
+const refreshMilliseconds = (await inWorker("zuiHost.module.zuiTourRefreshNanosecondsForCheck()")) / 1e6;
 const displayHertz = handbookIdle.animation / (idleMilliseconds / 1000);
 const refreshHertz = 1000 / refreshMilliseconds;
 const refreshDisagreementMost = 0.15;
 if (Math.abs(refreshHertz - displayHertz) > refreshDisagreementMost * displayHertz) {
   await fail(`the host measured a refresh of ${refreshMilliseconds.toFixed(2)} ms, ${refreshHertz.toFixed(1)} Hz, but the page saw ${displayHertz.toFixed(1)} animation frames a second`);
 }
-if ((await inWorker("zuiHost.module.zuiTourFrameShown()")) === 0) await fail("the host's clock reported no frame shown after the tour drew");
+if ((await inWorker("zuiHost.module.zuiTourLastShownFrameNumberForCheck()")) === 0) await fail("the host's clock reported no frame shown after the tour drew");
 
 await inWorker("keepPixels('before the loss')");
 await inWorker("(globalThis.loseContext = zuiHost.canvases.get(0).getContext('webgl2').getExtension('WEBGL_lose_context'), loseContext.loseContext(), true)");
@@ -392,7 +392,7 @@ await showPage("make waves");
 const movingMilliseconds = 4_000;
 const movingTurnsFewest = heartbeatTurnsMost(movingMilliseconds) + 1;
 const wallMovedFewest = screenChangeFewest;
-const wallCounts = () => inWorker("({ turns: zuiHost.turns, drawn: zuiHost.framesDrawn, animationFrames: zuiHost.animationFrames, shown: zuiHost.module.zuiTourFrameShown() })");
+const wallCounts = () => inWorker("({ turns: zuiHost.turns, drawn: zuiHost.framesDrawn, animationFrames: zuiHost.animationFrames, shown: zuiHost.module.zuiTourLastShownFrameNumberForCheck() })");
 async function wallMovement() {
   await pause(animationSettleMilliseconds);
   await inWorker("keepPixels('the wall')");
@@ -461,7 +461,7 @@ const fieldReach = 200;
 if (Math.abs(placedField[0] - fieldPoint.x) > fieldReach || Math.abs(placedField[1] - fieldPoint.y) > 20) await fail(`the hidden text field is at ${placedField}, not at the field's caret near ${[fieldPoint.x, fieldPoint.y]}`);
 
 const textReceived = () =>
-  inWorker(`new TextDecoder().decode(new Uint8Array(zuiHost.memory.buffer, zuiHost.module.zuiTourTextReceived() >>> 0, zuiHost.module.zuiTourTextReceivedBytes() >>> 0).slice())`);
+  inWorker(`new TextDecoder().decode(new Uint8Array(zuiHost.memory.buffer, zuiHost.module.zuiTourTextReceivedForCheck() >>> 0, zuiHost.module.zuiTourTextReceivedBytesForCheck() >>> 0).slice())`);
 const receivedBefore = await textReceived();
 await send("Input.dispatchKeyEvent", { type: "keyDown", key: "7", code: "Digit7", windowsVirtualKeyCode: 55, text: "7" });
 await send("Input.dispatchKeyEvent", { type: "keyUp", key: "7", code: "Digit7", windowsVirtualKeyCode: 55 });

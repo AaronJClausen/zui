@@ -132,7 +132,7 @@ pub fn build(b: *std.Build) void {
     run_in_worker.addArtifactArg(client);
     run_in_worker.addArtifactArg(tour_worker);
     run_in_worker.addArtifactArg(tour_frames);
-    for ([_][]const u8{ "web/tour_worker.mjs", "web/tour_thread.mjs", "web/worker_port.mjs", "web/shared_module.mjs", "web/imports_drawing_nothing.mjs" }) |worker_file| run_in_worker.addFileInput(b.path(worker_file));
+    for ([_][]const u8{ "web/tour_worker.mjs", "web/task_thread.mjs", "web/worker_port.mjs", "web/shared_module.mjs", "web/imports_drawing_nothing.mjs" }) |worker_file| run_in_worker.addFileInput(b.path(worker_file));
     run_in_worker.expectExitCode(0);
     test_demo.dependOn(&run_in_worker.step);
 
@@ -336,7 +336,7 @@ const site_scripts = [_][]const u8{
     "page_text_field.mjs",
     "worker_port.mjs",
     "shared_module.mjs",
-    "tour_thread.mjs",
+    "task_thread.mjs",
 };
 
 /// What `zig build site` publishes and `zig build tour` writes: the tour

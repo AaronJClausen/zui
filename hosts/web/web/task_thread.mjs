@@ -24,7 +24,7 @@ function importsOnThread(module, memory, forwarded) {
   return imports;
 }
 
-parent.listen(({ module, memory, index, stackTop, threadLocalStorage, entry = "zuiTourRunThread", forwarded = [] }) => {
+parent.listen(({ module, memory, index, stackTop, threadLocalStorage, entry, forwarded = [] }) => {
   try {
     const instance = new WebAssembly.Instance(module, importsOnThread(module, memory, forwarded));
     const exports = instance.exports;

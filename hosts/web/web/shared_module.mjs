@@ -1,6 +1,6 @@
 // A WebAssembly module on memory shared with the workers its tasks take
 // turns on, each running the module again on a stack of its own
-// (`tour_thread.mjs`).
+// (`task_thread.mjs`).
 //
 //   const memory = new WebAssembly.Memory(importedMemoryLimits(bytes));
 //   await startThreads(module, memory, {
@@ -65,7 +65,7 @@ export function importedMemoryLimits(wasm) {
 export async function startThreads(module, memory, { count, stackTop, threadLocalStorage, entry, forwarded = [], onCall = () => {}, onFailure = () => {} }) {
   const started = [];
   for (let index = 0; index < count; index += 1) {
-    const thread = await startWorker(new URL("./tour_thread.mjs", import.meta.url));
+    const thread = await startWorker(new URL("./task_thread.mjs", import.meta.url));
     started.push(
       new Promise((resolve, reject) => {
         let ready = false;

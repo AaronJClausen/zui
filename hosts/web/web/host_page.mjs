@@ -12,7 +12,7 @@
 //   const host = await runOnHost(canvas, new URL("zui-tour.wasm", location.href), (error) => show(error));
 //   host.stop(); // ends the worker
 
-import { InputRecorder, messageSink } from "./input_recorder.mjs";
+import { InputRecorder, messageSink, serviceFailures } from "./input_recorder.mjs";
 import { followPageEnvironment } from "./page_environment.mjs";
 import { HiddenTextField } from "./page_text_field.mjs";
 import { Inbox, startWorker } from "./worker_port.mjs";
@@ -70,7 +70,6 @@ export async function runOnHost(canvas, moduleUrl, stopped) {
   }
   followTheScale();
 
-  const serviceFailures = { unavailable: 0, denied: 1 };
   async function readClipboard(id) {
     try {
       if (!navigator.clipboard) throw new Error("no clipboard");

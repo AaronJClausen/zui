@@ -43,11 +43,11 @@ export fn zuiTourNewestFrameMicroseconds() f64 {
 var text_received: [256]u8 = undefined;
 var text_received_len: usize = 0;
 
-export fn zuiTourTextReceived() usize {
+export fn zuiTourTextReceivedForCheck() usize {
     return @intFromPtr(&text_received);
 }
 
-export fn zuiTourTextReceivedBytes() usize {
+export fn zuiTourTextReceivedBytesForCheck() usize {
     return text_received_len;
 }
 
@@ -55,20 +55,20 @@ var redraws_received: u32 = 0;
 
 /// How many `.redraw` events the tour's records carried, for a check to
 /// read.
-export fn zuiTourRedrawsReceived() u32 {
+export fn zuiTourRedrawsReceivedForCheck() u32 {
     return redraws_received;
 }
 
 /// The host's frame clock, for a check to read: the display's refresh in
 /// nanoseconds, 0 before it is measured.
-export fn zuiTourRefreshNanoseconds() f64 {
+export fn zuiTourRefreshNanosecondsForCheck() f64 {
     const tour = running_tour orelse return 0;
     return @floatFromInt(Tour.Host.zuiFrameClock(tour.host, .main).refresh_ns);
 }
 
 /// The number of the last frame the host's clock reports shown, 0 before
 /// any.
-export fn zuiTourFrameShown() f64 {
+export fn zuiTourLastShownFrameNumberForCheck() f64 {
     const tour = running_tour orelse return 0;
     const shown = Tour.Host.zuiFrameClock(tour.host, .main).shown orelse return 0;
     return @floatFromInt(shown.frame);
