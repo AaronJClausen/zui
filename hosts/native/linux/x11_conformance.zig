@@ -1971,6 +1971,79 @@ test "on X11 an input method that leaves the bus while it holds a key leaves typ
     try testing.expectEqualStrings("gh", tested.reported.typed());
 }
 
+const KeysHeldAtHangUp = struct {
+    window: UnmappedWindow = .{},
+    polled: zui_testing.PolledRecord = .{},
+
+    fn open(self: *KeysHeldAtHangUp) !void {
+        try self.window.open(1);
+        errdefer self.window.close();
+        const window_host = self.window.host();
+        if (window_host.keyboard.keymap == null) return error.SkipZigTest;
+        const linux = std.os.linux;
+        var sockets: [2]i32 = undefined;
+        if (linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC | linux.SOCK.NONBLOCK, 0, &sockets)) != .SUCCESS) return error.NoSocketPair;
+        defer _ = linux.close(sockets[1]);
+        window_host.input_context.bus.adopt(sockets[0]);
+        window_host.input_context.phase = .ready;
+        window_host.onFocus(mainOf(window_host), true);
+        window_host.zuiApply(.main, .{ .text_input = .{ .caret = InputMethodWindow.caret } });
+        self.polled.init();
+        _ = self.polled.poll(window_host);
+        for ([_]zui.Key{ .a, .b }) |key| window_host.onKey(keycodeOf(window_host, key).?, true);
+        try testing.expectEqual(@as(usize, 2), window_host.input_context.held_count);
+    }
+
+    fn expectWaitEndsWithKeysTyped(self: *KeysHeldAtHangUp) !void {
+        const window_host = self.window.host();
+        const started_at = window_host.now();
+        window_host.zuiWait(.{ .at = started_at.addSeconds(5) });
+        try testing.expect(window_host.now().nanoseconds - started_at.nanoseconds < ibus.InputContext.answer_bound_ns);
+        try testing.expectEqual(ibus.InputContext.Phase.closed, window_host.input_context.phase);
+        _ = self.polled.poll(window_host);
+        var buffer: [8]u8 = undefined;
+        try testing.expectEqualStrings("ab", typedText(&self.polled, &buffer));
+    }
+};
+
+test "on X11 a frame's request that fails to reach the input method ends the next wait with the held keys typed" {
+    var tested: KeysHeldAtHangUp = .{};
+    try tested.open();
+    defer tested.window.close();
+    tested.window.host().zuiApply(.main, .{});
+    try tested.expectWaitEndsWithKeysTyped();
+}
+
+test "on X11 a queued window move whose caret fails to reach the input method ends the wait that dispatches it with the held keys typed" {
+    var tested: KeysHeldAtHangUp = .{};
+    try tested.open();
+    defer tested.window.close();
+    const window_host = tested.window.host();
+    const window = mainOf(window_host);
+    window_host.input_context.sent_caret = null;
+    const moved: x11.ConfigureNotifyEvent = .{
+        .response_type = x11.configure_notify,
+        .pad0 = 0,
+        .sequence = 0,
+        .event = window.x_window,
+        .window = window.x_window,
+        .above_sibling = 0,
+        .x = 0,
+        .y = 0,
+        .width = @intCast(window.size[0]),
+        .height = @intCast(window.size[1]),
+        .border_width = 0,
+        .override_redirect = 0,
+        .pad1 = 0,
+    };
+    var event: [32]u8 = @splat(0);
+    @memcpy(event[0..@sizeOf(x11.ConfigureNotifyEvent)], std.mem.asBytes(&moved));
+    _ = x11.xcb_send_event(window_host.connection, 0, window.x_window, 0, &event);
+    const round_trip = x11.xcb_translate_coordinates(window_host.connection, window.x_window, window_host.screen.root, 0, 0);
+    x11.free(x11.xcb_translate_coordinates_reply(window_host.connection, round_trip, null) orelse return error.NoReply);
+    try tested.expectWaitEndsWithKeysTyped();
+}
+
 test "on X11 without an input method on the session bus, keys type through the keymap at once" {
     const address = std.mem.span(std.c.getenv("ZUI_HOST_TEST_SESSION_BUS") orelse return error.SkipZigTest);
     var window: UnmappedWindow = .{ .input_method_bus = address };
@@ -2036,7 +2109,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, keys typed into a shown X11 window go
         window_host.onKey(keycodeOf(&window_host, key).?, true);
         window_host.onKey(keycodeOf(&window_host, key).?, false);
     }
-    while (window_host.input_context.answerDeadline() != null) {
+    while (window_host.input_context.heldKeysDueAt() != null) {
         if (!window_host.now().isBefore(give_up_at.addSeconds(2))) return error.Timeout;
         window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.005) });
         _ = polled.poll(&window_host);

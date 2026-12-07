@@ -893,7 +893,7 @@ pub const X11Host = struct {
                 .end_wait => return,
                 .wake_at => |instant| instant,
             };
-            const wake_at = earlier(earlier(earlier(pacing_wake_at, self.clipboard.deadline()), self.earliestDropDeadline()), self.input_context.answerDeadline());
+            const wake_at = earlier(earlier(pacing_wake_at, self.clipboard.deadline()), self.earliestDropDeadline());
             const timeout_ns: ?u64 = if (wake_at) |instant| instant.nanoseconds -| now_instant.nanoseconds else null;
             if (self.waitForEvents(timeout_ns) == .woken) return;
         }
@@ -935,6 +935,9 @@ pub const X11Host = struct {
             if (frame_pacing.pollWantedAt(now_instant, self.openWindowFacts(&facts_buffer))) |instant| {
                 if (!now_instant.isBefore(instant)) return .events;
                 wait_ns = @min(timeout_ns orelse std.math.maxInt(u64), instant.nanoseconds - now_instant.nanoseconds);
+            }
+            if (self.input_context.heldKeysDueAt()) |instant| {
+                wait_ns = @min(wait_ns orelse std.math.maxInt(u64), instant.nanoseconds -| now_instant.nanoseconds);
             }
         }
         _ = x11.xcb_flush(self.connection);

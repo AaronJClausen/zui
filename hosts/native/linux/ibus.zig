@@ -253,21 +253,27 @@ pub const InputContext = struct {
         self.held_count += 1;
     }
 
-    /// When the oldest key still awaited is given up on.
-    pub fn answerDeadline(self: *const InputContext) ?zui.Instant {
-        for (self.held[0..self.held_count]) |held| if (held.entry == .key and held.entry.key.answer == .awaited) {
-            return held.held_at.addNanoseconds(answer_bound_ns);
-        };
-        return null;
+    pub fn heldKeysDueAt(self: *const InputContext) ?zui.Instant {
+        if (self.held_count == 0) return null;
+        const oldest = self.held[0];
+        return if (self.oldestHeldIsAwaited()) oldest.held_at.addNanoseconds(answer_bound_ns) else oldest.held_at;
+    }
+
+    fn oldestHeldIsAwaited(self: *const InputContext) bool {
+        if (self.held_count == 0) return false;
+        const oldest = self.held[0].entry;
+        return oldest == .key and oldest.key.answer == .awaited;
     }
 
     /// Past the bound, every key still awaited is answered as not
     /// consumed, and the input method is passed over until it answers.
     pub fn expire(self: *InputContext, now: zui.Instant, listener: anytype) void {
-        const given_up_at = self.answerDeadline() orelse return;
-        if (now.isBefore(given_up_at)) return;
-        self.answering = false;
-        self.answerAwaitedAsNotConsumed();
+        const due_at = self.heldKeysDueAt() orelse return;
+        if (now.isBefore(due_at)) return;
+        if (self.oldestHeldIsAwaited()) {
+            self.answering = false;
+            self.answerAwaitedAsNotConsumed();
+        }
         self.deliverAnswered(listener);
     }
 
@@ -475,8 +481,6 @@ pub const InputContext = struct {
         _ = self.send(io, self.contextCall(member, signature, true), body);
     }
 
-    /// A bus that fails to take the message is closed; the keys it held
-    /// are typed by the next `expire`.
     fn send(self: *InputContext, io: std.Io, header: dbus.Header, body: []const u8) ?u32 {
         self.requests_sent += 1;
         return self.bus.send(io, header, body, self.sendDeadline(io)) catch {
@@ -610,7 +614,12 @@ const PairedContext = struct {
 
     fn close(self: *PairedContext) void {
         self.context.close();
-        _ = linux.close(self.other_end);
+        self.hangUp();
+    }
+
+    fn hangUp(self: *PairedContext) void {
+        if (self.other_end >= 0) _ = linux.close(self.other_end);
+        self.other_end = -1;
     }
 
     /// The members of the messages sent since the last call.
@@ -730,7 +739,7 @@ test "keys are held in order until answered: a consumed one types nothing, and t
         .{ .key = .{ .evdev_code = 3, .types = true } },
         .commit,
     }, answered.all());
-    try testing.expectEqual(@as(?zui.Instant, null), paired.context.answerDeadline());
+    try testing.expectEqual(@as(?zui.Instant, null), paired.context.heldKeysDueAt());
 }
 
 test "a key unanswered past the bound is typed with every key behind it, the input method is passed over until it answers, and a forwarded key keeps its place" {
@@ -749,7 +758,7 @@ test "a key unanswered past the bound is typed with every key behind it, the inp
     try paired.signal("ForwardKeyEvent", "uuu", body_buffer[0..body.len], &answered);
     paired.context.takeKey(testing.io, keyOf(2), instantAt(30), &answered);
     try paired.sentMembers(&sent);
-    try testing.expectEqual(instantAt(100), paired.context.answerDeadline().?);
+    try testing.expectEqual(instantAt(100), paired.context.heldKeysDueAt().?);
     paired.context.expire(instantAt(99), &answered);
     try testing.expectEqual(@as(usize, 0), answered.count);
     paired.context.expire(instantAt(100), &answered);
@@ -797,6 +806,38 @@ test "the input method leaving the bus types the keys it held, and a new one is 
     try testing.expectEqual(InputContext.Phase.creating, paired.context.phase);
     try paired.sentMembers(&sent);
     try testing.expectEqualStrings("CreateInputContext", sent.memberAt(0));
+}
+
+test "keys held when a focus or caret request fails to send are typed in order by the next expire, due at once" {
+    const caret: InputContext.CursorRectangle = .{ .x = 0, .y = 0, .width = 1, .height = 1 };
+    const moved_caret: InputContext.CursorRectangle = .{ .x = 5, .y = 0, .width = 1, .height = 1 };
+    const FailedRequest = enum { focus_in, focus_out, set_cursor_location };
+    for (std.enums.values(FailedRequest)) |failed_request| {
+        var paired: PairedContext = .{};
+        try paired.open();
+        defer paired.close();
+        var answered: Answered = .{};
+        paired.context.want(testing.io, caret);
+        paired.context.takeKey(testing.io, keyOf(1), instantAt(10), &answered);
+        paired.context.takeKey(testing.io, keyOf(2), instantAt(20), &answered);
+        if (failed_request == .focus_in) paired.context.want(testing.io, null);
+        try testing.expectEqual(@as(usize, 0), answered.count);
+
+        paired.hangUp();
+        paired.context.want(testing.io, switch (failed_request) {
+            .focus_in => caret,
+            .focus_out => null,
+            .set_cursor_location => moved_caret,
+        });
+        try testing.expectEqual(InputContext.Phase.closed, paired.context.phase);
+        try testing.expect(!instantAt(20).isBefore(paired.context.heldKeysDueAt() orelse return error.HeldKeysNeverDue));
+        paired.context.expire(instantAt(20), &answered);
+        try testing.expectEqualDeep(&[_]Answered.Logged{
+            .{ .key = .{ .evdev_code = 1, .types = true } },
+            .{ .key = .{ .evdev_code = 2, .types = true } },
+        }, answered.all());
+        try testing.expectEqual(@as(?zui.Instant, null), paired.context.heldKeysDueAt());
+    }
 }
 
 test "the preedit is kept with its cursor in bytes, hidden and shown, and one that does not fit is left out and counted" {
