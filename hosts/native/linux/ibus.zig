@@ -27,6 +27,7 @@ const capability_focus: u32 = 1 << 3;
 pub const release_mask: u32 = 1 << 30;
 
 pub const HeldKey = struct {
+    window: zui.WindowId,
     event: zui.Event,
     pressed_key: ?keyboard.PressedKey,
     keysym: u32,
@@ -90,8 +91,8 @@ pub const InputContext = struct {
 
     const Entry = union(enum) {
         key: struct { key: HeldKey, serial: u32, answer: Answer },
-        commit: struct { start: usize, len: usize },
-        forwarded: ForwardedKey,
+        commit: struct { window: zui.WindowId, start: usize, len: usize },
+        forwarded: struct { window: zui.WindowId, key: ForwardedKey },
     };
 
     const Answer = enum { awaited, consumed, not_consumed };
@@ -246,14 +247,21 @@ pub const InputContext = struct {
                     .consumed => listener.onKeyAnswered(&key.key, false),
                     .not_consumed => listener.onKeyAnswered(&key.key, true),
                 },
-                .commit => |span| listener.onCommittedText(self.held_commits[span.start..][0..span.len]),
-                .forwarded => |forwarded| listener.onForwardedKey(forwarded),
+                .commit => |commit_held| listener.onCommittedText(commit_held.window, self.held_commits[commit_held.start..][0..commit_held.len]),
+                .forwarded => |forwarded| listener.onForwardedKey(forwarded.window, forwarded.key),
             }
         }
         std.mem.copyForwards(Held, self.held[0 .. self.held_count - delivered], self.held[delivered..self.held_count]);
         self.held_count -= delivered;
         if (self.held_count == 0) self.held_commits_len = 0;
         self.reportLeftOut(listener);
+    }
+
+    /// The input method answers keys in order, so what it sends comes from the
+    /// oldest held key. Null while none is held.
+    fn windowOfOldestHeldKey(self: *const InputContext) ?zui.WindowId {
+        for (self.held[0..self.held_count]) |held| if (held.entry == .key) return held.entry.key.key.window;
+        return null;
     }
 
     fn reportLeftOut(self: *InputContext, listener: anytype) void {
@@ -289,10 +297,14 @@ pub const InputContext = struct {
     }
 
     fn lose(self: *InputContext, listener: anytype) void {
+        self.closeLeavingHeldKeysDue();
+        self.deliverAnswered(listener);
+    }
+
+    fn closeLeavingHeldKeysDue(self: *InputContext) void {
         self.close();
         self.forgetComposition();
         self.answerAwaitedAsNotConsumed();
-        self.deliverAnswered(listener);
     }
 
     pub fn readMessage(self: *InputContext, io: std.Io, message: dbus.Message, listener: anytype) void {
@@ -389,18 +401,18 @@ pub const InputContext = struct {
             self.preedit_visible = true;
         } else if (std.mem.eql(u8, member, "ForwardKeyEvent") and std.mem.eql(u8, signature, "uuu")) {
             const forwarded: ForwardedKey = .{ .keysym = try body.uint32(), .evdev_code = try body.uint32(), .state = try body.uint32() };
-            if (self.held_count == 0) return listener.onForwardedKey(forwarded);
+            const window = self.windowOfOldestHeldKey() orelse return listener.onForwardedKey(null, forwarded);
             if (self.held_count == held_capacity) {
                 self.left_out_events +|= 1;
                 return self.reportLeftOut(listener);
             }
-            self.hold(.{ .forwarded = forwarded }, self.held[self.held_count - 1].held_at);
+            self.hold(.{ .forwarded = .{ .window = window, .key = forwarded } }, self.held[self.held_count - 1].held_at);
         }
     }
 
     fn commit(self: *InputContext, committed: []const u8, listener: anytype) void {
         if (committed.len == 0) return;
-        if (self.held_count == 0) return listener.onCommittedText(committed);
+        const window = self.windowOfOldestHeldKey() orelse return listener.onCommittedText(null, committed);
         if (self.held_count == held_capacity or committed.len > held_commit_capacity - self.held_commits_len) {
             self.left_out_bytes +|= std.math.lossyCast(u32, committed.len);
             return self.reportLeftOut(listener);
@@ -408,7 +420,7 @@ pub const InputContext = struct {
         const start = self.held_commits_len;
         @memcpy(self.held_commits[start..][0..committed.len], committed);
         self.held_commits_len += committed.len;
-        self.hold(.{ .commit = .{ .start = start, .len = committed.len } }, self.held[self.held_count - 1].held_at);
+        self.hold(.{ .commit = .{ .window = window, .start = start, .len = committed.len } }, self.held[self.held_count - 1].held_at);
     }
 
     fn contextCall(self: *const InputContext, member: []const u8, signature: []const u8, no_reply_expected: bool) dbus.Header {
@@ -430,8 +442,7 @@ pub const InputContext = struct {
     fn send(self: *InputContext, io: std.Io, header: dbus.Header, body: []const u8) ?u32 {
         self.requests_sent += 1;
         return self.bus.send(io, header, body, self.sendDeadline(io)) catch {
-            self.close();
-            self.answerAwaitedAsNotConsumed();
+            self.closeLeavingHeldKeysDue();
             return null;
         };
     }
@@ -496,6 +507,7 @@ const testing = std.testing;
 const Answered = struct {
     typed: [16]u8 = undefined,
     typed_len: usize = 0,
+    committed_to: ?zui.WindowId = null,
     log: [32]Logged = undefined,
     count: usize = 0,
     left_out_events: u32 = 0,
@@ -507,13 +519,14 @@ const Answered = struct {
         self.append(.{ .key = .{ .evdev_code = key.evdev_code, .types = types } });
     }
 
-    pub fn onCommittedText(self: *Answered, utf8: []const u8) void {
+    pub fn onCommittedText(self: *Answered, window: ?zui.WindowId, utf8: []const u8) void {
+        self.committed_to = window;
         @memcpy(self.typed[self.typed_len..][0..utf8.len], utf8);
         self.typed_len += utf8.len;
         self.append(.commit);
     }
 
-    pub fn onForwardedKey(self: *Answered, forwarded: ForwardedKey) void {
+    pub fn onForwardedKey(self: *Answered, _: ?zui.WindowId, forwarded: ForwardedKey) void {
         self.append(.{ .forwarded = forwarded.keysym });
     }
 
@@ -610,7 +623,7 @@ const SentMembers = struct {
 };
 
 fn keyOf(evdev_code: u32) HeldKey {
-    return .{ .event = .{ .key_down = .{ .key = .a, .scancode = evdev_code, .at = .{ .nanoseconds = 0 } } }, .pressed_key = null, .keysym = 0x61, .evdev_code = evdev_code, .state = 0 };
+    return .{ .window = .main, .event = .{ .key_down = .{ .key = .a, .scancode = evdev_code, .at = .{ .nanoseconds = 0 } } }, .pressed_key = null, .keysym = 0x61, .evdev_code = evdev_code, .state = 0 };
 }
 
 fn instantAt(milliseconds: u64) zui.Instant {
@@ -678,6 +691,32 @@ test "keys are held in order until answered: a consumed one types nothing, and t
         .commit,
     }, answered.all());
     try testing.expectEqual(@as(?zui.Instant, null), paired.context.heldKeysDueAt());
+}
+
+test "text committed for a key held as the focus moved goes to that key's window" {
+    var paired: PairedContext = .{};
+    try paired.open();
+    defer paired.close();
+    var answered: Answered = .{};
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
+    var sent: SentMembers = .{};
+    try paired.takeSentMembers(&sent);
+    const first_window: zui.WindowId = .main;
+    const second_window: zui.WindowId = @enumFromInt(@intFromEnum(first_window) + 1);
+    for ([_]zui.WindowId{ first_window, second_window }, 1..) |window, evdev_code| {
+        var key = keyOf(@intCast(evdev_code));
+        key.window = window;
+        paired.context.takeKey(testing.io, key, instantAt(0), &answered);
+    }
+    try paired.takeSentMembers(&sent);
+
+    var body_buffer: [256]u8 = undefined;
+    var body: dbus.Writer = .{ .buffer = &body_buffer };
+    writeText(&body, "x");
+    try paired.signal("CommitText", "v", body_buffer[0..body.len], &answered);
+    for (sent.serials[0..2]) |serial| try paired.answer(serial, true, &answered);
+    try testing.expectEqualStrings("x", answered.typed[0..answered.typed_len]);
+    try testing.expectEqual(first_window, answered.committed_to.?);
 }
 
 test "a key unanswered past the bound is typed with every key behind it, the input method is passed over until it answers, and a forwarded key keeps its place" {
@@ -776,6 +815,26 @@ test "keys held when a focus or caret request fails to send are typed in order b
         }, answered.all());
         try testing.expectEqual(@as(?zui.Instant, null), paired.context.heldKeysDueAt());
     }
+}
+
+test "a request that fails to send ends the composition" {
+    var paired: PairedContext = .{};
+    try paired.open();
+    defer paired.close();
+    var answered: Answered = .{};
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
+    var body_buffer: [256]u8 = undefined;
+    var body: dbus.Writer = .{ .buffer = &body_buffer };
+    writeText(&body, "n\u{4f60}");
+    body.uint32(2);
+    body.boolean(true);
+    try paired.signal("UpdatePreeditText", "vub", body_buffer[0..body.len], &answered);
+    try testing.expectEqualStrings("n\u{4f60}", paired.context.preeditText());
+
+    paired.hangUp();
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 5, .y = 0, .width = 1, .height = 1 });
+    try testing.expectEqual(InputContext.Phase.closed, paired.context.phase);
+    try testing.expectEqualStrings("", paired.context.preeditText());
 }
 
 test "the preedit is kept with its cursor in bytes, hidden and shown, and one that does not fit is left out and counted" {

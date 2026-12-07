@@ -301,7 +301,8 @@ loop to escape. So far it:
   next poll reports the window closed, even while the compositor shows
   none of its frames, as for a window on a hidden workspace, unless the
   application handles or ignores the signal itself (a second Ctrl+C ends
-  the process); the system sleeping and waking (logind's
+  the process), and `deinit` keeps a handler the application installed
+  after `init`; the system sleeping and waking (logind's
   `PrepareForSleep`) are `.suspend` and `.resume`; a protocol error, or
   the compositor's connection ending, is `.terminate_requested` for
   every window, after which no wait waits and the next poll reports it
@@ -343,7 +344,9 @@ loop to escape. So far it:
   the double click's time maximizes or restores it, and a secondary
   press opens the window menu; its top edge, corners and sides resize
   the window, showing resize cursors; the buttons work on their release.
-  None of its presses reaches zui;
+  None of its presses reaches zui. Its pixels, like a cursor image's,
+  are not written while the compositor holds them: with both buffers
+  held, the latest state is drawn once one is released;
 - sets the cursor a frame asks for: through `wp_cursor_shape_v1` where
   the compositor offers it, and otherwise as a built-in image (an arrow,
   an I-beam, a hand, a crosshair, a move cross and four resize arrows;
@@ -562,10 +565,12 @@ events on the thread that polls it. So far it:
   input method is passed over until it answers again. `CommitText` is
   typed once, behind the keys held before it, `ForwardKeyEvent` types
   the key it names, and the preedit (`UpdatePreeditText`) is kept but
-  not yet reported. An input method that leaves the bus types the keys
-  it held at once, and one that takes its place is asked for a context
-  again. Up to 64 keys and 4 KiB of committed text are held; what does
-  not fit is counted in the record's dropped events and text bytes;
+  not yet reported. A key held while the focus moves is typed into the
+  window it was pressed in, or dropped if that window has closed. An
+  input method that leaves the bus types the keys it held at once, and
+  one that takes its place is asked for a context again. Up to 64 keys
+  and 4 KiB of committed text are held; what does not fit is counted in
+  the record's dropped events and text bytes;
 - reports the desktop's environment, the lifecycle events and the
   services as the Wayland host does, through the same D-Bus clients, and
   watches directories through the same inotify watches. Losing the X

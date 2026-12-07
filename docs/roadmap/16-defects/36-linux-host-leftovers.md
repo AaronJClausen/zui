@@ -37,12 +37,44 @@ is recorded in the Status with why.
 
 **Done when.**
 
-- [ ] each finding has a test that failed before its fix, or a line in
+- [x] each finding has a test that failed before its fix, or a line in
   the Status saying why it is no bug
-- [ ] a title bar's buffer is not written while the compositor holds it
+- [x] a title bar's buffer is not written while the compositor holds it
 
 **Waits for** nothing.
 
 **Spec.** §16.3.
 
-**Status.** Not started. Opened 2026-12-07.
+**Status.** Done 2026-12-07. Opened 2026-12-07. Six findings were bugs,
+each with a test that failed before its fix; the seventh, the Present
+library's close, was not.
+
+- **A refused drop.** `XdndFinished` never reached the source. The
+  source is now copied before the read is cleared.
+- **A key that keeps repeating.** Losing the keyboard now ends the
+  repeat.
+- **Buffers drawn while shown.** The third quick redraw wrote to a held
+  buffer, in the title bar and in the image cursor, the two users of
+  `shm.zig`. The pool now listens for `wl_buffer.release` and gives out
+  only a released slot. With both held, nothing is drawn, and the host
+  draws the latest state as it dispatches a release. The memory is the
+  same size. The suites had no fake compositor, so
+  `compositor_testing.zig` adds one on a socket pair.
+- **After a failed IBus send.** The preedit stayed. A failed send now
+  ends the composition as `lose` does, and still types the held keys.
+- **Keys held across a change of focus.** Keys held for one window were
+  typed into the next. Each held key now names its window and is dropped
+  if that has closed. Text and keys the input method sends while keys
+  are held go to the oldest held key's window.
+- **The Present library's close.** No bug in either order: libxcb 1.17.0
+  (`xcb_ext.c`) indexes a connection's extension cache by a number it
+  copies from the library, and `_xcb_ext_destroy` frees only that cache.
+  `deinit` now closes the library before the connection, as `init`'s
+  error path does, and so also when the server is lost, where it was
+  left open.
+- **The application's signal handlers.** The default replaced a handler
+  installed after `init`. `Session.close` now puts the old handler back
+  only where the host's own is still installed.
+
+The conformance binary passes 146 tests and skips 6 on each backend with
+a session bus.

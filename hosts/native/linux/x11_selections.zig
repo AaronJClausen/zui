@@ -269,8 +269,9 @@ pub const Drop = struct {
     pub fn onSelectionNotify(self: *Drop, endpoint: Endpoint, property: x11.Atom, now: zui.Instant) ?Dropped {
         const read = if (self.read) |*read| read else return null;
         if (property == x11.atom_none) {
+            const source = read.source;
             self.read = null;
-            finish(endpoint, read.source, false);
+            finish(endpoint, source, false);
             return null;
         }
         return self.takeChunk(endpoint, now, read);

@@ -1149,6 +1149,31 @@ test "on X11 a drag that offers no URI list is refused and its drop finished una
     try testing.expectEqual(@as(u32, 0), other.requests_answered);
 }
 
+test "on X11 a drop whose source refuses its files is finished unaccepted at that source" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var other: OtherClient = try .open();
+    defer other.close();
+    const atoms = other.atoms;
+    const host_window = mainOf(window_host).x_window;
+    other.own(atoms.xdnd_selection, host_window);
+    other.answer = .refuse;
+
+    other.sendToHost(host_window, atoms.xdnd_enter, .{ other.window, 5 << 24, atoms.uri_list, 0, 0 });
+    other.sendToHost(host_window, atoms.xdnd_drop, .{ other.window, 0, x11.current_time, 0, 0 });
+    try other.pumpUntil(window_host, struct {
+        other: *const OtherClient,
+        pub fn holds(self: @This()) bool {
+            return self.other.finished != null;
+        }
+    }{ .other = &other });
+    try testing.expectEqual(@as(u32, 1), other.requests_answered);
+    try testing.expectEqual(@as(u32, 0), other.finished.?[1]);
+    try testing.expectEqual(@as(?zui.Instant, null), mainOf(window_host).drop.deadline());
+}
+
 fn reportedEnvironment(polled: *const zui_testing.PolledRecord) zui.Environment {
     var environment: zui.Environment = .{};
     for (polled.builder.events()) |event| if (event == .environment) environment.apply(event.environment);
@@ -1988,6 +2013,29 @@ test "on X11 a queued window move whose caret fails to reach the input method en
     const round_trip = x11.xcb_translate_coordinates(window_host.connection, window.x_window, window_host.screen.root, 0, 0);
     x11.free(x11.xcb_translate_coordinates_reply(window_host.connection, round_trip, null) orelse return error.NoReply);
     try tested.expectWaitEndsWithKeysTyped();
+}
+
+test "on X11 keys held as the focus moves are typed into the window they were pressed in, or nowhere once it has closed" {
+    for ([_]bool{ false, true }) |closes_first_window| {
+        var tested: KeysHeldAtHangUp = .{};
+        try tested.open();
+        defer tested.window.close();
+        const window_host = tested.window.host();
+        const second = try window_host.zuiOpenWindow(second_window_options);
+        var second_polled: zui_testing.PolledRecord = .{};
+        second_polled.init();
+
+        if (closes_first_window) window_host.zuiCloseWindow(.main) else window_host.onFocus(mainOf(window_host), false);
+        window_host.onFocus(window_host.windowById(second).?, true);
+        window_host.onKey(keycodeOf(window_host, .c).?, true);
+        var buffer: [8]u8 = undefined;
+        _ = second_polled.pollWindow(window_host, second);
+        try testing.expectEqualStrings("c", typedText(&second_polled, &buffer));
+        try testing.expectEqual(@as(usize, 1), countOf(&second_polled, .key_down));
+        if (closes_first_window) continue;
+        _ = tested.polled.poll(window_host);
+        try testing.expectEqualStrings("ab", typedText(&tested.polled, &buffer));
+    }
 }
 
 test "on X11 without an input method on the session bus, keys type through the keymap at once" {

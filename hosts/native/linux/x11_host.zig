@@ -618,12 +618,10 @@ pub const X11Host = struct {
         _ = x11.xcb_destroy_window(self.connection, self.selection_window);
         _ = x11.xcb_flush(self.connection);
         self.keyboard.close();
+        if (self.present) |*present| present.close();
         // Xlib ends the process when it closes a lost display.
         if (self.connection_lost or x11.xcb_connection_has_error(self.connection) != 0) return;
         _ = x11.XCloseDisplay(self.display);
-        // Closed after the connection, whose extension cache is keyed by the
-        // library's `xcb_present_id`.
-        if (self.present) |*present| present.close();
     }
 
     pub fn now(self: *const Host) zui.Instant {
@@ -976,9 +974,14 @@ pub const X11Host = struct {
     const InputMethodListener = struct {
         host: *Host,
 
+        fn windowTakingInput(self: *const InputMethodListener, held_for: ?zui.WindowId) ?*Window {
+            const id = held_for orelse return self.host.input_method_window;
+            return self.host.windowById(id);
+        }
+
         pub fn onKeyAnswered(self: *InputMethodListener, key: *const ibus.HeldKey, types: bool) void {
             const host = self.host;
-            const window = host.input_method_window orelse return;
+            const window = host.windowById(key.window) orelse return;
             window.deliver(key.event);
             if (!types) return;
             const pressed_key = key.pressed_key orelse return;
@@ -986,14 +989,14 @@ pub const X11Host = struct {
             if (pressed_key.composedText(&host.keyboard.compose, &utf8)) |typed| window.deliverText(typed);
         }
 
-        pub fn onCommittedText(self: *InputMethodListener, utf8: []const u8) void {
-            const window = self.host.input_method_window orelse return;
+        pub fn onCommittedText(self: *InputMethodListener, held_for: ?zui.WindowId, utf8: []const u8) void {
+            const window = self.windowTakingInput(held_for) orelse return;
             window.deliverText(utf8);
         }
 
-        pub fn onForwardedKey(self: *InputMethodListener, forwarded: ibus.ForwardedKey) void {
+        pub fn onForwardedKey(self: *InputMethodListener, held_for: ?zui.WindowId, forwarded: ibus.ForwardedKey) void {
             const host = self.host;
-            const window = host.input_method_window orelse return;
+            const window = self.windowTakingInput(held_for) orelse return;
             const named = keys.keyFromKeysym(forwarded.keysym);
             const key_event: zui.KeyEvent = .{
                 .key = if (named != .unidentified) named else host.keyOf(forwarded.evdev_code),
@@ -1241,11 +1244,13 @@ pub const X11Host = struct {
         const evdev_code: u32 = x_keycode - xkb.evdev_offset;
         const repeat = pressed and self.keys_down.isSet(x_keycode);
         self.keys_down.setValue(x_keycode, pressed);
-        self.input_method_window = self.keyboard_window orelse return;
+        const window = self.keyboard_window orelse return;
+        self.input_method_window = window;
         const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .modifiers = self.keyboard.modifiers, .repeat = repeat, .scancode = evdev_code, .at = self.now() };
         const state = self.keyboard.state;
         const release_bit: u32 = if (pressed) 0 else ibus.release_mask;
         const key: ibus.HeldKey = .{
+            .window = window.id,
             .event = if (pressed) .{ .key_down = key_event } else .{ .key_up = key_event },
             .pressed_key = if (pressed and state != null) key_translation.PressedKey.read(state.?, self.keyboard.modifiers, evdev_code, repeat) else null,
             .keysym = if (state) |key_state| xkb.xkb_state_key_get_one_sym(key_state, x_keycode) else 0,
