@@ -45,7 +45,7 @@ pub const WindowLibrary = struct {
                 missing.* = .{ .entry_point = entry_point.symbol };
                 return null;
             };
-            @field(library, entry_point.field) = @ptrCast(address);
+            @field(library, entry_point.field) = @ptrCast(@alignCast(address));
         }
         return library;
     }

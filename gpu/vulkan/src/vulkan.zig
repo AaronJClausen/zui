@@ -70,7 +70,7 @@ const System32Library = struct {
     }
 
     fn lookup(library: *System32Library, comptime T: type, name: [:0]const u8) ?T {
-        return @ptrCast(kernel32.GetProcAddress(library.module, name) orelse return null);
+        return @ptrCast(@alignCast(kernel32.GetProcAddress(library.module, name) orelse return null));
     }
 
     fn close(library: *System32Library) void {
@@ -439,7 +439,7 @@ pub const Vulkan = struct {
         var missing: []const u8 = "";
         self.instance_functions = loadFunctions(vk.InstanceFunctions, ?vk.Instance, loader.get_instance_proc_addr, instance, &missing) orelse {
             if (loader.get_instance_proc_addr(instance, "vkDestroyInstance")) |destroy| {
-                const destroyInstance: @FieldType(vk.InstanceFunctions, "vkDestroyInstance") = @ptrCast(destroy);
+                const destroyInstance: @FieldType(vk.InstanceFunctions, "vkDestroyInstance") = @ptrCast(@alignCast(destroy));
                 destroyInstance(instance.?, null);
             }
             self.message.set("the Vulkan instance has no {s}", .{missing});
@@ -652,7 +652,7 @@ pub const Vulkan = struct {
         var missing: []const u8 = "";
         self.functions = loadFunctions(vk.DeviceFunctions, vk.Device, self.instance_functions.vkGetDeviceProcAddr, device.?, &missing) orelse {
             if (self.instance_functions.vkGetDeviceProcAddr(device.?, "vkDestroyDevice")) |destroy| {
-                const destroyDevice: @FieldType(vk.DeviceFunctions, "vkDestroyDevice") = @ptrCast(destroy);
+                const destroyDevice: @FieldType(vk.DeviceFunctions, "vkDestroyDevice") = @ptrCast(@alignCast(destroy));
                 destroyDevice(device.?, null);
             }
             self.message.set("{s}'s device has no {s}", .{ self.adapter_name[0..self.adapter_name_len], missing });
@@ -1961,7 +1961,7 @@ fn loadFunctions(comptime Table: type, comptime Handle: type, get: anytype, hand
             missing.* = field.name;
             return null;
         };
-        @field(table, field.name) = @ptrCast(found);
+        @field(table, field.name) = @ptrCast(@alignCast(found));
     }
     return table;
 }
