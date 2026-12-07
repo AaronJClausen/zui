@@ -23,6 +23,9 @@ const Profile = @import("profile.zig").Profile;
 /// - **Density:** "Content layout and spacing": 8 between buttons, 12
 ///   between content areas and 16 from a surface's edge to its text, which
 ///   is the default's comfortable column, so the density is the default's.
+/// - **Materials:** WinUI's light base acrylic, a `TintLuminosityOpacity` of
+///   0.9 and a blur of 30, for chrome and overlays alike. Its dark acrylic is
+///   less clear, at 0.96; one material serves both.
 /// - **Motion:** "Timing and easing": `ControlFasterAnimationDuration`
 ///   83 ms for a hover or a press, `ControlFastAnimationDuration` 167 ms for
 ///   a check and an exit, `ControlNormalAnimationDuration` 250 ms for an
@@ -48,6 +51,7 @@ pub const fluent: zui.design.Design = .{
         .success_hue = 148,
     },
     .type = .{ .ratio = 1.2, .body_size = 14, .x_height = 5.26 },
+    .materials = .{ .chrome = .{ .blurred = .{ .alpha = 0.9, .radius = 30 } }, .overlay = .{ .blurred = .{ .alpha = 0.9, .radius = 30 } } },
     .factors = .{ .corner_shape = .round, .corner_radius = .sharp },
     .shapes = .init(.{ .control = .sharp, .container = .sharp, .popup = .smooth, .chip = .sharp, .image = .sharp, .indicator = .bubble }),
     .motion = .{

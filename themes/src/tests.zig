@@ -20,4 +20,5 @@ test {
     _ = @import("presets_tests.zig");
     _ = @import("colors_tests.zig");
     _ = @import("contrast_dial_tests.zig");
+    _ = @import("transparency_tests.zig");
 }
