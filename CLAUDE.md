@@ -89,7 +89,7 @@ Stop and ask the user instead of guessing when:
 | a new face, shaper or rasterizer | a package of its own beside `text/truetype/`, depending on `zui_glyphs`, and in the root's `packages`, `.paths` and `.dependencies` |
 | the tour | `apps/tour/src/`, the `zui_tour` module, which the root re-exports: `zui_tour.App(.{ .Host, .Renderer, .Text, .renderer_name })` is the application `zui_app` runs. A screen is `apps/tour/src/screens/<name>.zig`, generic over the tour's `Kit` through `Using(kit)`, a field of `Screens` in `apps/tour/src/tour.zig` and a case of `Screen` in `apps/tour/src/shared.zig`; one that needs an optional command is offered only by `Kit.offers`. The tour imports no renderer, host or font system, and compiles for `wasm32-freestanding`. Its headless test is `apps/tour/src/tests.zig`, its compile errors `apps/tour/tests/compile_errors/<case>.zig` with a row in `compile_error_cases` in `apps/tour/build.zig`. The simulated port it is rebuilt on (`apps/tour/STORYBOARD.md`) is `apps/tour/src/port/`, importing only `std`, deterministic in integers, with its tests in `apps/tour/src/port/tests.zig` |
 | the test card | `apps/test_card/src/`, the `zui_test_card` module, which the root re-exports: `zui_test_card.App(.{ .Host, .Renderer, .Text, .renderer_name })` is the application `zui_app` runs. The card and its scenes are `apps/test_card/src/card.zig`: seven regions at 640×384 units, each with an id, in six scenes, each a pure function of its state, whose input the card makes itself. It imports no renderer, host or font system, and compiles for `wasm32-freestanding`. Its headless test is `apps/test_card/src/tests.zig`, its compile errors `apps/test_card/tests/compile_errors/<case>.zig` with a row in `compile_error_cases` in `apps/test_card/build.zig` |
-| a target: a `main` that runs an app on a host, a renderer and a font system | `examples/<app>.zig` in the renderer's or host's package (`renderers/terminal/`, `hosts/native/`; sokol's are `hosts/native/`'s), built as the step named after the app, `tour` or `test-card`. It names the app, the host, the renderer and the font system at one place, and adds only what its host or its flags need, such as screenshots or `--dump` |
+| a target: a `main` that runs an app on a host, a renderer and a font system | `examples/<app>.zig` in the renderer's or host's package (`renderers/terminal/`, `hosts/native/`), built as the step named after the app, `tour` or `test-card`. It names the app, the host, the renderer and the font system at one place, and adds only what its host or its flags need, such as screenshots or `--dump` |
 | the design vocabulary: roles, tiers, `Design`, `Tokens`, the appearance contract | `core/src/design.zig`, exported as `zui.design`; its check in `core/src/contracts.zig` |
 | an OS design language | `themes/src/<design language>.zig`, exported from `themes/src/root.zig` (the `zui_themes` module), with its tests beside it. It is a `zui.design.Design`, data the widgets reach through `zui_widgets.DesignSkin`: it imports only `zui`, its tests also `zui_design`, and it holds no drawing or OS code. It re-creates the language from its values, never its vendor's assets (see *Rules the code keeps*) |
 | the review of a component's permutations, and the workbench | `apps/review/`, the `zui_review` module, an app like the tour, generic over host, renderer and font system |
@@ -109,7 +109,7 @@ Stop and ask the user instead of guessing when:
 | agents for an application's users *(planned: `30-assist:02-grants`)* | `core/zui_assist/`, the `zui_assist` module on `zui_agent`: grants, plans, the journal, the history and the model contract; the layer agents do not see in the core; the storage service in each host |
 | live frame statistics *(planned: `32-stats:03-ring-and-format`)* | `core/zui_stats/`, the `zui_stats` module on the public API: the sample, the ring's header, its writer and its reader, pure Zig for `wasm32-freestanding`; collection in `zui_app` behind `-Dzui-stats`; the ring's shared memory a service of each host; the viewer `apps/stats/`, an app like the tour, with its panel `zui_perf` and its target `zui-stats`. No application or module draws a performance readout of its own |
 | renderer changes | `renderers/<name>/`, which names `core/` by path, so it is tested in place from its directory: `renderers/sokol/`, `renderers/terminal/`, `renderers/webgl/`. A renderer module imports `zui_glyphs`, never a font system: it takes the text it is given as `anytype`, erases it with `zui_glyphs.Fonts.of`, and draws where `zui_glyphs` lays the text out, declaring `glyph_placement` when it does not draw on the pixel grid |
-| native hosts | `hosts/native/<os>/`, in the package `zui_host`, which names `core/` and `renderers/sokol/` by path, so it is tested in place from `hosts/native/`; its examples are `hosts/native/examples/` |
+| native hosts | `hosts/native/<os>/`, in the package `zui_host`, which names `core/` and `renderers/gpu/` by path (its examples more), so it is tested in place from `hosts/native/`; its examples are `hosts/native/examples/` |
 | the browser's drawing of a frame | `renderers/webgl/src/<topic>.zig`, reached from `renderers/webgl/src/root.zig` (the module `zui_webgl`): the GPU renderer on `zui_gpu_webgl.WebGl2`, whose executor, `gpu/webgl/web/webgl2_backend.mjs`, is the page's only WebGL 2 code. It never imports anything of `hosts/web/` |
 | the web client and, later, the web host | `hosts/web/src/<topic>.zig`, reached from `hosts/web/src/root.zig`, in the package `zui_web`, which names `core/`, `renderers/webgl/`, `apps/tour/`, `apps/review/`, `text/` and `draw/` by path, `draw/`'s CPU reference drawing `test-draw`'s references, so it is tested in place from `hosts/web/`. The tour's worker declares its frames for `zui_webgl.Renderer`, the browser's renderer |
 | what the browser runs | reached from `hosts/web/src/browser.zig`, the client's WebAssembly exports, or `hosts/web/src/tour_worker.zig`, the tour's in a worker, which `zig build check` compiles for `wasm32-freestanding` |
@@ -219,7 +219,7 @@ what they need. CI runs them on every push that reaches them.
 
 | When you changed | Run | It needs |
 |---|---|---|
-| `hosts/native/`, the sokol renderer, the tour, the test card or the review | `zig build smoke` in `hosts/native/` | a Wayland compositor |
+| `hosts/native/`, the GPU renderer, the tour, the test card or the review | `zig build smoke` in `hosts/native/` | a Wayland compositor |
 | `renderers/terminal/`, the tour or the test card | `zig build smoke` in `renderers/terminal/` | nothing |
 | `examples/template/` | `zig build smoke` in `examples/template/` | a Wayland compositor |
 | `renderers/sokol/` | `zig build conformance` in the package | a display |
@@ -315,9 +315,9 @@ Zig 0.16's package manager behaves in ways that are easy to get wrong:
 - **A third-party library is lazy and reached with `lazyDependency`,**
   and a package declares its modules only once its libraries are
   fetched. A package that uses another's modules takes the dependency
-  only once it has declared the module it needs, as the hosts'
-  `sokolDeclaring` does, or it panics with "unable to find module" in
-  CI's empty cache while passing here.
+  only once it has declared the module it needs, as `declaring` in
+  `examples/template/build.zig` does, or it panics with "unable to find
+  module" in CI's empty cache while passing here.
 - **"Fetches nothing" is checked with an empty cache:**
   `zig build --help --global-cache-dir <empty dir>` after deleting any
   `zig-pkg/`. With the usual cache, Zig copies the lazy packages it

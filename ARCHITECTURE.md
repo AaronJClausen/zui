@@ -471,11 +471,11 @@ zui is one repository of packages, each with its own `build.zig` and
 | `apps/review/` | `zui_review` | the appearance review, `App(.{ .Host, .Renderer, .Text, .renderer_name })` for `zui_app` to run over `Config.components` at `Config.level`: every permutation examined at `init` in a context of its own, for a renderer that draws every optional command, hashed and audited; the permutation under the cursor shown on a stage in its environment; the verdicts, a ZON file by `PermutationKey` and command hash, in fixed room, read from and written to bytes the target gives and takes; the report in Markdown and HTML; `writeCheck`, and the `check-verdicts` tool that fails a review not done; the workbench, one component's permutations drawn by `zui_draw`'s CPU reference into images and restyled from a design file's bytes, each failing one badged; its headless test, a scripted session pinned as snapshots; no third-party library in the module, so the root re-exports it |
 | `apps/profile/` | `zui_profile_viewer` | the profile viewer, `App(.{ .Host, .Renderer, .Text, .renderer_name })` for `zui_app` to run on a trace and its `report.json` of schema 2, handed as bytes to `initWith`, which builds its model there and allocates nothing after: the findings, a timeline of every thread with zones nested, I/O, waits and marks, a frame explained, the frame times against the display frame, the zones and functions, and the limits' high-water marks; its headless test on a checked-in trace of `profile/`'s injected fixture; no third-party library in the module, so the root re-exports it |
 | `renderers/gpu/` | `zui_gpu_renderer` | the GPU renderer, `Renderer(.{ .backends })` on a `zui_gpu.Gpu` of the backends named, `Default` Direct3D 12 on Windows, Vulkan then OpenGL then OpenGL ES on Linux, and OpenGL then OpenGL ES elsewhere: each frame built by `zui_draw` and drawn by `zui_gpu.pipelines`, backdrop blurs and materials among them, into `offscreen` surfaces, Win32 windows, and Wayland and X11 windows, each window presented through its backend's swapchain, in `.sdr` and, on Direct3D 12 and on Vulkan where the window offers it, `.scrgb_fp16`, with images as `zui_gpu.Image`; `ZUI_GPU_BACKENDS` switches backends off by name, `none` every one; with no backend starting, every frame drawn through `zui_cpu_renderer` instead, saying why; its tests draw the test card's scenes and its `conformance` step the renderer suite against the CPU reference on each backend of the target, offscreen and in a window (`18-gpu:09-gpu-renderer`); the native host's tour and test card draw through it; no third-party library |
-| `renderers/sokol/` | `zui_sokol` | the sokol renderer, on sokol_gfx through sokol-zig, its conformance harness and its shaders; sokol, fetched lazily. Its targets are `hosts/native/`'s; it is the bridge under the drawing stage until zui's own backends pass, and leaves in `18-gpu:08-retire-sokol` |
+| `renderers/sokol/` | `zui_sokol` | the sokol renderer, on sokol_gfx through sokol-zig, its conformance harness and its shaders; sokol, fetched lazily. It draws the template project; it is the bridge under the drawing stage until zui's own backends pass, and leaves in `18-gpu:08-retire-sokol` |
 | `renderers/cpu/` | `zui_cpu_renderer` | the CPU renderer, `Renderer`: `zui_draw.CpuRendererOf` drawing every frame into pixels reserved at `init` and writing them into a Win32 window with GDI's `SetDIBitsToDevice` (`gdi32.dll` and `user32.dll` loaded at run time, only kernel32 linked), a Wayland window through `wl_shm` buffers and an X11 window by MIT-SHM's `ShmPutImage` or `PutImage` through XCB (the client libraries opened at run time, libc alone linked); `offscreen` surfaces; `zui_gpu.Image`s kept in an image table reserved at `init`; its `conformance` step presents every scene of the test card into a window never shown, each identical to its approved image, and runs the renderer suite through it (`17-draw:17-cpu-renderer`) |
 | `renderers/terminal/` | `zui_terminal` | the terminal renderer, the terminal host, its input decoder and raw-mode terminal, its conformance harness, and the `tour` and `test-card` targets on them, in `zui_truetype`'s text laid out in cells |
 | `renderers/webgl/` | `zui_webgl` | the page's renderer: `Renderer`, `zui_gpu_renderer` on `zui_gpu_webgl.WebGl2`, drawing each frame through the drawing stage's GLSL ES pipelines into the `.web` canvas the page registers, and starting its backend again on the canvas given back after a lost WebGL context; no JavaScript of its own and no third-party library (`18-gpu:05-webgl2`, slice 3) |
-| `hosts/native/` | `zui_host` | native hosts, one directory per OS, chosen by target: `windows/` (`04-native-host:01-windows-host`) and `linux/`, on Wayland or X11, chosen at run time (`10-reach:01-linux-host`), their conformance harnesses, and their examples, drawn by the sokol renderer: the `tour`, `test-card`, `review` and `profile-viewer` targets among them; sokol, fetched lazily through `renderers/sokol/` for the examples alone |
+| `hosts/native/` | `zui_host` | native hosts, one directory per OS, chosen by target: `windows/` (`04-native-host:01-windows-host`) and `linux/`, on Wayland or X11, chosen at run time (`10-reach:01-linux-host`), their conformance harnesses, and their examples, drawn by the GPU renderer (`renderers/gpu/`): the `tour`, `test-card`, `review` and `profile-viewer` targets among them; no sokol is fetched |
 | `hosts/web/` | `zui_web` | the browser, as a thin client over `zui_wire` (`09-seeing-the-ui:04-demo-in-browser`), then a web host (`10-reach:02-web-host`); today the client's decoder, in WebAssembly, which draws through `renderers/webgl/` and is checked against the CPU reference drawing the tour's frames, and the page's input written back as records the tour takes, with the cursor its frames ask for shown on the canvas; and the tour in a Web Worker on an `Io` of its own, declared for `zui_webgl.Renderer`, whose tasks take turns on workers sharing its memory, drawing the frames it draws natively and timing them on the worker's clock; `Host`, the web host, which runs an application in a dedicated worker drawing on the canvas its page transferred, and the tour target on it, whose page is the one published to GitHub Pages from CI and made cross-origin isolated by a service worker of its own; `draw/`, by path, for `test-draw`'s reference; `gpu/webgl/`, by path, whose browser suite `test-gpu` runs |
 | `themes/` | `zui_themes` | designs as `zui.design.Design`s, data in the core's vocabulary: the OS design languages Fluent, libadwaita and Breeze (`11-polish:08-zui-themes`), and fifteen for kinds of application, website and game: professional, tooling, colourful, for children, nerdy and social (`11-polish:48-designs-for-kinds-of-application`), and angular, boring, hobby, fun, maximalist, niche, futuristic, dystopian and alien (`11-polish:49-more-designs-from-tokens`), each with a `Profile` of the kind of software it is for and the face it sets its text in, and each checked with `zui_design` in its tests |
 | `examples/` | `zui_examples` | samples (`11-polish:10-samples`); a skeleton today |
@@ -543,20 +543,19 @@ closes at `close`, and its targets run through `zui_app`. The sokol
 renderer has no host of its own: it draws into a native host's `win32`
 window without sokol_app, with D3D11 through a DirectComposition
 swapchain that keeps alpha so a system material shows
-(`04-native-host:02-system-material`), and `zui_host` runs the tour and
-the test card that way (`04-native-host:01-windows-host`), through
-`zui_app` in `zui_truetype`'s text
-(`04-native-host:03-app-text-contract`); on Linux it draws into a native
-host's `wayland` surface with OpenGL through EGL, and `zui_host`'s Linux
-host runs the same targets (`10-reach:01-linux-host`). Its Windows host
-runs its message loop on a thread of its own. Its `remote` example runs
-the tour on `zui_wire`'s host and renderer in one process, and draws it
-in another, through a `zui_wire.Client` over the Windows host and the
-GPU renderer (`05-wire:04-rendering-elsewhere`), and its `theme` example
-restyles a window when its theme file changes, through the host's file
-watch (`05-wire:05-watching-files`). The tour imports no renderer, so it
-builds for `wasm32-freestanding`, for the web host to run in a worker
-declared for `zui_webgl.Renderer`
+(`04-native-host:02-system-material`), and on Linux into a native host's
+`wayland` surface with OpenGL through EGL. `zui_host` runs the tour and
+the test card on Windows (`04-native-host:01-windows-host`) and Linux
+(`10-reach:01-linux-host`), drawn by the GPU renderer, through `zui_app`
+in `zui_truetype`'s text (`04-native-host:03-app-text-contract`). Its
+Windows host runs its message loop on a thread of its own. Its `remote`
+example runs the tour on `zui_wire`'s host and renderer in one process,
+and draws it in another, through a `zui_wire.Client` over the Windows
+host and the GPU renderer (`05-wire:04-rendering-elsewhere`), and its
+`theme` example restyles a window when its theme file changes, through
+the host's file watch (`05-wire:05-watching-files`). The tour imports no
+renderer, so it builds for `wasm32-freestanding`, for the web host to
+run in a worker declared for `zui_webgl.Renderer`
 (`09-seeing-the-ui:04-demo-in-browser`).
 
 The terminal renderer, `zui_terminal`, keeps layout in pixel-like units,
