@@ -176,7 +176,6 @@ pub const DesktopBus = struct {
         return awaited.settings != null or awaited.on_battery != null or awaited.power_profile != null;
     }
 
-    /// A closed bus is -1, which `poll` ignores.
     pub fn descriptors(self: *const DesktopBus) [2]i32 {
         return .{ self.session.fd, self.system.fd };
     }

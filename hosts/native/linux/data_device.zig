@@ -260,7 +260,7 @@ pub const DataDevice = struct {
         // not `Busy`. The text stays put until the next read finishes.
         self.clipboard_read = null;
         const received = self.clipboard_text[0..pending.transfer.len];
-        const len = if (pending.transfer.left_out_bytes > 0) wholeCharacters(received) else received.len;
+        const len = if (pending.transfer.left_out_bytes > 0) wholeCharactersLen(received) else received.len;
         const left_out_bytes = pending.transfer.left_out_bytes + (received.len - len);
         publishClipboardText(pending.request, pending.sink, pending.waker, self.clipboard_text[0..len], left_out_bytes);
     }
@@ -495,7 +495,7 @@ pub fn wholeUriLines(received: []const u8, left_out_bytes: usize) DataDevice.Rec
     return .{ .uri_list = received[0..cut_line_start], .left_out_bytes = std.math.lossyCast(u32, left_out) };
 }
 
-pub fn wholeCharacters(text: []const u8) usize {
+pub fn wholeCharactersLen(text: []const u8) usize {
     var start = text.len;
     while (start > 0) {
         start -= 1;
@@ -548,7 +548,7 @@ test "a received drop becomes one event of its local paths, what was left out is
 
 test "text cut short keeps only its whole characters" {
     const check_mark = "\u{2713}";
-    try std.testing.expectEqual(@as(usize, 2), wholeCharacters("ab" ++ check_mark[0..2]));
-    try std.testing.expectEqual(@as(usize, 5), wholeCharacters("ab" ++ check_mark));
-    try std.testing.expectEqual(@as(usize, 0), wholeCharacters(""));
+    try std.testing.expectEqual(@as(usize, 2), wholeCharactersLen("ab" ++ check_mark[0..2]));
+    try std.testing.expectEqual(@as(usize, 5), wholeCharactersLen("ab" ++ check_mark));
+    try std.testing.expectEqual(@as(usize, 0), wholeCharactersLen(""));
 }

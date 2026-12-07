@@ -4,11 +4,11 @@ A stream can be a surface of its own, which the host places in the
 window at its element's bounds, and the system's compositor combines.
 
 **Grounding** (at `9647de6`). The Linux host makes a subsurface for its
-title bar (`hosts/native/linux/title_bar.zig`); the Direct3D backend is
-planned with the composition swapchain (ARCHITECTURE.md §6); the Wayland
-host is rewritten on zui's own wire (`21-windowing:04-wayland-wire`),
-and popups become surfaces of their own
-(`21-windowing:02-popup-surfaces`).
+title bar (`hosts/native/linux/host_title_bar.zig`); the Direct3D
+backend is planned with the composition swapchain (ARCHITECTURE.md §6);
+the Wayland host is rewritten on zui's own wire
+(`21-windowing:04-wayland-wire`), and popups become surfaces of their
+own (`21-windowing:02-popup-surfaces`).
 
 **Plan.** The present contract's surface for a layer, a child of a
 window's: a Wayland subsurface with a viewport, placed and committed in

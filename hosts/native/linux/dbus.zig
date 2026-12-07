@@ -497,8 +497,7 @@ pub fn ConnectionOf(comptime receive_capacity_bytes: usize) type {
             self.authenticate(io, deadline) catch return error.AuthenticationFailed;
         }
 
-        /// `fd` must already be connected and authenticated.
-        pub fn adopt(self: *Self, fd: i32) void {
+        pub fn adoptAuthenticated(self: *Self, fd: i32) void {
             self.* = .{ .fd = fd };
         }
 
@@ -731,7 +730,7 @@ test "messages that arrive in pieces are dispatched once whole, and one too larg
     const fds = try socketPair();
     defer _ = linux.close(fds[1]);
     var connection: Connection = .{};
-    connection.adopt(fds[0]);
+    connection.adoptAuthenticated(fds[0]);
     defer connection.close();
 
     var buffer: [256]u8 = undefined;
@@ -784,7 +783,7 @@ test "a message too large to hold is reported by its header, once it has arrived
     const fds = try socketPair();
     defer _ = linux.close(fds[1]);
     var connection: ConnectionOf(256) = .{};
-    connection.adopt(fds[0]);
+    connection.adoptAuthenticated(fds[0]);
     defer connection.close();
 
     var body_buffer: [512]u8 = undefined;
@@ -904,7 +903,7 @@ test "authentication answers the bus's OK, then begins, and a refusal fails" {
         defer _ = linux.close(fds[1]);
         _ = linux.write(fds[1], answer.ptr, answer.len);
         var connection: Connection = .{};
-        connection.adopt(fds[0]);
+        connection.adoptAuthenticated(fds[0]);
         defer connection.close();
         const deadline = zui.Instant.fromTimestamp(std.Io.Timestamp.now(testing.io, .awake)).addNanoseconds(std.time.ns_per_s);
         const result = connection.authenticate(testing.io, deadline);

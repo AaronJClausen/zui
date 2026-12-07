@@ -741,7 +741,7 @@ test "a popup menu is built as asked, read back from Windows' menu, shown in scr
     const seen = &window.service_fake.seen_popup_menu;
     var expected_position: win32.POINT = .{ .x = 20, .y = 40 };
     _ = win32.ClientToScreen(host.hwnd, &expected_position);
-    try testing.expectEqual(expected_position, seen.position);
+    try testing.expectEqual(expected_position, seen.screen_position);
     try testing.expectEqual(@as(usize, 6), seen.item_count);
     try testing.expectEqualSlices(u16, W("Cut\tCtrl+X"), seen.items[0].labelUnits());
     try testing.expect(seen.items[1].state & win32.MF_SEPARATOR != 0);

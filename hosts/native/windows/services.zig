@@ -443,8 +443,7 @@ pub const ServiceFake = struct {
     const no_menu_item = std.math.maxInt(u64);
 
     pub const SeenMenu = struct {
-        /// In screen pixels.
-        position: win32.POINT = .{},
+        screen_position: win32.POINT = .{},
         items: [item_capacity]Item = undefined,
         item_count: usize = 0,
 
@@ -497,7 +496,7 @@ pub const ServiceFake = struct {
     }
 
     fn standInForTrackPopupMenu(self: *ServiceFake, popup: win32.HMENU, copied: *const menu.CopiedMenu, position: win32.POINT, services: *const Services) usize {
-        self.seen_popup_menu = .{ .position = position };
+        self.seen_popup_menu = .{ .screen_position = position };
         self.seen_popup_menu.read(popup, 0);
         _ = self.popup_menus_shown.fetchAdd(1, .release);
         self.dispatchWhileHeld(&self.hold_popup_menu_open, services);

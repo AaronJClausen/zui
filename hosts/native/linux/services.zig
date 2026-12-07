@@ -142,7 +142,6 @@ pub const Services = struct {
         self.file_dialog = null;
     }
 
-    /// -1 without a bus, which `poll` ignores.
     pub fn descriptor(self: *const Services) i32 {
         return self.bus.fd;
     }

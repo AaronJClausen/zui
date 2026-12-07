@@ -539,7 +539,7 @@ const PairedContext = struct {
     fn open(self: *PairedContext) !void {
         var fds: [2]i32 = undefined;
         if (linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC | linux.SOCK.NONBLOCK, 0, &fds)) != .SUCCESS) return error.NoSocketPair;
-        self.context.bus.adopt(fds[0]);
+        self.context.bus.adoptAuthenticated(fds[0]);
         self.other_end = fds[1];
         self.context.phase = .creating;
         self.context.create_serial = 9;
@@ -564,7 +564,7 @@ const PairedContext = struct {
     fn takeSentMembers(self: *PairedContext, members: *SentMembers) !void {
         members.* = .{};
         var reader: dbus.Connection = .{};
-        reader.adopt(self.other_end);
+        reader.adoptAuthenticated(self.other_end);
         defer reader.fd = -1;
         try reader.receive(members);
     }

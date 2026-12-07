@@ -1929,7 +1929,7 @@ const KeysHeldAtHangUp = struct {
         var sockets: [2]i32 = undefined;
         if (linux.errno(linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC | linux.SOCK.NONBLOCK, 0, &sockets)) != .SUCCESS) return error.NoSocketPair;
         defer _ = linux.close(sockets[1]);
-        window_host.input_context.bus.adopt(sockets[0]);
+        window_host.input_context.bus.adoptAuthenticated(sockets[0]);
         window_host.input_context.phase = .ready;
         window_host.onFocus(mainOf(window_host), true);
         window_host.zuiApply(.main, .{ .text_input = .{ .caret = InputMethodWindow.caret } });

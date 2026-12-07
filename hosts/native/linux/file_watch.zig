@@ -64,7 +64,6 @@ pub const Watches = struct {
         self.* = .{};
     }
 
-    /// -1 while nothing is watched, which `poll` ignores.
     pub fn descriptor(self: *const Watches) i32 {
         return self.inotify_fd;
     }

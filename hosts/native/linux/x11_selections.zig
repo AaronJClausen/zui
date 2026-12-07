@@ -109,7 +109,7 @@ pub const Clipboard = struct {
             .more_to_come, .nothing_written => {},
             .finished => {
                 const received = read.transfer.received();
-                const len = if (read.transfer.left_out_bytes > 0) data_device.wholeCharacters(received) else received.len;
+                const len = if (read.transfer.left_out_bytes > 0) data_device.wholeCharactersLen(received) else received.len;
                 self.answer(received[0..len], read.transfer.left_out_bytes + received.len - len);
             },
         }
