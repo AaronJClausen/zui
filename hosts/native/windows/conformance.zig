@@ -1,7 +1,3 @@
-//! zui's host suite and the Windows host's own tests, each against a
-//! hidden window. Messages are sent, not posted, so each one has reached
-//! the window before the test polls.
-
 const std = @import("std");
 const zui_host = @import("zui_host");
 const zui = @import("zui");
@@ -20,14 +16,11 @@ const testing = std.testing;
 const HiddenWindow = struct {
     window_host: Host = undefined,
     service_fake: zui_host.windows.services.ServiceFake = .{},
-    /// The accent the host reads in place of the user's, so a test's
-    /// record does not depend on the desktop.
     forced_accent: ?zui.Color = null,
     forced_locale: ?zui.Locale = null,
     text_scale_registry_key: [:0]const u16 = Host.default_text_scale_registry_key,
     session_end_wait_ms: u32 = Host.default_session_end_wait_ms,
 
-    /// With `forced_scale` set, a pixel is that many layout units at a zoom of 1.
     fn open(self: *HiddenWindow, forced_scale: ?f32) !void {
         try self.openWithSemantics(forced_scale, .{});
     }
@@ -56,7 +49,6 @@ const HiddenWindow = struct {
         try self.openWith(forced_scale, .{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .title_bar = .custom });
     }
 
-    /// A point in client pixels as a mouse message's screen `lParam`.
     fn screenLparam(self: *HiddenWindow, client_point: [2]i32) win32.LPARAM {
         var point: win32.POINT = .{ .x = client_point[0], .y = client_point[1] };
         _ = win32.ClientToScreen(self.window_host.hwnd, &point);
@@ -80,8 +72,8 @@ const HiddenWindow = struct {
     }
 };
 
-/// Turns each event the suite posts into the messages Windows would send
-/// for it, at the pixels the last poll's scale and zoom put it at.
+/// Sends messages and does not post them, so each one reaches the window
+/// before the test polls.
 const MessageHarness = struct {
     window: HiddenWindow = .{},
 
@@ -120,7 +112,7 @@ const MessageHarness = struct {
         _ = win32.SendMessageW(hwnd, message, wparam, lparam);
     }
 
-    /// Through UI Automation, from this thread, which owns no window.
+    /// UI Automation is called from this thread, which owns no window.
     pub fn invoke(self: *MessageHarness, label: []const u8) bool {
         invokeByName(self.window.window_host.hwnd, label) catch |err| std.debug.print("invoking \"{s}\" through UI Automation failed: {t}\n", .{ label, err });
         return true;
@@ -212,8 +204,7 @@ test "a DPI change moves the scale, and the window keeps its size in layout unit
     _ = win32.GetClientRect(window.window_host.hwnd, &client);
     const dpi = win32.GetDpiForWindow(window.window_host.hwnd);
     var suggested: win32.RECT = .{ .right = @intCast(@divTrunc(client.right * 2 * win32.USER_DEFAULT_SCREEN_DPI, @as(i32, @intCast(dpi)))), .bottom = @intCast(@divTrunc(client.bottom * 2 * win32.USER_DEFAULT_SCREEN_DPI, @as(i32, @intCast(dpi)))) };
-    // The frame stays the size of the monitor's real DPI, since only the
-    // message is made up.
+    // Only the message is made up: the frame keeps the monitor's real DPI.
     _ = win32.AdjustWindowRectExForDpi(&suggested, win32.WS_OVERLAPPEDWINDOW, 0, 0, dpi);
     window.send(win32.WM_DPICHANGED, 2 * win32.USER_DEFAULT_SCREEN_DPI * 0x10001, @bitCast(@intFromPtr(&suggested)));
 
@@ -402,8 +393,6 @@ fn setTextScalePercent(percent: win32.DWORD) !void {
     if (RegSetKeyValueW(win32.HKEY_CURRENT_USER, scratch_accessibility_key, W("TextScaleFactor"), REG_DWORD, &percent, @sizeOf(win32.DWORD)) != 0) return error.RegistryNotWritten;
 }
 
-/// Polls, a wait at a time and for at most two seconds, until the
-/// environment reports `expected`.
 fn awaitEnvironmentChange(host: *Host, polled: *zui_testing.PolledRecord, expected: zui.EnvironmentChange) !void {
     const deadline = host.now().addNanoseconds(2 * std.time.ns_per_s);
     while (host.now().isBefore(deadline)) {
@@ -460,8 +449,6 @@ test "without a text size set, the text scale is 1, and the user's locale is rep
 
 const Replies = zui_async.Stream(zui.ServiceReply(64), .{ .capacity = 4 });
 
-/// Waits, a wake at a time and for at most two seconds, for the host's
-/// next answer.
 fn awaitReply(host: *Host, replies: *Replies) !zui.ServiceReply(64) {
     const deadline = host.now().addNanoseconds(2 * std.time.ns_per_s);
     while (host.now().isBefore(deadline)) {
@@ -508,8 +495,6 @@ test "a URL reaches the system from the window thread, and what is not one never
     try testing.expectEqualStrings(url, window.service_fake.openedUrl() orelse "");
 }
 
-/// Waits for at most two seconds until the window thread has made `count`
-/// `Shell_NotifyIconW` calls with `message`.
 fn awaitNotifyIconCalls(window: *HiddenWindow, message: win32.DWORD, count: u32) !void {
     const deadline = window.window_host.now().addNanoseconds(2 * std.time.ns_per_s);
     while (window.service_fake.notifyIconCalls(message) < count) {
@@ -579,8 +564,6 @@ test "a notification replaced by the next is dismissed, so is one that times out
 const file_dialog = zui_host.windows.file_dialog;
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
 
-/// Waits for at most two seconds until the window thread has made the
-/// shell's dialog for the `count`th time.
 fn awaitFileDialogs(window: *HiddenWindow, count: u32) !void {
     const deadline = window.window_host.now().addNanoseconds(2 * std.time.ns_per_s);
     while (window.service_fake.fileDialogsShown() < count) {
@@ -703,8 +686,6 @@ test "a file dialog still open when the host closes is closed first, and not ans
 const SeenMenu = zui_host.windows.services.ServiceFake.SeenMenu;
 const CopiedMenu = zui_host.windows.menu.CopiedMenu;
 
-/// Waits for at most two seconds until the window thread has shown a
-/// popup menu for the `count`th time.
 fn awaitPopupMenus(window: *HiddenWindow, count: u32) !void {
     const deadline = window.window_host.now().addNanoseconds(2 * std.time.ns_per_s);
     while (window.service_fake.popupMenusShown() < count) {
@@ -713,8 +694,6 @@ fn awaitPopupMenus(window: *HiddenWindow, count: u32) !void {
     }
 }
 
-/// Waits for at most two seconds until the window's menu bar is no longer
-/// `replaced`, and returns it.
 fn awaitMenuBarReplacing(window: *HiddenWindow, replaced: ?win32.HMENU) !?win32.HMENU {
     const deadline = window.window_host.now().addNanoseconds(2 * std.time.ns_per_s);
     while (win32.GetMenu(window.window_host.hwnd) == replaced) {
@@ -866,7 +845,7 @@ test "a menu bar is set on the window, answers each item chosen from it, and is 
         try testing.expectEqual(choice.item, reply.menu_item);
     }
 
-    // While the user is in the bar's menus, a new bar waits for them to close.
+    // A new bar waits until the user closes the old bar's menus.
     const edit_menu: zui.ServiceRequest = .of("edit menu");
     window.send(win32.WM_ENTERMENULOOP, 0, 0);
     try Host.zuiMenus.setBar(host, .main, edit_menu, &.{.{ .id = @enumFromInt(4), .label = "Undo" }}, .of(&replies));
@@ -1019,9 +998,6 @@ test "the monitor a window is on reads as HDR with headroom, or as SDR" {
 
 const FileChanges = zui_async.Stream(zui.FileChange, .{ .capacity = 64, .producers = .many });
 
-/// Waits, a wake at a time and for at most two seconds, until a change of
-/// `kind` to `path` has been published, and returns how many changes came
-/// in until it did.
 fn awaitChange(host: *Host, changes: *FileChanges, kind: zui.FileChange.Kind, path: []const u8) !usize {
     const deadline = host.now().addNanoseconds(2 * std.time.ns_per_s);
     var seen: usize = 0;
@@ -1189,7 +1165,6 @@ test "semantics past the window's room are cut from the end and reported" {
     try testing.expectEqual(@as(?uia_client.Element, null), try client.findByName(window_element, "Open"));
 }
 
-/// Every byte is half as wide as the font is tall.
 const HalfWidthText = struct {
     pub fn zuiMeasure(_: *HalfWidthText, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
         return .{ @as(f32, @floatFromInt(run.len)) * key.size / 2, key.size };
@@ -1199,8 +1174,6 @@ const HalfWidthText = struct {
 const ControlsUi = zui.Context(.{ .Text = HalfWidthText, .features = .{ .semantics = true }, .limits = .{ .max_elements = 256 } });
 const qualities = [_][]const u8{ "Low", "Medium", "High" };
 
-/// A hidden window showing one of each `zui_widgets` control, whose frames
-/// the test runs itself, so what UI Automation asks arrives in the next.
 const ControlsWindow = struct {
     window: HiddenWindow = .{},
     text: HalfWidthText = .{},
@@ -1208,7 +1181,7 @@ const ControlsWindow = struct {
     events: [64]zui.Event = undefined,
     text_buffer: [ControlsUi.limits.max_text_input_bytes + ControlsUi.limits.max_dropped_path_bytes]u8 = undefined,
     builder: zui.RecordBuilder = undefined,
-    widgets: zui_widgets.Widgets(ControlsUi, zui_widgets.DesignSkin(ControlsUi)) = .{ .skin = .{ .tokens = &widget_tokens } },
+    widgets: zui_widgets.Widgets(ControlsUi, zui_widgets.DesignSkin(ControlsUi)) = .{ .skin = .{ .tokens = &dark_widget_tokens } },
     saves: u32 = 0,
     autosave: bool = true,
     volume: f32 = 0.5,
@@ -1216,9 +1189,7 @@ const ControlsWindow = struct {
     details_open: bool = false,
     name_bytes: [32]u8 = undefined,
     name: zui_widgets.EditableText = undefined,
-    /// The last frame listed the dropdown's options.
     options_shown: bool = false,
-    /// How far the log is scrolled, as the last frame listed it.
     log_offset: f32 = 0,
 
     fn open(self: *ControlsWindow) !void {
@@ -1264,7 +1235,6 @@ const ControlsWindow = struct {
         ui.close();
     }
 
-    /// Runs frames until `reached` holds, for at most two seconds.
     fn frameUntil(self: *ControlsWindow, comptime reached: fn (*const ControlsWindow) bool) !void {
         for (0..200) |_| {
             self.frame();
@@ -1538,9 +1508,6 @@ test "a native title bar is reported as the system's, keeps no chrome, and its h
 
 const title_bar_height = 20;
 
-/// A title bar across the top, a search field in it, three caption buttons
-/// at its right and a resize grip in the bottom-right corner, in layout
-/// units for a viewport of `width` by `height`.
 fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
     return .{
         .{ .id = 1, .bounds = .{ .width = width, .height = title_bar_height }, .kind = .title_bar },
@@ -1552,15 +1519,11 @@ fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
     };
 }
 
-/// A point inside `region`, below the top resize band, in client pixels at
-/// `scale`.
-fn insideInPixels(region: zui.ChromeRegion, scale: f32) [2]i32 {
+fn clientPixelBelowTopResizeBand(region: zui.ChromeRegion, scale: f32) [2]i32 {
     const bounds = region.bounds;
     return .{ @intFromFloat((bounds.x + bounds.width / 2) * scale), @intFromFloat((bounds.y + bounds.height * 0.75) * scale) };
 }
 
-/// A window with a custom title bar, polled once and handed
-/// `titleBarRegions` for its viewport.
 const TitleBarWindow = struct {
     window: HiddenWindow = .{},
     polled: zui_testing.PolledRecord = .{},
@@ -1591,11 +1554,11 @@ test "the window manager is answered from a copy of the chrome regions at the wi
     const regions = &titled.regions;
 
     try testing.expectEqual(@as(win32.LRESULT, win32.HTCAPTION), window.hitTest(.{ 70 * scale, 15 * scale }));
-    try testing.expectEqual(@as(win32.LRESULT, win32.HTCLIENT), window.hitTest(insideInPixels(regions[1], scale)));
-    try testing.expectEqual(@as(win32.LRESULT, win32.HTMINBUTTON), window.hitTest(insideInPixels(regions[2], scale)));
-    try testing.expectEqual(@as(win32.LRESULT, win32.HTMAXBUTTON), window.hitTest(insideInPixels(regions[3], scale)));
-    try testing.expectEqual(@as(win32.LRESULT, win32.HTCLOSE), window.hitTest(insideInPixels(regions[4], scale)));
-    try testing.expectEqual(@as(win32.LRESULT, win32.HTBOTTOMRIGHT), window.hitTest(insideInPixels(regions[5], scale)));
+    try testing.expectEqual(@as(win32.LRESULT, win32.HTCLIENT), window.hitTest(clientPixelBelowTopResizeBand(regions[1], scale)));
+    try testing.expectEqual(@as(win32.LRESULT, win32.HTMINBUTTON), window.hitTest(clientPixelBelowTopResizeBand(regions[2], scale)));
+    try testing.expectEqual(@as(win32.LRESULT, win32.HTMAXBUTTON), window.hitTest(clientPixelBelowTopResizeBand(regions[3], scale)));
+    try testing.expectEqual(@as(win32.LRESULT, win32.HTCLOSE), window.hitTest(clientPixelBelowTopResizeBand(regions[4], scale)));
+    try testing.expectEqual(@as(win32.LRESULT, win32.HTBOTTOMRIGHT), window.hitTest(clientPixelBelowTopResizeBand(regions[5], scale)));
     try testing.expectEqual(@as(win32.LRESULT, win32.HTCLIENT), window.hitTest(.{ 100 * scale, 60 * scale }));
 
     var client: win32.RECT = .{};
@@ -1613,7 +1576,7 @@ test "the pointer over a caption button reaches zui at its client point, and lea
     defer titled.close();
     const window = &titled.window;
 
-    const maximize = insideInPixels(titled.regions[3], scale);
+    const maximize = clientPixelBelowTopResizeBand(titled.regions[3], scale);
     window.send(win32.WM_NCMOUSEMOVE, win32.HTMAXBUTTON, window.screenLparam(maximize));
     _ = titled.polled.poll(&window.window_host);
     const moved = titled.polled.find(.pointer_move) orelse return error.MoveNotDelivered;
@@ -1632,12 +1595,11 @@ test "a press on the drawn close button reaches zui and its release cancels it, 
     const window = &titled.window;
     const polled = &titled.polled;
 
-    const close_point = window.screenLparam(insideInPixels(titled.regions[4], 1));
+    const close_point = window.screenLparam(clientPixelBelowTopResizeBand(titled.regions[4], 1));
     window.send(win32.WM_NCLBUTTONDOWN, win32.HTCLOSE, close_point);
     window.send(win32.WM_NCLBUTTONUP, win32.HTCLOSE, close_point);
-    // Read from the inbox, not a poll: the window thread may handle the
-    // close it posted itself before the next poll, which then reports the
-    // window closed without the events, as after the system's close button.
+    // Reads the inbox, because the window thread may handle the close before
+    // the next poll, which then reports no events.
     const host = &window.window_host;
     try testing.expect(queuedEvent(host, .pointer_down));
     try testing.expect(queuedEvent(host, .pointer_cancel));
@@ -1663,8 +1625,8 @@ test "a release on another caption button than the press works neither" {
     defer titled.close();
     const window = &titled.window;
 
-    window.send(win32.WM_NCLBUTTONDOWN, win32.HTCLOSE, window.screenLparam(insideInPixels(titled.regions[4], 1)));
-    window.send(win32.WM_NCLBUTTONUP, win32.HTMINBUTTON, window.screenLparam(insideInPixels(titled.regions[2], 1)));
+    window.send(win32.WM_NCLBUTTONDOWN, win32.HTCLOSE, window.screenLparam(clientPixelBelowTopResizeBand(titled.regions[4], 1)));
+    window.send(win32.WM_NCLBUTTONUP, win32.HTMINBUTTON, window.screenLparam(clientPixelBelowTopResizeBand(titled.regions[2], 1)));
     try testing.io.sleep(.fromMilliseconds(50), .awake);
     try testing.expect(titled.polled.poll(&window.window_host));
     try testing.expect(win32.IsZoomed(window.window_host.hwnd) == 0);
@@ -1698,7 +1660,6 @@ test "closing one window by its close button closes it alone" {
     try testing.expect(polled.poll(host));
 }
 
-/// How long a wait for input, or for half a second, took to end.
 fn nanosecondsWaited(host: *Host) u64 {
     const started = host.now();
     host.zuiWait(.{ .at = started.addNanoseconds(500 * std.time.ns_per_ms) });
@@ -1837,8 +1798,7 @@ test "with the main window closed, the clipboard still round-trips, and a dialog
     try testing.expectEqual(.files_chosen, chosen.kind);
 }
 
-/// zui's default design in dark, resolved during the build.
-const widget_tokens: zui.design.Tokens(ControlsUi, void) = resolved: {
+const dark_widget_tokens: zui.design.Tokens(ControlsUi, void) = resolved: {
     @setEvalBranchQuota(10_000_000);
     var dark: zui.design.Tokens(ControlsUi, void) = .{};
     _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &dark);
@@ -1866,8 +1826,6 @@ fn presentFrame(host: *Host, frame: u64) void {
     host.zuiPresenting(.main, .{ .frame = frame, .pixel_size = .{ 320, 240 } });
 }
 
-/// Waits a display frame at a time, for up to a second, until the clock
-/// reports `frame` shown.
 fn awaitShown(host: *Host, frame: u64) !void {
     const deadline = host.now().addSeconds(1);
     while (host.now().isBefore(deadline)) {
@@ -2021,8 +1979,7 @@ extern "kernel32" fn GetEnvironmentVariableW(name: [*:0]const u16, buffer: [*]u1
 extern "user32" fn GetDC(hwnd: ?win32.HWND) callconv(.winapi) ?win32.HDC;
 extern "user32" fn ReleaseDC(hwnd: ?win32.HWND, hdc: win32.HDC) callconv(.winapi) c_int;
 
-/// Fills the window through GDI, so the compositor has something new to
-/// show with each frame.
+/// The compositor needs new content to show with each frame.
 const PacedWindow = struct {
     window_host: *Host,
 

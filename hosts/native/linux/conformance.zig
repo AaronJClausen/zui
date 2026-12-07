@@ -1,9 +1,3 @@
-//! zui's host suite and the Linux host's own tests, each against a window
-//! the compositor never shows: a surface without a role. Events are
-//! delivered to the host's handlers as the compositor's would be, so each
-//! one has reached the host before the test polls. Without a Wayland
-//! compositor to connect to, every Wayland test is skipped.
-
 const std = @import("std");
 const zui_host = @import("zui_host");
 const zui = @import("zui");
@@ -21,33 +15,24 @@ const testing = std.testing;
 const UnshownWindow = struct {
     window_host: Host = undefined,
     service_fake: services.ServiceFake = .{},
-    /// False hands services to the session bus, which the window reads
-    /// only through `openReading`.
     fakes_services: bool = true,
     title_bar: zui.TitleBar = .native,
-    /// True gives the surface a toplevel's role, which the compositor
-    /// configures but, without a buffer, still never shows.
+    /// The compositor never shows a toplevel without a buffer.
     has_toplevel: bool = false,
     material: zui.SystemMaterial = .none,
-    /// What the compositor is played to offer to blur through; null binds
-    /// what it advertises.
-    blur_offers: ?zui_host.linux.material.BlurOffers = .{},
+    forced_blur_offers: ?zui_host.linux.material.BlurOffers = .{},
     system_material_unavailable: bool = false,
     ignored_globals: Host.IgnoredGlobals = .{},
 
-    /// With `forced_scale` set, a surface coordinate is that many layout
-    /// units at a zoom of 1 and a buffer scale of 1. The window reads no
-    /// bus, so its environment starts at zui's defaults.
     fn open(self: *UnshownWindow, forced_scale: ?f32) !void {
         return self.openReading(forced_scale, .{ .session = null, .system = null });
     }
 
-    /// Null reads the session's and the system's buses.
     fn openReading(self: *UnshownWindow, forced_scale: ?f32, forced_bus_addresses: ?desktop_bus.Addresses) !void {
         self.window_host.forced_scale = forced_scale;
         self.window_host.forced_bus_addresses = forced_bus_addresses;
         self.window_host.service_fake = if (self.fakes_services) &self.service_fake else null;
-        self.window_host.forced_blur_offers = self.blur_offers;
+        self.window_host.forced_blur_offers = self.forced_blur_offers;
         self.window_host.system_material_unavailable = self.system_material_unavailable;
         self.window_host.ignored_globals = self.ignored_globals;
         self.window_host.init(testing.io, .{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = self.has_toplevel, .title_bar = self.title_bar, .material = self.material }) catch |err| switch (err) {
@@ -58,8 +43,7 @@ const UnshownWindow = struct {
             else => return err,
         };
         if (self.window_host.keyboard.keymap == null) try self.window_host.useKeymap(null);
-        // As if the seat's pointer and keyboard were already in the window,
-        // without the events entering it reports.
+        // Places the pointer and the keyboard in the window without enter events.
         self.window_host.pointer_window = self.main();
         self.window_host.keyboard_window = self.main();
     }
@@ -81,9 +65,6 @@ fn mainOf(window_host: *Host) *Host.Window {
     return window_host.windowById(.main).?;
 }
 
-/// Delivers each event the suite posts as the compositor would, at the
-/// surface coordinates the last poll's scale and zoom put it at, first
-/// moving the pointer or the keyboard into the window it is posted to.
 const CompositorHarness = struct {
     window: UnshownWindow = .{},
 
@@ -281,8 +262,6 @@ fn countOfKind(polled: *const zui_testing.PolledRecord, kind: std.meta.Tag(zui.E
     return count;
 }
 
-/// Presses and releases the primary button at `position` on the host's
-/// title bar, entering it first.
 fn clickTitleBar(window_host: *Host, window: *Host.Window, position: [2]f32, serial: u32) void {
     if (!window_host.pointer_on_host_title_bar) {
         window_host.onPointerLeave();
@@ -323,7 +302,7 @@ fn expectHostTitleBarWorks(window: *UnshownWindow) !void {
     try testing.expect(polled.poll(window_host));
     try testing.expectEqual(@as(usize, 0), countOfKind(&polled, .pointer_down) + countOfKind(&polled, .pointer_up) + countOfKind(&polled, .pointer_move));
 
-    // The compositor may have maximized the window by now, moving the close button to its new right edge.
+    // The compositor may have maximized the window, which moves the close button.
     const close_button: [2]f32 = .{ @as(f32, @floatFromInt(main.surface_size[0])) - HostTitleBar.button_width / 2, HostTitleBar.height / 2 };
     clickTitleBar(window_host, main, close_button, 8);
     try testing.expect(!polled.poll(window_host));
@@ -638,8 +617,8 @@ fn secondsWaitedFor(window_host: *Host, next: zui.NextFrame) f64 {
     return window_host.now().secondsSince(started);
 }
 
-/// The compositor's answer to `wl_display.sync`, which it sends once it
-/// has read every request before it, as it answers a ping.
+/// The compositor answers requests in order, so it answers a sync as it
+/// answers a ping.
 const SyncAnswer = struct {
     answered: bool = false,
 
@@ -723,8 +702,6 @@ test "a window whose frame goes unanswered, as a hidden one's does, holds anothe
     try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
 }
 
-/// A window whose frames the compositor answers, its last frame drawn and
-/// not yet answered.
 fn drawUnansweredFrame(window: *UnshownWindow, polled: *zui_testing.PolledRecord) void {
     const window_host = window.host();
     window.main().onFrameDone();
@@ -810,8 +787,6 @@ test "with no frame awaiting an answer, a press ends an idle wait at once" {
     try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_down));
 }
 
-/// The feedback the compositor would answer for `frame`, or a skip where
-/// it offers no presentation feedback.
 fn feedbackFor(window: *Host.Window, frame: u64) !*wayland.Proxy {
     try skipWithoutPresentation(window.host);
     for (window.feedbacks_in_flight) |slot| {
@@ -1021,8 +996,7 @@ const ClipboardReplies = struct {
 
 const transfer_bound_ns = 2 * std.time.ns_per_s;
 
-/// Waits, as the loop would, until `done`, first taking what is already
-/// pending, which would end every wait at once.
+/// Polls first, because pending input would end every wait at once.
 fn waitUntil(window_host: *Host, comptime done: fn (*Host, *const anyopaque) bool, context: *const anyopaque) !void {
     var pending: zui_testing.PolledRecord = .{};
     pending.init();
@@ -1060,8 +1034,7 @@ test "text the clipboard is given is written to a reader through a pipe, and rea
     try Host.zuiClipboard.write(window_host, &text);
 
     const ends = try pipe();
-    // A pipe smaller than the text, so the write goes in pieces as the
-    // reader drains it.
+    // The pipe is smaller than the text, so the write goes in pieces.
     _ = std.os.linux.fcntl(ends[1], std.os.linux.F.SETPIPE_SZ, 4096);
     window_host.data_device.sendSelectionTo(ends[1]);
     var replies: ClipboardReplies = .{};
@@ -1078,9 +1051,8 @@ test "text the clipboard is given is written to a reader through a pipe, and rea
     try testing.expectError(error.TooLarge, Host.zuiClipboard.write(window_host, &too_large));
 }
 
-/// With SIGPIPE blocked on its thread, so a reader that gave up fails the
-/// write rather than ending the process, and giving up itself once the
-/// reader has not drained the pipe for twice a transfer's bound.
+/// Blocks SIGPIPE, so a closed reader fails the write and does not end the
+/// process.
 fn writeAndClose(fd: i32, bytes: []const u8) void {
     var pipe_signal = std.posix.sigemptyset();
     std.posix.sigaddset(&pipe_signal, .PIPE);
@@ -1252,9 +1224,8 @@ extern "wayland-client" const wl_shm_interface: wayland.Interface;
 extern "wayland-client" const wl_shm_pool_interface: wayland.Interface;
 extern "wayland-client" const wl_buffer_interface: wayland.Interface;
 
-/// Gives a shown window a buffer of one color, so the compositor maps it
-/// and gives it focus; the clipboard's selection reaches only the window
-/// with focus.
+/// The selection reaches only the focused window, and a window without a
+/// buffer is never shown or focused.
 const PlainBuffer = struct {
     shm: ?*wayland.Proxy = null,
     buffer: ?*wayland.Proxy = null,
@@ -1345,8 +1316,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, text written to the clipboard comes b
     try testing.expectEqualStrings(copied, replies.replies[0].text());
 }
 
-/// Presents a buffer of one color as a renderer would, damaging the whole
-/// surface, so the compositor shows each frame rather than discarding it.
+/// Damages the surface, or the compositor may discard the frame.
 const PacedWindow = struct {
     window_host: *Host,
     plain: PlainBuffer = .{},
@@ -1377,8 +1347,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the host passes the pacing checks" {
     defer harness.plain.release();
     try harness.plain.attach(&window_host);
 
-    // The checks read the display's refresh before presenting, and the
-    // compositor reports it only with a frame shown.
+    // The compositor reports the refresh only with a shown frame.
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     const deadline = window_host.now().addNanoseconds(transfer_bound_ns);
@@ -1664,9 +1633,6 @@ fn queued(window_host: *Host, comptime tag: std.meta.Tag(zui.Event)) bool {
 
 const title_bar_height = 20;
 
-/// A title bar across the top, a search field in it, three caption buttons
-/// at its right and a resize grip in the bottom-right corner, in layout
-/// units for a viewport of `width` by `height`.
 fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
     return .{
         .{ .id = 1, .bounds = .{ .width = width, .height = title_bar_height }, .kind = .title_bar },
@@ -1680,9 +1646,6 @@ fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
 
 const Part = enum(usize) { title_bar, search, minimize, maximize, close, grip };
 
-/// A window with a custom title bar, polled once at `zoom` and handed
-/// `titleBarRegions` for its viewport from a buffer overwritten after the
-/// call.
 const TitleBarWindow = struct {
     window: UnshownWindow = .{ .title_bar = .custom },
     polled: zui_testing.PolledRecord = .{},
@@ -1711,7 +1674,6 @@ const TitleBarWindow = struct {
         return self.window.host();
     }
 
-    /// The middle of `part`, in surface coordinates.
     fn pointIn(self: *TitleBarWindow, part: Part) [2]f32 {
         const bounds = self.regions[@intFromEnum(part)].bounds;
         return surfaceCoordinates(mainOf(self.host()), .{ bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 });
@@ -2274,7 +2236,7 @@ const MaterialWindow = struct {
 };
 
 test "a window with a material, where the background effect blurs, holds alpha and is blurred behind its whole size, resized with it" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = .{ .background_effect_blurs = true } } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{ .background_effect_blurs = true } } };
     try window.open();
     defer window.close();
     try testing.expect(holdsAlpha(window.host(), .main));
@@ -2291,7 +2253,7 @@ test "a window with a material, where the background effect blurs, holds alpha a
 }
 
 test "a transient material, where only KWin's blur is offered, is blurred through it, and the background effect wins where both are" {
-    var kde: MaterialWindow = .{ .window = .{ .material = .transient, .blur_offers = .{ .kde_blur = true } } };
+    var kde: MaterialWindow = .{ .window = .{ .material = .transient, .forced_blur_offers = .{ .kde_blur = true } } };
     try kde.open();
     defer kde.close();
     try testing.expect(holdsAlpha(kde.host(), .main));
@@ -2301,7 +2263,7 @@ test "a transient material, where only KWin's blur is offered, is blurred throug
     kde.resize(.{ 500, 200 }, 3);
     try testing.expectEqual([2]u32{ 500, 200 }, kde.windowMaterial().blur_region_size.?);
 
-    var both: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = .{ .background_effect_blurs = true, .kde_blur = true } } };
+    var both: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{ .background_effect_blurs = true, .kde_blur = true } } };
     try both.open();
     defer both.close();
     try testing.expectEqual(material.BlurProtocol.background_effect, both.windowMaterial().protocol.?);
@@ -2309,8 +2271,8 @@ test "a transient material, where only KWin's blur is offered, is blurred throug
 
 test "where the compositor blurs through neither protocol, or the material is unavailable, the window stays opaque and reports none" {
     const neither = [_]UnshownWindow{
-        .{ .material = .window, .blur_offers = .{} },
-        .{ .material = .window, .blur_offers = .{ .background_effect_blurs = true }, .system_material_unavailable = true },
+        .{ .material = .window, .forced_blur_offers = .{} },
+        .{ .material = .window, .forced_blur_offers = .{ .background_effect_blurs = true }, .system_material_unavailable = true },
     };
     for (neither) |unshown| {
         var window: MaterialWindow = .{ .window = unshown };
@@ -2324,7 +2286,7 @@ test "where the compositor blurs through neither protocol, or the material is un
 }
 
 test "a window opened without a material never asks for a blur, wherever one is offered" {
-    var window: MaterialWindow = .{ .window = .{ .material = .none, .blur_offers = .{ .background_effect_blurs = true, .kde_blur = true } } };
+    var window: MaterialWindow = .{ .window = .{ .material = .none, .forced_blur_offers = .{ .background_effect_blurs = true, .kde_blur = true } } };
     try window.open();
     defer window.close();
     try testing.expect(!holdsAlpha(window.host(), .main));
@@ -2334,7 +2296,7 @@ test "a window opened without a material never asks for a blur, wherever one is 
 }
 
 test "reduced transparency turns the system material off, and its end turns it on again" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = .{ .background_effect_blurs = true } } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{ .background_effect_blurs = true } } };
     try window.open();
     defer window.close();
     const window_host = window.host();
@@ -2351,7 +2313,7 @@ test "reduced transparency turns the system material off, and its end turns it o
 }
 
 test "a background effect that stops blurring turns the system material off until it blurs again; one that never blurred leaves the window opaque" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = .{ .background_effect_blurs = true } } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{ .background_effect_blurs = true } } };
     try window.open();
     defer window.close();
     const window_host = window.host();
@@ -2362,7 +2324,7 @@ test "a background effect that stops blurring turns the system material off unti
     _ = window.polled.poll(window_host);
     try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
 
-    var never: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = .{} } };
+    var never: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{} } };
     try never.open();
     defer never.close();
     never.host().onBackgroundEffectCapabilities(1);
@@ -2372,7 +2334,7 @@ test "a background effect that stops blurring turns the system material off unti
 }
 
 test "each window's material is its own" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = .{ .background_effect_blurs = true } } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{ .background_effect_blurs = true } } };
     try window.open();
     defer window.close();
     const window_host = window.host();
@@ -2397,7 +2359,7 @@ test "each window's material is its own" {
 }
 
 test "under the real compositor, a window with a material is blurred and holds alpha exactly where a blur protocol is bound" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = null, .has_toplevel = true } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = null, .has_toplevel = true } };
     try window.open();
     defer window.close();
     const window_host = window.host();

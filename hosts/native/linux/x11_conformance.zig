@@ -16,36 +16,29 @@ const testing = std.testing;
 
 const no_buses: desktop_bus.Addresses = .{ .session = null, .system = null };
 
-/// An X11 window that is never mapped, so the server never shows it.
 const UnmappedWindow = struct {
     window_host: X11Host = undefined,
     service_fake: services.ServiceFake = .{},
     title_bar: zui.TitleBar = .native,
-    /// Null reads the window manager's from the root window.
-    window_manager_support: ?WindowManagerSupport = null,
+    forced_window_manager_support: ?WindowManagerSupport = null,
     forced_input_method_bus_address: ?[]const u8 = null,
     material: zui.SystemMaterial = .none,
-    /// What the desktop is played to offer to blur through; null reads the
-    /// root window and the compositing manager's selection.
-    blur_offers: ?BlurOffers = .{},
+    forced_blur_offers: ?BlurOffers = .{},
     system_material_unavailable: bool = false,
 
-    /// With `forced_scale` set, a physical pixel is that many layout units
-    /// at a zoom of 1. The window reads no bus but `forced_input_method_bus_address`.
     fn open(self: *UnmappedWindow, forced_scale: ?f32) !void {
         self.window_host.forced_scale = forced_scale;
         self.window_host.forced_bus_addresses = no_buses;
         self.window_host.forced_input_method_bus_address = self.forced_input_method_bus_address;
         self.window_host.service_fake = &self.service_fake;
-        self.window_host.forced_window_manager_support = self.window_manager_support;
-        self.window_host.forced_blur_offers = self.blur_offers;
+        self.window_host.forced_window_manager_support = self.forced_window_manager_support;
+        self.window_host.forced_blur_offers = self.forced_blur_offers;
         self.window_host.system_material_unavailable = self.system_material_unavailable;
         self.window_host.init(testing.io, .{ .title = "zui host suite on X11", .size = .{ 320, 240 }, .visible = false, .title_bar = self.title_bar, .material = self.material }) catch |err| switch (err) {
             error.NoX11Display => return skipWithoutServer(),
             else => return err,
         };
-        // As if the pointer and the keyboard were already in the window,
-        // without the events entering it reports.
+        // Places the pointer and the keyboard in the window without enter events.
         self.window_host.pointer_window = mainOf(&self.window_host);
         self.window_host.keyboard_window = mainOf(&self.window_host);
     }
@@ -68,9 +61,6 @@ fn mainOf(window_host: *X11Host) *X11Host.Window {
     return window_host.windowById(.main).?;
 }
 
-/// Delivers each event the suite posts as the X server would, at the
-/// physical pixels the last poll's scale and zoom put it at, first moving
-/// the pointer or the keyboard's focus into the window it is posted to.
 const ServerHarness = struct {
     window: UnmappedWindow = .{},
 
@@ -141,7 +131,6 @@ fn physicalPixels(window: *const X11Host.Window, position: [2]f32) [2]f32 {
     return .{ position[0] * per_unit, position[1] * per_unit };
 }
 
-/// The X key code of `key` in the server's keymap.
 fn keycodeOf(window_host: *const X11Host, key: zui.Key) ?u8 {
     for (1..248) |evdev_code| {
         if (window_host.keyOf(@intCast(evdev_code)) == key) return @intCast(evdev_code + 8);
@@ -347,8 +336,7 @@ fn skipWithoutPresent(window_host: *X11Host) !void {
     return error.SkipZigTest;
 }
 
-/// A window whose blanks the test reports by hand: the server's own
-/// reports name another event id, so they are ignored.
+/// Event id 0 makes the host ignore the server's own blanks.
 fn openWithBlanksByHand(window: *UnmappedWindow) !*X11Host.Window {
     try window.open(1);
     errdefer window.close();
@@ -765,9 +753,6 @@ const ClipboardReplies = struct {
     }
 };
 
-/// Another X client, on a connection of its own, as the server would show
-/// one to the host: it owns selections and answers requests for them as a
-/// test says, asks for the host's, and drags onto the host's window.
 const OtherClient = struct {
     display: *x11.Display,
     connection: *x11.Connection,
@@ -784,9 +769,7 @@ const OtherClient = struct {
     const Answer = union(enum) {
         refuse,
         never,
-        /// Written whole, as the type the requestor asked for.
         whole: []const u8,
-        /// Written in `INCR`'s chunks.
         incremental: struct { text: []const u8, chunk_len: usize },
     };
 
@@ -811,27 +794,23 @@ const OtherClient = struct {
         _ = x11.XCloseDisplay(self.display);
     }
 
-    /// Owns `selection` for `served_requestor` alone. A desktop's clipboard
-    /// bridge and history read every new owner of `CLIPBOARD`; were they
-    /// answered, their request could replace the host's `INCR` transfer
-    /// midway, so they are refused.
+    /// Answers `served_requestor` alone. Clipboard bridges and histories read
+    /// every new owner, and their requests could replace the host's `INCR`
+    /// transfer.
     fn own(self: *OtherClient, selection: x11.Atom, served_requestor: x11.Window) void {
         self.served_requestor = served_requestor;
         _ = x11.xcb_set_selection_owner(self.connection, self.window, selection, x11.current_time);
         self.waitUntilServerApplied();
     }
 
-    /// Watches the host's window's properties, as an `INCR` owner does to
-    /// learn when its chunks are taken.
     fn watchPropertiesOf(self: *OtherClient, window: x11.Window) void {
         const event_mask: u32 = x11.event_mask_property_change;
         _ = x11.xcb_change_window_attributes(self.connection, window, x11.window_attribute_event_mask, &event_mask);
         self.waitUntilServerApplied();
     }
 
-    /// A flush only sends: the host's next request, on its own connection,
-    /// can still reach the server first. A reply comes after every request
-    /// before it on this connection has been applied.
+    /// A flush only sends, so the host's next request could arrive first. A
+    /// reply proves that the server applied the earlier requests.
     fn waitUntilServerApplied(self: *OtherClient) void {
         const reply = x11.xcb_get_selection_owner_reply(self.connection, x11.xcb_get_selection_owner(self.connection, self.atoms.clipboard), null);
         if (reply) |applied| x11.free(applied);
@@ -849,7 +828,6 @@ const OtherClient = struct {
         _ = x11.xcb_flush(self.connection);
     }
 
-    /// The type and the bytes of the property `convert` asked for.
     fn converted(self: *OtherClient, buffer: []u8) struct { type: x11.Atom, value: []const u8 } {
         const cookie = x11.xcb_get_property(self.connection, 0, self.window, self.atoms.clipboard_property, x11.any_property_type, 0, @intCast(buffer.len / 4));
         const reply = x11.xcb_get_property_reply(self.connection, cookie, null) orelse return .{ .type = x11.atom_none, .value = "" };
@@ -859,10 +837,8 @@ const OtherClient = struct {
         return .{ .type = reply.type, .value = buffer[0..length] };
     }
 
-    /// Lets the host and this client take turns until `condition.holds()`,
-    /// for at most 3 s, longer than the host's transfer bound, first
-    /// taking what the host already has pending, which would end every
-    /// wait at once.
+    /// Polls first, because pending input would end every wait at once. The
+    /// 3 s is longer than the host's transfer bound.
     fn pumpUntil(self: *OtherClient, window_host: *X11Host, condition: anytype) !void {
         var pending: zui_testing.PolledRecord = .{};
         pending.init();
@@ -913,7 +889,7 @@ const OtherClient = struct {
         self.notify(request, request.property);
     }
 
-    /// After the last chunk, an empty one ends the transfer.
+    /// An empty chunk ends an `INCR` transfer.
     fn sendNextChunk(self: *OtherClient) void {
         const send = &self.incremental.?;
         const chunk = send.remaining[0..@min(send.chunk_len, send.remaining.len)];
@@ -1180,9 +1156,6 @@ fn reportedEnvironment(polled: *const zui_testing.PolledRecord) zui.Environment 
 
 const title_bar_height = 20;
 
-/// A title bar across the top, a search field in it, three caption buttons
-/// at its right and a resize grip in the bottom-right corner, in layout
-/// units for a viewport of `width` by `height`.
 fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
     return .{
         .{ .id = 1, .bounds = .{ .width = width, .height = title_bar_height }, .kind = .title_bar },
@@ -1196,11 +1169,10 @@ fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
 
 const Part = enum(usize) { title_bar, search, minimize, maximize, close, grip };
 
-/// Where the tests' presses put the window's top-left on the root window.
-const window_on_root: [2]i16 = .{ 1000, 500 };
+const window_origin_on_root: [2]i16 = .{ 1000, 500 };
 
 fn rootPositionOf(point: [2]i16) [2]i32 {
-    return .{ @as(i32, point[0]) + window_on_root[0], @as(i32, point[1]) + window_on_root[1] };
+    return .{ @as(i32, point[0]) + window_origin_on_root[0], @as(i32, point[1]) + window_origin_on_root[1] };
 }
 
 fn pointerButtonEvent(code: u8, window: x11.Window, x_button: u8, point: [2]i16) x11.GenericEvent {
@@ -1226,12 +1198,8 @@ fn pointerButtonEvent(code: u8, window: x11.Window, x_button: u8, point: [2]i16)
     return event;
 }
 
-/// A window with a custom title bar, polled once and handed
-/// `titleBarRegions` for its viewport from a buffer overwritten after the
-/// call. Its presses arrive as the server's button events, with root
-/// positions.
 const TitleBarWindow = struct {
-    window: UnmappedWindow = .{ .title_bar = .custom, .window_manager_support = .{ .move_resize = true, .window_menu = true } },
+    window: UnmappedWindow = .{ .title_bar = .custom, .forced_window_manager_support = .{ .move_resize = true, .window_menu = true } },
     polled: zui_testing.PolledRecord = .{},
     regions: [6]zui.ChromeRegion = undefined,
 
@@ -1254,7 +1222,6 @@ const TitleBarWindow = struct {
         return self.window.host();
     }
 
-    /// The middle of `part`, in the window's physical pixels.
     fn pointIn(self: *TitleBarWindow, part: Part) [2]i16 {
         const bounds = self.regions[@intFromEnum(part)].bounds;
         const per_unit = self.host().surfaceCoordinatesPerUnit(.main);
@@ -1288,8 +1255,6 @@ const TitleBarWindow = struct {
         return self.windowChrome().last_request;
     }
 
-    /// Polls, waiting on the server between polls for at most 3 s, until a
-    /// poll reports `expected`.
     fn pollUntilReported(self: *TitleBarWindow, expected: zui.EnvironmentChange) !void {
         const window_host = self.host();
         const deadline = window_host.now().addSeconds(3);
@@ -1317,7 +1282,7 @@ test "on X11 a custom title bar asks the window manager for no decorations and i
     try testing.expectEqual(zui.ChromeKind.close_button, titled.kindAt(titled.pointIn(.close)).?);
     try testing.expectEqual(zui.ChromeKind.resize_bottom_right, titled.kindAt(titled.pointIn(.grip)).?);
 
-    var window: UnmappedWindow = .{ .window_manager_support = .{ .move_resize = true, .window_menu = true } };
+    var window: UnmappedWindow = .{ .forced_window_manager_support = .{ .move_resize = true, .window_menu = true } };
     try window.open(1);
     defer window.close();
     const window_host = window.host();
@@ -1337,7 +1302,7 @@ test "on X11 a custom title bar asks the window manager for no decorations and i
 }
 
 test "on X11 a custom title bar is not reported where the window manager cannot move the window, or once it frames the window itself" {
-    var unmovable: TitleBarWindow = .{ .window = .{ .title_bar = .custom, .window_manager_support = .{ .window_menu = true } } };
+    var unmovable: TitleBarWindow = .{ .window = .{ .title_bar = .custom, .forced_window_manager_support = .{ .window_menu = true } } };
     try unmovable.open(1);
     defer unmovable.close();
     try testing.expect(!reportedEnvironment(&unmovable.polled).custom_title_bar);
@@ -1403,7 +1368,7 @@ test "on X11 a secondary press on the title bar shows the window menu where the 
     _ = titled.polled.poll(titled.host());
     try testing.expectEqual(@as(?zui.PointerButton, null), titled.polled.find(.pointer_down));
 
-    var without_menu: TitleBarWindow = .{ .window = .{ .title_bar = .custom, .window_manager_support = .{ .move_resize = true } } };
+    var without_menu: TitleBarWindow = .{ .window = .{ .title_bar = .custom, .forced_window_manager_support = .{ .move_resize = true } } };
     try without_menu.open(1);
     defer without_menu.close();
     _ = without_menu.polled.poll(without_menu.host());
@@ -1490,17 +1455,13 @@ test "on X11 window_maximized follows the _NET_WM_STATE another client writes, a
     try testing.expect(!titled.windowChrome().maximized);
 }
 
-/// A window manager of the test's own, on a connection of its own: it
-/// redirects the root window's children, lists what it supports in the
-/// root's `_NET_SUPPORTED`, and reads the client messages sent to it.
 const StandInWindowManager = struct {
     display: *x11.Display,
     connection: *x11.Connection,
     root: x11.Window,
     atoms: x11.Atoms,
 
-    /// Skips where another client already redirects the root, as a running
-    /// window manager does.
+    /// Only one client may redirect the root window.
     fn open() !StandInWindowManager {
         const display = x11.XOpenDisplay(null) orelse return skipWithoutServer();
         errdefer _ = x11.XCloseDisplay(display);
@@ -1527,8 +1488,6 @@ const StandInWindowManager = struct {
         _ = x11.XCloseDisplay(self.display);
     }
 
-    /// The data of the next client message of `message_type` about
-    /// `window`, waiting up to 3 s for it; others are dropped.
     fn nextMessage(self: *StandInWindowManager, window: x11.Window, message_type: x11.Atom) ![5]u32 {
         const pause: std.os.linux.timespec = .{ .sec = 0, .nsec = 5 * std.time.ns_per_ms };
         var waited_ms: u32 = 0;
@@ -1594,9 +1553,6 @@ const ibus = zui_host.linux.ibus;
 const played_context_path = "/org/freedesktop/IBus/InputContext_7";
 const bus_service: dbus.Header = .{ .type = .method_call, .destination = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus" };
 
-/// An input method played on the test's session bus under the IBus
-/// portal's name, which keeps the calls made of it in order and answers
-/// only as a test says.
 const PlayedInputMethod = struct {
     bus: dbus.Connection = .{},
     calls: [64]Call = undefined,
@@ -1663,8 +1619,6 @@ const PlayedInputMethod = struct {
         }
     }
 
-    /// The next call the host made of the input method, which must be a
-    /// call of `member`.
     fn expectCall(self: *PlayedInputMethod, member: []const u8) !Call {
         const give_up_at = deadlineIn(5);
         while (self.calls_taken == self.call_count) {
@@ -1700,8 +1654,6 @@ fn deadlineIn(seconds: f64) zui.Instant {
     return zui.Instant.fromTimestamp(std.Io.Timestamp.now(testing.io, .awake)).addSeconds(seconds);
 }
 
-/// What the polls since it was made reported: the text typed and the
-/// evdev codes of the keys, in order.
 const Reported = struct {
     text: [256]u8 = undefined,
     text_len: usize = 0,
@@ -1718,8 +1670,6 @@ const Reported = struct {
     }
 };
 
-/// A window on the test's session bus, its context made by the played
-/// input method and focused at a caret, at a scale of 2.
 const InputMethodWindow = struct {
     window: UnmappedWindow = .{},
     played: PlayedInputMethod = .{},
@@ -1764,8 +1714,6 @@ const InputMethodWindow = struct {
         self.host().zuiApply(.main, .{ .text_input = if (at) |rect| .{ .caret = rect } else null });
     }
 
-    /// Focuses the window and asks for text input at `caret`, which the
-    /// input method must be told.
     fn focusAtCaret(self: *InputMethodWindow) !void {
         self.host().onFocus(mainOf(self.host()), true);
         self.askForTextInput(caret);
@@ -1773,7 +1721,6 @@ const InputMethodWindow = struct {
         _ = try self.played.expectCall("SetCursorLocation");
     }
 
-    /// Waits a moment for what the buses send, and polls.
     fn pump(self: *InputMethodWindow) void {
         const window_host = self.host();
         window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.005) });
@@ -2404,7 +2351,6 @@ fn visualOf(window_host: *X11Host, x_window: x11.Window) !u32 {
     return reply.visual;
 }
 
-/// The window's `_KDE_NET_WM_BLUR_BEHIND_REGION`, empty when unset.
 fn blurRegionOf(window_host: *X11Host, x_window: x11.Window, buffer: *[8]u32) []const u32 {
     return x11.readCardinals(window_host.connection, x_window, window_host.atoms.kde_net_wm_blur_behind_region, buffer);
 }
@@ -2413,7 +2359,6 @@ const MaterialWindow = struct {
     window: UnmappedWindow,
     polled: zui_testing.PolledRecord = .{},
 
-    /// Skips where the screen has no 32-bit visual to blend by.
     fn open(self: *MaterialWindow) !void {
         try self.window.open(1);
         if (x11.alphaVisualOf(self.host().screen) == null) {
@@ -2439,7 +2384,7 @@ const MaterialWindow = struct {
 };
 
 test "on X11 a window with a material, where the desktop blurs, has a 32-bit visual, a transparent surface and a blur region of its size, resized with it" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = blurring } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = blurring } };
     try window.open();
     defer window.close();
     const window_host = window.host();
@@ -2467,11 +2412,11 @@ test "on X11 a window with a material, where the desktop blurs, has a 32-bit vis
 
 test "on X11 without blur and a compositing manager both, with the material unavailable, or without a material, the window stays opaque on the root's visual and reports none" {
     const cases = [_]UnmappedWindow{
-        .{ .material = .window, .blur_offers = .{} },
-        .{ .material = .window, .blur_offers = .{ .blur_behind_region = true } },
-        .{ .material = .window, .blur_offers = .{ .compositing_manager = true } },
-        .{ .material = .window, .blur_offers = blurring, .system_material_unavailable = true },
-        .{ .material = .none, .blur_offers = blurring },
+        .{ .material = .window, .forced_blur_offers = .{} },
+        .{ .material = .window, .forced_blur_offers = .{ .blur_behind_region = true } },
+        .{ .material = .window, .forced_blur_offers = .{ .compositing_manager = true } },
+        .{ .material = .window, .forced_blur_offers = blurring, .system_material_unavailable = true },
+        .{ .material = .none, .forced_blur_offers = blurring },
     };
     for (cases) |case| {
         var window: MaterialWindow = .{ .window = case };
@@ -2490,7 +2435,7 @@ test "on X11 without blur and a compositing manager both, with the material unav
 }
 
 test "on X11 reduced transparency, or the blur no longer announced, turns the system material off, the window keeping its alpha, and its return turns it on" {
-    var window: MaterialWindow = .{ .window = .{ .material = .transient, .blur_offers = blurring } };
+    var window: MaterialWindow = .{ .window = .{ .material = .transient, .forced_blur_offers = blurring } };
     try window.open();
     defer window.close();
     const window_host = window.host();
@@ -2512,7 +2457,7 @@ test "on X11 reduced transparency, or the blur no longer announced, turns the sy
     _ = window.polled.poll(window_host);
     try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
 
-    var never: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = .{} } };
+    var never: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{} } };
     try never.open();
     defer never.close();
     never.host().onBlurOffers(blurring);
@@ -2522,7 +2467,7 @@ test "on X11 reduced transparency, or the blur no longer announced, turns the sy
 }
 
 test "on X11 each window chooses its own material when it opens" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = blurring } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = blurring } };
     try window.open();
     defer window.close();
     const window_host = window.host();
@@ -2553,7 +2498,7 @@ test "on X11 each window chooses its own material when it opens" {
 }
 
 test "on X11, against the real desktop, a window with a material holds alpha exactly where the desktop blurs" {
-    var window: MaterialWindow = .{ .window = .{ .material = .window, .blur_offers = null } };
+    var window: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = null } };
     try window.open();
     defer window.close();
     const window_host = window.host();
@@ -2572,9 +2517,8 @@ const PresentPixmap = fn (connection: *x11.Connection, window: x11.Window, pixma
 extern "xcb" fn xcb_change_gc(connection: *x11.Connection, gc: u32, value_mask: u32, values: ?*const anyopaque) callconv(.c) x11.VoidCookie;
 const gc_foreground = 4;
 
-/// Presents a pixmap of one color, then of another, through the Present
-/// extension, as a GPU renderer's swapchain does on X11, so the server
-/// shows each frame at a blank.
+/// Uses the Present extension, as a swapchain does, so the server shows
+/// each frame at a blank.
 const PacedWindow = struct {
     window_host: *X11Host,
     present_pixmap: *const PresentPixmap,
@@ -2635,8 +2579,7 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, the X11 host passes the pacing checks
     var harness: PacedWindow = try .init(&window_host);
     defer harness.deinit();
 
-    // The checks read the display's refresh before presenting, and the
-    // server's blanks measure it only once two have been reported.
+    // The host knows the refresh only after the server reports two blanks.
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     const deadline = window_host.now().addSeconds(2);
